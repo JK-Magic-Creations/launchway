@@ -167,17 +167,8 @@ func (p *project) resolve(ctx context.Context, ref string, branchOnly bool) (Ref
 // fileAt returns the pipeline file at a commit: its path and text, or
 // ErrNoPipeline if there is none.
 func (p *project) fileAt(ctx context.Context, sha string) (string, string, error) {
-	for _, file := range PipelinePaths {
-		data, err := gitOut(ctx, p.dir, "show", sha+":"+file)
-		if err != nil {
-			if strings.Contains(err.Error(), "does not exist") || strings.Contains(err.Error(), "exists on disk, but not in") {
-				continue
-			}
-			return "", "", err
-		}
-		return file, data, nil
-	}
-	return PipelinePaths[0], "", ErrNoPipeline
+	f, text, err := p.defaultFileAt(ctx, sha)
+	return f.Path, text, err
 }
 
 // ---- draft runs ----

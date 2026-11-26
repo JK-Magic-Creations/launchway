@@ -132,6 +132,7 @@ type project struct {
 	// hosted says whether an address is one of this installation's own
 	// repositories, which are then read from its storage (see hosted.go).
 	hosted func() HostedLocal
+	parses *parseCache // shared by the Manager's projects
 	// outside gives the credential of a project kept on another Git host (outside.go).
 	outside func() OutsideSource
 	// The mirror outlives a change of the project's settings: the new
@@ -162,6 +163,7 @@ type Manager struct {
 	eng     *engine.Engine
 	log     *slog.Logger
 	dataDir string
+	parses  *parseCache // parsed pipelines by file ID, for every project
 	cat     atomic.Pointer[catalog]
 	// forge is the link to the forge's connection and repository rows (see
 	// forgelink.go); empty until Start has recorded the projects.
@@ -214,7 +216,7 @@ func NewManagerWithLibraries(eng *engine.Engine, dataDir string, projects []Proj
 	if log == nil {
 		log = slog.Default()
 	}
-	m := &Manager{eng: eng, log: log, dataDir: dataDir, watching: map[string]context.CancelFunc{}}
+	m := &Manager{eng: eng, log: log, dataDir: dataDir, parses: newParseCache(parseCacheSize), watching: map[string]context.CancelFunc{}}
 	eng.SetDefaultBranch(m.defaultBranchOf) // which entries of the build caches are the default scope
 	cat, err := m.build(projects, libraries, nil)
 	if err != nil {
@@ -271,7 +273,7 @@ func (m *Manager) build(projects []Project, libraries []Library, old *catalog) (
 				return nil, err
 			}
 		}
-		np := &project{Project: p, dir: filepath.Join(m.dataDir, "repos", p.Name+".git"), mirror: &mirror{}, hosted: m.hostedLocal, outside: m.outsideSource}
+		np := &project{Project: p, dir: filepath.Join(m.dataDir, "repos", p.Name+".git"), mirror: &mirror{}, hosted: m.hostedLocal, outside: m.outsideSource, parses: m.parses}
 		if old != nil {
 			if was := old.projects[p.Name]; was != nil && was.URL == p.URL {
 				np.mirror = was.mirror
