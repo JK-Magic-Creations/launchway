@@ -1,4 +1,4 @@
-package eventexpr
+package expression
 
 import (
 	"bytes"
