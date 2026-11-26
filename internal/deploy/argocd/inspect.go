@@ -167,6 +167,27 @@ func (a *Agent) Inspect(ctx context.Context, j *engine.InspectJob, chunk func(st
 		ans.Text = y
 	case engine.InspectLogs:
 		return a.inspectLogs(ctx, cl, tree, j, chunk)
+	case engine.InspectEvents:
+		var p inspect.EventsParams
+		if err := json.Unmarshal(j.Params, &p); err != nil {
+			return "", err
+		}
+		ans.Events, ans.Notes, err = tree.PodEvents(p)
+		if err != nil {
+			return "", err
+		}
+	case engine.InspectDescribe:
+		var p inspect.DescribeParams
+		if err := json.Unmarshal(j.Params, &p); err != nil {
+			return "", err
+		}
+		if ans.Text, err = tree.Describe(p); err != nil {
+			return "", err
+		}
+		b := &inspect.Builder{R: cl.dynamicReader(), Red: inspect.NewRedactor()}
+		if y, err := b.Manifest(ctx, tree, podID(tree, p.Pod)); err == nil {
+			ans.Text += "\nManifest (secrets hidden):\n" + y
+		}
 	case engine.InspectControl:
 		var p inspect.ControlParams
 		if err := json.Unmarshal(j.Params, &p); err != nil {
@@ -270,4 +291,14 @@ func (a *Agent) addLastLogs(ctx context.Context, cl *Cluster, tree *inspect.Tree
 			}
 		}
 	}
+}
+
+// podID finds the node id of a pod of the tree, given its name or id.
+func podID(t *inspect.Tree, pod string) string {
+	for i := range t.Nodes {
+		if t.Nodes[i].Kind == "Pod" && (t.Nodes[i].Name == pod || t.Nodes[i].ID == pod) {
+			return t.Nodes[i].ID
+		}
+	}
+	return ""
 }

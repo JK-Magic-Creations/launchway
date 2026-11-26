@@ -37,6 +37,8 @@ const (
 	InspectManifest = "manifest"
 	InspectLogs     = "logs"
 	InspectControl  = "control"
+	InspectEvents   = "events"   // events of pods, merged
+	InspectDescribe = "describe" // one pod, in words
 )
 
 // States of an inspect request.
@@ -115,6 +117,8 @@ type InspectRequest struct {
 	Params json.RawMessage
 	Actor  string
 	Follow bool
+	// SessionLimit is, for an interactive session (see access_sessions.go), the most sessions the actor may have open.
+	SessionLimit int
 }
 
 // InspectJob is a request as a deploy runner takes it.
@@ -159,11 +163,14 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 	if open >= MaxOpenInspects {
 		return "", fmt.Errorf("%w: this Airfield already has %d requests to look at deliveries waiting; try again in a moment", ErrConflict, open)
 	}
+	if err := e.checkSessionLimits(rq, now); err != nil {
+		return "", err
+	}
 	if rq.Follow {
-		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
+		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
 			return "", err
 		}
-		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND follow = 1 AND state IN ('pending','taken') AND seen_at > ?`, rq.Target.Target, now-int64(InspectIdle/time.Millisecond)).Scan(&streams); err != nil {
+		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Target.Target, now-int64(InspectIdle/time.Millisecond)).Scan(&streams); err != nil {
 			return "", err
 		}
 		if mine >= MaxStreamsPerUser {
@@ -198,7 +205,8 @@ func (e *Engine) purgeInspectNow(now int64) {
 	cut := now - int64(24*time.Hour/time.Millisecond)
 	unlock := e.writeLock()
 	defer unlock()
-	_, _ = e.db.Exec(`DELETE FROM inspect_chunks WHERE request_id IN (SELECT id FROM inspect_requests WHERE created_at < ?)`, cut)
+	_, _ = e.db.Exec(`DELETE FROM inspect_chunks WHERE request_id IN (SELECT id FROM inspect_requests WHERE created_at < ?)
+		OR request_id IN (SELECT id || '.in' FROM inspect_requests WHERE created_at < ?)`, cut, cut)
 	_, _ = e.db.Exec(`DELETE FROM inspect_requests WHERE created_at < ?`, cut)
 	// A request nobody took, or whose runner went away, ends.
 	_, _ = e.db.Exec(`UPDATE inspect_requests SET state = 'canceled', error = 'no deploy runner answered', done_at = ? WHERE state = 'pending' AND created_at < ?`, now, now-int64(2*time.Minute/time.Millisecond))
@@ -265,6 +273,9 @@ func (e *Engine) tryTakeInspect(r RunnerInfo, targets []string) (*InspectJob, er
 		until := now + int64(InspectTakeFor/time.Millisecond)
 		if j.Follow {
 			until = now + int64(InspectFollowFor/time.Millisecond)
+		}
+		if IsSessionKind(j.Kind) {
+			until = now + int64(sessionLife(j.Params)/time.Millisecond)
 		}
 		unlock := e.writeLock()
 		res, err := e.db.Exec(`UPDATE inspect_requests SET state = 'taken', runner = ?, taken_until = ? WHERE id = ? AND state = 'pending'`, nonEmpty(r.Name, r.ID), until, j.ID)
