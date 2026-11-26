@@ -99,7 +99,10 @@ func (w *writer) node(n node) error {
 		return w.path(x)
 	case *unary:
 		w.sb.WriteByte('!')
-		return w.operand(x.x)
+		if w.to == ToExprText {
+			return w.operand(x.x)
+		}
+		return w.group(x.x)
 	case *call:
 		return w.call(x)
 	case *binary:
@@ -220,6 +223,10 @@ func (w *writer) binary(b *binary) error {
 // old language required; CEL's operators insist on it themselves.
 func (w *writer) operand(n node) error {
 	if w.to != ToExprText {
+		// A comparison binds tighter than && and ||, so it needs no brackets there.
+		if b, ok := n.(*binary); ok && b.op != "&&" && b.op != "||" {
+			return w.node(n)
+		}
 		return w.group(n)
 	}
 	if l, ok := n.(*lit); ok {

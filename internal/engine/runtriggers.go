@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // The kinds of result trigger.
@@ -37,6 +38,9 @@ type RunTrigger struct {
 	Enabled          bool              `json:"enabled"`
 	CreatedAt        int64             `json:"created_at"`
 	CreatedBy        string            `json:"created_by"`
+	// LegacyExpressions is true while the filter or the mapping is still in the old syntax, which is so only if it
+	// could not be converted (schema 71). Such a trigger starts nothing until it is made again.
+	LegacyExpressions bool `json:"legacy_expressions,omitempty"`
 }
 
 // RunTriggerAllow is an upstream project's permission for a downstream one.
@@ -158,6 +162,11 @@ func (e *Engine) CreateRunTrigger(t RunTrigger) (*RunTrigger, error) {
 		}
 		return nil, err
 	}
+	if e.knows(schemaExpressions) {
+		if err := store.RunTriggerExpressionsCurrent(e.db, t.ID); err != nil {
+			return nil, err
+		}
+	}
 	return &t, nil
 }
 
@@ -166,10 +175,11 @@ const runTriggerColumns = `id, project, name, kind, upstream_project, upstream_p
 func scanRunTrigger(rows interface{ Scan(...any) error }) (RunTrigger, error) {
 	var t RunTrigger
 	var mapping string
-	var en int
-	if err := rows.Scan(&t.ID, &t.Project, &t.Name, &t.Kind, &t.UpstreamProject, &t.UpstreamPipeline, &t.When, &t.Filter, &t.Ref, &mapping, &en, &t.CreatedAt, &t.CreatedBy); err != nil {
+	var en, exprVersion int
+	if err := rows.Scan(&t.ID, &t.Project, &t.Name, &t.Kind, &t.UpstreamProject, &t.UpstreamPipeline, &t.When, &t.Filter, &t.Ref, &mapping, &en, &t.CreatedAt, &t.CreatedBy, &exprVersion); err != nil {
 		return t, err
 	}
+	t.LegacyExpressions = exprVersion < 2
 	t.Enabled = en == 1
 	t.Mapping = map[string]string{}
 	_ = json.Unmarshal([]byte(mapping), &t.Mapping)
@@ -190,7 +200,7 @@ func (e *Engine) runTriggersWhere(where string, arg string) ([]RunTrigger, error
 	if !e.knows(schemaEvents) {
 		return []RunTrigger{}, nil
 	}
-	rows, err := e.db.Query(`SELECT `+runTriggerColumns+` FROM run_triggers WHERE `+where+` ORDER BY name`, arg)
+	rows, err := e.db.Query(`SELECT `+runTriggerColumns+`, `+e.exprVersionColumn()+` FROM run_triggers WHERE `+where+` ORDER BY name`, arg)
 	if err != nil {
 		return nil, err
 	}

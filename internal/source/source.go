@@ -224,6 +224,10 @@ func NewManagerWithLibraries(eng *engine.Engine, dataDir string, projects []Proj
 	}
 	m.cat.Store(cat)
 	removeStaleSaves(dataDir, time.Hour)
+	// Definitions saved before filters became CEL and mappings became expr are converted once (schema 71).
+	if _, _, err := ConvertSavedExpressions(eng, log); err != nil {
+		return nil, fmt.Errorf("converting saved expressions: %w", err)
+	}
 	return m, nil
 }
 
