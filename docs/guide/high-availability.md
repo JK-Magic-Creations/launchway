@@ -32,7 +32,7 @@ PostgreSQL this mode is on only while every connection of the database role is k
 supports it. Each server names its connections `launchway-s<schema>`, and any other connection of the same role (a
 server of an older release, `psql`, a backup job) turns the mode off while it is connected: pushes then start only
 the default pipeline, as before. Give the servers their own database role, so that other sessions do not turn it
-off. The servers must connect directly: a pooler in transaction mode hides the connection's name, and the mode stays
+off. The servers must connect directly: a connection pool in transaction mode hides the connection's name, and the mode stays
 off.
 
 ## Riding through a short database outage

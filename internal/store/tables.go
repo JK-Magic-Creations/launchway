@@ -74,6 +74,7 @@ var Tables = []Table{
 	{Name: "run_queue", Class: Pending, Stage: "S2", Why: "run"},
 	{Name: "run_variables", Class: Pending, Stage: "S2", Why: "run"},
 	{Name: "refs_seen", Class: Pending, Stage: "S2", Why: "project name"},
+	{Name: "push_pipelines", Class: Pending, Stage: "S2", Why: "project name"},
 	{Name: "push_decisions", Class: Pending, Stage: "S2", Why: "project name"},
 	{Name: "events", Class: Pending, Stage: "S2", Why: "run"},
 	{Name: "steps", Class: Pending, Stage: "S2", Why: "run"},
