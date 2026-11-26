@@ -147,6 +147,7 @@ func (s *Server) mainRoutes() []route {
 		{"POST /api/runner/v1/logs", runnerOnly, "", s.logs},
 		{"POST /api/runner/v1/finish", runnerOnly, "", s.once(s.finish)},
 		{"POST /api/runner/v1/runs", runnerOnly, "", s.runInfos},
+		{"POST /api/runner/v1/warm", runnerOnly, "", s.warm},
 		{"POST /api/runner/v1/leave", runnerOnly, "", s.leave},
 		{"POST /api/runner/v1/deploy/lease", runnerOnly, "", s.deployLease},
 		{"POST /api/runner/v1/deploy/watch", runnerOnly, "", s.deployWatch},
