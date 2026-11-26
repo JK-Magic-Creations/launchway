@@ -349,6 +349,7 @@ The body is optional: `{"comment": "Looks good"}`. Answers `{"ok": true}`. An ap
 | Route | Access | Audit | What it does |
 |---|---|---|---|
 | `GET /api/v1/projects/{name}/pipeline` | `project-viewer` | — | The pipeline file at the tip of `?ref=` (default: the default branch). |
+| `GET /api/v1/projects/{name}/pipelines` | `project-viewer` | — | Every pipeline file at the tip of `?ref=` (default: the default branch): key, path, name, kinds of trigger and the problem of a file that cannot be used. |
 | `POST /api/v1/projects/{name}/pipeline` | `project-operator` | `pipeline.save` | Commits pipeline text to the Flight's repository, as the caller. |
 | `POST /api/v1/projects/{name}/draft-runs` | `project-draft` | `run.draft` | Runs pipeline text that is not in Git against a branch. |
 | `POST /api/v1/validate` | `any-viewer` | — | Checks pipeline text without running it. With `?project=NAME` it checks it for that Flight too, and a valid pipeline may come back with `warnings` (for example, a pull-request filter by target branch in a Flight with no forge connection). |

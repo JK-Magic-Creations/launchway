@@ -855,7 +855,7 @@ func (s *Server) runPipelineFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "the pipeline file is only kept for runs from a Git {project}")
 		return
 	}
-	text, err := s.Projects.ReadPipeline(r.Context(), d.Project, d.SHA)
+	text, err := s.Projects.ReadPipeline(r.Context(), d.Project, d.SHA, d.PipelineFile)
 	if err != nil {
 		s.fail(w, fmt.Errorf("%w: %v", engine.ErrNotFound, err))
 		return

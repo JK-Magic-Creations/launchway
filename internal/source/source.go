@@ -674,22 +674,6 @@ func (p *project) listRefs(ctx context.Context, prefixes ...string) ([]Ref, erro
 	return refs, nil
 }
 
-// ReadPipeline returns the pipeline file at a commit, for showing in the UI.
-func (m *Manager) ReadPipeline(ctx context.Context, name, sha string) (string, error) {
-	p := m.c().projects[name]
-	if p == nil {
-		return "", fmt.Errorf("%w: project %s", engine.ErrNotFound, name)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, path := range PipelinePaths {
-		if data, err := gitOut(ctx, p.dir, "show", sha+":"+path); err == nil {
-			return data, nil
-		}
-	}
-	return "", ErrNoPipeline
-}
-
 // remoteEnv is the Git environment for talking to a remote: for a network
 // address, only the protocols the egress policy allows, no redirects, and
 // the checked address pinned (see internal/egress). A path on the server was

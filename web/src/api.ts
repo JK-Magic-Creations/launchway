@@ -965,11 +965,11 @@ export const api = {
   projects: (background = false) => call<Project[]>("GET", "/api/v1/projects", undefined, { background }),
   project: (name: string) => call<Project>("GET", `/api/v1/projects/${encodeURIComponent(name)}`),
   refs: (name: string) => call<Ref[]>("GET", `/api/v1/projects/${name}/refs`),
-  pipeline: (name: string, ref: string) =>
-    call<PipelineFile>("GET", `/api/v1/projects/${encodeURIComponent(name)}/pipeline?ref=${encodeURIComponent(ref)}`),
-  draftRun: (name: string, ref: string, pipeline: string, libraries?: LibraryOverrides) =>
-    call<RunSummary>("POST", `/api/v1/projects/${encodeURIComponent(name)}/draft-runs`, { ref, pipeline, libraries }),
-  savePipeline: (name: string, req: SaveRequest) =>
+  pipeline: (name: string, ref: string, file = "") =>
+    call<PipelineFile>("GET", `/api/v1/projects/${encodeURIComponent(name)}/pipeline?ref=${encodeURIComponent(ref)}${file ? `&file=${encodeURIComponent(file)}` : ""}`),
+  draftRun: (name: string, ref: string, pipeline: string, libraries?: LibraryOverrides, file?: string) =>
+    call<RunSummary>("POST", `/api/v1/projects/${encodeURIComponent(name)}/draft-runs`, { ref, pipeline, libraries, file: file || undefined }),
+  savePipeline: (name: string, req: SaveRequest & { file?: string }) =>
     call<SaveResult>("POST", `/api/v1/projects/${encodeURIComponent(name)}/pipeline`, req),
   startRun: (name: string, ref: string, libraries?: LibraryOverrides) =>
     call<RunSummary>("POST", `/api/v1/projects/${encodeURIComponent(name)}/runs`, { ref, libraries }),

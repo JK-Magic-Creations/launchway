@@ -134,7 +134,7 @@ func TestDraftAgainstBranchTip(t *testing.T) {
 	if text.Text != edited {
 		t.Fatalf("kept %q", text.Text)
 	}
-	if got, _ := m.ReadPipeline(ctx, "app", tip); got != pl {
+	if got, _ := m.ReadPipeline(ctx, "app", tip, ""); got != pl {
 		t.Fatalf("the file in Git changed: %q", got)
 	}
 

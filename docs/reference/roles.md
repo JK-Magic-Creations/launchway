@@ -161,6 +161,7 @@ Generated from the route table. "yes" means a person with that role on the Fligh
 | `POST /api/v1/runs/{id}/steps/{step}/approve` | run-operator | no | yes | yes | the operator role on the Airfield, if the approval names a deployment; not the Sortie's starter unless `approvals.allow_self` |
 | `POST /api/v1/runs/{id}/steps/{step}/reject` | run-operator | no | yes | yes | the operator role on the Airfield, if the approval names a deployment |
 | `GET /api/v1/projects/{name}/pipeline` | project-viewer | yes | yes | yes |  |
+| `GET /api/v1/projects/{name}/pipelines` | project-viewer | yes | yes | yes |  |
 | `POST /api/v1/projects/{name}/pipeline` | project-operator | no | yes | yes | `force: true` needs admin on the Flight; the Flight needs `push:` |
 | `POST /api/v1/projects/{name}/draft-runs` | project-draft | no | yes | yes | the role `drafts.allow` names (operator by default) |
 | `POST /api/v1/validate` | any-viewer | yes | yes | yes | the role on any Flight; `?project=` must be visible |

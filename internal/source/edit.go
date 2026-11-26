@@ -103,6 +103,17 @@ type PipelineFile struct {
 // empty ref means the default branch. A commit without a pipeline file gives
 // a starter pipeline with Exists false.
 func (m *Manager) ReadPipelineFile(ctx context.Context, name, ref string) (*PipelineFile, error) {
+	return m.ReadPipelineFileOf(ctx, name, ref, "")
+}
+
+// ReadPipelineFileOf is ReadPipelineFile for one of the repository's pipeline
+// files: key "" is the default file, else a file in .launchway/pipelines/. A
+// key with no file yet gives a starter with Exists false and the path the file
+// would have.
+func (m *Manager) ReadPipelineFileOf(ctx context.Context, name, ref, key string) (*PipelineFile, error) {
+	if err := checkPipelineKey(key); err != nil {
+		return nil, err
+	}
 	p := m.c().projects[name]
 	if p == nil {
 		return nil, fmt.Errorf("%w: project %s", engine.ErrNotFound, name)
@@ -114,9 +125,9 @@ func (m *Manager) ReadPipelineFile(ctx context.Context, name, ref string) (*Pipe
 		return nil, err
 	}
 	f := &PipelineFile{Ref: r.Name, Kind: r.Kind, SHA: r.SHA, Subject: r.Subject, Author: r.Author, CommittedAt: r.CommittedAt}
-	f.Path, f.Text, err = p.fileAt(ctx, r.SHA)
+	f.Path, f.Text, err = p.fileOf(ctx, r.SHA, key)
 	switch {
-	case errors.Is(err, ErrNoPipeline) && p.Pipeline != nil:
+	case errors.Is(err, ErrNoPipeline) && p.Pipeline != nil && key == "":
 		f.Configured = true
 		text, _, cerr := p.configuredAt(ctx, r.SHA)
 		switch {
@@ -187,6 +198,9 @@ type DraftRequest struct {
 	// Inputs are values for the pipeline's inputs; those not given take
 	// their defaults.
 	Inputs map[string]string
+	// File is the key of the pipeline file the text is an edit of; empty is
+	// the default. It is only recorded with the run.
+	File string
 }
 
 // StartDraft checks the text with the same parser as every pipeline, finds
@@ -198,6 +212,9 @@ func (m *Manager) StartDraft(ctx context.Context, d DraftRequest) (*engine.RunSu
 		return nil, fmt.Errorf("%w: project %s", engine.ErrNotFound, d.Project)
 	}
 	if err := CheckOverrides(d.Libraries); err != nil {
+		return nil, err
+	}
+	if err := checkPipelineKey(d.File); err != nil {
 		return nil, err
 	}
 	pl, err := pipeline.Parse([]byte(d.Text))
@@ -216,7 +233,7 @@ func (m *Manager) StartDraft(ctx context.Context, d DraftRequest) (*engine.RunSu
 	}
 	t := trigger(r, pipeline.EventDraft, d.Actor)
 	t.Inputs = vals
-	return m.createRun(ctx, engine.NewRun{Project: d.Project, Pipeline: pl, Trigger: t,
+	return m.createRun(ctx, engine.NewRun{Project: d.Project, Pipeline: pl, PipelineFile: d.File, Trigger: t,
 		Source: engine.Source{Kind: "git", URL: p.URL, Libraries: libs}, Draft: &engine.Draft{Text: d.Text, Secrets: d.Secrets}}, rec)
 }
 
@@ -235,6 +252,9 @@ type SaveRequest struct {
 	BaseRef string // the branch the text was opened from
 	BaseSHA string // the commit it was opened at, which must still be the branch's tip
 	Text    string
+	// File is the key of the pipeline file to save: empty for the default
+	// one, else a file in .launchway/pipelines/, made if it is new.
+	File    string
 	Message string // the commit message; DefaultCommitMessage if empty
 	// Branch is where to commit: empty for a new branch named after the
 	// author and the time, or BaseRef to commit to it directly, which the
@@ -304,6 +324,9 @@ func (m *Manager) Save(ctx context.Context, req SaveRequest) (*SaveResult, error
 	if req.BaseRef == "" {
 		return nil, fmt.Errorf("%w: base_ref must name the branch the text was opened from", engine.ErrInvalid)
 	}
+	if err := checkPipelineKey(req.File); err != nil {
+		return nil, err
+	}
 	direct := false
 	switch req.Branch {
 	case "":
@@ -350,7 +373,7 @@ func (m *Manager) Save(ctx context.Context, req SaveRequest) (*SaveResult, error
 	}
 	var file string
 	if err == nil {
-		file, _, err = p.fileAt(ctx, base.SHA)
+		file, _, err = p.fileOf(ctx, base.SHA, req.File)
 		if errors.Is(err, ErrNoPipeline) {
 			err = nil
 		}
