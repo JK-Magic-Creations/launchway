@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"cel.dev/cel-go/cel"
+	celast "cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/functions"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
@@ -44,6 +45,9 @@ func CompileDecision(env *Env, text string) (*Decision, error) {
 	if iss.Err() != nil {
 		return nil, fmt.Errorf("%s", iss.Err())
 	}
+	if err := literalPatterns(ast); err != nil {
+		return nil, err
+	}
 	if t := ast.OutputType(); !t.IsAssignableType(cel.BoolType) && t != cel.DynType {
 		return nil, fmt.Errorf("it gives %s, and a decision must give true or false", t)
 	}
@@ -60,12 +64,9 @@ func CompileDecision(env *Env, text string) (*Decision, error) {
 func (d *Decision) Evaluate(ctx context.Context, vars map[string]any) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, EvalTimeout)
 	defer cancel()
-	release, err := acquire(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer release()
-	prg, err := d.program(newMeter(ctx))
+	m := newMeter(ctx)
+	defer m.finish()
+	prg, err := d.program(m)
 	if err != nil {
 		return false, err
 	}
@@ -213,3 +214,33 @@ func (helperCost) CallCost(function, _ string, args []ref.Val, _ ref.Val) *uint6
 }
 
 var _ interpreter.ActualCostEstimator = helperCost{}
+
+// MaxPattern is the longest regular expression an expression may carry.
+const MaxPattern = 1024
+
+// literalPatterns refuses a matches whose pattern is not written in the expression: a pattern that comes from the
+// body could be as large and as costly as a sender likes.
+func literalPatterns(a *cel.Ast) error {
+	var bad error
+	celast.PreOrderVisit(a.NativeRep().Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if bad != nil || e.Kind() != celast.CallKind || e.AsCall().FunctionName() != "matches" {
+			return
+		}
+		c := e.AsCall()
+		args := c.Args()
+		if c.IsMemberFunction() {
+			args = args[:1]
+		} else if len(args) == 2 {
+			args = args[1:]
+		}
+		for _, p := range args {
+			lit := p.Kind() == celast.LiteralKind
+			if !lit {
+				bad = errors.New("matches takes a pattern written in the expression, not one taken from the body")
+			} else if s, ok := p.AsLiteral().Value().(string); !ok || len(s) > MaxPattern {
+				bad = fmt.Errorf("a pattern of matches is text of at most %d bytes", MaxPattern)
+			}
+		}
+	}))
+	return bad
+}

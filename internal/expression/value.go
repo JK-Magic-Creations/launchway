@@ -67,6 +67,9 @@ func CompileValue(env *Env, text string) (*Value, error) {
 	if err != nil {
 		return nil, errors.New(strings.ReplaceAll(err.Error(), "\n", " "))
 	}
+	if nest.pattern {
+		return nil, fmt.Errorf("matches takes a pattern written in the expression, of at most %d bytes, and not one taken from the body", MaxPattern)
+	}
 	if nest.found {
 		return nil, errors.New("a loop (all, map, filter, count...) inside another loop is not allowed: it would work on every pair of items")
 	}
@@ -84,7 +87,7 @@ func CompileValue(env *Env, text string) (*Value, error) {
 // (matches, in, ==, +...) and builtins (uniq, sort, split...) do not, so each of their operands is passed through
 // __pass, which charges for its size and gives it back, and the body of every loop is passed through __tick, which
 // looks at the clock and charges a unit for each turn. A loop is then stopped within one turn of the limit.
-type rewriter struct{ found bool }
+type rewriter struct{ found, pattern bool }
 
 // meterNames are the functions the rewriter adds; an author has no use for them.
 const (
@@ -95,6 +98,11 @@ const (
 func (r *rewriter) Visit(node *ast.Node) {
 	switch x := (*node).(type) {
 	case *ast.BinaryNode:
+		if x.Operator == "matches" {
+			if s, ok := x.Right.(*ast.StringNode); !ok || len(s.Value) > MaxPattern {
+				r.pattern = true
+			}
+		}
 		switch x.Operator {
 		case "&&", "||", "??":
 		default:
@@ -202,18 +210,17 @@ func meterType() any {
 	return reflect.Zero(reflect.FuncOf([]reflect.Type{ctxType, anyType}, []reflect.Type{anyType, errType}, false)).Interface()
 }
 
-// meterPass is __pass (charge for the size of the value) or __tick (charge a unit and look at the clock).
-func meterPass(sized bool) func(...any) (any, error) {
+// meterPass is __pass (charge for the size of the value) or __tick (the same, for what a turn of a loop gives, and
+// look at the clock).
+func meterPass(_ bool) func(...any) (any, error) {
 	return func(args ...any) (any, error) {
 		ctx, ok := args[0].(context.Context)
 		if !ok || len(args) != 2 {
 			return nil, errors.New("the evaluation's own functions are not for expressions")
 		}
 		m := meterOf(ctx)
-		if sized {
-			return args[1], m.charge(args[1])
-		}
-		return args[1], m.charge()
+		// A turn of a loop is charged for what it gives: a loop that makes a large value for every item stops early.
+		return args[1], m.charge(args[1])
 	}
 }
 
@@ -232,25 +239,27 @@ func exprHelper(h helper) func(...any) (any, error) {
 func (v *Value) Evaluate(ctx context.Context, vars map[string]any) (out any, err error) {
 	ctx, cancel := context.WithTimeout(ctx, EvalTimeout)
 	defer cancel()
-	release, err := acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
+	m := newMeter(ctx)
+	defer m.finish()
 	env := v.env.activation(vars)
-	env["ctx"] = context.WithValue(ctx, meterKey{}, newMeter(ctx))
+	env["ctx"] = context.WithValue(ctx, meterKey{}, m)
 	defer func() {
 		if r := recover(); r != nil {
 			out, err = nil, fmt.Errorf("the expression failed: %v", r)
 		}
 	}()
-	m := &vm.VM{MemoryBudget: memoryBudget}
-	out, err = m.Run(v.prg, env)
+	machine := &vm.VM{MemoryBudget: memoryBudget}
+	out, err = machine.Run(v.prg, env)
 	if err != nil {
 		return nil, evalError(err)
 	}
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("%w: it took longer than %v", ErrLimit, EvalTimeout)
+	}
+	// The answer is looked at before anything turns it into text: a list of references to one large value would be
+	// small now and gigabytes as JSON.
+	if _, ok := sizeUpTo(out, MaxResult); !ok {
+		return nil, fmt.Errorf("%w: the answer is larger than %d bytes", ErrLimit, MaxResult)
 	}
 	return out, nil
 }

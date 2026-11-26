@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"time"
 )
 
 // A meter is the account of one evaluation. Every helper charges it for the
@@ -15,16 +16,38 @@ import (
 // do not see inside a helper). When the work or the time is spent, the next
 // helper call fails and the evaluation ends with ErrLimit.
 type meter struct {
-	ctx  context.Context
-	left int
+	ctx   context.Context
+	left  int
+	start time.Time
+	// held is the place the evaluation took once it passed the thresholds below (nil while it has none).
+	held func()
 }
+
+// An evaluation takes no place to run in until it has looked at more than promoteWork bytes of values or run for
+// longer than promoteAfter. Ordinary expressions, which are over in microseconds, then share nothing with each other
+// and wait for nothing; only an expensive one takes a place, from the process-wide pool and its owner's share.
+const (
+	promoteWork  = 256 << 10
+	promoteAfter = 5 * time.Millisecond
+)
+
+// MaxResult is the largest answer an expr evaluation may give, in bytes.
+const MaxResult = 1 << 20
 
 // MaxWork is the work one evaluation may do inside helpers, in units of about one byte looked at.
 const MaxWork = 8 << 20
 
 type meterKey struct{}
 
-func newMeter(ctx context.Context) *meter { return &meter{ctx: ctx, left: MaxWork} }
+func newMeter(ctx context.Context) *meter { return &meter{ctx: ctx, left: MaxWork, start: time.Now()} }
+
+// finish gives back the place the evaluation took, if it took one.
+func (m *meter) finish() {
+	if m.held != nil {
+		m.held()
+		m.held = nil
+	}
+}
 
 func meterOf(ctx context.Context) *meter {
 	if m, ok := ctx.Value(meterKey{}).(*meter); ok {
@@ -33,9 +56,9 @@ func meterOf(ctx context.Context) *meter {
 	return newMeter(ctx)
 }
 
-// slots bounds the evaluations that run at the same moment in this process, so that a flood of calls cannot take
-// every processor; owners bounds those of one project (or whoever the caller names with WithOwner) to a few, so that
-// one project's hostile expression cannot take every place from the others.
+// slots bounds the expensive evaluations that run at the same moment in this process (see promoteWork), so that a flood
+// of them cannot take every processor; owners bounds those of one owner to a few, so that one tenant's hostile
+// expression cannot take every place from the others.
 var (
 	slots  = make(chan struct{}, 2*runtime.NumCPU()+2)
 	owners sync.Map // name -> chan struct{} of capacity PerOwner
@@ -46,7 +69,9 @@ const PerOwner = 2
 
 type ownerKey struct{}
 
-// WithOwner names who an evaluation is for (a project), for the limit on evaluations at once.
+// WithOwner names who an evaluation is for, for the limit on expensive evaluations at once. The owner is the tenant:
+// the Base, once event sources and triggers belong to one (stage S2 of the wall, docs/development/the-wall.md); until
+// then the project. Keyed on the project alone, a tenant with many projects would have that many shares.
 func WithOwner(ctx context.Context, owner string) context.Context {
 	return context.WithValue(ctx, ownerKey{}, owner)
 }
@@ -100,6 +125,13 @@ func (m *meter) charge(vs ...any) error {
 	}
 	if m.left < 0 {
 		return fmt.Errorf("%w: it worked on more than %d bytes of values", ErrLimit, MaxWork)
+	}
+	if m.held == nil && (MaxWork-m.left > promoteWork || time.Since(m.start) > promoteAfter) {
+		release, err := acquire(m.ctx)
+		if err != nil {
+			return err
+		}
+		m.held = release
 	}
 	return nil
 }

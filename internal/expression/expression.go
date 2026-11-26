@@ -29,6 +29,7 @@ package expression
 import (
 	"container/list"
 	"fmt"
+	"hash/fnv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -115,7 +116,15 @@ func (e *Env) activation(vars map[string]any) map[string]any {
 
 // cache keeps compiled programs, so that many pipelines using the same
 // expression compile it once. It is bounded; the least recently used goes.
+// It is split into shards, each with its own lock, so that evaluations of
+// different expressions on many processors do not wait for one another.
 type cache struct {
+	shards [cacheShards]shard
+}
+
+const cacheShards = 16
+
+type shard struct {
 	mu    sync.Mutex
 	order *list.List
 	items map[string]*list.Element
@@ -126,38 +135,59 @@ type cacheEntry struct {
 	val any
 }
 
-var programs = &cache{order: list.New(), items: map[string]*list.Element{}}
+var programs = newCache()
+
+func newCache() *cache {
+	c := &cache{}
+	for i := range c.shards {
+		c.shards[i] = shard{order: list.New(), items: map[string]*list.Element{}}
+	}
+	return c
+}
+
+func (c *cache) shardOf(key string) *shard {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	return &c.shards[h.Sum32()%cacheShards]
+}
 
 func (c *cache) get(key string) (any, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if el, ok := c.items[key]; ok {
-		c.order.MoveToFront(el)
+	s := c.shardOf(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if el, ok := s.items[key]; ok {
+		s.order.MoveToFront(el)
 		return el.Value.(*cacheEntry).val, true
 	}
 	return nil, false
 }
 
 func (c *cache) put(key string, val any) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if el, ok := c.items[key]; ok {
-		c.order.MoveToFront(el)
+	s := c.shardOf(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if el, ok := s.items[key]; ok {
+		s.order.MoveToFront(el)
 		return
 	}
-	c.items[key] = c.order.PushFront(&cacheEntry{key, val})
-	for c.order.Len() > CacheSize {
-		last := c.order.Back()
-		c.order.Remove(last)
-		delete(c.items, last.Value.(*cacheEntry).key)
+	s.items[key] = s.order.PushFront(&cacheEntry{key, val})
+	for s.order.Len() > CacheSize/cacheShards {
+		last := s.order.Back()
+		s.order.Remove(last)
+		delete(s.items, last.Value.(*cacheEntry).key)
 	}
 }
 
 // CacheLen is how many compiled expressions are kept now.
 func CacheLen() int {
-	programs.mu.Lock()
-	defer programs.mu.Unlock()
-	return programs.order.Len()
+	n := 0
+	for i := range programs.shards {
+		s := &programs.shards[i]
+		s.mu.Lock()
+		n += s.order.Len()
+		s.mu.Unlock()
+	}
+	return n
 }
 
 func cacheKey(l Language, env *Env, text string) string {

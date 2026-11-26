@@ -83,7 +83,9 @@ An expression is evaluated with no side effects and no input or output.
 | the work inside helpers | 8 MiB of values looked at by all the helper calls of one evaluation together: each call is charged for the size of what it is given, so calling a helper again and again on a large body stops |
 | a text a helper makes | 64 KiB (`lower`, `upper`, `trim`, `text`, `join`) |
 | loops in expr | a loop (`all`, `map`, `filter`, `count`...) may not contain another loop |
-| evaluations at once | a few for each processor of the server, and at most 2 for each project, so that one project cannot take every place; the rest wait their turn, within the time limit |
+| the answer of an expr expression | 1 MiB, checked before it becomes text |
+| patterns | `matches` takes a pattern written in the expression, of at most 1 KiB, in both languages; a pattern taken from the body is refused when the expression is saved |
+| expensive evaluations at once | an ordinary expression takes no place and waits for nothing. One that has looked at more than 256 KiB of values or run for more than 5 ms takes a place: a few for each processor of the server, and at most 2 for each tenant (each project, until Bases own them), so that one tenant cannot take every place; if none is free within the time limit it fails as busy |
 | the body of an event | the source's limit: 64 KiB by default, at most 1 MiB |
 
 expr's builtin functions are limited to those that are deterministic and bounded: the clock (`now`, `date`, `duration`,

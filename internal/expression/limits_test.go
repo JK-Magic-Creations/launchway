@@ -274,3 +274,69 @@ func TestOneOwnerCannotTakeEveryPlace(t *testing.T) {
 		r()
 	}
 }
+
+func TestAnswersAreBoundedBeforeTheyBecomeText(t *testing.T) {
+	v := bigBody(3000)
+	v["body"].(map[string]any)["text"] = strings.Repeat("x", 200000)
+	for _, text := range []string{`map(body.items, body.text)`, `map(body.items, body.items)`} {
+		x, err := CompileValue(EventEnv, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if _, err := x.Text(context.Background(), v); !errors.Is(err, ErrLimit) {
+			t.Errorf("%s: %v", text, err)
+		}
+		if d := time.Since(start); d > 600*time.Millisecond {
+			t.Errorf("%s took %v", text, d)
+		}
+	}
+}
+
+func TestPatternsAreWrittenInTheExpression(t *testing.T) {
+	for _, text := range []string{`body.text matches body.pattern`, `body.text matches "` + strings.Repeat("a", MaxPattern+1) + `"`} {
+		if _, err := CompileValue(EventEnv, text); err == nil {
+			t.Errorf("expr accepted %.40s", text)
+		}
+	}
+	for _, text := range []string{`body.text.matches(body.pattern)`, `matches(body.text, body.pattern)`, `body.text.matches("` + strings.Repeat("a", MaxPattern+1) + `")`} {
+		if _, err := CompileDecision(EventEnv, text); err == nil {
+			t.Errorf("CEL accepted %.40s", text)
+		}
+	}
+	if x, err := CompileValue(EventEnv, `body.text matches "^a+$"`); err != nil {
+		t.Fatal(err)
+	} else if got, err := x.Text(context.Background(), map[string]any{"body": map[string]any{"text": "aaa"}}); err != nil || got != "true" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if d, err := CompileDecision(EventEnv, `body.text.matches("^a+$") && matches(body.text, "a")`); err != nil {
+		t.Fatal(err)
+	} else if ok, err := d.Evaluate(context.Background(), map[string]any{"body": map[string]any{"text": "aaa"}}); err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+}
+
+// Ordinary expressions take no place from the pool: with every place taken, one still runs at once, and an expensive one waits.
+func TestOrdinaryEvaluationsTakeNoPlace(t *testing.T) {
+	var held []func()
+	for i := 0; i < cap(slots); i++ {
+		r, err := acquire(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, r)
+	}
+	defer func() {
+		for _, r := range held {
+			r()
+		}
+	}()
+	d, _ := CompileDecision(EventEnv, `eq(at(body, "a"), 1)`)
+	if ok, err := d.Evaluate(context.Background(), map[string]any{"body": map[string]any{"a": 1.0}}); err != nil || !ok {
+		t.Fatalf("an ordinary decision waited for a place: %v %v", ok, err)
+	}
+	x, _ := CompileValue(EventEnv, `join(map(body.items, text(#.n)), ",")`)
+	if _, err := x.Evaluate(context.Background(), bigBody(8000)); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("an expensive evaluation went on without a place: %v", err)
+	}
+}
