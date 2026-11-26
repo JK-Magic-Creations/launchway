@@ -1294,7 +1294,7 @@ func (e *Engine) reaper(ctx context.Context) {
 				e.pruneTests()
 				e.pruneCoverage()
 				e.pruneFindings()
-				e.pruneArtifacts()
+				e.pruneStored(ctx)
 				e.PruneTriggers(now.Add(-7 * 24 * time.Hour).UnixMilli())
 			}
 		}
