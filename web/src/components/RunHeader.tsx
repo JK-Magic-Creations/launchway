@@ -15,6 +15,7 @@ import { Band } from "../kit/layout";
 import { Icon } from "../kit/Icon";
 import { failing } from "./Tests";
 import { terms } from "../terms";
+import { pipelinePath, runFileKey } from "../pipelineFiles";
 import { RunEstimateLine } from "./Estimate";
 
 /** How much of a run's detail shows: the summary, or everything the page knows. Engineers set it once. */
@@ -98,6 +99,7 @@ export function RunHeader({ run, now, done, live, density, onDensity, select, wa
             <span className="meta"><strong><EntityLink kind="project" name={run.project} /></strong> #{run.number}</span>
             {refLabel(run) && <span className="meta" title={run.ref}><BranchIcon />{refLabel(run)}</span>}
             {run.sha && <span className="meta mono" title={run.sha}><CommitIcon />{shortSha(run.sha)}</span>}
+            {runFileKey(run) && <span className="meta mono" title="The pipeline file this run is of">{pipelinePath(runFileKey(run))}</span>}
             <span className="meta">{starterLabel(run)}</span>
             {run.lane && <span className="meta" title={terms().say("This {run}'s pipeline has a lane: its {runs} take turns")}>lane {run.lane.label}</span>}
             <span className="meta" title={clock(run.created_at)}>{ago(run.created_at, now)}</span>
