@@ -19,6 +19,10 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	} else {
 		out["schema"] = map[string]int{"code": schema.Code}
 	}
+	if why := s.Engine.PipelineModeBlockers(); len(why) > 0 {
+		// Several pipelines in one repository are off: say which connections of the database role keep them off.
+		out["several_pipelines"] = map[string]any{"on": false, "blocked_by": why}
+	}
 	if s.Auth != nil {
 		s.localInfo(out)
 	} else {

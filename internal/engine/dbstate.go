@@ -58,7 +58,7 @@ func (e *Engine) DatabaseState(ctx context.Context) (DatabaseState, error) {
 func InspectDatabase(ctx context.Context, addr string, wait time.Duration) (DatabaseState, error) {
 	var d *dbx
 	if isPostgres(addr) {
-		db, err := sql.Open("pgx", addr)
+		db, err := sql.Open("pgx", withApplicationName(addr))
 		if err != nil {
 			return DatabaseState{}, err
 		}

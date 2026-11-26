@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 // ErrCannotSeeServers means this build's own connection does not show its
@@ -46,33 +47,57 @@ func withApplicationName(addr string) string {
 // running. SQLite has one process, so none. It is what the sealing of
 // existing secrets waits on, so that no older server meets a sealed value.
 func (e *Engine) OlderServers(ctx context.Context) (int, error) {
-	return e.countServers(ctx, `application_name = ''`)
+	names, err := e.serverNames(ctx, `application_name = ''`)
+	return len(names), err
 }
 
-// countServers counts the connections to this database, by this role, that match a condition on their application
-// name. SQLite has one process, so none. When this build's own connection does not show its name, it is an error.
-func (e *Engine) countServers(ctx context.Context, cond string, args ...any) (int, error) {
+// serverNames lists the application names of the connections to this database, by this role, that match a condition
+// on their name, one for each connection. SQLite has one process, so none. When this build's own connection does not
+// show its name, it is an error.
+func (e *Engine) serverNames(ctx context.Context, cond string, args ...any) ([]string, error) {
 	if !e.db.pg {
-		return 0, nil
+		return nil, nil
 	}
 	var own string
 	if err := e.db.QueryRowContext(ctx, `SELECT current_setting('application_name')`).Scan(&own); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if own == "" {
-		return 0, ErrCannotSeeServers
+		return nil, ErrCannotSeeServers
 	}
-	var n int
-	err := e.db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+	rows, err := e.db.QueryContext(ctx, rebind(true, `SELECT application_name FROM pg_stat_activity
 		WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid()
-		  AND backend_type = 'client backend' AND (`+cond+`)`, args...).Scan(&n)
-	return n, err
+		  AND backend_type = 'client backend' AND (`+cond+`)`), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
 }
 
-// serversBefore counts the connections of the role that are not known to be of a server that knows schema v. It fails
-// closed: every connection whose name is not launchway-s<number> with the number at least v counts, so a server of an
-// older release, a session of psql or a backup under the same role, and any unknown name all count. A caller that needs to be sure takes an error as
+// ToolNames are the application names of well-known tools that may connect under a server's role without turning
+// off the several-pipelines mode: the PostgreSQL client tools, and the name the tests of Launchway give their own
+// helper connections. Any other name that is not a server of schema 70 or newer turns it off.
+var ToolNames = []string{"psql", "pg_dump", "pg_dumpall", "pg_restore", "pg_basebackup", "launchway-test"}
+
+// serversBefore lists the connections of the role that may be of a server that does not know schema v: those that do
+// not name themselves, those that name only the base name, those that name an older schema, and any other name that is
+// not one of ToolNames. It fails closed on a name it does not know. A caller that needs to be sure takes an error as
 // "some".
-func (e *Engine) serversBefore(ctx context.Context, v int) (int, error) {
-	return e.countServers(ctx, `application_name !~ '^launchway-s[0-9]{1,6}$' OR CAST(CASE WHEN application_name ~ '^launchway-s[0-9]{1,6}$' THEN substr(application_name, 12) END AS integer) < ?`, v)
+func (e *Engine) serversBefore(ctx context.Context, v int) ([]string, error) {
+	in := strings.TrimSuffix(strings.Repeat("?,", len(ToolNames)), ",")
+	args := []any{v}
+	for _, n := range ToolNames {
+		args = append(args, n)
+	}
+	return e.serverNames(ctx, `CASE WHEN application_name ~ '^launchway-s[0-9]{1,6}$' THEN CAST(substr(application_name, 12) AS integer) < ?
+		ELSE application_name NOT IN (`+in+`) END`, args...)
 }

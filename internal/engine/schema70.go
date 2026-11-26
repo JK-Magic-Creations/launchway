@@ -1,5 +1,12 @@
 package engine
 
+import (
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+)
+
 // Schema 70: one claim for each pipeline of a push. A repository may hold several pipelines (see
 // internal/source/pipelines.go), and one push may start a run of each. The push is claimed in refs_seen as ever, by
 // the last of the claims; the claims of the pipelines before it are rows here, so that a poll that is tried again,
@@ -100,4 +107,43 @@ func insertPipelineClaim(tx *txx, project string, ch RefChange) (bool, error) {
 func forgetPipelineClaims(tx *txx, project string, ch RefChange) error {
 	_, err := tx.Exec(`DELETE FROM push_pipelines WHERE project = ? AND ref = ?`, project, ch.Ref)
 	return err
+}
+
+// PipelineModeBlockers says why a push is not claimed for each pipeline of a repository on this server: the
+// application names of the connections of the database role that may be servers that do not know schema 70 (an empty
+// name is shown as "(no name)"). It is empty when the mode is on, or for SQLite. The reaper looks every few seconds.
+func (e *Engine) PipelineModeBlockers() []string {
+	if !e.db.pg || !e.knows(schemaPushPipelines) {
+		return nil
+	}
+	v, ok := olderSeen.Load(e)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(v.(olderCheck).blockedBy))
+	for _, n := range v.(olderCheck).blockedBy {
+		if n == "" {
+			n = "(no name)"
+		}
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+var lastBlockers sync.Map // *Engine -> string
+
+// logBlockers says in the log, when the answer changes, which connections keep several pipelines off.
+func (e *Engine) logBlockers(names []string) {
+	key := strings.Join(slices.Sorted(slices.Values(names)), ",")
+	if old, ok := lastBlockers.Load(e); ok && old == key || !ok && key == "" {
+		return
+	}
+	lastBlockers.Store(e, key)
+	if key == "" {
+		e.log.Info("several pipelines in one repository are on: every connection of the database role is of a server that knows schema 70")
+		return
+	}
+	e.log.Warn("several pipelines in one repository are off, as the database role has connections that may be servers that do not know schema 70; "+
+		"pushes start only the default pipeline", "application_names", names)
 }
