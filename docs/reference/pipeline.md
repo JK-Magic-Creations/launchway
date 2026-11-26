@@ -2139,11 +2139,122 @@ steps:
     run: echo "coverage was $LAUNCHWAY_NEEDS_CI_COVERAGE"
 ```
 
+## Several pipelines in one repository
+
+A repository may hold more than one pipeline, one file each. The default pipeline is still
+`.launchway/pipeline.yaml`. Every other pipeline is a file in `.launchway/pipelines/`:
+
+```text
+.launchway/pipeline.yaml            the default pipeline (key "")
+.launchway/pipelines/release.yaml   the pipeline with key "release"
+.launchway/pipelines/tools.yml      the pipeline with key "tools"
+```
+
+Each file has the same keys and limits as the default file, and is checked by the same parser.
+
+### Keys
+
+A file's key is its name without the `.yaml` or `.yml` extension. A key matches
+`^[a-z0-9][a-z0-9-]{0,62}$`: lower-case letters, digits and hyphens, 1 to 63 characters, and no
+hyphen at the start. A file whose name is not a key, or that sits in a folder under
+`.launchway/pipelines/`, is a problem of its own. The other files still run.
+
+### Limits
+
+- At most 50 pipeline files in one commit, the default file included. Files past the 50th are
+  reported as one problem together; the others still run.
+- A file is at most 256 KiB, as the default file is.
+- One change (a push or a pull request) starts at most 50 Sorties.
+
+### Triggers per file
+
+Each file has its own `on:`, and a push or a pull request starts one run of each pipeline whose
+`on:` matches it. Two pipelines may watch the same branch; each gets its own run.
+
+- A supersede replaces only the older Sorties of the same pipeline file. Sorties of the other pipelines
+  are left alone.
+- Every Sortie records its file in `pipeline_file`. The default file is an empty value.
+- A broken file gets its own problem, shown by `launchway validate`, the editor and the repository
+  check. It does not stop the other files from starting their Sorties.
+
+### Pipelines that run by hand
+
+A file with no `on:` runs only when someone starts it. Start it from the web UI, with the API or
+with the MCP tools. On the command line, `launchway run --file .launchway/pipelines/tools.yml`
+runs it on this machine. Its inputs are the ones its own `inputs:` declares.
+
+When a repository has more than one pipeline, the pipeline page and the editor show a file picker.
+Through the API, `?file=<key>` on `GET` and `POST /api/v1/projects/{name}/pipeline` and on draft
+runs picks the file; `GET /api/v1/projects/{name}/pipelines` lists them all, and `pipeline_file` on
+run start and on the inputs endpoint picks the one to start. The MCP tool `get_project` returns
+`pipelines`, and `start_run` takes `pipeline_file`.
+
+### Example
+
+Three files in one repository. The first runs on pushes and pull requests, the second on tags, and
+the third only by hand, with an input.
+
+<!-- validate -->
+```yaml
+# .launchway/pipeline.yaml
+pipeline: service
+on:
+  push: { branches: [main] }
+  pull_request: {}
+supersede: true
+
+steps:
+  test:
+    image: golang:1.27
+    run: go test ./...
+```
+
+<!-- validate -->
+```yaml
+# .launchway/pipelines/release.yaml
+pipeline: release
+on:
+  push: { tags: ["v*"] }
+
+steps:
+  publish:
+    image: alpine:3.22
+    run: echo "releasing $LAUNCHWAY_REF"
+```
+
+<!-- validate -->
+```yaml
+# .launchway/pipelines/tools.yml
+pipeline: tools
+inputs:
+  target:
+    type: choice
+    options: [staging, production]
+    required: true
+
+steps:
+  show:
+    image: alpine:3.22
+    run: echo "target is $LAUNCHWAY_INPUT_TARGET"
+```
+
+The third file has no `on:`, so a push never starts it. Start it by hand with `target` set.
+
+### Known limits
+
+- Result triggers and event sources start only the default pipeline.
+- A file under `.launchway/pipelines/` stops a pipeline that the server is set up to use for the
+  Flight from being used (see [A pipeline from a library](server-config.md#a-pipeline-from-a-library)).
+- Several-pipeline mode needs every server to know schema 70, and direct database connections with
+  their own role. See [High availability](../guide/high-availability.md#several-pipelines-in-one-repository).
+
 ## Limits
 
 | What | Limit |
 |---|---|
 | Pipeline or template file | 256 KiB |
+| Pipeline files in one repository | 50, the default file included |
+| Runs started by one push or pull request | 50 |
 | Inputs per pipeline | 50 |
 | Libraries per pipeline | 10 |
 | Schedules, webhooks per pipeline | 20 each |

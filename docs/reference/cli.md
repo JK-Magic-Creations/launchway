@@ -12,7 +12,8 @@ launchway runner   --server URL --join J      enrol a runner with a join token, 
                    [--config runner.yaml] [--health-listen ADDR] [--metrics-listen ADDR] [--labels a,b]
 launchway runner   --server URL --token T     run a runner with the shared token (no identity)
 launchway run      [--file F] [--executor E]  run this directory's pipeline on this machine
-launchway validate [file] [--project P]       check a pipeline file
+launchway validate [file] [--project P]       check a pipeline file, or every pipeline file
+launchway pipelines FLIGHT [--ref B]          the pipeline files of a Flight's repository, and their problems
 launchway graph    [file]                     print a pipeline's graph as JSON
 launchway login    --server URL               store an API token for a server
 launchway runs     start|list|show|logs|cancel|lanes|resume|rerun  start, follow and re-run runs on a server
@@ -226,7 +227,7 @@ Checks a pipeline file and prints a summary.
 launchway validate [FILE] [--project NAME] [--library NAME=DIRECTORY ...] [--resolved]
 ```
 
-`FILE` defaults to `.launchway/pipeline.yaml`. By default steps that use library templates are not expanded: the command reads only the file, except that the [starters that ship with Launchway](../guide/starters.md) (`uses: launchway/go-service`) are always expanded and checked here, with no `--library`. To check them without a server, give each library's directory with `--library` (below); to check them against a server, use `--project`, the editor of a server, or [`POST /api/v1/validate?expand=1`](http-api.md#pipeline-editor).
+`FILE` defaults to every pipeline file of the work tree: `.launchway/pipeline.yaml` first, then each file in `.launchway/pipelines/` by name. With several files, each one is checked, every problem is printed, and the command exits with `1` if any file has one. Name a file to check only that one. By default steps that use library templates are not expanded: the command reads only the file, except that the [starters that ship with Launchway](../guide/starters.md) (`uses: launchway/go-service`) are always expanded and checked here, with no `--library`. To check them without a server, give each library's directory with `--library` (below); to check them against a server, use `--project`, the editor of a server, or [`POST /api/v1/validate?expand=1`](http-api.md#pipeline-editor).
 
 With `--library NAME=DIRECTORY`, once for each library the pipeline uses, the templates are expanded from those directories, with no server and no network. `NAME` is what the pipeline's `libraries:` section calls the library; `DIRECTORY` is the library's root, the directory that holds `templates/`. It is the same parse, binding and expansion a server runs when it checks a pipeline (a test compares the two on the example library), so the same problems come out, each with the file and line of the template it is in. Which libraries and Airfields a server allows, and its limits, are the server's to say: add `--project` against a server for that. `--resolved` prints the resolved pipeline (every step of every template, with its needs, containers and Airfield) as JSON, the graph `POST /api/v1/validate` returns; it needs `--library` for each library the pipeline uses. The library's own version is not looked at: the directory is what is read, so check out the tag you mean.
 
@@ -259,7 +260,7 @@ bad.yaml:4: steps.b.needs: needs "c", but there is no step with that name
 Proposes the pipeline file for the repository in the current directory, from what it holds.
 
 ```text
-launchway init [--write] [--force]
+launchway init [--write] [--force] [--pipeline KEY]
 ```
 
 It looks at the top level for `go.mod`, `pyproject.toml` (or `requirements.txt`, `uv.lock`, `poetry.lock`, `pdm.lock`), `package.json`, `pom.xml`, `build.gradle`,
@@ -267,6 +268,28 @@ It looks at the top level for `go.mod`, `pyproject.toml` (or `requirements.txt`,
 files name (`go.mod`, `.python-version`, `.nvmrc`, `pom.xml`). Without `--write` it only prints the file; with it, the file is saved as
 `.launchway/pipeline.yaml`. A repository that already has one is left alone unless `--force`. When nothing fits it says what it looked for
 and exits with `1`.
+
+With `--pipeline KEY` the file is one of [several pipelines](pipeline.md#several-pipelines-in-one-repository): it is written as `.launchway/pipelines/KEY.yaml`, and the key must match `^[a-z0-9][a-z0-9-]{0,62}$`. Without `--write` the file is still only printed. A file that is already there is left alone unless `--force`.
+
+## launchway pipelines
+
+Lists the pipeline files of a Flight's repository on the server, with the key of each and its problem if it has one.
+
+```text
+launchway pipelines FLIGHT [--ref BRANCH] [--json]
+```
+
+`--ref` reads the files at the tip of a branch or tag (default: the default branch). `--json` prints the list as JSON. Each line shows a file's key, its path and its name; a file that cannot be used shows `PROBLEM:` and the reason. The same list is `GET /api/v1/projects/{name}/pipelines`.
+
+```sh
+launchway pipelines payments
+```
+
+```text
+(default)            .launchway/pipeline.yaml  Payments
+release              .launchway/pipelines/release.yaml  Release
+tools                .launchway/pipelines/tools.yml  PROBLEM: "tools.yml": ...
+```
 
 ## launchway graph
 

@@ -43,6 +43,14 @@ one. The connection test tells apart a permission it verified, one that is lacki
 overview data (activity, languages, contributors), work items by repository, reactions, timers, an account summary
 with sessions, a public profile, teams, an address on a deployment, and decision records.
 
+**Several pipelines in one repository.** A repository may hold more pipelines: each file in `.launchway/pipelines/`
+is one pipeline, with its own `on:` triggers, and a file with no `on:` runs only by hand. A push or a pull request
+starts one Sortie of each pipeline that matches it, at most 50 Sorties for one change, and a supersede replaces only the
+older Sorties of the same pipeline file. The pipeline page and the editor get a file picker, Sorties record their
+`pipeline_file`, and `launchway validate`, `launchway init --pipeline` and `launchway pipelines` work with the
+files. Result triggers and event sources still start only the default pipeline. See
+[Several pipelines in one repository](../reference/pipeline.md#several-pipelines-in-one-repository).
+
 ## What changes by default
 
 - A pull request from a fork always runs restricted, with the default branch's pipeline, whether the repository is
@@ -102,6 +110,9 @@ the Station until the update ends.
 - `launchway_station_last_poll_age_seconds` growing past a minute on a Station that should be busy.
 - The trash list after the first deletions, and the `repository.purge` lines of the Logbook once a retention ends.
 - A connection to an outside host: run its test and read the three states (has it, lacks it, not checked).
+- Several pipelines need every server upgraded (schema 70) and, with PostgreSQL, their own database role; see
+  [High availability](high-availability.md#several-pipelines-in-one-repository). Until then a push starts only the
+  default pipeline.
 
 ## Security notes
 
