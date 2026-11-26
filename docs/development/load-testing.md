@@ -119,3 +119,19 @@ A hosted installation is measured the same way, with the owner's agreement and a
 - It does not move cache or Cargo bytes, so the second predicted bottleneck is not measured yet. It needs a step kind that uploads, and is the next addition.
 - A fake Station has one lease loop. A launch Station also polls `deploy/watch`, `deploy/commands` and `deploy/inspect`; those routes are in the protocol but are not made.
 - On one machine the harness and the server compete for cores. Read CPU figures of a local run as an upper bound of what the server needs.
+
+## Results
+
+### The lease wake-up, 26 November 2026
+
+Machine: a laptop, SQLite, the server and the harness on the same cores, so read CPU as an upper bound. Scenario: `burst`, 40 Sorties of 3 steps, 1 s steps, no log lines, 1 Sortie per free Station at best (`--runs 40 --steps 3 --lines 0 --step-duration 1s`). The server adds two standing-check steps to each Sortie.
+
+Before, every queued step woke every waiting Station, and each ran the lease queries again. After, a queued step wakes only as many Stations as there are new steps, only those that may take them (the holder of a held run, otherwise the longest-waiting Station of a kind that the pool, labels and accept rules allow); a woken Station that finds nothing passes the wake on three times at most; and a sweep every two seconds wakes one Station of each kind, which covers work queued on another server and holders that have gone.
+
+| Stations | Statements per step (before / after) | Server CPU, % of one core (before / after) | Start to first step p50 (before / after) | p95 (before / after) |
+|---|---|---|---|---|
+| 25 | 120 / 104 | 75 / 62 | 550 ms / 376 ms | 3382 ms / 3265 ms |
+| 50 | 172 / 79 | 181 / 83 | 767 ms / 324 ms | 1331 ms / 588 ms |
+| 200 | 398 / 85 | 403 / 98 | 1702 ms / 320 ms | 2972 ms / 620 ms |
+
+The database cost of a step no longer grows with the number of Stations. At 25 Stations the p95 is the wait for a free Station (40 Sorties of five steps on 25 Stations), not the server. Single runs, not averages; the shape is what counts.

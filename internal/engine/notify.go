@@ -33,13 +33,14 @@ const (
 
 // note is the payload of one notification.
 type note struct {
-	From   string   `json:"from"` // the sending server's instance ID
-	Kind   string   `json:"kind"`
-	Run    string   `json:"run"`
-	Steps  []string `json:"steps,omitempty"`  // noteRun: the steps that changed
-	All    bool     `json:"all,omitempty"`    // noteRun: too many to list; every step may have changed
-	Queued bool     `json:"queued,omitempty"` // noteRun: a step was queued, so waiting runners should look
-	Step   string   `json:"step,omitempty"`   // noteLog
+	From   string    `json:"from"` // the sending server's instance ID
+	Kind   string    `json:"kind"`
+	Run    string    `json:"run"`
+	Steps  []string  `json:"steps,omitempty"`  // noteRun: the steps that changed
+	All    bool      `json:"all,omitempty"`    // noteRun: too many to list; every step may have changed
+	Queued bool      `json:"queued,omitempty"` // noteRun: a step was queued, so waiting runners should look
+	Hint   *wakeHint `json:"hint,omitempty"`   // noteRun: who may take what was queued, so that few waiting runners need to look
+	Step   string    `json:"step,omitempty"`   // noteLog
 	// noteLog: the lines are FromSeq..ToSeq (inclusive) of this attempt.
 	Attempt int `json:"attempt,omitempty"`
 	FromSeq int `json:"from_seq,omitempty"`
@@ -157,7 +158,7 @@ func (e *Engine) handleNote(n note) {
 	switch n.Kind {
 	case noteRun:
 		if n.Queued {
-			e.notify()
+			e.wakeLeases(n.Hint)
 		}
 		steps := map[string]bool{}
 		for _, id := range n.Steps {
