@@ -15,6 +15,7 @@ import (
 //	at(v, ["a", 0, "b"])    the value at a path, or null where the path ends
 //	eq(a, b)  lt  le  gt  ge   comparison as events have always compared: numbers as numbers
 //	                        (also numbers written as text), anything else as text, null is only null
+//	yesno(x)                x, which must be true or false (for expr, whose && and || pass any value through)
 //	oneOf(x, list)          x is one of the list
 //	includes(a, b)          text contains text, or a list holds a value
 //	begins(a, b) ends(a, b) text starts or ends with text
@@ -45,6 +46,12 @@ func init() {
 		two("at", pathAt),
 		two("eq", func(a, b any) (any, error) { return equal(a, b), nil }),
 		cmp("lt", "<"), cmp("le", "<="), cmp("gt", ">"), cmp("ge", ">="),
+		one("yesno", func(v any) (any, error) {
+			if b, ok := v.(bool); ok {
+				return b, nil
+			}
+			return nil, fmt.Errorf("this needs true or false, and got %s", describe(v))
+		}),
 		two("oneOf", oneOf),
 		two("includes", includes),
 		two("begins", func(a, b any) (any, error) {
@@ -90,6 +97,10 @@ func pathAt(v, p any) (any, error) {
 			i := -1
 			switch x := s.(type) {
 			case float64:
+				i = int(x)
+			case int:
+				i = x
+			case int64:
 				i = int(x)
 			case string:
 				n, err := strconv.Atoi(x)
