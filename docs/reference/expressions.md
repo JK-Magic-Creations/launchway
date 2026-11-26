@@ -22,7 +22,7 @@ Both languages see the same names, with the same values.
 | Where | Names |
 |---|---|
 | an [event source](../guide/event-sources.md) | `body` (the JSON), `headers` (the call's headers, without any that carry a credential), `source` (its name) |
-| a [result trigger](../guide/result-triggers.md) | `run` (the finished run), `outputs` (what its steps shared, if the project allows it), `launch` (the launch, for a trigger on a launch) |
+| a [result trigger](../guide/result-triggers.md) | `run` (the finished Sortie (run)), `outputs` (what its steps shared, if the Flight allows it), `launch` (the launch, for a trigger on a launch) |
 
 A name that has nothing to give is `null`. A field that is missing is `null` too, never an error, so a filter on a
 field that some senders leave out simply does not match.
@@ -55,7 +55,7 @@ field lookup in an object.
 ## The same task, in each
 
 *Start for a release whose tag begins with `v1.` and that is not a draft; give the run the version, and use the
-version and the environment as the dedupe key.*
+version and the Airfield (environment) as the dedupe key.*
 
 The filter decides, so it is CEL:
 
@@ -85,7 +85,7 @@ An expression is evaluated with no side effects and no input or output.
 | loops in expr | a loop (`all`, `map`, `filter`, `count`...) may not contain another loop |
 | the answer of an expr expression | 1 MiB, checked before it becomes text |
 | patterns | `matches` takes a pattern written in the expression, of at most 1 KiB, in both languages; a pattern taken from the body is refused when the expression is saved |
-| expensive evaluations at once | an ordinary expression takes no place and waits for nothing. One that has looked at more than 256 KiB of values or run for more than 5 ms takes a place: a few for each processor of the server, and at most 2 for each tenant (each project, until Bases own them), so that one tenant cannot take every place; if none is free within the time limit it fails as busy |
+| expensive evaluations at once | an ordinary expression takes no place and waits for nothing. One that has looked at more than 256 KiB of values or run for more than 5 ms takes a place: a few for each processor of the server, and at most 2 for each customer (each Flight, until Bases own them), so that one customer cannot take every place; if none is free within the time limit it fails as busy |
 | the body of an event | the source's limit: 64 KiB by default, at most 1 MiB |
 
 expr's builtin functions are limited to those that are deterministic and bounded: the clock (`now`, `date`, `duration`,
