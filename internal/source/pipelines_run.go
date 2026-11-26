@@ -94,7 +94,7 @@ func (m *Manager) pipelinesAt(ctx context.Context, p *project, sha string) ([]co
 	}
 	if len(over) > 0 {
 		// One problem for all of them: a repository with a thousand files must not make a thousand decisions.
-		out = append(out, commitPipeline{Key: overKey, Over: true, Err: fmt.Errorf("%d pipeline files are past the limit of %d and are not used, among them %q", len(over), maxPipelines, over[0])})
+		out = append(out, commitPipeline{Key: overKey, Path: overKey, Over: true, Err: fmt.Errorf("%d pipeline files are past the limit of %d and are not used, among them %q", len(over), maxPipelines, over[0])})
 	}
 	return out, nil
 }

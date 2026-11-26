@@ -129,3 +129,65 @@ func TestPipelinePushesNeedEveryServer(t *testing.T) {
 		t.Fatal("it does not fan out when every server knows schema 70")
 	}
 }
+
+// A pipeline of a change to a ref that is new is claimed by inserting its claim first and looking for the ref's row
+// after, so a ref that was claimed before the look is seen: the claim is refused and nothing is left behind.
+func TestNewRefClaimLooksAfterInserting(t *testing.T) {
+	e := mustOpenAs(t, testdb.New(t), newClock(), 0, &syncBuffer{})
+	defer e.Close()
+	change := RefChange{Ref: "refs/tags/v1", New: "aaa", SeenAt: 2, Spread: true, Pipeline: "a", More: true}
+	// Another server claimed the whole change a moment ago: the ref has a row.
+	last := change
+	last.Pipeline, last.More = "", false
+	if ok, err := e.RecordPush("demo", last, PushDecision{Ref: last.Ref, SHA: "aaa", Outcome: "ignored"}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if ok, err := e.RecordPush("demo", change, PushDecision{Ref: change.Ref, SHA: "aaa", Outcome: "ignored"}); err != nil || ok {
+		t.Fatalf("a pipeline of a settled new ref was claimed: %v %v", ok, err)
+	}
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM push_pipelines`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d claims are left, %v", n, err)
+	}
+	// The order itself: the claim is recorded before the ref is looked for.
+	tx, err := e.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	other := change
+	other.Ref = "refs/tags/v2"
+	if ok, err := claimPipeline(tx, "demo", other); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM push_pipelines WHERE ref = ?`, other.Ref).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the claim is not in the transaction: %d, %v", n, err)
+	}
+}
+
+// A server in several-pipelines mode that claimed the default pipeline of a push on its own leaves a server that
+// claims the whole push in one step unable to start the default again.
+func TestMixedModeDoesNotStartTheDefaultTwice(t *testing.T) {
+	e := mustOpenAs(t, testdb.New(t), newClock(), 0, &syncBuffer{})
+	defer e.Close()
+	if err := e.SeedRefs("demo", map[string]string{"refs/heads/main": "aaa"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	fan := RefChange{Ref: "refs/heads/main", Old: "aaa", New: "bbb", SeenAt: 2, Spread: true, More: true}
+	if ok, err := e.RecordPush("demo", fan, PushDecision{Ref: fan.Ref, SHA: "bbb", Outcome: "ignored"}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	whole := RefChange{Ref: fan.Ref, Old: "aaa", New: "bbb", SeenAt: 2}
+	if ok, err := e.RecordPush("demo", whole, PushDecision{Ref: whole.Ref, SHA: "bbb", Outcome: "ignored"}); err != nil || ok {
+		t.Fatalf("the whole push was claimed after its default pipeline was: %v %v", ok, err)
+	}
+	// Alone, the whole push is claimed, and leaves no claim behind.
+	other := RefChange{Ref: fan.Ref, Old: "aaa", New: "ccc", SeenAt: 3}
+	if ok, err := e.RecordPush("demo", other, PushDecision{Ref: other.Ref, SHA: "ccc", Outcome: "ignored"}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM push_pipelines`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d claims are left, %v", n, err)
+	}
+}

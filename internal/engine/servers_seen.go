@@ -69,9 +69,10 @@ func (e *Engine) countServers(ctx context.Context, cond string, args ...any) (in
 	return n, err
 }
 
-// serversBefore counts the connections of servers that do not know schema v: those that do not name themselves, those
-// that name only the base name, and those that name an older schema. A caller that needs to be sure takes an error as
+// serversBefore counts the connections of the role that are not known to be of a server that knows schema v. It fails
+// closed: every connection whose name is not launchway-s<number> with the number at least v counts, so a server of an
+// older release, a session of psql or a backup under the same role, and any unknown name all count. A caller that needs to be sure takes an error as
 // "some".
 func (e *Engine) serversBefore(ctx context.Context, v int) (int, error) {
-	return e.countServers(ctx, `application_name IN ('', ?) OR (application_name ~ '^launchway-s[0-9]+$' AND CAST(substr(application_name, 12) AS integer) < ?)`, ApplicationName, v)
+	return e.countServers(ctx, `application_name !~ '^launchway-s[0-9]{1,6}$' OR CAST(CASE WHEN application_name ~ '^launchway-s[0-9]{1,6}$' THEN substr(application_name, 12) END AS integer) < ?`, v)
 }

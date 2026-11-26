@@ -50,25 +50,42 @@ func (e *Engine) PipelinePushes() bool {
 // claimPipeline claims one pipeline of a change, before the change itself is claimed. It reports false if the
 // pipeline of this commit was claimed already, by this server's earlier try or by another server, or if the ref is no
 // longer at the commit the change moves it from: a server whose view is behind must not start what a newer view
-// already settled. The ref's row is locked first (an update that changes nothing, which waits for a claim of the ref
-// still in flight and is then judged again by the database), so that the claim of the pipeline and the claim of the
-// ref cannot both succeed out of order, on SQLite and on PostgreSQL alike.
+// already settled. The caller rolls back a claim that is refused.
+//
+// The order of the statements matters under READ COMMITTED, where each statement sees what was committed before it
+// began. For a ref that has a row, the row is locked first (an update that changes nothing): it waits for a claim of
+// the ref still in flight, and is then judged again by the database, so the claim of the pipeline and the claim of the
+// ref cannot both succeed out of order. A new ref has no row to lock, so the claim of the pipeline is inserted first
+// and the ref is looked for after. Looking first and inserting after would leave a gap in which another server
+// inserts the ref's row and deletes the claims (it does not see ours, which is not committed), and this server, having
+// seen no row, then inserts its claim and starts a pipeline of a change that was settled. With the insert first, a ref
+// row that commits before the look is seen and refuses the claim; one that commits after is the claim of the change
+// by the server that is meant to start the last pipeline, which is not a second start.
 func claimPipeline(tx *txx, project string, ch RefChange) (bool, error) {
 	if ch.Old == "" {
+		claimed, err := insertPipelineClaim(tx, project, ch)
+		if err != nil || !claimed {
+			return false, err
+		}
 		var n int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM refs_seen WHERE project = ? AND ref = ?`, project, ch.Ref).Scan(&n); err != nil || n > 0 {
 			return false, err
 		}
-	} else {
-		res, err := tx.Exec(`UPDATE refs_seen SET seen_at = seen_at WHERE project = ? AND ref = ? AND sha = ? AND seen_at <= ?`,
-			project, ch.Ref, ch.Old, ch.SeenAt)
-		if err != nil {
-			return false, err
-		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return false, err
-		}
+		return true, nil
 	}
+	res, err := tx.Exec(`UPDATE refs_seen SET seen_at = seen_at WHERE project = ? AND ref = ? AND sha = ? AND seen_at <= ?`,
+		project, ch.Ref, ch.Old, ch.SeenAt)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	return insertPipelineClaim(tx, project, ch)
+}
+
+// insertPipelineClaim records the claim of a pipeline of a change, and reports false if it was recorded already.
+func insertPipelineClaim(tx *txx, project string, ch RefChange) (bool, error) {
 	res, err := tx.Exec(`INSERT INTO push_pipelines(project, ref, sha, pipeline_file) VALUES(?,?,?,?)
 		ON CONFLICT(project, ref, sha, pipeline_file) DO NOTHING`, project, ch.Ref, ch.New, ch.Pipeline)
 	if err != nil {

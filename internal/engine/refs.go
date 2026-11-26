@@ -107,7 +107,7 @@ func (e *Engine) MoveRef(project string, ch RefChange) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	claimed, err := claimRef(tx, project, ch)
+	claimed, err := claimRef(tx, project, ch, e.knows(schemaPushPipelines))
 	if err != nil || !claimed {
 		return false, err
 	}
@@ -133,7 +133,7 @@ func (e *Engine) recordPush(project string, ch RefChange, d PushDecision) (bool,
 		return false, err
 	}
 	defer tx.Rollback()
-	claimed, err := claimRef(tx, project, ch)
+	claimed, err := claimRef(tx, project, ch, e.knows(schemaPushPipelines))
 	if err != nil || !claimed {
 		return false, err
 	}
@@ -151,12 +151,22 @@ func (e *Engine) recordPush(project string, ch RefChange, d PushDecision) (bool,
 // commit on record came from a fetch no newer than ch's: a server whose
 // mirror is behind must not move a ref back. Under concurrent claims the
 // database lets exactly one succeed.
-func claimRef(tx *txx, project string, ch RefChange) (bool, error) {
+//
+// A claim of the whole change, from a server that starts one pipeline of the repository or fans out (knows is true:
+// this build knows schema 70), is also a claim of its pipeline of this commit. So a server that claims a push in one
+// step cannot start a pipeline that another server claimed on its own before it; the claims are deleted once the ref
+// has moved.
+func claimRef(tx *txx, project string, ch RefChange, knows bool) (bool, error) {
 	if ch.More {
 		return claimPipeline(tx, project, ch)
 	}
+	if knows {
+		if claimed, err := insertPipelineClaim(tx, project, ch); err != nil || !claimed {
+			return false, err
+		}
+	}
 	claimed, err := moveRef(tx, project, ch)
-	if err == nil && claimed && ch.Spread {
+	if err == nil && claimed && knows {
 		err = forgetPipelineClaims(tx, project, ch)
 	}
 	return claimed, err

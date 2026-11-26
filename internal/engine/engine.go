@@ -643,7 +643,7 @@ func (e *Engine) CreateRun(nr NewRun) (*RunSummary, error) {
 		(trig.Event == pipeline.EventPush || trig.Event == pipeline.EventPullRequest) && trig.Ref != ""
 	err = e.runTx(runID, true, func(c *cmd) error {
 		if nr.Push != nil {
-			claimed, err := claimRef(c.tx, nr.Project, *nr.Push)
+			claimed, err := claimRef(c.tx, nr.Project, *nr.Push, c.e.knows(schemaPushPipelines))
 			if err != nil {
 				return err
 			}
