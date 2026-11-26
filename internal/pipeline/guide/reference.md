@@ -173,15 +173,23 @@ inputs:
 
 | Key | Meaning |
 |---|---|
-| `type` | `string` (the default), `choice`, `boolean`, `number` or `list` |
+| `type` | `string` (the default), `choice`, `boolean`, `number`, `list`, `date` or `datetime` |
 | `default` | Used when no value is given |
 | `required` | A value must be given when there is no default |
 | `options` | A choice's values |
-| `pattern` | An RE2 regular expression a string must match (write `^` and `$`) |
+| `pattern` | An RE2 regular expression a string (or a choice with `allow_custom`) must match (write `^` and `$`) |
 | `min`, `max` | A number's bounds |
 | `description` | One line |
 | `from` | The name of a variable set at a level (see below): the input takes its value when a run is given none, before `default` |
-| `options_from` | Recognized but not supported yet |
+| `options_from` | A choice's options, looked up: `{ source: git.tags, with: { semver: "true" } }`. Sources: `git.branches`, `git.tags`, `releases`, `depot.images`, `depot.tags`, `airfields`, `stations`, `previous`, `lookup` (your own `kind: lookup` step). A parameter that reads another answer is `{ expr: inputs.service }` |
+| `label`, `placeholder` | What a form shows for the field, and grey text in it when empty |
+| `message` | What a form says when `pattern` does not match |
+| `min_length`, `max_length` | A string's length |
+| `min_items`, `max_items` | A list's, or a multiple choice's, number of items |
+| `multiple` | A choice takes several options (the value is a list) |
+| `allow_custom` | A choice with `options_from` takes a typed value that is not an option; `pattern` still applies |
+| `when` | A CEL condition over the other answers (`inputs.service == "api"`): the input is shown and checked only when true |
+| `default_expr` | An expr expression over the other answers that makes the default (`upper(inputs.service)`) |
 
 Runs started by a push, pull request or draft use the defaults, so a pipeline started by pushes
 may not have a required input without a default. Inputs are not secret: they are recorded with the

@@ -89,6 +89,8 @@ type parser struct {
 	cur               *Step
 	curField, curName string
 	// References to inputs, checked once every input is known (bind.go).
+	// inputsAt is where the inputs being read are written, for problems: "inputs", or the path of an input step.
+	inputsAt   string
 	loopInputs []loopInputRef
 	withInputs []withInputRef
 }
@@ -367,7 +369,7 @@ var (
 	approvalOnly = []string{"message", "approvers"}
 	runOnly      = []string{"container", "image", "run", "env", "secrets", "retry", "reports", "artifacts", "fetch", "resources", "services", "on_failure", "cache", "runner"}
 	// Kinds from the design that are recognised but not implemented yet.
-	kindsNotYet   = map[string]bool{"release": true, "promote": true, "input": true}
+	kindsNotYet   = map[string]bool{"release": true, "promote": true}
 	secretKeys    = []string{"store", "key", "field"}
 	storeNameRe   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	containerKeys = []string{"image", "env", "cpu", "memory", "service", "command", "ready"}
@@ -490,12 +492,14 @@ func (ps *parser) parseSteps(n *yaml.Node, p *Pipeline) {
 			ps.parseRunStep(k, at, s, p, keys, sc.secretsNode)
 		case s.Kind == KindApproval:
 			ps.parseApproval(k, at, s, keys, vals)
+		case s.Kind == KindLookup:
+			ps.parseLookupStep(k, at, s, p, keys, sc.secretsNode)
 		case s.Kind == "analysis":
 			ps.add(sc.kindNode, at+".kind", "write kind: verify: Launchway judges the metrics and logs itself (see verify steps)")
 		case kindsNotYet[s.Kind]:
-			ps.add(sc.kindNode, at+".kind", "kind %q is not supported yet (release, promote, analysis and input steps arrive in a later milestone)", s.Kind)
+			ps.add(sc.kindNode, at+".kind", "kind %q is not supported yet (release, promote and analysis steps arrive in a later milestone)", s.Kind)
 		default:
-			ps.add(sc.kindNode, at+".kind", "unknown kind %q; use step, approval, image, deploy, rollout, rollback, verify or ai", s.Kind)
+			ps.add(sc.kindNode, at+".kind", "unknown kind %q; use step, approval, input, lookup, image, deploy, rollout, rollback, verify or ai", s.Kind)
 		}
 		def, most := DefaultTimeout, MaxTimeout
 		if s.IsApproval() {

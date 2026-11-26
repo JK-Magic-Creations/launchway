@@ -127,7 +127,7 @@ var allowedImports = map[string][]string{
 	"internal/imagebuild":                                  {"internal/findings", "internal/pipeline"},
 	"internal/imagebuild/imagetest":                        {},
 	"internal/parity":                                      {},
-	"internal/pipeline":                                    {"internal/deploy/edit", "internal/resources", "internal/starters", "internal/stepkit"},
+	"internal/pipeline":                                    {"internal/deploy/edit", "internal/expression", "internal/resources", "internal/starters", "internal/stepkit"},
 	"internal/notify":                                      {"internal/pipeline"},
 	"internal/release":                                     {},
 	"internal/release/outside":                             {"internal/forge", "internal/forge/egress", "internal/redact", "internal/forge/providers/github"}, // pure rules: versions, notes, windows, measures; imports nothing of the product

@@ -226,6 +226,8 @@ type Step struct {
 	// and ai.go (schema 19).
 	Verify *Verify `json:"verify,omitempty"`
 	AI     *AIStep `json:"ai,omitempty"`
+	// Ask is what an input step (kind: input) asks a person for.
+	Ask *InputStep `json:"ask,omitempty"`
 
 	// Deploy steps (kind deploy) only; see deploy.go.
 	Environment string `json:"environment,omitempty"` // a server's environment, which gives the lock and the record

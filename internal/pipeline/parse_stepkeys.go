@@ -25,6 +25,8 @@ func (ps *parser) parseSpecialStep(k, v *yaml.Node, at string) (*Step, bool) {
 		return ps.parseVerifyStep(k, v, at), true
 	case KindAI:
 		return ps.parseAIStep(k, v, at), true
+	case KindInput:
+		return ps.parseInputStep(k, v, at), true
 	}
 	return nil, false
 }

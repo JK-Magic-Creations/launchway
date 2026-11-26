@@ -56,7 +56,7 @@ const pipelineReference = "../../docs/reference/pipeline.md"
 
 // stepKinds are the kinds of step the reference documents; "uses" is a step
 // that uses a template.
-var stepKinds = []string{"step", "approval", "uses", "image", "deploy", "rollback", "rollout", "ai", "verify"}
+var stepKinds = []string{"step", "approval", "input", "lookup", "uses", "image", "deploy", "rollback", "rollout", "ai", "verify"}
 
 // docRow is one row of a marked table.
 type docRow struct {
@@ -199,6 +199,7 @@ on:
   webhook: { name: hook }
 inputs:
   target: { type: choice, options: [prod, staging], default: prod }
+  version: { type: choice, options_from: { source: git.tags } }
   systems: { type: list, default: [debian] }
 libraries:
   platform: { repo: ci-templates, version: v3 }
@@ -402,6 +403,7 @@ var probes = []probe{
 	{table: "verify-check-json", path: []any{"steps", "verify", "metrics", 1, "check", "json"}},
 	{table: "artifacts", path: []any{"steps", "build", "artifacts", 0}},
 	{table: "approvers", path: []any{"steps", "approve", "approvers"}},
+	{table: "options-from", path: []any{"inputs", "version", "options_from"}},
 	{table: "fetch", path: []any{"steps", "test", "fetch", 0}},
 	{table: "cache", path: []any{"steps", "test", "cache", 0}},
 	{table: "cache-key", path: []any{"steps", "test", "cache", 0, "key"}},
@@ -513,6 +515,8 @@ func kindKeys() map[string][]string {
 		// uses makes a step a uses step, and with goes with uses.
 		"step":     minus(stepKeys, approvalOnly, []string{"deployment", "uses", "with", "skip", "extend", "replace", "stages"}),
 		"approval": minus(stepKeys, runOnly, loopKeys, []string{"uses", "with", "skip", "extend", "replace", "stages"}),
+		"input":    sortedSet(inputStepKeys),
+		"lookup":   minus(minus(stepKeys, approvalOnly, []string{"deployment", "uses", "with", "skip", "extend", "replace", "stages"}), lookupForbidden, loopKeys),
 		"uses":     sortedSet(useKeys),
 		"image":    sortedSet(imageKeys),
 		"deploy":   sortedSet(deployKeys),
