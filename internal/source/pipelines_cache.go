@@ -115,3 +115,16 @@ func copyOf(pl *pipeline.Pipeline) *pipeline.Pipeline {
 	}
 	return c
 }
+
+// lookup returns a copy of the parse kept for blob, without needing its text;
+// ok is false when there is none.
+func (c *parseCache) lookup(blob string) (*pipeline.Pipeline, error, bool) {
+	if c == nil {
+		return nil, nil, false
+	}
+	pl, err, ok := c.get(blob)
+	if ok {
+		c.hits.Add(1)
+	}
+	return pl, err, ok
+}
