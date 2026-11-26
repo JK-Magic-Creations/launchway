@@ -408,6 +408,7 @@ export default defineConfig({
           { text: 'Every table has an owner', link: '/development/the-wall' },
           { text: 'Writer rules that say what may change', link: '/development/writer-rules-what-may-change' },
           { text: 'Automatic resources', link: '/development/automatic-resources' },
+          { text: 'Load testing', link: '/development/load-testing' },
           { text: 'Quality bar for the API, MCP and CLI', link: '/development/interface-quality' },
         ],
       },
