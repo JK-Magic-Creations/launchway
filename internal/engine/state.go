@@ -367,7 +367,7 @@ func fold(events []Event, vocab int) *RunState {
 // Values a server of this version understands, inside events.
 var (
 	knownStepKinds = []string{"", pipeline.KindStep, pipeline.KindApproval, pipeline.KindDeploy, pipeline.KindRollback, pipeline.KindRolloutStep, pipeline.KindGate,
-		pipeline.KindImage, pipeline.KindVerify, pipeline.KindAI}
+		pipeline.KindImage, pipeline.KindVerify, pipeline.KindAI, pipeline.KindInput}
 	knownOutcomes  = []string{string(StepSucceeded), string(StepFailed)}
 	knownRunEnds   = []string{string(RunSucceeded), string(RunFailed), string(RunCanceled)}
 	knownSkipKinds = []string{"condition", "upstream", SkipNotNeeded, SkipSuperseded, SkipPaths, SkipRestricted}
@@ -754,7 +754,7 @@ func (st *RunState) applyWaiting(ev Event, s *StepState) {
 // among what the run's timeout does not count.
 func (st *RunState) endApprovalWait(s *StepState, at int64) {
 	if s.Status == StepWaitingS && s.StartedAt > 0 && at > s.StartedAt && st.Pipeline != nil {
-		if def := st.Pipeline.Step(s.ID); def != nil && def.IsApproval() {
+		if def := st.Pipeline.Step(s.ID); def != nil && def.WaitsForPerson() {
 			st.Excluded += at - s.StartedAt
 		}
 	}
@@ -765,7 +765,7 @@ func (st *RunState) endApprovalWait(s *StepState, at int64) {
 func (st *RunState) approvalWaiting() bool {
 	for _, id := range st.Order {
 		if s := st.Steps[id]; s.Status == StepWaitingS {
-			if def := st.Pipeline.Step(id); def != nil && def.IsApproval() {
+			if def := st.Pipeline.Step(id); def != nil && def.WaitsForPerson() {
 				return true
 			}
 		}

@@ -726,7 +726,7 @@ func (p *Pipeline) RunContainers() []Container {
 		out = append(out, *c)
 	}
 	for _, s := range p.Steps {
-		if !s.IsApproval() && !s.IsGate() && !s.IsDeployKind() && !s.IsUse() && !s.IsImage() && !s.IsVerify() && !s.IsAI() && s.Container == "" && p.containerForImage(out, s.Image) == "" {
+		if !s.WaitsForPerson() && !s.IsGate() && !s.IsDeployKind() && !s.IsUse() && !s.IsImage() && !s.IsVerify() && !s.IsAI() && s.Container == "" && p.containerForImage(out, s.Image) == "" {
 			out = append(out, Container{Name: "image-" + itoa(len(out)-len(p.Containers)+1), Image: s.Image})
 		}
 	}
@@ -737,7 +737,7 @@ func (p *Pipeline) RunContainers() []Container {
 // It is empty for an approval, an image step (the runner builds it, in no
 // container of the run), and a step not yet replaced by a template.
 func (p *Pipeline) ContainerFor(s *Step) string {
-	if s.IsApproval() || s.IsGate() || s.IsDeployKind() || s.IsUse() || s.IsImage() || s.IsVerify() || s.IsAI() {
+	if s.WaitsForPerson() || s.IsGate() || s.IsDeployKind() || s.IsUse() || s.IsImage() || s.IsVerify() || s.IsAI() {
 		return ""
 	}
 	if s.Container != "" {

@@ -1856,7 +1856,7 @@ func (c *cmd) advance() {
 					return
 				}
 				changed = len(c.events) > before
-			case def.IsApproval():
+			case def.WaitsForPerson():
 				c.emit(StepWaiting, c.approvalWait(id, def, s.Attempt+1))
 				changed = true
 			case def.IsImage() && (c.imageRefused(id, def) || c.gateImage(id, def)):
