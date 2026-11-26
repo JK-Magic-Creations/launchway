@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
-	"github.com/jk-magic-creations/launchway/internal/eventexpr"
+	"github.com/jk-magic-creations/launchway/internal/expression"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/redact"
 )
@@ -57,36 +57,45 @@ func (c SourceCall) vars(body any) map[string]any {
 // CheckSourceExpressions reports what is wrong with the expressions of a
 // source, so that a mistake is found when it is saved, not when a call comes.
 func CheckSourceExpressions(s engine.EventSource) error {
-	check := func(what, src string) error {
+	if err := checkExpressions(expression.EventEnv, s.Filter, s.DedupeKey, s.Mapping); err != nil {
+		return err
+	}
+	if _, err := expression.CompileSchema(s.Schema); err != nil {
+		return fmt.Errorf("%w: %v", engine.ErrInvalid, err)
+	}
+	return nil
+}
+
+// checkExpressions checks a filter, a dedupe key and a mapping in a context. The schema decides the language of
+// each field: a filter decides, so it is CEL; a dedupe key and a mapping make a value, so they are expr.
+func checkExpressions(env *expression.Env, filter, dedupeKey string, mapping map[string]string) error {
+	check := func(kind expression.FieldKind, what, src string) error {
 		if strings.TrimSpace(src) == "" {
 			return nil
 		}
-		if _, err := eventexpr.Parse(src); err != nil {
-			return fmt.Errorf("%w: %s: %v", engine.ErrInvalid, what, err)
+		if err := expression.Check(env, kind, what, src); err != nil {
+			return fmt.Errorf("%w: %v", engine.ErrInvalid, err)
 		}
 		return nil
 	}
-	if err := check("the filter", s.Filter); err != nil {
+	if err := check(expression.Decides, "the filter", filter); err != nil {
 		return err
 	}
-	if err := check("the dedupe key", s.DedupeKey); err != nil {
+	if err := check(expression.Produces, "the dedupe key", dedupeKey); err != nil {
 		return err
 	}
-	names := make([]string, 0, len(s.Mapping))
-	for k := range s.Mapping {
+	names := make([]string, 0, len(mapping))
+	for k := range mapping {
 		names = append(names, k)
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		if strings.TrimSpace(s.Mapping[k]) == "" {
+		if strings.TrimSpace(mapping[k]) == "" {
 			return fmt.Errorf("%w: the mapping of input %s is empty", engine.ErrInvalid, k)
 		}
-		if err := check("the mapping of input "+k, s.Mapping[k]); err != nil {
+		if err := check(expression.Produces, "the mapping of input "+k, mapping[k]); err != nil {
 			return err
 		}
-	}
-	if _, err := eventexpr.CompileSchema(s.Schema); err != nil {
-		return fmt.Errorf("%w: %v", engine.ErrInvalid, err)
 	}
 	return nil
 }
@@ -95,6 +104,7 @@ func CheckSourceExpressions(s engine.EventSource) error {
 // nothing and starts nothing: it says what would happen (a test delivery).
 func (m *Manager) ReceiveEvent(ctx context.Context, project string, c SourceCall, dry bool) (*SourceResult, error) {
 	src := c.Source
+	ctx = expression.WithOwner(ctx, project) // one project cannot take every place to evaluate in
 	res := &SourceResult{Dry: dry}
 	ev := engine.EventRecord{Project: project, Source: engine.SourceEventSource, SourceName: src.Name, Verified: true,
 		Summary: "Call to event source " + src.Name, Payload: engine.ScrubPayload(c.Body)}
@@ -112,11 +122,14 @@ func (m *Manager) ReceiveEvent(ctx context.Context, project string, c SourceCall
 		return res, nil
 	}
 
-	body, err := eventexpr.ParseBody(c.Body)
+	if src.LegacyExpressions {
+		return end(engine.DecError, "the source's expressions are in the retired syntax: they are waiting to be converted by a newer server (this runs every few minutes), or could not be converted, and the server log says which; edit the filter, the mapping and the dedupe key (see docs/reference/expressions.md) and save the source to be sure")
+	}
+	body, err := expression.ParseBody(c.Body)
 	if err != nil {
 		return end(engine.DecError, "the body is not JSON: "+err.Error())
 	}
-	schema, err := eventexpr.CompileSchema(src.Schema)
+	schema, err := expression.CompileSchema(src.Schema)
 	if err != nil {
 		return end(engine.DecError, "the source's schema cannot be used: "+err.Error())
 	}
@@ -126,11 +139,11 @@ func (m *Manager) ReceiveEvent(ctx context.Context, project string, c SourceCall
 	vars := c.vars(body)
 
 	if src.Filter != "" {
-		f, err := eventexpr.Parse(src.Filter)
+		f, err := expression.CompileDecision(expression.EventEnv, src.Filter)
 		if err != nil {
 			return end(engine.DecError, "the filter cannot be read: "+err.Error())
 		}
-		ok, err := f.Bool(vars)
+		ok, err := f.Evaluate(ctx, vars)
 		if err != nil {
 			return end(engine.DecError, "the filter could not be judged: "+err.Error())
 		}
@@ -148,10 +161,10 @@ func (m *Manager) ReceiveEvent(ctx context.Context, project string, c SourceCall
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		x, err := eventexpr.Parse(src.Mapping[k])
+		x, err := expression.CompileValue(expression.EventEnv, src.Mapping[k])
 		if err == nil {
 			var text string
-			if text, err = x.Text(vars); err == nil {
+			if text, err = x.Text(ctx, vars); err == nil {
 				given[k] = text
 				continue
 			}
@@ -166,9 +179,9 @@ func (m *Manager) ReceiveEvent(ctx context.Context, project string, c SourceCall
 
 	key := ""
 	if src.DedupeKey != "" {
-		x, err := eventexpr.Parse(src.DedupeKey)
+		x, err := expression.CompileValue(expression.EventEnv, src.DedupeKey)
 		if err == nil {
-			key, err = x.Text(vars)
+			key, err = x.Text(ctx, vars)
 		}
 		if err != nil {
 			return end(engine.DecError, "the dedupe key could not be worked out: "+err.Error())

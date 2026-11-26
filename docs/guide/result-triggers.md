@@ -32,7 +32,7 @@ at each result, until it is given again.
 - `--when` for a Sortie: `succeeded` (the default), `failed`, `canceled` or `any`. For a launch (`--launch`, a
   deployment that ended): `deployed` (the default), `failed`, `rolled_back` or `any`.
 - `--pipeline NAME` limits it to results of the upstream pipeline with that name.
-- `--filter` is an [expression](event-sources.md#expressions) over `run`, `launch` and `outputs` that must be true.
+- `--filter` is a [CEL expression](../reference/expressions.md) over `run`, `launch` and `outputs` that must be true.
 - Only results that end **after** the trigger is made count; history starts nothing.
 
 ## What crosses

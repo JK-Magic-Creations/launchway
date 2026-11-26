@@ -335,6 +335,7 @@ export default defineConfig({
           { text: 'Work formats', link: '/reference/work-format' },
           { text: 'Work queries', link: '/reference/work-queries' },
           { text: 'Events and audit actions', link: '/reference/events' },
+          { text: 'Expressions', link: '/reference/expressions' },
           { text: 'Roles and permissions', link: '/reference/roles' },
           { text: 'Policy rules', link: '/reference/policy-rules' },
           { text: 'Environment variables', link: '/reference/environment-variables' },

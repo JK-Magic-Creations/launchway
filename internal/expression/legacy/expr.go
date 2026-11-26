@@ -1,14 +1,15 @@
-// Package eventexpr is the small expression language of events: the filters
+// Package legacy is the retired expression language of events (it was
+// internal/eventexpr). Launchway no longer evaluates it: filters are CEL and
+// dedupe keys and mappings are expr (see internal/expression). The package is
+// kept for two jobs only: converting a definition saved in the old syntax
+// (convert.go) and, in its tests, proving that each conversion gives the same
+// answer as the old evaluator did on the same events.
+//
+// What the old language was, for the record: the filters
 // that say whether an event starts anything, the dedupe keys that say whether
 // two events are the same, and the mappings that turn an event's body into a
-// pipeline's inputs.
-//
-// It is deliberately not a programming language. An expression is evaluated
-// against values it is given (the body, the headers, a run's result) and has
-// no side effects, no loops, no calls out and no way to read anything it was
-// not handed. Its size and the work it may do are limited, so a hostile body
-// cannot make it slow. A path that is missing is null, not an error, so a
-// filter on a field that some senders leave out simply does not match.
+// pipeline's inputs. It was evaluated against values it is given (the body, the
+// headers, a run's result); a path that is missing is null, not an error.
 //
 // Forms:
 //
@@ -24,7 +25,7 @@
 //
 // The answer of a filter must be true or false; anything else is an error
 // that the event's decision says.
-package eventexpr
+package legacy
 
 import (
 	"encoding/json"

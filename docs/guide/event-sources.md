@@ -42,12 +42,12 @@ The refused call is still an event, shown as not verified, so an attempt to gues
    default, at most 1 MiB): refused, recorded.
 2. **Schema.** If the source has a JSON Schema, the body must match it; the problems are listed (refused, 422). A
    schema may not refer to another address: put what it needs inside it.
-3. **Filter.** An expression that must be true. `body.action == "released"`: anything else is recorded as
+3. **Filter.** A CEL expression that must be true. `body.action == "released"`: anything else is recorded as
    *filtered*, with the filter in the reason, and starts nothing.
-4. **Mapping.** One expression for each input. The values are checked exactly like a person's, against the
+4. **Mapping.** One expr expression for each input. The values are checked exactly like a person's, against the
    pipeline's inputs at the source's `ref` (the default branch if none); a value that does not fit is an error that
    says which input.
-5. **Dedupe key.** An expression; a second call with the same key within a week is *duplicate*, and its reason names
+5. **Dedupe key.** An expr expression; a second call with the same key within a week is *duplicate*, and its reason names
    the first event. A call that could not start a run does not use up its key.
 6. **Window.** With `--debounce N` the Sortie starts once N seconds pass with no new call, using the newest; with
    `--batch N` it starts N seconds after the first call, using the newest. The calls folded in say so.
@@ -58,21 +58,19 @@ Every step ends in a decision with its reason on the [Events](events.md) page.
 
 ## Expressions
 
-A small language over `body` (the JSON), `headers` (the call's headers, without any that carry a credential) and
-`source` (its name). It cannot call out, loop or read anything else, and its size is limited.
+Two languages, and the field decides which (the [expressions reference](../reference/expressions.md) has the
+helpers, the limits and the same task written in each):
 
-| Form | Example |
-|---|---|
-| a path | `body.release.version`, `body.items[0].name` |
-| literals | `"text"`, `12`, `true`, `null`, `["a", "b"]` |
-| comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` (numbers compare as numbers) |
-| tests | `body.env in ["prod", "stage"]`, `body.labels contains "ship"`, `body.ref startsWith "refs/tags/"`, `body.tag glob "v1.*"` |
-| logic | `&&`, `||`, `!`, parentheses |
-| functions | `lower`, `upper`, `trim`, `len`, `default(x, y)`, `join(list, ",")`, `string` |
+- The **filter** decides, so it is [CEL](https://cel.dev): `body.action == "released"`,
+  `begins(at(body, "ref"), "refs/tags/")`.
+- The **mapping** and the **dedupe key** produce values, so they are [expr](https://expr-lang.org):
+  `at(body, "release.version")`, `upper(body.env) + "-" + text(body.n)`.
 
-A path that is missing is `null`, not an error, so `body.action == "released"` is simply false for a body without
-`action`. A filter must give true or false; anything else is an error that the event says. An expression that cannot
-be read is refused when the source is saved.
+Both see `body` (the JSON), `headers` (the call's headers, without any that carry a credential) and `source` (its
+name). Neither can call out, loop or read anything else, and the work, the time and the size are limited. A field
+that is missing is `null`, not an error, when you read it with `at(body, "a.b")`, so a filter on a field that some
+senders leave out is simply false. A filter must give true or false; anything else is an error that the event says.
+An expression that cannot be read, or is in the wrong language for its field, is refused when the source is saved.
 
 ## Try it first
 

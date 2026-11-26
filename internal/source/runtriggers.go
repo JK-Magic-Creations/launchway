@@ -20,14 +20,14 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
-	"github.com/jk-magic-creations/launchway/internal/eventexpr"
+	"github.com/jk-magic-creations/launchway/internal/expression"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 )
 
 // CheckRunTriggerExpressions reports what is wrong with a trigger's
 // expressions, so that a mistake is found when it is saved.
 func CheckRunTriggerExpressions(t engine.RunTrigger) error {
-	return CheckSourceExpressions(engine.EventSource{Filter: t.Filter, Mapping: t.Mapping})
+	return checkExpressions(expression.ResultEnv, t.Filter, "", t.Mapping)
 }
 
 func (m *Manager) runResultLoop(ctx context.Context) {
@@ -86,6 +86,7 @@ func (m *Manager) judgeResult(ctx context.Context, r engine.ResultEvent) error {
 }
 
 func (m *Manager) judgeTrigger(ctx context.Context, r engine.ResultEvent, sum *engine.RunSummary, t engine.RunTrigger) error {
+	ctx = expression.WithOwner(ctx, t.Project)
 	claimed, _, err := m.eng.ClaimKey(t.Project, "rt:"+t.ID, fmt.Sprint(r.Seq), "", 100*engine.DedupeMemory)
 	if err != nil || !claimed {
 		return err // another server judged it
@@ -111,6 +112,9 @@ func (m *Manager) judgeTrigger(ctx context.Context, r engine.ResultEvent, sum *e
 		return err
 	}
 
+	if t.LegacyExpressions {
+		return end(engine.DecError, "the trigger's expressions are in the retired syntax: they are waiting to be converted by a newer server (this runs every few minutes), or could not be converted, and the server log says which; make the trigger again with a filter in CEL and a mapping in expr (see docs/reference/expressions.md)")
+	}
 	allow, err := m.eng.RunTriggerPermission(sum.Project, t.Project)
 	if err != nil {
 		return end(engine.DecRefused, fmt.Sprintf("the project %s has not allowed %s to trigger on its results (an operator of %s allows it)", sum.Project, t.Project, sum.Project))
@@ -134,10 +138,10 @@ func (m *Manager) judgeTrigger(ctx context.Context, r engine.ResultEvent, sum *e
 		return end(engine.DecFiltered, fmt.Sprintf("the result was %s, and this trigger waits for %s", r.Verdict, t.When))
 	}
 	if t.Filter != "" {
-		x, err := eventexpr.Parse(t.Filter)
+		x, err := expression.CompileDecision(expression.ResultEnv, t.Filter)
 		var ok bool
 		if err == nil {
-			ok, err = x.Bool(vars)
+			ok, err = x.Evaluate(ctx, vars)
 		}
 		if err != nil {
 			return end(engine.DecError, "the filter could not be judged: "+err.Error())
@@ -154,10 +158,10 @@ func (m *Manager) judgeTrigger(ctx context.Context, r engine.ResultEvent, sum *e
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		x, err := eventexpr.Parse(t.Mapping[k])
+		x, err := expression.CompileValue(expression.ResultEnv, t.Mapping[k])
 		if err == nil {
 			var text string
-			if text, err = x.Text(vars); err == nil {
+			if text, err = x.Text(ctx, vars); err == nil {
 				given[k] = text
 				continue
 			}

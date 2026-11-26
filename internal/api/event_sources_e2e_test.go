@@ -47,8 +47,14 @@ func TestEventSourceEndToEnd(t *testing.T) {
 	  "schema":"{\"type\":\"object\",\"required\":[\"release\"],\"properties\":{\"release\":{\"type\":\"object\",\"required\":[\"version\"]}}}",
 	  "mapping":{"version":"body.release.version","environment":"default(body.env, \"dev\")","dry_run":"body.env != \"prod\""},
 	  "filter":"body.action == \"released\"","dedupe_key":"body.release.version + \"@\" + default(body.env,\"dev\")"}`
-	// A dedupe key is an expression; "+" is not in the language, so say so at once.
-	if r := otto.do("POST", base+"/event-sources", create); r.status != 400 || !strings.Contains(string(r.body), "dedupe key") {
+	// A dedupe key makes a value, so it is expr; "@" is in neither language, so say so at once and name the field.
+	bad := strings.Replace(create, `body.release.version + \"@\" + default`, `body.release.version @ default`, 1)
+	if r := otto.do("POST", base+"/event-sources", bad); r.status != 400 || !strings.Contains(string(r.body), "dedupe key takes expr") {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	// A filter decides, so it is CEL: expr's "??" is refused, and the answer says which language the field takes and why.
+	wrong := strings.Replace(create, `body.action == \"released\"`, `body.action ?? \"released\"`, 1)
+	if r := otto.do("POST", base+"/event-sources", wrong); r.status != 400 || !strings.Contains(string(r.body), "filter takes CEL, because it decides yes or no") {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
 	create = strings.Replace(create, `"dedupe_key":"body.release.version + \"@\" + default(body.env,\"dev\")"`, `"dedupe_key":"body.release.id"`, 1)

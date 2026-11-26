@@ -6,7 +6,7 @@ package engine
 // window; and the memory these need (keys seen, windows open).
 //
 // The engine keeps these rows; it never opens a secret (the API seals it and
-// opens it) and never judges a body (internal/eventexpr does, called from
+// opens it) and never judges a body (internal/expression does, called from
 // internal/source and internal/api).
 
 import (
@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Limits on event sources.
@@ -58,18 +59,26 @@ type EventSource struct {
 	CreatedAt     int64             `json:"created_at"`
 	CreatedBy     string            `json:"created_by"`
 	LastReceived  int64             `json:"last_received_at"`
+	// LegacyExpressions is true while the filter, the dedupe key or the mapping is still in the old syntax, which
+	// is so only if it could not be converted (schema 71). Such a source judges nothing until it is saved again.
+	LegacyExpressions bool `json:"legacy_expressions,omitempty"`
 }
 
 const eventSourceColumns = `id, project, name, secret_sealed, schema_json, mapping, filter_expr, dedupe_expr, ref, debounce_secs, batch_secs, max_body, rate_per_min, enabled, created_at, created_by, last_received_at`
 
+// eventSourceSelect is the columns that scanEventSource reads: those above, and the language of the expressions.
+func (e *Engine) eventSourceSelect() string { return eventSourceColumns + `, ` + e.exprColumns() }
+
 func scanEventSource(row interface{ Scan(...any) error }) (*EventSource, string, error) {
 	var s EventSource
 	var sealed, mapping string
-	var enabled int
+	var enabled, exprVersion int
+	var exprSum string
 	if err := row.Scan(&s.ID, &s.Project, &s.Name, &sealed, &s.Schema, &mapping, &s.Filter, &s.DedupeKey, &s.Ref, &s.DebounceSecs, &s.BatchSecs,
-		&s.MaxBody, &s.RatePerMinute, &enabled, &s.CreatedAt, &s.CreatedBy, &s.LastReceived); err != nil {
+		&s.MaxBody, &s.RatePerMinute, &enabled, &s.CreatedAt, &s.CreatedBy, &s.LastReceived, &exprVersion, &exprSum); err != nil {
 		return nil, "", err
 	}
+	s.LegacyExpressions = legacyExpressions(exprVersion, exprSum, s.Filter, s.DedupeKey, mapping)
 	s.Enabled = enabled == 1
 	s.HasSecret = sealed != ""
 	s.Mapping = map[string]string{}
@@ -141,8 +150,13 @@ func (e *Engine) CreateEventSource(ctx context.Context, s EventSource, secret st
 	}
 	s.CreatedAt = e.now().UnixMilli()
 	mapping, _ := json.Marshal(s.Mapping)
-	if _, err := tx.Exec(`INSERT INTO event_sources(id, project, name, secret_sealed, schema_json, mapping, filter_expr, dedupe_expr, ref, debounce_secs, batch_secs, max_body, rate_per_min, enabled, created_at, created_by, last_received_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	// What a server writes now is in CEL and expr, and says so in the same statement as the text.
+	cols, marks := ``, ``
+	if e.knows(schemaExpressions) {
+		cols, marks = `, expr_version, expr_sum`, `,2,'`+store.ExpressionSum(s.Filter, s.DedupeKey, string(mapping))+`'`
+	}
+	if _, err := tx.Exec(`INSERT INTO event_sources(id, project, name, secret_sealed, schema_json, mapping, filter_expr, dedupe_expr, ref, debounce_secs, batch_secs, max_body, rate_per_min, enabled, created_at, created_by, last_received_at`+cols+`)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?`+marks+`)`,
 		s.ID, s.Project, s.Name, secretSealed, s.Schema, string(mapping), s.Filter, s.DedupeKey, s.Ref, s.DebounceSecs, s.BatchSecs, s.MaxBody, s.RatePerMinute,
 		1, s.CreatedAt, s.CreatedBy, 0); err != nil {
 		if isUnique(err) {
@@ -167,7 +181,7 @@ func (e *Engine) EventSources(project string) ([]EventSource, error) {
 	if !e.knows(schemaEvents) {
 		return []EventSource{}, nil
 	}
-	rows, err := e.db.Query(`SELECT `+eventSourceColumns+` FROM event_sources WHERE project = ? ORDER BY name`, project)
+	rows, err := e.db.Query(`SELECT `+e.eventSourceSelect()+` FROM event_sources WHERE project = ? ORDER BY name`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +202,7 @@ func (e *Engine) EventSourceNamed(project, name string) (*EventSource, string, e
 	if !e.knows(schemaEvents) {
 		return nil, "", ErrNotFound
 	}
-	s, sealed, err := scanEventSource(e.db.QueryRow(`SELECT `+eventSourceColumns+` FROM event_sources WHERE project = ? AND name = ?`, project, name))
+	s, sealed, err := scanEventSource(e.db.QueryRow(`SELECT `+e.eventSourceSelect()+` FROM event_sources WHERE project = ? AND name = ?`, project, name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", fmt.Errorf("%w: event source %s of %s", ErrNotFound, name, project)
 	}
@@ -215,7 +229,11 @@ func (e *Engine) ChangeEventSource(ctx context.Context, s EventSource, newSecret
 	}
 	unlock := e.writeLock()
 	defer unlock()
-	res, err := e.db.Exec(`UPDATE event_sources SET schema_json = ?, mapping = ?, filter_expr = ?, dedupe_expr = ?, ref = ?, debounce_secs = ?, batch_secs = ?, max_body = ?, rate_per_min = ?, enabled = ? WHERE project = ? AND name = ?`,
+	version := ``
+	if e.knows(schemaExpressions) {
+		version = `, expr_version = 2, expr_sum = '` + store.ExpressionSum(s.Filter, s.DedupeKey, string(mapping)) + `'` // in the same statement as the text it describes
+	}
+	res, err := e.db.Exec(`UPDATE event_sources SET schema_json = ?, mapping = ?, filter_expr = ?, dedupe_expr = ?, ref = ?, debounce_secs = ?, batch_secs = ?, max_body = ?, rate_per_min = ?, enabled = ?`+version+` WHERE project = ? AND name = ?`,
 		s.Schema, string(mapping), s.Filter, s.DedupeKey, s.Ref, s.DebounceSecs, s.BatchSecs, s.MaxBody, s.RatePerMinute, en, s.Project, s.Name)
 	if err != nil {
 		return err
