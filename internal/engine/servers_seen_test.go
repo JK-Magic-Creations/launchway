@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"strconv"
 	"testing"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 
 func TestApplicationNameIsAddedOnlyWhenAbsent(t *testing.T) {
 	for in, want := range map[string]string{
-		"postgres://u:p@h:5432/d?sslmode=disable":  "postgres://u:p@h:5432/d?application_name=launchway&sslmode=disable",
+		"postgres://u:p@h:5432/d?sslmode=disable":  "postgres://u:p@h:5432/d?application_name=launchway-s" + strconv.Itoa(len(migrations)) + "&sslmode=disable",
 		"postgres://u:p@h/d?application_name=mine": "postgres://u:p@h/d?application_name=mine",
 		"host=h user=u dbname=d":                   "host=h user=u dbname=d",
 		"/var/lib/launchway/launchway.db":          "/var/lib/launchway/launchway.db",

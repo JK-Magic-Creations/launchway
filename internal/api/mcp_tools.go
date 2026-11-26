@@ -355,6 +355,8 @@ func (c *mcpCall) projectBrief(p projectView, role string) projectBrief {
 type getProjectIn struct {
 	Project string `json:"project" jsonschema:"the Flight's name"`
 	Ref     string `json:"ref,omitempty" jsonschema:"a branch or tag; default the Flight's default branch"`
+	// PipelineFile picks the pipeline whose inputs are shown.
+	PipelineFile string `json:"pipeline_file,omitempty" jsonschema:"the key of one of the repository's other pipelines, to show its inputs; default the default pipeline"`
 }
 
 type getProjectOut struct {
@@ -404,7 +406,7 @@ func getProject(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in getP
 	out.Untrusted.Truncated = len(file.Text) > 64<<10
 	out.Pipelines = c.pipelineBriefs(ctx, in.Project, ref)
 	var inputs source.InputsInfo
-	if err := c.apiJSON(ctx, "get_project", http.MethodGet, apiPath("/api/v1/projects/%s/inputs", in.Project)+"?ref="+url.QueryEscape(ref), nil, &inputs); err == nil {
+	if err := c.apiJSON(ctx, "get_project", http.MethodGet, apiPath("/api/v1/projects/%s/inputs", in.Project)+"?ref="+url.QueryEscape(ref)+"&pipeline_file="+url.QueryEscape(in.PipelineFile), nil, &inputs); err == nil {
 		if inputs.Inputs != nil {
 			out.Inputs = inputs.Inputs
 		}

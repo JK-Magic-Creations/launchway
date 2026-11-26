@@ -227,3 +227,87 @@ func TestPullRequestStartsEachAskingPipeline(t *testing.T) {
 		t.Fatalf("the pull request started %v", got)
 	}
 }
+
+// Files past the limit are one problem, not one decision each; two files that share a key each keep their problem.
+func TestPipelineProblemsAreCollapsedAndKept(t *testing.T) {
+	extra := map[string]string{"dup": "pipeline: [\nsteps"}
+	for i := 0; i < maxPipelines+5; i++ {
+		extra["x"+strings.Repeat("a", i%7)+strings.Repeat("b", i/7)] = releasePipe
+	}
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	os.MkdirAll(repo, 0o755)
+	run(t, repo, "git", "init", "-q", "-b", "main")
+	files := map[string]string{".launchway/pipeline.yaml": defaultPipe, ".launchway/pipelines/dup.yml": "pipeline: [\nsteps"}
+	for k, v := range extra {
+		files[".launchway/pipelines/"+k+".yaml"] = v
+	}
+	commitFiles(t, repo, "first", files)
+	m, eng := prManager(t, testdb.New(t), dir, Project{Name: "app", URL: repo})
+	pollOnce(t, m)
+	commitFiles(t, repo, "second", map[string]string{"a.txt": "a"})
+	pollOnce(t, m)
+	var over, dup int
+	for _, d := range decisionsOf(t, m) {
+		if strings.Contains(d.Detail, "past the limit") {
+			over++
+		}
+		if d.Outcome == "error" && strings.Contains(d.Detail, "dup.y") {
+			dup++
+		}
+	}
+	if over != 1 || dup < 1 {
+		t.Fatalf("%d decisions about the limit, %d about the shared key: %+v", over, dup, decisionsOf(t, m))
+	}
+	if got := fileKeys(runsOf(t, eng)); got[""] != 1 || len(got) != 1 {
+		t.Fatalf("started %v", got)
+	}
+}
+
+// A repository running the pipeline configured on the server says so when it gains a file in the pipelines folder.
+func TestServerPipelineShadowIsSaid(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	os.MkdirAll(repo, 0o755)
+	run(t, repo, "git", "init", "-q", "-b", "main")
+	commitFiles(t, repo, "first", map[string]string{"README": "x"})
+	m, _ := prManager(t, testdb.New(t), dir, Project{Name: "app", URL: repo, Pipeline: &ProjectPipeline{Detect: true}})
+	pollOnce(t, m)
+	commitFiles(t, repo, "second", map[string]string{".launchway/pipelines/release.yaml": releasePipe})
+	pollOnce(t, m)
+	for _, d := range decisionsOf(t, m) {
+		if strings.Contains(d.Detail, "configured on the server") && strings.Contains(d.Detail, "does not run") {
+			return
+		}
+	}
+	t.Fatalf("no decision says the server's pipeline stopped: %+v", decisionsOf(t, m))
+}
+
+// A webhook that only a broken file could declare is a conflict, not "no such webhook".
+func TestWebhookInBrokenFileIsAConflict(t *testing.T) {
+	m, _, _ := pipelinesRepo(t, map[string]string{"broken": "pipeline: [\nsteps"})
+	_, _, err := m.StartWebhook(context.Background(), WebhookRequest{Project: "app", Name: "deploy", Body: []byte(`{}`)})
+	if !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("a webhook while a file is broken: %v", err)
+	}
+}
+
+// The inputs form of a pipeline are those of its own file.
+func TestInputsOfAPipeline(t *testing.T) {
+	withInput := "\npipeline: rel\ninputs:\n  channel: { default: beta }\non:\n  push: { tags: [\"v*\"] }\nsteps:\n  s: {image: alpine, run: echo}\n"
+	m, _, _ := pipelinesRepo(t, map[string]string{"rel": withInput})
+	ctx := context.Background()
+	info, err := m.InputsOf(ctx, "app", "main", "rel")
+	if err != nil || len(info.Inputs) != 1 || info.Inputs[0].Name != "channel" {
+		t.Fatalf("inputs of rel: %+v %v", info, err)
+	}
+	if info, err = m.InputsOf(ctx, "app", "main", ""); err != nil || len(info.Inputs) != 0 {
+		t.Fatalf("inputs of the default: %+v %v", info, err)
+	}
+	if _, err = m.InputsOf(ctx, "app", "main", "nope"); !errors.Is(err, engine.ErrNotFound) {
+		t.Fatalf("unknown pipeline: %v", err)
+	}
+	if _, err = m.StartRunWith(ctx, StartRequest{Project: "app", Pipeline: "Bad Key"}); !errors.Is(err, engine.ErrInvalid) {
+		t.Fatalf("a key that is not one: %v", err)
+	}
+}

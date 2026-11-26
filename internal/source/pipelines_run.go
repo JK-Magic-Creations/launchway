@@ -31,10 +31,20 @@ type commitPipeline struct {
 	// file that does not parse, ErrNoPipeline for a repository with nothing.
 	// It belongs to this pipeline alone.
 	Err error
+	// Over marks the one entry that stands for all the files past the limit
+	// of maxPipelines: its Err names how many, and none of them runs.
+	Over bool
 }
+
+// overKey is the key of the entry that stands for the files past the limit. No
+// file can have it: it is not a pipeline key.
+const overKey = "~over"
 
 // label names the pipeline in words, for a repository that has several.
 func (c commitPipeline) label() string {
+	if c.Over {
+		return "the pipeline files past the limit"
+	}
 	if c.Key == "" {
 		return "the default pipeline"
 	}
@@ -67,7 +77,12 @@ func (m *Manager) pipelinesAt(ctx context.Context, p *project, sha string) ([]co
 		return []commitPipeline{{Path: PipelinePaths[0], Pipeline: pl, From: from, Err: err}}, nil
 	}
 	out := make([]commitPipeline, 0, len(files))
+	var over []string
 	for _, f := range files {
+		if f.over {
+			over = append(over, f.Path)
+			continue
+		}
 		c := commitPipeline{Key: f.Key, Path: f.Path, From: fromFile}
 		switch {
 		case f.Problem != "" && !f.tooBig:
@@ -76,6 +91,10 @@ func (m *Manager) pipelinesAt(ctx context.Context, p *project, sha string) ([]co
 			c.Pipeline, c.Err = p.parseFile(ctx, f)
 		}
 		out = append(out, c)
+	}
+	if len(over) > 0 {
+		// One problem for all of them: a repository with a thousand files must not make a thousand decisions.
+		out = append(out, commitPipeline{Key: overKey, Over: true, Err: fmt.Errorf("%d pipeline files are past the limit of %d and are not used, among them %q", len(over), maxPipelines, over[0])})
 	}
 	return out, nil
 }
@@ -104,6 +123,7 @@ func pipelineNamed(list []commitPipeline, key string) *commitPipeline {
 }
 
 // missingPipeline is the error for a key the commit has no pipeline for.
+// The key is one checkPipelineKey passed, so it is short and plain.
 func missingPipeline(r Ref, key string) error {
 	return fmt.Errorf("%w: %s at %s has no pipeline %q (it would be .launchway/pipelines/%s.yaml)", engine.ErrNotFound, r.Name, short(r.SHA), key, key)
 }
@@ -112,6 +132,9 @@ func missingPipeline(r Ref, key string) error {
 // error a person starting it should be told: a problem with the file, or that
 // the commit has no such pipeline.
 func (m *Manager) pipelineOf(ctx context.Context, p *project, r Ref, key string) (*pipeline.Pipeline, error) {
+	if err := checkPipelineKey(key); err != nil {
+		return nil, err
+	}
 	list, err := m.pipelinesAt(ctx, p, r.SHA)
 	if err != nil {
 		return nil, startProblem(r, err)

@@ -700,9 +700,13 @@ func (e *Engine) CreateRun(nr NewRun) (*RunSummary, error) {
 // same transaction; if another server changes one of them first, the whole
 // creation is tried again. It returns the numbers of the runs it cancelled.
 func (c *cmd) supersede(project, ref string, number int) ([]int, error) {
-	rows, err := c.tx.Query(`SELECT id FROM runs WHERE project = ? AND ref = ? AND event IN (?, ?) AND status IN (?, ?)
-		AND cancel_requested = 0 AND draft = 0 AND rerun_of = '' AND number < ? AND min_schema <= ? ORDER BY number`,
-		project, ref, pipeline.EventPush, pipeline.EventPullRequest, RunQueued, RunRunning, number, c.e.schema)
+	q := `SELECT id FROM runs WHERE project = ? AND ref = ? AND event IN (?, ?) AND status IN (?, ?)
+		AND cancel_requested = 0 AND draft = 0 AND rerun_of = '' AND number < ? AND min_schema <= ?`
+	args := []any{project, ref, pipeline.EventPush, pipeline.EventPullRequest, RunQueued, RunRunning, number, c.e.schema}
+	if c.e.knows(schemaPipelineFiles) { // a pipeline's run supersedes only runs of the same pipeline file
+		q, args = q+` AND pipeline_file = ?`, append(args, c.st.PipelineFile)
+	}
+	rows, err := c.tx.Query(q+` ORDER BY number`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -730,7 +734,7 @@ func (c *cmd) supersede(project, ref string, number int) ([]int, error) {
 				return nil
 			}
 			if st.Status.Terminal() || st.CancelRequested || st.Draft != nil || st.Rerun != nil || st.Project != project ||
-				st.Trigger.Ref != ref || (st.Trigger.Event != pipeline.EventPush && st.Trigger.Event != pipeline.EventPullRequest) {
+				st.Trigger.Ref != ref || st.PipelineFile != c.st.PipelineFile || (st.Trigger.Event != pipeline.EventPush && st.Trigger.Event != pipeline.EventPullRequest) {
 				return nil
 			}
 			o.emit(RunCancelRequested, Payload{Reason: supersededWords(c.st.Trigger.Event, number),

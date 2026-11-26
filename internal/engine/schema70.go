@@ -32,12 +32,43 @@ CREATE TABLE push_pipelines (
 );
 `}
 
-// PipelinePushes reports whether this server claims a push for each of a repository's pipelines.
-func (e *Engine) PipelinePushes() bool { return e.knows(schemaPushPipelines) }
+// PipelinePushes reports whether a push is claimed for each of a repository's pipelines. It is so only when this build
+// knows schema 70 and no connected server is of a release that does not (PostgreSQL only; SQLite has one process): such
+// a server claims a whole push in one step, which would start the default pipeline twice and lose the others. Until the
+// reaper has looked, on PostgreSQL, it says no. Then every push behaves as it did with a single pipeline.
+func (e *Engine) PipelinePushes() bool {
+	if !e.knows(schemaPushPipelines) {
+		return false
+	}
+	if !e.db.pg {
+		return true
+	}
+	v, ok := olderSeen.Load(e)
+	return ok && !v.(olderCheck).pre70
+}
 
 // claimPipeline claims one pipeline of a change, before the change itself is claimed. It reports false if the
-// pipeline of this commit was claimed already, by this server's earlier try or by another server.
+// pipeline of this commit was claimed already, by this server's earlier try or by another server, or if the ref is no
+// longer at the commit the change moves it from: a server whose view is behind must not start what a newer view
+// already settled. The ref's row is locked first (an update that changes nothing, which waits for a claim of the ref
+// still in flight and is then judged again by the database), so that the claim of the pipeline and the claim of the
+// ref cannot both succeed out of order, on SQLite and on PostgreSQL alike.
 func claimPipeline(tx *txx, project string, ch RefChange) (bool, error) {
+	if ch.Old == "" {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM refs_seen WHERE project = ? AND ref = ?`, project, ch.Ref).Scan(&n); err != nil || n > 0 {
+			return false, err
+		}
+	} else {
+		res, err := tx.Exec(`UPDATE refs_seen SET seen_at = seen_at WHERE project = ? AND ref = ? AND sha = ? AND seen_at <= ?`,
+			project, ch.Ref, ch.Old, ch.SeenAt)
+		if err != nil {
+			return false, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return false, err
+		}
+	}
 	res, err := tx.Exec(`INSERT INTO push_pipelines(project, ref, sha, pipeline_file) VALUES(?,?,?,?)
 		ON CONFLICT(project, ref, sha, pipeline_file) DO NOTHING`, project, ch.Ref, ch.New, ch.Pipeline)
 	if err != nil {
@@ -47,8 +78,9 @@ func claimPipeline(tx *txx, project string, ch RefChange) (bool, error) {
 	return n == 1, err
 }
 
-// forgetPipelineClaims deletes the claims of a ref's earlier commits, once the ref has moved on.
+// forgetPipelineClaims deletes every claim of a ref, once the change has been claimed and the ref has moved: a claim
+// of the change tried again is refused by the ref's row, not by these.
 func forgetPipelineClaims(tx *txx, project string, ch RefChange) error {
-	_, err := tx.Exec(`DELETE FROM push_pipelines WHERE project = ? AND ref = ? AND sha <> ?`, project, ch.Ref, ch.New)
+	_, err := tx.Exec(`DELETE FROM push_pipelines WHERE project = ? AND ref = ?`, project, ch.Ref)
 	return err
 }

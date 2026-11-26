@@ -118,16 +118,25 @@ func inputsDetail(vals map[string]string) string {
 }
 
 // projectInputs returns the inputs the pipeline at ?ref= declares (the
-// default branch if none), for the form that starts a run.
+// default branch if none), for the form that starts a run. ?pipeline_file= names
+// one of the repository's other pipelines; none is the default pipeline.
 func (s *Server) projectInputs(w http.ResponseWriter, r *http.Request) {
 	if s.Projects == nil {
 		writeErr(w, http.StatusNotFound, "no {projects} are configured")
 		return
 	}
-	info, err := s.Projects.InputsAt(r.Context(), r.PathValue("name"), r.URL.Query().Get("ref"))
+	info, err := s.Projects.InputsOf(r.Context(), r.PathValue("name"), r.URL.Query().Get("ref"), r.URL.Query().Get("pipeline_file"))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
+}
+
+// pipelineDetail says which pipeline a run was asked of, for the audit trail; nothing for the default one.
+func pipelineDetail(key string) string {
+	if key == "" {
+		return ""
+	}
+	return ", pipeline " + clip(key, 63)
 }

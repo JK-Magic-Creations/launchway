@@ -13,7 +13,7 @@ import (
 // is the default pipeline and always fine.
 func checkPipelineKey(key string) error {
 	if key != "" && !nameRe.MatchString(key) {
-		return fmt.Errorf("%w: %q is not a pipeline key; use lower-case letters, digits and hyphens (up to 63)", engine.ErrInvalid, key)
+		return fmt.Errorf("%w: %q is not a pipeline key; use lower-case letters, digits and hyphens (up to 63)", engine.ErrInvalid, clip(key))
 	}
 	return nil
 }

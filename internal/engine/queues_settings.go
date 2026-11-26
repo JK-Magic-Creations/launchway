@@ -113,6 +113,8 @@ var olderSeen sync.Map // *Engine -> olderCheck
 type olderCheck struct {
 	at   time.Time
 	some bool
+	// pre70 says a connected server is of a release that does not know schema 70 (see PipelinePushes).
+	pre70 bool
 }
 
 // olderServersRunning says whether a server of an older release is still connected (PostgreSQL only; SQLite has one
@@ -132,5 +134,6 @@ func (e *Engine) refreshOlder(ctx context.Context) {
 		return
 	}
 	n, err := e.OlderServers(ctx)
-	olderSeen.Store(e, olderCheck{at: time.Now(), some: err == nil && n > 0})
+	pre, perr := e.serversBefore(ctx, schemaPushPipelines)
+	olderSeen.Store(e, olderCheck{at: time.Now(), some: err == nil && n > 0, pre70: perr != nil || pre > 0})
 }

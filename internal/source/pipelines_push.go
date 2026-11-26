@@ -20,10 +20,26 @@ import (
 // pipelineAct is what is to be done for one pipeline of a change to a ref:
 // start a run (nr), or record a decision.
 type pipelineAct struct {
-	key string
-	d   Decision
-	nr  *engine.NewRun
-	rec *varRecord
+	// claim names what the change is claimed for: the pipeline's key for a
+	// run, the file's path for a decision, so that two broken files that
+	// share a key each keep their decision.
+	claim string
+	d     Decision
+	nr    *engine.NewRun
+	rec   *varRecord
+}
+
+// maxRunsPerPush is the most runs one change to a ref starts; the rest are
+// said to be skipped in one decision.
+const maxRunsPerPush = 50
+
+// finish names what an act is claimed for.
+func (a pipelineAct) finish(c commitPipeline) pipelineAct {
+	a.claim = c.Path
+	if a.nr != nil {
+		a.claim = c.Key
+	}
+	return a
 }
 
 // said puts a pipeline's name before what is said of it, in a repository that
@@ -46,14 +62,26 @@ func settleActs(ref, sha string, acts []pipelineAct, multi bool) []pipelineAct {
 	var kept []pipelineAct
 	var ignored []string
 	for _, a := range acts {
-		if a.nr == nil && a.d.Outcome == "ignored" {
+		if a.nr == nil && a.d.Outcome == "ignored" && a.claim != "~server" {
 			ignored = append(ignored, a.d.Detail)
 			continue
 		}
 		kept = append(kept, a)
 	}
+	runs := 0
+	for i, a := range kept {
+		if a.nr == nil {
+			continue
+		}
+		if runs++; runs > maxRunsPerPush {
+			// No pipeline can pass maxRunsPerPush while maxPipelines is below it; this keeps it so.
+			kept = append(kept[:i:i], pipelineAct{claim: "~skipped", d: Decision{Ref: ref, SHA: sha, Outcome: "ignored",
+				Detail: fmt.Sprintf("this change starts more than %d runs; the pipelines after the first %d were skipped", maxRunsPerPush, maxRunsPerPush)}})
+			break
+		}
+	}
 	if len(kept) == 0 && len(ignored) > 0 {
-		kept = append(kept, pipelineAct{d: Decision{Ref: ref, SHA: sha, Outcome: "ignored", Detail: strings.Join(ignored, "\n")}})
+		kept = append(kept, pipelineAct{claim: "~ignored", d: Decision{Ref: ref, SHA: sha, Outcome: "ignored", Detail: strings.Join(ignored, "\n")}})
 	}
 	return kept
 }
@@ -66,7 +94,7 @@ func settleActs(ref, sha string, acts []pipelineAct, multi bool) []pipelineAct {
 func (m *Manager) runActs(ctx context.Context, p *project, change engine.RefChange, acts []pipelineAct, what string) error {
 	for i, a := range acts {
 		c := change
-		c.Spread, c.Pipeline, c.More = len(acts) > 1, a.key, i < len(acts)-1
+		c.Spread, c.Pipeline, c.More = len(acts) > 1, a.claim, i < len(acts)-1
 		d := a.d
 		if a.nr != nil {
 			a.nr.Push = &c
@@ -75,9 +103,9 @@ func (m *Manager) runActs(ctx context.Context, p *project, change engine.RefChan
 			case errors.Is(err, engine.ErrAlreadyClaimed):
 				continue // another server handled it
 			case err != nil:
-				d.Outcome, d.Detail = "error", said(c.Spread, commitPipeline{Key: a.key}, err.Error())
+				d.Outcome, d.Detail = "error", said(c.Spread, commitPipeline{Key: a.claim}, err.Error())
 			default:
-				m.log.Info(what+" started a run", "project", p.Name, "ref", change.Ref, "pipeline", a.key, "run", run.Number)
+				m.log.Info(what+" started a run", "project", p.Name, "ref", change.Ref, "pipeline", a.claim, "run", run.Number)
 				m.noteForge(ctx, p, change, "started", fmt.Sprintf("run %d", run.Number))
 				continue
 			}
@@ -105,7 +133,10 @@ func (m *Manager) pollPushes(ctx context.Context, p *project, refs []Ref, seen m
 		multi := len(list) > 1 || list[0].Key != ""
 		acts := make([]pipelineAct, 0, len(list))
 		for _, c := range list {
-			acts = append(acts, m.pushAct(ctx, p, r, old, c, multi))
+			acts = append(acts, m.pushAct(ctx, p, r, old, c, multi).finish(c))
+		}
+		if why := shadowed(p, list); why != "" {
+			acts = append(acts, pipelineAct{claim: "~server", d: Decision{Ref: r.FullRef(), SHA: r.SHA, Outcome: "ignored", Detail: why}})
 		}
 		if err := m.runActs(ctx, p, change, settleActs(change.Ref, r.SHA, acts, multi), "push"); err != nil {
 			return err
@@ -118,7 +149,7 @@ func (m *Manager) pollPushes(ctx context.Context, p *project, refs []Ref, seen m
 // templates are expanded, so that a push the pipeline ignores fetches no
 // library.
 func (m *Manager) pushAct(ctx context.Context, p *project, r Ref, old string, c commitPipeline, multi bool) pipelineAct {
-	a := pipelineAct{key: c.Key}
+	a := pipelineAct{}
 	d := Decision{Ref: r.FullRef(), SHA: r.SHA}
 	pl, err := c.Pipeline, c.Err
 	var libs []engine.LibrarySource
@@ -171,4 +202,15 @@ func sayMulti(multi bool, c commitPipeline, single, several string) string {
 		return single
 	}
 	return said(true, c, several)
+}
+
+// shadowed says, for a repository that has pipelines in .launchway/pipelines/
+// but no default one, that the pipeline configured on the server does not run:
+// it runs only where the repository has no pipeline file at all.
+func shadowed(p *project, list []commitPipeline) string {
+	if p.Pipeline == nil || pipelineNamed(list, "") != nil {
+		return ""
+	}
+	return "the repository has pipelines in " + pipelinesDir + " and no " + PipelinePaths[0] + ", so the pipeline configured on the server (" +
+		p.Pipeline.what() + ") does not run for it"
 }

@@ -690,7 +690,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	given, ie := inputValues(in.Inputs)
-	setAudit(r, "", "ref "+in.Ref+overridesDetail(in.Libraries)+inputsDetail(given))
+	setAudit(r, "", "ref "+in.Ref+pipelineDetail(in.PipelineFile)+overridesDetail(in.Libraries)+inputsDetail(given))
 	if ie != nil {
 		writeInputErrors(w, ie)
 		return

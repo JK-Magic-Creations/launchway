@@ -154,7 +154,7 @@ func (m *Manager) pullRequest(ctx context.Context, p *project, refs []Ref, r Ref
 			return m.pullRequestsWait(p, r, wait)
 		}
 		if a != nil {
-			acts = append(acts, *a)
+			acts = append(acts, a.finish(c))
 		}
 	}
 	if len(acts) == 0 {
@@ -179,7 +179,7 @@ type pullCase struct {
 // pipeline nobody asked to run, and a reason to wait if the pull request cannot
 // be judged yet.
 func (m *Manager) pullAct(ctx context.Context, p *project, r Ref, c commitPipeline, multi bool, pc pullCase) (*pipelineAct, string) {
-	a := pipelineAct{key: c.Key}
+	a := pipelineAct{}
 	d := Decision{Ref: r.FullRef(), SHA: r.SHA}
 	pl, err := c.Pipeline, c.Err
 	asks := err == nil && pl.On.MatchPullRequest()

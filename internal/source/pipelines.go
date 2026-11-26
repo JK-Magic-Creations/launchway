@@ -39,6 +39,9 @@ type pipelineFile struct {
 	// Problem). The default file is read nevertheless, so that its parse
 	// reports the size as it always has.
 	tooBig bool
+	// over says the file is past the limit of maxPipelines files (also a
+	// Problem). The files past the limit are one problem together.
+	over bool
 }
 
 // listGit runs the Git call that lists the pipeline files; tests count it.
@@ -125,6 +128,7 @@ func (p *project) pipelineFilesAt(ctx context.Context, sha string) ([]pipelineFi
 	files = append(files, extra...)
 	for i := maxPipelines; i < len(files); i++ {
 		files[i].Problem = fmt.Sprintf("%q is past the limit of %d pipeline files", files[i].Path, maxPipelines)
+		files[i].over = true
 	}
 	return files, nil
 }

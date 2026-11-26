@@ -277,11 +277,20 @@ type InputsInfo struct {
 	Libraries []string `json:"libraries"`
 }
 
-// InputsAt reads the inputs of the pipeline at a branch or tag.
+// InputsAt reads the inputs of the default pipeline at a branch or tag.
 func (m *Manager) InputsAt(ctx context.Context, name, ref string) (*InputsInfo, error) {
+	return m.InputsOf(ctx, name, ref, "")
+}
+
+// InputsOf reads the inputs of the pipeline of one key (empty is the default
+// pipeline) at a branch or tag.
+func (m *Manager) InputsOf(ctx context.Context, name, ref, key string) (*InputsInfo, error) {
 	p := m.c().projects[name]
 	if p == nil {
 		return nil, fmt.Errorf("%w: project %s", engine.ErrNotFound, name)
+	}
+	if err := checkPipelineKey(key); err != nil {
+		return nil, err
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -290,7 +299,20 @@ func (m *Manager) InputsAt(ctx context.Context, name, ref string) (*InputsInfo, 
 		return nil, err
 	}
 	info := &InputsInfo{Ref: r.Name, SHA: r.SHA, Inputs: []*pipeline.Input{}, Libraries: []string{}}
-	pl, _, err := p.parsedAt(ctx, r.SHA)
+	list, err := m.pipelinesAt(ctx, p, r.SHA)
+	if err != nil {
+		return nil, err
+	}
+	c := pipelineNamed(list, key)
+	if c == nil && key != "" {
+		return nil, missingPipeline(r, key)
+	}
+	var pl *pipeline.Pipeline
+	if c != nil {
+		pl, err = c.Pipeline, c.Err
+	} else {
+		err = ErrNoPipeline
+	}
 	var problems pipeline.Problems
 	switch {
 	case errors.As(err, &problems):
@@ -403,6 +425,8 @@ func (m *Manager) readSchedules(ctx context.Context, p *project, ps *projectSche
 	for _, c := range list {
 		switch {
 		case errors.Is(c.Err, ErrNoPipeline):
+		case c.Over:
+			problems = append(problems, c.Err.Error())
 		case c.Err != nil:
 			what := "the pipeline on the default branch has problems, so its schedules and webhooks are not read:\n"
 			if len(list) > 1 {
@@ -713,8 +737,11 @@ func (m *Manager) StartWebhook(ctx context.Context, rq WebhookRequest) (run *eng
 		return nil, false, duplicateWebhook(rq.Name, from)
 	}
 	if len(from) == 0 {
-		if c := pipelineNamed(dlist, ""); c != nil && c.Err != nil && len(dlist) == 1 {
-			return nil, false, fmt.Errorf("%w: the pipeline on the default branch, which declares the webhooks, cannot be read: %v", engine.ErrConflict, c.Err)
+		// A broken file might have been the one that declares it: say so, rather than that there is none.
+		for _, c := range dlist {
+			if c.Err != nil {
+				return nil, false, fmt.Errorf("%w: the pipeline on the default branch, which declares the webhooks, cannot be read (%s): %v", engine.ErrConflict, nonEmptyPath(c), c.Err)
+			}
 		}
 		return nil, false, fmt.Errorf("%w: the pipeline on the default branch has no webhook called %s", engine.ErrNotFound, rq.Name)
 	}
@@ -774,4 +801,12 @@ func (m *Manager) repeated(rq WebhookRequest) (*engine.RunSummary, error) {
 		return nil, fmt.Errorf("%w: %w", engine.ErrConflict, ErrKeyReused)
 	}
 	return m.eng.Summary(runID)
+}
+
+// nonEmptyPath names a pipeline's file for a message.
+func nonEmptyPath(c commitPipeline) string {
+	if c.Path != "" {
+		return c.Path
+	}
+	return c.label()
 }
