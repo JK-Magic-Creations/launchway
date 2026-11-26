@@ -12,14 +12,14 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jk-magic-creations/launchway/internal/source"
 	"github.com/jk-magic-creations/launchway/internal/starters"
 )
 
 func cmdInit(args []string) error {
 	fl := flag.NewFlagSet("init", flag.ContinueOnError)
-	write := fl.Bool("write", false, "save the file as .launchway/pipeline.yaml (without it, the file is only printed)")
+	write := fl.Bool("write", false, "save the file as .launchway/pipeline.yaml, or the file --pipeline names (without it, the file is only printed)")
 	force := fl.Bool("force", false, "replace a pipeline file that is already there")
+	key := fl.String("pipeline", "", "write one of several pipelines: the key of .launchway/pipelines/<key>.yaml (default: .launchway/pipeline.yaml)")
 	if _, err := parseArgs(fl, args); err != nil {
 		return err
 	}
@@ -34,7 +34,10 @@ func cmdInit(args []string) error {
 		}
 		return string(b)
 	}
-	for _, p := range source.PipelinePaths {
+	if *key != "" && !pipelineKeyRe.MatchString(*key) {
+		return fmt.Errorf("--pipeline %q is not a pipeline key; use lower-case letters, digits and hyphens (up to 63)", *key)
+	}
+	for _, p := range initPaths(*key) {
 		if _, err := os.Stat(p); err == nil && !*force {
 			fmt.Printf("%s already exists, so there is nothing to start from. Check it with: launchway validate\n", p)
 			return nil
@@ -58,7 +61,7 @@ func cmdInit(args []string) error {
 		fmt.Printf("A repository that has no pipeline file at all can also get this one by itself, when its level of the installation allows it (default_pipeline: { detect: true }).\n")
 		return nil
 	}
-	dest := source.PipelinePaths[0]
+	dest := initPaths(*key)[0]
 	if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
 		return err
 	}

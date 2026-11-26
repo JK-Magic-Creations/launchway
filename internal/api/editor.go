@@ -44,13 +44,14 @@ func decodeEditor(w http.ResponseWriter, r *http.Request, v any, text *string) b
 }
 
 // readPipeline returns the pipeline file at the tip of ?ref= (default: the
-// project's default branch), with the commit it came from.
+// project's default branch), with the commit it came from. ?file= names one
+// of the repository's other pipeline files by its key; empty is the default.
 func (s *Server) readPipeline(w http.ResponseWriter, r *http.Request) {
 	if s.Projects == nil {
 		writeErr(w, http.StatusNotFound, "no {projects} are configured")
 		return
 	}
-	f, err := s.Projects.ReadPipelineFile(r.Context(), r.PathValue("name"), r.URL.Query().Get("ref"))
+	f, err := s.Projects.ReadPipelineFileOf(r.Context(), r.PathValue("name"), r.URL.Query().Get("ref"), r.URL.Query().Get("file"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -73,6 +74,8 @@ func (s *Server) startDraft(w http.ResponseWriter, r *http.Request) {
 		// Inputs are values for the text's inputs; those not given take
 		// their defaults.
 		Inputs map[string]json.RawMessage `json:"inputs"`
+		// File is the key of the pipeline file the text is an edit of; empty is the default.
+		File string `json:"file"`
 	}
 	if !decodeEditor(w, r, &in, &in.Pipeline) {
 		return
@@ -88,7 +91,7 @@ func (s *Server) startDraft(w http.ResponseWriter, r *http.Request) {
 	// with the run, never in the trail.
 	setAudit(r, "", fmt.Sprintf("ref %s, pipeline %s%s", in.Ref, hash, overridesDetail(in.Libraries)))
 	run, err := s.Projects.StartDraft(r.Context(), source.DraftRequest{Project: name, Ref: in.Ref, Text: in.Pipeline,
-		Actor: identityFrom(r).User, Secrets: s.cur().Drafts.For(name).Secrets, Libraries: in.Libraries, Inputs: given})
+		Actor: identityFrom(r).User, Secrets: s.cur().Drafts.For(name).Secrets, Libraries: in.Libraries, Inputs: given, File: fileKey(r, in.File)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -112,6 +115,8 @@ func (s *Server) savePipeline(w http.ResponseWriter, r *http.Request) {
 		Message  string `json:"message"`
 		Branch   string `json:"branch"`
 		Force    bool   `json:"force"`
+		// File is the key of the pipeline file to save (?file= also works); empty is the default.
+		File string `json:"file"`
 	}
 	if !decodeEditor(w, r, &in, &in.Pipeline) {
 		return
@@ -129,7 +134,7 @@ func (s *Server) savePipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.Projects.Save(r.Context(), source.SaveRequest{Project: name, BaseRef: in.BaseRef, BaseSHA: in.BaseSHA,
-		Text: in.Pipeline, Message: in.Message, Branch: in.Branch, Force: in.Force, Now: s.Now(),
+		Text: in.Pipeline, Message: in.Message, Branch: in.Branch, Force: in.Force, File: fileKey(r, in.File), Now: s.Now(),
 		Author: source.Author{User: id.User, Name: id.Profile.Name, Email: id.Profile.Email}})
 	var pushErr *source.PushError
 	switch {
@@ -147,4 +152,13 @@ func (s *Server) savePipeline(w http.ResponseWriter, r *http.Request) {
 	setAudit(r, res.Branch, fmt.Sprintf("saved %s to %s at %s, from %s at %s, pipeline %s%s",
 		res.Path, res.Branch, res.SHA, res.BaseRef, shortSHA(res.BaseSHA), hash, forced))
 	writeJSON(w, http.StatusCreated, res)
+}
+
+// fileKey is the pipeline file a request is about: ?file= if given, else the
+// one in the body. The source package refuses a key that is not one.
+func fileKey(r *http.Request, body string) string {
+	if k := r.URL.Query().Get("file"); k != "" {
+		return k
+	}
+	return body
 }

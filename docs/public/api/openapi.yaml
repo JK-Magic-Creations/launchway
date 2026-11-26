@@ -6166,6 +6166,37 @@ paths:
                 - projects
             x-launchway-access: project-operator
             x-launchway-audit: pipeline.save
+    /api/v1/projects/{name}/pipelines:
+        get:
+            description: 'Every pipeline file at the tip of ?ref= (default: the default branch): key, path, name, kinds of trigger and the problem of a file that cannot be used.'
+            operationId: get_api_v1_projects_name_pipelines
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Every pipeline file at the tip of ?ref= (default: the default branch): key, path, name, kinds of trigger and the problem of a file that cannot be used.'
+            tags:
+                - projects
+            x-launchway-access: project-viewer
     /api/v1/projects/{name}/refs:
         get:
             description: The Flight's branches and tags.

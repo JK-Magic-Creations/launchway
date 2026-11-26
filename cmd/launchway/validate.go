@@ -28,38 +28,41 @@ func cmdValidate(args []string) error {
 	if err != nil {
 		return err
 	}
-	path := pipelineFile(pos)
-	if len(libs) > 0 || *resolved || len(envs) > 0 || len(vars) > 0 || *projectName != "" {
-		if *project != "" {
-			return errors.New("--library and --resolved work offline; --project asks a server. Use one or the other")
+	paths := pipelineFilesIn(pos)
+	one := func(path string) error {
+		if len(libs) > 0 || *resolved || len(envs) > 0 || len(vars) > 0 || *projectName != "" {
+			if *project != "" {
+				return errors.New("--library and --resolved work offline; --project asks a server. Use one or the other")
+			}
+			return validateOffline(path, libs, *resolved, pipeline.ProjectFacts{Project: *projectName, Environments: envNames(envs), Protected: protectedNames(envs)}, offlineVariables(vars))
 		}
-		return validateOffline(path, libs, *resolved, pipeline.ProjectFacts{Project: *projectName, Environments: envNames(envs), Protected: protectedNames(envs)}, offlineVariables(vars))
+		p, err := load(path)
+		if err != nil {
+			return err
+		}
+		if *project == "" && !p.Expanded() && (usesOnlyStarters(p) || usesOwnSteps(p)) {
+			// The starters ship with Launchway, so they can be checked here: a
+			// mistyped starter or input is found now, not by the first run.
+			return validateOffline(path, nil, false, pipeline.ProjectFacts{}, nil)
+		}
+		fmt.Printf("%s: pipeline %q is valid, %d step(s) in %d level(s)\n", path, p.Name, len(p.Steps), len(p.Levels()))
+		for _, w := range append(append(append(pipeline.OutputWarnings(p), pipeline.CacheWarnings(p)...), pipeline.DeliveryWarnings(p)...), pipeline.ServiceWarnings(p)...) {
+			fmt.Fprintf(os.Stderr, "%s:%d: warning: %s: %s\n", path, w.Line, w.Path, w.Message)
+		}
+		for _, n := range p.PathNotes() {
+			fmt.Printf("  %s\n", n)
+		}
+		if *project != "" {
+			return validateOnServer(path, *project)
+		}
+		if !p.Expanded() {
+			// Templates come from the libraries a server knows; this command
+			// reads only the file.
+			fmt.Printf("Steps that use templates are not expanded here: check the pipeline in a server's editor to see them.\n")
+		}
+		return nil
 	}
-	p, err := load(path)
-	if err != nil {
-		return err
-	}
-	if *project == "" && !p.Expanded() && (usesOnlyStarters(p) || usesOwnSteps(p)) {
-		// The starters ship with Launchway, so they can be checked here: a
-		// mistyped starter or input is found now, not by the first run.
-		return validateOffline(path, nil, false, pipeline.ProjectFacts{}, nil)
-	}
-	fmt.Printf("%s: pipeline %q is valid, %d step(s) in %d level(s)\n", path, p.Name, len(p.Steps), len(p.Levels()))
-	for _, w := range append(append(append(pipeline.OutputWarnings(p), pipeline.CacheWarnings(p)...), pipeline.DeliveryWarnings(p)...), pipeline.ServiceWarnings(p)...) {
-		fmt.Fprintf(os.Stderr, "%s:%d: warning: %s: %s\n", path, w.Line, w.Path, w.Message)
-	}
-	for _, n := range p.PathNotes() {
-		fmt.Printf("  %s\n", n)
-	}
-	if *project != "" {
-		return validateOnServer(path, *project)
-	}
-	if !p.Expanded() {
-		// Templates come from the libraries a server knows; this command
-		// reads only the file.
-		fmt.Printf("Steps that use templates are not expanded here: check the pipeline in a server's editor to see them.\n")
-	}
-	return nil
+	return validateEach(paths, one)
 }
 
 // validateOnServer has the server check a pipeline file against a project,
