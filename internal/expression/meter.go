@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync"
 )
 
 // A meter is the account of one evaluation. Every helper charges it for the
@@ -33,16 +34,49 @@ func meterOf(ctx context.Context) *meter {
 }
 
 // slots bounds the evaluations that run at the same moment in this process, so that a flood of calls cannot take
-// every processor.
-var slots = make(chan struct{}, 2*runtime.NumCPU()+2)
+// every processor; owners bounds those of one project (or whoever the caller names with WithOwner) to a few, so that
+// one project's hostile expression cannot take every place from the others.
+var (
+	slots  = make(chan struct{}, 2*runtime.NumCPU()+2)
+	owners sync.Map // name -> chan struct{} of capacity PerOwner
+)
+
+// PerOwner is how many evaluations one owner may have running at once.
+const PerOwner = 2
+
+type ownerKey struct{}
+
+// WithOwner names who an evaluation is for (a project), for the limit on evaluations at once.
+func WithOwner(ctx context.Context, owner string) context.Context {
+	return context.WithValue(ctx, ownerKey{}, owner)
+}
 
 // acquire waits for a place to evaluate in, until the context ends.
 func acquire(ctx context.Context) (release func(), err error) {
+	busy := fmt.Errorf("%w: the server is busy evaluating other expressions", ErrLimit)
+	var own chan struct{}
+	if name, ok := ctx.Value(ownerKey{}).(string); ok && name != "" {
+		c, _ := owners.LoadOrStore(name, make(chan struct{}, PerOwner))
+		own = c.(chan struct{})
+		select {
+		case own <- struct{}{}:
+		case <-ctx.Done():
+			return nil, busy
+		}
+	}
 	select {
 	case slots <- struct{}{}:
-		return func() { <-slots }, nil
+		return func() {
+			<-slots
+			if own != nil {
+				<-own
+			}
+		}, nil
 	case <-ctx.Done():
-		return nil, fmt.Errorf("%w: the server is busy evaluating other expressions", ErrLimit)
+		if own != nil {
+			<-own
+		}
+		return nil, busy
 	}
 }
 

@@ -104,6 +104,7 @@ func checkExpressions(env *expression.Env, filter, dedupeKey string, mapping map
 // nothing and starts nothing: it says what would happen (a test delivery).
 func (m *Manager) ReceiveEvent(ctx context.Context, project string, c SourceCall, dry bool) (*SourceResult, error) {
 	src := c.Source
+	ctx = expression.WithOwner(ctx, project) // one project cannot take every place to evaluate in
 	res := &SourceResult{Dry: dry}
 	ev := engine.EventRecord{Project: project, Source: engine.SourceEventSource, SourceName: src.Name, Verified: true,
 		Summary: "Call to event source " + src.Name, Payload: engine.ScrubPayload(c.Body)}
@@ -122,7 +123,7 @@ func (m *Manager) ReceiveEvent(ctx context.Context, project string, c SourceCall
 	}
 
 	if src.LegacyExpressions {
-		return end(engine.DecError, "the source's expressions are in the retired syntax and could not be converted; edit the filter, the mapping and the dedupe key (see docs/reference/expressions.md) and save the source")
+		return end(engine.DecError, "the source's expressions are in the retired syntax: they are waiting to be converted by a newer server (this runs every few minutes), or could not be converted, and the server log says which; edit the filter, the mapping and the dedupe key (see docs/reference/expressions.md) and save the source to be sure")
 	}
 	body, err := expression.ParseBody(c.Body)
 	if err != nil {

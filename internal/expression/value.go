@@ -30,12 +30,14 @@ func (v *Value) String() string { return v.text }
 // like) are not needed to turn an event into inputs.
 var exprBuiltins = []string{
 	"all", "none", "any", "one", "filter", "map", "find", "findIndex", "findLast", "findLastIndex", "count", "sum",
-	"reduce", "groupBy", "sortBy", "first", "last", "take", "keys", "values", "get", "reverse", "uniq", "sort",
+	"reduce", "groupBy", "sortBy", "first", "last", "take", "get", "reverse", "sort",
 	"type", "abs", "ceil", "floor", "round", "int", "float", "string", "trimPrefix", "trimSuffix", "split",
 	"indexOf", "lastIndexOf", "hasPrefix", "hasSuffix", "max", "min", "mean", "median",
 }
 
-var reservedName = regexp.MustCompile(`\bctx\b`)
+// reservedName finds the evaluation's own name and the environment of the program, through which an expression could
+// reach the context ($env["c"+"tx"]) and read or stop the meter.
+var reservedName = regexp.MustCompile(`\bctx\b|\$env`)
 
 // CompileValue compiles expr text in a context. The same text in the same
 // context is compiled once and kept.
@@ -48,10 +50,10 @@ func CompileValue(env *Env, text string) (*Value, error) {
 		return nil, err
 	}
 	if reservedName.MatchString(text) {
-		return nil, errors.New("the name ctx is the evaluation's own and may not be used")
+		return nil, errors.New("the names ctx and $env belong to the evaluation and may not be used")
 	}
 	// Optimisation is off because expr's optimiser folds "x || true" to true, which would hide a failure of x.
-	nest := &nesting{}
+	nest := &rewriter{}
 	opts := []expr.Option{expr.Env(env.exprEnv()), expr.AsAny(), expr.MaxNodes(MaxProgramNodes), expr.DisableAllBuiltins(),
 		expr.WithContext("ctx"), expr.Patch(nest), expr.Optimize(false)}
 	for _, b := range exprBuiltins {
@@ -60,6 +62,7 @@ func CompileValue(env *Env, text string) (*Value, error) {
 	for _, h := range helpers {
 		opts = append(opts, expr.Function(h.name, exprHelper(h), helperTypes(h)...))
 	}
+	opts = append(opts, expr.Function(passName, meterPass(true), meterType()), expr.Function(tickName, meterPass(false), meterType()))
 	prg, err := expr.Compile(text, opts...)
 	if err != nil {
 		return nil, errors.New(strings.ReplaceAll(err.Error(), "\n", " "))
@@ -72,20 +75,78 @@ func CompileValue(env *Env, text string) (*Value, error) {
 	return v, nil
 }
 
-// nesting finds a loop inside a loop. expr runs a loop over a list without looking at the clock, so two nested
-// loops over a large body would run for a long time; one loop does work in proportion to the body, which is limited.
-type nesting struct{ found bool }
+// rewriter does two things to the program of an expression after expr has read it.
+//
+// It refuses a loop inside a loop: expr runs a loop without looking at the clock, so two nested loops over a large
+// body would run for a long time, where one loop does work in proportion to the body, which is limited.
+//
+// It meters what expr does by itself. A helper charges the meter for what it is given, but expr's own operators
+// (matches, in, ==, +...) and builtins (uniq, sort, split...) do not, so each of their operands is passed through
+// __pass, which charges for its size and gives it back, and the body of every loop is passed through __tick, which
+// looks at the clock and charges a unit for each turn. A loop is then stopped within one turn of the limit.
+type rewriter struct{ found bool }
 
-func (n *nesting) Visit(node *ast.Node) {
-	b, ok := (*node).(*ast.BuiltinNode)
-	if !ok {
-		return
-	}
-	for _, a := range b.Arguments {
-		if p, ok := a.(*ast.PredicateNode); ok && hasLoop(p.Node) {
-			n.found = true
+// meterNames are the functions the rewriter adds; an author has no use for them.
+const (
+	passName = "__pass"
+	tickName = "__tick"
+)
+
+func (r *rewriter) Visit(node *ast.Node) {
+	switch x := (*node).(type) {
+	case *ast.BinaryNode:
+		switch x.Operator {
+		case "&&", "||", "??":
+		default:
+			x.Left, x.Right = wrap(passName, x.Left), wrap(passName, x.Right)
+		}
+	case *ast.BuiltinNode:
+		for i, a := range x.Arguments {
+			if p, ok := a.(*ast.PredicateNode); ok {
+				if hasLoop(p.Node) {
+					r.found = true
+				}
+				p.Node = wrap(tickName, p.Node)
+				continue
+			}
+			x.Arguments[i] = wrap(passName, a)
+		}
+	case *ast.CallNode:
+		if id, ok := x.Callee.(*ast.IdentifierNode); ok && !isOwnFunction(id.Value) {
+			for i, a := range x.Arguments {
+				x.Arguments[i] = wrap(passName, a)
+			}
 		}
 	}
+}
+
+func isOwnFunction(name string) bool {
+	if name == passName || name == tickName {
+		return true
+	}
+	for _, h := range helpers {
+		if h.name == name {
+			return true // a helper charges the meter itself
+		}
+	}
+	return false
+}
+
+// wrap passes a node through a metering function, unless it is a constant, the context or already passed.
+func wrap(fn string, n ast.Node) ast.Node {
+	switch x := n.(type) {
+	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.NilNode, *ast.ConstantNode:
+		return n
+	case *ast.IdentifierNode:
+		if x.Value == "ctx" {
+			return n
+		}
+	case *ast.CallNode:
+		if id, ok := x.Callee.(*ast.IdentifierNode); ok && (id.Value == passName || id.Value == tickName) {
+			return n
+		}
+	}
+	return &ast.CallNode{Callee: &ast.IdentifierNode{Value: fn}, Arguments: []ast.Node{&ast.IdentifierNode{Value: "ctx"}, n}}
 }
 
 func hasLoop(n ast.Node) bool {
@@ -132,6 +193,28 @@ func helperTypes(h helper) []any {
 		out = append(out, reflect.Zero(reflect.FuncOf(in, []reflect.Type{anyType, errType}, false)).Interface())
 	}
 	return out
+}
+
+func meterType() any {
+	ctxType := reflect.TypeOf((*context.Context)(nil)).Elem()
+	anyType := reflect.TypeOf((*any)(nil)).Elem()
+	errType := reflect.TypeOf((*error)(nil)).Elem()
+	return reflect.Zero(reflect.FuncOf([]reflect.Type{ctxType, anyType}, []reflect.Type{anyType, errType}, false)).Interface()
+}
+
+// meterPass is __pass (charge for the size of the value) or __tick (charge a unit and look at the clock).
+func meterPass(sized bool) func(...any) (any, error) {
+	return func(args ...any) (any, error) {
+		ctx, ok := args[0].(context.Context)
+		if !ok || len(args) != 2 {
+			return nil, errors.New("the evaluation's own functions are not for expressions")
+		}
+		m := meterOf(ctx)
+		if sized {
+			return args[1], m.charge(args[1])
+		}
+		return args[1], m.charge()
+	}
 }
 
 func exprHelper(h helper) func(...any) (any, error) {

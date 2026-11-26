@@ -134,7 +134,7 @@ func (w *writer) literal(v any) error {
 }
 
 // path writes a path: the name alone, or at(name, "a.b.0") which gives null where the path ends. A name that holds
-// a dot or a bracket, or a negative position, cannot be written in the dotted form, so the whole path is written as a
+// a dot or a bracket, or a position in a list (items[0]), cannot be written in the dotted form, so the whole path is written as a
 // list: at(name, ["a.b", 0]).
 func (w *writer) path(r *ref) error {
 	if len(r.steps) == 1 {
@@ -145,8 +145,8 @@ func (w *writer) path(r *ref) error {
 	parts := make([]string, 0, len(r.steps)-1)
 	for _, s := range r.steps[1:] {
 		switch {
-		case s.isIdx && s.index >= 0:
-			parts = append(parts, strconv.Itoa(s.index))
+		case s.isIdx:
+			dotted = false // a position is written in the list form, so that it means what it meant: items[0] is not the field "0"
 		case !s.isIdx && s.name != "" && !strings.ContainsAny(s.name, ".[]"):
 			parts = append(parts, s.name)
 		default:

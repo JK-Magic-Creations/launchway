@@ -341,6 +341,7 @@ func (m *Manager) Start(ctx context.Context) {
 	go m.runSchedules(ctx)
 	go m.runWindows(ctx)
 	go m.runResultLoop(ctx)
+	go m.convertLoop(ctx)
 }
 
 // startWatch starts polling one project; the caller holds watchMu.

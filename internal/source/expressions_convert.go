@@ -1,11 +1,14 @@
 package source
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/expression"
@@ -26,6 +29,9 @@ func ConvertSavedExpressions(eng *engine.Engine, log *slog.Logger) (converted, r
 		now, cerr := convertSaved(old)
 		if cerr != nil {
 			refused++
+			if _, seen := warned.LoadOrStore(old.ID+"\x00"+old.Filter+"\x00"+old.DedupeKey+"\x00"+old.RawMapping, true); seen {
+				continue // said once for this text; the conversion runs every few minutes
+			}
 			log.Warn("a saved definition keeps expressions in the retired syntax; edit it (docs/reference/expressions.md)",
 				"kind", old.Kind, "project", old.Project, "name", old.Name, "reason", cerr.Error())
 			continue
@@ -42,6 +48,9 @@ func ConvertSavedExpressions(eng *engine.Engine, log *slog.Logger) (converted, r
 	}
 	return converted, refused, nil
 }
+
+// warned remembers the definitions that the log has named, so that the periodic conversion does not repeat itself.
+var warned sync.Map
 
 // convertSaved converts the expressions of one definition.
 func convertSaved(old engine.SavedExpressions) (engine.SavedExpressions, error) {
@@ -84,4 +93,25 @@ func convertSaved(old engine.SavedExpressions) (engine.SavedExpressions, error) 
 		}
 	}
 	return now, nil
+}
+
+// convertEvery is how often the conversion runs after the start: a server of an older version that is still running
+// during a rolling update may save a definition in the old syntax, and a newer server converts it within this time.
+const convertEvery = 3 * time.Minute
+
+// convertLoop converts saved expressions now and then until ctx ends. The conversion is guarded by a comparison of
+// the text it read, so any number of servers may run it.
+func (m *Manager) convertLoop(ctx context.Context) {
+	t := time.NewTicker(convertEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if _, _, err := ConvertSavedExpressions(m.eng, m.log); err != nil {
+				m.log.Warn("converting saved expressions", "error", err.Error())
+			}
+		}
+	}
 }

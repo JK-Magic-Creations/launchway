@@ -108,6 +108,8 @@ func evalError(err error) error {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || contains(m, "operation interrupted"):
 		return fmt.Errorf("%w: it took longer than %v", ErrLimit, EvalTimeout)
+	case contains(m, "memory budget exceeded"):
+		return fmt.Errorf("%w: it made more values than it may", ErrLimit)
 	case contains(m, "actual cost limit exceeded"):
 		return fmt.Errorf("%w: more than %d steps", ErrLimit, MaxCost)
 	}

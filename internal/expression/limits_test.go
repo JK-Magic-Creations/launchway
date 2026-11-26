@@ -190,3 +190,87 @@ func TestEnvsDoNotShareCompiledPrograms(t *testing.T) {
 		t.Fatal("two contexts shared a program")
 	}
 }
+
+// Expr's own operators and builtins, which no helper sees: each is charged for what it works on, and every turn of a
+// loop looks at the clock.
+func TestExprOperatorsAreMetered(t *testing.T) {
+	v := bigBody(3000)
+	v["body"].(map[string]any)["text"] = strings.Repeat("ab", 20000)
+	for _, text := range []string{
+		`count(body.items, body.text matches "(a|b)*c")`,
+		`count(body.items, # in body.items)`,
+		`count(body.items, body.items == body.items)`,
+		`count(body.items, len(reverse(body.items)) > 0)`,
+		`count(body.items, len(split(body.text, "a")) > 0)`,
+	} {
+		x, err := CompileValue(EventEnv, text)
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		start := time.Now()
+		_, err = x.Evaluate(context.Background(), v)
+		if !errors.Is(err, ErrLimit) {
+			t.Errorf("%s: %v", text, err)
+		}
+		if d := time.Since(start); d > 600*time.Millisecond {
+			t.Errorf("%s ran for %v", text, d)
+		}
+	}
+}
+
+func TestExprOwnNamesAndUnorderedBuiltinsAreRefused(t *testing.T) {
+	for _, text := range []string{`keys(body)`, `values(body)`, `uniq(body.labels)`, `$env["c"+"tx"].Err()`, `$env`, `__pass(1)`} {
+		if x, err := CompileValue(EventEnv, text); err == nil {
+			// Reaching the meter by name is harmless to call (it only charges), so only the first three must be refused.
+			if !strings.HasPrefix(text, "__") {
+				t.Errorf("%s was accepted: %v", text, x)
+			}
+		}
+	}
+}
+
+func TestMeteredOperatorsStillGiveTheRightAnswers(t *testing.T) {
+	v := vars(t, pushBody)
+	for text, want := range map[string]string{
+		`body.release.n + 1`:                         "4",
+		`body.release.tag matches "^v1"`:             "true",
+		`body.env in ["prod", "stage"]`:              "true",
+		`count(body.labels, # == "ship")`:            "1",
+		`len(reverse(body.labels))`:                  "2",
+		`body.release.assets == body.release.assets`: "true",
+		`join(map(body.labels, upper(#)), "+")`:      "SHIP+DOCS",
+	} {
+		x, err := CompileValue(EventEnv, text)
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		if got, err := x.Text(context.Background(), v); err != nil || got != want {
+			t.Errorf("%s = %q %v, want %q", text, got, err, want)
+		}
+	}
+}
+
+func TestOneOwnerCannotTakeEveryPlace(t *testing.T) {
+	ctx := WithOwner(context.Background(), "hostile")
+	var releases []func()
+	for i := 0; i < PerOwner; i++ {
+		r, err := acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, r)
+	}
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if _, err := acquire(short); !errors.Is(err, ErrLimit) {
+		t.Fatalf("a third place was given to one owner: %v", err)
+	}
+	other, err := acquire(WithOwner(context.Background(), "other"))
+	if err != nil {
+		t.Fatalf("another owner was kept out: %v", err)
+	}
+	other()
+	for _, r := range releases {
+		r()
+	}
+}

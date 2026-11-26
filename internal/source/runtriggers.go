@@ -86,6 +86,7 @@ func (m *Manager) judgeResult(ctx context.Context, r engine.ResultEvent) error {
 }
 
 func (m *Manager) judgeTrigger(ctx context.Context, r engine.ResultEvent, sum *engine.RunSummary, t engine.RunTrigger) error {
+	ctx = expression.WithOwner(ctx, t.Project)
 	claimed, _, err := m.eng.ClaimKey(t.Project, "rt:"+t.ID, fmt.Sprint(r.Seq), "", 100*engine.DedupeMemory)
 	if err != nil || !claimed {
 		return err // another server judged it
@@ -112,7 +113,7 @@ func (m *Manager) judgeTrigger(ctx context.Context, r engine.ResultEvent, sum *e
 	}
 
 	if t.LegacyExpressions {
-		return end(engine.DecError, "the trigger's expressions are in the retired syntax and could not be converted; make the trigger again with a filter in CEL and a mapping in expr (see docs/reference/expressions.md)")
+		return end(engine.DecError, "the trigger's expressions are in the retired syntax: they are waiting to be converted by a newer server (this runs every few minutes), or could not be converted, and the server log says which; make the trigger again with a filter in CEL and a mapping in expr (see docs/reference/expressions.md)")
 	}
 	allow, err := m.eng.RunTriggerPermission(sum.Project, t.Project)
 	if err != nil {
