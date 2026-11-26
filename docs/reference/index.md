@@ -20,6 +20,7 @@ behind it.
 | [Work formats](work-format.md) | the stories file, promoting an archive, and the settings that configure work at a level |
 | [Work queries](work-queries.md) | the query language of work search, views and boards |
 | [Events and audit actions](events.md) | the Sortie (run) event log, the live stream and the Logbook |
+| [Expressions](expressions.md) | the two expression languages (CEL decides, expr produces values), the shared names and helpers, and the limits |
 | [Roles and permissions](roles.md) | what viewers, operators and admins may do |
 | [Policy rules](policy-rules.md) | the policy rule catalog |
 | [Vocabulary](vocabulary.md) | the words Launchway uses for its own concepts, and the rules for using them |
