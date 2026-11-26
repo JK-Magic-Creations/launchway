@@ -193,6 +193,7 @@
           "title": "Overview"
         },
         "reference/pipeline",
+        "reference/expressions",
         "reference/step-contract",
         "reference/step-manifest",
         "reference/server-config",
