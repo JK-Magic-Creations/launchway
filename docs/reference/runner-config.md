@@ -115,6 +115,15 @@ reports:
 | `executor` | text | `auto` | Where steps run: `auto` (Podman or Docker if found, else the host), `container` (Podman or Docker), `podman`, `docker`, `host` (directly on the machine: only for trusted pipelines) or `kubernetes` (one pod for each step) |
 | `spool.max_mib` | whole number | `256` | While the server cannot be reached (no answer, or `503`), the Station keeps executing the step and keeps its log lines and its result on its own disk, under `<data>/spool`, and delivers them in order when the server answers. This is how many MiB of log lines it keeps per step; when it is full the oldest lines are dropped and one line in the log says how many. The result is never dropped. Nothing is written to disk until the first failure |
 | `spool.max_age` | duration | `15m` | How old a kept log line may be before it is dropped, with the same marker. A Station that restarts during an outage delivers what it finds. The step's log shows a line such as "The server could not be reached from 14:02:10 to 14:03:40; nothing was lost." |
+| `warm.images` | `true` or `false` | `false` | Keeps the images that waiting steps need, and the ones this Station's pool uses most, on the Station's machine, so that a step does not wait for a pull. The Station asks the server for the list every `warm.interval`. Only images its `accept:` section allows are kept. See [Fast start](/guide/fast-start) |
+| `warm.interval` | duration | `30s` | How often the Station asks for the list and tends what it keeps. At least `5s` |
+| `warm.max_images` | whole number | `20` | The most images kept this way, up to `500`. When more are listed the least recently used of those it warmed make room |
+| `warm.max_bytes` | quantity | `20Gi` | The most disk the images a Podman or Docker Station pulled for this may take. The Kubernetes executor cannot tell an image's size, so it is bounded by `warm.max_images` and by the node's own image clean-up |
+| `warm.pods` | whole number | `0` | Kubernetes only: how many idle step pods to keep ready for the kinds of step used most, up to `50`. A step that matches one exactly runs in it instead of waiting for a new pod. Each holds what its steps ask for while it waits, and counts against the namespace's quota |
+| `warm.pod_idle` | duration | `30m` | How long a warm pod may wait before it is replaced by a fresh one |
+| `warm.pod_max_memory` | quantity | `2Gi` | A step that asks for more memory than this gets no warm pod |
+| `warm.pod_max_cpu` | quantity | `2` | A step that asks for more CPU than this gets no warm pod |
+| `warm.node` | text | none | Kubernetes only: the name of the node the Station runs on, so that images are warmed there and not on whichever node the scheduler picks. The chart sets it |
 
 ## Identity, labels and the network
 

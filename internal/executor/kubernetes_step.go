@@ -154,6 +154,9 @@ func (k *Kubernetes) runInStepPod(ctx context.Context, s Spec, out Sink) (int, e
 	k.releaseOwnIdle(ctx, s.RunID, sys)
 
 	s.Containers = stepContainers(s)
+	for _, c := range s.Containers {
+		k.touchWarm(c.Image)
+	}
 	pod, containers, err := k.preparePod(ctx, &s, name, sys)
 	if err != nil {
 		return -1, err

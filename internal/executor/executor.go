@@ -207,6 +207,8 @@ type Options struct {
 	DataDir string
 	// AllowUnsandboxed lets the host executor run custom steps (see Host).
 	AllowUnsandboxed bool
+	// Warm is the fast-start settings (see warm.go); the zero value turns everything off.
+	Warm WarmOptions
 }
 
 // ByName returns the executor with the given name: auto, container, podman,
@@ -217,11 +219,15 @@ func ByName(name string, o Options) (Executor, error) {
 		if o.Kubernetes.WorkDir == "" && o.DataDir != "" {
 			o.Kubernetes.WorkDir = filepath.Join(o.DataDir, "kubernetes")
 		}
+		o.Kubernetes.Warm = o.Warm
 		return NewKubernetes(o.Kubernetes, o.RunnerID)
 	}
 	ex, err := byNameLocal(name)
 	if c, ok := ex.(*Container); ok {
 		c.Owner = ownerID(o.RunnerID)
+		if werr := c.ConfigureWarm(o.Warm); werr != nil {
+			return nil, werr
+		}
 	}
 	if h, ok := ex.(*Host); ok {
 		h.AllowUnsandboxed = o.AllowUnsandboxed

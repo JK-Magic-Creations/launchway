@@ -145,6 +145,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	r.Log.Info("runner started", "name", r.Info.Name, "executor", r.Exec.Name(), "concurrency", r.Concurrency, "server", r.Client.Server)
 	go r.collectGarbage(ctx)
 	go r.deliverSpools(ctx)
+	go r.warmLoop(ctx)
 
 	if r.StatusEvery == 0 {
 		r.StatusEvery = 10 * time.Minute

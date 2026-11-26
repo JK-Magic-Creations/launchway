@@ -85,6 +85,8 @@ type KubernetesOptions struct {
 	// every step container (see kubernetes_user.go), so that tools that look their user up, such as the ssh
 	// client, work. Set it to false for images that already handle a numeric user. Applies when restricted.
 	UserEntry *bool `yaml:"user_entry"`
+	// Warm is the fast-start settings (warm: of the Station's configuration, passed in by ByName).
+	Warm WarmOptions `yaml:"-"`
 }
 
 // restricted reports whether step pods get the restricted security context.
@@ -137,6 +139,7 @@ type Kubernetes struct {
 	// What the Station holds for step pods, and what it may hold (zero: no limit).
 	acct                        accounts
 	maxWorkspace, maxWorkspaces int64
+	warm                        *kubeWarm // fast start; nil unless warm.images or warm.pods is on (warm_kube.go)
 }
 
 type runPod struct {
@@ -237,6 +240,13 @@ func NewKubernetes(o KubernetesOptions, runnerID string) (*Kubernetes, error) {
 				return nil, fmt.Errorf("kubernetes: %q is not a valid quantity", q)
 			}
 		}
+	}
+	if o.Warm.On() {
+		p, err := o.Warm.plan()
+		if err != nil {
+			return nil, err
+		}
+		k.warm = newKubeWarm(p)
 	}
 	if k.client, err = kubernetes.NewForConfig(cfg); err != nil {
 		return nil, err
