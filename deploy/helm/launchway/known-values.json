@@ -101,8 +101,8 @@
     },
     "queues": {
       "automationRuns": true,
-      "manualRuns": true,
       "deployPickupWait": true,
+      "manualRuns": true,
       "maxWait": true,
       "pipelineRuns": true,
       "pullRequestRuns": true,
@@ -409,6 +409,23 @@
     },
     "podLabels": true,
     "priorityClassName": true,
+    "queueScaling": {
+      "keda": {
+        "behavior": true,
+        "cooldownPeriod": true,
+        "enabled": true,
+        "maxReplicas": true,
+        "minReplicas": true,
+        "pollingInterval": true,
+        "pool": true,
+        "prometheus": {
+          "authenticationRef": true,
+          "query": true,
+          "serverAddress": true
+        },
+        "threshold": true
+      }
+    },
     "rbac": {
       "create": true
     },
@@ -431,6 +448,15 @@
       "name": true
     },
     "spreadAcrossNodes": true,
+    "stationScaling": {
+      "enabled": true,
+      "extraPools": true,
+      "interval": true,
+      "maxReplicas": true,
+      "minReplicas": true,
+      "pool": true,
+      "stableWindow": true
+    },
     "terminationGracePeriodSeconds": true,
     "tolerations": true,
     "topologySpreadConstraints": true

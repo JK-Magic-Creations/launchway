@@ -77,6 +77,36 @@ runner:
     extraMetrics: []
     # -- The HPA behavior.
     behavior: {}
+  queueScaling:
+    # -- Scale the Stations on the work waiting for them, with an event-driven autoscaler's ScaledObject
+    # (keda.sh/v1alpha1). The autoscaler itself, and a Prometheus that scrapes the servers' metrics, are
+    # yours to run: the chart only creates the ScaledObject. Turn off runner.autoscaling and
+    # runner.stationScaling first: only one thing may set the replica count. See docs/guide/scaling-stations.md.
+    keda:
+      enabled: false
+      # -- The Station pool whose waiting steps are counted (launchway_queue_depth{pool}). "default" is the
+      # pool of Stations that use the shared Station token.
+      pool: default
+      minReplicas: 2
+      maxReplicas: 20
+      # -- Steps (waiting plus running) one Station takes before another is added. Default: the Stations' concurrency.
+      threshold:
+      # -- Seconds between looks at the metric.
+      pollingInterval: 15
+      # -- Seconds the autoscaler waits before scaling to zero. It applies only when minReplicas is 0; scale-in
+      # between 1 and maxReplicas follows behavior below.
+      cooldownPeriod: 300
+      prometheus:
+        # -- The address of the Prometheus to ask, such as http://prometheus.monitoring.svc:9090. Required.
+        serverAddress: ""
+        # -- The query. Default: waiting steps plus running steps of the pool.
+        query: ""
+        # -- A TriggerAuthentication, if that Prometheus needs one: { name: prometheus-auth, kind: TriggerAuthentication }.
+        authenticationRef: {}
+      # -- The HPA behavior the ScaledObject passes on: up at once, down after a stable window.
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }
+        scaleDown: { stabilizationWindowSeconds: 300 }
   # -- Steps each Station executes at once.
   concurrency: 2
   # -- Enrol each Station pod with a join token instead of using the shared Station token: a Secret

@@ -42,10 +42,12 @@ image:
 chart-lint: charts-sync
 	helm lint deploy/helm/launchway --set externalURL=https://launchway.example.com --set strictValues=true
 	helm template t deploy/helm/launchway -f deploy/helm/launchway/examples/ha.yaml --set strictValues=true >/dev/null
+	helm template t deploy/helm/launchway -f deploy/helm/launchway/examples/scaling.yaml --set strictValues=true >/dev/null
 	scripts/chart-determinism.sh
 	helm lint deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/remote.yaml
 	helm template t deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/remote.yaml -f deploy/helm/launchway-runner/examples/networkpolicy.yaml >/dev/null
 	helm template t deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/deploy-runner.yaml >/dev/null
+	helm template t deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/keda.yaml >/dev/null
 
 # The release gate for installing, upgrading and rolling back (deploy/test/upgrade/matrix.sh): kind,
 # podman, helm, minutes. A release is not cut unless it is green (docs/development/releasing.md).

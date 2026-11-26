@@ -1,3 +1,7 @@
 {{- if and .Values.runner.enabled .Values.runner.autoscaling.enabled }}
 {{ include "launchway.shared.hpa" (dict "root" . "a" .Values.runner.autoscaling "name" (include "launchway.fullname" .) "component" "runner") }}
 {{- end }}
+{{- if and .Values.runner.enabled .Values.runner.queueScaling.keda.enabled }}
+---
+{{ include "launchway.shared.scaledObject" (dict "root" . "k" .Values.runner.queueScaling.keda "name" (include "launchway.fullname" .) "component" "runner" "concurrency" .Values.runner.concurrency) }}
+{{- end }}
