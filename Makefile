@@ -3,7 +3,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .PHONY: test-like-ci prepush all web build learn learn-check docs-diagrams-cache image chart-lint test test-postgres test-vault test-containers test-kubernetes test-argo test-verify test-local-model run demo clean originality vocabulary vocabulary-update test-s3 \
 	tools release-local release-reproduce release-images vulncheck license-check lint-scripts lint-workflows \
-	charts-sync test-install test-runner-chart bundle test-bundle test-git-compat test-upgrade test-upgrade-fast
+	charts-sync test-install test-runner-chart bundle test-bundle test-git-compat test-upgrade test-upgrade-fast load-local
 
 all: web build
 
@@ -56,6 +56,20 @@ test-upgrade:
 # previous release's values and chart with this one, unknown values, the image and chart pairing).
 test-upgrade-fast:
 	scripts/upgrade-fast.sh
+
+# A small load test on this machine (docs/development/load-testing.md): a throwaway server on SQLite
+# in a temporary directory, 50 fake Stations, 100 runs of 3 steps at 20 log lines a second per step,
+# a few minutes at most. It writes report.json and summary.txt to LOAD_OUT (default: a new temporary
+# directory). When LAUNCHWAY_TEST_POSTGRES is set in the environment or on the command line, the server
+# uses that database instead (an empty one: the server migrates it).
+load-local:
+	@out="$${LOAD_OUT:-$$(mktemp -d -t launchway-load-XXXXXX)}"; mkdir -p "$$out" && \
+	CGO_ENABLED=0 go build -o "$$out/launchway" ./cmd/launchway && \
+	CGO_ENABLED=0 go build -o "$$out/launchway-load" ./test/load/cmd/launchway-load && \
+	"$$out/launchway-load" --scenario burst --spawn "$$out/launchway" --out "$$out" \
+		--stations 50 --runs 100 --steps 3 --lines 20 --step-duration 3s --timeout 2m \
+		$(if $(filter environment command line,$(origin LAUNCHWAY_TEST_POSTGRES)),--postgres '$(LAUNCHWAY_TEST_POSTGRES)') && \
+	echo "Report: $$out/report.json and $$out/summary.txt"
 
 test:
 	go vet ./...
