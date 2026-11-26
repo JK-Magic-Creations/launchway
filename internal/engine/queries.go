@@ -17,6 +17,7 @@ type RunSummary struct {
 	Project         string      `json:"project"`
 	Number          int         `json:"number"`
 	Pipeline        string      `json:"pipeline"`
+	PipelineFile    string      `json:"pipeline_file,omitempty"` // the key of the pipeline file; empty is the default (schema 69)
 	Status          RunStatus   `json:"status"`
 	CancelRequested bool        `json:"cancel_requested"`
 	Event           string      `json:"event"`
@@ -306,6 +307,9 @@ func (e *Engine) runCols() string {
 	if e.knows(schemaFlow) {
 		cols += runCols24
 	}
+	if e.knows(schemaPipelineFiles) {
+		cols += runCols69
+	}
 	return cols
 }
 
@@ -330,6 +334,9 @@ func (e *Engine) scanRun(sc interface{ Scan(...any) error }) (*RunSummary, error
 	}
 	if e.knows(schemaFlow) {
 		dst = append(dst, &r.DeadlineAt, &lane.name, &lane.key, &lane.label, &lane.state, &lane.other, &lane.number, &r.PullRequestInto, &froms)
+	}
+	if e.knows(schemaPipelineFiles) {
+		dst = append(dst, &r.PipelineFile)
 	}
 	err := sc.Scan(dst...)
 	r.RerunFroms = rerunFroms(froms)

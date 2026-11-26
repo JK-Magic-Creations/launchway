@@ -212,6 +212,9 @@ type Payload struct {
 	// such runs alone because the pipeline of a pull-request run always has
 	// on.pull_request, a key they do not know (see RunState.check).
 	PullRequestSecrets *bool `json:"pull_request_secrets,omitempty"`
+	// run.created (schema 69): the key of the pipeline file the run is of; absent for the default file. Older servers
+	// ignore it, which is harmless: it only records.
+	PipelineFile string `json:"pipeline_file,omitempty"`
 	// run.created: whether people may approve their own runs, as the
 	// server's setting said when the run was created. The run keeps it, so
 	// changing the setting never changes what a run in flight allows. Runs
