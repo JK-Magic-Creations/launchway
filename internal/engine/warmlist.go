@@ -4,6 +4,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // The images a Station should keep ready (fast start; see docs/guide/fast-start.md).
@@ -181,25 +183,7 @@ func (e *Engine) waitingImages() ([]WarmImage, error) {
 	if !w.at.IsZero() && e.now().Sub(w.at) < warmListTTL {
 		return w.list, nil
 	}
-	rows, err := e.db.Query(`SELECT s.run_id, MIN(CASE WHEN s.status = 'queued' THEN 0 ELSE 1 END) AS urgency, MIN(s.queued_at) AS since
-		FROM steps s JOIN runs r ON r.id = s.run_id
-		WHERE s.status IN ('queued', 'pending') AND r.status IN ('queued', 'running')
-		GROUP BY s.run_id ORDER BY urgency, since, s.run_id LIMIT ?`, warmRuns)
-	if err != nil {
-		return nil, err
-	}
-	var runs []string
-	for rows.Next() {
-		var id string
-		var urgency, since int64
-		if err := rows.Scan(&id, &urgency, &since); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		runs = append(runs, id)
-	}
-	err = rows.Err()
-	rows.Close()
+	runs, err := store.WaitingRuns(e.db, warmRuns)
 	if err != nil {
 		return nil, err
 	}

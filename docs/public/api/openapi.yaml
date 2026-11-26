@@ -957,6 +957,31 @@ paths:
             tags:
                 - runner
             x-launchway-access: runner
+    /api/runner/v1/warm:
+        post:
+            description: 'The images worth keeping ready on a Station that has warm.images on: {"images": [{"ref", "why"}]}, those that waiting steps need (why: queued or upcoming) and its pool''s most used (popular), at most the limit it sends. See [Fast start](/guide/fast-start).'
+            operationId: post_api_runner_v1_warm
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security:
+                - runnerToken: []
+            summary: 'The images worth keeping ready on a Station that has warm.images on: {"images": [{"ref", "why"}]}, those that waiting steps need (why: queued or upcoming) and its pool''s most used (popular), at most the limit it sends.'
+            tags:
+                - runner
+            x-launchway-access: runner
     /api/runner/v2/join:
         post:
             description: 'A Station enrols with a join token: {"join_token", "public_key", "proof", "hostname", "facts"}. Answers its runner_id, pool, kind and labels. The join token is checked in the handler; refusals are audited as runner.refused.'

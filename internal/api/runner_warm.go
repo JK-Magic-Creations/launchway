@@ -9,6 +9,10 @@ import (
 // maxWarmImages is the most images one answer lists, whatever the Station asks.
 const maxWarmImages = 100
 
+func (s *Server) warmRoutes() []route {
+	return []route{{"POST /api/runner/v1/warm", runnerOnly, "", s.warm}}
+}
+
 // warm answers a Station that keeps images ready (docs/guide/fast-start.md) with the images worth keeping:
 // those the steps that wait need, and the ones its pool uses most. It changes nothing and names no credentials.
 func (s *Server) warm(w http.ResponseWriter, r *http.Request) {

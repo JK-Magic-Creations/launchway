@@ -43,6 +43,7 @@ var permissionTable = map[string]matrixRow{
 	"POST /api/runner/v1/logs":                   {"POST", "/api/runner/v1/logs", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/finish":                 {"POST", "/api/runner/v1/finish", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/runs":                   {"POST", "/api/runner/v1/runs", "{}", [6]int{401, 401, 401, 401, 401, 401}},
+	"POST /api/runner/v1/warm":                   {"POST", "/api/runner/v1/warm", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/leave":                  {"POST", "/api/runner/v1/leave", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/deploy/lease":           {"POST", "/api/runner/v1/deploy/lease", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/deploy/watch":           {"POST", "/api/runner/v1/deploy/watch", "{}", [6]int{401, 401, 401, 401, 401, 401}},
@@ -845,6 +846,9 @@ func TestPermissionMatrix(t *testing.T) {
 	b := newBrowser(t)
 	if got := b.statusOf("POST", e.srv.URL+"/api/runner/v1/runs", `{"ids":[]}`, bearer("runner-secret")...); got != 200 {
 		t.Errorf("runner API with the runner token: %d", got)
+	}
+	if got := b.statusOf("POST", e.srv.URL+"/api/runner/v1/warm", `{"runner":{"id":"r"},"limit":5}`, bearer("runner-secret")...); got != 200 {
+		t.Errorf("the warm images call with the runner token: %d", got)
 	}
 	if got := b.statusOf("GET", e.srv.URL+"/api/v1/runs", "", "Authorization", "Bearer runner-secret"); got != 401 {
 		t.Errorf("UI API with the runner token: %d", got)
