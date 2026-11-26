@@ -1,9 +1,22 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 )
+
+// ExpressionSum is the fingerprint of the expressions of a definition as stored (the mapping is its JSON text). A
+// server writes it in the same statement as the text, and a row whose text no longer matches it was edited by a
+// server that does not write it.
+func ExpressionSum(filter, dedupeKey, mapping string) string {
+	h := sha256.New()
+	for _, p := range []string{filter, dedupeKey, mapping} {
+		fmt.Fprintf(h, "%d:%s", len(p), p)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
 
 // The language of the expressions of event sources and run triggers (schema 71). Both tables are pending (stage S2), so
 // their statements run on the connection or transaction the engine hands in, as those of step_usage do.
@@ -23,26 +36,18 @@ type SavedExpressions struct {
 	Filter    string            `json:"filter,omitempty"`
 	DedupeKey string            `json:"dedupe_key,omitempty"`
 	Mapping   map[string]string `json:"mapping,omitempty"`
-}
-
-// EventSourceExpressionsCurrent says that the expressions of a source are in CEL and expr (what a server writes now).
-func EventSourceExpressionsCurrent(x Execer, project, name string) error {
-	_, err := x.Exec(`UPDATE event_sources SET expr_version = 2 WHERE project = ? AND name = ?`, project, name)
-	return err
-}
-
-// RunTriggerExpressionsCurrent says the same of a trigger.
-func RunTriggerExpressionsCurrent(x Execer, id string) error {
-	_, err := x.Exec(`UPDATE run_triggers SET expr_version = 2 WHERE id = ?`, id)
-	return err
+	// RawMapping is the mapping as stored, which ConvertExpressions compares against so that a definition saved
+	// again since it was read is left alone. Problem says why the stored text could not be read, if it could not.
+	RawMapping string `json:"-"`
+	Problem    string `json:"-"`
 }
 
 // LegacyExpressions lists the definitions whose expressions are still in the old syntax.
 func LegacyExpressions(q Queryer) ([]SavedExpressions, error) {
 	var out []SavedExpressions
 	for _, s := range []struct{ kind, sql string }{
-		{SavedEventSource, `SELECT id, project, name, filter_expr, dedupe_expr, mapping FROM event_sources WHERE expr_version < 2`},
-		{SavedRunTrigger, `SELECT id, project, name, filter_expr, '', mapping FROM run_triggers WHERE expr_version < 2`},
+		{SavedEventSource, `SELECT id, project, name, filter_expr, dedupe_expr, mapping, expr_version, expr_sum FROM event_sources`},
+		{SavedRunTrigger, `SELECT id, project, name, filter_expr, '', mapping, expr_version, expr_sum FROM run_triggers`},
 	} {
 		rows, err := q.Query(s.sql)
 		if err != nil {
@@ -50,13 +55,20 @@ func LegacyExpressions(q Queryer) ([]SavedExpressions, error) {
 		}
 		for rows.Next() {
 			r := SavedExpressions{Kind: s.kind}
-			var mapping string
-			if err := rows.Scan(&r.ID, &r.Project, &r.Name, &r.Filter, &r.DedupeKey, &mapping); err != nil {
+			var mapping, sum string
+			var version int
+			if err := rows.Scan(&r.ID, &r.Project, &r.Name, &r.Filter, &r.DedupeKey, &mapping, &version, &sum); err != nil {
 				rows.Close()
 				return nil, err
 			}
+			if version >= 2 && sum == ExpressionSum(r.Filter, r.DedupeKey, mapping) {
+				continue // written by a server that knows the new languages, and not edited since
+			}
 			r.Mapping = map[string]string{}
-			_ = json.Unmarshal([]byte(mapping), &r.Mapping)
+			r.RawMapping = mapping
+			if err := json.Unmarshal([]byte(mapping), &r.Mapping); err != nil {
+				r.Problem = "the stored mapping is not readable: " + err.Error()
+			}
 			out = append(out, r)
 		}
 		err = rows.Err()
@@ -77,13 +89,15 @@ func ConvertExpressions(x Execer, old, converted SavedExpressions) (bool, error)
 	var err error
 	switch old.Kind {
 	case SavedEventSource:
-		res, err = x.Exec(`UPDATE event_sources SET filter_expr = ?, dedupe_expr = ?, mapping = ?, expr_original = ?, expr_version = 2
-			WHERE id = ? AND expr_version < 2 AND filter_expr = ? AND dedupe_expr = ?`,
-			converted.Filter, converted.DedupeKey, string(mapping), string(original), old.ID, old.Filter, old.DedupeKey)
+		res, err = x.Exec(`UPDATE event_sources SET filter_expr = ?, dedupe_expr = ?, mapping = ?, expr_original = ?, expr_version = 2, expr_sum = ?
+			WHERE id = ? AND filter_expr = ? AND dedupe_expr = ? AND mapping = ?`,
+			converted.Filter, converted.DedupeKey, string(mapping), string(original), ExpressionSum(converted.Filter, converted.DedupeKey, string(mapping)),
+			old.ID, old.Filter, old.DedupeKey, old.RawMapping)
 	case SavedRunTrigger:
-		res, err = x.Exec(`UPDATE run_triggers SET filter_expr = ?, mapping = ?, expr_original = ?, expr_version = 2
-			WHERE id = ? AND expr_version < 2 AND filter_expr = ?`,
-			converted.Filter, string(mapping), string(original), old.ID, old.Filter)
+		res, err = x.Exec(`UPDATE run_triggers SET filter_expr = ?, mapping = ?, expr_original = ?, expr_version = 2, expr_sum = ?
+			WHERE id = ? AND filter_expr = ? AND mapping = ?`,
+			converted.Filter, string(mapping), string(original), ExpressionSum(converted.Filter, "", string(mapping)),
+			old.ID, old.Filter, old.RawMapping)
 	default:
 		return false, fmt.Errorf("no saved definition of kind %q", old.Kind)
 	}

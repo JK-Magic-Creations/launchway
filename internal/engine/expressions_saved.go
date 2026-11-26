@@ -18,13 +18,22 @@ const (
 // SavedExpressions is the filter, the dedupe key and the mapping of one saved definition.
 type SavedExpressions = store.SavedExpressions
 
-// exprVersionColumn is the column that says which language the expressions of a row are in; before schema 71 every
-// row is in the old one.
-func (e *Engine) exprVersionColumn() string {
+// exprColumns are the columns that say which language the expressions of a row are in, and the fingerprint they
+// carry; a build that does not know schema 71 sees every row as current.
+func (e *Engine) exprColumns() string {
 	if e.knows(schemaExpressions) {
-		return "expr_version"
+		return "expr_version, expr_sum"
 	}
-	return "2"
+	return "2, '-'"
+}
+
+// legacyExpressions says whether a row's expressions are in the old syntax: not marked as converted, or edited since
+// by a server that does not write the fingerprint.
+func legacyExpressions(version int, sum, filter, dedupeKey, mapping string) bool {
+	if sum == "-" {
+		return false
+	}
+	return version < 2 || sum != store.ExpressionSum(filter, dedupeKey, mapping)
 }
 
 // LegacyExpressions lists the definitions whose expressions are still in the old syntax.

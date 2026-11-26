@@ -60,7 +60,7 @@ func TestSavedDefinitionsAreConvertedOnce(t *testing.T) {
 	if err != nil || good.LegacyExpressions {
 		t.Fatalf("%+v %v", good, err)
 	}
-	if want := `at(body, ["action"]) == "released" && ge(at(body, ["release", "n"]), 3.0)`; good.Filter != want {
+	if want := `at(body, "action") == "released" && ge(at(body, "release.n"), 3.0)`; good.Filter != want {
 		t.Fatalf("the filter is %s", good.Filter)
 	}
 	body, _ := expression.ParseBody([]byte(`{"action":"released","env":"prod","release":{"version":"v7","n":4}}`))
@@ -90,5 +90,19 @@ func TestSavedDefinitionsAreConvertedOnce(t *testing.T) {
 	// A second start finds one still unconverted, and converts nothing again.
 	if c, r, err := ConvertSavedExpressions(eng, log); err != nil || c != 0 || r != 1 {
 		t.Fatalf("%d %d %v", c, r, err)
+	}
+	// A server that does not know the fingerprint edits the converted row: it is seen as old text, never read as CEL,
+	// and is converted again at the next start.
+	if _, err := raw.Exec(`UPDATE event_sources SET filter_expr = 'body.action == "edited"', dedupe_expr = 'body.id', mapping = '{}' WHERE name = 'good'`); err != nil {
+		t.Fatal(err)
+	}
+	if edited, _, _ := eng.EventSourceNamed("app", "good"); !edited.LegacyExpressions {
+		t.Fatal("an edit by an older server was read as the new language")
+	}
+	if c, r, err := ConvertSavedExpressions(eng, log); err != nil || c != 1 || r != 1 {
+		t.Fatalf("%d %d %v", c, r, err)
+	}
+	if again, _, _ := eng.EventSourceNamed("app", "good"); again.LegacyExpressions || again.Filter != `at(body, "action") == "edited"` {
+		t.Fatalf("%+v", again)
 	}
 }

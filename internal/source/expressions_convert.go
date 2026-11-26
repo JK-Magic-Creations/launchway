@@ -1,6 +1,7 @@
 package source
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -44,6 +45,9 @@ func ConvertSavedExpressions(eng *engine.Engine, log *slog.Logger) (converted, r
 
 // convertSaved converts the expressions of one definition.
 func convertSaved(old engine.SavedExpressions) (engine.SavedExpressions, error) {
+	if old.Problem != "" {
+		return engine.SavedExpressions{}, errors.New(old.Problem)
+	}
 	now := engine.SavedExpressions{Kind: old.Kind, ID: old.ID, Project: old.Project, Name: old.Name, Mapping: map[string]string{}}
 	env := expression.EventEnv
 	if old.Kind == engine.SavedRunTrigger {

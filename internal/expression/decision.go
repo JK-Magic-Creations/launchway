@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common/functions"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
@@ -18,7 +19,8 @@ import (
 type Decision struct {
 	text string
 	env  *Env
-	prg  cel.Program
+	ce   *cel.Env
+	ast  *cel.Ast
 }
 
 // String returns the expression as written.
@@ -45,11 +47,10 @@ func CompileDecision(env *Env, text string) (*Decision, error) {
 	if t := ast.OutputType(); !t.IsAssignableType(cel.BoolType) && t != cel.DynType {
 		return nil, fmt.Errorf("it gives %s, and a decision must give true or false", t)
 	}
-	prg, err := ce.Program(ast, cel.CostLimit(MaxCost), cel.CostTracking(helperCost{}), cel.InterruptCheckFrequency(64))
-	if err != nil {
+	d := &Decision{text: text, env: env, ce: ce, ast: ast}
+	if _, err := d.program(newMeter(context.Background())); err != nil {
 		return nil, err
 	}
-	d := &Decision{text: text, env: env, prg: prg}
 	programs.put(key, d)
 	return d, nil
 }
@@ -59,7 +60,16 @@ func CompileDecision(env *Env, text string) (*Decision, error) {
 func (d *Decision) Evaluate(ctx context.Context, vars map[string]any) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, EvalTimeout)
 	defer cancel()
-	out, _, err := d.prg.ContextEval(ctx, d.env.activation(vars))
+	release, err := acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	prg, err := d.program(newMeter(ctx))
+	if err != nil {
+		return false, err
+	}
+	out, _, err := prg.ContextEval(ctx, d.env.activation(vars))
 	if err != nil {
 		return false, evalError(err)
 	}
@@ -70,8 +80,28 @@ func (d *Decision) Evaluate(ctx context.Context, vars map[string]any) (bool, err
 	return b, nil
 }
 
-// ErrLimit marks an evaluation that did more work than it may or took too long.
-var ErrLimit = errors.New("the expression did more work than it may")
+// program plans the checked expression for one evaluation. The helpers are bound to the evaluation's meter, which is
+// why planning is done for each evaluation (parsing and checking, the costly part, are done once).
+func (d *Decision) program(m *meter) (cel.Program, error) {
+	var bound []*functions.Overload
+	for _, h := range helpers {
+		for n := h.min; n <= h.max; n++ {
+			h := h
+			bound = append(bound, &functions.Overload{Operator: fmt.Sprintf("%s_%d", h.name, n), Function: func(vals ...ref.Val) ref.Val {
+				in := make([]any, len(vals))
+				for i, v := range vals {
+					in[i] = toNative(v)
+				}
+				out, err := m.call(h, in)
+				if err != nil {
+					return types.NewErr("%s: %v", h.name, err)
+				}
+				return types.DefaultTypeAdapter.NativeToValue(out)
+			}})
+		}
+	}
+	return d.ce.Program(d.ast, cel.Functions(bound...), cel.CostLimit(MaxCost), cel.CostTracking(helperCost{}), cel.InterruptCheckFrequency(64))
+}
 
 func evalError(err error) error {
 	m := err.Error()
@@ -104,7 +134,7 @@ func (e *Env) celEnvironment() (*cel.Env, error) {
 	return e.cel, e.celEr
 }
 
-// celHelper offers a helper as a CEL function of every arity it takes.
+// celHelper declares a helper as a CEL function of every arity it takes; Decision.program binds it.
 func celHelper(h helper) cel.EnvOption {
 	var overloads []cel.FunctionOpt
 	for n := h.min; n <= h.max; n++ {
@@ -113,20 +143,9 @@ func celHelper(h helper) cel.EnvOption {
 			args[i] = cel.DynType
 		}
 		if h.name == "at" {
-			args[1] = cel.ListType(cel.DynType)
+			args[1] = cel.DynType
 		}
-		overloads = append(overloads, cel.Overload(fmt.Sprintf("%s_%d", h.name, n), args, cel.DynType,
-			cel.FunctionBinding(func(vals ...ref.Val) ref.Val {
-				in := make([]any, len(vals))
-				for i, v := range vals {
-					in[i] = toNative(v)
-				}
-				out, err := h.fn(in)
-				if err != nil {
-					return types.NewErr("%s: %v", h.name, err)
-				}
-				return types.DefaultTypeAdapter.NativeToValue(out)
-			})))
+		overloads = append(overloads, cel.Overload(fmt.Sprintf("%s_%d", h.name, n), args, cel.DynType))
 	}
 	return cel.Function(h.name, overloads...)
 }

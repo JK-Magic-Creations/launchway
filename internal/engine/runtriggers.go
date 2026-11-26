@@ -155,17 +155,16 @@ func (e *Engine) CreateRunTrigger(t RunTrigger) (*RunTrigger, error) {
 	mapping, _ := json.Marshal(t.Mapping)
 	unlock := e.writeLock()
 	defer unlock()
-	if _, err := e.db.Exec(`INSERT INTO run_triggers(id, project, name, kind, upstream_project, upstream_pipeline, when_result, filter_expr, ref, mapping, enabled, created_at, created_by)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.ID, t.Project, t.Name, t.Kind, t.UpstreamProject, t.UpstreamPipeline, t.When, t.Filter, t.Ref, string(mapping), 1, t.CreatedAt, t.CreatedBy); err != nil {
+	cols, marks := ``, ``
+	if e.knows(schemaExpressions) {
+		cols, marks = `, expr_version, expr_sum`, `,2,'`+store.ExpressionSum(t.Filter, "", string(mapping))+`'` // in the same statement as the text it describes
+	}
+	if _, err := e.db.Exec(`INSERT INTO run_triggers(id, project, name, kind, upstream_project, upstream_pipeline, when_result, filter_expr, ref, mapping, enabled, created_at, created_by`+cols+`)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?`+marks+`)`, t.ID, t.Project, t.Name, t.Kind, t.UpstreamProject, t.UpstreamPipeline, t.When, t.Filter, t.Ref, string(mapping), 1, t.CreatedAt, t.CreatedBy); err != nil {
 		if isUnique(err) {
 			return nil, fmt.Errorf("%w: project %s already has a trigger called %s", ErrConflict, t.Project, t.Name)
 		}
 		return nil, err
-	}
-	if e.knows(schemaExpressions) {
-		if err := store.RunTriggerExpressionsCurrent(e.db, t.ID); err != nil {
-			return nil, err
-		}
 	}
 	return &t, nil
 }
@@ -176,10 +175,11 @@ func scanRunTrigger(rows interface{ Scan(...any) error }) (RunTrigger, error) {
 	var t RunTrigger
 	var mapping string
 	var en, exprVersion int
-	if err := rows.Scan(&t.ID, &t.Project, &t.Name, &t.Kind, &t.UpstreamProject, &t.UpstreamPipeline, &t.When, &t.Filter, &t.Ref, &mapping, &en, &t.CreatedAt, &t.CreatedBy, &exprVersion); err != nil {
+	var exprSum string
+	if err := rows.Scan(&t.ID, &t.Project, &t.Name, &t.Kind, &t.UpstreamProject, &t.UpstreamPipeline, &t.When, &t.Filter, &t.Ref, &mapping, &en, &t.CreatedAt, &t.CreatedBy, &exprVersion, &exprSum); err != nil {
 		return t, err
 	}
-	t.LegacyExpressions = exprVersion < 2
+	t.LegacyExpressions = legacyExpressions(exprVersion, exprSum, t.Filter, "", mapping)
 	t.Enabled = en == 1
 	t.Mapping = map[string]string{}
 	_ = json.Unmarshal([]byte(mapping), &t.Mapping)
@@ -200,7 +200,7 @@ func (e *Engine) runTriggersWhere(where string, arg string) ([]RunTrigger, error
 	if !e.knows(schemaEvents) {
 		return []RunTrigger{}, nil
 	}
-	rows, err := e.db.Query(`SELECT `+runTriggerColumns+`, `+e.exprVersionColumn()+` FROM run_triggers WHERE `+where+` ORDER BY name`, arg)
+	rows, err := e.db.Query(`SELECT `+runTriggerColumns+`, `+e.exprColumns()+` FROM run_triggers WHERE `+where+` ORDER BY name`, arg)
 	if err != nil {
 		return nil, err
 	}

@@ -111,3 +111,82 @@ func FuzzEvaluationIsBounded(f *testing.F) {
 		}
 	})
 }
+
+// The attacks the reviewers found, at sizes that keep the suite quick: a helper called over and over on a large body,
+// loops inside loops, and the clock.
+func TestHelperLoopsOverALargeBodyAreStopped(t *testing.T) {
+	big := bigBody(6000)
+	for name, run := range map[string]func() error{
+		"expr": func() error {
+			x, err := CompileValue(EventEnv, `count(body.items, eq(body, body))`)
+			if err != nil {
+				return err
+			}
+			_, err = x.Evaluate(context.Background(), big)
+			return err
+		},
+		"CEL": func() error {
+			d, err := CompileDecision(EventEnv, `body.items.all(a, eq(body, body))`)
+			if err != nil {
+				return err
+			}
+			_, err = d.Evaluate(context.Background(), big)
+			return err
+		},
+	} {
+		start := time.Now()
+		if err := run(); !errors.Is(err, ErrLimit) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if time.Since(start) > 2*time.Second {
+			t.Errorf("%s ran for %v", name, time.Since(start))
+		}
+	}
+}
+
+func TestLoopsInsideLoopsAreRefused(t *testing.T) {
+	if _, err := CompileValue(EventEnv, `count(body.items, count(body.items, true) > 0)`); err == nil || !strings.Contains(err.Error(), "inside another loop") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := CompileValue(EventEnv, `count(body.items, # != nil)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheClockAndOtherBuiltinsAreOff(t *testing.T) {
+	for _, text := range []string{`now()`, `date("2026-01-01")`, `duration("1h")`, `timezone("UTC")`, `toJSON(body)`, `fromJSON("{}")`, `repeat("a", 99999999)`, `toBase64("a")`, `ctx`} {
+		if _, err := CompileValue(EventEnv, text); err == nil {
+			t.Errorf("%s was accepted", text)
+		}
+	}
+}
+
+func TestHelpersMakeBoundedText(t *testing.T) {
+	v := map[string]any{"body": map[string]any{"text": strings.Repeat("ab", MaxText)}}
+	for _, text := range []string{`lower(body.text)`, `upper(body.text)`, `trim(body.text)`, `text(body.text)`} {
+		x, err := CompileValue(EventEnv, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := x.Evaluate(context.Background(), v); err == nil {
+			t.Errorf("%s made more than %d bytes of text", text, MaxText)
+		}
+	}
+}
+
+func TestDottedPaths(t *testing.T) {
+	v := vars(t, pushBody)
+	x, _ := CompileValue(EventEnv, `at(body, "release.assets.1.name") + "/" + text(at(body, "release.nothing.x"))`)
+	if got, err := x.Text(context.Background(), v); err != nil || got != "b.zip/" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestEnvsDoNotShareCompiledPrograms(t *testing.T) {
+	a, b := NewEnv("body"), NewEnv("body")
+	x, _ := CompileDecision(a, `body == null`)
+	y, _ := CompileDecision(b, `body == null`)
+	if x == y {
+		t.Fatal("two contexts shared a program")
+	}
+}

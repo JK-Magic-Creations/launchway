@@ -62,13 +62,13 @@ Two languages, and the field decides which (the [expressions reference](../refer
 helpers, the limits and the same task written in each):
 
 - The **filter** decides, so it is [CEL](https://cel.dev): `body.action == "released"`,
-  `begins(at(body, ["ref"]), "refs/tags/")`.
+  `begins(at(body, "ref"), "refs/tags/")`.
 - The **mapping** and the **dedupe key** produce values, so they are [expr](https://expr-lang.org):
-  `at(body, ["release", "version"])`, `upper(body.env) + "-" + text(body.n)`.
+  `at(body, "release.version")`, `upper(body.env) + "-" + text(body.n)`.
 
 Both see `body` (the JSON), `headers` (the call's headers, without any that carry a credential) and `source` (its
 name). Neither can call out, loop or read anything else, and the work, the time and the size are limited. A field
-that is missing is `null`, not an error, when you read it with `at(body, ["a", "b"])`, so a filter on a field that some
+that is missing is `null`, not an error, when you read it with `at(body, "a.b")`, so a filter on a field that some
 senders leave out is simply false. A filter must give true or false; anything else is an error that the event says.
 An expression that cannot be read, or is in the wrong language for its field, is refused when the source is saved.
 

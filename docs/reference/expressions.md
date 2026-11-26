@@ -33,7 +33,7 @@ The same helper functions exist in both languages, under the same names.
 
 | Helper | Gives |
 |---|---|
-| `at(value, ["release", "tag", 0])` | the value at a path, or `null` where the path ends (a field of something that is not there is not there) |
+| `at(value, "release.assets.0.name")` | the value at a path, or `null` where the path ends (a field of something that is not there is not there). A name with a dot or a bracket in it is written as a list: `at(value, ["a.b", 0])` |
 | `eq(a, b)`, `lt`, `le`, `gt`, `ge` | comparison as events have always compared: numbers as numbers (also a number written as text), anything else as text, `null` only equal to `null` |
 | `oneOf(x, list)` | `x` is one of the list |
 | `includes(a, b)` | text contains text, or a list holds a value |
@@ -49,7 +49,7 @@ do expr's (`body?.release?.tag ?? "none"`, `upper(body.env) + "-" + body.n`). Th
 fields in the ways those languages are: `body.release.tag` fails when `release` is missing, in both. When a field
 may be missing, use `at` (or CEL's `body.?release.?tag`, or expr's `body?.release?.tag`).
 
-For a body that is not an object (a JSON list, for instance), use `at(body, [0])`: expr checks `body.name` as a
+For a body that is not an object (a JSON list, for instance), use `at(body, "0")`: expr checks `body.name` as a
 field lookup in an object.
 
 ## The same task, in each
@@ -60,14 +60,14 @@ version and the environment as the dedupe key.*
 The filter decides, so it is CEL:
 
 ```
-begins(at(body, ["release", "tag"]), "v1.") && at(body, ["release", "draft"]) == false
+begins(at(body, "release.tag"), "v1.") && at(body, "release.draft") == false
 ```
 
 The mapping and the dedupe key produce values, so they are expr:
 
 ```
-version:      at(body, ["release", "tag"])
-dedupe key:   at(body, ["release", "tag"]) + "@" + default(at(body, ["env"]), "dev")
+version:      at(body, "release.tag")
+dedupe key:   at(body, "release.tag") + "@" + default(at(body, "env"), "dev")
 ```
 
 ## Limits
@@ -79,9 +79,16 @@ An expression is evaluated with no side effects and no input or output.
 | the text of an expression | 1000 characters, nested at most 24 deep (an expr program of at most 400 parts) |
 | the work of a CEL evaluation | a cost of 20000, about one for each step; the helpers cost more on long text |
 | the memory of an expr evaluation | 100000 values |
-| the time of one evaluation | 500 milliseconds |
-| a text a helper makes | 64 KiB |
+| the time of one evaluation | 500 milliseconds; every helper checks the clock |
+| the work inside helpers | 8 MiB of values looked at by all the helper calls of one evaluation together: each call is charged for the size of what it is given, so calling a helper again and again on a large body stops |
+| a text a helper makes | 64 KiB (`lower`, `upper`, `trim`, `text`, `join`) |
+| loops in expr | a loop (`all`, `map`, `filter`, `count`...) may not contain another loop |
+| evaluations at once | a few for each processor of the server; the rest wait their turn, within the time limit |
 | the body of an event | the source's limit: 64 KiB by default, at most 1 MiB |
+
+expr's builtin functions are limited to those that are deterministic and bounded: the clock (`now`, `date`, `duration`,
+`timezone`) is off, so a dedupe key is the same on every server at every moment, and so are `toJSON`, `fromJSON`,
+`toBase64`, `fromBase64` and `repeat`. The name `ctx` is the evaluation's own and may not be used.
 
 An evaluation that goes over a limit stops with an error that says so, and the event's decision records it. Each
 expression is compiled once and kept (the last 2048 are kept), so a server with many pipelines compiles each text a
@@ -95,8 +102,15 @@ Definitions saved in it are converted automatically, once, when the server start
 - the filter becomes CEL, and the mapping and dedupe key become expr, using the helpers above so that each gives the
   same answer on the same event (a test checks every form of the old language on recorded events);
 - the old text is kept with the definition (the `expr_original` column of the event source or trigger);
+- a fingerprint of the converted text is written with it. A server of an older version that edits the definition
+  does not write the fingerprint, so the edit is seen as old text, refused with an error, and converted again when a
+  newer server next starts; it is never read as the wrong language;
 - a definition that cannot be converted keeps its old text. It is named in the server log, shows `legacy_expressions`
   in the API, and records an error for each event until it is saved again with expressions in the new languages.
 
-One difference remains, in the error cases: CEL's `&&` and `||` settle on the answer the other side gives when one
-side fails (`false && error` is `false`), where the old language reported the error.
+To go back to an older version, put the old text back from `expr_original` first.
+
+The conversion keeps the old meaning in the error cases too: a filter such as `body.draft || body.action == "opened"`
+fails, as it did, when `draft` is missing, because the converter writes `a || b` as `(a ? true : b)` unless both sides
+are comparisons that cannot fail. One difference remains: the old language read a position such as `items[0]` on an
+object as a missing field, and the dotted `at(body, "items.0")` reads it as the field named `0`.

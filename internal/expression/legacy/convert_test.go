@@ -35,7 +35,7 @@ var recordedHeaders = map[string]string{"X-Event": "push", "Content-Type": "appl
 var forms = []string{
 	// paths
 	`body.release.tag`, `body.items[0].name`, `body.commits[1].modified[0]`, `body.a.b[0].c`, `body["release"]["tag"]`,
-	`body.nothing.here`, `body.commits[9]`, `body.commits[-1]`, `body.release.tag.deeper`, `body`, `headers["X-Event"]`, `headers.X-Event`, `source`,
+	`body["a.b"]`, `body.a["b.c"].d`, `body["x[0]"]`, `body.items[-1]`, `body.nothing.here`, `body.commits[9]`, `body.commits[-1]`, `body.release.tag.deeper`, `body`, `headers["X-Event"]`, `headers.X-Event`, `source`,
 	// literals
 	`"text"`, `'single'`, `12`, `1.5`, `-3`, `true`, `false`, `null`, `[1, "a", true, null]`, `[]`, `"quote\"s and \\ and \n"`,
 	// comparison, text and numbers
@@ -61,13 +61,18 @@ var forms = []string{
 	`join(body.labels, ",")`, `join(body.l, "-")`, `join(body.env, ",")`, `join(body.nothing, ",")`, `string(body.f)`, `string(body.ratio)`, `string(body.nothing)`,
 	`string(body.labels)`, `string(body.release)`, `string(body.f == 3)`, `lower(body.env) == "prod"`, `upper(trim(body.note))`, `lower(headers["X-Event"]) == "push"`,
 	`default(body.pull_request.head.ref, body.ref)`, `join([body.env, body.action], "/")`, `len(trim("  ab  "))`,
+	// logic that meets a failure or a value that is not true or false: the old language reported each of these, and
+	// so must the new ones (a missing flag is null, and null is not true or false)
+	`body.draft || body.action == "opened"`, `body.pull_request.draft || body.action == "opened"`, `body.action == "opened" || body.draft`,
+	`body.draft && body.action == "opened"`, `body.action == "opened" && body.draft`, `body.action == "x" && body.draft`, `body.action == "opened" || body.draft`,
+	`body.env in "prod" || true`, `true || body.env in "prod"`, `false || body.env in "prod"`, `body.env in "prod" && false`, `false && body.env in "prod"`, `true && body.env in "prod"`,
+	`body.ref glob "refs/[a-" || true`, `true || body.ref glob "refs/[a-"`, `false || body.ref glob "refs/[a-"`, `body.ref glob "refs/[a-" && false`,
+	`!body.draft`, `!body.draft || true`, `true || !body.draft`, `!(body.draft || true)`, `(body.draft || true) && true`, `body.labels && true`, `true && body.labels`,
+	`body.none || true`, `body.release.draft || body.release.prerelease`, `body.release.prerelease && !body.release.draft`, `lower(body.env) == "prod" || body.nothing`,
+	`!!body.pull_request.draft`, `body.pull_request.draft || !body.pull_request.merged`, `body.number == 42 || body.draft`,
 	// errors the old language reported, and the new ones must too
 	`body.env in "prod"`, `body.env in body.nothing`, `nosuch.a`, `nosuch == 1`, `!"x"`, `lower(1, 2)`,
 }
-
-// Where a logical operator meets an error, CEL gives the answer the other operand settles (false && error is false) while the old language
-// reported the error; these are the forms where the two differ, and are the only ones.
-var logicAbsorbs = map[string]bool{`body.action && true`: true, `!"x"`: false}
 
 func TestConversionGivesTheSameAnswerOnRecordedEvents(t *testing.T) {
 	env := expression.EventEnv
@@ -128,7 +133,7 @@ func TestConversionGivesTheSameAnswerOnRecordedEvents(t *testing.T) {
 			got, gotErr := dec.Evaluate(context.Background(), vars)
 			switch {
 			case wantErr != nil:
-				if gotErr == nil && !logicAbsorbs[src] {
+				if gotErr == nil {
 					t.Errorf("[%s] %s -> %s: the old language failed (%v) and CEL said %v", name, src, celText, wantErr, got)
 				}
 			case gotErr != nil:
@@ -151,10 +156,10 @@ func TestExpressionsThatCannotBeConvertedAreRefused(t *testing.T) {
 
 func TestConvertedTextReadsNaturally(t *testing.T) {
 	for src, want := range map[string]string{
-		`body.action == "opened"`:                          `at(body, ["action"]) == "opened"`,
-		`body.ref startsWith "refs/heads/" && !body.draft`: `begins(at(body, ["ref"]), "refs/heads/") && !at(body, ["draft"])`,
-		`body.n >= 3`:    `ge(at(body, ["n"]), 3.0)`,
-		`string(body.n)`: `text(at(body, ["n"]))`,
+		`body.action == "opened"`:                          `at(body, "action") == "opened"`,
+		`body.ref startsWith "refs/heads/" && !body.draft`: `(begins(at(body, "ref"), "refs/heads/") ? !at(body, "draft") : false)`,
+		`body.n >= 3`:    `ge(at(body, "n"), 3.0)`,
+		`string(body.n)`: `text(at(body, "n"))`,
 	} {
 		got, err := legacy.Convert(src, legacy.ToCELText)
 		if err != nil || got != want {

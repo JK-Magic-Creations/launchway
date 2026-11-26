@@ -133,25 +133,44 @@ func (w *writer) literal(v any) error {
 	return nil
 }
 
-// path writes a path: the name alone, or at(name, [steps]) which gives null
-// where the path ends.
+// path writes a path: the name alone, or at(name, "a.b.0") which gives null where the path ends. A name that holds
+// a dot or a bracket, or a negative position, cannot be written in the dotted form, so the whole path is written as a
+// list: at(name, ["a.b", 0]).
 func (w *writer) path(r *ref) error {
 	if len(r.steps) == 1 {
 		w.sb.WriteString(r.steps[0].name)
 		return nil
 	}
-	w.sb.WriteString("at(" + r.steps[0].name + ", [")
-	for i, s := range r.steps[1:] {
-		if i > 0 {
-			w.sb.WriteString(", ")
-		}
-		if s.isIdx {
-			w.sb.WriteString(strconv.Itoa(s.index))
-		} else {
-			w.sb.WriteString(strconv.Quote(s.name))
+	dotted := true
+	parts := make([]string, 0, len(r.steps)-1)
+	for _, s := range r.steps[1:] {
+		switch {
+		case s.isIdx && s.index >= 0:
+			parts = append(parts, strconv.Itoa(s.index))
+		case !s.isIdx && s.name != "" && !strings.ContainsAny(s.name, ".[]"):
+			parts = append(parts, s.name)
+		default:
+			dotted = false
 		}
 	}
-	w.sb.WriteString("])")
+	w.sb.WriteString("at(" + r.steps[0].name + ", ")
+	if dotted {
+		w.sb.WriteString(strconv.Quote(strings.Join(parts, ".")))
+	} else {
+		w.sb.WriteByte('[')
+		for i, s := range r.steps[1:] {
+			if i > 0 {
+				w.sb.WriteString(", ")
+			}
+			if s.isIdx {
+				w.sb.WriteString(strconv.Itoa(s.index))
+			} else {
+				w.sb.WriteString(strconv.Quote(s.name))
+			}
+		}
+		w.sb.WriteByte(']')
+	}
+	w.sb.WriteByte(')')
 	return nil
 }
 
@@ -193,6 +212,9 @@ func plainText(n node) bool {
 func (w *writer) binary(b *binary) error {
 	switch b.op {
 	case "&&", "||":
+		if w.to == ToCELText && !(safe(b.l) && safe(b.r)) {
+			return w.conditional(b)
+		}
 		if err := w.operand(b.l); err != nil {
 			return err
 		}
@@ -216,6 +238,65 @@ func (w *writer) binary(b *binary) error {
 		return fmt.Errorf("the operator %s", b.op)
 	}
 	return w.fn2(name, b.l, b.r)
+}
+
+// safe reports an expression that always gives true or false and never fails: a comparison, a text test, or logic
+// over such. CEL's && and || answer when one side settles it even if the other side fails, where the old language
+// reported the failure, so they are used only over safe operands.
+func safe(n node) bool {
+	switch x := n.(type) {
+	case *lit:
+		_, ok := x.v.(bool)
+		return ok
+	case *unary:
+		return safe(x.x)
+	case *binary:
+		switch x.op {
+		case "&&", "||":
+			return safe(x.l) && safe(x.r)
+		case "==", "!=", "<", "<=", ">", ">=", "contains", "startsWith", "endsWith":
+			return true
+		}
+	}
+	return false
+}
+
+// conditional writes a && b as (a ? yesno(b) : false) and a || b as (a ? true : yesno(b)): the condition of a CEL
+// conditional must be true or false and its failure is the failure of the whole, as in the old language.
+func (w *writer) conditional(b *binary) error {
+	w.sb.WriteByte('(')
+	if err := w.node(b.l); err != nil {
+		return err
+	}
+	if b.op == "&&" {
+		w.sb.WriteString(" ? ")
+	} else {
+		w.sb.WriteString(" ? true : ")
+	}
+	if b.op == "&&" || !safe(b.r) {
+		if err := w.yesno(b.r); err != nil {
+			return err
+		}
+	} else if err := w.node(b.r); err != nil {
+		return err
+	}
+	if b.op == "&&" {
+		w.sb.WriteString(" : false")
+	}
+	w.sb.WriteByte(')')
+	return nil
+}
+
+func (w *writer) yesno(n node) error {
+	if _, isNot := n.(*unary); isNot || safe(n) {
+		return w.node(n) // already true or false, or a failure
+	}
+	w.sb.WriteString("yesno(")
+	if err := w.node(n); err != nil {
+		return err
+	}
+	w.sb.WriteByte(')')
+	return nil
 }
 
 // operand writes what a logical operator works on. In expr, whose own &&, || and !

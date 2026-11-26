@@ -13,12 +13,17 @@
 // refuses the wrong one before anything runs. Both languages see the same
 // names (an Env lists them) and the same helper functions (see helpers.go).
 //
-// A value that is missing is null in both languages, never an error: the
-// helper at(value, ["a", "b", 0]) walks a path and gives null where the path
-// ends. Plain CEL optional access (body.?a.?b.orValue(null)) and expr's own
-// body?.a?.b work too. Evaluation has no side effects and no input or output;
-// it is limited in the size of the text, the work done (a cost limit in CEL, a
-// memory budget in expr) and the time taken (EvalTimeout).
+// A value that is missing is null in both languages, never an error, when it
+// is read with the helper at(value, "a.b.0"), which walks a path and gives null
+// where the path ends. The languages' own access (body.a.b) is strict: it fails
+// on a missing field. CEL's optional access (body.?a.?b.orValue(null)) and
+// expr's body?.a?.b give null for a missing field, but fail where the path
+// meets something that is not an object, so the converter and the docs use at.
+// Evaluation has no side effects and no input or output. It is limited in the
+// size of the text, the work done (a cost limit in CEL, a nesting rule and a
+// memory budget in expr, and a meter that every helper charges in both), the
+// time taken (EvalTimeout, which every helper checks) and the evaluations that
+// run at once in the process.
 package expression
 
 import (
@@ -26,6 +31,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -63,7 +69,7 @@ const (
 // Env is a context: the names an expression may use. The names and their
 // types (any) are the same in both languages.
 type Env struct {
-	id    string
+	id    string // names the context in the compile cache: unique for each Env, whatever its names
 	names []string
 	plain map[string]bool // names that always hold text, not JSON values
 	once  sync.Once
@@ -71,9 +77,11 @@ type Env struct {
 	celEr error
 }
 
+var envSerial atomic.Uint64
+
 // NewEnv makes an environment of the given names.
 func NewEnv(names ...string) *Env {
-	return &Env{id: strings.Join(names, ","), names: append([]string(nil), names...)}
+	return &Env{id: fmt.Sprintf("%d:%s", envSerial.Add(1), strings.Join(names, ",")), names: append([]string(nil), names...)}
 }
 
 // withText says that the named values are always text, which lets expr check what is done with them.

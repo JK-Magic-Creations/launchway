@@ -12,7 +12,7 @@ import (
 // The helper functions are written once, in Go, and offered under the same
 // names in both languages, so that an expression reads the same in either:
 //
-//	at(v, ["a", 0, "b"])    the value at a path, or null where the path ends
+//	at(v, "a.0.b")         the value at a path, or null where the path ends; at(v, ["a.b", 0]) when a name has a dot
 //	eq(a, b)  lt  le  gt  ge   comparison as events have always compared: numbers as numbers
 //	                        (also numbers written as text), anything else as text, null is only null
 //	yesno(x)                x, which must be true or false (for expr, whose && and || pass any value through)
@@ -28,30 +28,34 @@ type helper struct {
 	name     string
 	min, max int
 	fn       func([]any) (any, error)
+	// weigh says which of the arguments the helper looks at in full, for the meter; nil means all of them.
+	weigh func([]any) []any
+	// makesText is true for a helper whose answer is new text, which may be no longer than MaxText.
+	makesText bool
 }
 
 var helpers []helper
 
 func init() {
 	one := func(name string, f func(any) (any, error)) helper {
-		return helper{name, 1, 1, func(a []any) (any, error) { return f(a[0]) }}
+		return helper{name: name, min: 1, max: 1, fn: func(a []any) (any, error) { return f(a[0]) }}
 	}
 	two := func(name string, f func(a, b any) (any, error)) helper {
-		return helper{name, 2, 2, func(a []any) (any, error) { return f(a[0], a[1]) }}
+		return helper{name: name, min: 2, max: 2, fn: func(a []any) (any, error) { return f(a[0], a[1]) }}
 	}
 	cmp := func(name, op string) helper {
 		return two(name, func(a, b any) (any, error) { return order(op, a, b), nil })
 	}
 	helpers = []helper{
-		two("at", pathAt),
+		withWeigh(two("at", pathAt), func(a []any) []any { return a[1:] }),
 		two("eq", func(a, b any) (any, error) { return equal(a, b), nil }),
 		cmp("lt", "<"), cmp("le", "<="), cmp("gt", ">"), cmp("ge", ">="),
-		one("yesno", func(v any) (any, error) {
+		withWeigh(one("yesno", func(v any) (any, error) {
 			if b, ok := v.(bool); ok {
 				return b, nil
 			}
 			return nil, fmt.Errorf("this needs true or false, and got %s", describe(v))
-		}),
+		}), none),
 		two("oneOf", oneOf),
 		two("includes", includes),
 		two("begins", func(a, b any) (any, error) {
@@ -61,25 +65,43 @@ func init() {
 			return a != nil && b != nil && strings.HasSuffix(Stringify(a), Stringify(b)), nil
 		}),
 		two("glob", globMatch),
-		one("lower", func(v any) (any, error) { return strings.ToLower(Stringify(v)), nil }),
-		one("upper", func(v any) (any, error) { return strings.ToUpper(Stringify(v)), nil }),
-		one("trim", func(v any) (any, error) { return strings.TrimSpace(Stringify(v)), nil }),
-		one("text", func(v any) (any, error) { return Stringify(v), nil }),
-		one("len", length),
-		two("default", func(a, b any) (any, error) {
+		text(one("lower", func(v any) (any, error) { return strings.ToLower(Stringify(v)), nil })),
+		text(one("upper", func(v any) (any, error) { return strings.ToUpper(Stringify(v)), nil })),
+		text(one("trim", func(v any) (any, error) { return strings.TrimSpace(Stringify(v)), nil })),
+		text(one("text", func(v any) (any, error) { return Stringify(v), nil })),
+		withWeigh(one("len", length), func(a []any) []any {
+			if _, ok := a[0].(string); ok {
+				return a
+			}
+			return nil
+		}),
+		withWeigh(two("default", func(a, b any) (any, error) {
 			if a == nil || a == "" {
 				return b, nil
 			}
 			return a, nil
-		}),
-		two("join", joinText),
+		}), none),
+		text(two("join", joinText)),
 	}
 }
 
+func none([]any) []any { return nil }
+
+func withWeigh(h helper, w func([]any) []any) helper { h.weigh = w; return h }
+
+func text(h helper) helper { h.makesText = true; return h }
+
 func pathAt(v, p any) (any, error) {
 	steps, ok := p.([]any)
+	if s, isText := p.(string); isText {
+		// The dotted form: "pull_request.head.ref", "commits.0.id".
+		for _, part := range strings.Split(s, ".") {
+			steps = append(steps, part)
+		}
+		ok = true
+	}
 	if !ok {
-		return nil, errors.New("at takes a value and a list of field names and positions")
+		return nil, errors.New("at takes a value and a path: text such as \"a.b.0\" or a list of field names and positions")
 	}
 	if len(steps) > 24 {
 		return nil, errors.New("a path of more than 24 fields")
