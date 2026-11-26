@@ -16,6 +16,8 @@ type Live struct {
 	WaiveRole    *auth.Role
 	RunnersRole  *auth.Role
 	TokenMaxDays int
+	// Workload is who may look into, open a port to, or get a shell in running workloads; nil grants nothing.
+	Workload *auth.WorkloadPolicy
 	// MCP turns on the Model Context Protocol endpoint, /mcp, and sets its
 	// origins, limits and OAuth; nil is off.
 	MCP *MCPOptions

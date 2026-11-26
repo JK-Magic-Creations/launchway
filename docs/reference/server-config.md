@@ -362,6 +362,27 @@ a separate Station's: see the [Station configuration reference](runner-config.md
 | `approvals.emergency_rollback` | `allow` or `require_approval` | `allow` | What happens when someone rolls back a protected Airfield after a successful deployment: `allow` goes ahead without an approval first and an approver reviews it afterwards; `require_approval` puts an approval step first. An Airfield's own `emergency_rollback` overrides it. See [Return to base (rollback) after success](../guide/rollback-after-success.md) |
 | `approvals.allow_self` | boolean | `true` with `auth.mode: none`, else `false` | Lets the person who started a Sortie approve it, and promote or waive on a protected Airfield |
 
+## Access to running workloads
+
+Who may read logs, open a port, or get a shell in the pods of a delivery, and what a session may
+use. Everything here is off until a grant turns it on. See
+[Access to running workloads](../guide/access-to-workloads.md).
+
+<!-- keys: server -->
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| `workload_access.grants[].group` | text | | The group the grant is for; give exactly one of `group` or `user` |
+| `workload_access.grants[].user` | text | | The one person the grant is for |
+| `workload_access.grants[].permissions` | list | | Any of `access.view` (logs, events, describe), `access.forward` (a pod's port), `access.shell` (an interactive shell) and `access.debug` (a debug container) |
+| `workload_access.grants[].airfields` | list | | The Airfields it covers, as patterns such as `dev-*`. On a production Airfield (a protected one, or one whose name says prod) forward, shell and debug count only for a grant that names the Airfield exactly |
+| `workload_access.grants[].projects` | list | every Flight | Limits the grant to Flights matching these patterns |
+| `workload_access.grants[].read_only` | boolean | `false` | A shell this grant allows can be watched, not typed in |
+| `workload_access.record` | boolean | `true` | Keep the terminal stream of shells and debug containers in the blob store |
+| `workload_access.idle_timeout` | duration | `10m` | End a session nobody types in |
+| `workload_access.max_duration` | duration | `1h` | The longest a session lasts; at most `8h` |
+| `workload_access.sessions_per_user` | number | `3` | Open sessions one person may have |
+| `workload_access.forward_bytes` | number | `67108864` | What one port-forward may carry, in bytes; at most 1 GiB |
+
 ## Drafts and pull requests
 
 [Draft runs](../glossary.md#draft-run) run pipeline text from the editor that is in no commit;

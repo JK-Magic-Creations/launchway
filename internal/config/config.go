@@ -57,6 +57,9 @@ type Config struct {
 	Libraries []LibraryConfig `yaml:"libraries"`
 	Runner    RunnerConfig    `yaml:"runner"`
 	Approvals ApprovalsConfig `yaml:"approvals"`
+	// WorkloadAccess says who may read logs, open a port, or get a shell in
+	// running workloads, and the limits of a session. Off until granted.
+	WorkloadAccess WorkloadAccessConfig `yaml:"workload_access"`
 	// Drafts controls draft runs, which run pipeline text from the editor
 	// that is not in Git. Each project may override it.
 	Drafts DraftsConfig `yaml:"drafts"`
@@ -782,6 +785,9 @@ func (c *Config) Validate(path string) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	if _, err := c.ReportsOrigin(); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if _, err := c.WorkloadPolicy(); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := c.checkTriggers(); err != nil {

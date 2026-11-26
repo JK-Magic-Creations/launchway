@@ -456,6 +456,9 @@ func serverLive(c *config.Config, runnerToken string, auth *api.Auth) (api.Live,
 	if l.TokenMaxDays, err = c.TokenMaxDays(); err != nil {
 		return l, err
 	}
+	if l.Workload, err = c.WorkloadPolicy(); err != nil {
+		return l, err
+	}
 	pools, err := c.Pools(runnerToken)
 	if err != nil {
 		return l, err
