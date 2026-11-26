@@ -216,7 +216,7 @@ func NewManagerWithLibraries(eng *engine.Engine, dataDir string, projects []Proj
 	if log == nil {
 		log = slog.Default()
 	}
-	m := &Manager{eng: eng, log: log, dataDir: dataDir, parses: newParseCache(parseCacheSize), watching: map[string]context.CancelFunc{}}
+	m := &Manager{eng: eng, log: log, dataDir: dataDir, parses: newParseCache(parseCacheEntries, parseCacheBytes), watching: map[string]context.CancelFunc{}}
 	eng.SetDefaultBranch(m.defaultBranchOf) // which entries of the build caches are the default scope
 	cat, err := m.build(projects, libraries, nil)
 	if err != nil {

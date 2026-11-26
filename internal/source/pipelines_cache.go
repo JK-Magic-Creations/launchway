@@ -2,39 +2,48 @@ package source
 
 import (
 	"container/list"
+	"maps"
 	"sync"
 	"sync/atomic"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 )
 
-// parseCacheSize is how many parsed pipelines a server keeps. A parsed
-// pipeline is small, and the same file text is parsed again at every commit
-// that leaves the file alone.
-const parseCacheSize = 10000
+// The most a server keeps of parsed pipelines: how many, and how many bytes
+// of file text they were parsed from (a parsed pipeline is about as large as
+// its text). The same file text is parsed again at every commit that leaves
+// the file alone.
+const (
+	parseCacheEntries = 10000
+	parseCacheBytes   = 64 << 20
+)
 
 // parseCache remembers what pipeline.Parse made of a file's text, by Git's
 // ID of the file: the same ID is always the same bytes, so the result never
-// goes stale. It forgets the least recently used entry when it is full. It
+// goes stale. It forgets the least recently used entries when it holds too
+// many, or too much text. It
 // is safe for use by many goroutines and is shared by all the projects of a
 // Manager. A nil cache parses every time.
 type parseCache struct {
-	mu     sync.Mutex
-	max    int
-	order  *list.List // most recently used first; holds *parseEntry
-	byBlob map[string]*list.Element
-	hits   atomic.Int64
-	misses atomic.Int64
+	mu      sync.Mutex
+	max     int        // most entries
+	maxSize int64      // most bytes of text
+	size    int64      // bytes of text now kept
+	order   *list.List // most recently used first; holds *parseEntry
+	byBlob  map[string]*list.Element
+	hits    atomic.Int64
+	misses  atomic.Int64
 }
 
 type parseEntry struct {
 	blob string
+	size int64
 	pl   *pipeline.Pipeline
 	err  error
 }
 
-func newParseCache(max int) *parseCache {
-	return &parseCache{max: max, order: list.New(), byBlob: map[string]*list.Element{}}
+func newParseCache(max int, maxSize int64) *parseCache {
+	return &parseCache{max: max, maxSize: maxSize, order: list.New(), byBlob: map[string]*list.Element{}}
 }
 
 // parse returns the parse of text, whose Git ID is blob. The pipeline is
@@ -51,9 +60,9 @@ func (c *parseCache) parse(blob, text string) (*pipeline.Pipeline, error) {
 	}
 	c.misses.Add(1)
 	pl, err := pipeline.Parse([]byte(text))
-	c.put(blob, pl, err)
+	c.put(blob, int64(len(text)), pl, err)
 	if pl != nil {
-		pl = pl.Clone()
+		pl = copyOf(pl) // the cache keeps the original
 	}
 	return pl, err
 }
@@ -71,23 +80,38 @@ func (c *parseCache) get(blob string) (*pipeline.Pipeline, error, bool) {
 	if e.pl == nil {
 		return nil, e.err, true
 	}
-	return e.pl.Clone(), e.err, true
+	return copyOf(e.pl), e.err, true
 }
 
-func (c *parseCache) put(blob string, pl *pipeline.Pipeline, err error) {
-	if pl != nil {
-		pl = pl.Clone() // the caller keeps the original
-	}
+// put keeps pl, which the caller must not change.
+func (c *parseCache) put(blob string, size int64, pl *pipeline.Pipeline, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.byBlob[blob]; ok {
 		c.order.MoveToFront(el)
 		return
 	}
-	c.byBlob[blob] = c.order.PushFront(&parseEntry{blob: blob, pl: pl, err: err})
-	for c.order.Len() > c.max {
+	c.byBlob[blob] = c.order.PushFront(&parseEntry{blob: blob, size: size, pl: pl, err: err})
+	c.size += size
+	for c.order.Len() > 1 && (c.order.Len() > c.max || c.size > c.maxSize) {
 		last := c.order.Back()
 		c.order.Remove(last)
-		delete(c.byBlob, last.Value.(*parseEntry).blob)
+		e := last.Value.(*parseEntry)
+		delete(c.byBlob, e.blob)
+		c.size -= e.size
 	}
+}
+
+// copyOf returns a copy of a pipeline that a caller may change. Clone copies
+// the steps but shares their maps, which a caller could write to, so those
+// are copied here too.
+func copyOf(pl *pipeline.Pipeline) *pipeline.Pipeline {
+	c := pl.Clone()
+	for _, s := range c.Steps {
+		s.Env = maps.Clone(s.Env)
+		s.Secrets = maps.Clone(s.Secrets)
+		s.With = maps.Clone(s.With)
+		s.Each = maps.Clone(s.Each)
+	}
+	return c
 }

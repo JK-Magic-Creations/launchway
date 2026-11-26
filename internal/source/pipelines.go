@@ -7,10 +7,10 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
-	"github.com/jk-magic-creations/launchway/internal/redact"
 )
 
 // maxPipelines is the most pipeline files one commit may hold, the default
@@ -32,100 +32,121 @@ type pipelineFile struct {
 	// Blob is Git's ID of the file's bytes. Two files with the same Blob
 	// hold the same text, so a parse of one serves the other.
 	Blob string
+	// Problem says why the file cannot be used as a pipeline, or is empty.
+	// A problem belongs to its file alone: the other files are still good.
+	Problem string
+	// tooBig says the file is larger than pipeline.MaxFileBytes (also a
+	// Problem). The default file is read nevertheless, so that its parse
+	// reports the size as it always has.
+	tooBig bool
 }
+
+// listGit runs the Git call that lists the pipeline files; tests count it.
+var listGit = gitOut
 
 // pipelineFilesAt lists every pipeline file at a commit with one Git call:
 // the default pipeline (.launchway/pipeline.yaml, else .yml) first, then the
 // files directly in .launchway/pipelines/ by key. It returns an empty list
-// when there are none. A file that cannot be a pipeline of its own (a bad
-// key, two files for one key, a nested folder, a link, a submodule) is an
-// error naming it, as is a commit with more than maxPipelines of them.
+// when there are none. Only a failure of Git fails the call. A file that
+// cannot be a pipeline (a bad key, two files for one key, a nested folder, a
+// link, a submodule, too large, or past the limit of maxPipelines files) is
+// listed with its Problem, so that one bad file does not hide the others.
 //
 // Like fileAt, it does not take the mirror's lock; the caller holds it.
 func (p *project) pipelineFilesAt(ctx context.Context, sha string) ([]pipelineFile, error) {
 	if !pipeline.IsCommitID(sha) {
 		return nil, fmt.Errorf("%q is not a commit", sha)
 	}
-	out, err := gitOut(ctx, p.dir, "ls-tree", "-r", "-z", "--full-tree", sha, "--", PipelinePaths[0], PipelinePaths[1], strings.TrimSuffix(pipelinesDir, "/"))
+	out, err := listGit(ctx, p.dir, "ls-tree", "-r", "-l", "-z", "--full-tree", sha, "--", PipelinePaths[0], PipelinePaths[1], strings.TrimSuffix(pipelinesDir, "/"))
 	if err != nil {
-		return nil, errors.New(redact.URLs(err.Error()))
+		return nil, err
 	}
-	var def *pipelineFile
+	var yaml, yml *pipelineFile
 	var extra []pipelineFile
-	seen := map[string]string{}
+	byKey := map[string][]int{}
 	for _, entry := range strings.Split(out, "\x00") {
 		if entry == "" {
 			continue
 		}
 		meta, file, ok := strings.Cut(entry, "\t")
 		fields := strings.Fields(meta)
-		if !ok || len(fields) != 3 {
+		if !ok || len(fields) != 4 {
 			return nil, fmt.Errorf("git listed an entry that could not be read: %q", clip(entry))
 		}
-		mode, kind, blob := fields[0], fields[1], fields[2]
-		f := pipelineFile{Path: file, Blob: blob}
+		f := pipelineFile{Path: file, Blob: fields[2]}
+		f.Problem, f.tooBig = entryProblem(file, fields[0], fields[1], fields[3])
 		switch {
-		case file == PipelinePaths[0] || file == PipelinePaths[1]:
-			if err := regularFile(f, mode, kind); err != nil {
-				// The .yml file only counts when there is no .yaml file.
-				if file == PipelinePaths[1] {
-					continue
-				}
-				return nil, err
-			}
-			if file == PipelinePaths[0] || def == nil {
-				def = &f
-			}
+		case file == PipelinePaths[0]:
+			yaml = &f
+		case file == PipelinePaths[1]:
+			yml = &f
 		case strings.HasPrefix(file, pipelinesDir):
 			rest := strings.TrimPrefix(file, pipelinesDir)
 			ext := path.Ext(rest)
 			if ext != ".yaml" && ext != ".yml" {
 				continue
 			}
-			if strings.Contains(rest, "/") {
-				return nil, fmt.Errorf("%s is in a folder: pipelines go directly in %s", file, pipelinesDir)
-			}
 			f.Key = strings.TrimSuffix(rest, ext)
-			if !nameRe.MatchString(f.Key) {
-				return nil, fmt.Errorf("%s: %q is not a pipeline key; use lower-case letters, digits and hyphens", file, f.Key)
+			switch {
+			case strings.Contains(rest, "/"):
+				f.Problem = fmt.Sprintf("%q is in a folder: pipelines go directly in %s", file, pipelinesDir)
+			case !nameRe.MatchString(f.Key):
+				f.Problem = fmt.Sprintf("%q: %q is not a pipeline key; use lower-case letters, digits and hyphens", file, f.Key)
+				if f.Key == "" {
+					f.Key = rest
+				}
+			default:
+				byKey[f.Key] = append(byKey[f.Key], len(extra))
 			}
-			if err := regularFile(f, mode, kind); err != nil {
-				return nil, err
-			}
-			if other, dup := seen[f.Key]; dup {
-				return nil, fmt.Errorf("%s and %s are both the pipeline %q; keep one", other, file, f.Key)
-			}
-			seen[f.Key] = file
 			extra = append(extra, f)
 		}
 	}
-	sort.Slice(extra, func(i, j int) bool { return extra[i].Key < extra[j].Key })
-	files := extra
-	if def != nil {
-		files = append([]pipelineFile{*def}, extra...)
+	for key, at := range byKey {
+		if len(at) > 1 {
+			for _, i := range at {
+				extra[i].Problem = fmt.Sprintf("%q and %q are both the pipeline %q; keep one", extra[at[0]].Path, extra[at[1]].Path, key)
+			}
+		}
 	}
-	if len(files) > maxPipelines {
-		return nil, fmt.Errorf("there are %d pipeline files; at most %d", len(files), maxPipelines)
+	sort.Slice(extra, func(i, j int) bool {
+		if extra[i].Key != extra[j].Key {
+			return extra[i].Key < extra[j].Key
+		}
+		return extra[i].Path < extra[j].Path
+	})
+	// The .yml file is the default only when there is no .yaml file.
+	var files []pipelineFile
+	switch {
+	case yaml != nil:
+		files = append(files, *yaml)
+	case yml != nil:
+		files = append(files, *yml)
+	}
+	files = append(files, extra...)
+	for i := maxPipelines; i < len(files); i++ {
+		files[i].Problem = fmt.Sprintf("%q is past the limit of %d pipeline files", files[i].Path, maxPipelines)
 	}
 	return files, nil
 }
 
-// regularFile checks that a tree entry is an ordinary file. Links are never
-// followed and submodules hold no text, so neither can be a pipeline.
-func regularFile(f pipelineFile, mode, kind string) error {
-	if kind == "blob" && (mode == "100644" || mode == "100755") {
-		return nil
+// entryProblem says why a tree entry cannot be a pipeline file, or returns
+// "". Links are never followed and submodules hold no text. The second result
+// says the file is too large.
+func entryProblem(file, mode, kind, size string) (string, bool) {
+	if kind != "blob" || (mode != "100644" && mode != "100755") {
+		what := "not a regular file"
+		switch mode {
+		case "120000":
+			what = "a symbolic link"
+		case "160000":
+			what = "a submodule"
+		}
+		return fmt.Sprintf("%q is %s: a pipeline must be a regular file", file, what), false
 	}
-	what := "not a regular file"
-	switch mode {
-	case "120000":
-		what = "a symbolic link"
-	case "160000":
-		what = "a submodule"
-	case "040000":
-		what = "a folder"
+	if n, err := strconv.Atoi(size); err == nil && n > pipeline.MaxFileBytes {
+		return fmt.Sprintf("%q is larger than %d KiB", file, pipeline.MaxFileBytes>>10), true
 	}
-	return fmt.Errorf("%s is %s: a pipeline must be a regular file", f.Path, what)
+	return "", false
 }
 
 // readBlob returns the bytes of a file by Git's ID for them.
@@ -135,21 +156,26 @@ func (p *project) readBlob(ctx context.Context, blob string) (string, error) {
 	}
 	data, err := gitOut(ctx, p.dir, "cat-file", "blob", blob)
 	if err != nil {
-		return "", errors.New(redact.URLs(err.Error()))
+		return "", err
 	}
 	return data, nil
 }
 
 // defaultFileAt finds the default pipeline file at a commit and reads it. With
 // none it returns ErrNoPipeline and the first of PipelinePaths. Only the
-// default counts here: files in .launchway/pipelines/ are not yet read.
+// default counts here: files in .launchway/pipelines/ are not yet read, and
+// their problems are not its concern. A default that is a link or a
+// submodule is an error.
 func (p *project) defaultFileAt(ctx context.Context, sha string) (pipelineFile, string, error) {
 	files, err := p.pipelineFilesAt(ctx, sha)
 	if err != nil {
 		return pipelineFile{}, "", err
 	}
-	if len(files) == 0 || files[0].Key != "" {
+	if len(files) == 0 || (files[0].Path != PipelinePaths[0] && files[0].Path != PipelinePaths[1]) {
 		return pipelineFile{Path: PipelinePaths[0]}, "", ErrNoPipeline
+	}
+	if f := files[0]; f.Problem != "" && !f.tooBig {
+		return f, "", errors.New(f.Problem)
 	}
 	text, err := p.readBlob(ctx, files[0].Blob)
 	return files[0], text, err
