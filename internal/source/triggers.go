@@ -9,7 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -80,11 +82,34 @@ type triggerState struct {
 // branch.
 type projectSchedules struct {
 	sha       string
-	list      []*pipeline.Schedule
+	list      []pipelineSchedule
 	problem   string
 	readAt    time.Time
-	triggers  []*pipeline.WebhookTrigger
+	triggers  []pipelineWebhook
 	hasInputs bool
+}
+
+// pipelineSchedule is a schedule of one pipeline of the repository.
+type pipelineSchedule struct {
+	File string // the pipeline's key; empty for the default one
+	S    *pipeline.Schedule
+}
+
+// key names the schedule in the database's record of its firings: the
+// schedule's own key for the default pipeline, as it always was, and for
+// another pipeline that key after the pipeline's, so that two pipelines with
+// the same schedule do not share firings.
+func (s pipelineSchedule) key() string {
+	if s.File == "" {
+		return s.S.Key()
+	}
+	return s.File + ":" + s.S.Key()
+}
+
+// pipelineWebhook is a webhook trigger of one pipeline of the repository.
+type pipelineWebhook struct {
+	File, Path string
+	W          *pipeline.WebhookTrigger
 }
 
 func (m *Manager) ts() *triggerState {
@@ -160,6 +185,9 @@ type StartRequest struct {
 	// replay of an event runs what the event was about). ReplayOf names the
 	// event being replayed, which the new event points back to.
 	SHA, ReplayOf string
+	// Pipeline is the key of the pipeline file to run, the name in
+	// .launchway/pipelines/<key>.yaml; empty is the default pipeline.
+	Pipeline string
 }
 
 // StartRunWith starts a run by hand, with input values.
@@ -180,9 +208,9 @@ func (m *Manager) StartRunWith(ctx context.Context, rq StartRequest) (*engine.Ru
 	if err != nil {
 		return nil, err
 	}
-	pl, _, err := p.parsedAt(ctx, r.SHA)
+	pl, err := m.pipelineOf(ctx, p, r, rq.Pipeline)
 	if err != nil {
-		return nil, startProblem(r, err)
+		return nil, err
 	}
 	pl, libs, vals, rec, err := m.prepare(WithRepository(ctx, rq.Project, r.SHA), rq.Project, pl, rq.Inputs, rq.Libraries)
 	if err != nil {
@@ -190,7 +218,7 @@ func (m *Manager) StartRunWith(ctx context.Context, rq StartRequest) (*engine.Ru
 	}
 	t := trigger(r, pipeline.EventManual, rq.Actor)
 	t.Inputs = vals
-	nr := engine.NewRun{Project: rq.Project, Pipeline: pl, Trigger: t, Source: engine.Source{Kind: "git", URL: p.URL, Libraries: libs}}
+	nr := engine.NewRun{Project: rq.Project, Pipeline: pl, Trigger: t, PipelineFile: rq.Pipeline, Source: engine.Source{Kind: "git", URL: p.URL, Libraries: libs}}
 	nr.ReplayOf = rq.ReplayOf
 	return m.createRun(ctx, nr, rec)
 }
@@ -249,11 +277,20 @@ type InputsInfo struct {
 	Libraries []string `json:"libraries"`
 }
 
-// InputsAt reads the inputs of the pipeline at a branch or tag.
+// InputsAt reads the inputs of the default pipeline at a branch or tag.
 func (m *Manager) InputsAt(ctx context.Context, name, ref string) (*InputsInfo, error) {
+	return m.InputsOf(ctx, name, ref, "")
+}
+
+// InputsOf reads the inputs of the pipeline of one key (empty is the default
+// pipeline) at a branch or tag.
+func (m *Manager) InputsOf(ctx context.Context, name, ref, key string) (*InputsInfo, error) {
 	p := m.c().projects[name]
 	if p == nil {
 		return nil, fmt.Errorf("%w: project %s", engine.ErrNotFound, name)
+	}
+	if err := checkPipelineKey(key); err != nil {
+		return nil, err
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -262,7 +299,20 @@ func (m *Manager) InputsAt(ctx context.Context, name, ref string) (*InputsInfo, 
 		return nil, err
 	}
 	info := &InputsInfo{Ref: r.Name, SHA: r.SHA, Inputs: []*pipeline.Input{}, Libraries: []string{}}
-	pl, _, err := p.parsedAt(ctx, r.SHA)
+	list, err := m.pipelinesAt(ctx, p, r.SHA)
+	if err != nil {
+		return nil, err
+	}
+	c := pipelineNamed(list, key)
+	if c == nil && key != "" {
+		return nil, missingPipeline(r, key)
+	}
+	var pl *pipeline.Pipeline
+	if c != nil {
+		pl, err = c.Pipeline, c.Err
+	} else {
+		err = ErrNoPipeline
+	}
 	var problems pipeline.Problems
 	switch {
 	case errors.As(err, &problems):
@@ -345,14 +395,7 @@ func (m *Manager) refreshSchedules(ctx context.Context, p *project, refs []Ref) 
 		}
 		found = true
 		ps.sha = r.SHA
-		pl, _, err := p.parsedAt(ctx, r.SHA)
-		switch {
-		case errors.Is(err, ErrNoPipeline):
-		case err != nil:
-			ps.problem = "the pipeline on the default branch has problems, so its schedules and webhooks are not read:\n" + redact.URLs(err.Error())
-		default:
-			ps.list, ps.triggers, ps.hasInputs = pl.On.Schedule, pl.On.Webhook, len(pl.Inputs) > 0
-		}
+		m.readSchedules(ctx, p, ps, r.SHA)
 	}
 	if !found {
 		ps.problem = "the default branch, " + p.DefaultBranch + ", does not exist"
@@ -365,6 +408,61 @@ func (m *Manager) refreshSchedules(ctx context.Context, p *project, refs []Ref) 
 	}
 	t.schedules[p.Name] = ps
 	t.mu.Unlock()
+}
+
+// readSchedules reads the schedules and webhook triggers of every pipeline of
+// the commit into ps. A pipeline with problems is named in ps.problem and the
+// others are read. A webhook name two pipelines declare is read from neither,
+// and ps.problem names both files.
+func (m *Manager) readSchedules(ctx context.Context, p *project, ps *projectSchedules, sha string) {
+	list, err := m.pipelinesAt(ctx, p, sha)
+	if err != nil {
+		ps.problem = "the pipelines on the default branch cannot be read, so their schedules and webhooks are not read:\n" + redact.URLs(err.Error())
+		return
+	}
+	var problems []string
+	byName := map[string][]pipelineWebhook{}
+	for _, c := range list {
+		switch {
+		case errors.Is(c.Err, ErrNoPipeline):
+		case c.Over:
+			problems = append(problems, c.Err.Error())
+		case c.Err != nil:
+			what := "the pipeline on the default branch has problems, so its schedules and webhooks are not read:\n"
+			if len(list) > 1 {
+				what = c.Path + " on the default branch has problems, so its schedules and webhooks are not read:\n"
+			}
+			problems = append(problems, what+redact.URLs(c.Err.Error()))
+		default:
+			for _, s := range c.Pipeline.On.Schedule {
+				ps.list = append(ps.list, pipelineSchedule{File: c.Key, S: s})
+			}
+			for _, w := range c.Pipeline.On.Webhook {
+				byName[w.Name] = append(byName[w.Name], pipelineWebhook{File: c.Key, Path: c.Path, W: w})
+			}
+			ps.hasInputs = ps.hasInputs || len(c.Pipeline.Inputs) > 0
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		if ws := byName[name]; len(ws) == 1 {
+			ps.triggers = append(ps.triggers, ws[0])
+		} else {
+			problems = append(problems, duplicateWebhook(name, ws).Error())
+		}
+	}
+	ps.problem = strings.Join(problems, "\n")
+}
+
+// duplicateWebhook is the refusal for a webhook name that several pipelines
+// of one repository declare: a call could not tell which pipeline it is for.
+func duplicateWebhook(name string, ws []pipelineWebhook) error {
+	paths := make([]string, len(ws))
+	for i, w := range ws {
+		paths[i] = w.Path
+	}
+	sort.Strings(paths)
+	return fmt.Errorf("%w: the webhook %s is declared by both %s: a webhook name must be unique across a repository's pipelines, so it is not called until one of them renames it",
+		engine.ErrConflict, name, strings.Join(paths, " and "))
 }
 
 func (m *Manager) schedulesOf(name string) *projectSchedules {
@@ -413,8 +511,8 @@ func (m *Manager) fireDue(ctx context.Context, p *project, now time.Time) {
 	if ps == nil {
 		return
 	}
-	for _, s := range ps.list {
-		key := s.Key()
+	for _, sch := range ps.list {
+		s, key := sch.S, sch.key()
 		first, last, err := m.eng.ScheduleSeen(p.Name, key, now.UnixMilli())
 		if err != nil {
 			m.log.Warn("reading a schedule's state", "project", p.Name, "err", err)
@@ -432,7 +530,7 @@ func (m *Manager) fireDue(ctx context.Context, p *project, now time.Time) {
 			}
 			continue
 		}
-		if err := m.fire(ctx, p, s, f, due); err != nil {
+		if err := m.fire(ctx, p, sch, f, due); err != nil {
 			if _, rerr := m.eng.RecordFire(p.Name, f, "error", redact.URLs(err.Error())); rerr != nil {
 				m.log.Warn("recording a failed firing", "project", p.Name, "err", rerr)
 			}
@@ -442,16 +540,17 @@ func (m *Manager) fireDue(ctx context.Context, p *project, now time.Time) {
 
 // fire starts the run of one firing. ErrAlreadyClaimed is not an error:
 // another server started it.
-func (m *Manager) fire(ctx context.Context, p *project, s *pipeline.Schedule, f engine.Firing, due time.Time) error {
+func (m *Manager) fire(ctx context.Context, p *project, sch pipelineSchedule, f engine.Firing, due time.Time) error {
+	s := sch.S
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r, err := p.resolve(ctx, s.Ref, false)
 	if err != nil {
 		return err
 	}
-	pl, _, err := p.parsedAt(ctx, r.SHA)
+	pl, err := m.pipelineOf(ctx, p, r, sch.File)
 	if err != nil {
-		return startProblem(r, err)
+		return err
 	}
 	pl, libs, vals, rec, err := m.prepare(WithRepository(ctx, p.Name, r.SHA), p.Name, pl, s.Inputs, nil)
 	if err != nil {
@@ -459,7 +558,7 @@ func (m *Manager) fire(ctx context.Context, p *project, s *pipeline.Schedule, f 
 	}
 	t := trigger(r, pipeline.EventSchedule, "schedule")
 	t.Inputs, t.Schedule, t.ScheduledFor = vals, describeSchedule(s), f.At
-	run, err := m.createRun(ctx, engine.NewRun{Project: p.Name, Pipeline: pl, Trigger: t, Fire: &f,
+	run, err := m.createRun(ctx, engine.NewRun{Project: p.Name, Pipeline: pl, Trigger: t, Fire: &f, PipelineFile: sch.File,
 		Source: engine.Source{Kind: "git", URL: p.URL, Libraries: libs}}, rec)
 	switch {
 	case errors.Is(err, engine.ErrAlreadyClaimed):
@@ -467,7 +566,7 @@ func (m *Manager) fire(ctx context.Context, p *project, s *pipeline.Schedule, f 
 	case err != nil:
 		return err
 	}
-	m.log.Info("a schedule started a run", "project", p.Name, "schedule", t.Schedule, "for", due.UTC().Format(time.RFC3339), "run", run.Number)
+	m.log.Info("a schedule started a run", "project", p.Name, "pipeline", sch.File, "schedule", t.Schedule, "for", due.UTC().Format(time.RFC3339), "run", run.Number)
 	return nil
 }
 
@@ -481,7 +580,9 @@ func describeSchedule(s *pipeline.Schedule) string {
 
 // ScheduleView is one schedule as the UI shows it.
 type ScheduleView struct {
-	Key      string            `json:"key"`
+	Key string `json:"key"`
+	// Pipeline is the key of the pipeline that has the schedule; empty for the default one.
+	Pipeline string            `json:"pipeline,omitempty"`
 	Cron     string            `json:"cron"`
 	Timezone string            `json:"timezone"`
 	Ref      string            `json:"ref"`
@@ -513,7 +614,9 @@ type SchedulesView struct {
 
 // WebhookView is a webhook trigger as the UI shows it.
 type WebhookView struct {
-	Name       string            `json:"name"`
+	Name string `json:"name"`
+	// Pipeline is the key of the pipeline that declares it; empty for the default one.
+	Pipeline   string            `json:"pipeline,omitempty"`
 	Ref        string            `json:"ref"`
 	Inputs     map[string]string `json:"inputs,omitempty"`
 	Configured bool              `json:"configured"`
@@ -542,8 +645,9 @@ func (m *Manager) Schedules(name string) (*SchedulesView, error) {
 	}
 	v.SHA, v.Problem, v.ReadAt = ps.sha, ps.problem, ps.readAt.UnixMilli()
 	now := time.Now()
-	for _, s := range ps.list {
-		sv := ScheduleView{Key: s.Key(), Cron: s.Cron, Timezone: s.Timezone, Ref: s.Ref, Inputs: s.Inputs}
+	for _, x := range ps.list {
+		s := x.S
+		sv := ScheduleView{Key: x.key(), Pipeline: x.File, Cron: s.Cron, Timezone: s.Timezone, Ref: s.Ref, Inputs: s.Inputs}
 		if sv.Timezone == "" {
 			sv.Timezone = "UTC"
 		}
@@ -562,8 +666,9 @@ func (m *Manager) Schedules(name string) (*SchedulesView, error) {
 		}
 		v.Schedules = append(v.Schedules, sv)
 	}
-	for _, w := range ps.triggers {
-		wv := WebhookView{Name: w.Name, Ref: w.Ref, Inputs: w.Inputs}
+	for _, x := range ps.triggers {
+		w := x.W
+		wv := WebhookView{Name: w.Name, Pipeline: x.File, Ref: w.Ref, Inputs: w.Inputs}
 		if wv.Ref == "" {
 			wv.Ref = p.DefaultBranch
 		}
@@ -614,14 +719,33 @@ func (m *Manager) StartWebhook(ctx context.Context, rq WebhookRequest) (run *eng
 	if err != nil {
 		return nil, false, err
 	}
-	dpl, _, err := p.parsedAt(ctx, def.SHA)
+	dlist, err := m.pipelinesAt(ctx, p, def.SHA)
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: the pipeline on the default branch, which declares the webhooks, cannot be read: %v", engine.ErrConflict, err)
+		return nil, false, fmt.Errorf("%w: the pipelines on the default branch, which declare the webhooks, cannot be read: %v", engine.ErrConflict, err)
 	}
-	w := dpl.On.WebhookNamed(rq.Name)
-	if w == nil {
+	// The webhook is declared by one pipeline; the pipeline of that key runs.
+	var from []pipelineWebhook
+	for _, c := range dlist {
+		if c.Err != nil {
+			continue
+		}
+		if w := c.Pipeline.On.WebhookNamed(rq.Name); w != nil {
+			from = append(from, pipelineWebhook{File: c.Key, Path: c.Path, W: w})
+		}
+	}
+	if len(from) > 1 {
+		return nil, false, duplicateWebhook(rq.Name, from)
+	}
+	if len(from) == 0 {
+		// A broken file might have been the one that declares it: say so, rather than that there is none.
+		for _, c := range dlist {
+			if c.Err != nil {
+				return nil, false, fmt.Errorf("%w: the pipeline on the default branch, which declares the webhooks, cannot be read (%s): %v", engine.ErrConflict, nonEmptyPath(c), c.Err)
+			}
+		}
 		return nil, false, fmt.Errorf("%w: the pipeline on the default branch has no webhook called %s", engine.ErrNotFound, rq.Name)
 	}
+	w, key := from[0].W, from[0].File
 	given, err := w.Values(rq.Body)
 	if err != nil {
 		var ie pipeline.InputErrors
@@ -636,10 +760,10 @@ func (m *Manager) StartWebhook(ctx context.Context, rq WebhookRequest) (run *eng
 			return nil, false, err
 		}
 	}
-	pl := dpl
+	pl := pipelineNamed(dlist, key).Pipeline
 	if r.SHA != def.SHA {
-		if pl, _, err = p.parsedAt(ctx, r.SHA); err != nil {
-			return nil, false, startProblem(r, err)
+		if pl, err = m.pipelineOf(ctx, p, r, key); err != nil {
+			return nil, false, err
 		}
 	}
 	pl, libs, vals, rec, err := m.prepare(WithRepository(ctx, rq.Project, r.SHA), rq.Project, pl, given, nil)
@@ -648,7 +772,7 @@ func (m *Manager) StartWebhook(ctx context.Context, rq WebhookRequest) (run *eng
 	}
 	t := trigger(r, pipeline.EventWebhook, "webhook:"+rq.Name)
 	t.Inputs, t.Webhook = vals, rq.Name
-	nr := engine.NewRun{Project: rq.Project, Pipeline: pl, Trigger: t, Source: engine.Source{Kind: "git", URL: p.URL, Libraries: libs}}
+	nr := engine.NewRun{Project: rq.Project, Pipeline: pl, Trigger: t, PipelineFile: key, Source: engine.Source{Kind: "git", URL: p.URL, Libraries: libs}}
 	if rq.Key != "" {
 		nr.Delivery = &engine.Delivery{Hook: rq.Name, Key: rq.Key, BodyHash: rq.BodyHash}
 	}
@@ -677,4 +801,12 @@ func (m *Manager) repeated(rq WebhookRequest) (*engine.RunSummary, error) {
 		return nil, fmt.Errorf("%w: %w", engine.ErrConflict, ErrKeyReused)
 	}
 	return m.eng.Summary(runID)
+}
+
+// nonEmptyPath names a pipeline's file for a message.
+func nonEmptyPath(c commitPipeline) string {
+	if c.Path != "" {
+		return c.Path
+	}
+	return c.label()
 }

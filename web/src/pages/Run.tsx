@@ -12,6 +12,7 @@ import { RunFlowBanners } from "../components/RunFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { setUrl, useViewTitle } from "../urlState";
 import { api, call, ApiError, type AttemptInputs, type DeploymentView, type InputVar, type LogLine, type RunDetail, type RunEvent, type RunPipelineText, type StepView } from "../api";
+import { fileParam, pipelinePath, runFileKey } from "../pipelineFiles";
 import { ago, clock, duration, elapsed, refLabel, shortSha, starterLabel } from "../format";
 import { Icon } from "../kit/Icon";
 import { useNow, useStream } from "../live";
@@ -960,7 +961,7 @@ function DefinitionTab({ run }: { run: RunDetail }) {
   }, [run.id, run.source.kind]);
   const graph = useMemo(() => JSON.stringify(run.graph, null, 2), [run.graph]);
   const branch = run.branch;
-  const editHref = `/projects/${encodeURIComponent(run.project)}/pipeline/edit?ref=${encodeURIComponent(branch)}`;
+  const editHref = `/projects/${encodeURIComponent(run.project)}/pipeline/edit?ref=${encodeURIComponent(branch)}${fileParam(runFileKey(run))}`;
   return (
     <div className="split">
       <section className="card">
@@ -968,7 +969,7 @@ function DefinitionTab({ run }: { run: RunDetail }) {
           <h2 className="h-sm">
             {file?.draft ? terms().say("The draft text this {run} ran")
               : file?.origin === "server" ? `The pipeline configured for ${run.project} on the server`
-              : `.launchway/pipeline.yaml at ${shortSha(run.sha) || terms().say("this {run}")}`}
+              : `${pipelinePath(runFileKey(run))} at ${shortSha(run.sha) || terms().say("this {run}")}`}
           </h2>
           {run.source.kind === "git" && branch && (file?.draft
             ? <BtnSm onClick={() => openInEditor(run.project, branch, run.sha, file.text)}>Edit this draft</BtnSm>

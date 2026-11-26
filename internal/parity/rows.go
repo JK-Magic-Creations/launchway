@@ -87,6 +87,7 @@ var rows = []Row{
 	{Route: "GET /api/v1/projects/{name}/refs", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "branch and tag picker of the UI; start_run and runs start take the ref as text"},
 	{Route: "POST /api/v1/projects/{name}/runs", MCP: "start_run", CLI: "runs start", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/projects/{name}/pipeline", MCP: "get_project", CLI: "config get projects", Terraform: "", Status: Equal, Reason: ""},
+	{Route: "GET /api/v1/projects/{name}/pipelines", MCP: "get_project", CLI: "pipelines", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/projects/{name}/tests", MCP: "get_test_results", CLI: "runs tests", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/projects/{name}/tests/history", MCP: "get_test_results", CLI: "runs tests", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "POST /api/v1/projects/{name}/pipeline", MCP: "", CLI: "", Terraform: "", Status: Gap, Reason: "the pipeline editor commits to Git; agents and the CLI edit the file in the repository and check it with validate_pipeline and launchway validate"},

@@ -19,6 +19,8 @@ import { ProjectHead } from "./PipelineChrome";
 import { terms } from "../terms";
 import { onLink } from "../router";
 import { prose } from "../prose";
+import { fileParam } from "../pipelineFiles";
+import { PipelinePicker } from "./PipelinePicker";
 import { DivLoading, DivPage, SpanFaintSmall } from "../kit/bits";
 const P = await prose("pages.PipelineView");
 
@@ -42,19 +44,21 @@ export function PipelineViewPage({ name }: { name: string }) {
   const asked = q.get("view") as View | null;
   const view: View = asked && VIEWS.includes(asked) ? asked : "live";
   const ref = q.get("ref") ?? "";
+  const key = q.get("file") ?? "";
   useCrumbLabel(name);
   const now = useNow(30000);
 
   const fileFn = useCallback(async () => {
     const p: Project = await api.project(name);
-    const f: PipelineFile = await api.pipeline(name, ref || p.default_branch);
+    const f: PipelineFile = await api.pipeline(name, ref || p.default_branch, key);
     return { p, f };
-  }, [name, ref]);
+  }, [name, ref, key]);
   const loaded = useLoad(fileFn);
   const file = loaded.data?.f ?? null;
   const { res, error: checkError } = useValidation(file ? file.text : null, { project: name });
   const enc = encodeURIComponent(name);
-  const editHref = `/projects/${enc}/pipeline/edit?ref=${encodeURIComponent(file?.ref ?? loaded.data?.p.default_branch ?? "")}`;
+  const editHref = `/projects/${enc}/pipeline/edit?ref=${encodeURIComponent(file?.ref ?? loaded.data?.p.default_branch ?? "")}${fileParam(key)}`;
+  const pickHref = (k: string) => `/projects/${enc}/pipeline${k ? `?file=${encodeURIComponent(k)}` : ""}`;
   // The view is in the address (?view=history), a history entry each, so Back returns to the one before.
   const setView = (v: string) => { setUrl({ view: v === "live" ? null : v }, "push"); window.dispatchEvent(new PopStateEvent("popstate")); };
   useViewTitle(view === "live" ? name : `${view[0].toUpperCase()}${view.slice(1)} · ${name}`);
@@ -71,6 +75,7 @@ export function PipelineViewPage({ name }: { name: string }) {
           <Tabs label="Ways to look at the pipeline" on={view} onChange={setView}
             tabs={[{ id: "live", label: "Live" }, { id: "text", label: "Text" }, { id: "history", label: "History" }, { id: "draw", label: "Draw", soon: true }]} />
           {!file && !loaded.error && <DivLoading>Loading…</DivLoading>}
+          {file && <PipelinePicker name={name} branch={file.ref} current={key} hrefFor={pickHref} />}
           {file && <FileFacts file={file} name={name} />}
           <div role="tabpanel" aria-labelledby={`tab-${view}`} className="stack">
             {file && view === "live" && <PipelinePreview res={res} error={checkError} />}

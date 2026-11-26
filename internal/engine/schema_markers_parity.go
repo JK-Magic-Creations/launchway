@@ -25,3 +25,13 @@ var schemaMarkersWorkExtras = schemaMarker{
 	schema: schemaWorkExtras, feature: "reactions, time entries, deployment addresses and decision records on work",
 	tables: []string{"work_reactions", "work_time_entries", "work_decisions"}, columns: []string{"deployments.address"},
 }
+
+var schemaMarkersPushPipelines = schemaMarker{
+	schema: schemaPushPipelines, feature: "a claim for each pipeline of a push",
+	tables: []string{"push_pipelines"},
+}
+
+var schemaMarkersPipelineFiles = schemaMarker{
+	schema: schemaPipelineFiles, feature: "the pipeline file a run is of",
+	columns: []string{"runs.pipeline_file"},
+}

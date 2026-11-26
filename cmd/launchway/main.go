@@ -83,6 +83,7 @@ Usage:
   launchway encryption init|status|rotate|rewrap     the root key and encryption at rest (launchway encryption, for more)
   launchway config   list|get|set|create|delete|restore|history|export|import|apply ...
                                                 configuration kept in the database (launchway config, for more)
+  launchway pipelines <Flight> [--ref B]        the pipeline files of a Flight's repository, and their problems
   launchway projects|libraries|environments|policies|runner-pools|role-bindings|policy-sources|units|secret-stores ...
                                                 the same commands for one kind of object
   launchway run-limits get|set                         the longest run timeout a pipeline may ask for
@@ -220,6 +221,8 @@ func main() {
 		err = cmdPeople(os.Args[1], args)
 	case "fleet":
 		err = cmdFleet(args)
+	case "pipelines":
+		err = cmdPipelines(args)
 	case "deps":
 		err = cmdDeps(args)
 	case "updates":

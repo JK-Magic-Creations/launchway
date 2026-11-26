@@ -230,6 +230,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `PUT /api/v1/projects/{name}/outside` | `set_project_outside` | `repos outside attach` | — | equal |
 | `GET /api/v1/projects/{name}/pipeline` | `get_project` | `config get projects` | — | equal |
 | `POST /api/v1/projects/{name}/pipeline` | — | — | — | gap: the pipeline editor commits to Git; agents and the CLI edit the file in the repository and check it with validate_pipeline and launchway validate |
+| `GET /api/v1/projects/{name}/pipelines` | `get_project` | `pipelines` | — | equal |
 | `GET /api/v1/projects/{name}/refs` | — | — | — | exempt: branch and tag picker of the UI; start_run and runs start take the ref as text |
 | `GET /api/v1/projects/{name}/registry` | `list_registry_images` | `registry list` | `not needed by terraform` | equal |
 | `DELETE /api/v1/projects/{name}/registry/image` | `delete_registry_image` | `registry delete` | `not needed by terraform` | equal |

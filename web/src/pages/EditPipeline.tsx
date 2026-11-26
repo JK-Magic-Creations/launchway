@@ -12,6 +12,8 @@ import { VariablesPanel } from "../components/Variables";
 import { OverridesEditor } from "../components/Libraries";
 import { BranchIcon, CommitIcon, ErrorBox, Link, Mono } from "../components/ui";
 import { terms } from "../terms";
+import { fileFromURL, fileParam } from "../pipelineFiles";
+import { PipelinePicker } from "./PipelinePicker";
 import { prose } from "../prose";
 import { BtnPrimary, BtnSm, DivActions, DivLoading, DivPage, LabelField, PSub, SpanFaint, SpanFaintSmall, SpanMono } from "../kit/bits";
 const P = await prose("pages.EditPipeline");
@@ -71,6 +73,8 @@ function globMatch(pattern: string, name: string): boolean {
 
 export function EditPipelinePage({ name }: { name: string }) {
   const [ref, setRef] = useState(refFromURL);
+  const [key, setKey] = useState(fileFromURL); // the pipeline file of the repository ("" is the default)
+  const sk = key ? `${name}#${key}` : name; // what unsaved edits are kept under
   const [project, setProject] = useState<Project | null>(null);
   const [file, setFile] = useState<PipelineFile | null>(null);
   const [text, setText] = useState<string | null>(null);
@@ -88,7 +92,7 @@ export function EditPipelinePage({ name }: { name: string }) {
   const me = useMe();
 
   useEffect(() => {
-    const on = () => setRef(refFromURL());
+    const on = () => { setRef(refFromURL()); setKey(fileFromURL()); };
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
   }, []);
@@ -99,10 +103,10 @@ export function EditPipelinePage({ name }: { name: string }) {
   const load = useCallback(async (keep?: string) => {
     setLoadErr(null); setActionErr(null);
     try {
-      const f = await api.pipeline(name, ref);
+      const f = await api.pipeline(name, ref, key);
       setFile(f);
       setOlder(null); setRestored(false);
-      const stored = keep !== undefined ? { sha: f.sha, text: keep } : readStored(name, f.ref);
+      const stored = keep !== undefined ? { sha: f.sha, text: keep } : readStored(sk, f.ref);
       if (stored && stored.text !== f.text) {
         if (stored.sha === f.sha) {
           setText(stored.text);
@@ -114,9 +118,9 @@ export function EditPipelinePage({ name }: { name: string }) {
       } else {
         setText(f.text);
       }
-      if (!ref) history.replaceState(null, "", `${location.pathname}?ref=${encodeURIComponent(f.ref)}`);
+      if (!ref) history.replaceState(null, "", `${location.pathname}?ref=${encodeURIComponent(f.ref)}${fileParam(key)}`);
     } catch (e) { setLoadErr(e); }
-  }, [name, ref]);
+  }, [name, ref, key, sk]);
   // The old text stays on screen until the new arrives, so that a dialog
   // that moved the editor to another branch stays open.
   useEffect(() => { load(); }, [load]);
@@ -125,8 +129,8 @@ export function EditPipelinePage({ name }: { name: string }) {
   // Keep unsaved edits with this tab, against the commit they were made at.
   useEffect(() => {
     if (!file || text === null || older) return;
-    writeStored(name, file.ref, dirty ? { sha: file.sha, text } : null);
-  }, [name, file, text, dirty, older]);
+    writeStored(sk, file.ref, dirty ? { sha: file.sha, text } : null);
+  }, [sk, file, text, dirty, older]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
@@ -153,7 +157,7 @@ export function EditPipelinePage({ name }: { name: string }) {
   const runDraft = async () => {
     setBusy(true); setActionErr(null);
     try {
-      const run = await api.draftRun(name, file.ref, text, Object.keys(overrides).length ? overrides : undefined);
+      const run = await api.draftRun(name, file.ref, text, Object.keys(overrides).length ? overrides : undefined, key);
       navigate(`/runs/${run.id}`);
     } catch (e) { setActionErr(e); setBusy(false); }
   };
@@ -169,10 +173,10 @@ export function EditPipelinePage({ name }: { name: string }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const discard = () => { setOlder(null); setRestored(false); setText(file.text); writeStored(name, file.ref, null); };
+  const discard = () => { setOlder(null); setRestored(false); setText(file.text); writeStored(sk, file.ref, null); };
   const chooseBranch = (r: Ref) => {
     setPicking(false);
-    if (r.name !== file.ref) navigate(`/projects/${encodeURIComponent(name)}/pipeline?ref=${encodeURIComponent(r.name)}`);
+    if (r.name !== file.ref) navigate(`/projects/${encodeURIComponent(name)}/pipeline?ref=${encodeURIComponent(r.name)}${fileParam(key)}`);
   };
   const draftTitle = !rights.may_draft
     ? (rights.drafts_allow === "none" ? `Draft runs are turned off for ${name}` : `Draft runs of ${name} need the ${rights.drafts_allow} role`)
@@ -205,6 +209,8 @@ export function EditPipelinePage({ name }: { name: string }) {
         </div>
       </header>
 
+      <PipelinePicker name={name} branch={file.ref} current={key}
+        hrefFor={(k) => `/projects/${encodeURIComponent(name)}/pipeline/edit?ref=${encodeURIComponent(file.ref)}${fileParam(k)}`} />
       {actionErr instanceof ApiError && actionErr.problems
         ? <ProblemList problems={actionErr.problems} title={P.t5} onJump={(l) => editor.current?.goToLine(l)} />
         : <ErrorBox error={actionErr} />}
@@ -276,10 +282,10 @@ export function EditPipelinePage({ name }: { name: string }) {
         <SaveDialog project={project} file={file} text={text} valid={valid} checking={checking} problems={problems}
           onClose={() => setSaving(false)}
           onSaved={(r) => {
-            writeStored(name, file.ref, null);
-            if (r.direct) load(); else navigate(`/projects/${encodeURIComponent(name)}/pipeline?ref=${encodeURIComponent(r.branch)}`);
+            writeStored(sk, file.ref, null);
+            if (r.direct) load(); else navigate(`/projects/${encodeURIComponent(name)}/pipeline?ref=${encodeURIComponent(r.branch)}${fileParam(key)}`);
           }}
-          onRebase={(keep) => { setSaving(false); load(keep ? text : undefined); if (!keep) writeStored(name, file.ref, null); }} />
+          onRebase={(keep) => { setSaving(false); load(keep ? text : undefined); if (!keep) writeStored(sk, file.ref, null); }} />
       )}
     </div>
   );
@@ -365,7 +371,7 @@ function SaveDialog({ project, file, text, valid, checking, problems, onClose, o
     setBusy(true); setError(null);
     try {
       const r = await api.savePipeline(project.name, {
-        base_ref: file.ref, base_sha: file.sha, pipeline: text, message, branch: direct ? file.ref : "", force: force || undefined,
+        base_ref: file.ref, base_sha: file.sha, pipeline: text, message, branch: direct ? file.ref : "", force: force || undefined, file: fileFromURL() || undefined,
       });
       setDone(r);
       onSaved(r);

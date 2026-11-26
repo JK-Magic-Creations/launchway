@@ -579,6 +579,8 @@ type NewRun struct {
 	Pipeline *pipeline.Pipeline
 	Trigger  Trigger
 	Source   Source
+	// PipelineFile is the key of the pipeline file the run is of (schema 69); empty is the default file.
+	PipelineFile string
 	// Draft, if set, makes this a draft run of pipeline text that is not in
 	// Git. Its trigger event is always draft, and its hash is worked out
 	// here from the text.
@@ -641,7 +643,7 @@ func (e *Engine) CreateRun(nr NewRun) (*RunSummary, error) {
 		(trig.Event == pipeline.EventPush || trig.Event == pipeline.EventPullRequest) && trig.Ref != ""
 	err = e.runTx(runID, true, func(c *cmd) error {
 		if nr.Push != nil {
-			claimed, err := claimRef(c.tx, nr.Project, *nr.Push)
+			claimed, err := claimRef(c.tx, nr.Project, *nr.Push, c.e.knows(schemaPushPipelines))
 			if err != nil {
 				return err
 			}
@@ -661,7 +663,7 @@ func (e *Engine) CreateRun(nr NewRun) (*RunSummary, error) {
 		if err := c.claimNewRun(&nr, number); err != nil {
 			return err
 		}
-		c.emit(RunCreated, Payload{Project: nr.Project, Number: number, Pipeline: c.e.withStoreRequires(nr.Pipeline), Trigger: &trig, Source: &src, Draft: draft,
+		c.emit(RunCreated, Payload{Project: nr.Project, Number: number, Pipeline: c.e.withStoreRequires(nr.Pipeline), Trigger: &trig, Source: &src, Draft: draft, PipelineFile: nr.PipelineFile,
 			PullRequestSecrets: prSecrets, SelfApproval: c.e.selfApprovalNow(), Requires: poolRequires, Queue: c.e.queueOf(&nr, trig), Restricted: nr.restrictedFor(c.e)})
 		goes, laneNote, err := c.admitOrLane(&nr, draft != nil, trig, number)
 		if err != nil {
@@ -698,9 +700,13 @@ func (e *Engine) CreateRun(nr NewRun) (*RunSummary, error) {
 // same transaction; if another server changes one of them first, the whole
 // creation is tried again. It returns the numbers of the runs it cancelled.
 func (c *cmd) supersede(project, ref string, number int) ([]int, error) {
-	rows, err := c.tx.Query(`SELECT id FROM runs WHERE project = ? AND ref = ? AND event IN (?, ?) AND status IN (?, ?)
-		AND cancel_requested = 0 AND draft = 0 AND rerun_of = '' AND number < ? AND min_schema <= ? ORDER BY number`,
-		project, ref, pipeline.EventPush, pipeline.EventPullRequest, RunQueued, RunRunning, number, c.e.schema)
+	q := `SELECT id FROM runs WHERE project = ? AND ref = ? AND event IN (?, ?) AND status IN (?, ?)
+		AND cancel_requested = 0 AND draft = 0 AND rerun_of = '' AND number < ? AND min_schema <= ?`
+	args := []any{project, ref, pipeline.EventPush, pipeline.EventPullRequest, RunQueued, RunRunning, number, c.e.schema}
+	if c.e.knows(schemaPipelineFiles) { // a pipeline's run supersedes only runs of the same pipeline file
+		q, args = q+` AND pipeline_file = ?`, append(args, c.st.PipelineFile)
+	}
+	rows, err := c.tx.Query(q+` ORDER BY number`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -728,7 +734,7 @@ func (c *cmd) supersede(project, ref string, number int) ([]int, error) {
 				return nil
 			}
 			if st.Status.Terminal() || st.CancelRequested || st.Draft != nil || st.Rerun != nil || st.Project != project ||
-				st.Trigger.Ref != ref || (st.Trigger.Event != pipeline.EventPush && st.Trigger.Event != pipeline.EventPullRequest) {
+				st.Trigger.Ref != ref || st.PipelineFile != c.st.PipelineFile || (st.Trigger.Event != pipeline.EventPush && st.Trigger.Event != pipeline.EventPullRequest) {
 				return nil
 			}
 			o.emit(RunCancelRequested, Payload{Reason: supersededWords(c.st.Trigger.Event, number),
@@ -1633,19 +1639,11 @@ func (c *cmd) persist() error {
 		c.st.LastSeq = ev.Seq
 	}
 	st := c.st
-	t := st.Trigger
 	draft, hash := 0, ""
 	if st.Draft != nil {
 		draft, hash = 1, st.Draft.Hash
 	}
-	if _, err := c.tx.Exec(`INSERT INTO runs(id, project, number, pipeline, status, cancel_requested, event, ref, branch, tag, sha,
-			actor, message, author, created_at, started_at, finished_at, last_seq, runner, draft, pipeline_hash)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET status = excluded.status, cancel_requested = excluded.cancel_requested,
-			started_at = excluded.started_at, finished_at = excluded.finished_at, last_seq = excluded.last_seq,
-			runner = excluded.runner`,
-		st.ID, st.Project, st.Number, st.Pipeline.Name, st.Status, boolInt(st.CancelRequested), t.Event, t.Ref, t.Branch, t.Tag, t.SHA,
-		t.Actor, t.Message, t.Author, st.CreatedAt, st.StartedAt, st.FinishedAt, st.LastSeq, st.Runner, draft, hash); err != nil {
+	if err := c.insertRunRow(st, draft, hash); err != nil {
 		return err
 	}
 	changed := c.changedSteps()

@@ -25,6 +25,16 @@ single server keeps its data in an embedded SQLite file, which suits development
 installs. Sessions, API tokens and sign-ins in progress are kept in the database too, so a browser
 or script may be sent to any server.
 
+### Several pipelines in one repository
+
+A repository may hold several pipelines (`.launchway/pipelines/`), and one push may start a run of each. With
+PostgreSQL this mode is on only while every connection of the database role is known to belong to a server that
+supports it. Each server names its connections `launchway-s<schema>`, and any other connection of the same role (a
+server of an older release, `psql`, a backup job) turns the mode off while it is connected: pushes then start only
+the default pipeline, as before. Give the servers their own database role, so that other sessions do not turn it
+off. The servers must connect directly: a connection pool in transaction mode hides the connection's name, and the mode stays
+off.
+
 ## Riding through a short database outage
 
 A failover, a restart of the database or a network break must not lose work. The server retries

@@ -45,6 +45,19 @@ func remote(t *testing.T, dir, pipelineYAML string) string {
 	return bare
 }
 
+// remoteFiles makes a bare repository whose one commit on main holds the
+// given files (path to text, folders made as needed), and returns its path.
+func remoteFiles(t *testing.T, dir string, files map[string]string) string {
+	t.Helper()
+	work := filepath.Join(dir, "work")
+	os.MkdirAll(work, 0o755)
+	run(t, work, "git", "init", "-q", "-b", "main")
+	commitFiles(t, work, "first", files)
+	bare := filepath.Join(dir, "origin.git")
+	run(t, dir, "git", "clone", "-q", "--bare", work, bare)
+	return bare
+}
+
 func newTestEngine(t *testing.T, addr string) *engine.Engine {
 	t.Helper()
 	eng, err := engine.Open(engine.Options{Database: addr, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
@@ -121,7 +134,7 @@ func TestDraftAgainstBranchTip(t *testing.T) {
 	if text.Text != edited {
 		t.Fatalf("kept %q", text.Text)
 	}
-	if got, _ := m.ReadPipeline(ctx, "app", tip); got != pl {
+	if got, _ := m.ReadPipeline(ctx, "app", tip, ""); got != pl {
 		t.Fatalf("the file in Git changed: %q", got)
 	}
 
@@ -534,5 +547,20 @@ func TestSaveFromTheEditorIsAGitCommitForAProjectAddedLive(t *testing.T) {
 	}
 	if got := gitIn(t, origin, "show", res.Branch+":.launchway/pipeline.yaml"); got != strings.TrimSpace(edited) {
 		t.Fatalf("the pipeline in Git: %q", got)
+	}
+}
+
+// remoteFiles holds every file it was given, nested folders included.
+func TestRemoteFilesHoldsEveryFile(t *testing.T) {
+	dir := t.TempDir()
+	bare := remoteFiles(t, dir, map[string]string{
+		".launchway/pipeline.yaml":          "name: ci\n",
+		".launchway/pipelines/release.yaml": "name: release\n",
+	})
+	got := gitIn(t, bare, "ls-tree", "-r", "--name-only", "main")
+	for _, want := range []string{".launchway/pipeline.yaml", ".launchway/pipelines/release.yaml"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the commit lacks %s; it holds:\n%s", want, got)
+		}
 	}
 }

@@ -214,13 +214,14 @@ const (
 
 // pipelineText returns the pipeline a commit runs: the repository's file,
 // or else the project's configured pipeline. ErrNoPipeline means neither.
-func (p *project) pipelineText(ctx context.Context, sha string) (string, pipelineSource, error) {
-	_, text, err := p.fileAt(ctx, sha)
+// For a file it also returns Git's ID of the file's bytes.
+func (p *project) pipelineText(ctx context.Context, sha string) (string, string, pipelineSource, error) {
+	f, text, err := p.defaultFileAt(ctx, sha)
 	if errors.Is(err, ErrNoPipeline) && p.Pipeline != nil {
 		text, _, err = p.configuredAt(ctx, sha)
-		return text, fromServer, err
+		return text, "", fromServer, err
 	}
-	return text, fromFile, err
+	return text, f.Blob, fromFile, err
 }
 
 // note says, for a push decision, where the pipeline came from, when the
@@ -246,11 +247,16 @@ func (p *project) note(from pipelineSource) string {
 // parsedAt reads and checks the pipeline a commit runs, without expanding
 // its templates. Problems are pipeline.Problems.
 func (p *project) parsedAt(ctx context.Context, sha string) (*pipeline.Pipeline, pipelineSource, error) {
-	text, from, err := p.pipelineText(ctx, sha)
+	text, blob, from, err := p.pipelineText(ctx, sha)
 	if err != nil {
 		return nil, from, err
 	}
-	pl, err := pipeline.Parse([]byte(text))
+	var pl *pipeline.Pipeline
+	if from == fromFile {
+		pl, err = p.parses.parse(blob, text)
+	} else {
+		pl, err = pipeline.Parse([]byte(text))
+	}
 	if err != nil {
 		return nil, from, err
 	}

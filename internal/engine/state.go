@@ -58,6 +58,7 @@ type RunState struct {
 	Pipeline        *pipeline.Pipeline
 	Trigger         Trigger
 	Source          Source
+	PipelineFile    string // the key of the pipeline file it is of; empty is the default file (schema 69)
 	Draft           *Draft // nil unless this is a draft run
 	Status          RunStatus
 	CancelRequested bool
@@ -639,6 +640,7 @@ func (st *RunState) applyCreated(ev Event) {
 		st.Queue = &QueueState{Class: q.Class, Automation: q.Automation, Priority: q.Priority, Since: ev.At}
 	}
 	st.SelfApproval = p.SelfApproval
+	st.PipelineFile = p.PipelineFile
 	st.Status = RunQueued
 	st.CreatedAt = ev.At
 	st.Steps = map[string]*StepState{}

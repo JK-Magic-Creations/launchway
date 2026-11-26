@@ -677,7 +677,8 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Ref string `json:"ref"`
+		Ref          string `json:"ref"`
+		PipelineFile string `json:"pipeline_file"` // the pipeline to run; empty is the default
 		// Libraries overrides the versions of libraries the pipeline uses:
 		// library name → tag, branch or commit.
 		Libraries map[string]string `json:"libraries"`
@@ -689,13 +690,12 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	given, ie := inputValues(in.Inputs)
-	setAudit(r, "", "ref "+in.Ref+overridesDetail(in.Libraries)+inputsDetail(given))
+	setAudit(r, "", "ref "+in.Ref+pipelineDetail(in.PipelineFile)+overridesDetail(in.Libraries)+inputsDetail(given))
 	if ie != nil {
 		writeInputErrors(w, ie)
 		return
 	}
-	run, err := s.Projects.StartRunWith(r.Context(), source.StartRequest{Project: r.PathValue("name"), Ref: in.Ref,
-		Actor: identityFrom(r).User, Libraries: in.Libraries, Inputs: given})
+	run, err := s.Projects.StartRunWith(r.Context(), source.StartRequest{Project: r.PathValue("name"), Ref: in.Ref, Pipeline: in.PipelineFile, Actor: identityFrom(r).User, Libraries: in.Libraries, Inputs: given})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -855,7 +855,7 @@ func (s *Server) runPipelineFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "the pipeline file is only kept for runs from a Git {project}")
 		return
 	}
-	text, err := s.Projects.ReadPipeline(r.Context(), d.Project, d.SHA)
+	text, err := s.Projects.ReadPipeline(r.Context(), d.Project, d.SHA, d.PipelineFile)
 	if err != nil {
 		s.fail(w, fmt.Errorf("%w: %v", engine.ErrNotFound, err))
 		return

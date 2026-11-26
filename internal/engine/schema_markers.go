@@ -75,6 +75,8 @@ var schemaMarkers = []schemaMarker{
 	schemaMarkersTrash,
 	schemaMarkersOverview,
 	schemaMarkersWorkExtras,
+	schemaMarkersPipelineFiles,
+	schemaMarkersPushPipelines,
 }
 
 type schemaMarker struct {

@@ -41,6 +41,7 @@ type startIn struct {
 	Ref          string            `json:"ref,omitempty" jsonschema:"a branch or tag; default the Flight's default branch"`
 	Inputs       map[string]any    `json:"inputs,omitempty" jsonschema:"values for the pipeline's inputs, by name (get_project lists them); the others take their defaults"`
 	Libraries    map[string]string `json:"libraries,omitempty" jsonschema:"use other versions of libraries the pipeline names: library name to tag, branch or commit"`
+	PipelineFile string            `json:"pipeline_file,omitempty" jsonschema:"the key of one of the repository's other pipelines (get_project lists them); default the default pipeline"`
 	PipelineText string            `json:"pipeline_text,omitempty" jsonschema:"run this uncommitted pipeline text as a draft run instead of the committed file"`
 }
 
@@ -73,6 +74,9 @@ func startRun(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in startI
 		inputs[k] = data
 	}
 	body := map[string]any{"ref": ref, "libraries": in.Libraries, "inputs": inputs}
+	if in.PipelineFile != "" {
+		body["pipeline_file"] = in.PipelineFile
+	}
 	target := apiPath("/api/v1/projects/%s/runs", in.Project)
 	if in.PipelineText != "" {
 		if len(in.PipelineText) > maxPipelineText {
