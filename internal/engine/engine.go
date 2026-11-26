@@ -473,6 +473,7 @@ func Open(o Options) (*Engine, error) {
 		go e.listen(ctx, conn)
 	}
 	e.bg.Add(1)
+	e.refreshOlder(ctx) // so that the first push already knows whether older servers are connected
 	go e.reaper(ctx)
 	return e, nil
 }

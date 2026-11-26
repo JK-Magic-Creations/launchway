@@ -1,6 +1,10 @@
 package engine
 
 import (
+	"context"
+	"database/sql"
+	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -112,11 +116,13 @@ func TestPipelinePushesNeedEveryServer(t *testing.T) {
 	old.Close()
 	e := mustOpenAs(t, addr, newClock(), 0, &syncBuffer{})
 	defer e.Close()
-	if !e.PipelinePushes() {
+	pg := e.db.pg
+	if !pg && !e.PipelinePushes() {
 		t.Fatal("SQLite has one server, and it knows schema 70")
 	}
 	e.db.pg = true // only for the question: nothing is asked of the database
-	defer func() { e.db.pg = false }()
+	defer func() { e.db.pg = pg }()
+	olderSeen.Delete(e)
 	if e.PipelinePushes() {
 		t.Fatal("before the reaper has looked for older servers it fans out")
 	}
@@ -189,5 +195,59 @@ func TestMixedModeDoesNotStartTheDefaultTwice(t *testing.T) {
 	var n int
 	if err := e.db.QueryRow(`SELECT COUNT(*) FROM push_pipelines`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d claims are left, %v", n, err)
+	}
+}
+
+// On PostgreSQL, the connections of the role that keep several pipelines off are those with no name, the base name,
+// an older schema, or a name that is not a well-known tool; tools and servers of schema 70 or newer do not.
+func TestWhichConnectionsKeepSeveralPipelinesOff(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("PostgreSQL only")
+	}
+	addr := testdb.New(t)
+	e := mustOpenAs(t, addr, newClock(), 0, &syncBuffer{})
+	defer e.Close()
+	open := func(name string) {
+		u, _ := url.Parse(addr)
+		q := u.Query()
+		q.Set("application_name", name)
+		u.RawQuery = q.Encode()
+		db, err := sql.Open("pgx", u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if err := db.Ping(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"psql", "pg_dump", "launchway-test", "launchway-s70", "launchway-s99"} {
+		open(name)
+	}
+	// Connections of other tests, under the same role, may be there too: look only at the names used here.
+	count := func(names []string, of ...string) int {
+		n := 0
+		for _, x := range names {
+			if slices.Contains(of, x) {
+				n++
+			}
+		}
+		return n
+	}
+	names, err := e.serversBefore(context.Background(), schemaPushPipelines)
+	if err != nil || count(names, "psql", "pg_dump", "launchway-test", "launchway-s70", "launchway-s99") != 0 {
+		t.Fatalf("tools and newer servers keep it off: %v %v", names, err)
+	}
+	for _, name := range []string{"launchway", "launchway-s69", "mystery-agent"} {
+		open(name)
+	}
+	names, err = e.serversBefore(context.Background(), schemaPushPipelines)
+	if err != nil || count(names, "launchway", "launchway-s69", "mystery-agent") != 3 {
+		t.Fatalf("connections that keep it off: %v %v", names, err)
+	}
+	olderSeen.Delete(e)
+	e.refreshOlder(context.Background())
+	if why := e.PipelineModeBlockers(); !slices.Contains(why, "mystery-agent") || e.PipelinePushes() {
+		t.Fatalf("the operator is not told why it is off: %v", why)
 	}
 }

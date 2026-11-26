@@ -33,7 +33,14 @@ func New(t testing.TB) string {
 	if err != nil {
 		t.Fatalf("%s: %v", EnvVar, err)
 	}
-	admin, err := sql.Open("pgx", base)
+	// The helper's own connection says what it is, so that it is not taken for a server of an older release.
+	named := u.Query()
+	if named.Get("application_name") == "" {
+		named.Set("application_name", "launchway-test")
+	}
+	au := *u
+	au.RawQuery = named.Encode()
+	admin, err := sql.Open("pgx", au.String())
 	if err != nil {
 		t.Fatal(err)
 	}

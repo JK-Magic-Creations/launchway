@@ -28,12 +28,21 @@ or script may be sent to any server.
 ### Several pipelines in one repository
 
 A repository may hold several pipelines (`.launchway/pipelines/`), and one push may start a run of each. With
-PostgreSQL this mode is on only while every connection of the database role is known to belong to a server that
-supports it. Each server names its connections `launchway-s<schema>`, and any other connection of the same role (a
-server of an older release, `psql`, a backup job) turns the mode off while it is connected: pushes then start only
-the default pipeline, as before. Give the servers their own database role, so that other sessions do not turn it
-off. The servers must connect directly: a connection pool in transaction mode hides the connection's name, and the mode stays
-off.
+PostgreSQL this mode is on only while no connection of the database role may belong to a server that does not support
+it. Each server names its connections `launchway-s<schema>` (schema 70 or newer is fine). These connections turn the
+mode off while they are connected, and pushes then start only the default pipeline, as before:
+
+- a connection with no name, or named just `launchway` (a server of an older release);
+- a connection named `launchway-s<N>` with N below 70;
+- a connection with any other name, except these well-known tools, which are allowed: `psql`, `pg_dump`, `pg_dumpall`,
+  `pg_restore`, `pg_basebackup` and `launchway-test`. A monitoring agent or another program that shares the role
+  and sets its own name turns the mode off, so give it its own role or have it name itself one of the allowed names.
+
+The servers must connect directly: a connection pool in transaction mode hides the connection's name, and the mode
+stays off. To see why it is off, read the server's log (it names the connections once, when the answer changes) or
+`GET /api/v1/info`, whose `several_pipelines` field lists `blocked_by` the names of the connections (an empty name is
+shown as `(no name)`); the field is absent while the mode is on. Giving the servers their own database role keeps other
+sessions out of the question altogether.
 
 ## Riding through a short database outage
 

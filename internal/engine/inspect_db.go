@@ -20,7 +20,7 @@ type Inspected struct{ d *dbx }
 func OpenInspected(addr string, wait time.Duration) (*Inspected, error) {
 	var d *dbx
 	if isPostgres(addr) {
-		db, err := sql.Open("pgx", addr)
+		db, err := sql.Open("pgx", withApplicationName(addr))
 		if err != nil {
 			return nil, err
 		}

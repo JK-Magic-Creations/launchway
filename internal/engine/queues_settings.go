@@ -115,6 +115,8 @@ type olderCheck struct {
 	some bool
 	// pre70 says a connected server is of a release that does not know schema 70 (see PipelinePushes).
 	pre70 bool
+	// blockedBy names the connections that keep several pipelines off, one entry for each connection.
+	blockedBy []string
 }
 
 // olderServersRunning says whether a server of an older release is still connected (PostgreSQL only; SQLite has one
@@ -135,5 +137,9 @@ func (e *Engine) refreshOlder(ctx context.Context) {
 	}
 	n, err := e.OlderServers(ctx)
 	pre, perr := e.serversBefore(ctx, schemaPushPipelines)
-	olderSeen.Store(e, olderCheck{at: time.Now(), some: err == nil && n > 0, pre70: perr != nil || pre > 0})
+	if perr != nil {
+		pre = []string{"(this server's own connection does not show its name)"}
+	}
+	e.logBlockers(pre)
+	olderSeen.Store(e, olderCheck{at: time.Now(), some: err == nil && n > 0, pre70: len(pre) > 0, blockedBy: pre})
 }
