@@ -81,3 +81,43 @@ func MirrorLagMS(q Queryer, nowMS int64) (int64, error) {
 	}
 	return n, rows.Err()
 }
+
+// BusyStationsByPool counts the Stations that hold at least one step lease, by pool. A Station that
+// holds several leases is counted once.
+func BusyStationsByPool(q Queryer) ([]PoolCount, error) {
+	return poolCounts(q, `SELECT COALESCE(NULLIF(ru.pool, ''), 'default'), COUNT(DISTINCT l.runner), 0
+		FROM leases l JOIN runners ru ON ru.id = l.runner GROUP BY 1`)
+}
+
+// QueuedCombo is a group of steps waiting for a Station: the same Flight, the same event that started
+// the run, and the same pool asked for ("" when the run asked for none).
+type QueuedCombo struct {
+	Project string
+	Event   string
+	Pool    string
+	N       int64
+}
+
+// QueuedCombos counts the build steps waiting for a Station by Flight, event and pool asked for. With
+// stepPools, a step that has a Station of its own is counted under its own pool (schema 27).
+func QueuedCombos(q Queryer, stepPools bool) ([]QueuedCombo, error) {
+	pool := `runs.runner_pool`
+	if stepPools {
+		pool = `CASE WHEN s.own_workspace = 1 THEN s.runner_pool ELSE runs.runner_pool END`
+	}
+	rows, err := q.Query(`SELECT runs.project, runs.event, ` + pool + `, COUNT(*) FROM steps s
+		JOIN runs ON runs.id = s.run_id WHERE s.status = 'queued' AND s.target = '' GROUP BY 1, 2, 3`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []QueuedCombo
+	for rows.Next() {
+		var c QueuedCombo
+		if err := rows.Scan(&c.Project, &c.Event, &c.Pool, &c.N); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

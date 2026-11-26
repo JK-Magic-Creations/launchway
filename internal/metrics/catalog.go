@@ -38,6 +38,12 @@ var (
 		Help: "Steps waiting in the holding pattern for a Station, by Station pool (the pool's name, or default)."})
 	QueueWait = Default.New(Desc{Name: "launchway_queue_wait_seconds", Kind: Histogram, Labels: []string{"pool"}, Buckets: waitBuckets,
 		Help: "Time a step waited in the holding pattern until a Station took it, by pool."})
+	StationsDesired = Default.New(Desc{Name: "launchway_station_pool_desired_replicas", Kind: Gauge, Labels: []string{"pool"},
+		Help: "The Station count the built-in pool autoscaler wants, by pool. Present only when the autoscaler is on."})
+	StationsReplicas = Default.New(Desc{Name: "launchway_station_pool_replicas", Kind: Gauge, Labels: []string{"pool"},
+		Help: "The replica count of the workload that runs a pool's Stations, as the built-in pool autoscaler last read or set it."})
+	StationScalings = Default.New(Desc{Name: "launchway_station_pool_scalings_total", Kind: Counter, Labels: []string{"pool", "direction"},
+		Help: "Changes the built-in pool autoscaler made to a pool's Station count; direction is up or down."})
 	QueueOldest = Default.New(Desc{Name: "launchway_queue_oldest_wait_seconds", Kind: Gauge, Labels: []string{"pool"},
 		Help: "How long the longest-waiting step has waited in the holding pattern, by pool; 0 when none waits."})
 
