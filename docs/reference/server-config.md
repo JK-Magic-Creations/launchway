@@ -169,6 +169,27 @@ servers of the version before an upgrade can still read it; a key written here w
 | `observability.tracing.sample_ratio` | number | `1` | The share of traces kept, from 0 to 1 |
 | `observability.tracing.viewer_url_template` | text | none | An address with `{trace_id}` in it, such as `https://traces.example.com/trace/{trace_id}`. When set, the Sortie page links to the trace. Unset: the page shows the id with a copy button |
 
+## Station scaling {#station-scaling}
+
+The built-in Station pool autoscaler: off unless enabled. A bootstrap setting, read before the database. It needs the
+server to run in the cluster whose Deployments or StatefulSets it scales, with a service account that may get and update
+their `scale` subresource. See [Scaling Stations](../guide/scaling-stations.md). The Helm chart writes this section only
+when `runner.stationScaling.enabled` is true.
+
+<!-- keys: server -->
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `station_scaling.enabled` | boolean | `false` | Run the autoscaler. Every server runs the loop and reports its status; one of them, chosen by a database lock, changes the replica counts |
+| `station_scaling.namespace` | text | the server's own namespace | The namespace of the workloads named in `pools` |
+| `station_scaling.interval` | duration | `15s` | How often every pool is looked at; at least `5s` |
+| `station_scaling.stable_window` | duration | `5m` | How long a pool must need fewer Stations before any are removed |
+| `station_scaling.pools[].name` | text | none | The Station pool; `default` is the pool of Stations that use the shared token |
+| `station_scaling.pools[].kind` | text | `Deployment` | `Deployment` or `StatefulSet` |
+| `station_scaling.pools[].target` | text | none | The name of the workload that runs the pool's Stations |
+| `station_scaling.pools[].min` | integer | `0` | Fewest Stations |
+| `station_scaling.pools[].max` | integer | none | Most Stations; at least 1 |
+
 ## Encryption
 
 See [Encryption at rest](../guide/encryption-at-rest.md). The root key is held outside the database; these settings say where. With none set, a new installation generates a key file in its data directory, and an existing one starts "not encrypted at rest" with a warning until one is configured. At most one holder may be configured; set `encryption.holder` to say which when settings for several are present. Environment variables override the file: `LAUNCHWAY_ROOT_KEY_FILE`, `LAUNCHWAY_ROOT_KEY` (the key itself, base64), `LAUNCHWAY_ROOT_KEY_PREVIOUS_FILE`, `LAUNCHWAY_ROOT_KEY_PREVIOUS`, `LAUNCHWAY_KEYSTORE_PASSPHRASE_FILE`.

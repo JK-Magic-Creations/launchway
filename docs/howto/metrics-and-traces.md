@@ -77,6 +77,9 @@ runner:
 A Station that scales in finishes or hands back its steps first: keep `terminationGracePeriodSeconds` long
 enough for them.
 
+To scale Stations on the waiting work without an adapter, or with an event-driven autoscaler and a ScaledObject the chart
+creates, see [Scaling Stations](../guide/scaling-stations.md).
+
 ## Send traces
 
 Turn tracing on with an address (and, if the collector needs a key, a Secret):

@@ -661,6 +661,25 @@ Metrics are served on a port of their own on every pod, never through the Ingres
 | `runner.autoscaling.targetMemoryUtilizationPercentage` | integer | none | Target memory use of the requests |
 | `runner.autoscaling.extraMetrics` | list | `[]` | More HPA v2 metric specs; the queue depth is the best signal for Stations |
 | `runner.autoscaling.behavior` | map | `{}` | The HPA behavior |
+| `runner.queueScaling.keda.enabled` | boolean | `false` | Create a ScaledObject (`keda.sh/v1alpha1`) that scales the Stations on the work waiting for them, read from your Prometheus. The event-driven autoscaler that serves it is yours to run. Turn `runner.autoscaling` and `runner.stationScaling` off first: only one thing may set the replica count. See [Scaling Stations](../guide/scaling-stations.md) |
+| `runner.queueScaling.keda.pool` | string | `default` | The Station pool whose steps are counted (`launchway_queue_depth{pool}`) |
+| `runner.queueScaling.keda.minReplicas` | integer | `2` | Fewest Stations; 0 lets the pool scale to zero |
+| `runner.queueScaling.keda.maxReplicas` | integer | `20` | Most Stations |
+| `runner.queueScaling.keda.threshold` | integer | `runner.concurrency` | Steps, waiting plus running, one Station takes before another is added |
+| `runner.queueScaling.keda.pollingInterval` | integer | `15` | Seconds between looks at the metric |
+| `runner.queueScaling.keda.cooldownPeriod` | integer | `300` | Seconds before scaling to zero; applies only when `minReplicas` is 0 |
+| `runner.queueScaling.keda.prometheus.serverAddress` | string | `""` | The Prometheus to ask, such as `http://prometheus.monitoring.svc:9090`. Required |
+| `runner.queueScaling.keda.prometheus.query` | string | waiting plus running steps of the pool | The query whose value divided by `threshold` is the Station count |
+| `runner.queueScaling.keda.prometheus.authenticationRef` | map | `{}` | A TriggerAuthentication for that Prometheus: `{ name: prometheus-auth, kind: TriggerAuthentication }` |
+| `runner.queueScaling.keda.behavior.scaleUp.stabilizationWindowSeconds` | integer | `0` | Up at once |
+| `runner.queueScaling.keda.behavior.scaleDown.stabilizationWindowSeconds` | integer | `300` | Down only after the metric has stayed lower this long |
+| `runner.stationScaling.enabled` | boolean | `false` | The server's own Station pool autoscaler: it sets the Stations' replica count through the scale subresource, from the engine's own count of waiting and busy Stations. Needs no Prometheus. Writes `station_scaling` into the server's file, gives the server pods the service account token, and adds a Role limited to get and update on `deployments/scale` (or `statefulsets/scale`) of the named workloads. With `networkPolicy.enabled` the servers may reach the Kubernetes API on `networkPolicy.runner.kubernetesAPI`. See [Scaling Stations](../guide/scaling-stations.md) |
+| `runner.stationScaling.minReplicas` | integer | `2` | Fewest Stations |
+| `runner.stationScaling.maxReplicas` | integer | `20` | Most Stations |
+| `runner.stationScaling.interval` | duration | `15s` | How often every pool is looked at |
+| `runner.stationScaling.stableWindow` | duration | `5m` | How long the pool must need fewer Stations before any are removed |
+| `runner.stationScaling.pool` | string | `default` | The Station pool the chart's Stations belong to |
+| `runner.stationScaling.extraPools` | list | `[]` | More pools to scale, each `{ name, kind, target, minReplicas, maxReplicas }`: a Deployment or StatefulSet in the release namespace that you run yourself |
 | `tracing.enabled` | boolean | `false` | Send traces over OTLP/HTTP (JSON encoding) to a collector. Written to the servers' configuration only when on, and to the Stations as environment variables |
 | `tracing.endpoint` | text | none | The collector's traces address, such as `https://collector.observability.svc:4318/v1/traces`. Allow it in the installation's `egress.allow` and in `networkPolicy.server.extraEgress` (and `networkPolicy.runner.extraEgress` for the Stations) |
 | `tracing.headers.existingSecret` | text | none | A Secret holding extra request headers as one value, `Name=value,Name2=value2` |
