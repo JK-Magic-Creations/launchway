@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The Git hosting core of an Organization (schema 26 and later, base_id from schema 81): the connections to Git hosts,
+// The Git hosting core of an Organization (schema 26 and later, base_id from schema 82): the connections to Git hosts,
 // the repositories that belong to them, the events a connection heard, the webhook deliveries it has seen, the
 // webhooks Launchway made on outside hosts, the old addresses of renamed repositories, the trash notes and the SSH
 // keys. What a connection is, what a repository may do and how a push is served is internal/forge; this file is

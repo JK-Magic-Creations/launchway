@@ -828,6 +828,56 @@ paths:
             tags:
                 - runner
             x-launchway-access: runner
+    /api/runner/v1/deploy/config-done:
+        post:
+            description: A deploy runner reports a delivery (or a look) and what the cluster holds.
+            operationId: post_api_runner_v1_deploy_config_done
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security:
+                - runnerToken: []
+            summary: A deploy runner reports a delivery (or a look) and what the cluster holds.
+            tags:
+                - runner
+            x-launchway-access: runner
+    /api/runner/v1/deploy/config-jobs:
+        post:
+            description: A deploy runner asks for application configuration to deliver to one of its targets, or, with none waiting, for a look at what a cluster holds (to find drift); 204 when there is none.
+            operationId: post_api_runner_v1_deploy_config_jobs
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security:
+                - runnerToken: []
+            summary: A deploy runner asks for application configuration to deliver to one of its targets, or, with none waiting, for a look at what a cluster holds (to find drift); 204 when there is none.
+            tags:
+                - runner
+            x-launchway-access: runner
     /api/runner/v1/deploy/inspect:
         post:
             description: A launch runner waits for a request to look into a delivery (the tree, a manifest, logs, a workload control).
@@ -6841,6 +6891,632 @@ paths:
             tags:
                 - projects
             x-launchway-access: project-viewer
+    /api/v1/projects/{name}/applications/{service}/config:
+        get:
+            description: An application's settings (type, mode, rules, safe value) and, with ?environment= (and ?zone=), each one's value there with the rule that decided it; changes waiting for approval.
+            operationId: get_api_v1_projects_name_applications_service_config
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: An application's settings (type, mode, rules, safe value) and, with ?environment= (and ?zone=), each one's value there with the rule that decided it; changes waiting for approval.
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/applications/{service}/config/compare:
+        get:
+            description: What differs between ?from= and ?to= environments.
+            operationId: get_api_v1_projects_name_applications_service_config_compare
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: What differs between ?from= and ?to= environments.
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/applications/{service}/config/delivery:
+        get:
+            description: Where the static settings are delivered, the state of each delivery, whether it is behind, and the drift the runner found.
+            operationId: get_api_v1_projects_name_applications_service_config_delivery
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Where the static settings are delivered, the state of each delivery, whether it is behind, and the drift the runner found.
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+        put:
+            description: 'Says how an environment receives them: {environment, zone, spec: {runtime, kubernetes, host, serverless}}.'
+            operationId: put_api_v1_projects_name_applications_service_config_delivery
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Says how an environment receives them: {environment, zone, spec: {runtime, kubernetes, host, serverless}}.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.delivery_set
+    /api/v1/projects/{name}/applications/{service}/config/explain/{setting}:
+        get:
+            description: 'Why a setting has its value in ?environment= (and ?zone=): the winning layer, the ones it shadowed, and the rule in one sentence.'
+            operationId: get_api_v1_projects_name_applications_service_config_explain_setting
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: setting
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Why a setting has its value in ?environment= (and ?zone=): the winning layer, the ones it shadowed, and the rule in one sentence.'
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/applications/{service}/config/history:
+        get:
+            description: 'Changes, newest first (?setting=, ?environment=, ?limit=): who, why, how, before and after, retreat, change record.'
+            operationId: get_api_v1_projects_name_applications_service_config_history
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Changes, newest first (?setting=, ?environment=, ?limit=): who, why, how, before and after, retreat, change record.'
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/applications/{service}/config/import:
+        post:
+            description: '{environment, zone, format (env or configmap), text, apply, live, reason} plans an import, or with apply makes it. Names that look like secrets are never imported as values.'
+            operationId: post_api_v1_projects_name_applications_service_config_import
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{environment, zone, format (env or configmap), text, apply, live, reason} plans an import, or with apply makes it.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.import
+    /api/v1/projects/{name}/applications/{service}/config/keys:
+        get:
+            description: 'The application keys (?environment=): name, prefix, expiry, last use. Never a secret.'
+            operationId: get_api_v1_projects_name_applications_service_config_keys
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The application keys (?environment=): name, prefix, expiry, last use.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+        post:
+            description: 'Makes a key for OFREP and flagd: {environment, name, kind (server, the default, or client)}. A server key is refused a request with an Origin header; a client key sees only client-visible toggles. The key''s text is in key, shown once; only its hash is kept.'
+            operationId: post_api_v1_projects_name_applications_service_config_keys
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Makes a key for OFREP and flagd: {environment, name, kind (server, the default, or client)}.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.key_create
+    /api/v1/projects/{name}/applications/{service}/config/keys/{id}:
+        delete:
+            description: Ends a key at once.
+            operationId: delete_api_v1_projects_name_applications_service_config_keys_id
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Ends a key at once.
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.key_revoke
+    /api/v1/projects/{name}/applications/{service}/config/keys/{id}/rotate:
+        post:
+            description: 'Makes a new key like the old one: {overlap_hours}; the old one works until then (default 24 h).'
+            operationId: post_api_v1_projects_name_applications_service_config_keys_id_rotate
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Makes a new key like the old one: {overlap_hours}; the old one works until then (default 24 h).'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.key_rotate
+    /api/v1/projects/{name}/applications/{service}/config/render:
+        get:
+            description: 'The static settings as a file: ?environment=, ?zone=, ?format= (env, properties, json, yaml); {format, hash, body, step} with a step template; ?raw=1 gives only the file.'
+            operationId: get_api_v1_projects_name_applications_service_config_render
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The static settings as a file: ?environment=, ?zone=, ?format= (env, properties, json, yaml); {format, hash, body, step} with a step template; ?raw=1 gives only the file.'
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/applications/{service}/config/retreat/{setting}:
+        post:
+            description: 'Takes a value back to its safe value, or the one before its last change: {environment, zone, reason}. Never held for approval; always recorded.'
+            operationId: post_api_v1_projects_name_applications_service_config_retreat_setting
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: setting
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Takes a value back to its safe value, or the one before its last change: {environment, zone, reason}.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.retreat
+    /api/v1/projects/{name}/applications/{service}/config/settings/{setting}:
+        delete:
+            description: Removes a setting and its values (?reason= required); refused while a protected environment has a value.
+            operationId: delete_api_v1_projects_name_applications_service_config_settings_setting
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: setting
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Removes a setting and its values (?reason= required); refused while a protected environment has a value.
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.undefine
+        put:
+            description: 'Makes or changes a setting: {type (string, number, bool, json, duration, secret), mode (static or live), description, rules, safe, reason}. A secret holds a reference, never the secret.'
+            operationId: put_api_v1_projects_name_applications_service_config_settings_setting
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: setting
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Makes or changes a setting: {type (string, number, bool, json, duration, secret), mode (static or live), description, rules, safe, reason}.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.define
+    /api/v1/projects/{name}/applications/{service}/config/values/{setting}:
+        put:
+            description: 'Sets or unsets a value: {environment, zone, owner (application or repository), value, unset, reason}. Checked against the rules. 202 and waiting when a protected environment holds an advance for approval.'
+            operationId: put_api_v1_projects_name_applications_service_config_values_setting
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: service
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: setting
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Sets or unsets a value: {environment, zone, owner (application or repository), value, unset, reason}.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.set
     /api/v1/projects/{name}/badges:
         get:
             description: 'Whether the Repository''s badges are shown to anyone (shown: switched on, or its repository is public), their addresses (links) and the Markdown to paste (markdown).'
@@ -7100,6 +7776,189 @@ paths:
                 - projects
             x-launchway-access: project-operator
             x-launchway-audit: cache.delete
+    /api/v1/projects/{name}/config-changes:
+        get:
+            description: The configuration changes of the Repository that wait for approval.
+            operationId: get_api_v1_projects_name_config_changes
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The configuration changes of the Repository that wait for approval.
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/config-changes/{id}/approve:
+        post:
+            description: Approves a waiting change (not by the person who asked, with the operator role in that environment); with enough approvals it is made.
+            operationId: post_api_v1_projects_name_config_changes_id_approve
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Approves a waiting change (not by the person who asked, with the operator role in that environment); with enough approvals it is made.
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.approve
+    /api/v1/projects/{name}/config-changes/{id}/reject:
+        post:
+            description: 'Turns a waiting change down: {comment}.'
+            operationId: post_api_v1_projects_name_config_changes_id_reject
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Turns a waiting change down: {comment}.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.reject
+    /api/v1/projects/{name}/config-changes/{id}/revert:
+        post:
+            description: 'Goes back over an applied change: {comment} is the reason. A retreat: never held.'
+            operationId: post_api_v1_projects_name_config_changes_id_revert
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Goes back over an applied change: {comment} is the reason.'
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.revert
+    /api/v1/projects/{name}/config-changes/{id}/withdraw:
+        post:
+            description: Takes back a change you asked for that still waits.
+            operationId: post_api_v1_projects_name_config_changes_id_withdraw
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Takes back a change you asked for that still waits.
+            tags:
+                - projects
+            x-launchway-access: project-operator
+            x-launchway-audit: config.withdraw
     /api/v1/projects/{name}/configuration:
         get:
             description: 'The Configuration page: per environment the last apply, the last check-mode run (drift), the last plan, and the state workspaces.'
@@ -23505,6 +24364,26 @@ paths:
             tags:
                 - auth
             x-launchway-access: public
+    /flagd/v1/flags:
+        get:
+            description: The flags as flagd's flag definitions (?zone=), with ETag; for flagd's HTTP sync source and providers that read a flagd file. Same keys as OFREP.
+            operationId: get_flagd_v1_flags
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: The flags as flagd's flag definitions (?zone=), with ETag; for flagd's HTTP sync source and providers that read a flagd file.
+            tags:
+                - flagd
+            x-launchway-access: public
     /git/{owner}/{name}/git-receive-pack:
         post:
             description: Push. The body is limited by forge.max_push_mib; the audit entry names the refs and the token.
@@ -23762,6 +24641,120 @@ paths:
                 - notices
             x-launchway-access: public
             x-launchway-audit: notices.mute
+    /ofrep/v1/configuration:
+        get:
+            description: What the OpenFeature Remote Evaluation Protocol server supports.
+            operationId: get_ofrep_v1_configuration
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: What the OpenFeature Remote Evaluation Protocol server supports.
+            tags:
+                - ofrep
+            x-launchway-access: public
+    /ofrep/v1/evaluate/flags:
+        options:
+            description: The preflight of a browser's request; carries no key.
+            operationId: options_ofrep_v1_evaluate_flags
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: The preflight of a browser's request; carries no key.
+            tags:
+                - ofrep
+            x-launchway-access: public
+        post:
+            description: 'OFREP: every flag the key may see, in key order, with ETag; 304 for a matching If-None-Match.'
+            operationId: post_ofrep_v1_evaluate_flags
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'OFREP: every flag the key may see, in key order, with ETag; 304 for a matching If-None-Match.'
+            tags:
+                - ofrep
+            x-launchway-access: public
+    /ofrep/v1/evaluate/flags/{key}:
+        options:
+            description: The preflight of a browser's request; carries no key.
+            operationId: options_ofrep_v1_evaluate_flags_key
+            parameters:
+                - in: path
+                  name: key
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: The preflight of a browser's request; carries no key.
+            tags:
+                - ofrep
+            x-launchway-access: public
+        post:
+            description: 'OFREP: one flag for {context} (targetingKey and attributes); {key, value, reason, variant, metadata}, or 404 FLAG_NOT_FOUND, 400 TARGETING_KEY_MISSING, INVALID_CONTEXT or PARSE_ERROR. A live setting is the flag config.<name>. Key: Authorization: Bearer lwc_... (an application key) or a toggle SDK key.'
+            operationId: post_ofrep_v1_evaluate_flags_key
+            parameters:
+                - in: path
+                  name: key
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'OFREP: one flag for {context} (targetingKey and attributes); {key, value, reason, variant, metadata}, or 404 FLAG_NOT_FOUND, 400 TARGETING_KEY_MISSING, INVALID_CONTEXT or PARSE_ERROR.'
+            tags:
+                - ofrep
+            x-launchway-access: public
     /public/badges/{name}/release.svg:
         get:
             description: An SVG badge with the version of the Repository's latest release (the newest published one that is not a pre-release), or none. The same three rules as the status badge.

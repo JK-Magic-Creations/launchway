@@ -1,6 +1,6 @@
 package engine
 
-// What schema 81 (the wall: Git hosting core and Runner identities) brought, in the shape of an entry of schemaMarkers.
+// What schema 82 (the wall: Git hosting core and Runner identities) brought, in the shape of an entry of schemaMarkers.
 var schemaMarkersWallGit = schemaMarker{
 	schema: schemaWallGit, feature: "Organization-scoped Git hosting core and Runner identities",
 	tables: []string{"base_limits"},

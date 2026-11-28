@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/appconfig"
 	"github.com/jk-magic-creations/launchway/internal/trace"
 	"io"
 	"net/http"
@@ -280,6 +281,23 @@ func (c *Client) TakeCommand(ctx context.Context, info engine.RunnerInfo, wait t
 // FinishCommand reports what was done with a command.
 func (c *Client) FinishCommand(ctx context.Context, info engine.RunnerInfo, res engine.CommandResult) error {
 	_, err := c.call(ctx, "deploy/command-done", map[string]any{"runner": info, "result": res}, nil)
+	return err
+}
+
+// TakeConfigJob asks for application configuration to deliver to one of the
+// runner's targets; nil when there is none.
+func (c *Client) TakeConfigJob(ctx context.Context, info engine.RunnerInfo) (*appconfig.Job, error) {
+	var job appconfig.Job
+	code, err := c.call(ctx, "deploy/config-jobs", map[string]any{"runner": info}, &job)
+	if err != nil || code == http.StatusNoContent {
+		return nil, err
+	}
+	return &job, nil
+}
+
+// FinishConfigJob reports what was delivered and what the cluster holds.
+func (c *Client) FinishConfigJob(ctx context.Context, info engine.RunnerInfo, rep appconfig.Report) error {
+	_, err := c.call(ctx, "deploy/config-done", map[string]any{"runner": info, "report": rep}, nil)
 	return err
 }
 

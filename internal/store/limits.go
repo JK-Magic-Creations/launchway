@@ -2,7 +2,7 @@ package store
 
 import "sort"
 
-// The limits of an Organization (base_limits, schema 81): its weight in the share of the Runners and the ceilings the
+// The limits of an Organization (base_limits, schema 82): its weight in the share of the Runners and the ceilings the
 // operator sets for it. No row means the defaults: weight 1, no ceiling. What the limits are enforced against (the
 // repositories a Base may make, the steps it may run at once) is in the code that makes or runs them; this file is
 // storage and the share.

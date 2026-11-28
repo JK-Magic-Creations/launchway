@@ -29,8 +29,8 @@ const schemaLast = schemaWallGit
 
 func TestUpgradeFromSchema33ToTheFinalSchemaKeepsEverything(t *testing.T) {
 	ctx := context.Background()
-	if len(migrations) != schemaLast || schemaLast != 81 {
-		t.Fatalf("the final schema is %d with %d migrations; this test and the upgrade notes name 81", schemaLast, len(migrations))
+	if len(migrations) != schemaLast || schemaLast != 82 {
+		t.Fatalf("the final schema is %d with %d migrations; this test and the upgrade notes name 82", schemaLast, len(migrations))
 	}
 	for i := schemaEncryption; i <= schemaLast; i++ {
 		if strings.TrimSpace(migrations[i-1].sql) == "" {

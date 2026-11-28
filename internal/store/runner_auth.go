@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// The Runners' identities of an Organization (schema 20, base_id from schema 81): the join tokens a person makes, the
+// The Runners' identities of an Organization (schema 20, base_id from schema 82): the join tokens a person makes, the
 // identities a runner gets by using one, the short-lived access tokens it gets for a signed assertion, and the
 // assertions that were used. A runner enrolled in one Organization is known only there: its access token, its key and
 // its identity are rows of that Organization, so another Organization's address does not know them and an Organization

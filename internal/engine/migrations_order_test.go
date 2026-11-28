@@ -98,6 +98,7 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 		schemaCMDBConnection,
 		schemaChangesIncidents,
 		schemaWallSettings,
+		schemaAppConfig,
 		schemaWallGit}
 	for i := 1; i < len(order); i++ {
 		if order[i] != order[i-1]+1 {

@@ -12,6 +12,7 @@ import { clock } from "../../format";
 import { TOGGLE_KINDS, TOGGLE_TYPES, togglesApi, type EnvView, type Toggle, type ToggleState, type ToggleType } from "../../togglesApi";
 import { variablesApi, type VarEntry } from "../../variablesApi";
 import type { AppCtx } from "./ctx";
+import { ConnectApp } from "./ConnectApp";
 import { compareVariables } from "./model";
 
 const enc = encodeURIComponent;
@@ -49,6 +50,7 @@ export function TogglesTab({ ctx }: { ctx: AppCtx }) {
         </ul>
       )}
       {list.data && <p className="sh-b faint small">Every change asks why, goes through the environment’s safeguards (an approval where one is required) and is in the audit log and the toggle’s history.</p>}
+      {list.data && <ConnectApp ctx={ctx} flag={rows[0]?.t.key ?? "my-flag"} />}
       {edit && <EditToggle project={ctx.repo} toggle={edit} env={ctx.environment} others={(list.data?.toggles ?? []).map((x) => x.key).filter((k) => k !== edit.key)} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />}
       {making && <NewToggle project={ctx.repo} onClose={() => setMaking(false)} onDone={() => { setMaking(false); list.reload(); }} />}
     </Sheet>
@@ -169,9 +171,9 @@ export function ConfigTab({ ctx }: { ctx: AppCtx }) {
   const r = useLoad(useCallback((bg: boolean) => (other ? variablesApi.project(ctx.repo, other, bg) : Promise.resolve(null)), [ctx.repo, other]));
   const rows = useMemo(() => compareVariables(l.data?.variables ?? [], r.data?.variables ?? []), [l.data, r.data]);
   const shown = onlyDiff ? rows.filter((x) => x.kind !== "same") : rows;
-  if (others.length === 0) return <Sheet title="Configuration"><p className="sh-b faint">This application is in one environment only, so there is nothing to compare it with.</p></Sheet>;
+  if (others.length === 0) return <Sheet title="Variables compared across environments"><p className="sh-b faint">This application is in one environment only, so there is nothing to compare it with.</p></Sheet>;
   return (
-    <Sheet title="Configuration" actions={<span className="ap-actions">
+    <Sheet title="Variables compared across environments" actions={<span className="ap-actions">
       <label>Compare {ctx.environment} with <select value={other} onChange={(e) => setOther(e.target.value)}>{others.map((e) => <option key={e}>{e}</option>)}</select></label>
       <label><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> Only differences</label>
     </span>}>

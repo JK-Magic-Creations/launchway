@@ -40,6 +40,10 @@ type Target struct {
 	// RolloutNamespaces are the namespaces whose Rollouts deploy steps may
 	// watch.
 	RolloutNamespaces []string `yaml:"rollout_namespaces"`
+	// ConfigNamespaces are the namespaces where the runner may write the
+	// ConfigMaps Launchway owns (application configuration) and roll the
+	// workloads that read them. None: it delivers no configuration.
+	ConfigNamespaces []string `yaml:"config_namespaces"`
 	// RefreshAnnotation, true unless set to false, asks Argo CD to look at
 	// the repository at once after a commit (the refresh annotation), so
 	// that it notices the commit without waiting for its next poll. It needs
@@ -252,6 +256,12 @@ func (t Target) AppAllowed(project, app string) bool {
 // RolloutAllowed reports whether rollouts of a namespace may be watched.
 func (t Target) RolloutAllowed(namespace string) bool {
 	return slices.Contains(t.RolloutNamespaces, namespace)
+}
+
+// ConfigAllowed reports whether application configuration may be delivered to a
+// namespace.
+func (t Target) ConfigAllowed(namespace string) bool {
+	return slices.Contains(t.ConfigNamespaces, namespace)
 }
 
 // Refresh reports whether to set the refresh annotation after a commit.

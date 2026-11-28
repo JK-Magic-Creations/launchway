@@ -79,7 +79,7 @@ var Tables = []Table{
 	{Name: "encryption_deks", Class: Scoped},
 	{Name: "encryption_base_keks", Class: Scoped},
 
-	// Base, Stage S3: the Git hosting core (schema 81).
+	// Base, Stage S3: the Git hosting core (schema 82).
 	{Name: "forge_connections", Class: Scoped},
 	{Name: "forge_repositories", Class: Scoped},
 	{Name: "forge_events", Class: Scoped},
@@ -89,13 +89,13 @@ var Tables = []Table{
 	{Name: "repo_trash", Class: Scoped},
 	{Name: "ssh_keys", Class: Scoped},
 
-	// Base, Stage S5: the Runners' identities (schema 81).
+	// Base, Stage S5: the Runners' identities (schema 82).
 	{Name: "runner_join_tokens", Class: Scoped},
 	{Name: "runner_identities", Class: Scoped},
 	{Name: "runner_access_tokens", Class: Scoped},
 	{Name: "runner_assertions", Class: Scoped},
 
-	// Base, Stage S5: an Organization's ceilings and its weight in the share of the Runners (schema 81).
+	// Base, Stage S5: an Organization's ceilings and its weight in the share of the Runners (schema 82).
 	{Name: "base_limits", Class: Scoped},
 
 	// Base: the inventory of Projects (schemas 77 to 79).
@@ -109,6 +109,13 @@ var Tables = []Table{
 	{Name: "cmdb_conflicts", Class: Scoped},
 	{Name: "inventory_changes", Class: Scoped},
 	{Name: "inventory_incidents", Class: Scoped},
+
+	// Base: application configuration (schema 82).
+	{Name: "appcfg_defs", Class: Scoped},
+	{Name: "appcfg_layers", Class: Scoped},
+	{Name: "appcfg_changes", Class: Scoped},
+	{Name: "appcfg_keys", Class: Scoped},
+	{Name: "appcfg_deliveries", Class: Scoped},
 
 	// Pending S2: the run engine.
 	{Name: "runs", Class: Pending, Stage: "S2", Why: "project name"},
