@@ -97,7 +97,7 @@ func (s *Service) Switch(ctx context.Context, repo forge.Repository) (bool, stri
 	if err != nil {
 		return false, "", err
 	}
-	owner, set, err := store.OwnerAllowForks(ctx, s.DB, repo.Home)
+	owner, set, err := s.Rows.Rows().OwnerAllowForks(s.Rows.Scope(ctx), repo.Home)
 	if err != nil {
 		return false, "", err
 	}
@@ -209,7 +209,7 @@ func (s *Service) SetAllowForks(ctx context.Context, id string, v int) error {
 // SetOwnerAllowForks sets the switch of every repository of an owner that has
 // none of its own; unset removes it.
 func (s *Service) SetOwnerAllowForks(ctx context.Context, owner string, allow, unset bool, by string) error {
-	return store.SetOwnerAllowForks(ctx, s.DB, owner, allow, unset, by, s.now().UnixMilli())
+	return s.Rows.Rows().SetOwnerAllowForks(s.Rows.Scope(ctx), owner, allow, unset, by, s.now().UnixMilli())
 }
 
 // SameNetwork is pulls.Service.SameNetwork over the fork rows.
@@ -227,5 +227,5 @@ func (s *Service) SameNetwork(ctx context.Context, a, b string) (bool, error) {
 
 // OwnerSwitch reads an owner's switch: set is false when the owner has none.
 func (s *Service) OwnerSwitch(ctx context.Context, owner string) (allow, set bool, err error) {
-	return store.OwnerAllowForks(ctx, s.DB, owner)
+	return s.Rows.Rows().OwnerAllowForks(s.Rows.Scope(ctx), owner)
 }

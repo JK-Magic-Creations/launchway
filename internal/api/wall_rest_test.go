@@ -1,8 +1,11 @@
 package api
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The wall, stage S3 (schema 89): the issues imported from outside, the mirrors, the Git storage ledger, the languages
@@ -70,5 +73,75 @@ func TestImportedIssuesAreOneOrganizationsOwn(t *testing.T) {
 	var n int
 	if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM imported_issues WHERE base_id = ?`, string(g.scope["acme"].ID())).Scan(&n); err != nil || n != 2 {
 		t.Errorf("A holds %d imported issues (%v), want 2", n, err)
+	}
+}
+
+// pushFile makes a repository through the API of base and pushes one commit holding the file.
+func (g *wallGit) pushFile(t *testing.T, base, owner, name, file, content string) {
+	t.Helper()
+	g.mustAs(t, base, "POST", "/api/v1/repositories", `{"owner":"`+owner+`","name":"`+name+`"}`)
+	src := t.TempDir()
+	g.mustGit(t, base, src, "init", "-q")
+	if err := os.WriteFile(filepath.Join(src, file), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.mustGit(t, base, src, "add", "-A")
+	g.mustGit(t, base, src, "commit", "-q", "-m", "add "+file)
+	g.mustGit(t, base, src, "push", "-q", g.remote(base, owner+"/"+name), "HEAD:refs/heads/main")
+}
+
+func TestLanguagesContributorsAndForkSwitchesAreOneOrganizationsOwn(t *testing.T) {
+	g := newWallGit(t)
+	g.pushFile(t, "acme", "ops", "web", "main.go", "package main\n\nfunc main() {}\n")
+	g.pushFile(t, "bravo", "ops", "web", "app.py", "print('hi')\n")
+	g.pushFile(t, "bravo", "bravo-only", "vault", "x.rs", "fn main() {}\n")
+
+	// Each Organization's ops/web answers with its own files, cached under its own Organization.
+	for base, c := range map[string]struct{ want, other string }{"acme": {"Go", "Python"}, "bravo": {"Python", "Go"}} {
+		for i := 0; i < 2; i++ { // the second answer comes from the cache
+			got := g.mustAs(t, base, "GET", "/api/v1/repositories/ops/web/languages", "")
+			if !strings.Contains(got, c.want) || strings.Contains(got, c.other) {
+				t.Errorf("%s's languages (read %d): %s", base, i+1, got)
+			}
+		}
+	}
+	for base := range map[string]bool{"acme": true, "bravo": true} {
+		var n int
+		if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM repo_languages WHERE base_id = ?`, string(g.scope[base].ID())).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s holds %d cached language answers (%v), want 1", base, n, err)
+		}
+	}
+	const vault, nowhere = "/api/v1/repositories/bravo-only/vault", "/api/v1/repositories/nothing/there"
+	for _, suffix := range []string{"/languages", "/contributors?period=30d"} {
+		g.sameAsMissing(t, "acme", "GET", vault, nowhere, suffix, "")
+	}
+
+	// Contributors: each Organization's job is its own, and the row says whose it is.
+	for _, base := range []string{"acme", "bravo"} {
+		for i := 0; i < 200; i++ {
+			if strings.Contains(g.mustAs(t, base, "GET", "/api/v1/repositories/ops/web/contributors?period=all", ""), `"state":"done"`) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		var n int
+		if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM repo_contributors WHERE base_id = ? AND state = 'done'`, string(g.scope[base].ID())).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s holds %d finished contributor answers (%v), want 1", base, n, err)
+		}
+	}
+	if code, _ := g.as(t, "empty", "GET", "/api/v1/repositories/ops/web/languages", ""); code != 404 {
+		t.Errorf("the empty Organization read languages of a repository it does not have: %d", code)
+	}
+
+	// An owner's fork switch is the Organization's own: A turns forks off for owner ops, B's ops is unset.
+	g.mustAs(t, "acme", "PUT", "/api/v1/owners/ops/fork-settings", `{"allow_forks":"off"}`)
+	g.mustAs(t, "bravo", "PUT", "/api/v1/owners/ops/fork-settings", `{"allow_forks":"on"}`)
+	rd := func(base string) string { return g.mustAs(t, base, "GET", "/api/v1/owners/ops/fork-settings", "") }
+	if a, b, e := rd("acme"), rd("bravo"), rd("empty"); !strings.Contains(a, "off") || strings.Contains(a, `"on"`) || !strings.Contains(b, "on") || strings.Contains(e, "off") || strings.Contains(e, `"on"`) {
+		t.Errorf("fork switches: acme %s, bravo %s, empty %s", a, b, e)
+	}
+	g.mustAs(t, "acme", "PUT", "/api/v1/owners/ops/fork-settings", `{"allow_forks":"default"}`)
+	if b := rd("bravo"); !strings.Contains(b, "on") {
+		t.Errorf("A removing its switch removed B's: %s", b)
 	}
 }

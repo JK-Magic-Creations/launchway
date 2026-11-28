@@ -149,8 +149,8 @@ var Tables = []Table{
 	{Name: "release_downloads", Class: Pending, Stage: "S2", Why: "release id"},
 	{Name: "tag_rules", Class: Scoped},
 	{Name: "flight_badges", Class: Pending, Stage: "S2", Why: "project name"},
-	{Name: "repo_languages", Class: Pending, Stage: "S3", Why: "repo_id"},
-	{Name: "repo_contributors", Class: Pending, Stage: "S3", Why: "repo_id"},
+	{Name: "repo_languages", Class: Scoped},
+	{Name: "repo_contributors", Class: Scoped},
 	{Name: "work_reactions", Class: Pending, Stage: "S4", Why: "work item or comment"},
 	{Name: "work_time_entries", Class: Pending, Stage: "S4", Why: "work item"},
 	{Name: "work_decisions", Class: Pending, Stage: "S4", Why: "work item"},
@@ -219,7 +219,7 @@ var Tables = []Table{
 	{Name: "pull_reviews", Class: Scoped},
 	{Name: "pull_revisions", Class: Scoped},
 	{Name: "pull_runs", Class: Scoped},
-	{Name: "owner_fork_settings", Class: Pending, Stage: "S3", Why: "owner name"},
+	{Name: "owner_fork_settings", Class: Scoped},
 
 	// Pending S4: settings, variables, keys.
 	{Name: "policy_sources", Class: Pending, Stage: "S4", Why: "name"},

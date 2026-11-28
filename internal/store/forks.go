@@ -138,29 +138,34 @@ func BlobInUse(ctx context.Context, db CtxDB, key, repo, pack string, retiredAft
 	return n > 0, err
 }
 
-// OwnerAllowForks reads an owner's switch: ok is false when the owner has not
-// set one.
-func OwnerAllowForks(ctx context.Context, db CtxDB, owner string) (allow bool, ok bool, err error) {
-	var v int
-	err = db.QueryRow(ctx, `SELECT allow_forks FROM owner_fork_settings WHERE owner = ?`, owner).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
-	}
-	return v != 0, err == nil, err
+// OwnerAllowForks reads an owner's switch: ok is false when the owner has not set one. The switch is the Organization's
+// own: another Organization's owner of the same name has its own.
+func (f *Forge) OwnerAllowForks(sc Scope, owner string) (allow bool, ok bool, err error) {
+	err = f.env.Do(sc, false, func(q *Q) error {
+		var v int
+		e := q.QueryRow(`SELECT allow_forks FROM owner_fork_settings WHERE base_id = ? AND owner = ?`, q.Base(), owner).Scan(&v)
+		if isNoRows(e) {
+			return nil
+		}
+		allow, ok = v != 0, e == nil
+		return e
+	})
+	return allow, ok, err
 }
 
-// SetOwnerAllowForks sets an owner's switch; unset removes it, so the default
-// applies again.
-func SetOwnerAllowForks(ctx context.Context, db CtxDB, owner string, allow, unset bool, by string, now int64) error {
-	if unset {
-		_, err := db.Exec(ctx, `DELETE FROM owner_fork_settings WHERE owner = ?`, owner)
+// SetOwnerAllowForks sets an owner's switch; unset removes it, so the default applies again.
+func (f *Forge) SetOwnerAllowForks(sc Scope, owner string, allow, unset bool, by string, now int64) error {
+	return f.env.Do(sc, true, func(q *Q) error {
+		if unset {
+			_, err := q.Exec(`DELETE FROM owner_fork_settings WHERE base_id = ? AND owner = ?`, q.Base(), owner)
+			return err
+		}
+		v := 0
+		if allow {
+			v = 1
+		}
+		_, err := q.Exec(`INSERT INTO owner_fork_settings(base_id, owner, allow_forks, updated_by, updated_at) VALUES(?, ?, ?, ?, ?)
+			ON CONFLICT(base_id, owner) DO UPDATE SET allow_forks = excluded.allow_forks, updated_by = excluded.updated_by, updated_at = excluded.updated_at`, q.Base(), owner, v, by, now)
 		return err
-	}
-	v := 0
-	if allow {
-		v = 1
-	}
-	_, err := db.Exec(ctx, `INSERT INTO owner_fork_settings(owner, allow_forks, updated_by, updated_at) VALUES(?, ?, ?, ?)
-		ON CONFLICT(owner) DO UPDATE SET allow_forks = excluded.allow_forks, updated_by = excluded.updated_by, updated_at = excluded.updated_at`, owner, v, by, now)
-	return err
+	})
 }
