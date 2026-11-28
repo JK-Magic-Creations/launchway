@@ -8,6 +8,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -109,7 +110,12 @@ func (s *Server) noticeStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := identityFrom(r)
-	release, ok := s.notices().take(id.User, noticesPerPerson, noticesPerServer)
+	who := id.User
+	if who == "" { // sign-in is off: everyone is the same user, so the limit is for the address
+		who, _, _ = net.SplitHostPort(r.RemoteAddr)
+		who = "addr:" + who
+	}
+	release, ok := s.notices().take(who, noticesPerPerson, noticesPerServer)
 	if !ok {
 		w.Header().Set("Retry-After", "30")
 		writeErr(w, http.StatusTooManyRequests, "too many live channels are open; the page reads again now and then instead")

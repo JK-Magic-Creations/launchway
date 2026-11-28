@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -160,7 +161,7 @@ func (s *Server) validateCustom(ctx context.Context, id *identity, w *CustomWidg
 			return "the settings are empty (the text shown when there is nothing), unit and link; not " + quote(k)
 		case len([]rune(v)) > max:
 			return "the setting " + quote(k) + " is at most " + fmt.Sprint(max) + " characters"
-		case k == "link" && v != "" && (!strings.HasPrefix(v, "/") || strings.HasPrefix(v, "//")):
+		case k == "link" && v != "" && !samePath(v):
 			return "the link must be a path on this server, such as /pipelines"
 		}
 	}
@@ -181,6 +182,9 @@ func (s *Server) validateCustom(ctx context.Context, id *identity, w *CustomWidg
 	}
 	if bad := s.validateSource(ctx, id, &w.Source, w.View); bad != "" {
 		return bad
+	}
+	if c := w.Source.Code; c != nil && w.Audience == audProject && c.Project != w.Project {
+		return "a widget for a Project runs code of that Project's own Repository only"
 	}
 	if b, _ := json.Marshal(w); len(b) > maxCustomBytes {
 		return "a widget definition is at most 8 KB"
@@ -288,8 +292,12 @@ func customOf(r engine.DashboardRow) (*CustomWidget, bool) {
 	return &w, true
 }
 
-// visibleCustom lists the custom widgets the person may use: their own, their Projects' and the installation's.
+// visibleCustom lists the custom widgets the person may use: their own, those of every Project they can read, and the
+// installation's. It is worked out once for a request.
 func (s *Server) visibleCustom(id *identity) []*CustomWidget {
+	if id.customs != nil {
+		return *id.customs
+	}
 	out := []*CustomWidget{}
 	add := func(prefix string, limit int, ok func(*CustomWidget) bool) {
 		rows, err := s.Engine.DashboardList(store.DashboardWidget, prefix, limit)
@@ -304,8 +312,18 @@ func (s *Server) visibleCustom(id *identity) []*CustomWidget {
 		}
 	}
 	add("user:"+id.User+":", maxCustomPerPerson, func(w *CustomWidget) bool { return w.Audience == audPerson })
-	add("project:", 1000, func(w *CustomWidget) bool { return w.Audience == audProject && s.authorize(id, auth.Read, w.Project) })
+	// One look for each Project the person can read, so a busy installation's widgets never crowd out those of a small one.
+	projects, err := s.visibleProjects(id)
+	if err == nil && projects == nil {
+		projects, err = s.knownProjects()
+	}
+	if err == nil {
+		for _, p := range projects {
+			add("project:"+p+":", maxCustomPerProject, func(w *CustomWidget) bool { return w.Audience == audProject && w.Project == p })
+		}
+	}
 	add("org::", maxCustomOrg, func(w *CustomWidget) bool { return w.Audience == audOrg })
+	id.customs = &out
 	return out
 }
 
@@ -396,6 +414,7 @@ func (s *Server) customCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	id.customs = nil
 	writeJSON(w, http.StatusCreated, s.customByID(id, in.ID))
 }
 
@@ -429,6 +448,7 @@ func (s *Server) customUpdate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	id.customs = nil
 	writeJSON(w, http.StatusOK, s.customByID(id, in.ID))
 }
 
@@ -448,6 +468,7 @@ func (s *Server) customDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	id.customs = nil
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": cur.ID})
 }
 
@@ -477,4 +498,19 @@ func (s *Server) shareable(id *identity, project string, l DashboardLayout) stri
 		}
 	}
 	return ""
+}
+
+// samePath says whether v is a path on this server: one leading slash, no scheme or host, no backslash (some browsers
+// read it as a slash), no control characters.
+func samePath(v string) bool {
+	if !strings.HasPrefix(v, "/") || strings.HasPrefix(v, "//") || strings.ContainsAny(v, "\\") || strings.HasPrefix(v, "/\\") {
+		return false
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	u, err := url.Parse(v)
+	return err == nil && u.Scheme == "" && u.Host == "" && u.User == nil && strings.HasPrefix(u.Path, "/") && !strings.HasPrefix(u.Path, "//")
 }

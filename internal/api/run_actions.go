@@ -113,8 +113,17 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFrom(r)
 	out := list[:0]
+	protected := map[string]bool{}
+	for _, e := range s.Engine.Environments() {
+		protected[e.Name] = e.Protected
+	}
 	for _, a := range list {
 		if s.authorize(id, auth.Read, a.Project) {
+			if len(out) < 100 { // the first ones are the ones a page shows
+				if env, err := s.Engine.EnvironmentOf(a.RunID, a.StepID, ""); err == nil && env != "" {
+					a.Environment, a.Protected = env, protected[env]
+				}
+			}
 			out = append(out, a)
 		}
 	}

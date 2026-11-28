@@ -8,6 +8,7 @@ import { announce } from "../../kit/announce";
 import { onLink } from "../../router";
 import { terms } from "../../terms";
 import { Card } from "./Card";
+import { Confirm } from "./CardActions";
 import { evidenceOf, tapsFor } from "./oneTap";
 import type { WidgetProps } from "./widgets";
 
@@ -63,6 +64,9 @@ function ClearanceRow({ a, me, now, settings, said, busy, anyBusy, evidence, err
   a: Approval; me: Me; now: number; settings: ApprovalSettings | null; said?: string; busy: boolean; anyBusy: boolean; evidence: string[]; error: string; onAnswer: (go: boolean) => void;
 }) {
   const taps = tapsFor(a, me, settings, now);
+  // On a protected environment (the server's flag) the answer is asked for twice: a tap on a phone is easy to make by mistake.
+  const [ask, setAsk] = useState<null | boolean>(null);
+  const tap = (go: boolean) => (a.protected ? setAsk(go) : onAnswer(go));
   const id = `why-${a.run_id}-${a.step_id}`.replace(/[^a-zA-Z0-9_-]/g, "_");
   const why = [taps.clear, taps.hold].filter((x, i, l) => x && l.indexOf(x) === i).join(" ");
   return (
@@ -75,10 +79,16 @@ function ClearanceRow({ a, me, now, settings, said, busy, anyBusy, evidence, err
       {said ? <span className="wmuted" role="status">{said}</span> : (
         <div className="waside wtap">
           <button type="button" className="btn btn-primary" disabled={busy || anyBusy || !!taps.clear} aria-describedby={taps.clear ? id : undefined}
-            aria-label={`Clear ${a.project} #${a.run_number} for launch`} onClick={() => onAnswer(true)}>Clear</button>
+            aria-label={`Clear ${a.project} #${a.run_number} for launch`} onClick={() => tap(true)}>Clear</button>
           <button type="button" className="btn btn-danger-outline" disabled={busy || anyBusy || !!taps.hold} aria-describedby={taps.hold ? id : undefined}
-            aria-label={`Hold ${a.project} #${a.run_number}`} onClick={() => onAnswer(false)}>Hold</button>
+            aria-label={`Hold ${a.project} #${a.run_number}`} onClick={() => tap(false)}>Hold</button>
         </div>
+      )}
+      {ask !== null && (
+        <Confirm title={`${ask ? "Clear" : "Hold"} ${a.project} #${a.run_number} for ${a.environment}?`} label={ask ? "Clear for launch" : "Hold"} danger={!ask} onClose={() => setAsk(null)}
+          go={async () => onAnswer(ask)}>
+          <p>{a.environment} is a protected environment. {ask ? "Clearing lets the Launch go ahead." : "Holding fails this Clearance and the Flight stops here."}</p>
+        </Confirm>
       )}
       {why && !said && <p id={id} className="wmuted wwhy" role="note">{why}</p>}
       {error && <p role="alert" className="wmuted wwhy">{error}</p>}

@@ -14,11 +14,7 @@ import { showToast } from "./toast";
 // permission checks apply (the server refuses what it would refuse there); a button shows only to a person who has the
 // right, and anything that stops or changes work asks first.
 
-const PRODUCTION = /^(prod|production|live)\b/i;
-/** Whether an environment is production by its name: the server's protected setting is the authority, this only asks twice sooner. */
-export const looksLikeProduction = (env: string) => PRODUCTION.test(env);
-
-function Confirm({ title, children, go, label, danger, onClose }: { title: string; children: React.ReactNode; go: () => Promise<void>; label: string; danger?: boolean; onClose: () => void }) {
+export function Confirm({ title, children, go, label, danger, onClose }: { title: string; children: React.ReactNode; go: () => Promise<void>; label: string; danger?: boolean; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   return (

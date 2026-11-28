@@ -6,7 +6,10 @@ export interface ApprovalRecord { actor: string; at: number; comment?: string }
 // A waiting approval carries its progress too.
 declare module "../api" {
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- adds the fields of ApprovalProgress to Approval
-  interface Approval extends ApprovalProgress {}
+  interface Approval extends ApprovalProgress {
+    /** The environment its Launch goes to, and whether the server holds it protected. */
+    environment?: string; protected?: boolean;
+  }
 }
 
 export interface ApprovalProgress {

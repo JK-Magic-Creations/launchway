@@ -33,7 +33,10 @@ export function span(s: number): { value: string; unit: string } {
 }
 
 function trendOf(now: number, before: number | undefined, higherIsBetter: boolean): Measure["trend"] {
-  if (before === undefined || before === 0 || now === 0 || Math.abs(now - before) / before < 0.05) return before === undefined ? "" : "same";
+  if (before === undefined) return "";
+  if (now === before) return "same";
+  // A small move is noise, but only a ratio of two real numbers can say so: 20% to 0% is better, whatever the ratio.
+  if (now !== 0 && before !== 0 && Math.abs(now - before) / before < 0.05) return "same";
   return (now > before) === higherIsBetter ? "better" : "worse";
 }
 

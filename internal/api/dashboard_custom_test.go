@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -243,5 +244,55 @@ func TestCodeBehindAWidgetUsesTheLookupContractAndCaps(t *testing.T) {
 	}
 	if lookupRuns(t, e) != before {
 		t.Error("a viewer made code run")
+	}
+}
+
+// What a Repository's lookup step made is for those who may read the Repository, whoever shares the widget.
+func TestCodeWidgetsDoNotLeakAcrossProjects(t *testing.T) {
+	e := lookupEnv(t)
+	base := e.srv.URL
+	ada, otto, dana := e.signIn(t, "ada"), e.signIn(t, "otto"), e.signIn(t, "dana")
+	body := func(aud, proj string) string {
+		p := ""
+		if aud == "project" {
+			p = `,"project":"` + proj + `"`
+		}
+		return `{"title":"Clusters","view":"table","sizes":["m"],"audience":"` + aud + `"` + p + `,"source":{"kind":"code","code":{"project":"pay-look","step":"clusters"}}}`
+	}
+	// A widget of one Project may run only that Project's own Repository.
+	if st, _ := createWidget(t, ada, base, body("project", "web")); st != 400 {
+		t.Errorf("a web widget reading pay-look: %d", st)
+	}
+	st, org := createWidget(t, ada, base, body("organization", ""))
+	if st != 201 {
+		t.Fatalf("an installation widget: %d", st)
+	}
+	// Someone who may not read pay-look is shown nothing from it and starts nothing.
+	var d WidgetData
+	r := dana.do("GET", base+"/api/v1/dashboard/custom-widgets/"+org.ID+"/data", "")
+	r.json(t, &d)
+	if r.status != 200 || d.Preparing || len(d.Rows) != 0 || d.Note != "" || lookupRuns(t, e) != 0 {
+		t.Errorf("dana: %d %+v, %d lookups", r.status, d, lookupRuns(t, e))
+	}
+	// Someone who may starts one, and many readers at once still start one (single flight).
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			otto.do("GET", base+"/api/v1/dashboard/custom-widgets/"+org.ID+"/data", "")
+		}()
+	}
+	wg.Wait()
+	if n := lookupRuns(t, e); n != 1 {
+		t.Errorf("%d lookup Flights for twenty simultaneous readers", n)
+	}
+}
+
+func TestAWidgetLinkIsAPathOnThisServer(t *testing.T) {
+	for v, want := range map[string]bool{"/pipelines": true, "/runs/x?y=1": true, "//evil.example": false, "/\\evil.example": false, "\\evil": false, "https://x.example": false, "/a\\b": false, "javascript:alert(1)": false, "/a\nb": false} {
+		if samePath(v) != want {
+			t.Errorf("%q: %v", v, !want)
+		}
 	}
 }

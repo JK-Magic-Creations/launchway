@@ -295,23 +295,28 @@ func (s *Server) codeData(ctx context.Context, id *identity, w *CustomWidget, d 
 	if c == nil || s.Projects == nil {
 		return fmt.Errorf("%w: this server cannot run code for a widget", engine.ErrInvalid)
 	}
+	// What a Repository's step made is for those who may read the Repository, whoever made the widget or shares it.
+	if !s.authorize(id, auth.Read, c.Project) {
+		return nil
+	}
 	key := "widget\x00" + w.ID
 	f := s.fs()
+	mayRun := s.authorize(id, auth.Operate, c.Project)
+	now := time.Now()
 	f.mu.Lock()
 	if f.lookups == nil {
 		f.lookups, f.lastStart = map[string]*lookupRun{}, map[string]time.Time{}
 	}
-	f.sweep(time.Now())
+	f.sweep(now)
 	lr := f.lookups[key]
-	f.mu.Unlock()
-	mayRun := s.authorize(id, auth.Operate, c.Project)
-	now := time.Now()
 	if lr == nil || (lr.done && now.Sub(lr.started) > codeWidgetFreshFor) {
+		// Nothing fresh: one reader starts the step. The entry is reserved before the lock is let go, so a second reader
+		// finds it and waits for it (single flight).
 		if !mayRun {
+			f.mu.Unlock()
 			d.Note = "No one has opened this widget lately. It shows data once a person with the operator role on " + c.Project + " opens it."
 			return nil
 		}
-		f.mu.Lock()
 		flight, person := f.open(now, c.Project, id.User)
 		switch {
 		case flight >= maxLookupsPerFlight:
@@ -323,28 +328,31 @@ func (s *Server) codeData(ctx context.Context, id *identity, w *CustomWidget, d 
 			d.Preparing = true
 			return nil
 		}
-		lr = &lookupRun{started: now, scope: c.Project, user: id.User}
-		f.lookups[key] = lr
+		mine := &lookupRun{started: now, scope: c.Project, user: id.User}
+		f.lookups[key] = mine
 		f.lastStart[id.User] = now
 		f.mu.Unlock()
 		run, err := s.Projects.StartLookup(ctx, c.Project, "", c.File, c.Step, id.User, map[string]string{})
 		f.mu.Lock()
+		defer f.mu.Unlock()
 		if err != nil {
-			delete(f.lookups, key)
-			f.mu.Unlock()
+			if f.lookups[key] == mine {
+				delete(f.lookups, key)
+			}
 			return err
 		}
-		lr.runID = run
-		f.mu.Unlock()
+		mine.runID = run
 		d.Preparing = true
 		return nil
 	}
-	if !lr.done {
-		if lr.runID == "" {
+	done, runID := lr.done, lr.runID
+	f.mu.Unlock()
+	if !done {
+		if runID == "" {
 			d.Preparing = true
 			return nil
 		}
-		run, err := s.Engine.GetRun(lr.runID)
+		run, err := s.Engine.GetRun(runID)
 		if err != nil {
 			return err
 		}
@@ -373,7 +381,9 @@ func (s *Server) codeData(ctx context.Context, id *identity, w *CustomWidget, d 
 			}
 		}
 		f.mu.Lock()
-		lr.done, lr.started, lr.rows, lr.err = true, now, rows, bad
+		if !lr.done { // two readers may both have seen the end; the first one keeps it
+			lr.done, lr.started, lr.rows, lr.err = true, now, rows, bad
+		}
 		f.mu.Unlock()
 	}
 	f.mu.Lock()

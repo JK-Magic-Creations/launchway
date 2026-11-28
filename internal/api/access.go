@@ -23,6 +23,7 @@ import (
 
 // identity is the person a request acts for.
 type identity struct {
+	customs *[]*CustomWidget // the custom widgets this request found for the person (dashboard_custom.go)
 	User    string
 	Groups  []string
 	Profile engine.Profile // display name and e-mail, when the provider gave them

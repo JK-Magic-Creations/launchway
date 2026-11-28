@@ -31,6 +31,11 @@ describe("the four measures", () => {
     expect([c.value, c.unit, c.rating, c.trend]).toEqual(["10", "%", "High", "better"]);
     expect([r.rating, r.trend]).toEqual(["Elite", "same"]);
   });
+  it("calls a fall to zero a change, not a lack of one", () => {
+    expect(measures(d({ change_failure_rate: 0 }), d({ change_failure_rate: 0.2 }))[2].trend).toBe("better");
+    expect(measures(d({ change_failure_rate: 0.2 }), d({ change_failure_rate: 0 }))[2].trend).toBe("worse");
+    expect(measures(d({ change_failure_rate: 0 }), d({ change_failure_rate: 0 }))[2].trend).toBe("same");
+  });
   it("label what needs change and incident records", () => {
     const r = measures(d({ time_to_restore_median_s: 0, failures: 2 }), null)[3];
     expect(r.value).toBe("");
