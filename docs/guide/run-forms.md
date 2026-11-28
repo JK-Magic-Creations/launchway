@@ -161,3 +161,7 @@ The calls are stateless, check the caller's permissions, and send only the optio
 ## What this slice does not do
 
 Some of what a form could be is not built yet: sections, columns and a step-by-step wizard (fields are one list, shown or hidden); asking for a lookup of a repository other than the pipeline's own, Helm charts, Kubernetes clusters, users and groups, work items, files in a path, artifacts and secret names as built-in sources (write them as a [lookup step](#code-behind-a-form) for now); a check of one field by your own code before the form is sent; key-value lists and file upload; and forms kept as their own versioned objects that several pipelines use. The form definition and the calls above are the model they will fit into.
+
+## Answering an input step in the web interface
+
+A Flight that reaches an `input` step waits, and its page shows a card with the same generated form, the time left to answer and what happens if nobody does (`on_timeout`). The same card is in **Activity, Waiting for a decision**, where **Waiting on me** keeps only what this person may decide or answer. The answer is checked again by the server and any refusal is shown on its field.

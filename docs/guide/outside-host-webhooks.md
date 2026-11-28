@@ -30,6 +30,8 @@ A repository's webhook is one of:
   is not allowed to administer webhooks on the repository (the host's own words are shown, without the token).
 - **orphan**: the Repository is gone and the hook is still on the host; removal is being retried.
 
+In the web interface the status is on the Repository's **Code host** page (with **Make the webhook again** and **Re-key**, for administrators) and on **Settings, Git hosts**, which lists every repository of a connection.
+
 ```sh
 launchway repos outside show payments        # the Flight, with its webhook's status
 launchway repos host webhooks github-prod    # every repository of a connection
