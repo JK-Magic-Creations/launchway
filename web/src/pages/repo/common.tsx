@@ -7,7 +7,8 @@ import { forgeApi, type HostedRepo } from "../../forgeApi";
 import { ErrorBox, Link } from "../../components/ui";
 import { codeHref, type RefInfo, browseApi } from "../../browseApi";
 import { onLink } from "../../router";
-import { RepoTabs, type RepoTabId } from "../../components/RepoTabs";
+import { RepoTabs, TAB_LABEL, PARENT_TAB, type RepoTabId, type TabCounts } from "../../components/RepoTabs";
+import { projectsApi } from "../../projectsApi";
 import { ActionPicture, type ActionIcon } from "./icons";
 import { useMe, canOperate } from "../../auth";
 import { StartDialog } from "../../components/StartRun";
@@ -16,7 +17,7 @@ import { useCrumbLabel } from "../../nav/crumbs";
 import { repoListApi, rowFavorite } from "../../repoListApi";
 import { recordVisit, rowStatus } from "../../repoListLogic";
 import { CloneBox } from "../Repositories";
-import { useLinked, useProject } from "./linked";
+import { useLinked, useProject, useProjectRuns } from "./linked";
 import "../../styles/code.css";
 import "../../styles/repolist.css";
 import { BtnSm, SpanFaintSmall, SpanMono } from "../../kit/bits";
@@ -98,18 +99,27 @@ export function IconAction({ icon, label, href, download, onClick }: { icon: Act
 
 export type RepoTab = RepoTabId;
 
-/** The head every page of one repository has: its name and health, the Project it is filed in, its default branch and
- * host, and what a person does with it at once: follow it, run its pipeline, clone it. */
+/** The head every page of one repository has: its name and health, then one line (the Project it is filed in, its
+ * default branch, its host), and what a person does with it at once: follow it, run its pipeline, clone it. */
 export function RepoHeader({ path }: { path: string }) {
   const me = useMe();
   const linked = useLinked(path);
   const project = useProject(linked.project);
   const [starting, setStarting] = useState(false);
   const [cloning, setCloning] = useState(false);
+  const [mayAssign, setMayAssign] = useState(false);
   const { repo } = useRepo(path);
   useCrumbLabel(path);
   useEffect(() => { recordVisit(linked.project || path); }, [linked.project, path]);
   const row = linked.row;
+  // Only a person who may manage Projects is offered the move, and only for a repository no Project holds.
+  const unfiled = linked.loaded && !!row && !row.project;
+  useEffect(() => {
+    if (!unfiled) return;
+    let live = true;
+    projectsApi.list().then((l) => { if (live) setMayAssign(!!l.may_manage); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [unfiled]);
   const st = row ? rowStatus(row) : null;
   const star = async () => {
     if (!row) return;
@@ -121,19 +131,19 @@ export function RepoHeader({ path }: { path: string }) {
   return (
     <header className="phead repo-head">
       <div className="t">
-        <div className="eyebrow"><Link href="/repositories">Repositories</Link> › {path.split("/")[0]}</div>
         <h1>{name} {st && <span className={`vchip ${st.state === "idle" ? "" : st.state}`}>{st.word}</span>}</h1>
         <p className="sentence repo-facts">
-          {row?.project ? <Link href={`/units/${encodeURIComponent(row.project)}`} className="rl-tag home">{row.project_name || row.project}</Link> : <span className="rl-tag">unassigned</span>}
-          <span>default branch <SpanMono>{repo?.default_branch ?? row?.default_branch ?? "main"}</SpanMono></span>
-          <span>host {row?.host ?? "Launchway"}</span>
-          {repo && <span>{repo.visibility}{repo.mirror ? ", a mirror" : ""}{repo.archived ? ", archived" : ""}</span>}
+          {row?.project ? <Link href={`/units/${encodeURIComponent(row.project)}`} className="rl-tag home">{row.project_name || row.project}</Link>
+            : linked.loaded ? <><span className="rl-tag">No Project</span>{mayAssign && <a href="/units/organize" onClick={onLink} className="rl-assign" aria-label={`Assign ${name} to a Project`}>Assign</a>}</> : null}
+          <span><SpanMono>{repo?.default_branch ?? row?.default_branch ?? "main"}</SpanMono></span>
+          <span>hosted on {row?.host ?? "Launchway"}</span>
+          {repo && (repo.mirror || repo.archived) && <span>{[repo.mirror ? "a mirror" : "", repo.archived ? "archived" : ""].filter(Boolean).join(", ")}</span>}
         </p>
       </div>
       <div className="acts">
         {row && <button type="button" className="btn" aria-pressed={row.starred} onClick={star}>{row.starred ? "★ Starred" : "☆ Star"}</button>}
-        {project && canOperate(me, project.name) && <button type="button" className="btn btn-primary" onClick={() => setStarting(true)}>Run pipeline</button>}
-        {repo && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setCloning(true)}>Clone</button>}
+        {project && canOperate(me, project.name) && <button type="button" className="btn" onClick={() => setStarting(true)}>Run pipeline</button>}
+        {repo && <button type="button" className="btn btn-primary" aria-haspopup="dialog" onClick={() => setCloning(true)}>Clone <span aria-hidden="true">▾</span></button>}
       </div>
       {starting && project && <StartDialog project={project} onClose={() => setStarting(false)} />}
       {cloning && repo && <Dialog label="Clone this repository" onClose={() => setCloning(false)}><CloneBox repo={repo} /><div className="dialog-actions"><button type="button" className="btn" onClick={() => setCloning(false)}>Close</button></div></Dialog>}
@@ -141,22 +151,36 @@ export function RepoHeader({ path }: { path: string }) {
   );
 }
 
-/** The frame every page of a repository has: its head, the tabs, and the page's own title and sentence. */
+/** The frame every page of a repository has: its head, the tabs with their counts, and the page's own sentence. A page
+ * whose title is only the name of its tab keeps that title for screen readers and does not show it twice. */
 export function RepoFrame({ path, tab, title, sentence, actions, error, children }: {
   path: string; tab: RepoTab; title: ReactNode; sentence?: ReactNode; actions?: ReactNode; error?: unknown; children: ReactNode;
 }) {
+  const counts = useTabCounts(path);
+  const same = typeof title === "string" && title === TAB_LABEL[PARENT_TAB[tab] ?? tab];
   return (
     <div className="page code-page">
       <RepoHeader path={path} />
-      <RepoTabs path={path} on={tab} />
-      <div className="repo-sub">
-        <div><h2 className="h-md">{title}</h2>{sentence && <p className="sentence">{sentence}</p>}</div>
-        {actions && <div className="acts">{actions}</div>}
-      </div>
+      <RepoTabs path={path} on={tab} counts={counts} />
+      {same && <h2 className="sr-only">{title}</h2>}
+      {(!same || sentence || actions) && (
+        <div className="repo-sub">
+          {(!same || sentence) && <div>{!same && <h2 className="h-md">{title}</h2>}{sentence && <p className="sentence">{sentence}</p>}</div>}
+          {actions && <div className="acts">{actions}</div>}
+        </div>
+      )}
       <ErrorBox error={error} />
       <ErrorBoundary name="This part of the repository page" resetKey={path + tab}>{children}</ErrorBoundary>
     </div>
   );
+}
+
+/** The numbers beside the tabs: open pull requests, and the findings of the newest scan. Nothing shows until it is known. */
+function useTabCounts(path: string): TabCounts {
+  const linked = useLinked(path);
+  const runs = useProjectRuns(linked.project, 60000);
+  const c = runs.data?.find((r) => r.findings)?.findings;
+  return { pulls: linked.row?.open_pulls || undefined, security: c ? c.critical + c.high + c.medium + c.low || undefined : undefined };
 }
 
 /** A path as links: the repository, then each folder. */

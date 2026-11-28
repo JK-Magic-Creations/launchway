@@ -16,6 +16,7 @@ import { RepoFrame, useRepo } from "./common";
 import { useLinked, useProject, useProjectRuns } from "./linked";
 import { groupOf, pullCycleHours, span, type SecurityGroup } from "./stats";
 import { CutReleaseButton } from "../../components/CutRelease";
+import "./overview.css";
 
 /** Nothing runs for this repository yet: said once, with the way to make something run. */
 function NoPipeline({ what }: { what: string }) {
@@ -204,11 +205,11 @@ function TestsPanel({ project }: { project: string }) {
       {t && withTests.length === 0 && <Sheet><EmptyState title="No test report yet">A step that reports its test results (JUnit, TRX and others) makes them appear here. <Link href={`/projects/${encodeURIComponent(project)}/tests`}>How to report tests</Link></EmptyState></Sheet>}
       {t && withTests.length > 0 && (
         <>
-          <div className="hgrid">
-            <section className="w s"><div className="wh"><h2>Pass rate</h2></div><div className="big">{rate}%</div><div className="wmuted">{last!.passed} of {last!.total} in the last report</div></section>
-            <section className="w s"><div className="wh"><h2>Line coverage</h2></div><div className="big">{cov.length ? `${cov[cov.length - 1].toFixed(0)}%` : "—"}</div><div className="wmuted">{cov.length > 1 ? `${cov.length} reports: ${cov.map((x) => Math.round(x)).slice(-8).join(" → ")}` : "no coverage report"}</div></section>
-            <section className="w s"><div className="wh"><h2>Flaky tests</h2></div><div className="big">{t.flaky.length}</div><div className="wmuted">that passed on a retry</div></section>
-            <section className="w s"><div className="wh"><h2>Slowest suite</h2></div><div className="big">{t.slowest[0] ? span((t.slowest[0].avg_ms ?? 0) / 1000) : "—"}</div><div className="wmuted">{t.slowest[0]?.name ?? ""}</div></section>
+          <div className="ov-grid ov-plain">
+            <section className="ov-card"><div className="ov-h"><h2>Pass rate</h2></div><div className="ov-big">{rate}%</div><div className="ov-muted">{last!.passed} of {last!.total} in the last report</div></section>
+            <section className="ov-card"><div className="ov-h"><h2>Line coverage</h2></div><div className="ov-big">{cov.length ? `${cov[cov.length - 1].toFixed(0)}%` : "—"}</div><div className="ov-muted">{cov.length > 1 ? `${cov.length} reports: ${cov.map((x) => Math.round(x)).slice(-8).join(" → ")}` : "no coverage report"}</div></section>
+            <section className="ov-card"><div className="ov-h"><h2>Flaky tests</h2></div><div className="ov-big">{t.flaky.length}</div><div className="ov-muted">that passed on a retry</div></section>
+            <section className="ov-card"><div className="ov-h"><h2>Slowest suite</h2></div><div className="ov-big">{t.slowest[0] ? span((t.slowest[0].avg_ms ?? 0) / 1000) : "—"}</div><div className="ov-muted">{t.slowest[0]?.name ?? ""}</div></section>
           </div>
           <Sheet title="Flaky tests">
             {t.flaky.length === 0 ? <p className="sh-b faint">None.</p> : <ul className="rowlist">{t.flaky.slice(0, 8).map((x) => <li key={x.key}><div className="main"><div className="nm">{x.name}</div><div className="sb">{x.suite}</div></div><div className="cell faint small">{x.failures ?? 0} failures in {x.runs}</div></li>)}</ul>}
@@ -249,13 +250,13 @@ function InsightsPanel({ project, path }: { project: string; path: string }) {
       <ErrorBox error={error} />
       {!ins && !error && <div className="loading" role="status">Loading…</div>}
       {ins && (
-        <div className="hgrid">
-          <section className="w s"><div className="wh"><h2>Deployment frequency</h2></div><div className="big">{d ? d.frequency_per_week.toFixed(1) : "—"}</div><div className="wmuted">launches a week</div></section>
-          <section className="w s"><div className="wh"><h2>Lead time</h2></div><div className="big">{d ? hours(d.lead_time_median_s) : "—"}</div><div className="wmuted">commit to launch, median</div></section>
-          <section className="w s"><div className="wh"><h2>Change failure rate</h2></div><div className="big">{d && d.launches ? `${Math.round(d.change_failure_rate * 100)}%` : "—"}</div><div className="wmuted">of launches</div></section>
-          <section className="w s"><div className="wh"><h2>Time to restore</h2></div><div className="big">{d ? hours(d.time_to_restore_median_s) : "—"}</div><div className="wmuted">median</div></section>
-          <section className="w s"><div className="wh"><h2>{terms().say("{Run}")} success</h2></div><div className="big">{ins.runs ? `${Math.round(ins.success_rate * 100)}%` : "—"}</div><div className="wmuted">{ins.runs} Flights, median {span(ins.duration_p50_s)}</div></section>
-          <section className="w s"><div className="wh"><h2>Pull request cycle</h2></div><div className="big">{cycle ? (cycle >= 48 ? `${(cycle / 24).toFixed(1)} days` : `${cycle.toFixed(1)} h`) : "—"}</div><div className="wmuted">open to merged, median</div></section>
+        <div className="ov-grid ov-plain">
+          <section className="ov-card"><div className="ov-h"><h2>Deployment frequency</h2></div><div className="ov-big">{d ? d.frequency_per_week.toFixed(1) : "—"}</div><div className="ov-muted">launches a week</div></section>
+          <section className="ov-card"><div className="ov-h"><h2>Lead time</h2></div><div className="ov-big">{d ? hours(d.lead_time_median_s) : "—"}</div><div className="ov-muted">commit to launch, median</div></section>
+          <section className="ov-card"><div className="ov-h"><h2>Change failure rate</h2></div><div className="ov-big">{d && d.launches ? `${Math.round(d.change_failure_rate * 100)}%` : "—"}</div><div className="ov-muted">of launches</div></section>
+          <section className="ov-card"><div className="ov-h"><h2>Time to restore</h2></div><div className="ov-big">{d ? hours(d.time_to_restore_median_s) : "—"}</div><div className="ov-muted">median</div></section>
+          <section className="ov-card"><div className="ov-h"><h2>{terms().say("{Run}")} success</h2></div><div className="ov-big">{ins.runs ? `${Math.round(ins.success_rate * 100)}%` : "—"}</div><div className="ov-muted">{ins.runs} Flights, median {span(ins.duration_p50_s)}</div></section>
+          <section className="ov-card"><div className="ov-h"><h2>Pull request cycle</h2></div><div className="ov-big">{cycle ? (cycle >= 48 ? `${(cycle / 24).toFixed(1)} days` : `${cycle.toFixed(1)} h`) : "—"}</div><div className="ov-muted">open to merged, median</div></section>
         </div>
       )}
       {ins && !d && <p className="faint small">The delivery measures appear once a Flight of this repository launches to an environment.</p>}
@@ -278,9 +279,9 @@ export function SecurityTiles({ project }: { project: string }) {
     return m;
   }, [open]);
   return (
-    <div className="hgrid" aria-label="Open findings by kind of check">
+    <div className="ov-grid ov-plain" aria-label="Open findings by kind of check">
       {GROUPS.filter(([g]) => g !== "other" || counts.other > 0).map(([g, label]) => (
-        <section key={g} className="w s" data-tile={g}><div className="wh"><h2>{label}</h2></div><div className="big">{open ? counts[g] : "…"}</div><div className="wmuted">open</div></section>
+        <section key={g} className="ov-card" data-tile={g}><div className="ov-h"><h2>{label}</h2></div><div className="ov-big">{open ? counts[g] : "…"}</div><div className="ov-muted">open</div></section>
       ))}
     </div>
   );

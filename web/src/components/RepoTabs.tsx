@@ -9,18 +9,21 @@ const TABS: [string, string, string][] = [
   ["pulls", "Pull requests", "pulls"], ["pipelines", "Pipelines", "pipelines"], ["flights", "Flights", "flights"], ["releases", "Releases", "releases"],
   ["security", "Security", "security"], ["tests", "Tests", "tests"], ["insights", "Insights", "insights"], ["settings", "Settings", "settings"],
 ];
-const PARENT: Partial<Record<RepoTabId, string>> = { tags: "branches", search: "code", dependencies: "insights", graph: "insights", mirrors: "settings", history: "settings" };
+export const PARENT_TAB: Partial<Record<RepoTabId, string>> = { tags: "branches", search: "code", dependencies: "insights", graph: "insights", mirrors: "settings", history: "settings" };
+
+export const TAB_LABEL: Record<string, string> = Object.fromEntries(TABS.map(([id, label]) => [id, label]));
+export interface TabCounts { pulls?: number; security?: number }
 
 /** The one tab bar of a repository: every page of it shows the same tabs, so no page is a dead end. */
-export function RepoTabs({ path, on }: { path: string; on?: RepoTabId }) {
-  const lit = on ? (PARENT[on] ?? on) : "";
+export function RepoTabs({ path, on, counts }: { path: string; on?: RepoTabId; counts?: TabCounts }) {
+  const lit = on ? (PARENT_TAB[on] ?? on) : "";
   return (
     <nav className="tabs" aria-label="Repository">
       {TABS.map(([id, label, sub]) => {
         const href = `/repositories/${path}${sub ? "/" + sub : ""}`;
         return (
           <a key={id} href={href} className={"tab" + (lit === id ? " tab-on" : "")} aria-current={lit === id ? "page" : undefined}
-            onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); navigate(href); } }}>{label}</a>
+            onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); navigate(href); } }}>{label}{counts && (id === "pulls" || id === "security") && counts[id] ? <span className="tab-n"> {counts[id]}</span> : null}</a>
         );
       })}
     </nav>
