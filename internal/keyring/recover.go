@@ -18,7 +18,7 @@ type Orphan struct {
 // FindOrphans lists the key-encryption keys (not retired) that neither the
 // primary holder nor a previous one can open. It reads only. A database with
 // no installation id has no keys, so nothing is orphaned.
-func FindOrphans(ctx context.Context, db DB, primary Holder, previous []Holder) ([]Orphan, error) {
+func FindOrphans(ctx context.Context, db DB, keys KeyStore, primary Holder, previous []Holder) ([]Orphan, error) {
 	if primary == nil {
 		return nil, ErrNoRootKey
 	}
@@ -46,11 +46,11 @@ func FindOrphans(ctx context.Context, db DB, primary Holder, previous []Holder) 
 			return nil, err
 		}
 		o := Orphan{Version: r.Version, Holder: r.Holder, CreatedAt: r.CreatedAt}
-		var n int64
-		if err := db.QueryRow(ctx, `SELECT count(*) FROM encryption_deks WHERE kek_version = ?`, int64(r.Version)).Scan(&n); err != nil {
+		n, err := keys.CountDEKsUnder(ctx, "", r.Version)
+		if err != nil {
 			return nil, err
 		}
-		o.DataKeys = int(n)
+		o.DataKeys = n
 		out = append(out, o)
 	}
 	return out, nil
@@ -58,8 +58,8 @@ func FindOrphans(ctx context.Context, db DB, primary Holder, previous []Holder) 
 
 // DiscardOrphan removes a key-encryption key and the data keys wrapped by it.
 // The caller has proved that nothing is sealed under them.
-func DiscardOrphan(ctx context.Context, db DB, version uint32) error {
-	if _, err := db.Exec(ctx, `DELETE FROM encryption_deks WHERE kek_version = ?`, int64(version)); err != nil {
+func DiscardOrphan(ctx context.Context, db DB, keys KeyStore, version uint32) error {
+	if err := keys.DeleteDEKsUnder(ctx, "", version); err != nil {
 		return err
 	}
 	if _, err := db.Exec(ctx, `DELETE FROM encryption_keks WHERE version = ?`, int64(version)); err != nil {

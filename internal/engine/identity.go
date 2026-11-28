@@ -38,7 +38,9 @@ func (e *Engine) SignIn(user string, groups []string, profile Profile, sessionHa
 }
 
 // SessionByHash looks a session up. It returns ErrNotFound if there is none.
-func (e *Engine) SessionByHash(hash string) (*Session, error) { return e.SessionByHashIn(e.scope0(), hash) }
+func (e *Engine) SessionByHash(hash string) (*Session, error) {
+	return e.SessionByHashIn(e.scope0(), hash)
+}
 
 // SessionByHashIn is SessionByHash inside one Organization: a session of another Organization is not found.
 func (e *Engine) SessionByHashIn(sc store.Scope, hash string) (*Session, error) {

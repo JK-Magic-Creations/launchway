@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"database/sql"
+
+	"github.com/jk-magic-creations/launchway/internal/keyring"
 )
 
 // Database is the engine's database as other packages (the forge's store)
@@ -17,6 +19,9 @@ type Database struct {
 
 // Database returns the engine's database.
 func (e *Engine) Database() *Database { return &Database{d: e.db, e: e} }
+
+// KeyStore is where the keyring keeps the data keys and the Organizations' key-encryption keys (internal/store).
+func (db *Database) KeyStore() keyring.KeyStore { return keyStore{db.e.wall.keys} }
 
 // SQL is the underlying handle, for stores that take a *sql.DB (the database
 // blob store).

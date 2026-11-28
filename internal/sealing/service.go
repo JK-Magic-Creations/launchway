@@ -17,6 +17,8 @@ import (
 // DB is the database as the engine offers it (engine.Database).
 type DB interface {
 	keyring.DB
+	// KeyStore is where the data keys and the Organizations' key-encryption keys are kept.
+	KeyStore() keyring.KeyStore
 	// WriteLock serializes this process's writers on SQLite (a no-op on PostgreSQL).
 	WriteLock() func()
 	Postgres() bool
@@ -128,7 +130,7 @@ func Start(ctx context.Context, o Options) (*Service, error) {
 		s.keys = keyring.Disabled{}
 		return s, nil
 	}
-	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Audit: o.Audit, Now: o.Now})
+	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Audit: o.Audit, Now: o.Now, Keys: o.DB.KeyStore()})
 	if err != nil {
 		return nil, s.wrongKeyHelp(ctx, o.Holder, o.Previous, err)
 	}
@@ -174,7 +176,7 @@ func Inspect(ctx context.Context, o Options) (*Service, error) {
 	case o.Holder == nil:
 		return nil, ErrDatabaseEncrypted
 	}
-	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Now: o.Now})
+	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Now: o.Now, Keys: o.DB.KeyStore()})
 	if err != nil {
 		return nil, s.wrongKeyHelp(ctx, o.Holder, o.Previous, err)
 	}

@@ -61,7 +61,13 @@ type Options struct {
 	// Audit records an Event; nil: none.
 	Audit func(context.Context, Event)
 	Now   func() time.Time
+	// Keys is where the data keys and the Organizations' key-encryption keys are kept (required, unless the DB given
+	// to Open is itself a KeyStore).
+	Keys KeyStore
 }
+
+// ErrNoKeyStore is returned by Open without Options.Keys.
+var ErrNoKeyStore = errors.New("the keyring needs a KeyStore for the data keys")
 
 type kekRow struct {
 	Version   uint32
@@ -71,7 +77,7 @@ type kekRow struct {
 	Retired   int64
 }
 
-// DEKRow is a data key as stored (wrapped; never the key).
+// DEKRow is a data key as stored (wrapped; never the key). Org is "" for the default Organization.
 type DEKRow struct {
 	Purpose, Org string
 	Version      uint32
@@ -84,6 +90,12 @@ type dekID struct {
 	version      uint32
 }
 
+// baseKEKID names one of an Organization's key-encryption keys.
+type baseKEKID struct {
+	org     string
+	version uint32
+}
+
 type latest struct {
 	version uint32
 	at      time.Time
@@ -92,6 +104,7 @@ type latest struct {
 // Keyring holds the unwrapped keys in memory and seals and opens values.
 type Keyring struct {
 	db           DB
+	keys         KeyStore
 	primary      Holder
 	previous     []Holder
 	installation string
@@ -103,7 +116,9 @@ type Keyring struct {
 	curKEK   uint32
 	deks     map[dekID][]byte
 	latest   map[[2]string]latest
-	rewrapNd bool // a key was opened only with a previous holder
+	baseKEKs map[baseKEKID][]byte // the Organizations' key-encryption keys, unwrapped, as they are used
+	curBase  map[string]uint32    // the newest version of each Organization's key-encryption key this process knows
+	rewrapNd bool                 // a key was opened only with a previous holder
 }
 
 // latestTTL is how long a server keeps using the data key version it last
@@ -127,8 +142,18 @@ func Open(ctx context.Context, db DB, holder Holder, o Options) (*Keyring, error
 	if holder == nil {
 		return nil, ErrNoRootKey
 	}
-	k := &Keyring{db: db, primary: holder, previous: o.Previous, audit: o.Audit, now: o.Now,
-		keks: map[uint32][]byte{}, deks: map[dekID][]byte{}, latest: map[[2]string]latest{}}
+	if o.Keys == nil {
+		// A database handle that is itself a KeyStore (the tests') serves for both.
+		if ks, ok := db.(KeyStore); ok {
+			o.Keys = ks
+		}
+	}
+	if o.Keys == nil {
+		return nil, ErrNoKeyStore
+	}
+	k := &Keyring{db: db, keys: o.Keys, primary: holder, previous: o.Previous, audit: o.Audit, now: o.Now,
+		keks: map[uint32][]byte{}, deks: map[dekID][]byte{}, latest: map[[2]string]latest{},
+		baseKEKs: map[baseKEKID][]byte{}, curBase: map[string]uint32{}}
 	if k.now == nil {
 		k.now = time.Now
 	}
@@ -243,15 +268,19 @@ func (k *Keyring) createKEK(ctx context.Context, version uint32) error {
 // unwrapKEK opens a stored key-encryption key with the primary holder, or
 // with a previous one. viaPrevious says the primary could not.
 func (k *Keyring) unwrapKEK(ctx context.Context, r kekRow) (key []byte, viaPrevious bool, err error) {
-	wrapped, derr := base64.RawStdEncoding.DecodeString(r.Wrapped)
+	return k.unwrapWith(ctx, r.Holder, r.Wrapped, k.kekAAD(r.Version), fmt.Sprintf("key version %d", r.Version))
+}
+
+// unwrapWith opens a key that a root key holder wrapped, with the primary holder or a previous one.
+func (k *Keyring) unwrapWith(ctx context.Context, holder, wrappedB64 string, aad []byte, what string) (key []byte, viaPrevious bool, err error) {
+	wrapped, derr := base64.RawStdEncoding.DecodeString(wrappedB64)
 	if derr != nil {
 		return nil, false, &ErrWrongKey{Detail: "a stored key is damaged"}
 	}
-	aad := k.kekAAD(r.Version)
 	var kinds []string
 	for i, h := range append([]Holder{k.primary}, k.previous...) {
 		kinds = append(kinds, h.Kind())
-		if h.Kind() != r.Holder {
+		if h.Kind() != holder {
 			continue
 		}
 		if key, err := h.Unwrap(ctx, wrapped, aad); err == nil {
@@ -259,11 +288,11 @@ func (k *Keyring) unwrapKEK(ctx context.Context, r kekRow) (key []byte, viaPrevi
 		}
 	}
 	for _, kind := range kinds {
-		if kind == r.Holder {
-			return nil, false, &ErrWrongKey{Detail: "key version " + fmt.Sprint(r.Version) + " was wrapped by a " + r.Holder + " root key, and the one configured is not it"}
+		if kind == holder {
+			return nil, false, &ErrWrongKey{Detail: what + " was wrapped by a " + holder + " root key, and the one configured is not it"}
 		}
 	}
-	return nil, false, &ErrWrongKey{Detail: "this database's keys are held by a " + r.Holder + " root key, but this server is configured with a " + k.primary.Kind() + " one"}
+	return nil, false, &ErrWrongKey{Detail: "this database's keys are held by a " + holder + " root key, but this server is configured with a " + k.primary.Kind() + " one"}
 }
 
 // u32 reads a version number stored as a 64-bit integer; versions start at 1
@@ -324,7 +353,8 @@ func (k *Keyring) kekByVersion(ctx context.Context, v uint32) ([]byte, error) {
 	return nil, fmt.Errorf("key-encryption key version %d is not in the database", v)
 }
 
-// dek returns the data key, unwrapping it from the database on first use.
+// dek returns the data key, unwrapping it from the database on first use. The default Organization's data keys are
+// wrapped by the installation's key-encryption keys; any other Organization's by its own.
 func (k *Keyring) dek(ctx context.Context, purpose, org string, version uint32) ([]byte, error) {
 	id := dekID{purpose, org, version}
 	k.mu.Lock()
@@ -333,21 +363,23 @@ func (k *Keyring) dek(ctx context.Context, purpose, org string, version uint32) 
 	if ok {
 		return key, nil
 	}
-	var kv int64
-	var wrapped string
-	err := k.db.QueryRow(ctx, `SELECT kek_version, wrapped FROM encryption_deks WHERE purpose = ? AND org = ? AND version = ?`,
-		purpose, org, int64(version)).Scan(&kv, &wrapped)
-	if errors.Is(err, sql.ErrNoRows) {
+	rec, found, err := k.keys.DEK(ctx, org, purpose, version)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
 		return nil, fmt.Errorf("the data key for %s version %d is not in the database (is this the database the value came from?)", purpose, version)
 	}
+	var kek []byte
+	if org == "" {
+		kek, err = k.kekByVersion(ctx, rec.KEKVersion)
+	} else {
+		kek, err = k.baseKEKByVersion(ctx, org, rec.KEKVersion)
+	}
 	if err != nil {
 		return nil, err
 	}
-	kek, err := k.kekByVersion(ctx, u32(kv))
-	if err != nil {
-		return nil, err
-	}
-	raw, err := base64.RawStdEncoding.DecodeString(wrapped)
+	raw, err := base64.RawStdEncoding.DecodeString(rec.Wrapped)
 	if err != nil {
 		return nil, errors.New("a stored data key is damaged")
 	}
@@ -368,12 +400,11 @@ func (k *Keyring) newestDEK(ctx context.Context, purpose, org string) (uint32, [
 	l, ok := k.latest[lk]
 	k.mu.Unlock()
 	if !ok || k.now().Sub(l.at) > latestTTL {
-		var top sql.NullInt64
-		if err := k.db.QueryRow(ctx, `SELECT MAX(version) FROM encryption_deks WHERE purpose = ? AND org = ?`, purpose, org).Scan(&top); err != nil {
+		v, have, err := k.keys.NewestDEK(ctx, org, purpose)
+		if err != nil {
 			return 0, nil, err
 		}
-		v := u32(top.Int64)
-		if !top.Valid {
+		if !have {
 			if err := k.createDEK(ctx, purpose, org, 1); err != nil {
 				return 0, nil, err
 			}
@@ -393,23 +424,132 @@ func (k *Keyring) createDEK(ctx context.Context, purpose, org string, version ui
 	if err != nil {
 		return err
 	}
-	if mv, err := k.maxKEKVersion(ctx); err == nil && mv > 0 {
-		if _, err := k.kekByVersion(ctx, mv); err == nil {
-			k.mu.Lock()
-			if mv > k.curKEK {
-				k.curKEK = mv
+	var kv uint32
+	var kek []byte
+	if org == "" {
+		if mv, err := k.maxKEKVersion(ctx); err == nil && mv > 0 {
+			if _, err := k.kekByVersion(ctx, mv); err == nil {
+				k.mu.Lock()
+				if mv > k.curKEK {
+					k.curKEK = mv
+				}
+				k.mu.Unlock()
 			}
-			k.mu.Unlock()
 		}
+		kv, kek = k.currentKEK()
+	} else if kv, kek, err = k.currentBaseKEK(ctx, org); err != nil {
+		return err
 	}
-	kv, kek := k.currentKEK()
 	wrapped, err := (&localHolder{key: kek}).Wrap(ctx, key, k.dekAAD(purpose, org, version))
 	if err != nil {
 		return err
 	}
-	_, err = k.db.Exec(ctx, `INSERT INTO encryption_deks(purpose, org, version, kek_version, wrapped, created_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(purpose, org, version) DO NOTHING`, purpose, org, int64(version), int64(kv), base64.RawStdEncoding.EncodeToString(wrapped), k.now().UnixMilli())
-	return err
+	return k.keys.PutDEK(ctx, DEKRecord{Org: org, Purpose: purpose, Version: version, KEKVersion: kv,
+		Wrapped: base64.RawStdEncoding.EncodeToString(wrapped), CreatedAt: k.now().UnixMilli()})
+}
+
+// ---- the Organizations' key-encryption keys ----
+
+// baseKEKAAD is the authenticated data of an Organization's key-encryption key: the installation, the Organization and
+// the version, so that one Organization's key cannot be put in another's place.
+func (k *Keyring) baseKEKAAD(org string, version uint32) []byte {
+	out := []byte("launchway/basekek/v1\x00" + k.installation + "\x00" + org + "\x00")
+	return binary.BigEndian.AppendUint32(out, version)
+}
+
+// currentBaseKEK returns the newest key-encryption key of an Organization, making the first one (wrapped by the root
+// key) when it has none.
+func (k *Keyring) currentBaseKEK(ctx context.Context, org string) (uint32, []byte, error) {
+	rows, err := k.keys.BaseKEKs(ctx, org)
+	if err != nil {
+		return 0, nil, err
+	}
+	var top uint32
+	for _, r := range rows {
+		if r.Retired == 0 && r.Version > top {
+			top = r.Version
+		}
+	}
+	if top == 0 {
+		if err := k.createBaseKEK(ctx, org, 1); err != nil {
+			return 0, nil, err
+		}
+		top = 1
+		k.emit(ctx, Event{Action: "encryption.base_key_created", Target: "base/" + org, Outcome: "ok",
+			Detail: "a key-encryption key was created for an Organization under the " + k.primary.Kind() + " root key"})
+	}
+	key, err := k.baseKEKByVersion(ctx, org, top)
+	if err != nil {
+		return 0, nil, err
+	}
+	return top, key, nil
+}
+
+// createBaseKEK makes an Organization's key-encryption key `version` under the primary holder. If another server
+// inserted that version first, theirs stands.
+func (k *Keyring) createBaseKEK(ctx context.Context, org string, version uint32) error {
+	key, err := NewRandomKey()
+	if err != nil {
+		return err
+	}
+	wrapped, err := k.primary.Wrap(ctx, key, k.baseKEKAAD(org, version))
+	if err != nil {
+		return fmt.Errorf("the %s root key could not wrap a new key: %w", k.primary.Kind(), err)
+	}
+	return k.keys.PutBaseKEK(ctx, BaseKEKRecord{Org: org, Version: version, Holder: k.primary.Kind(),
+		Wrapped: base64.RawStdEncoding.EncodeToString(wrapped), CreatedAt: k.now().UnixMilli()})
+}
+
+// baseKEKByVersion returns an Organization's key-encryption key, opening it with the root key on first use.
+func (k *Keyring) baseKEKByVersion(ctx context.Context, org string, version uint32) ([]byte, error) {
+	id := baseKEKID{org, version}
+	k.mu.Lock()
+	key, ok := k.baseKEKs[id]
+	k.mu.Unlock()
+	if ok {
+		return key, nil
+	}
+	rows, err := k.keys.BaseKEKs(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.Version != version {
+			continue
+		}
+		key, viaPrevious, err := k.unwrapWith(ctx, r.Holder, r.Wrapped, k.baseKEKAAD(org, version), fmt.Sprintf("an Organization's key version %d", version))
+		if err != nil {
+			return nil, err
+		}
+		k.mu.Lock()
+		k.baseKEKs[id] = key
+		k.rewrapNd = k.rewrapNd || viaPrevious
+		k.mu.Unlock()
+		return key, nil
+	}
+	return nil, fmt.Errorf("the key-encryption key of this Organization (version %d) is not in the database: it was destroyed, or this is not the database the value came from", version)
+}
+
+// ForgetBase drops what this process holds of an Organization's keys, after they were destroyed or rotated elsewhere.
+func (k *Keyring) ForgetBase(org string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for id := range k.baseKEKs {
+		if id.org == org {
+			delete(k.baseKEKs, id)
+		}
+	}
+	for id := range k.deks {
+		if id.org == org {
+			delete(k.deks, id)
+		}
+	}
+	for lk := range k.latest {
+		if lk[1] == org {
+			delete(k.latest, lk)
+		}
+	}
+	delete(k.curBase, org)
 }
 
 // Seal seals plain for the place b names, with the newest data key.

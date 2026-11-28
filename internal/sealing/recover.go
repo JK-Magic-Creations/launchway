@@ -30,7 +30,7 @@ type RecoverReport struct {
 func Recoverable(ctx context.Context, db DB, holder keyring.Holder, previous []keyring.Holder) (RecoverReport, error) {
 	var r RecoverReport
 	var err error
-	if r.Orphans, err = keyring.FindOrphans(ctx, db, holder, previous); err != nil {
+	if r.Orphans, err = keyring.FindOrphans(ctx, db, db.KeyStore(), holder, previous); err != nil {
 		return r, err
 	}
 	s := &Service{db: db, kdb: locked{db}, now: time.Now, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
@@ -103,7 +103,7 @@ func Recover(ctx context.Context, o Options, confirm bool) (RecoverReport, error
 	}
 	var vs []string
 	for _, orp := range r.Orphans {
-		if err := keyring.DiscardOrphan(ctx, s.kdb, orp.Version); err != nil {
+		if err := keyring.DiscardOrphan(ctx, s.kdb, s.db.KeyStore(), orp.Version); err != nil {
 			return r, err
 		}
 		vs = append(vs, fmt.Sprint(orp.Version))

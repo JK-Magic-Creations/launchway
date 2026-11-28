@@ -8,6 +8,9 @@ import (
 	"log/slog"
 	"net/url"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/keyring"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Inspected is a database opened for reading by a tool (`launchway doctor`)
@@ -66,3 +69,9 @@ func (i *Inspected) WriteLock() func() { return func() {} }
 
 // Postgres reports whether the database is PostgreSQL.
 func (i *Inspected) Postgres() bool { return i.d.pg }
+
+// KeyStore is where the keyring's data keys are read from, on the database as it is.
+func (i *Inspected) KeyStore() keyring.KeyStore {
+	env := &store.Env{DB: dbxConn{i.d}, PG: i.d.pg}
+	return keyStore{store.NewKeys(env, store.NewRegistry(env, false))}
+}
