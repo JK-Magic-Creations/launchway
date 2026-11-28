@@ -41,7 +41,14 @@ func (h *Hosting) NoteDeleted(ctx context.Context, id, by string) error {
 
 // TrashList lists the deleted repositories.
 func (h *Hosting) TrashList(ctx context.Context) ([]forge.TrashedRepository, error) {
-	return h.Forge.TrashList(ctx, h.Connection.ID, h.TrashRetention())
+	conn, err := h.Provider.ConnectionOf(ctx)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return h.Forge.TrashList(ctx, conn.ID, h.TrashRetention())
 }
 
 // TrashGet finds one deleted repository by its ID.
@@ -96,7 +103,15 @@ func (h *Hosting) TrashPurge(ctx context.Context, id string) (forge.PurgeSummary
 	} else if !errors.Is(err, forge.ErrNotFound) {
 		return sum, err
 	} else {
-		// The row is gone: an earlier removal finished all but its last statements.
+		// The row is gone: an earlier removal finished all but its last statements. Only one of this Organization's, which
+		// began and left its note here, is finished: an ID that is nobody's here is not purged.
+		notes, nerr := h.Forge.TrashNotes(ctx)
+		if nerr != nil {
+			return sum, nerr
+		}
+		if n, ok := notes[id]; !ok || n.PurgeStartedAt == 0 {
+			return sum, fmt.Errorf("%w: repository %s", forge.ErrNotFound, id)
+		}
 		sum.Path = id
 	}
 	res, err := h.Store.Purge(ctx, id)

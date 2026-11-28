@@ -2,6 +2,7 @@ package signing
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"os"
@@ -208,11 +209,11 @@ func TestAnnotatedTagAndOpenPGP(t *testing.T) {
 type fakeSealer struct{ m map[string]string }
 
 func (s *fakeSealer) Seal(_ context.Context, row string, plain []byte) (string, error) {
-	s.m[row] = "sealed:" + string(plain)
-	return "sealed:" + string(plain), nil
+	s.m[row] = "sealed:" + base64.StdEncoding.EncodeToString(plain)
+	return s.m[row], nil
 }
 func (s *fakeSealer) Open(_ context.Context, _, stored string) ([]byte, error) {
-	return []byte(strings.TrimPrefix(stored, "sealed:")), nil
+	return base64.StdEncoding.DecodeString(strings.TrimPrefix(stored, "sealed:"))
 }
 
 // A commit Launchway signs itself is verified by Git, and by Launchway.

@@ -97,7 +97,7 @@ and `deploy` holds the details. None of them holds a credential.
 | Type | Schema | Written when | Main fields in `data.deploy` |
 |---|---|---|---|
 | `deploy.waiting_lock` | 11 | a deploy step waits for its environment's lock | `environment`, `service`, `holder` (the deployment holding the lock: `deployment`, `run`, `number`, `step`, `version`) |
-| `deploy.waiting_change` | 83 | a deploy step waits for the Clearance its [change](../guide/changes.md) needs, holding no lock | `environment`, `service`, `change` (the change record's id), `needed` (how many Clearances) |
+| `deploy.waiting_change` | 84 | a deploy step waits for the Clearance its [change](../guide/changes.md) needs, holding no lock | `environment`, `service`, `change` (the change record's id), `needed` (how many Clearances) |
 | `deploy.opened` | 11 | a deploy step takes the lock and opens a deployment | `id` (`dep_...`), `environment`, `service`, `target`, `application`, `mode`, `version`, `previous`, `deadline` |
 | `deploy.action_done` | 11 | a launch runner finished an action: commit and sync, or revert | `action` (`apply` or `revert`), `outcome`, `facts` (`repo`, `branch`, `commit`, `changed`, `files`, `revert`, `reverted`, `sync`, `abort`) |
 | `deploy.observing` | 11 | the step waits for what launch runners observe | `until` (such as `healthy`), `commit`, `deadline` |

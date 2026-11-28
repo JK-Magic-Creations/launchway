@@ -290,7 +290,7 @@ func (st *pushState) preReceive(ctx context.Context, req hookRequest) error {
 			}
 		}
 	}
-	p, err := putPack(ctx, o.Blobs, st.repo, packs[0], !o.NoVerifyUpload)
+	p, err := putPack(ctx, o.DB.ScopeOf, o.Blobs, st.repo, packs[0], !o.NoVerifyUpload)
 	if err != nil {
 		return fmt.Errorf("storing the pack: %w", err)
 	}

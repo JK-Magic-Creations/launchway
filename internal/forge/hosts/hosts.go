@@ -37,7 +37,7 @@ type FlightStore interface {
 	OutsideFlightsOfRepository(connection, repo string) ([]engstore.FlightRow, error)
 	OutsideFlightsOfConnection(connection string) ([]engstore.FlightRow, error)
 	OutsideSummaryComment(project string, number int) (string, error)
-	OutsideLastDelivery(connection string) (int64, bool, error)
+	OutsideLastDelivery(ctx context.Context, connection string) (int64, bool, error)
 	PutOutsideSummaryComment(project string, number int, key string) error
 }
 
@@ -428,7 +428,7 @@ func (s *Service) View(ctx context.Context, project string) (FlightView, error) 
 			v.Unsupported[forge.CapResults] = n
 		}
 		v.Kind = string(c.Kind)
-		if at, ok, err := s.fl.OutsideLastDelivery(c.ID); err == nil && ok {
+		if at, ok, err := s.fl.OutsideLastDelivery(ctx, c.ID); err == nil && ok {
 			v.LastDelivery = at
 		}
 	}

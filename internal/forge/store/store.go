@@ -32,10 +32,13 @@ var (
 	ErrExists   = forge.ErrExists
 )
 
-// Store is the forge's tables.
+// Store is the forge's tables. Every method acts for the Organization the context belongs to (Database.ScopeOf): the
+// one the request was routed to, or the default one while there is only one. The statements are in internal/store.
 type Store struct {
-	db  DB
-	now func() time.Time
+	db    DB
+	rows  *istore.Forge
+	scope func(ctx context.Context) istore.Scope
+	now   func() time.Time
 	// ReplayWindow is how long a delivery is remembered (DefaultReplayWindow when 0), and MaxDeliveries how many a
 	// connection keeps (DefaultMaxDeliveries when 0): the oldest go first.
 	ReplayWindow  time.Duration
@@ -48,8 +51,21 @@ const (
 	DefaultMaxDeliveries = 50000
 )
 
+// Hosted is what a database must give the store beside statements: the Git hosting rows of the wall and the way to name
+// the Organization of a context (the engine's Database does).
+type Hosted interface {
+	ForgeRows() *istore.Forge
+	ScopeOf(ctx context.Context) istore.Scope
+}
+
 // New makes a store over a database.
-func New(db DB) *Store { return &Store{db: db, now: time.Now} }
+func New(db DB) *Store {
+	h, ok := db.(Hosted)
+	if !ok {
+		panic("the forge store needs a database that hosts the Git hosting rows (the engine's Database does)")
+	}
+	return &Store{db: db, rows: h.ForgeRows(), scope: h.ScopeOf, now: time.Now}
+}
 
 // SetClock replaces the clock; for tests.
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
@@ -57,24 +73,29 @@ func (s *Store) SetClock(now func() time.Time) { s.now = now }
 func ms(t time.Time) int64     { return t.UnixMilli() }
 func fromMS(v int64) time.Time { return time.UnixMilli(v).UTC() }
 
-const connCols = `id, name, kind, base_url, cred_env, cred_file, events, enabled, created_at, updated_at, auth_kind, app_ref, owners, webhook_env, webhook_file, upload_url`
+// Scope is the Organization the work of ctx is for.
+func (s *Store) Scope(ctx context.Context) istore.Scope { return s.scope(ctx) }
 
-func scanConnection(sc interface{ Scan(...any) error }) (forge.Connection, error) {
-	var c forge.Connection
-	var kind, events string
-	var enabled int
-	var created, updated int64
-	var owners string
-	if err := sc.Scan(&c.ID, &c.Name, &kind, &c.BaseURL, &c.Credential.Env, &c.Credential.File, &events, &enabled, &created, &updated,
-		&c.AuthKind, &c.AppRef, &owners, &c.WebhookSecret.Env, &c.WebhookSecret.File, &c.UploadURL); err != nil {
-		return c, err
+// Rows is the store the statements are in, for the packages that act on a repository's own rows.
+func (s *Store) Rows() *istore.Forge { return s.rows }
+
+// nf turns the store's not-found into the forge's, naming the thing asked for.
+func nf(err error, what string) error {
+	if errors.Is(err, istore.ErrNotFound) || errors.Is(err, istore.ErrNoRepository) {
+		return fmt.Errorf("%w: %s", ErrNotFound, what)
 	}
-	if owners != "" {
-		c.Owners = strings.Split(owners, ",")
+	return err
+}
+
+func mapConn(c istore.ConnectionRow) forge.Connection {
+	out := forge.Connection{ID: c.ID, Name: c.Name, Kind: forge.Kind(c.Kind), BaseURL: c.BaseURL, Events: forge.EventMode(c.Events), Enabled: c.Enabled,
+		AuthKind: c.AuthKind, AppRef: c.AppRef, UploadURL: c.UploadURL, CreatedAt: fromMS(c.CreatedAt), UpdatedAt: fromMS(c.UpdatedAt)}
+	out.Credential.Env, out.Credential.File = c.CredEnv, c.CredFile
+	out.WebhookSecret.Env, out.WebhookSecret.File = c.WebhookEnv, c.WebhookFile
+	if c.Owners != "" {
+		out.Owners = strings.Split(c.Owners, ",")
 	}
-	c.Kind, c.Events, c.Enabled = forge.Kind(kind), forge.EventMode(events), enabled != 0
-	c.CreatedAt, c.UpdatedAt = fromMS(created), fromMS(updated)
-	return c, nil
+	return out
 }
 
 func authKind(k string) string {
@@ -92,14 +113,14 @@ func (s *Store) CreateConnection(ctx context.Context, c forge.Connection, by str
 	c.ID = ids.New("con")
 	now := s.now()
 	c.CreatedAt, c.UpdatedAt = now.UTC(), now.UTC()
-	_, err := s.db.Exec(ctx, `INSERT INTO forge_connections(id, name, kind, base_url, cred_env, cred_file, events, enabled, created_at, updated_at, created_by, auth_kind, app_ref, owners, webhook_env, webhook_file, upload_url)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.Name, string(c.Kind), c.BaseURL, c.Credential.Env, c.Credential.File, string(c.Events), b2i(c.Enabled), ms(now), ms(now), by,
-		authKind(c.AuthKind), c.AppRef, strings.Join(c.Owners, ","), c.WebhookSecret.Env, c.WebhookSecret.File, c.UploadURL)
+	err := s.rows.CreateConnection(s.scope(ctx), istore.ConnectionRow{ID: c.ID, Name: c.Name, Kind: string(c.Kind), BaseURL: c.BaseURL,
+		CredEnv: c.Credential.Env, CredFile: c.Credential.File, Events: string(c.Events), Enabled: c.Enabled, CreatedAt: ms(now), UpdatedAt: ms(now), CreatedBy: by,
+		AuthKind: authKind(c.AuthKind), AppRef: c.AppRef, Owners: strings.Join(c.Owners, ","), WebhookEnv: c.WebhookSecret.Env, WebhookFile: c.WebhookSecret.File,
+		UploadURL: c.UploadURL})
+	if errors.Is(err, istore.ErrConflict) {
+		return forge.Connection{}, fmt.Errorf("%w: a connection named %q", ErrExists, c.Name)
+	}
 	if err != nil {
-		if isUnique(err) {
-			return forge.Connection{}, fmt.Errorf("%w: a connection named %q", ErrExists, c.Name)
-		}
 		return forge.Connection{}, err
 	}
 	return c, nil
@@ -107,71 +128,62 @@ func (s *Store) CreateConnection(ctx context.Context, c forge.Connection, by str
 
 // Connection returns a connection by ID.
 func (s *Store) Connection(ctx context.Context, id string) (forge.Connection, error) {
-	c, err := scanConnection(s.db.QueryRow(ctx, `SELECT `+connCols+` FROM forge_connections WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, fmt.Errorf("%w: connection %s", ErrNotFound, id)
+	c, err := s.rows.Connection(s.scope(ctx), id)
+	if err != nil {
+		return forge.Connection{}, nf(err, "connection "+id)
 	}
-	return c, err
+	return mapConn(c), nil
 }
 
 // ConnectionByName returns a connection by its name.
 func (s *Store) ConnectionByName(ctx context.Context, name string) (forge.Connection, error) {
-	c, err := scanConnection(s.db.QueryRow(ctx, `SELECT `+connCols+` FROM forge_connections WHERE name = ?`, name))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, fmt.Errorf("%w: connection %q", ErrNotFound, name)
+	c, err := s.rows.ConnectionByName(s.scope(ctx), name)
+	if err != nil {
+		return forge.Connection{}, nf(err, fmt.Sprintf("connection %q", name))
 	}
-	return c, err
+	return mapConn(c), nil
 }
 
 // Connections lists every connection, oldest first.
 func (s *Store) Connections(ctx context.Context) ([]forge.Connection, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+connCols+` FROM forge_connections ORDER BY created_at, id`)
+	rows, err := s.rows.Connections(s.scope(ctx))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []forge.Connection
-	for rows.Next() {
-		c, err := scanConnection(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
+	for _, c := range rows {
+		out = append(out, mapConn(c))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SetEnabled turns a connection on or off. Turning one off keeps its data.
 func (s *Store) SetEnabled(ctx context.Context, id string, on bool) error {
-	res, err := s.db.Exec(ctx, `UPDATE forge_connections SET enabled = ?, updated_at = ? WHERE id = ?`, b2i(on), ms(s.now()), id)
-	return affected(res, err, "connection "+id)
+	return nf(s.rows.SetConnectionEnabled(s.scope(ctx), id, on, ms(s.now())), "connection "+id)
 }
 
 // DeleteConnection removes a connection that has no repositories.
 func (s *Store) DeleteConnection(ctx context.Context, id string) error {
-	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM forge_repositories WHERE connection_id = ?`, id).Scan(&n); err != nil {
-		return err
+	n, err := s.rows.DeleteConnection(s.scope(ctx), id)
+	if err != nil {
+		return nf(err, "connection "+id)
 	}
 	if n > 0 {
 		return fmt.Errorf("%w: the connection still has %d repositories; remove them first", forge.ErrInvalid, n)
 	}
-	res, err := s.db.Exec(ctx, `DELETE FROM forge_connections WHERE id = ?`, id)
-	return affected(res, err, "connection "+id)
+	return nil
 }
 
-const repoCols = `id, connection_id, home, name, path, project, default_branch, visibility, archived, mirror, clone_https, clone_ssh, created_at, updated_at`
+func mapRepo(r istore.RepositoryRow) (forge.Repository, string) {
+	out := forge.Repository{ID: r.ID, Connection: r.ConnectionID, Home: r.Home, Name: r.Name, Path: r.Path, DefaultBranch: r.DefaultBranch,
+		Visibility: forge.Visibility(r.Visibility), Archived: r.Archived, Mirror: r.Mirror, CreatedAt: fromMS(r.CreatedAt), UpdatedAt: fromMS(r.UpdatedAt)}
+	out.Clone.HTTPS, out.Clone.SSH = r.CloneHTTPS, r.CloneSSH
+	return out, r.Project
+}
 
-func scanRepository(sc interface{ Scan(...any) error }) (forge.Repository, string, error) {
-	var r forge.Repository
-	var project, vis string
-	var archived, mirror int
-	var created, updated int64
-	err := sc.Scan(&r.ID, &r.Connection, &r.Home, &r.Name, &r.Path, &project, &r.DefaultBranch, &vis, &archived, &mirror,
-		&r.Clone.HTTPS, &r.Clone.SSH, &created, &updated)
-	r.Visibility, r.Archived, r.Mirror = forge.Visibility(vis), archived != 0, mirror != 0
-	r.CreatedAt, r.UpdatedAt = fromMS(created), fromMS(updated)
-	return r, project, err
+func repoRow(r forge.Repository, project string, now time.Time) istore.RepositoryRow {
+	return istore.RepositoryRow{ID: r.ID, ConnectionID: r.Connection, Home: r.Home, Name: r.Name, Path: r.Path, Project: project, DefaultBranch: r.DefaultBranch,
+		Visibility: string(r.Visibility), Archived: r.Archived, Mirror: r.Mirror, CloneHTTPS: r.Clone.HTTPS, CloneSSH: r.Clone.SSH, CreatedAt: ms(now), UpdatedAt: ms(now)}
 }
 
 // PutRepository stores a repository of a connection, creating it or, when the
@@ -189,76 +201,57 @@ func (s *Store) PutRepository(ctx context.Context, r forge.Repository, project s
 	}
 	now := s.now()
 	r.UpdatedAt = now.UTC()
-	res, err := s.db.Exec(ctx, `UPDATE forge_repositories SET home = ?, name = ?, project = ?, default_branch = ?, visibility = ?, archived = ?, mirror = ?,
-		clone_https = ?, clone_ssh = ?, updated_at = ? WHERE connection_id = ? AND path = ?`,
-		r.Home, r.Name, project, r.DefaultBranch, string(r.Visibility), b2i(r.Archived), b2i(r.Mirror), r.Clone.HTTPS, r.Clone.SSH, ms(now), r.Connection, r.Path)
+	r.ID = ids.New("rep")
+	got, err := s.rows.PutRepository(s.scope(ctx), repoRow(r, project, now))
 	if err != nil {
 		return r, err
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		got, _, err := scanRepository(s.db.QueryRow(ctx, `SELECT `+repoCols+` FROM forge_repositories WHERE connection_id = ? AND path = ?`, r.Connection, r.Path))
-		return got, err
-	}
-	r.ID = ids.New("rep")
-	r.CreatedAt = now.UTC()
-	_, err = s.db.Exec(ctx, `INSERT INTO forge_repositories(`+repoCols+`) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Connection, r.Home, r.Name, r.Path, project, r.DefaultBranch, string(r.Visibility), b2i(r.Archived), b2i(r.Mirror),
-		r.Clone.HTTPS, r.Clone.SSH, ms(now), ms(now))
-	if err != nil && isUnique(err) {
-		// Another server created it between our update and insert: it is there now.
-		got, _, gerr := scanRepository(s.db.QueryRow(ctx, `SELECT `+repoCols+` FROM forge_repositories WHERE connection_id = ? AND path = ?`, r.Connection, r.Path))
-		return got, gerr
-	}
-	return r, err
+	out, _ := mapRepo(got)
+	return out, nil
 }
 
 // Repository returns a repository by ID.
 func (s *Store) Repository(ctx context.Context, id string) (forge.Repository, error) {
-	r, _, err := scanRepository(s.db.QueryRow(ctx, `SELECT `+repoCols+` FROM forge_repositories WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, fmt.Errorf("%w: repository %s", ErrNotFound, id)
+	r, err := s.rows.Repository(s.scope(ctx), id)
+	if err != nil {
+		return forge.Repository{}, nf(err, "repository "+id)
 	}
-	return r, err
+	out, _ := mapRepo(r)
+	return out, nil
 }
 
 // RepositoryByPath finds a repository by connection and path.
 func (s *Store) RepositoryByPath(ctx context.Context, connection, path string) (forge.Repository, error) {
-	r, _, err := scanRepository(s.db.QueryRow(ctx, `SELECT `+repoCols+` FROM forge_repositories WHERE connection_id = ? AND path = ?`, connection, path))
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, fmt.Errorf("%w: repository %s", ErrNotFound, path)
+	r, err := s.rows.RepositoryByPath(s.scope(ctx), connection, path)
+	if err != nil {
+		return forge.Repository{}, nf(err, "repository "+path)
 	}
-	return r, err
+	out, _ := mapRepo(r)
+	return out, nil
 }
 
 // RepositoryOfProject finds the repository that stands for a watched project.
 func (s *Store) RepositoryOfProject(ctx context.Context, project string) (forge.Repository, error) {
-	r, _, err := scanRepository(s.db.QueryRow(ctx, `SELECT `+repoCols+` FROM forge_repositories WHERE project = ? ORDER BY created_at LIMIT 1`, project))
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, fmt.Errorf("%w: no repository for project %s", ErrNotFound, project)
+	r, err := s.rows.RepositoryOfProject(s.scope(ctx), project)
+	if err != nil {
+		return forge.Repository{}, nf(err, "no repository for project "+project)
 	}
-	return r, err
+	out, _ := mapRepo(r)
+	return out, nil
 }
 
 // Repositories lists a connection's repositories ("" for all), by path.
 func (s *Store) Repositories(ctx context.Context, connection string) ([]forge.Repository, error) {
-	q, args := `SELECT `+repoCols+` FROM forge_repositories`, []any(nil)
-	if connection != "" {
-		q, args = q+` WHERE connection_id = ?`, []any{connection}
-	}
-	rows, err := s.db.Query(ctx, q+` ORDER BY connection_id, path`, args...)
+	rows, err := s.rows.Repositories(s.scope(ctx), connection)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []forge.Repository
-	for rows.Next() {
-		r, _, err := scanRepository(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	for _, r := range rows {
+		x, _ := mapRepo(r)
+		out = append(out, x)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // Event is one thing a connection heard or did, kept so that "why did this
@@ -280,10 +273,8 @@ func (s *Store) AppendEvent(ctx context.Context, e Event) error {
 	if e.At.IsZero() {
 		e.At = s.now()
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO forge_events(connection_id, repository_id, kind, ref, old_sha, new_sha, outcome, detail, at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.Connection, e.Repository, string(e.Kind), e.Ref, e.Old, e.New, e.Outcome, clip(e.Detail, 4000), ms(e.At))
-	return err
+	return s.rows.AppendEvent(s.scope(ctx), istore.ForgeEventRow{Connection: e.Connection, Repository: e.Repository, Kind: string(e.Kind), Ref: e.Ref,
+		Old: e.Old, New: e.New, Outcome: e.Outcome, Detail: clip(e.Detail, 4000), At: ms(e.At)})
 }
 
 // Events lists a connection's events, newest first. before is a sequence
@@ -292,64 +283,27 @@ func (s *Store) Events(ctx context.Context, connection, repository string, befor
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
-	q := `SELECT seq, connection_id, repository_id, kind, ref, old_sha, new_sha, outcome, detail, at FROM forge_events WHERE connection_id = ?`
-	args := []any{connection}
-	if repository != "" {
-		q += ` AND repository_id = ?`
-		args = append(args, repository)
-	}
-	if before > 0 {
-		q += ` AND seq < ?`
-		args = append(args, before)
-	}
-	rows, err := s.db.Query(ctx, q+` ORDER BY seq DESC LIMIT `+fmt.Sprint(limit), args...)
+	rows, err := s.rows.Events(s.scope(ctx), connection, repository, before, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Event
-	for rows.Next() {
-		var e Event
-		var kind string
-		var at int64
-		if err := rows.Scan(&e.Seq, &e.Connection, &e.Repository, &kind, &e.Ref, &e.Old, &e.New, &e.Outcome, &e.Detail, &at); err != nil {
-			return nil, err
-		}
-		e.Kind, e.At = forge.EventKind(kind), fromMS(at)
-		out = append(out, e)
+	for _, e := range rows {
+		out = append(out, Event{Seq: e.Seq, Connection: e.Connection, Repository: e.Repository, Kind: forge.EventKind(e.Kind), Ref: e.Ref, Old: e.Old, New: e.New,
+			Outcome: e.Outcome, Detail: e.Detail, At: fromMS(e.At)})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // PruneEvents keeps a connection's newest keep events and drops older ones
 // than maxAge (a zero maxAge keeps by count only). It returns how many were
 // removed.
 func (s *Store) PruneEvents(ctx context.Context, connection string, keep int, maxAge time.Duration) (int64, error) {
-	var removed int64
-	if keep > 0 {
-		var cut sql.NullInt64
-		err := s.db.QueryRow(ctx, `SELECT seq FROM forge_events WHERE connection_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?`, connection, keep-1).Scan(&cut)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return 0, err
-		}
-		if cut.Valid {
-			res, err := s.db.Exec(ctx, `DELETE FROM forge_events WHERE connection_id = ? AND seq < ?`, connection, cut.Int64)
-			if err != nil {
-				return removed, err
-			}
-			n, _ := res.RowsAffected()
-			removed += n
-		}
-	}
+	var cutoff int64
 	if maxAge > 0 {
-		res, err := s.db.Exec(ctx, `DELETE FROM forge_events WHERE connection_id = ? AND at < ?`, connection, ms(s.now().Add(-maxAge)))
-		if err != nil {
-			return removed, err
-		}
-		n, _ := res.RowsAffected()
-		removed += n
+		cutoff = ms(s.now().Add(-maxAge))
 	}
-	return removed, nil
+	return s.rows.PruneEvents(s.scope(ctx), connection, keep, cutoff)
 }
 
 // SeeDelivery remembers a webhook delivery of a connection by its key and
@@ -365,45 +319,16 @@ func (s *Store) SeeDelivery(ctx context.Context, connection, delivery string) (b
 	if win <= 0 {
 		win = DefaultReplayWindow
 	}
-	key := clip(delivery, 200)
-	if err := istore.ForgetDelivery(ctx, s.db, connection, key, ms(s.now().Add(-win))); err != nil {
-		return false, err
-	}
-	res, err := s.db.Exec(ctx, `INSERT INTO forge_deliveries(connection_id, delivery_id, at) VALUES(?, ?, ?) ON CONFLICT DO NOTHING`,
-		connection, key, ms(s.now()))
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		if err := s.evictDeliveries(ctx, connection); err != nil {
-			return true, err
-		}
-	}
-	return n > 0, nil
-}
-
-// evictDeliveries drops the oldest keys of a connection beyond the cap. It looks only when a new key is
-// written, and removes at once what is beyond the cap plus a tenth, so it runs rarely.
-func (s *Store) evictDeliveries(ctx context.Context, connection string) error {
 	limit := s.MaxDeliveries
 	if limit <= 0 {
 		limit = DefaultMaxDeliveries
 	}
-	n, err := istore.CountDeliveries(ctx, s.db, connection)
-	if err != nil || n <= limit {
-		return err
-	}
-	return istore.EvictDeliveries(ctx, s.db, connection, limit-limit/10)
+	return s.rows.SeeDelivery(s.scope(ctx), connection, clip(delivery, 200), ms(s.now().Add(-win)), ms(s.now()), limit)
 }
 
 // PruneDeliveries forgets deliveries older than maxAge.
 func (s *Store) PruneDeliveries(ctx context.Context, maxAge time.Duration) (int64, error) {
-	res, err := s.db.Exec(ctx, `DELETE FROM forge_deliveries WHERE at < ?`, ms(s.now().Add(-maxAge)))
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.rows.PruneDeliveries(s.scope(ctx), ms(s.now().Add(-maxAge)))
 }
 
 func affected(res sql.Result, err error, what string) error {

@@ -147,7 +147,7 @@ var (
 		Why:     "the credentials of the connection to a CMDB: with them the inventory and the change records of the organization could be read and changed",
 	}
 	outsideHooksColumn = Column{
-		Table: "outside_hooks", Column: "secret_sealed", Key: "id", Purpose: keyring.PurposeSecrets,
+		Table: "outside_hooks", Column: "secret_sealed", Key: "id", BaseCol: "base_id", Purpose: keyring.PurposeSecrets,
 		Writers: []string{"internal/store/outside_hooks.go"},
 		Why:     "the secrets with which outside Git hosts sign (or present) the deliveries of the webhooks Launchway made on them",
 	}

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -98,12 +97,15 @@ func TestUpgradeFromSchema66KeepsEverythingAndAddsTheOverviewTables(t *testing.T
 	if c, d, ok, _ := cur.LanguagesCached(ctx, "rep1"); !ok || c != "c1" || d != `{"x":1}` {
 		t.Fatalf("languages: %v %v %v", c, d, ok)
 	}
-	// Removing a repository for good takes both tables' rows with it.
-	if err := store.MarkPurgeStarted(ctx, cur.Database(), "rep1", 5); err != nil {
+	// Removing a repository for good takes both tables' rows with it. That is the current build's removal, and the
+	// current schema adds base_id to the tables it works on.
+	cur.Close()
+	cur = mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	if err := cur.ForgeRows().MarkPurgeStarted(cur.LiveScope(), "rep1", 5); err != nil {
 		t.Fatal(err)
 	}
 	cur.db.Exec(`UPDATE forge_repositories SET path = '.trash/rep1' WHERE id = 'rep1'`)
-	if removed, err := store.DeleteRepoRows(ctx, cur.Database(), "rep1", ".trash/"); err != nil || !removed {
+	if removed, err := cur.ForgeRows().DeleteRepoRows(cur.LiveScope(), "rep1"); err != nil || !removed {
 		t.Fatalf("%v %v", removed, err)
 	}
 	for _, q := range []string{`SELECT count(*) FROM repo_languages`, `SELECT count(*) FROM repo_contributors`} {
@@ -116,7 +118,7 @@ func TestUpgradeFromSchema66KeepsEverythingAndAddsTheOverviewTables(t *testing.T
 
 	older := mustOpenAs(t, addr, clk, schemaTrash, &syncBuffer{})
 	defer older.Close()
-	if oi, err := older.Schema(ctx); err != nil || oi.Database != 67 || oi.Code != 66 || !oi.Compatible() {
-		t.Fatalf("the build of schema 66 against schema 67: %+v %v", oi, err)
+	if oi, err := older.Schema(ctx); err != nil || oi.Database != schemaLast || oi.Code != 66 || !oi.Compatible() {
+		t.Fatalf("the build of schema 66 against the current schema: %+v %v", oi, err)
 	}
 }

@@ -306,7 +306,8 @@ type ExpiringCredential struct {
 
 // ExpiringCredentials lists the SSH keys, signing keys and API tokens of people that end between two times (Unix ms).
 func ExpiringCredentials(ctx context.Context, db CtxDB, from, to int64) []ExpiringCredential {
-	out := expiring(ctx, db, "SSH key", `SELECT owner, name, expires_at FROM ssh_keys WHERE kind = 'user' AND expires_at > ? AND expires_at < ?`, from, to)
+	out := expiring(ctx, db, "SSH key", `SELECT k.owner, k.name, k.expires_at FROM ssh_keys k WHERE k.kind = 'user' AND k.expires_at > ? AND k.expires_at < ?
+		AND EXISTS (SELECT 1 FROM users u WHERE u.base_id = k.base_id AND u.username = k.owner)`, from, to)
 	out = append(out, expiring(ctx, db, "signing key", `SELECT owner, name, expires_at FROM signing_keys WHERE expires_at > ? AND expires_at < ? AND revoked_at = 0`, from, to)...)
 	// A token that never ends has expires_at 0 and is not listed. Only tokens of people are warned about: a service
 	// account's tokens have no one to tell here (they are listed with the account).

@@ -132,7 +132,7 @@ func (s *Service) polling(ctx context.Context, c forge.Connection, repo string, 
 		h = *old
 		h.State, h.Reason, h.Fails, h.CheckedAt = HookPolling, reason, old.Fails+1, msOf(s.now())
 	}
-	if err := engstore.PutHook(ctx, s.st.DB(), s.hookSeal, h, nil); err != nil {
+	if err := s.st.Rows().PutHook(ctx, s.st.Scope(ctx), s.hookSeal, h, nil); err != nil {
 		return HookStatus{}, err
 	}
 	return statusOf(c.Name, h), nil
@@ -148,7 +148,7 @@ func (s *Service) EnsureHook(ctx context.Context, connection, repoPath string) (
 	if err != nil {
 		return HookStatus{}, err
 	}
-	old, have, err := engstore.HookOf(ctx, s.st.DB(), c.ID, repoPath)
+	old, have, err := s.st.Rows().HookOf(s.st.Scope(ctx), c.ID, repoPath)
 	if err != nil {
 		return HookStatus{}, err
 	}
@@ -191,7 +191,7 @@ func (s *Service) EnsureHook(ctx context.Context, connection, repoPath string) (
 	if have {
 		h.CreatedAt = old.CreatedAt
 	}
-	if err := engstore.PutHook(ctx, s.st.DB(), s.hookSeal, h, &engstore.HookSecrets{Current: secret}); err != nil {
+	if err := s.st.Rows().PutHook(ctx, s.st.Scope(ctx), s.hookSeal, h, &engstore.HookSecrets{Current: secret}); err != nil {
 		_ = adm.DeleteHook(ctx, repo, ref) // the secret is not kept, so the hook could never be proved
 		return HookStatus{}, err
 	}
@@ -200,7 +200,7 @@ func (s *Service) EnsureHook(ctx context.Context, connection, repoPath string) (
 		h.Reason = "the test delivery could not be asked for: " + err.Error()
 		return statusOf(c.Name, h), nil
 	}
-	if cur, ok, err := engstore.HookOf(ctx, s.st.DB(), c.ID, repoPath); err == nil && ok {
+	if cur, ok, err := s.st.Rows().HookOf(s.st.Scope(ctx), c.ID, repoPath); err == nil && ok {
 		h = cur
 	}
 	return statusOf(c.Name, h), nil
@@ -209,17 +209,17 @@ func (s *Service) EnsureHook(ctx context.Context, connection, repoPath string) (
 // RemoveHook removes the webhook of a repository from the host and forgets it. When the host cannot be reached or
 // refuses, the row stays as an orphan with the reason, and Reconcile tries again.
 func (s *Service) RemoveHook(ctx context.Context, connID, repoPath string) error {
-	h, ok, err := engstore.HookOf(ctx, s.st.DB(), connID, repoPath)
+	h, ok, err := s.st.Rows().HookOf(s.st.Scope(ctx), connID, repoPath)
 	if err != nil || !ok {
 		return err
 	}
 	if h.HostHookID != "" {
 		if err := s.deleteOnHost(ctx, connID, h); err != nil {
 			h.State, h.Reason, h.Fails, h.CheckedAt = HookOrphan, "the webhook could not be removed from the host: "+err.Error(), h.Fails+1, msOf(s.now())
-			return engstore.PutHook(ctx, s.st.DB(), s.hookSeal, h, nil)
+			return s.st.Rows().PutHook(ctx, s.st.Scope(ctx), s.hookSeal, h, nil)
 		}
 	}
-	return engstore.DeleteHook(ctx, s.st.DB(), h.ID)
+	return s.st.Rows().DeleteHook(s.st.Scope(ctx), h.ID)
 }
 
 func (s *Service) deleteOnHost(ctx context.Context, connID string, h engstore.HookRow) error {
@@ -274,7 +274,7 @@ func (s *Service) RekeyHook(ctx context.Context, connection, repoPath string) (H
 	if err != nil {
 		return HookStatus{}, err
 	}
-	h, ok, err := engstore.HookOf(ctx, s.st.DB(), c.ID, repoPath)
+	h, ok, err := s.st.Rows().HookOf(s.st.Scope(ctx), c.ID, repoPath)
 	if err != nil {
 		return HookStatus{}, err
 	}
@@ -282,7 +282,7 @@ func (s *Service) RekeyHook(ctx context.Context, connection, repoPath string) (H
 	if !ok || h.HostHookID == "" || !can || !s.sealingOn() {
 		return s.EnsureHook(ctx, connection, repoPath)
 	}
-	old, err := engstore.HookSecretsOf(ctx, s.st.DB(), s.hookSeal, h.ID)
+	old, err := s.st.Rows().HookSecretsOf(ctx, s.st.Scope(ctx), s.hookSeal, h.ID)
 	if err != nil {
 		return HookStatus{}, err
 	}
@@ -298,20 +298,20 @@ func (s *Service) RekeyHook(ctx context.Context, connection, repoPath string) (H
 	// leaves deliveries accepted with whichever the host now uses.
 	now := msOf(s.now())
 	sec := &engstore.HookSecrets{Current: secret, Previous: old.Current, PreviousUntil: now + previousSecretFor.Milliseconds()}
-	if err := engstore.PutHook(ctx, s.st.DB(), s.hookSeal, h, sec); err != nil {
+	if err := s.st.Rows().PutHook(ctx, s.st.Scope(ctx), s.hookSeal, h, sec); err != nil {
 		return HookStatus{}, err
 	}
 	ref, err := adm.UpdateHook(ctx, repo, forge.HookRef{ID: h.HostHookID, Extra: h.HostExtra}, forge.HookSpec{URL: s.hookAddress(c.Name, h.ID), Secret: secret, Events: forge.HookEvents})
 	if err != nil {
 		// The host kept the old secret: put it back as the current one.
-		_ = engstore.PutHook(ctx, s.st.DB(), s.hookSeal, h, &engstore.HookSecrets{Current: old.Current})
+		_ = s.st.Rows().PutHook(ctx, s.st.Scope(ctx), s.hookSeal, h, &engstore.HookSecrets{Current: old.Current})
 		h.Fails, h.CheckedAt, h.Reason = h.Fails+1, now, "the secret could not be changed on the host: "+err.Error()
-		_ = engstore.PutHook(ctx, s.st.DB(), s.hookSeal, h, nil)
+		_ = s.st.Rows().PutHook(ctx, s.st.Scope(ctx), s.hookSeal, h, nil)
 		return statusOf(c.Name, h), nil
 	}
 	h.HostHookID, h.HostExtra = ref.ID, ref.Extra
 	h.RekeyedAt, h.CheckedAt, h.Reason, h.Fails = now, now, "", 0
-	if err := engstore.PutHook(ctx, s.st.DB(), s.hookSeal, h, nil); err != nil {
+	if err := s.st.Rows().PutHook(ctx, s.st.Scope(ctx), s.hookSeal, h, nil); err != nil {
 		return HookStatus{}, err
 	}
 	return statusOf(c.Name, h), nil
@@ -323,7 +323,7 @@ func (s *Service) HookOfFlight(ctx context.Context, project string) (HookStatus,
 	if err != nil {
 		return HookStatus{}, err
 	}
-	h, ok, err := engstore.HookOf(ctx, s.st.DB(), f.connID, f.Repository)
+	h, ok, err := s.st.Rows().HookOf(s.st.Scope(ctx), f.connID, f.Repository)
 	if err != nil {
 		return HookStatus{}, err
 	}
@@ -339,7 +339,7 @@ func (s *Service) Hooks(ctx context.Context, connection string) ([]HookStatus, e
 	if err != nil {
 		return nil, err
 	}
-	rows, err := engstore.HooksOfConnection(ctx, s.st.DB(), c.ID)
+	rows, err := s.st.Rows().HooksOfConnection(s.st.Scope(ctx), c.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -430,7 +430,7 @@ func (s *Service) ReconcileHooks(ctx context.Context, rekeyEvery time.Duration) 
 		sort.Strings(names)
 		for _, r := range names {
 			want[c.ID+"|"+r] = true
-			h, ok, err := engstore.HookOf(ctx, s.st.DB(), c.ID, r)
+			h, ok, err := s.st.Rows().HookOf(s.st.Scope(ctx), c.ID, r)
 			if err != nil {
 				note(err)
 				continue
@@ -459,7 +459,7 @@ func (s *Service) ReconcileHooks(ctx context.Context, rekeyEvery time.Duration) 
 			}
 		}
 	}
-	all, err := engstore.AllHooks(ctx, s.st.DB())
+	all, err := s.st.Rows().AllHooks(s.st.Scope(ctx))
 	if err != nil {
 		note(err)
 		return changed, first
@@ -487,14 +487,14 @@ func (s *Service) ReconcileHooks(ctx context.Context, rekeyEvery time.Duration) 
 // hookSecrets opens the secrets a delivery to a hook may be signed with: the current one, and the one before it for a
 // few minutes after a re-key. It checks the hook belongs to the connection.
 func (s *Service) hookSecrets(ctx context.Context, connID, hookID string) (engstore.HookRow, []string, error) {
-	h, ok, err := engstore.HookByID(ctx, s.st.DB(), hookID)
+	h, ok, err := s.st.Rows().HookByID(s.st.Scope(ctx), hookID)
 	if err != nil {
 		return h, nil, err
 	}
 	if !ok || h.ConnectionID != connID || !h.HasSecret || s.hookSeal == nil {
 		return h, nil, fmt.Errorf("%w: no such webhook", forge.ErrNotFound)
 	}
-	sec, err := engstore.HookSecretsOf(ctx, s.st.DB(), s.hookSeal, hookID)
+	sec, err := s.st.Rows().HookSecretsOf(ctx, s.st.Scope(ctx), s.hookSeal, hookID)
 	if err != nil {
 		return h, nil, err
 	}

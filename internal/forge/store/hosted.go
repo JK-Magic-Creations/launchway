@@ -9,11 +9,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // TrashPrefix starts the path of a repository in the trash. No valid
@@ -42,45 +44,29 @@ func (s *Store) CreateRepository(ctx context.Context, r forge.Repository) (forge
 	}
 	now := s.now().UTC()
 	r.CreatedAt, r.UpdatedAt = now, now
-	_, err := s.db.Exec(ctx, `INSERT INTO forge_repositories(`+repoCols+`) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Connection, r.Home, r.Name, r.Path, "", r.DefaultBranch, string(r.Visibility), b2i(r.Archived), b2i(r.Mirror),
-		r.Clone.HTTPS, r.Clone.SSH, ms(now), ms(now))
-	if err != nil {
-		if isUnique(err) {
+	if err := s.rows.CreateRepository(s.scope(ctx), repoRow(r, "", now)); err != nil {
+		if errors.Is(err, istore.ErrConflict) {
 			return r, fmt.Errorf("%w: repository %s", ErrExists, r.Path)
 		}
 		return r, err
 	}
-	return r, s.takeAddress(ctx, r.Path)
+	return r, nil
 }
 
 // MoveRepository gives a repository a new home, name and path (and the clone
-// address that goes with it). A path in use is ErrExists.
+// address that goes with it). A path in use is ErrExists. The address it had
+// keeps answering until another repository takes it.
 func (s *Store) MoveRepository(ctx context.Context, id, home, name, path string, clone forge.CloneAddresses) error {
-	before, err := s.Repository(ctx, id)
-	if err != nil {
-		return err
-	}
-	res, err := s.db.Exec(ctx, `UPDATE forge_repositories SET home = ?, name = ?, path = ?, clone_https = ?, clone_ssh = ?, updated_at = ? WHERE id = ?`,
-		home, name, path, clone.HTTPS, clone.SSH, ms(s.now()), id)
-	if err != nil && isUnique(err) {
+	err := s.rows.MoveRepository(s.scope(ctx), id, home, name, path, clone.HTTPS, clone.SSH, ms(s.now()), "")
+	if errors.Is(err, istore.ErrConflict) {
 		return fmt.Errorf("%w: repository %s", ErrExists, path)
 	}
-	if err := affected(res, err, "repository "+id); err != nil {
-		return err
-	}
-	// The address it had keeps answering until another repository takes it; the new address is no one's alias.
-	if err := s.keepOldAddress(ctx, before, path, ""); err != nil {
-		return err
-	}
-	return s.takeAddress(ctx, path)
+	return nf(err, "repository "+id)
 }
 
 // TrashRepository moves a repository to the trash.
 func (s *Store) TrashRepository(ctx context.Context, id string) error {
-	res, err := s.db.Exec(ctx, `UPDATE forge_repositories SET path = ?, updated_at = ? WHERE id = ? AND path NOT LIKE ?`,
-		TrashPrefix+id, ms(s.now()), id, TrashPrefix+"%")
-	return affected(res, err, "repository "+id)
+	return nf(s.rows.TrashRepositoryPath(s.scope(ctx), id, ms(s.now())), "repository "+id)
 }
 
 // RestoreRepository brings a repository back from the trash to the path its
@@ -107,20 +93,17 @@ func (s *Store) SetVisibility(ctx context.Context, id string, v forge.Visibility
 	default:
 		return fmt.Errorf("%w: unknown visibility %q", forge.ErrInvalid, v)
 	}
-	res, err := s.db.Exec(ctx, `UPDATE forge_repositories SET visibility = ?, updated_at = ? WHERE id = ?`, string(v), ms(s.now()), id)
-	return affected(res, err, "repository "+id)
+	return nf(s.rows.SetRepositoryColumn(s.scope(ctx), id, "visibility", string(v), ms(s.now())), "repository "+id)
 }
 
 // SetDefaultBranchOf changes a repository's default branch.
 func (s *Store) SetDefaultBranchOf(ctx context.Context, id, branch string) error {
-	res, err := s.db.Exec(ctx, `UPDATE forge_repositories SET default_branch = ?, updated_at = ? WHERE id = ?`, branch, ms(s.now()), id)
-	return affected(res, err, "repository "+id)
+	return nf(s.rows.SetRepositoryColumn(s.scope(ctx), id, "default_branch", branch, ms(s.now())), "repository "+id)
 }
 
 // SetArchived archives or unarchives a repository.
 func (s *Store) SetArchived(ctx context.Context, id string, on bool) error {
-	res, err := s.db.Exec(ctx, `UPDATE forge_repositories SET archived = ?, updated_at = ? WHERE id = ?`, b2i(on), ms(s.now()), id)
-	return affected(res, err, "repository "+id)
+	return nf(s.rows.SetRepositoryColumn(s.scope(ctx), id, "archived", b2i(on), ms(s.now())), "repository "+id)
 }
 
 // Trashed lists a connection's deleted repositories.
@@ -140,15 +123,11 @@ func (s *Store) Trashed(ctx context.Context, connection string) ([]forge.Reposit
 
 // CountRepositories counts a connection's live repositories under a home.
 func (s *Store) CountRepositories(ctx context.Context, connection, home string) (int, error) {
-	var n int
-	err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM forge_repositories WHERE connection_id = ? AND home = ? AND path NOT LIKE ?`,
-		connection, home, TrashPrefix+"%").Scan(&n)
-	return n, err
+	return s.rows.CountRepositories(s.scope(ctx), connection, home)
 }
 
 // SetMirror marks a repository as a mirror (it takes no pushes; only its
 // mirror sync writes to it) or lifts that.
 func (s *Store) SetMirror(ctx context.Context, id string, on bool) error {
-	res, err := s.db.Exec(ctx, `UPDATE forge_repositories SET mirror = ?, updated_at = ? WHERE id = ?`, b2i(on), ms(s.now()), id)
-	return affected(res, err, "repository "+id)
+	return nf(s.rows.SetRepositoryColumn(s.scope(ctx), id, "mirror", b2i(on), ms(s.now())), "repository "+id)
 }

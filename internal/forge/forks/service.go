@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
+	fstore "github.com/jk-magic-creations/launchway/internal/forge/store"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
@@ -21,6 +22,9 @@ type Service struct {
 	// Git is the repository storage; DB the database the fork rows are in.
 	Git *storage.Store
 	DB  store.CtxDB
+	// Rows is the forge store whose repositories are forked: the fork columns of a repository's row are read and set
+	// through it, inside the Organization the context belongs to.
+	Rows *fstore.Store
 	// PerPersonPerHour and PerHour limit how fast forks and template
 	// repositories are made, by one person and in all (defaults 20 and 300).
 	PerPersonPerHour, PerHour int
@@ -69,12 +73,12 @@ func (s *Service) limit(ctx context.Context, by string) error {
 		all = 300
 	}
 	since := s.now().Add(-time.Hour).UnixMilli()
-	if n, err := store.ForksMadeBy(ctx, s.DB, by, since); err != nil {
+	if n, err := s.Rows.Rows().ForksMadeBy(s.Rows.Scope(ctx), by, since); err != nil {
 		return err
 	} else if n >= pp {
 		return fmt.Errorf("%w: at most %d forks and template repositories an hour for one person", ErrRateLimited, pp)
 	}
-	if n, err := store.ForksMadeSince(ctx, s.DB, since); err != nil {
+	if n, err := s.Rows.Rows().ForksMadeSince(s.Rows.Scope(ctx), since); err != nil {
 		return err
 	} else if n >= all {
 		return fmt.Errorf("%w: this server is making forks as fast as it is allowed to; try again in a few minutes", ErrRateLimited)
@@ -84,7 +88,7 @@ func (s *Service) limit(ctx context.Context, by string) error {
 
 // Info reads the fork row of a repository.
 func (s *Service) Info(ctx context.Context, id string) (Info, error) {
-	return store.ForkInfoOf(ctx, s.DB, id)
+	return s.Rows.Rows().ForkInfoOf(s.Rows.Scope(ctx), id)
 }
 
 // Switch is whether forks of a repository are allowed now, and why.
@@ -162,7 +166,7 @@ func (s *Service) Fork(ctx context.Context, parent forge.Repository, n NewFork) 
 	if root == "" {
 		root = parent.ID
 	}
-	if err := store.RecordFork(ctx, s.DB, child.ID, parent.ID, root, refs[branchRef(parent.DefaultBranch)], n.By, s.now().UnixMilli()); err != nil {
+	if err := s.Rows.Rows().RecordFork(s.Rows.Scope(ctx), child.ID, parent.ID, root, refs[branchRef(parent.DefaultBranch)], n.By, s.now().UnixMilli()); err != nil {
 		return undo(err)
 	}
 	return child, nil
@@ -191,7 +195,7 @@ func (s *Service) Forks(ctx context.Context, id string, limit int) ([]Info, erro
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	return store.ForksOf(ctx, s.DB, id, limit)
+	return s.Rows.Rows().ForksOf(s.Rows.Scope(ctx), id, limit)
 }
 
 // SetAllowForks sets a repository's switch (-1 follows the default).
@@ -199,7 +203,7 @@ func (s *Service) SetAllowForks(ctx context.Context, id string, v int) error {
 	if v < -1 || v > 1 {
 		return fmt.Errorf("%w: allow forks is on, off or default", forge.ErrInvalid)
 	}
-	return store.SetAllowForks(ctx, s.DB, id, v)
+	return s.Rows.Rows().SetAllowForks(s.Rows.Scope(ctx), id, v)
 }
 
 // SetOwnerAllowForks sets the switch of every repository of an owner that has

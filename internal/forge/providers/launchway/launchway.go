@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/pulls"
 	"github.com/jk-magic-creations/launchway/internal/forge/store"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Storage is what the provider needs of the repository storage.
@@ -85,6 +86,11 @@ type Provider struct {
 	tags  atomic.Pointer[tagHolder]
 	mu    sync.Mutex
 	stamp []time.Time // recent creations, for the rate limit
+
+	// conns are the connection of each Organization (by the Organization's ID): every Organization has its own, of the
+	// name conn has, made when it first creates a repository.
+	cmu   sync.Mutex
+	conns map[string]forge.Connection
 }
 
 // Register adds the launchway kind to a registry.
@@ -114,8 +120,50 @@ func New(c forge.Connection, st *store.Store, sto Storage, o Options) *Provider 
 	return &Provider{Base: forge.Base{K: forge.KindLaunchway, Caps: caps, Mat: forge.Supported}, conn: c, st: st, sto: sto, o: o}
 }
 
-// Connection is the connection this provider serves.
+// Connection is the connection this provider serves for the default Organization.
 func (p *Provider) Connection() forge.Connection { return p.conn }
+
+// connectionOf is the connection of the Organization ctx belongs to. With create it is made when the Organization has
+// none yet; without, an Organization that has none gets ErrNotFound (it has no repositories either). An Organization
+// that cannot be named gets ErrNotFound too.
+func (p *Provider) connectionOf(ctx context.Context, create bool) (forge.Connection, error) {
+	sc := p.st.Scope(ctx)
+	if !sc.Valid() {
+		return forge.Connection{}, fmt.Errorf("%w: connection %s", store.ErrNotFound, p.conn.Name)
+	}
+	key := string(sc.ID())
+	p.cmu.Lock()
+	c, ok := p.conns[key]
+	p.cmu.Unlock()
+	if ok {
+		return c, nil
+	}
+	c, err := p.st.ConnectionByName(ctx, p.conn.Name)
+	if errors.Is(err, store.ErrNotFound) && create {
+		c, err = p.st.CreateConnection(ctx, forge.Connection{Name: p.conn.Name, Kind: forge.KindLaunchway, Events: forge.EventsInProcess, Enabled: true}, "system")
+		if errors.Is(err, store.ErrExists) {
+			c, err = p.st.ConnectionByName(ctx, p.conn.Name)
+		}
+	}
+	if err != nil {
+		return forge.Connection{}, err
+	}
+	if c.Kind != forge.KindLaunchway {
+		return forge.Connection{}, fmt.Errorf("%w: connection %s", store.ErrNotFound, p.conn.Name)
+	}
+	p.cmu.Lock()
+	if p.conns == nil {
+		p.conns = map[string]forge.Connection{}
+	}
+	p.conns[key] = c
+	p.cmu.Unlock()
+	return c, nil
+}
+
+// ConnectionOf is the connection of the Organization ctx belongs to, or store.ErrNotFound when it has none.
+func (p *Provider) ConnectionOf(ctx context.Context) (forge.Connection, error) {
+	return p.connectionOf(ctx, false)
+}
 
 // Repositories manages repositories.
 func (p *Provider) Repositories() forge.Repositories { return repos{p} }
@@ -169,7 +217,14 @@ var (
 type repos struct{ p *Provider }
 
 func (r repos) List(ctx context.Context, cursor string) (forge.Page[forge.Repository], error) {
-	all, err := r.p.st.Repositories(ctx, r.p.conn.ID)
+	conn, err := r.p.connectionOf(ctx, false)
+	if errors.Is(err, store.ErrNotFound) {
+		return forge.Page[forge.Repository]{}, nil
+	}
+	if err != nil {
+		return forge.Page[forge.Repository]{}, err
+	}
+	all, err := r.p.st.Repositories(ctx, conn.ID)
 	if err != nil {
 		return forge.Page[forge.Repository]{}, err
 	}
@@ -187,7 +242,11 @@ func (r repos) Get(ctx context.Context, path string) (forge.Repository, error) {
 	if _, _, err := SplitPath(path); err != nil {
 		return forge.Repository{}, fmt.Errorf("%w: repository %s", store.ErrNotFound, path)
 	}
-	return r.p.st.RepositoryByPath(ctx, r.p.conn.ID, path)
+	conn, err := r.p.connectionOf(ctx, false)
+	if err != nil {
+		return forge.Repository{}, fmt.Errorf("%w: repository %s", store.ErrNotFound, path)
+	}
+	return r.p.st.RepositoryByPath(ctx, conn.ID, path)
 }
 
 func (r repos) Create(ctx context.Context, n forge.NewRepository) (forge.Repository, error) {
@@ -211,18 +270,27 @@ func (r repos) Create(ctx context.Context, n forge.NewRepository) (forge.Reposit
 	if n.Visibility == "" {
 		n.Visibility = forge.Private
 	}
+	conn, err := r.p.connectionOf(ctx, true)
+	if err != nil {
+		return forge.Repository{}, err
+	}
 	if m := r.p.o.MaxPerHome; m > 0 {
-		if c, err := r.p.st.CountRepositories(ctx, r.p.conn.ID, home); err != nil {
+		if c, err := r.p.st.CountRepositories(ctx, conn.ID, home); err != nil {
 			return forge.Repository{}, err
 		} else if c >= m {
 			return forge.Repository{}, fmt.Errorf("%w (%d)", ErrQuota, m)
 		}
 	}
+	if max, err := r.p.st.Rows().RepositoryRoom(r.p.st.Scope(ctx)); errors.Is(err, istore.ErrRepositoryCeiling) {
+		return forge.Repository{}, fmt.Errorf("%w (%d)", ErrQuota, max)
+	} else if err != nil {
+		return forge.Repository{}, err
+	}
 	if !r.p.rateOK() {
 		return forge.Repository{}, ErrRateLimited
 	}
 	path := home + "/" + n.Name
-	row, err := r.p.st.CreateRepository(ctx, forge.Repository{Connection: r.p.conn.ID, Home: home, Name: n.Name, Path: path,
+	row, err := r.p.st.CreateRepository(ctx, forge.Repository{Connection: conn.ID, Home: home, Name: n.Name, Path: path,
 		DefaultBranch: branch, Visibility: n.Visibility, Clone: r.p.cloneOf(path)})
 	if err != nil {
 		return row, err
@@ -321,7 +389,14 @@ func (p *Provider) RestoreAs(ctx context.Context, id, home, name string) (forge.
 
 // Trash lists the deleted repositories.
 func (p *Provider) Trash(ctx context.Context) ([]forge.Repository, error) {
-	return p.st.Trashed(ctx, p.conn.ID)
+	conn, err := p.connectionOf(ctx, false)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return p.st.Trashed(ctx, conn.ID)
 }
 
 // Refs lists a repository's refs of record, by name. (The content group is

@@ -59,7 +59,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	prov := launchway.New(conn, fs, st, launchway.Options{BaseURL: "https://example.test", CreatesPerMinute: 1000})
-	svc := &Service{Repos: prov.Repositories(), ByID: fs.Repository, Git: st, DB: eng.Database()}
+	svc := &Service{Repos: prov.Repositories(), ByID: fs.Repository, Git: st, DB: eng.Database(), Rows: fs}
 	return &world{t: t, ctx: ctx, svc: svc, prov: prov, st: st}
 }
 

@@ -297,9 +297,23 @@ func (s *Server) failed(addr string) {
 	}
 }
 
+type userKey struct{}
+
+// WithUser returns a context that carries the user name the client connected as.
+func WithUser(ctx context.Context, user string) context.Context {
+	return context.WithValue(ctx, userKey{}, user)
+}
+
+// UserFrom is the user name the client connected as ("git" for most); the Handler reads it in Authenticate, where it
+// names the Organization the connection is for.
+func UserFrom(ctx context.Context) string {
+	u, _ := ctx.Value(userKey{}).(string)
+	return u
+}
+
 func (s *Server) publicKey(cm ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 	remote := addrOf(cm.RemoteAddr())
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(WithUser(context.Background(), cm.User()), 15*time.Second)
 	defer cancel()
 	var id Identity
 	var err error
