@@ -20,44 +20,6 @@ type CtxQueryer interface {
 	Query(ctx context.Context, q string, args ...any) (*sql.Rows, error)
 }
 
-// ---- protected tags ----
-
-// TagRuleRow is one row of tag_rules; Pipelines is the JSON list the column holds.
-type TagRuleRow struct {
-	Pattern, CreateRole, ChangeRole, Pipelines string
-}
-
-// TagRulesOf returns a repository's protected tag rules in the order they were made.
-func TagRulesOf(ctx context.Context, q CtxQueryer, repoID string) ([]TagRuleRow, error) {
-	rows, err := q.Query(ctx, `SELECT pattern, create_role, change_role, pipelines FROM tag_rules WHERE repo_id = ? ORDER BY created_at, pattern`, repoID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []TagRuleRow
-	for rows.Next() {
-		var r TagRuleRow
-		if err := rows.Scan(&r.Pattern, &r.CreateRole, &r.ChangeRole, &r.Pipelines); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// ReplaceTagRules deletes a repository's tag rules (the caller adds the new ones with AddTagRule).
-func ReplaceTagRules(ctx context.Context, x CtxExecer, repoID string) error {
-	_, err := x.Exec(ctx, `DELETE FROM tag_rules WHERE repo_id = ?`, repoID)
-	return err
-}
-
-// AddTagRule adds one tag rule.
-func AddTagRule(ctx context.Context, x CtxExecer, id, repoID string, r TagRuleRow, now int64, by string) error {
-	_, err := x.Exec(ctx, `INSERT INTO tag_rules(id, repo_id, pattern, create_role, change_role, pipelines, created_at, created_by) VALUES(?,?,?,?,?,?,?,?)`,
-		id, repoID, r.Pattern, r.CreateRole, r.ChangeRole, r.Pipelines, now, by)
-	return err
-}
-
 // ---- downloads of release files ----
 
 // CountDownload adds one completed download of a release's file.

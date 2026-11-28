@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge/webhooks"
 	"github.com/jk-magic-creations/launchway/internal/keyring"
 	"github.com/jk-magic-creations/launchway/internal/localauth"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -161,6 +162,7 @@ func TestCanaryNoSecretAppearsInADatabaseDump(t *testing.T) {
 			t.Fatalf("%s: %q %v", key, got, err)
 		}
 	}
+	makeRepo(t, e, "repo1")
 	hooks := webhooks.New(webhooks.Options{DB: e.Database(), Sealer: s.Webhooks(), Log: quiet})
 	hook, _, err := hooks.Create(ctx, webhooks.NewHook{RepoID: "repo1", Name: "ci", URL: "https://example.test/services/" + cHookPath, Events: []string{"push"}, Secret: cWebhook, CreatedBy: "ada"})
 	if err != nil {
@@ -272,5 +274,17 @@ func TestCanaryOldPlaintextIsGoneAfterSealingInPlace(t *testing.T) {
 	}
 	if r, _ := s.Report(ctx); !r.DumpAloneIsUseless {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// makeRepo gives the default Organization a repository with that ID: a webhook is only made for a repository that exists.
+func makeRepo(t *testing.T, e *engine.Engine, id string) {
+	t.Helper()
+	f, sc := e.ForgeRows(), e.LiveScope()
+	if err := f.CreateConnection(sc, store.ConnectionRow{ID: "con_" + id, Name: "launchway", Kind: "launchway", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CreateRepository(sc, store.RepositoryRow{ID: id, ConnectionID: "con_" + id, Home: "acme", Name: "shop", Path: "acme/shop", DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
 	}
 }

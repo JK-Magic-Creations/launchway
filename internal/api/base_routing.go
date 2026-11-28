@@ -96,6 +96,10 @@ func baseAware(pattern string) bool {
 		return true
 	case strings.HasPrefix(path, "/api/v1/repositories/{owner}/{name}/deploy-keys"):
 		return true
+	case path == "/api/v1/repositories/{owner}/{name}/protected-branches", path == "/api/v1/repositories/{owner}/{name}/protected-tags":
+		return true // the rules of a repository (schema 87)
+	case strings.HasPrefix(path, "/api/v1/repositories/{owner}/{name}/hooks"), strings.HasPrefix(path, "/api/v1/owners/{owner}/hooks"):
+		return true // webhooks and their deliveries (schema 87)
 	}
 	return false
 }

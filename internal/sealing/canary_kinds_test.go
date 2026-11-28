@@ -81,6 +81,7 @@ func TestCanaryEveryKindOfStoredDataHoldsNoSecret(t *testing.T) {
 		_, _ = w.Write([]byte("received " + sawSignature + " at " + r.URL.Path + " Authorization: Bearer " + cHookEcho))
 	}))
 	defer recv.Close()
+	makeRepo(t, e, "repo1")
 	hooks := webhooks.New(webhooks.Options{DB: db, Sealer: s.Webhooks(), Log: debug})
 	hook, _, err := hooks.Create(ctx, webhooks.NewHook{RepoID: "repo1", Name: "ci", URL: recv.URL + "/services/" + cHookPath, Events: []string{"push", "pull_request"}, Secret: cWebhook, CreatedBy: "ada"})
 	if err != nil {

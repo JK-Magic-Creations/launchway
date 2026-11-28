@@ -178,6 +178,9 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 	db := o.Engine.Database()
 	hk := o.Hooks
 	hk.DB, hk.Log = db, o.Log
+	hk.EachBase = func(ctx context.Context, fn func(context.Context) error) error {
+		return o.Engine.Bases().ForEachBase(ctx, func(sc istore.Scope) error { return fn(istore.WithScope(ctx, sc)) })
+	}
 	if hk.Sealer == nil {
 		hk.Sealer = sec.Webhooks()
 	}
