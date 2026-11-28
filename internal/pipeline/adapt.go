@@ -70,7 +70,7 @@ func (ps *parser) parseAdapt(s *Step, key string, n *yaml.Node, at string) {
 	case "skip":
 		for _, v := range ps.valueList(n, at) {
 			if !stepIDRe.MatchString(v) {
-				ps.add(n, at, "%q is not a stage name: write the names the flight plan lists, such as skip: [lint, image-scan]", clipText(v, 40))
+				ps.add(n, at, "%q is not a stage name: write the names the pipeline template lists, such as skip: [lint, image-scan]", clipText(v, 40))
 				continue
 			}
 			a.Skip = append(a.Skip, v)
@@ -132,7 +132,7 @@ func (ps *parser) parseStages(a *Adaptation, n *yaml.Node, at string) {
 		k, v := n.Content[i], n.Content[i+1]
 		where := at + "." + k.Value
 		if !stepIDRe.MatchString(k.Value) {
-			ps.add(k, where, "%q is not a stage name: write the names the flight plan lists", clipText(k.Value, 40))
+			ps.add(k, where, "%q is not a stage name: write the names the pipeline template lists", clipText(k.Value, 40))
 			continue
 		}
 		if a.Stages[k.Value] != nil {
@@ -198,9 +198,9 @@ func (ps *parser) parseAdded(n *yaml.Node, at string) []*Step {
 	for _, st := range p.Steps {
 		switch {
 		case st.ForEach != nil:
-			ps.add(n, at+"."+st.ID, "a step added to a flight plan cannot be repeated with for_each: write one step for each")
+			ps.add(n, at+"."+st.ID, "a step added to a pipeline template cannot be repeated with for_each: write one step for each")
 		case st.IsUse():
-			ps.add(n, at+"."+st.ID, "a step added to a flight plan is a step of its own, not a use of another template")
+			ps.add(n, at+"."+st.ID, "a step added to a pipeline template is a step of its own, not a use of another template")
 		}
 	}
 	return p.Steps
@@ -334,7 +334,7 @@ func (ps *parser) desugar(root *yaml.Node) {
 		return
 	}
 	if hasKey(root, "steps") {
-		ps.add(root, "uses", "write either uses: (the whole pipeline is one flight plan) or steps:, not both; to add steps next to the flight plan, put it under steps: as a step")
+		ps.add(root, "uses", "write either uses: (the whole pipeline is one pipeline template) or steps:, not both; to add steps next to the pipeline template, put it under steps: as a step")
 		return
 	}
 	var rest []*yaml.Node

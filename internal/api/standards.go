@@ -193,7 +193,7 @@ func (s *Server) standardsSetSettings(w http.ResponseWriter, r *http.Request) {
 	} else if before != nil {
 		var old standards.Settings
 		if json.Unmarshal(before.Doc, &old) == nil && old.Off != nil && *old.Off && (in.Settings.Off == nil || !*in.Settings.Off) {
-			detail = "standing orders switched back on for " + in.Level + " " + scope
+			detail = "Policies switched back on for " + in.Level + " " + scope
 		}
 	}
 	setAudit(r, in.Level+"/"+scope, detail)

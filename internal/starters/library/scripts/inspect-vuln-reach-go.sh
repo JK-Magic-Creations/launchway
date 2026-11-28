@@ -1,5 +1,5 @@
 #!/bin/sh
-# The script of the check vuln-reach-go of Standing orders, byte for byte (generated; see internal/standards/starters_wiring_test.go).
+# The script of the check vuln-reach-go of policies, byte for byte (generated; see internal/standards/starters_wiring_test.go).
 set +e
 mkdir -p .standing
 git config --global --add safe.directory /workspace >/dev/null 2>&1

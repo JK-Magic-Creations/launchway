@@ -138,7 +138,7 @@ Where it lives: a file with a pipeline { ... } block at the top (its name usuall
 | post { changed, fixed, regression, unstable, aborted } | The post condition … compares with earlier runs or the unstable state, which has no equivalent | Write the step by hand if it still matters |
 | bat and powershell | Windows commands cannot run in a Linux container image | Rewrite the command for sh, or run it on a runner that runs Windows |
 | script { ... } (Groovy code) | The block is Groovy code, which is not run here; its text is kept as a comment in the script | Rewrite it as shell commands |
-| stash and unstash | Passing files between stages with stash is not carried | Keep the files as artifacts of the first step (artifacts) and fetch them in the next |
+| stash and unstash | Passing files between stages with stash is not carried | Keep the files as artifacts of the first step and fetch them in the next |
 | A step from a plug-in | The step … comes from a plug-in that Launchway does not know | Replace it with the command it runs, or ask a person to decide |
 | Other Groovy expressions in strings | The expression `…` is Groovy code and was left as written, so the command will not run as it is | Replace it with a shell expression or an input |
 
@@ -176,7 +176,7 @@ Where it lives: .github/workflows/*.yml, and the same layout in a self-hosted fo
 | In the old file | What the importer does | What you do |
 |---|---|---|
 | on: pull_request | Pull requests run at the pull request's head commit, filtered by the branch they target; the event types (opened, synchronize, ...) are not carried, because a run starts when a pull request opens or its head moves | Nothing, unless you relied on the other types (labeled, closed): use a webhook trigger for those |
-| A dispatch input of type environment | The input … was written as a plain text input, but it no longer lists the old system's environments | Make it a choice input listing your environments if the pipeline should offer them |
+| A dispatch input of type environment | The input … was written as a plain text input, but it no longer lists the old system's environments | Make it a choice input listing your environments (environments) if the pipeline should offer them |
 | branches-ignore, tags-ignore, paths-ignore on push or negated patterns | Launchway cannot exclude branches or tags by pattern, so … was not carried; path exclusions use paths_ignore, which cannot be combined with paths | List the branches or tags that should run instead of the ones that should not |
 | concurrency with cancel-in-progress | Cancelling older runs became supersede: true, which cancels older runs of the same branch, not runs that share the group name | Check that cancelling by branch is what the old group name meant |
 | permissions (token scopes) | Token scopes are not carried: a Launchway step holds no repository token unless it is given a secret | If a step pushes, comments or releases, give it a named secret and use it in the script |
@@ -188,7 +188,7 @@ Where it lives: .github/workflows/*.yml, and the same layout in a self-hosted fo
 | $GITHUB_OUTPUT | The file for step outputs was replaced by $LAUNCHWAY_OUTPUTS; later steps of the same job cannot read it, only steps that need this one | Read values in other steps as $LAUNCHWAY_NEEDS_&lt;STEP&gt;_&lt;NAME&gt; |
 | GITHUB_SHA, GITHUB_REF_NAME and other variables the old system sets | The variable … was replaced by its Launchway counterpart | Check the value: Launchway reports branch and tag separately |
 | $&#123;&#123; ... &#125;&#125; for matrix, inputs, secrets, env, vars and the commit | Expressions were replaced by shell variables where the value is known: … | Nothing, unless the new value reads differently |
-| vars.NAME (configuration variables) | The variable … is set in the old system, not in the file; here it is read from an environment variable of the same name | Create a variable with that name for the Repository (names only; see the variables guide) |
+| vars.NAME (configuration variables) | The variable … is set in the old system, not in the file; here it is read from an environment variable of the same name | Create a variable with that name for the Flight (names only; see the variables guide) |
 | actions/checkout with path, ref, fetch-depth, submodules or token | The checkout options … were not carried: Launchway checks out the commit that started the run | Fetch history or submodules in the script (git fetch --unshallow, git submodule update) if needed |
 | A setup action reading the version from a file or a range | The version is written into the image tag (…) instead of being read from a file at run time | Update the tag when the file changes, or keep the image tag in a pipeline variable |
 | actions/cache, cache/restore, cache/save | The cache for … is kept by Launchway between runs, keyed by the files named in the key; where entries can be read follows Launchway's rules for branches and pull requests | Check the key files and paths |

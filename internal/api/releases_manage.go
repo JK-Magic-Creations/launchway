@@ -410,7 +410,7 @@ func (s *Server) returnToBase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := identityFrom(r)
-	setAudit(r, project+" in "+in.Airfield, clip("return to base: "+in.Reason, 300))
+	setAudit(r, project+" in "+in.Airfield, clip("Roll back: "+in.Reason, 300))
 	if in.Airfield == "" {
 		writeErr(w, http.StatusBadRequest, "say which environment: {\"airfield\": \"prod\", \"reason\": \"...\"}")
 		return

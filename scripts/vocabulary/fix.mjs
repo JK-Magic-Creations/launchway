@@ -73,6 +73,8 @@ for (const { path, kind, retiredOnly } of listFiles(root, vocab)) {
   let out = text, shift = 0
   const introduced = new Set()
   for (const f of fs) {
+    // Test data may spell a key the wrong way on purpose (an unknown field): spelling is fixed in text people read, not in tests.
+    if (f.fix === 'american' && /(\.test\.|_test\.go|\/test\/)/.test(f.path)) continue
     let to = mechanicalFix(f)
     if (to === null) { human.push(`${f.path}:${f.line}: "${f.match}" (${f.rule}): use ${f.use}`); continue }
     const nameForm = !!f.themed && (to === f.themed.one || to === f.themed.many)

@@ -10,7 +10,7 @@ import { prose } from "../prose";
 import { BtnSm, DivLoading, DivPage, PSub, SpanFaint, ThCol, ThRow } from "../kit/bits";
 const P = await prose("pages.Starters");
 
-const REPOSITORY = "flight plan";
+const REPOSITORY = "Pipeline template";
 
 /** The starters that ship with Launchway: ready-made pipelines (flight plans) and building blocks (step
  * templates), each with its inputs, an example file, what it runs, and a way to use it. */

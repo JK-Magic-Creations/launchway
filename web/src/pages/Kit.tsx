@@ -57,7 +57,7 @@ export function KitPage() {
         </div>
       </Sheet>
 
-      <Sheet title="The launch line" pad>
+      <Sheet title="The delivery path" pad>
         <LaunchLine stations={STATIONS} big selected={sel} onSelect={setSel} />
         <p className="faint small" style={{ marginTop: 14 }}>{picked ? `${picked.label}: ${picked.detail}` : ""}</p>
         <div style={{ marginTop: 14 }}><LaunchLine stations={STATIONS.slice(0, 5)} compact label="A compact line, as in a row" /></div>

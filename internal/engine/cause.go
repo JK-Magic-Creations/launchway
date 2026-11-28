@@ -389,7 +389,7 @@ func (st *RunState) runActions() []Action {
 	acts := []Action{}
 	add := func(a Action) { a.Who = "operator"; acts = append(acts, a) }
 	cancel := Action{Name: "cancel", Available: !over && !st.CancelRequested,
-		Risk: "Running steps are stopped; a deployment in flight is aborted if the step says on_cancel: abort."}
+		Risk: "Running steps are stopped; a deployment in progress is aborted if the step says on_cancel: abort."}
 	switch {
 	case over:
 		cancel.Reason = "the run has already finished"

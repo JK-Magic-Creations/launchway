@@ -47,7 +47,7 @@ const releaseUsage = `Usage:
         start the Repository's pipeline at the release's tag with its version and image digest
   launchway release plan REPOSITORY VERSION --airfield A --at TIME [--note TEXT]
   launchway release return --project P --airfield A --reason TEXT [--to DEPLOYMENT|VERSION] [--queue]
-        return to base: the environment goes back to the release before, by the existing rollback
+        Roll back: the environment goes back to the release before, by the existing rollback
   launchway release matrix [--json]                          which release is in which environment
   launchway release calendar [--from T] [--to T] [--json]
   launchway release report [--project P] [--from T] [--to T] [--html FILE] [--json]

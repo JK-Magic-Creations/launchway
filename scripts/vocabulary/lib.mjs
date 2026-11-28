@@ -245,8 +245,8 @@ export function fileFindings(path, kind, text, checks, labels = new Set(), retir
     while ((m = c.re.exec(hay))) {
       if (m[0] === '') { c.re.lastIndex++; continue }
       if (c.britishOnly && !isBritish(m[0])) continue
-      // In code the machine names are lower case (a command, a flag, a key): only a capitalized word is a caption.
-      if (c.retired && (kind === 'go' || kind === 'web' || kind === 'yaml') && m[0][0] === m[0][0].toLowerCase()) continue
+      // In code the machine names are lower case (a command, a flag, a key): only a capitalized word or a phrase is a caption.
+      if (c.retired && (kind === 'go' || kind === 'web' || kind === 'yaml') && m[0][0] === m[0][0].toLowerCase() && !/\s/.test(m[0])) continue
       if (c.word && introduced(text, m.index, c.themed)) continue
       out.push({ retired: c.retired, repl: c.repl, name: c.name, pre: text.slice(Math.max(0, m.index - 80), m.index), rule: c.id, word: c.word, to: c.to, auto: c.auto, themed: c.themed, severity: c.severity, path, kind, line: lineOf(m.index), start: m.index, end: m.index + m[0].length, match: m[0], fix: c.fix, use: c.use })
     }
