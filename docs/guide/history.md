@@ -107,7 +107,7 @@ Audit entries are kept **400 days** (`--audit-days`, from 30 to 3650). Older ent
 
 - **Settings, History and archive** (administrators): the days Flights and audit entries are kept, the archive setting, and the pruning switch. **Show what pruning would remove** is the dry run; the button that turns pruning on stays disabled until it has been read.
 - **Activity, Flights, Include archived**: archived Flights are listed after the live ones, marked *Archived*, and each opens read-only from its bundle (steps, decisions, the log of a step on request, and the bundle to download).
-- **Keep** and **Unkeep** are on a finished Flight's page, for anyone who may operate its Repository. A kept Flight is never pruned (`kept` in the Flight's JSON).
+- **Keep** (and the button that undoes it) is on a finished Flight's page, for anyone who may operate its Repository. A kept Flight is never pruned (`kept` in the Flight's JSON).
 - **Activity, Search logs**: the cross-Flight search described above, with the same bounds. The page says when it stopped at one, so a quiet result is not read as "nowhere".
 - **Activity, the audit log** (administrators): filters, **Export as NDJSON**, **Verify the chain** with the head shown, and the days entries are kept.
 
