@@ -216,8 +216,7 @@ func (s *Server) mcpServerFor(c *mcpCall) *mcp.Server {
 		&mcp.ServerOptions{
 			Instructions: mcpInstructions,
 			SchemaCache:  mcpSchemas,
-			// The tools listed depend on the caller's token, so lists may be
-			// kept only by the caller, and briefly.
+			// Tools depend on the caller's token: lists are kept only by the caller, briefly.
 			SetCacheable: func(_ context.Context, _ mcp.Request, cc *mcp.Cacheable) {
 				cc.CacheScope, cc.TTLMs = "private", 60_000
 			},
@@ -228,6 +227,7 @@ func (s *Server) mcpServerFor(c *mcpCall) *mcp.Server {
 	addRunLimitTools(srv, c)
 	addLaneTools(srv, c)
 	addRollbackReadTools(srv, c)
+	registerFormReadTools(srv, c)
 	if c.mayOperate {
 		addChangeTools(srv, c)
 		addRollbackChangeTools(srv, c)

@@ -229,6 +229,9 @@ With sign-in on it has only `auth_mode` (`oidc`), `version` and `schema`.
 | `GET /api/v1/projects/{name}` | `project-viewer` | — | One Flight. |
 | `GET /api/v1/projects/{name}/refs` | `project-viewer` | — | The Flight's branches and tags. |
 | `GET /api/v1/projects/{name}/inputs` | `project-viewer` | — | The inputs the pipeline declares at `?ref=` (default: the default branch), for a start form. |
+| `GET /api/v1/projects/{name}/inputs/schema` | `project-viewer` | — | A JSON Schema of the values of the start form at `?ref=` (and `?pipeline_file=`). |
+| `POST /api/v1/projects/{name}/inputs/resolve` | `project-viewer` | — | Works the start form out for the answers so far (`inputs`): which fields are shown, what each holds, its options (`field`, `search`, `cursor` and `limit` page one field), problems, what is missing and what will run. Nothing is stored. |
+| `POST /api/v1/projects/{name}/inputs/validate` | `project-viewer` | — | Checks answers as a start would, without starting: `valid`, the problems by input name and the values that would be used. |
 | `GET /api/v1/projects/{name}/schedules` | `project-viewer` | — | The schedules read from the default branch, when each fires next, recent firings, and the Flight's webhook triggers. |
 | `GET /api/v1/projects/{name}/lanes` | `project-viewer` | — | The Flight's [lanes](pipeline.md#lane) that have a Sortie going or runs waiting: for each, its `name`, `key` and `label`, the Sortie that holds it (`holder`) and the Sorties waiting, in the order they start (`waiting`, each with its `position`). A Sortie's own place is its `lane` block in the Sortie JSON: `name`, `key`, `label`, `state` (`holding`, `waiting`, `replaced` or `skipped`), `position`, and `behind` (the run it waits behind, or that replaced it). `GET /api/v1/runs?lane=NAME` lists only runs in that lane. A waiting run is canceled with the Sortie's cancel route. |
 
@@ -340,6 +343,8 @@ curl -s -X POST -H 'X-Launchway-CSRF: 1' -H 'Content-Type: application/json' \
 | `GET /api/v1/approvals` | `signed-in` | — | Approval steps waiting for a decision, in the Flights the caller may see. |
 | `GET /api/v1/notifications` | `signed-in` | — | The log of notifications sent or tried: channel, event, status, attempts and why a delivery failed, for the Flights the caller may read. `limit` (at most 500). |
 | `POST /api/v1/runs/{id}/steps/{step}/approve` | `run-operator` | `approval.approve` | Approves a waiting approval step. |
+| `POST /api/v1/runs/{id}/steps/{step}/inputs/resolve` | `run-viewer` | — | `resolve` for an input step that waits: its fields, options and problems for the answers so far. |
+| `POST /api/v1/runs/{id}/steps/{step}/answer` | `run-operator` | `input.answer` | Answers an input step that waits (`inputs`: field to value). Checked as a Sortie's inputs are; only the people the step names may answer. |
 | `POST /api/v1/runs/{id}/steps/{step}/reject` | `run-operator` | `approval.reject` | Rejects it. |
 
 The body is optional: `{"comment": "Looks good"}`. Answers `{"ok": true}`. An approval that names a deployment also needs the operator role on that Airfield. With sign-in on, the person who started the run may not approve it unless `approvals.allow_self` is `true` (`403`).

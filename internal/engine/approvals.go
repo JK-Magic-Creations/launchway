@@ -96,8 +96,16 @@ func (e *Engine) expireWaits() {
 			if def.IsVerify() {
 				return c.expireVerify(d.stepID, def)
 			}
-			if s.Status != StepWaitingS || !def.IsApproval() {
+			if s.Status != StepWaitingS || !def.WaitsForPerson() {
 				return nil
+			}
+			if def.IsInput() {
+				if answers, ok := def.AnswersOnTimeout(); ok {
+					c.emit(StepApproved, Payload{Step: d.stepID, Attempt: s.Attempt, Actor: InputDefaultActor, Outputs: answers,
+						Comment: "nobody answered within " + def.Timeout.Short() + "; the defaults were used"})
+					c.advance()
+					return nil
+				}
 			}
 			c.emit(StepRejected, Payload{Step: d.stepID, Attempt: s.Attempt,
 				Reason: "nobody decided within " + def.Timeout.Short()})
@@ -132,6 +140,9 @@ type Approval struct {
 	ApprovalsNeeded     int                 `json:"approvals_needed"`
 	ApprovalsNeededFrom string              `json:"approvals_needed_from,omitempty"`
 	Approvers           *pipeline.Approvers `json:"approvers,omitempty"`
+	// Kind is "input" for an input step waiting for answers (Ask holds its fields); empty for an approval.
+	Kind string              `json:"kind,omitempty"`
+	Ask  *pipeline.InputStep `json:"ask,omitempty"`
 }
 
 // Approvals returns every approval waiting for a decision, across all runs,
@@ -197,6 +208,7 @@ func (e *Engine) Approvals() ([]Approval, error) {
 	defer prow.Close()
 	messages := map[string]string{} // run/step → message
 	approvers := map[string]*pipeline.Approvers{}
+	asks := map[string]*pipeline.InputStep{}
 	for prow.Next() {
 		var runID, data string
 		if err := prow.Scan(&runID, &data); err != nil {
@@ -207,9 +219,12 @@ func (e *Engine) Approvals() ([]Approval, error) {
 			return nil, fmt.Errorf("run %s: %w", runID, err)
 		}
 		for _, s := range created.Pipeline.Steps {
-			if s.IsApproval() {
+			if s.WaitsForPerson() {
 				messages[runID+"/"+s.ID] = s.Message
 				approvers[runID+"/"+s.ID] = s.Approvers
+			}
+			if s.IsInput() {
+				asks[runID+"/"+s.ID] = s.Ask
 			}
 			if s.IsVerify() {
 				messages[runID+"/"+s.ID] = "The verification was inconclusive. Approve to mark it passed, reject to mark it failed."
@@ -222,6 +237,9 @@ func (e *Engine) Approvals() ([]Approval, error) {
 	for i := range out {
 		out[i].Message = messages[out[i].RunID+"/"+out[i].StepID]
 		out[i].Approvers = approvers[out[i].RunID+"/"+out[i].StepID]
+		if ask := asks[out[i].RunID+"/"+out[i].StepID]; ask != nil {
+			out[i].Kind, out[i].Ask = pipeline.KindInput, ask
+		}
 	}
 	return out, nil
 }

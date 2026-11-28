@@ -356,7 +356,7 @@ func (e *Engine) Rerun(rq RerunRequest) (*RunSummary, error) {
 // approvals that ask again.
 func (plan *RerunPlan) describe(orig *RunState) {
 	for _, id := range plan.Run {
-		if def := orig.Pipeline.Step(id); def.IsApproval() {
+		if def := orig.Pipeline.Step(id); def.WaitsForPerson() {
 			plan.Approvals = append(plan.Approvals, id)
 		} else if def.IsDeploy() {
 			plan.Deployment = true

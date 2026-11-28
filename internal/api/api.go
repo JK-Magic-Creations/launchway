@@ -695,7 +695,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		writeInputErrors(w, ie)
 		return
 	}
-	run, err := s.Projects.StartRunWith(r.Context(), source.StartRequest{Project: r.PathValue("name"), Ref: in.Ref, Pipeline: in.PipelineFile, Actor: identityFrom(r).User, Libraries: in.Libraries, Inputs: given})
+	run, err := s.startChecked(r, source.StartRequest{Project: r.PathValue("name"), Ref: in.Ref, Pipeline: in.PipelineFile, Actor: identityFrom(r).User, Libraries: in.Libraries, Inputs: given})
 	if err != nil {
 		s.fail(w, err)
 		return

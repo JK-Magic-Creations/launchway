@@ -25,6 +25,8 @@ func (ps *parser) parseSpecialStep(k, v *yaml.Node, at string) (*Step, bool) {
 		return ps.parseVerifyStep(k, v, at), true
 	case KindAI:
 		return ps.parseAIStep(k, v, at), true
+	case KindInput:
+		return ps.parseInputStep(k, v, at), true
 	}
 	return nil, false
 }
@@ -87,6 +89,8 @@ func (ps *parser) parseStepKey(s *Step, sc *stepScan, k2, v2 *yaml.Node, where s
 		ps.parseAdapt(s, k2.Value, v2, where)
 	case "if":
 		s.ifTest = ps.parseIf(v2, where)
+	case "reads":
+		s.Reads = ps.strList(v2, where)
 	case "message":
 		s.Message = strings.TrimSpace(ps.scalar(v2, where))
 	case "deployment":

@@ -257,10 +257,10 @@ func (c *cmd) pipelineFacts() *policy.PipelineFacts {
 		f.Images = append(f.Images, policy.ImageRef{Where: "container " + ct.Name, Image: ct.Image})
 	}
 	for _, s := range p.Steps {
-		if s.Container == "" && !s.IsApproval() && !s.IsDeployKind() && !s.IsImage() && !s.IsUse() && s.Image != "" {
+		if s.Container == "" && !s.WaitsForPerson() && !s.IsDeployKind() && !s.IsImage() && !s.IsUse() && s.Image != "" {
 			f.Images = append(f.Images, policy.ImageRef{Where: "step " + s.ID, Image: s.Image})
 		}
-		if !s.IsApproval() {
+		if !s.WaitsForPerson() {
 			f.Timeouts = append(f.Timeouts, policy.TimeoutFact{Step: s.ID, Kind: s.Kind, Timeout: s.Timeout.D().Milliseconds()})
 		}
 		var names []string

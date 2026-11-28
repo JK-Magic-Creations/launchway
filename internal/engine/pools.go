@@ -111,6 +111,17 @@ func (e *Engine) Pool(name string) (RunnerPool, bool) {
 	return p, ok
 }
 
+// PoolsFor lists the build pools that serve manual Sorties of a Flight, by name: the ones its steps may run on.
+func (e *Engine) PoolsFor(project string) []RunnerPool {
+	var out []RunnerPool
+	for _, p := range e.Pools() {
+		if e.poolServes(p, project, "manual") == "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // Pools lists the pools, by name.
 func (e *Engine) Pools() []RunnerPool {
 	out := make([]RunnerPool, 0, len(e.live().pools))

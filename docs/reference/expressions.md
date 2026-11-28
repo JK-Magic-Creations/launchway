@@ -23,6 +23,7 @@ Both languages see the same names, with the same values.
 |---|---|
 | an [event source](../guide/event-sources.md) | `body` (the JSON), `headers` (the call's headers, without any that carry a credential), `source` (its name) |
 | a [result trigger](../guide/result-triggers.md) | `run` (the finished Sortie (run)), `outputs` (what its steps shared, if the Flight allows it), `launch` (the launch, for a trigger on a launch) |
+| a [run form](../guide/run-forms.md) (an input's `when`, `default_expr` and `options_from` parameters) | `inputs` (each declared input by name, `null` while unanswered; write a name with a hyphen as `inputs["my-input"]`), `me` (`me.user` and `me.groups`, `null` when nobody is asking), `run` (`run.event`) |
 
 A name that has nothing to give is `null`. A field that is missing is `null` too, never an error, so a filter on a
 field that some senders leave out simply does not match.

@@ -320,16 +320,27 @@ Each step receives every input as `LAUNCHWAY_INPUT_<NAME>` (upper case, `-` as `
 <!-- keys: inputs -->
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `type` | text | `string` | `string`, `choice`, `boolean`, `number` or `list` (a list of text values) |
+| `type` | text | `string` | `string`, `choice`, `boolean`, `number`, `list` (a list of text values), `date` (`2026-11-26`) or `datetime` (UTC, `2026-11-26T14:30:00Z`) |
+| `label` | text | the input's name | The name a form shows. One line of at most 200 characters |
+| `placeholder` | text | none | Grey text in an empty field of a form. One line of at most 200 characters |
 | `description` | text | none | One line of at most 200 characters, shown in the form |
 | `default` | value | none | Used when no value is given. A list's default is a YAML list. Checked against the other settings |
 | `required` | boolean | `false` | A value must be given when there is no default; for a string, it may not be empty. A pipeline that pushes or pull requests start may not have a required input without a default, and a schedule or webhook must give one |
-| `options` | one value or a list | none | A `choice`'s values: required for a choice, refused for other types. At most 200, no repeats |
-| `pattern` | regular expression | none | `string` only: an RE2 expression the value must match. Write `^` and `$` to match the whole value. At most 500 characters |
+| `options` | one value or a list | none | A `choice`'s values: required for a choice without `options_from`, refused for other types. At most 200, no repeats |
+| `pattern` | regular expression | none | `string`, and `choice` with `allow_custom`: an RE2 expression the value must match. Write `^` and `$` to match the whole value. At most 500 characters |
+| `message` | text | none | What a form says when the value does not match `pattern`, for example `Use a ticket such as OPS-12`. Needs `pattern` |
+| `min_length` | whole number | none | `string` only: the fewest characters |
+| `max_length` | whole number | none | `string` only: the most characters; not less than `min_length` |
+| `min_items` | whole number | none | A `list`, or a `choice` with `multiple`: the fewest items |
+| `max_items` | whole number | none | The same: the most items; not less than `min_items` |
+| `multiple` | boolean | `false` | `choice` only: the person may pick several options; the value is a list |
+| `allow_custom` | boolean | `false` | A `choice` with `options_from` only: a typed value that is not among the options is accepted, and still has to match `pattern`. Without it, a value must be one of the options when the Sortie starts |
+| `when` | CEL condition | always shown | A [CEL](expressions.md) condition over the other answers, such as `inputs.service == "api"`. The input is shown, and checked, only when it is true; a hidden input takes its default, whatever was given. Write a name with a hyphen as `inputs["my-input"]`. The inputs may not depend on one another in a circle |
+| `default_expr` | expr expression | none | An [expr](expressions.md) expression over the other answers that makes the default, such as `upper(inputs.service)`. `default` is used when it gives nothing or something that does not fit |
 | `min` | number | none | `number` only: the smallest value allowed |
 | `max` | number | none | `number` only: the largest value allowed; not less than `min` |
 | `from` | variable name | none | The [variable](../guide/variables.md) (set at a level) the input takes when a run is not given a value: it stands before `default`. A variable that is locked refuses any other value. Not for secrets or maps |
-| `options_from` | none | none | Not available yet (choices whose options come from a step or another system); refused. List the options under `options` |
+| `options_from` | mapping | none | `choice` only: where the options come from instead of `options`; see [Options from a lookup](#options-from-a-lookup) |
 
 Values travel as text in one canonical form: `true` or `false`; a number in its shortest decimal
 form (`2`, `2.5`); a list as a JSON array (`["3.12","3.13"]`). A string value is at most 4096 bytes;
@@ -344,6 +355,60 @@ An input is used in exactly these places: its variable; a step's
 tag or a written value, and a deploy step's `environment` ([value forms](#value-forms)).
 Inputs are recorded with the Sortie and shown to everyone who can see it: never use them for
 secrets.
+
+### Options from a lookup
+
+A `choice` may look its options up instead of listing them, so nobody types a branch, a release tag or an image tag. The server asks, for the person who is filling in the form: it shows only what that person may see, keeps the answer for a few seconds, pages long lists, and never lets a slow source hold the form: the field says it could not load, and the rest of the form works. At most 5000 options are kept. When a Sortie is started, a value must still be one of the options, unless the input says `allow_custom`.
+
+<!-- keys: options-from -->
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `source` | text | required | One of the sources below |
+| `with` | mapping | none | The source's parameters. Each is a value, or `{ expr: "..." }`, an [expr](expressions.md) expression over the other answers: `with: { image: { expr: inputs.service } }`. The field waits until every input it reads is answered, and is cleared when one changes and the old value is no longer an option |
+| `search` | boolean | `false` | Say that clients should search the list as the person types |
+| `ttl` | whole number | `10` | Seconds an answer is kept, 1 to 600 |
+
+| Source | Gives | Parameters (`with`) |
+|---|---|---|
+| `git.branches` | The repository's branches | `match`: a glob such as `release/*` |
+| `git.tags` | The repository's tags, newest first | `match`; `semver: "true"` keeps only versions and orders them as versions |
+| `depot.images` | The repositories in the Depot the person may read | `match` |
+| `depot.tags` | The tags of one Depot repository, newest first | `image` (required); `match`; `semver` |
+| `airfields` | The Airfields the person may launch to | none |
+| `stations` | The Station pools | none |
+| `lookup` | The answer of a [lookup step](#kind-lookup), your own code | `step` (required): the step's name |
+
+Each option has a `value`, a `label` and a `description` that the form shows; only the value is recorded.
+
+<!-- validate -->
+```yaml
+pipeline: choose-a-release
+inputs:
+  service:
+    type: choice
+    options_from: { source: depot.images, with: { match: "team/*" } }
+    required: true
+  version:
+    type: choice
+    options_from:
+      source: depot.tags
+      with: { image: { expr: inputs.service }, semver: "true" }
+    required: true
+  airfield:
+    type: choice
+    options_from: { source: airfields }
+  ticket:
+    type: string
+    pattern: '^[A-Z]+-[0-9]+$'
+    message: Use a ticket such as OPS-12
+    when: inputs.airfield == "production"
+steps:
+  release:
+    image: alpine:3.22
+    run: echo "$LAUNCHWAY_INPUT_SERVICE $LAUNCHWAY_INPUT_VERSION"
+```
+
+An input's `when`, its `default_expr` and the expressions in `with` read the same names: `inputs` (each declared input, null while unanswered), `me` (`me.user`, `me.groups`; null when nobody is asking) and `run.event`. See [expressions](expressions.md).
 
 ## Libraries
 
@@ -463,6 +528,8 @@ steps:
 |---|---|---|
 | `step` (the default) | Runs a script in a container image | [Kind step](#kind-step) |
 | `approval` | Waits for a person to approve or reject | [Kind approval](#kind-approval) |
+| `input` | Pauses the Sortie and asks named people for typed answers | [Kind input](#kind-input) |
+| `lookup` | Makes the option list of a form field with your own small code, on a Station | [Kind lookup](#kind-lookup) |
 | `image` | Builds, scans, signs and pushes a container image | [Kind image](#kind-image) |
 | `deploy` | Deploys a version to an Airfield with Argo CD | [Kind launch](#kind-deploy) |
 | `rollback` | Reverts a deployment when a step guarding it did not succeed | [Kind Return to base](#kind-rollback) |
@@ -471,8 +538,8 @@ steps:
 | `ai` | Asks a model the operator configured one question, with inputs from earlier steps | [Kind ai](#kind-ai) |
 
 A step with `uses:` is replaced by a template's steps; it is not a kind, but it takes its own set of
-keys ([A step that uses a template](#a-step-that-uses-a-template)). The kinds `release`, `promote`,
-`input` and `analysis` are recognized and refused as not available yet.
+keys ([A step that uses a template](#a-step-that-uses-a-template)). The kinds `release`, `promote`
+and `analysis` are recognized and refused as not available yet.
 
 ### Step keys common to all kinds
 
@@ -481,11 +548,11 @@ The second column says which kinds take the key. `uses` stands for a step that u
 <!-- keys: step-common -->
 | Key | Kinds | Type | Default | Description |
 |---|---|---|---|---|
-| `kind` | `step` `approval` `image` `deploy` `rollback` `rollout` `verify` `ai` | text | `step` | What the step is. A step that uses a template takes no `kind` |
-| `description` | `step` `approval` `uses` `image` `deploy` `rollback` `rollout` `verify` `ai` | text | none | One line of at most 200 characters, shown under the step's name and on the graph |
-| `needs` | `step` `approval` `uses` `image` `deploy` `rollback` `rollout` `verify` `ai` | step names, one value or a list | none | Steps that must end first. By default a step runs only if all of them succeeded; see [`when.upstream`](#when). A step cannot need itself, and needs may not form a loop. Needing a step that uses a template, or a loop, means needing all of its steps |
-| `when` | `step` `approval` `uses` `image` `deploy` `verify` `ai` | mapping | none | Conditions for the step to run; see [When](#when). Otherwise the step is skipped |
-| `timeout` | `step` `approval` `uses` `image` `deploy` `rollback` `rollout` `verify` `ai` | duration | depends on the kind | How long the step may take. Defaults and bounds per kind are in the kind's section |
+| `kind` | `step` `approval` `input` `lookup` `image` `deploy` `rollback` `rollout` `verify` `ai` | text | `step` | What the step is. A step that uses a template takes no `kind` |
+| `description` | `step` `approval` `input` `lookup` `uses` `image` `deploy` `rollback` `rollout` `verify` `ai` | text | none | One line of at most 200 characters, shown under the step's name and on the graph |
+| `needs` | `step` `approval` `input` `uses` `image` `deploy` `rollback` `rollout` `verify` `ai` | step names, one value or a list | none | Steps that must end first. By default a step runs only if all of them succeeded; see [`when.upstream`](#when). A step cannot need itself, and needs may not form a loop. Needing a step that uses a template, or a loop, means needing all of its steps |
+| `when` | `step` `approval` `input` `uses` `image` `deploy` `verify` `ai` | mapping | none | Conditions for the step to run; see [When](#when). Otherwise the step is skipped |
+| `timeout` | `step` `approval` `input` `lookup` `uses` `image` `deploy` `rollback` `rollout` `verify` `ai` | duration | depends on the kind | How long the step may take. Defaults and bounds per kind are in the kind's section |
 | `retry` | `step` `uses` `image` `ai` | whole number, or a mapping | `0` | Extra attempts after a failure, 0 to 10; the mapping also says how long to wait and for which causes (see [Retry](#retry)) |
 | `on_failure` | `step` `image` | `stop` or `continue` | `stop` | What a failure that is final (after its retries) does to the Sortie. With `continue` the step ends `failed (allowed)`: the Sortie's outcome ignores it, `fail_fast` ignores it, and the steps that need it run as if it had succeeded, unless they say `when: { upstream: failed }`. A Return to base step also counts it as a success: a tolerated failure does not roll a deployment back. A Sortie that succeeded with such failures says so: its summary (`GET /api/v1/runs`, `runs show`, the Sortie list and page) carries `allowed_failures` (a count) and `allowed_failure_steps` (their names), and a policy's `allowed_failures` rule can refuse to launch after one. Not for launch, Return to base, rollout, verify, ai or approval steps (each has its own failure handling), and not on a step that uses a template: set it inside the template. Needs schema 24 |
 
@@ -635,6 +702,85 @@ steps:
 ```
 
 A replaced stage keeps its needs unless it gives its own, and stays off if its own switch (such as `lint: false`) turned it off.
+
+### Kind input
+
+An input step pauses the Sortie and asks named people for typed answers, in the same field types, lookups and checks as the [inputs](#inputs) that start a Sortie. It waits the way an approval does: it shows on the same waiting screen, sends the same notices, and counts the time it waits as time the Sortie's own `timeout` does not count. One person answers; they may be anyone `approvers` allows. The answers are the step's outputs, so a later step reads them with `when: { output: ask.version, equals: v1 }`, and they are recorded in the Sortie with who answered and when. Answer on the web, with `launchway runs answer`, through the API (`POST /api/v1/runs/{id}/steps/{step}/answer`) or with the MCP tool `answer_input`. An input step cannot be repeated by `for_each`.
+
+`timeout` is how long to wait: default `24h`, from `1s` to `30d`. When nobody answers in time, `on_timeout: fail` (the default) fails the step as an approval nobody decided does, and `on_timeout: default` goes on with the default of every field, which every required field must have.
+
+<!-- keys: kind-input -->
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `message` | text | required | What is asked, one line of at most 500 characters |
+| `approvers` | mapping | anyone with the operator role | Who may answer; see [Approvers](#approvers). `count` is 1: one person answers |
+| `inputs` | mapping | required | The fields, from 1 to 20, written exactly as [inputs](#inputs) are. A field's `when` and `options_from` read the other fields of this step |
+| `on_timeout` | `fail` or `default` | `fail` | What happens when nobody answers in time |
+
+<!-- validate -->
+```yaml
+pipeline: input-example
+steps:
+  build:
+    image: alpine:3.22
+    run: echo build
+  ask:
+    kind: input
+    needs: build
+    message: Which version should go out?
+    approvers: { groups: [release-managers] }
+    timeout: 4h
+    on_timeout: default
+    inputs:
+      version:
+        type: choice
+        description: The version to release
+        options_from: { source: git.tags, with: { semver: "true" } }
+      note:
+        type: string
+        default: ""
+        max_length: 200
+  ship:
+    image: alpine:3.22
+    needs: ask
+    run: echo ship
+```
+
+### Kind lookup
+
+A lookup step is your own small piece of code that makes the options of a form field. It runs on a Station, never in the server, in a Sortie of its own (event `lookup`) that only the form starts, and only for someone with the operator role on the Flight: a person who may only read it sees "you need the operator role" in that field. That Sortie gets no secrets, starts no result triggers and sends no notices, and at most 3 are open for a Flight and 2 for a person. It gets the answers of the inputs it lists under `reads` as `LAUNCHWAY_INPUT_<NAME>` and writes its list, as JSON, to the output `options`. A Sortie never runs it, nothing can `need` it, and it takes no secrets. A field of an input step cannot use a lookup. Name it from a field with `options_from: { source: lookup, with: { step: <name> } }`.
+
+`timeout` defaults to `30s` and is at most `2m`. The list is at most 1 MiB and 5000 options. The result is kept for the field's `ttl` (10 seconds when not set) and is keyed by the answers the lookup read, so a field that depends on another is looked up again when the other changes. While the Station works the form says "preparing the list" and keeps working.
+
+<!-- keys: kind-lookup -->
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `image` | image reference | one of `image` or `container` is required | The container image the code runs in |
+| `container` | container name | | A container from [`containers`](#containers), instead of `image` |
+| `run` | text | required | The script. It writes `options=<JSON>` to `$LAUNCHWAY_OUTPUTS`, a list of `{"value": "...", "label": "...", "description": "..."}` or of plain text |
+| `env` | mapping | none | Environment variables, as for a [step](#kind-step) |
+| `reads` | list of input names | none | The inputs whose answers the step reads, as `LAUNCHWAY_INPUT_<NAME>`. It is given those and no others, and its list is made again only when one of them changes; a step that lists none gets no answers |
+
+<!-- validate -->
+```yaml
+pipeline: lookup-example
+inputs:
+  cluster:
+    type: choice
+    required: true
+    options_from: { source: lookup, with: { step: clusters }, ttl: 60 }
+steps:
+  clusters:
+    kind: lookup
+    image: alpine:3.22
+    timeout: 20s
+    reads: []
+    run: |
+      echo 'options=[{"value":"east","label":"East"},{"value":"west","label":"West"}]' >> "$LAUNCHWAY_OUTPUTS"
+  deploy:
+    image: alpine:3.22
+    run: echo "deploying to $LAUNCHWAY_INPUT_CLUSTER"
+```
 
 ### Kind image
 

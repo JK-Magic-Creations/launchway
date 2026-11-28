@@ -47,6 +47,7 @@ var clientUsage = themed(`Usage:
   launchway runs show <run-id> [--json]
   launchway runs logs <run-id> [step] [--step S] [--service NAME] [--follow]   --service: a service container's output
   launchway runs cancel <run-id>
+  launchway runs form|answer ...            the start form for the answers so far; answer an input step (see runs form --help)
   launchway approvals list|approve|reject          see launchway approvals
   launchway runs resume <run-id> [--wait] [--timeout D] [--json]       the same {run} goes on, running its failed steps again
   launchway runs rerun <run-id> [--from STEP]... [--failed] [--plan] [--wait] [--timeout D] [--json]
@@ -387,6 +388,10 @@ func cmdRuns(args []string) error {
 		switch args[0] {
 		case "start":
 			return cl.start(args[1:])
+		case "form":
+			return cl.form(args[1:])
+		case "answer":
+			return cl.answer(args[1:])
 		case "list":
 			return cl.list(args[1:])
 		case "show":

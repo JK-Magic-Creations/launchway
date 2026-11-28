@@ -75,6 +75,7 @@ func TestParityMCPToolsExist(t *testing.T) {
 // mcpOnly are tools that no single API operation stands behind.
 var mcpOnly = map[string]bool{
 	"read_artifact_file":     true, // an artifact file is also a download the table lists as a gap
+	"list_waiting_inputs":    true, // the waiting approvals that are input steps; launchway approvals list shows them with their command
 	"wait_for_run":           true, // a wait loop over the run's events
 	"get_pipeline_reference": true, // the pipeline reference text; the docs site and the CLI help carry the same
 }
