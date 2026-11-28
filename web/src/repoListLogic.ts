@@ -3,6 +3,7 @@
 
 import { rowName, type RepoRow } from "./repoListApi";
 import type { State } from "./kit/Status";
+import { terms } from "./terms";
 
 /** What a repository's standing is, in one word and one of the shared states (the disc and chip the whole product uses). */
 export interface Standing { state: State; word: string }
@@ -22,7 +23,7 @@ export function standing(r: RepoRow): Standing {
   if (r.error) return { state: "bad", word: "Cannot be reached" };
   const h = r.history?.length ? r.history : r.last && (r.last.status === "failed" || r.last.status === "succeeded") ? [r.last.status] : [];
   if (h.length === 0) {
-    if (r.needs > 0) return { state: "wait", word: "Waiting for a Clearance" };
+    if (r.needs > 0) return { state: "wait", word: terms().say("Waiting for a {Clearance}") };
     if (r.running > 0) return { state: "run", word: "First Flight running" };
     return { state: "idle", word: r.name && r.pipelines === 0 ? "No pipeline yet" : r.name ? "No Flights yet" : "Not connected" };
   }
@@ -30,7 +31,7 @@ export function standing(r: RepoRow): Standing {
   let streak = 0;
   while (streak < h.length && bad(h[streak])) streak++;
   if (streak > 0) return { state: "bad", word: `Failing for ${plural(streak, "Flight")}` };
-  if (r.needs > 0) return { state: "wait", word: "Waiting for a Clearance" };
+  if (r.needs > 0) return { state: "wait", word: terms().say("Waiting for a {Clearance}") };
   const win = h.slice(0, 5);
   const failed = win.filter(bad).length;
   if (failed === 0) return { state: "ok", word: "Steady" };
