@@ -53,6 +53,12 @@ func (e *Engine) Answer(runID, stepID string, who Decider, values map[string]str
 		case def.Approvers.Restricts() && !def.Approvers.Allows(who.Actor, who.Groups):
 			return fmt.Errorf("%w: only %s may answer %s", ErrForbidden, def.Approvers.Describe(), stepID)
 		}
+		// An input step that names who answers is a gate like an approval: whoever started the Sortie does not
+		// answer it unless the installation lets people approve their own runs. A step that names nobody may be
+		// answered by anyone who may operate the Flight, the starter included.
+		if def.Approvers.Restricts() && who.Actor == c.st.Trigger.Actor && !c.st.selfApproval(c.e) {
+			return fmt.Errorf("%w: %s started this Sortie, so someone else must answer %s", ErrForbidden, who.Actor, stepID)
+		}
 		answers, err := def.Answers(values)
 		if err != nil {
 			return err

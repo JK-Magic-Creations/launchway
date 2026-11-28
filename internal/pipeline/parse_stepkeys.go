@@ -89,6 +89,8 @@ func (ps *parser) parseStepKey(s *Step, sc *stepScan, k2, v2 *yaml.Node, where s
 		ps.parseAdapt(s, k2.Value, v2, where)
 	case "if":
 		s.ifTest = ps.parseIf(v2, where)
+	case "reads":
+		s.Reads = ps.strList(v2, where)
 	case "message":
 		s.Message = strings.TrimSpace(ps.scalar(v2, where))
 	case "deployment":

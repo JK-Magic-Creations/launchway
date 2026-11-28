@@ -226,6 +226,9 @@ type Step struct {
 	// and ai.go (schema 19).
 	Verify *Verify `json:"verify,omitempty"`
 	AI     *AIStep `json:"ai,omitempty"`
+	// Reads, for a lookup step, names the inputs whose answers it reads: only those are given to it, and a list is
+	// looked up again only when one of them changes.
+	Reads []string `json:"reads,omitempty"`
 	// Ask is what an input step (kind: input) asks a person for.
 	Ask *InputStep `json:"ask,omitempty"`
 
@@ -514,7 +517,10 @@ type Condition struct {
 
 // The events a run can be started by.
 const (
-	EventPush   = "push"   // a push matched the pipeline's trigger
+	EventPush = "push" // a push matched the pipeline's trigger
+	// EventLookup is the event of a Sortie that only runs a lookup step for a form: it has no secrets, starts no
+	// result triggers and sends no notices. It is not a event a pipeline may test.
+	EventLookup = "lookup"
 	EventManual = "manual" // someone started it by hand, from a branch or tag
 	// EventDraft is a run of pipeline text that is not in Git: someone is
 	// trying out an edit. A step with a when condition runs in a draft only

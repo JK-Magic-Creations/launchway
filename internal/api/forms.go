@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/source"
@@ -23,21 +24,21 @@ import (
 
 // formsState is the server's option lookups, made once.
 type formsState struct {
-	once     sync.Once
-	resolver *pipeline.Resolver
-	mu       sync.Mutex
-	lookups  map[string]*lookupRun
+	once      sync.Once
+	resolver  *pipeline.Resolver
+	mu        sync.Mutex
+	lookups   map[string]*lookupRun
+	lastStart map[string]time.Time
 }
 
 // lookupRun is a Sortie of a lookup step that a form is waiting for.
 type lookupRun struct {
 	runID   string
 	started time.Time
+	scope   string
+	user    string
+	done    bool // its Sortie ended: it no longer counts toward the limits
 }
-
-// maxLookupRuns bounds the lookup Sorties that are open at once, so that forms
-// cannot fill the Stations.
-const maxLookupRuns = 4
 
 var formStates sync.Map // *Server → *formsState
 
@@ -51,12 +52,12 @@ func (s *Server) startChecked(r *http.Request, rq source.StartRequest) (*engine.
 	if errs := s.checkChoices(r.Context(), identityFrom(r), rq.Project, rq.Ref, rq.Pipeline, rq.Inputs); errs != nil {
 		return nil, errs
 	}
-	return s.Projects.StartRunWith(r.Context(), rq)
+	return s.Projects.StartRunWith(pipeline.WithAsker(r.Context(), askerOf(identityFrom(r))), rq)
 }
 
 func (s *Server) formResolver() *pipeline.Resolver {
 	s.fs().once.Do(func() {
-		s.fs().lookups = map[string]*lookupRun{}
+		s.fs().lookups, s.fs().lastStart = map[string]*lookupRun{}, map[string]time.Time{}
 		s.fs().resolver = pipeline.NewResolver(map[string]pipeline.SourceFunc{
 			pipeline.SourceGitBranches: s.gitSource("branch"),
 			pipeline.SourceGitTags:     s.gitSource("tag"),
@@ -109,7 +110,7 @@ func (s *Server) resolveInputs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := askerOf(identityFrom(r))
-	ctx := pipeline.WithScope(r.Context(), project)
+	ctx := withLookupMode(pipeline.WithScope(r.Context(), project), lookupMayStart)
 	st := s.formResolverFor(in.Ref, in.PipelineFile).Form(ctx, pl, who, pipeline.FormRequest{
 		Given: given, Field: in.Field, Request: pipeline.Request{Search: in.Search, Cursor: in.Cursor, Limit: in.Limit}})
 	writeJSON(w, http.StatusOK, st)
@@ -128,7 +129,7 @@ func (s *Server) checkChoices(ctx context.Context, id *identity, project, ref, k
 	if !dynamic {
 		return nil
 	}
-	ctx = pipeline.WithScope(ctx, project)
+	ctx = withLookupMode(pipeline.WithScope(ctx, project), lookupCachedOnly)
 	return s.formResolverFor(ref, key).CheckChoices(ctx, pl, given, askerOf(id))
 }
 
@@ -235,67 +236,149 @@ func (s *Server) airfieldSource(ctx context.Context, q pipeline.SourceQuery) ([]
 
 func (s *Server) stationSource(ctx context.Context, q pipeline.SourceQuery) ([]pipeline.Option, error) {
 	var out []pipeline.Option
-	for _, p := range s.Engine.Pools() {
+	for _, p := range s.Engine.PoolsFor(q.Scope) { // the pools this Flight's steps may run on
 		out = append(out, pipeline.Option{Value: p.Name, Label: p.Name, Description: p.Kind + " pool"})
 	}
 	return out, nil
 }
 
-// lookupSource runs the lookup step of the pipeline on a Station, once for each
-// set of answers, and gives its list when it has ended. Until then it says the list is
-// being prepared.
+// Limits on the Sorties that make option lists. They are small and never global: one Flight or one person
+// cannot use up what another needs.
+const (
+	maxLookupsPerFlight = 3
+	maxLookupsPerPerson = 2
+	lookupOpenFor       = 2*time.Minute + 30*time.Second // a lookup step's timeout is at most two minutes
+	lookupKeptFor       = 5 * time.Minute
+	lookupEvery         = time.Second // the least between two lookups a person starts
+)
+
+type lookupMode int
+
+const (
+	lookupMayStart   lookupMode = iota // resolve, by someone who may start a Sortie of the Flight
+	lookupCachedOnly                   // validate and start: only a list that was already made
+)
+
+type lookupModeKey struct{}
+
+func withLookupMode(ctx context.Context, m lookupMode) context.Context {
+	return context.WithValue(ctx, lookupModeKey{}, m)
+}
+
+// sweep drops the lookups that are old; the caller holds the lock.
+func (f *formsState) sweep(now time.Time) {
+	for k, lr := range f.lookups {
+		if now.Sub(lr.started) > lookupKeptFor {
+			delete(f.lookups, k)
+		}
+	}
+}
+
+// open counts the lookups of a Flight, and of a person, that may still be running.
+func (f *formsState) open(now time.Time, scope, user string) (flight, person int) {
+	for _, lr := range f.lookups {
+		if lr.scope != scope || now.Sub(lr.started) > lookupOpenFor || lr.done {
+			continue
+		}
+		flight++
+		if lr.user == user {
+			person++
+		}
+	}
+	return flight, person
+}
+
+// lookupSource gives the list a lookup step made. The step runs code on a Station, so only someone who may
+// start a Sortie of the Flight starts it, and only when the answers it reads change (not at every keystroke);
+// everyone else, and a check that is not asking for a new list, gets nothing new and no Sortie is started
+// for them. The list is read from the Sortie when it has ended, and until then the field says it is being prepared.
 func (s *Server) lookupSource(ref, key string) pipeline.SourceFunc {
 	return func(ctx context.Context, q pipeline.SourceQuery) ([]pipeline.Option, error) {
+		id := identityOf(ctx)
+		if id == nil || !s.authorize(id, auth.Operate, q.Scope) {
+			return nil, fmt.Errorf("%w: "+"this list is made by a step that runs code; you need the operator role on this Flight to see it", pipeline.ErrRefused)
+		}
 		step := q.Params["step"]
-		answers, _ := json.Marshal(q.Inputs)
-		k := strings.Join([]string{q.Scope, ref, key, step, string(answers)}, "\x00")
-		s.fs().mu.Lock()
-		lr := s.fs().lookups[k]
-		if lr != nil && time.Since(lr.started) > 2*time.Minute+30*time.Second {
-			delete(s.fs().lookups, k) // too old to trust: ask again
+		pl, err := s.Projects.FormPipeline(ctx, q.Scope, ref, key)
+		if err != nil {
+			return nil, err
+		}
+		var def *pipeline.Step
+		for _, st := range pl.LookupSteps() {
+			if st.ID == step {
+				def = st
+			}
+		}
+		if def == nil {
+			return nil, fmt.Errorf("the pipeline has no lookup step called %s", clip(step, 60))
+		}
+		answers := pipeline.LookupAnswers(pl, def, q.Inputs)
+		raw, _ := json.Marshal(answers)
+		k := strings.Join([]string{q.Scope, ref, key, step, string(raw)}, "\x00")
+		mode, _ := ctx.Value(lookupModeKey{}).(lookupMode)
+		f := s.fs()
+		now := time.Now()
+		f.mu.Lock()
+		f.sweep(now)
+		lr := f.lookups[k]
+		if lr != nil && now.Sub(lr.started) > lookupOpenFor && !lr.done && lr.runID == "" {
+			delete(f.lookups, k) // a start that never finished
 			lr = nil
 		}
+		starter := false
 		if lr == nil {
-			if len(s.fs().lookups) >= maxLookupRuns {
-				s.fs().mu.Unlock()
-				return nil, fmt.Errorf("too many lists are being prepared; try again in a moment")
+			if mode != lookupMayStart {
+				f.mu.Unlock()
+				return nil, fmt.Errorf("%w: "+"the list was not prepared: choose again to prepare it", pipeline.ErrRefused)
 			}
-			lr = &lookupRun{started: time.Now()}
-			s.fs().lookups[k] = lr
+			flight, person := f.open(now, q.Scope, id.User)
+			switch {
+			case flight >= maxLookupsPerFlight:
+				f.mu.Unlock()
+				return nil, fmt.Errorf("%w: "+"too many lists of this Flight are being prepared; try again in a moment", pipeline.ErrRefused)
+			case person >= maxLookupsPerPerson, now.Sub(f.lastStart[id.User]) < lookupEvery:
+				f.mu.Unlock()
+				return nil, pipeline.ErrPreparing // asked again at once; the form tries again
+			}
+			lr = &lookupRun{started: now, scope: q.Scope, user: id.User}
+			f.lookups[k] = lr
+			f.lastStart[id.User] = now
+			starter = true
 		}
-		s.fs().mu.Unlock()
-		if lr.runID == "" {
-			actor := "lookup"
-			if id := identityOf(ctx); id != nil && id.User != "" {
-				actor = id.User
-			}
-			run, err := s.Projects.StartLookup(ctx, q.Scope, ref, key, step, actor, q.Inputs)
+		runID := lr.runID
+		f.mu.Unlock()
+		if starter {
+			run, err := s.Projects.StartLookup(ctx, q.Scope, ref, key, step, id.User, q.Inputs)
+			f.mu.Lock()
 			if err != nil {
-				s.fs().mu.Lock()
-				delete(s.fs().lookups, k)
-				s.fs().mu.Unlock()
+				delete(f.lookups, k)
+				f.mu.Unlock()
 				return nil, err
 			}
-			s.fs().mu.Lock()
 			lr.runID = run
-			s.fs().mu.Unlock()
+			f.mu.Unlock()
 			return nil, pipeline.ErrPreparing
 		}
-		d, err := s.Engine.GetRun(lr.runID)
+		if runID == "" {
+			return nil, pipeline.ErrPreparing // another call is starting it
+		}
+		d, err := s.Engine.GetRun(runID)
 		if err != nil {
 			return nil, err
 		}
 		if !d.Status.Terminal() {
 			return nil, pipeline.ErrPreparing
 		}
+		f.mu.Lock()
+		lr.done = true // its slot is free
+		f.mu.Unlock()
 		var out *engine.StepView
 		for i := range d.StepList {
 			if d.StepList[i].ID == step {
 				out = &d.StepList[i]
 			}
 		}
-		switch {
-		case out == nil || out.Status != engine.StepSucceeded:
+		if out == nil || out.Status != engine.StepSucceeded {
 			why := "the lookup step did not succeed"
 			if out != nil && out.Error != "" {
 				why += ": " + out.Error

@@ -59,6 +59,10 @@ type SourceFunc func(ctx context.Context, q SourceQuery) ([]Option, error)
 // and asks again.
 var ErrPreparing = errors.New("the list is being prepared")
 
+// ErrRefused is what a source answers when it will not give the list to this caller or now (not allowed, over a
+// limit): the field says why, and the refusal does not count against the source as a failure.
+var ErrRefused = errors.New("refused")
+
 // Status of an option list.
 const (
 	OptionsReady     = "ready"
@@ -195,6 +199,8 @@ func (r *Resolver) full(ctx context.Context, in *Input, answers map[string]strin
 	switch {
 	case errors.Is(err, ErrPreparing):
 		return nil, OptionList{Status: OptionsPreparing, Options: []Option{}, Message: "preparing the list"}
+	case errors.Is(err, ErrRefused):
+		return nil, OptionList{Status: OptionsFailed, Options: []Option{}, Message: strings.TrimPrefix(err.Error(), "refused: ")}
 	case err != nil:
 		return nil, OptionList{Status: OptionsFailed, Options: []Option{}, Message: failureText(of.Source, err)}
 	}
@@ -298,7 +304,8 @@ func (r *Resolver) fetch(ctx context.Context, src SourceFunc, q SourceQuery, key
 		r.mu.Unlock()
 		return c.list, c.at, nil
 	}
-	if b := r.broken[q.Source]; b != nil && r.now().Before(b.until) {
+	bk := q.Scope + "\x00" + q.Source + "\x00" + paramsKey(q.Params)
+	if b := r.broken[bk]; b != nil && r.now().Before(b.until) {
 		r.mu.Unlock()
 		return nil, time.Time{}, fmt.Errorf("%s failed recently, and is not asked again until %s", q.Source, b.until.Format("15:04:05"))
 	}
@@ -329,16 +336,16 @@ func (r *Resolver) fetch(ctx context.Context, src SourceFunc, q SourceQuery, key
 	at := r.now()
 	switch {
 	case err == nil:
-		delete(r.broken, q.Source)
+		delete(r.broken, bk)
 		if len(r.cache) >= cacheEntriesKept {
 			r.evict()
 		}
 		r.cache[key] = &cached{at: at, ttl: ttl, list: list}
-	case !errors.Is(err, ErrPreparing):
-		b := r.broken[q.Source]
+	case !errors.Is(err, ErrPreparing) && !errors.Is(err, ErrRefused):
+		b := r.broken[bk]
 		if b == nil {
 			b = &breaker{}
-			r.broken[q.Source] = b
+			r.broken[bk] = b
 		}
 		if b.fails++; b.fails >= breakAfter {
 			b.until = at.Add(breakFor)
@@ -348,6 +355,20 @@ func (r *Resolver) fetch(ctx context.Context, src SourceFunc, q SourceQuery, key
 	r.mu.Unlock()
 	close(f.done)
 	return list, at, err
+}
+
+// paramsKey writes parameters in a fixed order.
+func paramsKey(p map[string]string) string {
+	keys := make([]string, 0, len(p))
+	for k := range p {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k + "=" + p[k] + "\x00")
+	}
+	return b.String()
 }
 
 // safely runs a source, and turns its panic into an error, so one broken

@@ -311,6 +311,8 @@ func (st *RunState) selfApproval(e *Engine) bool {
 // was created (for a draft, or when it was last resumed).
 func (st *RunState) secretsAllowed() bool {
 	switch {
+	case st.Trigger.Event == pipeline.EventLookup:
+		return false // a Sortie that only makes an option list for a form gets no secrets
 	case st.Draft != nil:
 		return st.Draft.Secrets
 	case st.Trigger.Event == pipeline.EventPullRequest:

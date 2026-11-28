@@ -150,6 +150,11 @@ func (ps *parser) parseInputStep(k, v *yaml.Node, at string) *Step {
 	case len(s.Ask.Fields) > MaxInputStepFields:
 		ps.add(inputsNode, at+".inputs", "an input step asks at most %d fields", MaxInputStepFields)
 	}
+	for _, f := range s.Ask.Fields {
+		if f.OptionsFrom != nil && f.OptionsFrom.Source == SourceLookup {
+			ps.add(inputsNode, at+".inputs."+f.Name+".options_from", "a field of an input step cannot use a lookup step: the options come from git, the Depot, Airfields or Stations, or are listed")
+		}
+	}
 	if s.Ask.OnTimeout == OnTimeoutDefault {
 		for _, f := range s.Ask.Fields {
 			if f.Required && f.Default == nil && f.DefaultExpr == "" {
@@ -200,7 +205,7 @@ func LookupRun(p *Pipeline, stepID string) (*Pipeline, error) {
 		return nil, fmt.Errorf("the pipeline has no lookup step called %s", stepID)
 	}
 	c := *found
-	c.Kind = ""
+	c.Kind, c.Secrets = "", nil
 	c.When, c.Needs = nil, nil
 	if c.Timeout.D() > MaxLookupTimeout || !c.timeoutSet {
 		c.Timeout = Duration(min(MaxLookupTimeout, max(c.Timeout.D(), DefaultLookupTimeout)))
@@ -259,6 +264,16 @@ func (ps *parser) checkLookups(p *Pipeline) {
 			if lookups[n] {
 				ps.problems = append(ps.problems, Problem{Line: s.NeedsLine, Path: "steps." + s.ID + ".needs", Message: n +
 					" is a lookup step: it makes the options of a field and is never part of a Sortie, so nothing can need it"})
+			}
+		}
+	}
+	for _, s := range p.Steps {
+		if !s.IsLookup() {
+			continue
+		}
+		for _, r := range s.Reads {
+			if p.Input(r) == nil {
+				ps.problems = append(ps.problems, Problem{Line: s.Line, Path: "steps." + s.ID + ".reads", Message: "reads names the input " + clipText(r, 40) + ", which the pipeline does not declare"})
 			}
 		}
 	}

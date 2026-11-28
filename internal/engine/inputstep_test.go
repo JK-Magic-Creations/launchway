@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
 const asking = `
@@ -94,5 +95,34 @@ steps:
 	e.expireWaits()
 	if s := stepOf(t, e, id, "ask"); s.Status != StepFailed {
 		t.Fatalf("after the deadline: %+v", s)
+	}
+}
+
+func TestInputStepStarterMayNotAnswerAGate(t *testing.T) {
+	no := false
+	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
+	e, err := Open(Options{Database: testdb.New(t), LeaseTTL: ttl, Now: clk.Now, AllowSelfApproval: &no})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	id := toInput(t, e, `
+pipeline: ask
+steps:
+  build: {image: x, run: b}
+  ask:
+    kind: input
+    needs: build
+    message: Which?
+    approvers: { users: [dana, sam] }
+    inputs:
+      version: { type: string, default: v1 }
+  ship: {image: x, run: s, needs: ask}
+`)
+	if _, err := e.Answer(id, "ask", Decider{Actor: "dana"}, nil); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("the person who started the Sortie answered a gated step: %v", err)
+	}
+	if _, err := e.Answer(id, "ask", Decider{Actor: "sam"}, nil); err != nil {
+		t.Fatal(err)
 	}
 }

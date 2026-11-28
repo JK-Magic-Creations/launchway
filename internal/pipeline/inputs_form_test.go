@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -282,5 +283,49 @@ steps:
 	}
 	if _, err := ParseLookupOutput(`{"a":1}`); err == nil {
 		t.Fatal("an object is not a list")
+	}
+}
+
+func TestLookupReadsAndInputStepRules(t *testing.T) {
+	for name, c := range map[string]struct{ yaml, want string }{
+		"reads an unknown input":  {"steps:\n  l: { kind: lookup, image: x, run: x, reads: [nope] }\n", "does not declare"},
+		"reads on a plain step":   {"steps:\n  l: { image: x, run: x, reads: [a] }\n", "only for lookup steps"},
+		"lookup in an input step": {"steps:\n  l: { kind: lookup, image: x, run: x }\n  ask:\n    kind: input\n    message: m\n    inputs:\n      a: { type: choice, options_from: { source: lookup, with: { step: l } } }\n", "cannot use a lookup step"},
+	} {
+		_, err := Parse([]byte("pipeline: p\non: { push: { branches: [main] } }\ninputs:\n  a: { type: string }\n" + c.yaml))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: want %q, got %v", name, c.want, err)
+		}
+	}
+	p := mustParse(t, "pipeline: p\non: { push: { branches: [main] } }\ninputs:\n  a: { type: string }\n  b: { type: string }\nsteps:\n  l: { kind: lookup, image: x, run: x, reads: [a] }\n")
+	got := LookupAnswers(p, p.Steps[0], map[string]string{"a": "1", "b": "2"})
+	if len(got) != 1 || got["a"] != "1" {
+		t.Fatalf("a lookup is given only what it reads: %v", got)
+	}
+}
+
+func TestSubmitSeesWhoAsked(t *testing.T) {
+	p := mustParse(t, "pipeline: p\non: { push: { branches: [main] } }\ninputs:\n  ticket: { type: string, when: 'me.user == \"ann\"', default: T-1 }\nsteps:\n  s: { image: x, run: x }\n")
+	for who, want := range map[string]string{"ann": "given", "bob": "T-1"} {
+		vals, _, err := ResolveInputsAs(WithAsker(context.Background(), Asker{User: who}), p, map[string]string{"ticket": "given"}, nil)
+		if err != nil || vals["ticket"] != want {
+			t.Errorf("%s: %v %v", who, vals, err)
+		}
+	}
+}
+
+func TestRefusalsDoNotTripTheBreaker(t *testing.T) {
+	p := mustParse(t, formPipeline)
+	r := NewResolver(map[string]SourceFunc{SourceDepotTags: func(context.Context, SourceQuery) ([]Option, error) {
+		return nil, fmt.Errorf("%w: not for you", ErrRefused)
+	}})
+	for range 6 {
+		l := r.Options(context.Background(), p.Input("version"), nil, typedAnswers(p, map[string]string{"service": "api"}), Asker{User: "x"}, Request{})
+		if l.Message != "not for you" {
+			t.Fatalf("message %q", l.Message)
+		}
+	}
+	if len(r.broken) != 0 {
+		t.Fatalf("a refusal counted as a failure: %v", r.broken)
 	}
 }

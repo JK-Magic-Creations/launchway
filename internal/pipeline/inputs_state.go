@@ -259,13 +259,26 @@ func LenientValues(p *Pipeline, given map[string]string) map[string]string {
 	return out
 }
 
+// LookupAnswers are the answers a lookup step is given: those of the inputs it
+// reads (reads:), and no others.
+func LookupAnswers(p *Pipeline, step *Step, given map[string]string) map[string]string {
+	all := LenientValues(p, given)
+	out := map[string]string{}
+	for _, r := range step.Reads {
+		if v, ok := all[r]; ok {
+			out[r] = v
+		}
+	}
+	return out
+}
+
 // OptionalInputs are the inputs of p with nothing required and no condition, so
 // that a Sortie that only looks something up can start with the answers so far.
 func OptionalInputs(p *Pipeline) []*Input {
 	out := make([]*Input, len(p.Inputs))
 	for i, in := range p.Inputs {
 		c := *in
-		c.Required, c.When = false, ""
+		c.Required, c.When, c.From = false, "", "" // a lookup is given answers, never the variables a Flight sets
 		c.OptionsFrom, c.DefaultExpr = nil, ""
 		if c.Type == InputChoice {
 			c.Type, c.Options, c.Multiple = InputString, nil, false

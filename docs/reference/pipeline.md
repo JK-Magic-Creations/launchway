@@ -748,7 +748,7 @@ steps:
 
 ### Kind lookup
 
-A lookup step is your own small piece of code that makes the options of a form field. It runs on a Station, never in the server, in a Sortie of its own that only the form starts (the Sortie list marks it as a lookup and keeps it apart from your delivery measures). It gets the answers so far as `LAUNCHWAY_INPUT_<NAME>` and writes its list, as JSON, to the output `options`. A Sortie never runs it, nothing can `need` it, and it takes no secrets and no network beyond what its Station allows. Name it from a field with `options_from: { source: lookup, with: { step: <name> } }`.
+A lookup step is your own small piece of code that makes the options of a form field. It runs on a Station, never in the server, in a Sortie of its own (event `lookup`) that only the form starts, and only for someone with the operator role on the Flight: a person who may only read it sees "you need the operator role" in that field. That Sortie gets no secrets, starts no result triggers and sends no notices, and at most 3 are open for a Flight and 2 for a person. It gets the answers of the inputs it lists under `reads` as `LAUNCHWAY_INPUT_<NAME>` and writes its list, as JSON, to the output `options`. A Sortie never runs it, nothing can `need` it, and it takes no secrets. A field of an input step cannot use a lookup. Name it from a field with `options_from: { source: lookup, with: { step: <name> } }`.
 
 `timeout` defaults to `30s` and is at most `2m`. The list is at most 1 MiB and 5000 options. The result is kept for the field's `ttl` (10 seconds when not set) and is keyed by the answers the lookup read, so a field that depends on another is looked up again when the other changes. While the Station works the form says "preparing the list" and keeps working.
 
@@ -759,6 +759,7 @@ A lookup step is your own small piece of code that makes the options of a form f
 | `container` | container name | | A container from [`containers`](#containers), instead of `image` |
 | `run` | text | required | The script. It writes `options=<JSON>` to `$LAUNCHWAY_OUTPUTS`, a list of `{"value": "...", "label": "...", "description": "..."}` or of plain text |
 | `env` | mapping | none | Environment variables, as for a [step](#kind-step) |
+| `reads` | list of input names | none | The inputs whose answers the step reads, as `LAUNCHWAY_INPUT_<NAME>`. It is given those and no others, and its list is made again only when one of them changes; a step that lists none gets no answers |
 
 <!-- validate -->
 ```yaml
@@ -773,6 +774,7 @@ steps:
     kind: lookup
     image: alpine:3.22
     timeout: 20s
+    reads: []
     run: |
       echo 'options=[{"value":"east","label":"East"},{"value":"west","label":"West"}]' >> "$LAUNCHWAY_OUTPUTS"
   deploy:

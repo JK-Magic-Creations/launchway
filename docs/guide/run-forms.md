@@ -89,6 +89,7 @@ steps:
     kind: lookup
     image: alpine:3.22
     timeout: 20s
+    reads: [cluster]
     run: |
       echo "options=[\"$LAUNCHWAY_INPUT_CLUSTER-apps\",\"$LAUNCHWAY_INPUT_CLUSTER-data\"]" >> "$LAUNCHWAY_OUTPUTS"
   deploy:
@@ -96,7 +97,7 @@ steps:
     run: echo "deploying to $LAUNCHWAY_INPUT_CLUSTER/$LAUNCHWAY_INPUT_NAMESPACE"
 ```
 
-The contract is small. The step gets the answers so far as `LAUNCHWAY_INPUT_<NAME>` and writes `options=` followed by a JSON list of `{"value": …, "label": …, "description": …}`, or of plain text, to `$LAUNCHWAY_OUTPUTS`. It has a timeout (30 seconds by default, two minutes at most), a list of at most 1 MiB, and no secrets. A Sortie never runs it; the form starts a Sortie of its own that runs this one step, keeps its result under the answers it read, and shows "preparing the list" while a Station works. A form that asks for a list that is still being prepared asks again; it never blocks.
+The contract is small. The step gets the answers of the inputs it lists under `reads` as `LAUNCHWAY_INPUT_<NAME>` and writes `options=` followed by a JSON list of `{"value": …, "label": …, "description": …}`, or of plain text, to `$LAUNCHWAY_OUTPUTS`. It has a timeout (30 seconds by default, two minutes at most), a list of at most 1 MiB, and no secrets. A Sortie never runs it, and only someone with the operator role on the Flight can have a list made: it runs code, so a read-only person sees the field as unavailable. The Sortie it starts gets no secrets, starts no result triggers and sends no notices; at most 3 are open for a Flight and 2 for a person, and the list is made again only when an answer the step reads changes. The form starts a Sortie of its own that runs this one step, keeps its result under the answers it read, and shows "preparing the list" while a Station works. A form that asks for a list that is still being prepared asks again; it never blocks.
 
 ## Asking while a Sortie runs
 
@@ -130,7 +131,7 @@ steps:
     run: echo release
 ```
 
-It waits on the same screen as an approval and sends the same notices. Answer it in the web interface, with `launchway runs answer <run-id> <step> -i tag=v1.1.0`, with `POST /api/v1/runs/{id}/steps/{step}/answer` or with the MCP tool `answer_input`. The answers are the step's outputs and are in the Logbook with who answered. When nobody answers in time, `on_timeout: fail` fails the step and `on_timeout: default` goes on with the fields' defaults (every required field then needs one).
+Like an approval, a step that names who answers (`approvers`) is not answered by whoever started the Sortie, unless the installation lets people approve their own runs; a step that names nobody can be answered by anyone with the operator role. It waits on the same screen as an approval and sends the same notices. Answer it in the web interface, with `launchway runs answer <run-id> <step> -i tag=v1.1.0`, with `POST /api/v1/runs/{id}/steps/{step}/answer` or with the MCP tool `answer_input`. The answers are the step's outputs and are in the Logbook with who answered. When nobody answers in time, `on_timeout: fail` fails the step and `on_timeout: default` goes on with the fields' defaults (every required field then needs one).
 
 ## The form as an API
 

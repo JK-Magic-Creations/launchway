@@ -5979,7 +5979,7 @@ paths:
             x-launchway-access: project-viewer
     /api/v1/projects/{name}/inputs/resolve:
         post:
-            description: 'Works the run form out for the answers so far (inputs): which fields are shown, what each holds, its options (field, search, cursor and limit page one field), problems, what is missing and what will run. Nothing is stored.'
+            description: 'Works the start form out for the answers so far (inputs): which fields are shown, what each holds, its options (field, search, cursor and limit page one field), problems, what is missing and what will run. Nothing is stored.'
             operationId: post_api_v1_projects_name_inputs_resolve
             parameters:
                 - in: path
@@ -6005,13 +6005,13 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'Works the run form out for the answers so far (inputs): which fields are shown, what each holds, its options (field, search, cursor and limit page one field), problems, what is missing and what will run.'
+            summary: 'Works the start form out for the answers so far (inputs): which fields are shown, what each holds, its options (field, search, cursor and limit page one field), problems, what is missing and what will run.'
             tags:
                 - projects
             x-launchway-access: project-viewer
     /api/v1/projects/{name}/inputs/schema:
         get:
-            description: A JSON Schema of the values of the run form at ?ref= (and ?pipeline_file=).
+            description: A JSON Schema of the values of the start form at ?ref= (and ?pipeline_file=).
             operationId: get_api_v1_projects_name_inputs_schema
             parameters:
                 - in: path
@@ -6036,7 +6036,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: A JSON Schema of the values of the run form at ?ref= (and ?pipeline_file=).
+            summary: A JSON Schema of the values of the start form at ?ref= (and ?pipeline_file=).
             tags:
                 - projects
             x-launchway-access: project-viewer

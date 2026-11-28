@@ -384,6 +384,20 @@ func ResolveInputs(p *Pipeline, given map[string]string) (map[string]string, err
 // default. A value given for a variable that is locked is refused unless it
 // is the locked value. It also returns the variables it took.
 func ResolveInputsWith(p *Pipeline, given map[string]string, vars Variables) (map[string]string, []BoundVariable, error) {
+	return ResolveInputsAs(context.Background(), p, given, vars)
+}
+
+type askerKey struct{}
+
+// WithAsker says who a Sortie's inputs are for, so that a condition or a default that reads me works out the
+// same when the Sortie starts as it did in the form.
+func WithAsker(ctx context.Context, a Asker) context.Context {
+	return context.WithValue(ctx, askerKey{}, &a)
+}
+
+// ResolveInputsAs is ResolveInputsWith for the person the context names (WithAsker).
+func ResolveInputsAs(ctx context.Context, p *Pipeline, given map[string]string, vars Variables) (map[string]string, []BoundVariable, error) {
+	who, _ := ctx.Value(askerKey{}).(*Asker)
 	errs := InputErrors{}
 	out := make(map[string]string, len(p.Inputs))
 	bind := &varBinding{vars: vars}
@@ -399,7 +413,7 @@ func ResolveInputsWith(p *Pipeline, given map[string]string, vars Variables) (ma
 	shown, failed := map[string]bool{}, map[string]string{}
 	var typed map[string]any
 	if p.hasForm() {
-		shown, failed = Visibility(context.Background(), p, given, nil, EventManual)
+		shown, failed = Visibility(ctx, p, given, who, EventManual)
 		typed = typedAnswers(p, given)
 	}
 	for _, in := range p.Inputs {
@@ -445,7 +459,7 @@ func ResolveInputsWith(p *Pipeline, given map[string]string, vars Variables) (ma
 			}
 			errs[in.Name] = fmt.Sprintf("the variable %s (%s) does not fit: %s", in.From, bv.Source, msg)
 		case in.DefaultExpr != "":
-			if v, ok, _ := in.DefaultFor(context.Background(), typed, nil, EventManual); ok {
+			if v, ok, _ := in.DefaultFor(ctx, typed, who, EventManual); ok {
 				out[in.Name] = v
 			} else if in.Required {
 				errs[in.Name] = "a value is required"
@@ -494,7 +508,9 @@ func CheckValues(p *Pipeline, values map[string]string) error {
 		if p.hasForm() && !shown[in.Name] {
 			continue
 		}
-		if v == in.zero() && !in.Required {
+		if v == in.zero() && (!in.Required || in.When != "") {
+			// (a condition may read who asked, which this check does not know: an empty value of an input that
+			// has one was judged by ResolveInputs, which did)
 			continue
 		}
 		in.compile()

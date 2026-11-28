@@ -24,8 +24,8 @@ func registerFormReadTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "get_form", Annotations: readOnly("Get a start form"),
 		Description: "The start form of a Flight: its fields (name, type, label, description, whether required, bounds, pattern, default, options or where they are looked up from, and when the field is shown) and the JSON Schema of the values. Read it, then resolve_form with what you know so far, then validate_form, then start_run with the inputs."},
 		mcpCallTimeout, getForm)
-	addTool(srv, c, &mcp.Tool{Name: "resolve_form", Annotations: readOnly("Resolve a start form"),
-		Description: "Given the answers so far (inputs), work out the form: which fields are shown, the value each holds (defaults included), what is wrong with an answer, the options of each looked-up field (choose only from them; page with field, search and cursor), the inputs still missing, and what will run. Call it again after every answer: other fields' options and visibility follow the answers."},
+	addTool(srv, c, &mcp.Tool{Name: "resolve_form", Annotations: changes("Resolve a start form", false, true),
+		Description: "Given the answers so far (inputs), work out the form: which fields are shown, the value each holds (defaults included), what is wrong with an answer, the options of each looked-up field (choose only from them; page with field, search and cursor), the inputs still missing, and what will run. If the form has a field whose list is made by a lookup step, this call may start a Sortie that makes it (an operator of the Flight only). Call it again after every answer: other fields' options and visibility follow the answers."},
 		mcpCallTimeout, resolveForm)
 	addTool(srv, c, &mcp.Tool{Name: "validate_form", Annotations: readOnly("Validate form answers"),
 		Description: "Check answers exactly as start_run would, without starting anything: types, patterns, bounds, conditions and that each looked-up value is one of the options now. Returns valid, the problems by input name, and the final values."},

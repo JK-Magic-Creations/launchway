@@ -51,13 +51,18 @@ func (m *Manager) StartLookup(ctx context.Context, project, ref, key, step, acto
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", engine.ErrNotFound, err)
 	}
-	vals := pipeline.LenientValues(pl, answers)
+	vals := pipeline.LookupAnswers(pl, lp.Steps[0], answers)
 	lp.Inputs = pipeline.OptionalInputs(pl)
+	for _, in := range lp.Inputs {
+		if _, ok := vals[in.Name]; !ok {
+			in.Default = nil // only what the step reads is given; the rest is empty
+		}
+	}
 	x, libs, vals2, rec, err := m.prepare(WithRepository(ctx, project, r.SHA), project, lp, vals, nil)
 	if err != nil {
 		return "", startProblem(r, err)
 	}
-	t := trigger(r, pipeline.EventManual, actor)
+	t := trigger(r, pipeline.EventLookup, actor)
 	t.Inputs = vals2
 	nr := engine.NewRun{Project: project, Pipeline: x, Trigger: t, PipelineFile: key, Source: engine.Source{Kind: "git", URL: p.URL, Libraries: libs}}
 	run, err := m.createRun(ctx, nr, rec)

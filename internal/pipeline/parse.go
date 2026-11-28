@@ -363,11 +363,13 @@ var topKeys = []string{"pipeline", "on", "supersede", "libraries", "containers",
 
 var (
 	stepKeys = []string{"kind", "description", "container", "image", "run", "needs", "when", "env", "secrets", "retry", "timeout", "reports", "message", "uses", "with",
-		"for_each", "exclude", "max_parallel", "fail_fast", "add", "continue_for", "serial", "skip", "extend", "replace", "stages", "artifacts", "fetch", "deployment", "resources", "services", "on_failure", "cache", "approvers", "runner"}
+		"for_each", "exclude", "max_parallel", "fail_fast", "add", "continue_for", "serial", "skip", "extend", "replace", "stages", "artifacts", "fetch", "deployment", "resources", "services", "on_failure", "cache", "approvers", "runner", "reads"}
 	// approvalOnly and runOnly are the keys that make sense for one kind of
 	// step and not the other.
 	approvalOnly = []string{"message", "approvers"}
-	runOnly      = []string{"container", "image", "run", "env", "secrets", "retry", "reports", "artifacts", "fetch", "resources", "services", "on_failure", "cache", "runner"}
+	runOnly      = []string{"container", "image", "run", "env", "secrets", "retry", "reports", "artifacts", "fetch", "resources", "services", "on_failure", "cache", "runner", "reads"}
+	// lookupOnly are the keys only a lookup step takes.
+	lookupOnly = []string{"reads"}
 	// Kinds from the design that are recognised but not implemented yet.
 	kindsNotYet   = map[string]bool{"release": true, "promote": true}
 	secretKeys    = []string{"store", "key", "field"}
@@ -526,6 +528,9 @@ func (ps *parser) parseRunStep(k *yaml.Node, at string, s *Step, p *Pipeline, ke
 		if n := keys[key]; n != nil {
 			ps.add(n, at+"."+key, "%q is only for approval steps (kind: approval)", key)
 		}
+	}
+	if n := keys["reads"]; n != nil && s.Kind != KindLookup {
+		ps.add(n, at+".reads", "reads is only for lookup steps (kind: lookup)")
 	}
 	switch {
 	case s.Container != "" && s.Image != "":
