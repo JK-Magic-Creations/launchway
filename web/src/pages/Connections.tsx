@@ -4,7 +4,8 @@ import { Empty, ErrorBox } from "../components/ui";
 import { CheckInput, SelectInput, TextInput } from "../components/ConfigForm";
 import { Loading, useLoad } from "../work/common";
 import { hostKind, useHostKinds } from "../hostKinds";
-import { outsideApi, type Connection, type ConnectionTest } from "../outsideApi";
+import { outsideApi, type Connection, type ConnectionTest, type HookStatus } from "../outsideApi";
+import { HookBadge } from "./ProjectOutside";
 
 // Connections to outside Git hosts: a narrow service-account credential, kept as a reference to a secret, through
 // which a Flight keeps its code on a host Launchway does not own. Add one, test what its token may do, remove it.
@@ -73,7 +74,28 @@ function ConnectionRow({ c, onRemoved }: { c: Connection; onRemoved: () => void 
       </div>
       <ErrorBox error={error} />
       {test && <TestResult t={test} />}
+      <Hooks name={c.name} />
     </li>
+  );
+}
+
+/** The webhooks of the connection's repositories: each one's status, and why it is polling when it is. */
+function Hooks({ name }: { name: string }) {
+  const [hooks, setHooks] = useState<HookStatus[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const show = () => { setError(null); outsideApi.hooks(name).then(setHooks, setError); };
+  return (
+    <div>
+      <button type="button" className="btn btn-sm" onClick={show}>{hooks ? "Refresh the webhooks" : "Show the webhooks"}</button>
+      <ErrorBox error={error} />
+      {hooks && hooks.length === 0 && <p role="status" className="faint">No repository on this connection has a webhook yet.</p>}
+      {hooks && hooks.length > 0 && (
+        <table className="table" aria-label={`Webhooks on ${name}`}>
+          <thead><tr><th scope="col">Repository</th><th scope="col">Status</th><th scope="col">Reason</th></tr></thead>
+          <tbody>{hooks.map((h) => <tr key={h.repository}><td>{h.repository}</td><td><HookBadge h={h} /></td><td>{h.reason ?? ""}</td></tr>)}</tbody>
+        </table>
+      )}
+    </div>
   );
 }
 

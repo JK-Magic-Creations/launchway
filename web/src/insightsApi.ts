@@ -12,6 +12,8 @@ export interface InsightDeliveryPoint { at: number; launches: number; failures: 
 export interface InsightDelivery {
   launches: number; failures: number; frequency_per_week: number; lead_time_median_s: number;
   change_failure_rate: number; time_to_restore_median_s: number; unrestored: number; series: InsightDeliveryPoint[];
+  /** Which Launches are counted: production (to protected environments), or all environments where there is none. */
+  scope?: "production" | "all environments";
 }
 export interface Insights {
   from: number; to: number; bucket_seconds: number; branch?: string;

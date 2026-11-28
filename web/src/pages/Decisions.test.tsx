@@ -1,5 +1,6 @@
 import { setTerms, resetTerms } from "../terms";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MeContext } from "../auth";
 import { InstallationProvider } from "../guided/facts";
@@ -52,5 +53,45 @@ describe("the decision card", () => {
     const m = me();
     render(<MeContext.Provider value={m}><InstallationProvider me={m} approvals={[]}><DecisionsPage approvals={feed([])} /></InstallationProvider></MeContext.Provider>);
     expect(screen.getByText("All clear")).toBeInTheDocument();
+  });
+});
+
+describe("an input step waiting for an answer", () => {
+  const ask = { fields: [{ name: "region", type: "choice" as const, required: true, options: ["eu", "us"] }, { name: "note", type: "string" as const, max_length: 5 }], on_timeout: "default" as const };
+  const waiting = () => approval({ kind: "input", ask, step_id: "pick", message: "Where should it go?", deadline: Date.now() + 3_600_000 });
+  function feedOf(...l: ReturnType<typeof approval>[]) {
+    const m = me({ user: "dana", roles: { "shop-web": "operator" } });
+    render(<MeContext.Provider value={m}><InstallationProvider me={m} approvals={l}><DecisionsPage approvals={feed(l)} /></InstallationProvider></MeContext.Provider>);
+  }
+  it("draws the generated form with the deadline and what happens at the end, and refuses an invalid answer before asking the server", async () => {
+    const fetchMock = vi.fn(async (_u: string) => new Response(JSON.stringify({ fields: [], missing: [], valid: true, plan: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    feedOf(waiting());
+    expect(await screen.findByRole("region", { name: "Waiting for an answer" })).toBeInTheDocument();
+    expect(screen.getByText(/the step goes on with the defaults of its fields/)).toBeInTheDocument();
+    expect(screen.getByText(/answer within/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Send the answer" }));
+    expect(await screen.findAllByText(/choose/i)).not.toHaveLength(0);
+    expect(fetchMock.mock.calls.some(([u]) => u.endsWith("/answer"))).toBe(false);
+    vi.unstubAllGlobals();
+  });
+  it("sends the answer and says the Flight goes on", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      calls.push(`${init?.method} ${u} ${init?.body ?? ""}`);
+      return new Response(JSON.stringify(String(u).endsWith("/answer") ? { ok: true } : { fields: [], missing: [], valid: true, plan: [] }), { status: 200 });
+    }));
+    feedOf(waiting());
+    await userEvent.selectOptions(await screen.findByLabelText(/region/), "eu");
+    await userEvent.click(screen.getByRole("button", { name: "Send the answer" }));
+    expect(await screen.findByText(/Answered\./)).toBeInTheDocument();
+    expect(calls.some((c) => c.includes("/steps/pick/answer") && c.includes('"region":"eu"'))).toBe(true);
+    vi.unstubAllGlobals();
+  });
+  it("lists what waits on this person apart from the rest", async () => {
+    feedOf(waiting(), approval({ started_by: "dana", step_id: "gate" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Answers asked for \(1\)/ }));
+    expect(screen.getByRole("region", { name: "Waiting for an answer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 });

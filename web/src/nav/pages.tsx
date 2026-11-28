@@ -85,6 +85,10 @@ const AgentsPage = lz(() => import("../pages/Agents"), "AgentsPage");
 const PolicyPage = lz(() => import("../pages/Policy"), "PolicyPage");
 const SettingsSecurityPage = lz(() => import("../pages/SettingsSecurity"), "SettingsSecurityPage");
 const SettingsWordsPage = lz(() => import("../pages/SettingsWords"), "SettingsWordsPage");
+const HistorySettingsPage = lz(() => import("../pages/HistorySettings"), "HistorySettingsPage");
+const LogSearchPage = lz(() => import("../pages/LogSearch"), "LogSearchPage");
+const ArchivedRunPage = lz(() => import("../pages/ArchivedRun"), "ArchivedRunPage");
+const EventSourcesPage = lz(() => import("../pages/EventSources"), "EventSourcesPage");
 const AuditPage = lz(() => import("../pages/Audit"), "AuditPage");
 const ConfigHomePage = lz(() => import("../pages/ConfigHome"), "ConfigHomePage");
 const ConfigListPage = lz(() => import("../pages/ConfigList"), "ConfigListPage");
@@ -95,6 +99,7 @@ const AddSquadronPage = lz(() => import("../pages/squadrons/AddSquadron"), "AddS
 const SquadronViewPage = lz(() => import("../pages/squadrons/SquadronPage"), "SquadronViewPage");
 const ProjectsListPage = lz(() => import("../pages/projects/ProjectsList"), "ProjectsListPage");
 const ProjectInventoryPage = lz(() => import("../pages/projects/ProjectPage"), "ProjectInventoryPage");
+const AppsRoute = lz(() => import("../pages/apps/Routes"), "AppsRoute");
 const AddFlightPage = lz(() => import("../pages/squadrons/AddFlight"), "AddFlightPage");
 const ChooseSquadronPage = lz(() => import("../pages/squadrons/ChooseSquadron"), "ChooseSquadronPage");
 const OrganizePage = lz(() => import("../pages/OrganizeSquadrons"), "OrganizePage");
@@ -113,6 +118,7 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/units": return <ProjectsListPage />;
     case "/units/new": return <AddSquadronPage />;
     case "/units/:name": return <ProjectInventoryPage key={p.name} name={p.name} />;
+    case "/units/:name/applications": case "/units/:name/applications/:repo/:service": case "/settings/access/workloads": return <AppsRoute at={at.info.pattern} p={p} />;
     case "/units/:name/settings": return <SquadronViewPage key={p.name} name={p.name} />;
     case "/units/:name/repositories": return <RepositoriesPage key={p.name} unit={p.name} />;
     case "/units/:name/projects/new": return <AddFlightPage key={p.name} unit={p.name} />;
@@ -155,6 +161,11 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/activity": return <RunsPage />;
     case "/activity/approvals": return <ApprovalsPage approvals={approvals} />;
     case "/activity/events": return <RunsPage events />;
+    case "/activity/sources": return <EventSourcesPage />;
+    case "/activity/search": return <LogSearchPage />;
+    case "/activity/audit": return <AuditPage />;
+    case "/archive/:id": return <ArchivedRunPage key={p.id} id={p.id} />;
+    case "/settings/history": return <HistorySettingsPage />;
     case "/runs/:id": return <RunPage id={p.id} />;
     case "/deployments": return <DeploymentsPage />;
     case "/deployments/environments": return <EnvironmentsPage />;

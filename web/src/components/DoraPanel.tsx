@@ -27,5 +27,10 @@ function Tile({ m, days }: { m: Measure; days: number }) {
 /** The four DORA measures: each a big number with its unit, a rating, a trend against the period before and a note on how it
  * is measured. Where there is nothing to measure the tile says so instead of vanishing. Used on Home and on a Project's page. */
 export function DoraPanel({ d, prev, days, linkedFailureRate }: { d: DeliveryLike | null | undefined; prev?: DeliveryLike | null; days: number; linkedFailureRate?: number }) {
-  return <div className="dora">{measures(d, prev, linkedFailureRate).map((m) => <Tile key={m.id} m={m} days={days} />)}</div>;
+  return (
+    <>
+      <div className="dora">{measures(d, prev, linkedFailureRate).map((m) => <Tile key={m.id} m={m} days={days} />)}</div>
+      {d?.scope && <p className="wmuted">Launches to {d.scope === "production" ? "protected (production) environments" : "all environments (none is protected)"}.</p>}
+    </>
+  );
 }

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { resetLiveForTests, useLivePoll } from "./homeLive";
+import { resetLiveForTests } from "./homeLiveCore";
+import { useLivePoll as useLivePollShim } from "./homeLive";
+
+// The hook loads the channel after it mounts: wait for that.
+const ready = () => act(async () => { await vi.dynamicImportSettled(); });
+function useLivePoll(...a: Parameters<typeof useLivePollShim>) { return useLivePollShim(...a); }
 
 class FakeSource {
   static all: FakeSource[] = [];
@@ -19,9 +24,11 @@ beforeEach(() => { vi.useFakeTimers(); FakeSource.all = []; resetLiveForTests(()
 afterEach(() => { resetLiveForTests(); vi.useRealTimers(); });
 
 describe("the live channel", () => {
-  it("is one connection for every reader on the page, closed when the last one leaves", () => {
+  it("is one connection for every reader on the page, closed when the last one leaves", async () => {
     const a = renderHook(() => useLivePoll(["run"], () => {}, 1000));
+    await ready();
     const b = renderHook(() => useLivePoll(["launch"], () => {}, 1000));
+    await ready();
     expect(FakeSource.all).toHaveLength(1);
     a.unmount();
     expect(FakeSource.all[0].closed).toBe(false);
@@ -29,8 +36,9 @@ describe("the live channel", () => {
     expect(FakeSource.all[0].closed).toBe(true);
   });
 
-  it("reconnects with a growing wait, says it is down after three failures, and keeps trying", () => {
+  it("reconnects with a growing wait, says it is down after three failures, and keeps trying", async () => {
     const { result } = renderHook(() => useLivePoll(["run"], () => {}, 1000));
+    await ready();
     expect(result.current).toBe("connecting");
     act(() => last().onerror?.());
     act(() => { vi.advanceTimersByTime(2000); });
@@ -48,9 +56,10 @@ describe("the live channel", () => {
     expect(result.current).toBe("live");
   });
 
-  it("reads again on a matching notice only, once for several, and by timer only while the channel is down", () => {
+  it("reads again on a matching notice only, once for several, and by timer only while the channel is down", async () => {
     const reload = vi.fn();
     const { result } = renderHook(() => useLivePoll(["clearance"], reload, 5000));
+    await ready();
     act(() => last().onopen?.());
     expect(result.current).toBe("live");
     act(() => { vi.advanceTimersByTime(20000); });
@@ -74,10 +83,11 @@ describe("the live channel", () => {
     expect(reload).toHaveBeenCalled(); // fallback: polling
   });
 
-  it("falls back to polling when there is no EventSource at all", () => {
+  it("falls back to polling when there is no EventSource at all", async () => {
     resetLiveForTests(() => null);
     const reload = vi.fn();
     const { result } = renderHook(() => useLivePoll(["run"], reload, 1000));
+    await ready();
     expect(result.current).toBe("down");
     act(() => { vi.advanceTimersByTime(3100); });
     expect(reload).toHaveBeenCalledTimes(3);

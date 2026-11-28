@@ -66,6 +66,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `PUT /api/state/v1/{project}/{workspace}` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it |
 | `LOCK /api/state/v1/{project}/{workspace}/lock` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it (people lock with state lock) |
 | `UNLOCK /api/state/v1/{project}/{workspace}/lock` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it (people unlock with state unlock) |
+| `GET /api/v1/access/grants` | — | — | — | exempt: the grants of access to running workloads are set in the server's configuration; this lists them for an administrator's page, and an agent has no use for them |
 | `GET /api/v1/access/sessions` | — | — | — | exempt: the sessions of a person (everyone's for an administrator) for the web interface; the audit log is the record |
 | `DELETE /api/v1/access/sessions/{sid}` | — | `exec`, `port-forward` | — | exempt: ends a person's own session |
 | `POST /api/v1/access/sessions/{sid}/input` | — | `exec`, `port-forward` | — | exempt: what a person types in a session |

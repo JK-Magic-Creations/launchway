@@ -1,7 +1,7 @@
 import type { InsightDelivery } from "../../insightsApi";
 
 /** A delivery answer; the series is optional (a Project's page has the measures without it). */
-export type DeliveryLike = Omit<InsightDelivery, "series"> & { series?: InsightDelivery["series"] };
+export type DeliveryLike = Omit<InsightDelivery, "series" | "scope"> & { series?: InsightDelivery["series"]; scope?: InsightDelivery["scope"] };
 
 // The four DORA measures of delivery, with the rating each falls in and how it moved against the period before. Plain
 // functions, tested. The bands are the DORA research's: elite, high, medium, low.
@@ -40,6 +40,7 @@ function trendOf(now: number, before: number | undefined, higherIsBetter: boolea
   return (now > before) === higherIsBetter ? "better" : "worse";
 }
 
+const HOW_NOW: Record<MeasureId, string> = { frequency: "", lead: "", failure: "", restore: "" };
 const HOW: Record<MeasureId, string> = {
   frequency: "How often Launches reach an environment: the number of Launches in the period, divided by the weeks in it.",
   lead: "How long a change takes from its commit to a Launch: the middle value over the Launches in the period.",
@@ -52,8 +53,10 @@ const HOW: Record<MeasureId, string> = {
 export function measures(d: DeliveryLike | undefined | null, prev: DeliveryLike | undefined | null, linked?: number): Measure[] {
   const none = !d || d.launches === 0;
   const hasPrev = !!prev && prev.launches > 0;
-  const base = (id: MeasureId, label: string, series: number[]): Measure => ({ id, label, value: "", unit: "", rating: "", trend: "", missing: "", how: HOW[id], series });
+  const base = (id: MeasureId, label: string, series: number[]): Measure => ({ id, label, value: "", unit: "", rating: "", trend: "", missing: "", how: HOW_NOW[id], series });
   const pts = d?.series ?? [];
+  const which = d?.scope === "production" ? " Counted for production only: the Launches to protected environments." : d?.scope === "all environments" ? " Counted for all environments, because this installation has no protected environment." : "";
+  for (const k of Object.keys(HOW) as MeasureId[]) HOW_NOW[k] = HOW[k] + which;
   const f = base("frequency", "{Deploy} frequency", pts.map((p) => p.launches));
   const l = base("lead", "Lead time for changes", pts.map((p) => p.lead_time_median_s));
   const c = base("failure", "Change failure rate", pts.map((p) => (p.launches ? p.failures / p.launches : 0)));

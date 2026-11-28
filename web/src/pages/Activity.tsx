@@ -17,7 +17,7 @@ import { onLink } from "../router";
 import { terms } from "../terms";
 import { oneOf, useUrlState } from "../urlState";
 import { organizeApi } from "../organizeApi";
-import { historyApi } from "../historyApi";
+import { historyAdminApi, historyApi, type ArchivedRun } from "../historyApi";
 import { DivLoading, DivPage, SpanFaintSmall, SpanHidden, SpanMono } from "../kit/bits";
 
 const QueuePanel = lazy(() => import("./QueuePanel"));
@@ -71,11 +71,15 @@ function RunsActivity() {
   const [from, setFrom] = useUrlState("from", "");
   const [to, setTo] = useUrlState("to", "");
   const search = useMemo(() => ({ project, status, lane, branch, actor, commit, tag, pipeline_file: file, from, to, limit: 100 }), [project, status, lane, branch, actor, commit, tag, file, from, to]);
+  // Archived Flights (pruned, kept as bundles) are listed after the live ones when asked for.
+  const [archived, setArchived] = useUrlState("archived", "");
   const extra = !!(branch || actor || commit || tag || file || from || to);
   const me = useMe();
   const now = useNow(1000, true);
   const runsFn = useCallback((bg: boolean) => (show === "all" ? (extra ? historyApi.runs(search, bg) : api.runs({ project, status, lane, limit: 100 }, bg)) : organizeApi.attentionRuns(show, bg)), [project, status, lane, show, extra, search]);
   const runs = useLoad(runsFn);
+  const archFn = useCallback(() => (archived && show === "all" ? historyAdminApi.archive(search) : Promise.resolve<ArchivedRun[]>([])), [archived, show, search]);
+  const arch = useLoad<ArchivedRun[]>(archFn);
   const trendFn = useCallback((bg: boolean) => (project ? api.runs({ project, limit: 30 }, bg) : Promise.resolve<RunSummary[]>([])), [project]);
   const trendRuns = useLoad(trendFn);
   const linesFn = useCallback((bg: boolean) => launchApi.lines(50, bg, project), [project]);
@@ -111,6 +115,7 @@ function RunsActivity() {
         <div className="pillbtns" role="group" aria-label="How to show them">
           {([["list", "List"], ["place", "By place"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k, "push")}>{l}</button>)}
         </div>
+        <label className="check"><input type="checkbox" checked={!!archived} onChange={(e) => setArchived(e.target.checked ? "1" : "", "push")} /> Include archived</label>
         {by === "list" && <div className="pillbtns" role="group" aria-label="Filter by state">
           {FILTERS.map((f) => <button key={f.key} type="button" aria-pressed={status === f.key} onClick={() => setStatus(f.key, "push")}>{f.label}</button>)}
         </div>}
@@ -162,9 +167,26 @@ function RunsActivity() {
           {list.map((r) => <RunRow key={r.id} r={r} line={byRun.get(r.id)} now={now} />)}
         </Sheet>
       )}
+      {archived && show === "all" && arch.data && arch.data.length > 0 && (
+        <Sheet title="Archived" actions={<SpanFaintSmall>Pruned and kept as bundles. Read-only.</SpanFaintSmall>}>
+          {arch.data.map((r) => (
+            <a key={r.run_id} href={`/archive/${encodeURIComponent(r.run_id)}`} onClick={onLink} className="brow">
+              <div className="ct">
+                <b>{r.project} · {terms().say("run")} #{r.number}</b>
+                <span>{r.branch || r.tag || "no branch"}{r.sha ? ` · ${shortSha(r.sha)}` : ""}{r.pipeline_file ? ` · ${r.pipeline_file}` : ""}</span>
+                <span>{r.actor || "unknown"} · {ago(r.created_at, now)}</span>
+              </div>
+              <div className="now"><Status state={TONE_OF[r.status] ?? "skip"} /><span>{r.status}</span><span className="vchip">Archived</span></div>
+            </a>
+          ))}
+        </Sheet>
+      )}
+      {archived && <ErrorBox error={arch.error} />}
     </DivPage>
   );
 }
+
+const TONE_OF: Record<string, State> = { succeeded: "ok", failed: "bad", canceled: "skip" };
 
 function durationShort(ms: number): string {
   const s = Math.round(ms / 1000);

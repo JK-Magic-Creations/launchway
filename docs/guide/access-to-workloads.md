@@ -102,6 +102,27 @@ start, so nothing typed can reach the process. What is typed is also dropped on 
 
 Closing the page or the command ends the session.
 
+## In the browser
+
+Each application of a Project has a page of its own (**Projects**, a Project, **Applications**, then the application), with a
+picker for the environment. Its tabs are Resources, Logs, Events, Feature toggles, Secrets, Configuration, History and
+rollback, Metrics and Access. The Resources tab lists the pods, and for each pod:
+
+- **Logs** opens the Logs tab on that pod, and **Describe** shows its description. Both need `access.view`, or the
+  operator role on the Repository.
+- **Terminal** opens a shell (or, with `access.debug`, a debug container) in a terminal in the page. The terminal is
+  [xterm.js](https://xtermjs.org/), loaded only when a session opens. Before it opens the page says whether the
+  session is recorded, how long it may idle and last, and, on a production environment, asks why. A watch-only grant
+  opens a terminal nothing can be typed into, and the page says so. Closing the window ends the session.
+- **Port-forward** asks for the port (and a reason on production) and answers with a link that opens the pod's page in a
+  new tab. The link is the one-time address described under [Ports](#ports): follow it once.
+
+A button is off, with the server's reason beside it, when the person lacks the grant; on a production environment the
+page says that a grant must name the environment exactly. The Access tab shows, for every environment of the
+application, what the signed-in person may do, and, to an administrator, which grants reach that environment.
+**Settings, People and access, Access to running workloads** lists every grant and limit (read from the server's
+configuration; `GET /api/v1/access/grants`) and the recent sessions, with each recording for download.
+
 ## Logs, events and describe
 
 ```text

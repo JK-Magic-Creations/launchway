@@ -64,6 +64,7 @@ export function AccessPage() {
         me.mcp?.enabled !== false && <AccessTile key="agent" href="/settings/access/agents" icon="spark" name="Connect an agent">{terms().say(P.t14)}</AccessTile>,
       ]}</AccessGroup>
       <AccessGroup id="access-server" title={P.t15}>{[
+        me.admin && <AccessTile key="workloads" href="/settings/access/workloads" icon="terminal" name="Access to running workloads">Who may read logs, open a terminal or reach a port in which environment, and the sessions that were opened.</AccessTile>,
         me.admin && me.auth_mode === "none" && <AccessTile key="signin" href={P.t16} icon="lock" name="Turn on sign-in">{P.t17}</AccessTile>,
       ]}</AccessGroup>
     </DivPage>

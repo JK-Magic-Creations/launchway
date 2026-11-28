@@ -1606,6 +1606,29 @@ paths:
             tags:
                 - v1
             x-launchway-access: public
+    /api/v1/access/grants:
+        get:
+            description: 'The grants of access to running workloads and the limits a session is held to, as the server was configured with them: who (a group or a person), which environments, which permissions, whether a shell is watch-only, and which of the environments are named exactly (the only ones a production environment accepts)'
+            operationId: get_api_v1_access_grants
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The grants of access to running workloads and the limits a session is held to, as the server was configured with them: who (a group or a person), which environments, which permissions, whether a shell is watch-only, and which of the environments are named exactly (the only ones a production environment accepts)'
+            tags:
+                - access
+            x-launchway-access: admin
     /api/v1/access/sessions:
         get:
             description: 'Recent sessions: the caller''s own, or everyone''s for an admin'

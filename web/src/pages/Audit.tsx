@@ -1,4 +1,6 @@
-import { PageHead } from "../kit/layout";
+import { Button, PageHead, Sheet } from "../kit/layout";
+import { Chip } from "../kit/Status";
+import { historyAdminApi, type AuditCheck, type HistoryPolicy } from "../historyApi";
 import { useCallback, useEffect, useState } from "react";
 import { api, type AuditEntry, type AuditQuery } from "../api";
 import { clock } from "../format";
@@ -20,6 +22,54 @@ function toQuery(f: Filters): AuditQuery {
   const day = (s: string) => (s ? new Date(s + "T00:00:00").getTime() : undefined);
   const to = day(f.to);
   return { user: f.user.trim(), project: f.project.trim(), action: f.action, from: day(f.from), to: to && to + 86_400_000 };
+}
+
+/** Export the filtered range as NDJSON, check the hash chain and show its head, and the days entries are kept. */
+function ChainPanel({ filters }: { filters: Filters }) {
+  const [check, setCheck] = useState<AuditCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [policy, setPolicy] = useState<HistoryPolicy | null>(null);
+  const [days, setDays] = useState("");
+  const [saved, setSaved] = useState("");
+  useEffect(() => { historyAdminApi.policy().then((p) => { setPolicy(p); setDays(String(p.audit_days)); }, () => undefined); }, []);
+  const verify = async () => {
+    setBusy(true); setError(null);
+    try { setCheck(await historyAdminApi.verifyAudit()); } catch (e) { setError(e); } finally { setBusy(false); }
+  };
+  const saveDays = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null); setSaved("");
+    try { setPolicy(await historyAdminApi.setPolicy({ audit_days: Number(days) })); setSaved("Saved."); } catch (err) { setError(err); }
+  };
+  const q = new URLSearchParams();
+  if (filters.from) q.set("from", filters.from);
+  if (filters.to) q.set("to", filters.to);
+  return (
+    <Sheet title="Export, chain and retention">
+      <div className="sh-b">
+        <ErrorBox error={error} />
+        <p><a className="btn btn-sm" href={`/api/v1/audit/export?${q.toString()}`} download="audit.ndjson">Export as NDJSON</a>{" "}
+          <span className="faint small">One entry per line, oldest first, each with its place in the chain{filters.from || filters.to ? ", for the dates chosen above" : ""}.</span></p>
+        <p><Button onClick={verify} disabled={busy}>{busy ? "Checking…" : "Verify the chain"}</Button></p>
+        {check && (
+          <div role="status" className="card" data-chain={check.ok ? "ok" : "broken"}>
+            <p><Chip tone={check.ok ? "ok" : "bad"}>{check.ok ? "The chain holds" : "The chain is broken"}</Chip>{" "}
+              {check.entries.toLocaleString()} entries, {check.chained.toLocaleString()} chained{check.pending > 0 ? `, ${check.pending.toLocaleString()} not chained yet (written by an older server)` : ""}.</p>
+            {check.head && <p>Head: entry {check.head.id}, <Mono>{check.head.hash}</Mono></p>}
+            {check.break && <p><b>First break at entry {check.break.id}:</b> {check.break.reason}</p>}
+          </div>
+        )}
+        {policy && (
+          <form onSubmit={saveDays}>
+            <LabelField><span>Keep entries for (days, 30 to 3650)</span><input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} /></LabelField>
+            <BtnPrimary disabled={String(policy.audit_days) === days}>Save</BtnPrimary>
+            {saved && <span role="status" className="faint"> {saved}</span>}
+            <p className="faint small">{policy.pruning ? "Older entries are removed from the start of the trail; the chain still verifies." : "Pruning is off, so nothing is removed yet. Turn it on in History and archive."}</p>
+          </form>
+        )}
+      </div>
+    </Sheet>
+  );
 }
 
 // AuditPage shows who did what, for admins.
@@ -51,7 +101,7 @@ export function AuditPage() {
 
   return (
     <div className="page page-wide">
-      <PageHead eyebrow="Settings" title={<>{terms().label("logbook")}</>} sentence={<>Every change made through the API, and every sign-in and sign-out, newest first. Entries are never changed or removed by Launchway.</>} />
+      <PageHead eyebrow="Activity" title={<>{terms().label("logbook")}</>} sentence={<>Every change made through the API, and every sign-in and sign-out, newest first. Entries are never changed or removed by Launchway.</>} />
       <form className="card auditfilters" onSubmit={(e) => { e.preventDefault(); setFilters(draft); }}>
         <LabelField><span>User</span><input value={draft.user} onChange={set("user")} /></LabelField>
         <LabelField><span>{terms().say("{Project}")}</span><input value={draft.project} onChange={set("project")} /></LabelField>
@@ -68,6 +118,7 @@ export function AuditPage() {
           <button type="button" className="btn" onClick={() => { setDraft(EMPTY); setFilters(EMPTY); }}>Clear</button>
         </div>
       </form>
+      <ChainPanel filters={filters} />
       <ErrorBox error={error} />
       {entries === null && !error && <DivLoading>Loading…</DivLoading>}
       {entries && entries.length === 0 && <Empty title="Nothing matches" />}

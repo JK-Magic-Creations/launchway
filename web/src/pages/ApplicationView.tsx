@@ -6,6 +6,8 @@ import { EntityLink } from "../components/EntityLink";
 import { OpenInArgo } from "../components/ArgoLink";
 import { DeploymentControls as Controls } from "../components/DeploymentControls";
 import { DeployStatePill, FreshnessLine, freshness } from "../components/Deployment";
+import { projectsApi } from "../projectsApi";
+import { applicationHref } from "./apps/model";
 import { Runway } from "../components/Runway";
 import { ErrorBox, Mono } from "../components/ui";
 import { ago, clock, shortSha } from "../format";
@@ -67,13 +69,19 @@ function Loaded({ app, unit, now }: { app: AppRow; unit: UnitView; now: number }
   const snap = d && (!d.verdict || !live?.snapshot) ? d.snapshot : live?.snapshot ?? d?.snapshot;
   const muted = d ? freshness(d, now).state !== "fresh" && !d.verdict : false;
   const resources = snap?.app?.resources ?? [];
+  const home = useLoad<string | null>(useCallback(async () => {
+    // The Project the application's Repository belongs to, when there is exactly one.
+    const { components } = await projectsApi.components({});
+    const ps = new Set(components.filter((c) => c.kind === "repository" && c.ref === unit.project).flatMap((c) => c.projects));
+    return ps.size === 1 ? [...ps][0] : null;
+  }, [unit.project]));
   const current = hist.data?.find((x) => x.id === unit.current?.deployment);
   const prev = hist.data?.find((x) => x.id !== current?.id && x.version !== current?.version && x.opened_at < (current?.opened_at ?? Infinity));
   return (
     <DivPage>
       <PageHead eyebrow={<>Deployments · Applications · <EntityLink kind="environment" name={app.environment} /></>} title={app.name}
         sentence={<>{dg.headline} <SpanFaint>Service {unit.service} of <EntityLink kind="project" name={unit.project} />.</SpanFaint></>}
-        actions={<OpenInArgo application={app.name} kind="primary" />} />
+        actions={<>{home.data && <LinkButton href={applicationHref(home.data, unit.project, unit.service, app.environment)} icon="arrow">Open in its Project</LinkButton>}<OpenInArgo application={app.name} kind="primary" /></>} />
 
       <Diagnose dg={dg} d={d} run={run.data} app={app.name} />
 

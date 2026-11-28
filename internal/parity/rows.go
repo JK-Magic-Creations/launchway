@@ -156,6 +156,7 @@ var rows = []Row{
 	{Route: "GET /api/v1/runs/{id}/deployments/{dep}/inspect/describe", MCP: "describe_pod", CLI: "pods describe", Status: Equal},
 	{Route: "GET /api/v1/runs/{id}/deployments/{dep}/access", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "what the caller may do with a delivery's pods; the web interface and command line read it, and every refusal says what is needed"},
 	{Route: "POST /api/v1/runs/{id}/deployments/{dep}/access/sessions", MCP: "", CLI: "exec, port-forward", Terraform: "", Status: Exempt, Reason: "an interactive session is for a person at a terminal; tools and agents get no shell, debug container or port"},
+	{Route: "GET /api/v1/access/grants", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the grants of access to running workloads are set in the server's configuration; this lists them for an administrator's page, and an agent has no use for them"},
 	{Route: "GET /api/v1/access/sessions", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the sessions of a person (everyone's for an administrator) for the web interface; the audit log is the record"},
 	{Route: "GET /api/v1/access/sessions/{sid}/stream", MCP: "", CLI: "exec, port-forward", Terraform: "", Status: Exempt, Reason: "the live output of a session, a server-sent event stream for a person at a terminal"},
 	{Route: "POST /api/v1/access/sessions/{sid}/input", MCP: "", CLI: "exec, port-forward", Terraform: "", Status: Exempt, Reason: "what a person types in a session"},
