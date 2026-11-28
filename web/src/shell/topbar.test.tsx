@@ -27,7 +27,7 @@ describe("the search field in the top bar", () => {
   it("is a wide field that says what it does and shows the chord, and opens the Do bar", async () => {
     const open = vi.fn();
     render(<DoBarButton onOpen={open} />);
-    const b = screen.getByRole("button", { name: "Search or jump to…" });
+    const b = screen.getByRole("button", { name: /^Search or jump to/ });
     expect(within(b).getByText("Search or jump to…")).toBeInTheDocument();
     expect(within(b).getByText("Ctrl K")).toBeInTheDocument();
     expect(b).toHaveAttribute("aria-keyshortcuts", expect.stringContaining("Control+K"));

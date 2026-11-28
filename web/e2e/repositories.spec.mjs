@@ -26,8 +26,10 @@ async function open(path, { width = 1440, height = 900 } = {}) {
   return { page, ctx };
 }
 const names = (page) => page.$$eval('[role="table"][aria-label="Repositories"] .lk-name > a:first-child', (a) => a.map((x) => x.textContent));
-// A tab reads "All4" (its name, then its count when above zero): the names only.
-const tabNames = (page) => page.$$eval('[role="tab"]', (t) => t.map((x) => x.firstChild.textContent));
+// The views are links in a labelled nav; a name then its count reads "All, 4": the names only.
+const VIEWS = 'nav[aria-label^="Which"]';
+const tabNames = (page) => page.$$eval(`${VIEWS} a`, (t) => t.map((x) => x.firstChild.textContent));
+const view = (page, name) => page.locator(`${VIEWS} a`).filter({ hasText: new RegExp(`^${name}`) });
 
 describe("the Repositories list from the sidebar", () => {
   it("lists every repository with its Project and status, with the tabs of this way in", async () => {
@@ -53,12 +55,12 @@ describe("the Repositories list from the sidebar", () => {
   it("filters by tab and sorts the failing ones first, and keeps the choices in the address", async () => {
     const { page, ctx } = await open("/repositories");
     await page.waitForSelector('[role="table"]');
-    await page.getByRole("tab", { name: "Unassigned" }).click();
+    await view(page, "Unassigned").click();
     await page.waitForFunction(() => location.search.includes("tab=unassigned"));
     const un = await names(page);
     assert.ok(!un.includes("shop-api"), "a repository in a Project is not unassigned");
     assert.ok(un.includes("shop-web"));
-    await page.getByRole("tab", { name: "All" }).click();
+    await view(page, "All").click();
     await page.selectOption('select[aria-label="Sort"]', "failing");
     await page.waitForFunction(() => location.search.includes("sort=failing"));
     await page.waitForFunction(() => document.querySelector('.lk-row .lk-name a')?.textContent === "shop-api");
@@ -73,9 +75,22 @@ describe("the Repositories list from the sidebar", () => {
     await page.waitForSelector('[role="table"]');
     assert.equal(await page.inputValue('select[aria-label="Sort"]'), "name", "the sort comes from the address");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 390 px");
-    assert.ok(await page.evaluate(() => getComputedStyle(document.querySelector(".lk-head")).display === "none"), "the header row gives way to lines that name themselves");
+    assert.ok(await page.evaluate(() => document.querySelector(".lk-head").getBoundingClientRect().width <= 1), "the header row is visually hidden but still there for screen readers");
+    assert.ok(await page.evaluate(() => document.querySelector(".lk-head th")?.textContent), "the column names stay in the table");
     await page.keyboard.press("/");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Filter repositories", "/ focuses the search");
+    assert.notEqual(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Filter repositories", "/ is the do bar's, not the list's");
+    await ctx.close();
+  });
+  it("keeps the do bar's / working on the list, and a search waits for a pause before it changes the address", async () => {
+    const { page, ctx } = await open("/repositories");
+    await page.waitForSelector('[role="table"]');
+    await page.keyboard.press("/");
+    await page.waitForFunction(() => !!document.querySelector('[role="dialog"], .dobar input, [data-layer="do"]') || document.activeElement?.tagName === "INPUT");
+    assert.notEqual(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Filter repositories");
+    await page.keyboard.press("Escape");
+    await page.locator('input[aria-label="Filter repositories"]').pressSequentially("shop-d", { delay: 20 });
+    assert.ok(!(await page.evaluate(() => location.search)).includes("q="), "not yet in the address while typing");
+    await page.waitForFunction(() => location.search.includes("q=shop-d"));
     await ctx.close();
   });
   it("opens a repository from its row", async () => {
@@ -98,7 +113,7 @@ describe("the Repositories list from a Project", () => {
     assert.deepEqual(await tabNames(page), ["All", "Failing"]);
     assert.ok(await page.getByText("In this project", { exact: true }).count());
     assert.ok(await page.getByRole("link", { name: "Assign repositories" }).count());
-    await page.getByRole("tab", { name: "Failing" }).click();
+    await view(page, "Failing").click();
     await page.waitForFunction(() => location.search.includes("tab=failing"));
     assert.deepEqual(await names(page), ["shop-api"], "shop-api failed in the demo");
     await ctx.close();
