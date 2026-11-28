@@ -1,0 +1,355 @@
+{
+  "widgets": [
+    {
+      "id": "clearances",
+      "title": "{Clearances} waiting",
+      "description": "What {clearances} wait for a decision?",
+      "sizes": [
+        "m",
+        "s",
+        "l"
+      ],
+      "levels": [
+        "home"
+      ],
+      "scopes": [],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "finished",
+      "title": "Finished {Runs}",
+      "description": "What {runs} finished lately, and how did it end?",
+      "sizes": [
+        "m",
+        "l"
+      ],
+      "levels": [
+        "home",
+        "project",
+        "repository",
+        "pipeline"
+      ],
+      "scopes": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "views": [
+        "list",
+        "number"
+      ],
+      "filters": [
+        "project",
+        "branch"
+      ],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "launches",
+      "title": "Latest {Deploys}",
+      "description": "What {deploys} went out lately, and did they work?",
+      "sizes": [
+        "m",
+        "l"
+      ],
+      "levels": [
+        "home",
+        "project",
+        "application",
+        "environment"
+      ],
+      "scopes": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "views": [
+        "list",
+        "number"
+      ],
+      "filters": [
+        "project"
+      ],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "metrics",
+      "title": "Delivery metrics",
+      "description": "How fast and how safely do we deliver?",
+      "sizes": [
+        "l",
+        "m"
+      ],
+      "levels": [
+        "home",
+        "project",
+        "application",
+        "environment"
+      ],
+      "scopes": [],
+      "filters": [
+        "project"
+      ],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "needs",
+      "title": "Needs you",
+      "description": "What has failed or is stuck, and what do I do about it?",
+      "sizes": [
+        "l",
+        "m"
+      ],
+      "levels": [
+        "home",
+        "project"
+      ],
+      "scopes": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "views": [
+        "list",
+        "number"
+      ],
+      "filters": [
+        "project"
+      ],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "note",
+      "title": "Note",
+      "description": "What does the team want to say here?",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "levels": [
+        "home",
+        "project",
+        "application",
+        "environment",
+        "repository",
+        "pipeline"
+      ],
+      "scopes": [],
+      "multiple": true,
+      "settings": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "format": "line",
+            "maxLength": 80
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "format": "textarea",
+            "maxLength": 4000
+          }
+        }
+      }
+    },
+    {
+      "id": "pinned",
+      "title": "Pinned",
+      "description": "Which saved view do I come back to?",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "levels": [
+        "home",
+        "project",
+        "application",
+        "environment",
+        "repository",
+        "pipeline"
+      ],
+      "scopes": [],
+      "multiple": true,
+      "settings": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "format": "line",
+            "maxLength": 80
+          },
+          "href": {
+            "type": "string",
+            "title": "Address on this server, such as /pipelines?result=bad",
+            "format": "address",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    {
+      "id": "projects",
+      "title": "My {Units}",
+      "description": "How are my {units} doing?",
+      "sizes": [
+        "m",
+        "l"
+      ],
+      "levels": [
+        "home"
+      ],
+      "scopes": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "prs",
+      "title": "Open pull requests",
+      "description": "Which pull requests need attention?",
+      "sizes": [
+        "m",
+        "l"
+      ],
+      "levels": [
+        "home"
+      ],
+      "scopes": [],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "queue",
+      "title": "{Queue} and {runners}",
+      "description": "Is work waiting for {runners}, and are {runners} answering?",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "levels": [
+        "home"
+      ],
+      "scopes": [],
+      "who": "runners",
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "running",
+      "title": "{Runs} in the air",
+      "description": "What {runs} are running or waiting right now, and how far along is it?",
+      "sizes": [
+        "m",
+        "l"
+      ],
+      "levels": [
+        "home",
+        "project",
+        "repository",
+        "pipeline"
+      ],
+      "scopes": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "views": [
+        "list",
+        "number"
+      ],
+      "filters": [
+        "project",
+        "branch"
+      ],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "security",
+      "title": "Security findings",
+      "description": "How many serious findings are in the latest {runs}?",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "levels": [
+        "home"
+      ],
+      "scopes": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "setup",
+      "title": "Finish setting up",
+      "description": "What is the next setup step?",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "levels": [
+        "home"
+      ],
+      "scopes": [],
+      "who": "administrator",
+      "hide_when_empty": true,
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "work",
+      "title": "My work items",
+      "description": "What work is mine?",
+      "sizes": [
+        "m",
+        "l"
+      ],
+      "levels": [
+        "home"
+      ],
+      "scopes": [],
+      "settings": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}

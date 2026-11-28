@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, LazyExoticComponent } from "react";
 import type { Me } from "../api";
 import type { Installation } from "../guided/facts";
 import type { LaunchLineView } from "../api/launch";
@@ -42,7 +42,7 @@ export interface Action {
   /** Does it and returns the sentence announced and shown as a message. */
   run?(ctx: Context): Promise<Said>;
   /** A flow with its own confirmation (lazy when it is heavy), given `arg`. */
-  dialog?: ComponentType<DialogProps>;
+  dialog?: ComponentType<DialogProps> | LazyExoticComponent<ComponentType<DialogProps>>;
   arg?: unknown;
   /** The row is gone (or moved) once it is done: focus goes to its neighbour. */
   removes?: boolean;
@@ -61,17 +61,40 @@ export interface RowView {
   time?: { at: number; word: "ago" | "for" };
   /** 0..100, a thin bar under the row. */
   progress?: number;
+  /** A second muted line (the quorum of a Clearance, the evidence a Flight holds). */
+  note?: string;
   /** At most ONE visible button. */
   primary?: Action;
   /** Everything else, in the row's "more" menu. */
   more?: Action[];
 }
 
-export interface BodyProps<D> { data: D; ctx: Context; size: Size }
+export interface BodyProps<D> {
+  data: D; ctx: Context; size: Size; settings: Record<string, unknown>;
+  /** Reads the widget's data again (a body that waits for something asks for it itself). */
+  reload(): void;
+}
+
+/** A figure with what it says: the number, what it counts, a tone, chips, and a bar. */
+export interface Figure {
+  n: number | string;
+  unit?: string;
+  tone?: "ok" | "bad" | "warn";
+  detail?: string;
+  chips?: { text: string; tone?: "ok" | "bad" | "warn" }[];
+  bar?: { value: number; of: number; label: string };
+}
 
 export type Show<D> =
   | { kind: "list"; rows(d: D, ctx: Context): RowView[]; /** Rows set aside by the person; the shell offers "Show set aside (N)". */ aside?(d: D, ctx: Context): RowView[] }
-  | { kind: "body"; body: ComponentType<BodyProps<D>> };
+  | { kind: "number"; value(d: D, ctx: Context): Figure }
+  | { kind: "body"; body: ComponentType<BodyProps<D>> | LazyExoticComponent<ComponentType<BodyProps<D>>> };
+
+/** A setting of the widget's own that a person edits in Customize (a note's text, a pinned address). */
+export interface Setting { title: string; format: "line" | "textarea" | "address"; max: number }
+
+/** Who may have the widget at all. The server will apply the same rule (slice 4); until then the page applies it. */
+export type Who = "anyone" | "administrator" | "runners";
 
 export interface WidgetDef<D = unknown> {
   /** Unique, and the name of the file. */
@@ -84,12 +107,21 @@ export interface WidgetDef<D = unknown> {
   sizes: Size[];
   levels: Level[];
   controls?: {
+    /** Follows Mine / My Projects / Everything (until slice 3 each card has its own select). */
     viewing?: boolean;
     period?: boolean;
     filters?: ("repository" | "branch")[];
     /** The person may show the list as its count; says what the number counts ("things need you"). */
     asNumber?(n: number): string;
   };
+  /** May be on a layout more than once (a note, a pinned view); each has its own settings. */
+  multiple?: boolean;
+  /** Its own settings, by key. A `title` setting titles the card. */
+  settings?: Record<string, Setting>;
+  /** Who may have it; default anyone. */
+  who?: Who;
+  /** Gone from the page (not from Customize) while the list is empty, as Finish setting up is once setup is done. */
+  hideWhenEmpty?: boolean;
   /** Reload on these notices of the live channel. */
   live?: Topic[];
   /** Fallback poll in ms while the live channel is down (default 30 000). */

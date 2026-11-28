@@ -16,6 +16,7 @@ import { RepoFrame, useRepo } from "./common";
 import { useLinked, useProject, useProjectRuns } from "./linked";
 import { groupOf, pullCycleHours, span, type SecurityGroup } from "./stats";
 import { CutReleaseButton } from "../../components/CutRelease";
+import "../../dash/dash.css";
 
 /** Nothing runs for this repository yet: said once, with the way to make something run. */
 function NoPipeline({ what }: { what: string }) {

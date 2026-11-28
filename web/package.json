@@ -11,6 +11,7 @@
     "lint:baseline": "eslint . --suppress-all",
     "lint:prune": "eslint . --prune-suppressions",
     "test": "vitest run",
+    "widgets:catalog": "UPDATE_CATALOG=1 vitest run src/dash/catalog.test.ts",
     "size": "vite build --outDir node_modules/.cache/bundle-check && node scripts/check-bundle.mjs node_modules/.cache/bundle-check",
     "size:update": "vite build --outDir node_modules/.cache/bundle-check && node scripts/check-bundle.mjs node_modules/.cache/bundle-check --update"
   },
