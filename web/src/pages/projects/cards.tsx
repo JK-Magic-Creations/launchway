@@ -136,7 +136,7 @@ export function EvidenceCard({ project, href }: { project: string; href: (from: 
           <label>To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         </div>
         <div className="sq-actions">
-          <a className="btn btn-primary" href={href(from, to, "zip")} download aria-label={`Export the evidence pack of ${project} as a zip`}>Export evidence pack</a>
+          <a className="btn btn-primary" href={href(from, to, "zip")} download aria-label={`Export evidence pack of ${project} as a zip`}>Export evidence pack</a>
           <a className="btn" href={href(from, to, "ndjson")} download>As lines (NDJSON)</a>
         </div>
       </div>

@@ -179,7 +179,7 @@ describe("a Project's page", () => {
   it("offers the evidence pack for the period, as a download", async () => {
     serve();
     await open("/units/payments");
-    const link = await screen.findByRole("link", { name: /Export the evidence pack of payments as a zip/ });
+    const link = await screen.findByRole("link", { name: /Export evidence pack of payments as a zip/ });
     expect(link.getAttribute("href")).toMatch(/^\/api\/v1\/units\/payments\/evidence\?format=zip&from=\d{4}-\d\d-\d\d&to=\d{4}-\d\d-\d\d$|^\/api\/v1\/units\/payments\/evidence\?from=.*&to=.*&format=zip$/);
   });
 
@@ -188,7 +188,7 @@ describe("a Project's page", () => {
     await open("/units/payments");
     expect(await screen.findByText("Only an administrator or the owner may change this.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Assign repositories and pipelines" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Export the evidence pack/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Export evidence pack/ })).not.toBeInTheDocument();
   });
 
   it("says plainly that a Project does not exist", async () => {

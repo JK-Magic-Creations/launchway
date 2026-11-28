@@ -71,7 +71,7 @@ describe("a Project's page", () => {
   });
   it("downloads an evidence pack that is a zip", async () => {
     const { page, ctx } = await open("/units/e2e-payments");
-    const link = page.getByRole("link", { name: /Export the evidence pack/ });
+    const link = page.getByRole("link", { name: /Export evidence pack/ });
     await link.waitFor();
     const href = await link.getAttribute("href");
     const res = await API(href);

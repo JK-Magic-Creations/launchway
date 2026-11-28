@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -499,4 +500,22 @@ func TestEvidencePackIsAZipWithAHashOfEveryFile(t *testing.T) {
 	if p.Filename("zip") != "evidence-shop-20231114-20231115.zip" {
 		t.Errorf("file name %s", p.Filename("zip"))
 	}
+}
+
+// TestServiceNowLive reads a real instance, read only. It runs only when the instance and its credentials are given in
+// the environment, so no test run touches a ServiceNow instance by itself.
+func TestServiceNowLive(t *testing.T) {
+	instance, user, pass := os.Getenv("LAUNCHWAY_TEST_SERVICENOW_URL"), os.Getenv("LAUNCHWAY_TEST_SERVICENOW_USER"), os.Getenv("LAUNCHWAY_TEST_SERVICENOW_PASSWORD")
+	if instance == "" || user == "" || pass == "" {
+		t.Skip("set LAUNCHWAY_TEST_SERVICENOW_URL, _USER and _PASSWORD to read a real instance")
+	}
+	p, err := NewServiceNow(ServiceNowConfig{Instance: instance, PageSize: 5}, ServiceNowSecret{Username: user, Password: pass}, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := p.ListApplicationServices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the instance lists %d application services", len(list))
 }

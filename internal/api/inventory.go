@@ -196,14 +196,28 @@ func connectionView(c store.Connection) map[string]any {
 // lastRefreshes remembers, for each engine, when the built-in inventory was last made.
 var lastRefreshes sync.Map
 
-// refreshIfStale makes the built-in inventory when it has never been made or is over ten minutes old, so that a small
-// installation needs no setup and a page is never a hand-made list.
+// refreshIfStale keeps a page from being a hand-made list. The first time a server is asked, it makes the built-in
+// inventory before answering (so a small installation needs no setup and the first page is not empty); after that it
+// makes it again in the background when the last time was over ten minutes ago, and the page answers at once.
 func (s *Server) refreshIfStale(ctx context.Context, m *inventory.Manager) error {
-	if at, ok := lastRefreshes.Load(s.Engine); ok && time.Since(at.(time.Time)) < 10*time.Minute {
+	at, seen := lastRefreshes.Load(s.Engine)
+	if seen && time.Since(at.(time.Time)) < 10*time.Minute {
 		return nil
 	}
 	lastRefreshes.Store(s.Engine, time.Now())
-	_, err := m.Refresh(ctx)
+	if seen {
+		go func() {
+			bg, cancel := context.WithTimeout(context.Background(), syncBudget)
+			defer cancel()
+			if _, err := m.Refresh(bg); err != nil {
+				s.Log.Warn("the inventory could not be refreshed", "err", err)
+			}
+		}()
+		return nil
+	}
+	first, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err := m.Refresh(first)
 	return err
 }
 

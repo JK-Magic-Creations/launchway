@@ -1,4 +1,4 @@
-# Squadrons and the inventory
+# Squadrons as application services
 
 A **Squadron** is an application service: one named thing a team is accountable for, with an owner, a support group, the repositories, pipelines and images that make it, and the Airfields each may launch to. This page is the guide to the Squadrons list and page, the inventory behind it, and how to connect a CMDB (configuration management database) when you have one. A Squadron is stored as a `unit`, and the API paths, commands and file keys keep that name. Its plain word is Team (see [Squadrons and Flights](squadrons-and-flights.md)).
 
@@ -18,6 +18,12 @@ launchway inventory set payments --owner ada --support-group payments-oncall
 ```
 
 The inventory is refreshed when the page is opened (at most every ten minutes), when a rule is added, and with `launchway inventory sync`. A built-in component whose source has gone is removed, unless a person gave it a CMDB id, an allowed Airfield or a place by hand.
+
+## The list and the page
+
+The list shows each Squadron with its owner, support group, health, how many Flights and components it has, and a PCI scope tag. The tabs are **All**, **Mine** (you are its owner), **Starred** and **Last visited** (both kept in this browser, not on the server) and **PCI scope**; sort by last activity, name, health or what needs a person, and narrow by business application. The tab, the sort and the filter are in the address, so a view can be bookmarked.
+
+A Squadron's page is a page of cards: the service facts, the delivery measures, **Launches by Airfield** (what is launched where, and "not allowed" where a rule forbids it), the Flights in the air, the Clearances waiting, its repositories (home or shared, with their CMDB ids) and pipelines, its changes and incidents, and the audit evidence. People, shared settings, Operations and moving Flights are on the **Settings** page of the Squadron.
 
 ## Components and their Squadrons
 
@@ -141,4 +147,4 @@ launchway inventory evidence payments --from 2026-07-01 --to 2026-09-30 --out q3
 
 ## Reference
 
-The routes are under [Squadrons and the inventory](../reference/http-api.md#squadrons-and-the-inventory); the commands under [launchway inventory](../reference/cli.md#launchway-inventory); every route has its MCP tool in [Interface parity](../reference/interface-parity.md).
+The routes are under [Squadrons as application services](../reference/http-api.md#squadrons-and-the-inventory); the commands under [launchway inventory](../reference/cli.md#launchway-inventory); every route has its MCP tool in [Interface parity](../reference/interface-parity.md).
