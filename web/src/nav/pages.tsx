@@ -60,6 +60,7 @@ const ComponentsPage = lz(() => import("../pages/Components"), "ComponentsPage")
 const RegistryPage = lz(() => import("../pages/Registry"), "RegistryPage");
 const ImageDetailPage = lz(() => import("../pages/ImageDetail"), "ImageDetailPage");
 const PipelinesPage = lz(() => import("../pages/PipelinesList"), "PipelinesPage");
+const PipelineDetailPage = lz(() => import("../pages/PipelineDetail"), "PipelineDetailPage");
 const LearnPage = lz(() => import("../learn/Learn"), "LearnRoot");
 const KitPage = lz(() => import("../pages/Kit"), "KitPage");
 const ComingPage = lz(() => import("../shell/Coming"), "ComingPage");
@@ -170,6 +171,8 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/depot/store/:project": return <RegistryPage key={p.project} project={p.project} />;
     case "/depot/digest/:digest": return <ImageDetailPage key={p.digest} digest={p.digest} />;
     case "/pipelines": return <PipelinesPage />;
+    case "/units/:name/pipelines": return <PipelinesPage key={p.name} unit={p.name} />;
+    case "/projects/:name/pipelines/:key": return <PipelineDetailPage key={p.name + "/" + p.key} name={p.name} fileKey={p.key} />;
     case "/kit": return <KitPage />;
     case "/learn": case "/learn/:a": case "/learn/:a/:b": return <LearnPage path={path} />;
     case "/code/:page": case "/depot/:page": case "/traffic": case "/traffic/:page": case "/changes": case "/changes/:page":
