@@ -70,7 +70,8 @@ func setupInspect(t *testing.T, cfg argocd.Inspect) *inspectEnv {
 	return setupInspectWith(t, cfg, false)
 }
 
-func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool) *inspectEnv {
+// setupInspectWith takes, last, an optional fake of what the cluster does in pods (shells, ports).
+func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool, pods ...inspect.PodAccess) *inspectEnv {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("needs git")
@@ -93,6 +94,9 @@ func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool) *inspectEnv
 		Connect: func(string, argocd.Target) (*argocd.Cluster, error) {
 			c := argocd.NewCluster(fake, "argocd")
 			c.Logs = fakeLogs{broken: broken}
+			if len(pods) > 0 {
+				c.Pods = pods[0]
+			}
 			return c, nil
 		},
 	}

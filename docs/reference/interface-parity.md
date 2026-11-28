@@ -12,6 +12,13 @@ A gap is something an interface lacks today; the number may only go down. An exe
 |---|---|---|---|---|
 | `GET /.well-known/launchway/signing-key.pub` | `get_signing_installation_key` | `signing installation-key` | — | exempt: the same public key as a plain file at a fixed address, for allowed-signers files and anyone verifying without signing in |
 | `GET /.well-known/oauth-protected-resource/mcp` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
+| `DELETE /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
+| `GET /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
+| `HEAD /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
+| `OPTIONS /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
+| `PATCH /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
+| `POST /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
+| `PUT /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
 | `POST /api/runner/v1/artifacts/begin` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `PUT /api/runner/v1/artifacts/chunk` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/artifacts/commit` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
@@ -23,6 +30,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/runner/v1/caches/download` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/caches/lookup` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/config/state-credential` | — | — | — | exempt: the runner protocol: only runners call it, under a lease, to give a step its state credential |
+| `POST /api/runner/v1/deploy/access-input` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/command-done` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/commands` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/inspect` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
@@ -55,6 +63,11 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `PUT /api/state/v1/{project}/{workspace}` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it |
 | `LOCK /api/state/v1/{project}/{workspace}/lock` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it (people lock with state lock) |
 | `UNLOCK /api/state/v1/{project}/{workspace}/lock` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it (people unlock with state unlock) |
+| `GET /api/v1/access/sessions` | — | — | — | exempt: the sessions of a person (everyone's for an administrator) for the web interface; the Logbook is the record |
+| `DELETE /api/v1/access/sessions/{sid}` | — | `exec`, `port-forward` | — | exempt: ends a person's own session |
+| `POST /api/v1/access/sessions/{sid}/input` | — | `exec`, `port-forward` | — | exempt: what a person types in a session |
+| `GET /api/v1/access/sessions/{sid}/recording` | — | — | — | exempt: a recording is read by an administrator, as a download; an agent never reads what a shell showed |
+| `GET /api/v1/access/sessions/{sid}/stream` | — | `exec`, `port-forward` | — | exempt: the live output of a session, a server-sent event stream for a person at a terminal |
 | `GET /api/v1/account` | — | — | — | exempt: a person changes their own password and second factor in the browser, proving who they are again; a token or agent acts as a token, not as the person |
 | `POST /api/v1/account/password` | — | — | — | exempt: a person changes their own password and second factor in the browser, proving who they are again; a token or agent acts as a token, not as the person |
 | `POST /api/v1/account/recovery-codes` | — | — | — | exempt: a person changes their own password and second factor in the browser, proving who they are again; a token or agent acts as a token, not as the person |
@@ -495,10 +508,14 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/runs/{id}/debrief/export` | `get_debrief` | `debrief export` | — | equal |
 | `GET /api/v1/runs/{id}/debrief/summary` | `get_debrief` | `debrief summary` | — | equal |
 | `POST /api/v1/runs/{id}/deployments/{dep}/abort` | `control_rollout` | `rollout abort` | — | equal |
+| `GET /api/v1/runs/{id}/deployments/{dep}/access` | — | — | — | exempt: what the caller may do with a delivery's pods; the web interface and command line read it, and every refusal says what is needed |
+| `POST /api/v1/runs/{id}/deployments/{dep}/access/sessions` | — | `exec`, `port-forward` | — | exempt: an interactive session is for a person at a terminal; tools and agents get no shell, debug container or port |
 | `POST /api/v1/runs/{id}/deployments/{dep}/commands/{cmd}/withdraw` | `control_rollout` | — | — | gap: withdrawing a queued rollout command is UI only so far |
 | `GET /api/v1/runs/{id}/deployments/{dep}/controls` | `get_deployments` | — | — | gap: launchway has no rollout commands yet |
 | `GET /api/v1/runs/{id}/deployments/{dep}/inspect` | `get_delivery` | `rollout status`, `rollout tree` | — | equal |
 | `POST /api/v1/runs/{id}/deployments/{dep}/inspect/control` | `control_delivery` | `rollout pause`, `rollout resume`, `rollout restart`, `rollout scale` | — | equal |
+| `GET /api/v1/runs/{id}/deployments/{dep}/inspect/describe` | `describe_pod` | `pods describe` | — | equal |
+| `GET /api/v1/runs/{id}/deployments/{dep}/inspect/events` | `get_delivery_events` | `pods events` | — | equal |
 | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/logs` | `get_delivery_logs` | `rollout logs` | — | equal |
 | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/logs/stream` | — | `rollout logs` | — | exempt: a followed log is a server-sent event stream for the browser and the command line (rollout logs --follow); an MCP call returns the tail with get_delivery_logs |
 | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/manifest` | `get_delivery_manifest` | `rollout manifest` | — | equal |

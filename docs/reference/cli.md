@@ -867,6 +867,23 @@ launchway rollout scale    RUN DEPLOYMENT --replicas N --reason TEXT [--object K
 launchway rollout promote|promote-full|abort|retry RUN DEPLOYMENT --reason TEXT
 `status` prints the strategy, its steps with the current one marked, the wanted and actual share of real traffic, and which controls are possible now (and why not for the rest); `tree` adds every object with its health, role, replicas and what changed. `logs --follow` reads the live stream; secrets are masked before a line leaves the launch Station (runner). `--reason` is required for every control and is kept in the Logbook; `promote-full` needs one too. The same operations are the MCP tools `get_delivery`, `get_delivery_manifest`, `get_delivery_logs`, `control_delivery` and `control_rollout`.
 
+## launchway pods, exec and port-forward
+
+Looks into the pods of a delivery, and opens a shell, a debug container or a port. It uses the stored
+credentials. Everything but logs, events and describe is off until an administrator grants it per Airfield
+(see [Access to running workloads](../guide/access-to-workloads.md)).
+
+```text
+launchway pods logs     RUN DEPLOYMENT (--pod P | --replica-set R | --role ROLE | --job J) [--container C] [--previous] [--tail N] [--follow]
+launchway pods events   RUN DEPLOYMENT (--pod P | --replica-set R | --role ROLE | --job J) [--warnings] [--json]
+launchway pods describe RUN DEPLOYMENT --pod P
+launchway exec          RUN DEPLOYMENT --pod P [--container C] [--read-only] [--reason TEXT] [-- COMMAND...]
+launchway exec          RUN DEPLOYMENT --pod P --debug IMAGE [--container TARGET] [--reason TEXT] [-- COMMAND...]
+launchway port-forward  RUN DEPLOYMENT --pod P [LOCAL:]PORT [--reason TEXT]
+```
+
+`exec` ends with the command's exit code. `port-forward` listens on `127.0.0.1` only.
+
 ## launchway health-sources and launchway models
 
 ```text

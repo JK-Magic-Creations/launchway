@@ -69,6 +69,9 @@ Usage:
   launchway deployments options|rollback|review  send a service back after a deployment succeeded ({rollback}); review {emergency_rollbacks}
   launchway release list|show|next|create|publish|promote|...  releases: version, notes, assets, promotion across Airfields, freezes, the report
   launchway rollout  status|tree|manifest|logs|pause|resume|restart|scale|promote|abort ...  look into a delivery and steer it
+  launchway pods     logs|events|describe ...      the pods of a delivery
+  launchway exec     RUN DEPLOYMENT --pod P        a shell (or --debug IMAGE: a debug container) in a pod, if granted
+  launchway port-forward RUN DEPLOYMENT --pod P PORT   a pod's port on this machine, if granted
   launchway templates list [library]            the shared libraries' templates and their parameters
   launchway policy   list|run                   the policies in force; a run's decisions
   launchway waivers  list|grant|revoke          waive a policy's rule for a while, with a reason
@@ -141,6 +144,9 @@ var commands = map[string]func([]string) error{
 	"deployments":      cmdDeployments,
 	"release":          cmdRelease,
 	"rollout":          cmdRollout,
+	"pods":             cmdPods,
+	"exec":             cmdExec,
+	"port-forward":     cmdPortForward,
 	"templates":        cmdTemplates,
 	"import":           cmdImport,
 	"policy":           cmdPolicy,

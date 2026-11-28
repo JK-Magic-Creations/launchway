@@ -220,3 +220,16 @@ func (p *WorkloadPolicy) LimitsOrDefault() WorkloadLimits {
 	q, _ := NewWorkloadPolicy(nil, WorkloadLimits{Record: true})
 	return q.Limits
 }
+
+// AnyGrant says whether any grant is for this person at all.
+func (p *WorkloadPolicy) AnyGrant(user string, groups []string) bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.grants {
+		if grantApplies(&p.grants[i], user, groups) {
+			return true
+		}
+	}
+	return false
+}
