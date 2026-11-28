@@ -35,6 +35,8 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/runner/v1/deploy/access-input` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/command-done` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/commands` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
+| `POST /api/runner/v1/deploy/config-done` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
+| `POST /api/runner/v1/deploy/config-jobs` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/inspect` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/inspect-chunk` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/deploy/inspect-done` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
@@ -254,6 +256,22 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/project-candidates` | `list_project_candidates` | `squadrons candidates` | — | equal |
 | `GET /api/v1/projects` | `list_projects` | `projects list` | — | equal |
 | `GET /api/v1/projects/{name}` | `get_project` | `projects get` | — | equal |
+| `GET /api/v1/projects/{name}/applications/{service}/config` | `list_app_config` | `config app list` | `planned: data source launchway_app_config` | equal |
+| `GET /api/v1/projects/{name}/applications/{service}/config/compare` | `compare_app_config` | `config app compare` | `not needed by terraform` | equal |
+| `GET /api/v1/projects/{name}/applications/{service}/config/delivery` | `app_config_delivery` | `config app delivery` | `not needed by terraform` | equal |
+| `PUT /api/v1/projects/{name}/applications/{service}/config/delivery` | `configure_app_config_delivery` | `config app delivery-set` | `planned: resource launchway_app_config_delivery` | equal |
+| `GET /api/v1/projects/{name}/applications/{service}/config/explain/{setting}` | `explain_app_config` | `config app explain` | `not needed by terraform` | equal |
+| `GET /api/v1/projects/{name}/applications/{service}/config/history` | `app_config_history` | `config app history` | `not needed by terraform` | equal |
+| `POST /api/v1/projects/{name}/applications/{service}/config/import` | `import_app_config` | `config app import` | `not needed by terraform` | equal |
+| `GET /api/v1/projects/{name}/applications/{service}/config/keys` | `list_app_config_keys` | `config app keys` | `planned: data source launchway_app_config_keys` | equal |
+| `POST /api/v1/projects/{name}/applications/{service}/config/keys` | — | `config app keys` | `planned: resource launchway_app_config_key (the secret as a write-only attribute)` | exempt: an application key is a secret and is shown once: it is made in the web page or with the CLI, never through an agent's context, which would keep it |
+| `DELETE /api/v1/projects/{name}/applications/{service}/config/keys/{id}` | — | `config app keys` | `planned: resource launchway_app_config_key` | exempt: revoking a key is done in the web page or with the CLI (launchway config app keys revoke); the tool list leaves key handling out of an agent's reach altogether |
+| `POST /api/v1/projects/{name}/applications/{service}/config/keys/{id}/rotate` | — | `config app keys` | `planned: resource launchway_app_config_key (the secret as a write-only attribute)` | exempt: an application key is a secret and is shown once: it is made in the web page or with the CLI, never through an agent's context, which would keep it |
+| `GET /api/v1/projects/{name}/applications/{service}/config/render` | `render_app_config` | `config app render` | `not needed by terraform` | equal |
+| `POST /api/v1/projects/{name}/applications/{service}/config/retreat/{setting}` | `retreat_app_config` | `config app retreat` | `not needed by terraform` | equal |
+| `DELETE /api/v1/projects/{name}/applications/{service}/config/settings/{setting}` | `delete_app_config_setting` | `config app define` | `planned: resource launchway_app_config_setting` | equal |
+| `PUT /api/v1/projects/{name}/applications/{service}/config/settings/{setting}` | `define_app_config` | `config app define` | `planned: resource launchway_app_config_setting` | equal |
+| `PUT /api/v1/projects/{name}/applications/{service}/config/values/{setting}` | `set_app_config` | `config app set` | `planned: resource launchway_app_config_value` | equal |
 | `GET /api/v1/projects/{name}/badges` | `get_flight_badges` | `release badges` | — | equal |
 | `PUT /api/v1/projects/{name}/badges` | `set_flight_badges` | `release badges` | — | equal |
 | `DELETE /api/v1/projects/{name}/cache-policy` | `set_cache_policy` | `caches policy clear` | — | exempt: MCP and CLI manage the cache policy; it is held in a table of its own, so Terraform cannot yet (backlog: make it a configuration kind) |
@@ -262,6 +280,11 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `DELETE /api/v1/projects/{name}/caches` | `delete_cache` | `caches delete` | `not needed by terraform` | equal |
 | `GET /api/v1/projects/{name}/caches` | `list_caches` | `caches list` | `not needed by terraform` | equal |
 | `DELETE /api/v1/projects/{name}/caches/{id}` | `delete_cache` | `caches delete` | `not needed by terraform` | equal |
+| `GET /api/v1/projects/{name}/config-changes` | `list_app_config_changes_waiting` | `config app waiting` | `not needed by terraform` | equal |
+| `POST /api/v1/projects/{name}/config-changes/{id}/approve` | `approve_app_config_change` | `config app approve` | `not needed by terraform` | equal |
+| `POST /api/v1/projects/{name}/config-changes/{id}/reject` | `reject_app_config_change` | `config app reject` | `not needed by terraform` | equal |
+| `POST /api/v1/projects/{name}/config-changes/{id}/revert` | `revert_app_config_change` | `config app revert` | `not needed by terraform` | equal |
+| `POST /api/v1/projects/{name}/config-changes/{id}/withdraw` | `withdraw_app_config_change` | `config app withdraw` | `not needed by terraform` | equal |
 | `GET /api/v1/projects/{name}/configuration` | `get_configuration` | `configuration overview` | `not needed by terraform` | equal |
 | `GET /api/v1/projects/{name}/coverage` | — | `runs coverage` | — | gap: no MCP tool reads coverage yet |
 | `POST /api/v1/projects/{name}/draft-runs` | `start_run (pipeline_text)` | — | — | gap: launchway runs start has no flag for a draft run yet |
@@ -764,6 +787,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /auth/login` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
 | `POST /auth/logout` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
 | `GET /auth/signin-test` | — | — | — | exempt: the address the identity provider sends the test window back to; it is part of sign-in, not an operation |
+| `GET /flagd/v1/flags` | — | — | — | exempt: the application protocol (OpenFeature): SDKs and flagd call it with an application key or a toggle SDK key, which only reads; it is not an operation for people, agents or Terraform |
 | `POST /git/{owner}/{name}/git-receive-pack` | — | — | — | exempt: the Git smart-HTTP protocol: git clients speak it (clone, fetch, push), with their own token authentication |
 | `POST /git/{owner}/{name}/git-upload-pack` | — | — | — | exempt: the Git smart-HTTP protocol: git clients speak it (clone, fetch, push), with their own token authentication |
 | `GET /git/{owner}/{name}/info/refs` | — | — | — | exempt: the Git smart-HTTP protocol: git clients speak it (clone, fetch, push), with their own token authentication |
@@ -774,6 +798,11 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /mcp` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
 | `GET /notices/unsubscribe` | `set_notice_preferences` | `notices set` | — | exempt: the page behind the mute link in a message: for a person who is not signed in, signed so that it can only mute one kind of mail for the person it was made for; signed in, the preferences do the same and more |
 | `POST /notices/unsubscribe` | `set_notice_preferences` | `notices set` | — | exempt: the mute link in a message (also what a mail program's one-click unsubscribe sends): signed, for a person who is not signed in |
+| `GET /ofrep/v1/configuration` | — | — | — | exempt: the application protocol (OpenFeature): SDKs and flagd call it with an application key or a toggle SDK key, which only reads; it is not an operation for people, agents or Terraform |
+| `OPTIONS /ofrep/v1/evaluate/flags` | — | — | — | exempt: the application protocol (OpenFeature): SDKs and flagd call it with an application key or a toggle SDK key, which only reads; it is not an operation for people, agents or Terraform |
+| `POST /ofrep/v1/evaluate/flags` | — | — | — | exempt: the application protocol (OpenFeature): SDKs and flagd call it with an application key or a toggle SDK key, which only reads; it is not an operation for people, agents or Terraform |
+| `OPTIONS /ofrep/v1/evaluate/flags/{key}` | — | — | — | exempt: the application protocol (OpenFeature): SDKs and flagd call it with an application key or a toggle SDK key, which only reads; it is not an operation for people, agents or Terraform |
+| `POST /ofrep/v1/evaluate/flags/{key}` | — | — | — | exempt: the application protocol (OpenFeature): SDKs and flagd call it with an application key or a toggle SDK key, which only reads; it is not an operation for people, agents or Terraform |
 | `GET /public/badges/{name}/release.svg` | — | — | — | exempt: the badge is an image for a README, served without sign-in only for a public repository or a Repository whose badges are on; the same version is in list_releases |
 | `GET /public/badges/{name}/status.svg` | — | — | — | exempt: the badge is an image for a README, served without sign-in only for a public repository or a Repository whose badges are on; the same status is in list_runs |
 | `GET /public/releases/{name}/{version}` | — | — | — | exempt: the public page of a release, for installations that allow public content: unauthenticated by design and a subset of what get_release returns; everything else is a not found |

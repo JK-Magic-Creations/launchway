@@ -49,6 +49,10 @@ const configUsage = `Usage:
   launchway config check-signin --issuer URL --client-id ID --redirect-url URL --secret-env VAR
                      [--admin-group G] [--admin-user U]   check sign-in answers; prints the auth: block for the file
 
+  launchway config app ...                            the configuration of an application in each environment:
+                                                      list, define, set, retreat, explain, compare, history, import,
+                                                      render, delivery, delivery-set, waiting, approve, keys (see below)
+
   launchway health-sources|models|policy-sources get|set|create|delete|restore|history ...   likewise
   launchway projects list|get|set|create|delete|restore|history ...   the same for Repositories
 
@@ -56,7 +60,8 @@ A spec is the object's settings with the keys of the configuration file, for
 example a Repository's repo, branch and pipeline. CHANGES.yaml is a list of
 {kind, name, unit, spec, action (put, delete or restore), version}.
 Changing configuration needs the admin role on every Repository.
-`
+
+` + configAppUsage
 
 func cmdConfig(args []string) error {
 	if len(args) > 0 && args[0] == "restore" && hasFlag(args[1:], "--offline") {
@@ -103,6 +108,8 @@ func (cl *client) config(args []string, kind string) error {
 		return rest
 	}
 	switch cmd {
+	case "app":
+		return cl.configApp(rest)
 	case "overview":
 		return cl.configOverview(rest)
 	case "list":
