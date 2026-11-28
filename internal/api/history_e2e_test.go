@@ -81,7 +81,7 @@ func TestHistoryEndpoints(t *testing.T) {
 // The Flight's own JSON says whether it is kept, so a page can offer Keep or Unkeep without asking elsewhere.
 func TestRunSaysWhetherItIsKept(t *testing.T) {
 	e := setupStore(t)
-	id := e.start(t, "pipeline: kept\nsteps:\n  one:\n    run: echo hi\n")
+	id := e.start(t, "pipeline: kept\nsteps:\n  one:\n    image: none\n    run: echo hi\n")
 	kept := func() bool {
 		code, body := historyDo(t, e, "GET", "/api/v1/runs/"+id, "")
 		if code != 200 {
