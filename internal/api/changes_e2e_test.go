@@ -119,10 +119,13 @@ func TestChangeClearancesOverHTTP(t *testing.T) {
 	if code, body := post(ada, "chg_c", "cancel", `{"reason":"wrong build"}`); code != 200 || !strings.Contains(body, "cancelled") {
 		t.Fatalf("a withdrawal: %d %s", code, body)
 	}
-	if code, body := post(otto, "chg_d", "emergency", `{"reason":""}`); code != 400 || !strings.Contains(body, "reason") {
+	if code, body := post(otto, "chg_d", "emergency", `{"reason":"checkout is down"}`); code != 403 || !strings.Contains(body, "administrator") {
+		t.Fatalf("an operator declared an emergency: %d %s", code, body)
+	}
+	if code, body := post(ada, "chg_d", "emergency", `{"reason":""}`); code != 400 || !strings.Contains(body, "reason") {
 		t.Fatalf("an emergency with no reason: %d %s", code, body)
 	}
-	if code, body := post(otto, "chg_d", "emergency", `{"reason":"checkout is down"}`); code != 200 || !strings.Contains(body, "emergency") {
+	if code, body := post(ada, "chg_d", "emergency", `{"reason":"checkout is down"}`); code != 200 || !strings.Contains(body, "emergency") {
 		t.Fatalf("an emergency: %d %s", code, body)
 	}
 	if code, _ := post(ada, "chg_d", "review", `{"note":"I wrote it"}`); code != 403 {
@@ -313,7 +316,7 @@ func TestChangeCalendarAndFreezesOverHTTP(t *testing.T) {
 		t.Fatalf("a calendar from nonsense: %d", code)
 	}
 	// A freeze is lifted for one change only by an administrator.
-	if r := otto.do("POST", u+"/api/v1/changes/chg_pay/emergency", `{"reason":"Payments are down"}`); r.status != 403 || !strings.Contains(string(r.body), "freeze") {
+	if r := otto.do("POST", u+"/api/v1/changes/chg_pay/emergency", `{"reason":"Payments are down"}`); r.status != 403 || !strings.Contains(string(r.body), "administrator") {
 		t.Fatalf("an operator lifted a freeze: %d %s", r.status, r.body)
 	}
 	if r := ada.do("POST", u+"/api/v1/changes/chg_pay/emergency", `{"reason":"Payments are down"}`); r.status != 200 || !strings.Contains(string(r.body), "emergency") {

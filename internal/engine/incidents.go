@@ -163,7 +163,7 @@ func (e *Engine) SuggestCauses(id string) ([]store.IncidentLink, error) {
 		if perr == nil && pol.AutoConfirmIncidents && n.ChangeID == "" {
 			for _, s := range sugg {
 				if s.Strong && !s.Own {
-					if _, err := e.linkIncident(n, s.ChangeID, "launchway", "confirmed by itself: the Organization confirms a strong link without waiting ("+s.Reason+")"); err != nil {
+					if _, err := e.linkIncident(n, s.ChangeID, "launchway", "confirmed by itself: the Organization confirms a strong link without waiting ("+s.Reason+")", nil); err != nil {
 						e.log.Error("confirming a strong link by itself", "incident", id, "err", err)
 					}
 					break
@@ -221,19 +221,25 @@ func (e *Engine) ConfirmIncident(id, actor string) (store.IncidentRecord, error)
 // LinkIncident confirms a change as the likely cause of an incident (a person's decision, or the suggestion they accepted).
 // The change must be of the same Repository as the incident, and launched before it opened. The change is marked as having
 // caused an incident, and counts as a failure.
-func (e *Engine) LinkIncident(id, changeID, actor string) (store.IncidentRecord, error) {
+// canRead says whether the person may read a Repository: a change of one they may not read is answered as not found, so that
+// an incident cannot be used to learn what was launched there. The rules' own confirmation passes nil.
+func (e *Engine) LinkIncident(id, changeID, actor string, canRead func(repository string) bool) (store.IncidentRecord, error) {
 	n, err := e.loadIncident(id)
 	if err != nil {
 		return n, err
 	}
-	return e.linkIncident(n, changeID, actor, "confirmed by "+actor)
+	return e.linkIncident(n, changeID, actor, "confirmed by "+actor, canRead)
 }
 
-func (e *Engine) linkIncident(n store.IncidentRecord, changeID, actor, why string) (store.IncidentRecord, error) {
+func (e *Engine) linkIncident(n store.IncidentRecord, changeID, actor, why string, canRead func(string) bool) (store.IncidentRecord, error) {
 	ch, err := e.loadChange(changeID)
 	switch {
 	case err != nil:
 		return n, err
+	case canRead != nil && !canRead(ch.Repository):
+		return n, fmt.Errorf("%w: change %s", ErrNotFound, changeID)
+	case n.Project != "" && ch.Project != n.Project:
+		return n, fmt.Errorf("%w: change %s belongs to %s, not to the Project this incident is about", ErrConflict, changeID, nonEmpty(ch.Project, "no Project"))
 	case ch.Source != store.ChangeSourceLaunch:
 		return n, fmt.Errorf("%w: change %s is a link to a record kept elsewhere, not a Launch", ErrConflict, changeID)
 	case n.Repository != "" && ch.Repository != n.Repository:
@@ -368,7 +374,9 @@ func (e *Engine) IncidentRollback(n store.IncidentRecord) IncidentRollbackOffer 
 
 // RollBackIncident is the one tap: a rollback Flight back to the Launch before the change that caused the incident, with the
 // incident as its reason. It is a person's act, never an automatic one, and it goes through the same checks as any rollback.
-func (e *Engine) RollBackIncident(id, actor string) (*RunSummary, error) {
+// may says whether the person may operate the Repository of the change in its Environment (the roles are the API's): a rollback
+// of what the incident's own Repository is not is refused unless they may.
+func (e *Engine) RollBackIncident(id, actor string, may func(repository, environment string) bool) (*RunSummary, error) {
 	n, err := e.loadIncident(id)
 	if err != nil {
 		return nil, err
@@ -380,6 +388,9 @@ func (e *Engine) RollBackIncident(id, actor string) (*RunSummary, error) {
 	ch, err := e.loadChange(offer.Change)
 	if err != nil {
 		return nil, err
+	}
+	if may == nil || !may(ch.Repository, ch.Environment) {
+		return nil, fmt.Errorf("%w: you need the operator role on %s in %s to roll it back", ErrForbidden, ch.Repository, ch.Environment)
 	}
 	sum, err := e.RequestRollback(RollbackRequest{Project: ch.Repository, Environment: ch.Environment, Service: ch.Service, To: offer.To, Actor: actor,
 		Reason: fmt.Sprintf("Incident %s: %s", n.ID, n.Title)})

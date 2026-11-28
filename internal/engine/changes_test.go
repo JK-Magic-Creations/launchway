@@ -31,7 +31,7 @@ func TestProductionLaunchMakesAReceiptAndDoesNotWait(t *testing.T) {
 	}
 	c := cs[0]
 	if c.Repository != "shop" || c.Project != "" || c.Environment != "prod" || c.Tier != "production" || c.Version != "1.4.2" || c.RunID != id || c.StepID != "deploy-prod" ||
-		!c.Receipt || c.Mode != "record" || c.State != store.ChangeImplementing || c.Type != store.ChangeTypeNormal || c.Provider != "builtin" ||
+		!c.Receipt || c.Mode != "required" || c.State != store.ChangeImplementing || c.Type != store.ChangeTypeNormal || c.Provider != "builtin" ||
 		c.DeploymentID == "" || c.CommitSHA != "0000000000000000000000000000000000000001" || c.Summary == "" {
 		t.Fatalf("change: %+v", c)
 	}
@@ -209,19 +209,26 @@ func TestSchema80CopiesTheOldChangeLinks(t *testing.T) {
 		VALUES('bs_default','chg_old','CHG0042','shop','cmp_1','dep_1','run_1','Move the database','approved','Dee says so','servicenow','dee',1700)`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := old.db.Exec(`INSERT INTO inventory_changes(base_id, id, external_id, project, summary, state, source, created_by, created_at)
+		VALUES('bs_default','chg_blank','CHG0043','shop','No state given','','manual','dee',1800)`); err != nil {
+		t.Fatal(err)
+	}
 	old.Close()
 	e := openDeploy(t, addr, clk, nil)
 	links, err := e.Inventory().Changes(e.scope0(), "shop", 0, 0)
-	if err != nil || len(links) != 1 {
+	if err != nil || len(links) != 2 {
 		t.Fatalf("links: %+v, %v", links, err)
 	}
-	l := links[0]
+	l := links[1] // newest first
 	if l.ID != "chg_old" || l.ExternalID != "CHG0042" || l.Summary != "Move the database" || l.ApprovedBy != "Dee says so" || l.Source != "servicenow" || l.CreatedBy != "dee" || l.CreatedAt != 1700 {
 		t.Fatalf("link: %+v", l)
 	}
 	c, err := e.Changes().Get(e.scope0(), "chg_old")
-	if err != nil || c.State != store.ChangeRecorded || c.Source != store.ChangeSourceLink || c.DeploymentID != "dep_1" {
+	if err != nil || c.State != "approved" || c.Source != store.ChangeSourceLink || c.DeploymentID != "dep_1" {
 		t.Fatalf("change: %+v, %v", c, err)
+	}
+	if b, err := e.Changes().Get(e.scope0(), "chg_blank"); err != nil || b.State != store.ChangeRecorded {
+		t.Fatalf("a link with no state is recorded: %+v, %v", b, err)
 	}
 	// The failure rate counts only changes a Launch made.
 	if f, _ := e.Changes().Failures(e.scope0(), "", "shop", 0); f.Changes != 0 {

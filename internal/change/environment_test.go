@@ -23,7 +23,7 @@ func TestModeForDefaultsAndPCI(t *testing.T) {
 		pci           bool
 		want          string
 	}{
-		{TierProduction, "", false, ModeRecord},
+		{TierProduction, "", false, ModeRequired},
 		{TierStaging, "", false, ModeNone},
 		{TierDev, ModeRequired, false, ModeRequired},
 		{TierProduction, ModeNone, false, ModeNone},
@@ -66,6 +66,14 @@ func TestWindowCheckRefusesNonsense(t *testing.T) {
 	for _, w := range []Window{{Days: []string{"someday"}}, {From: "9am"}, {Zone: "Mars/Base"}, {Outside: "sulk"}} {
 		if err := w.Check(); err == nil {
 			t.Errorf("%+v was accepted", w)
+		}
+	}
+}
+
+func TestTierKnownSaysWhetherTheNameSaysIt(t *testing.T) {
+	for name, want := range map[string]bool{"prod": true, "eu-staging": true, "qa": true, "dev": true, "blue": false, "green-1": false, "payments": false} {
+		if TierKnown(name) != want {
+			t.Errorf("TierKnown(%q) = %v", name, !want)
 		}
 	}
 }

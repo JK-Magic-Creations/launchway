@@ -49,8 +49,8 @@ func (m *Manager) LoadChangeTemplates(ctx context.Context, src change.TemplateSo
 		return TemplateLoad{Refused: fmt.Errorf("the library %s has no tag or commit %q", src.Library, src.Version)}
 	case err != nil:
 		return TemplateLoad{Unreachable: errors.New(redact.URLs(err.Error()))}
-	case kind == "branch":
-		return TemplateLoad{Commit: sha, Refused: fmt.Errorf("%s is a branch of %s; pin standard changes to a tag or a full commit id, so that adding one is a release", src.Version, src.Library)}
+	case kind != "commit":
+		return TemplateLoad{Commit: sha, Refused: fmt.Errorf("%s is a %s of %s; pin standard changes to a full commit id: a %s can be moved, and a standard change goes without a Clearance", src.Version, kind, src.Library, kind)}
 	}
 	out := TemplateLoad{Commit: sha}
 	dir := src.Path

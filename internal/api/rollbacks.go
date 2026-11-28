@@ -85,6 +85,8 @@ func (s *Server) requestRollback(w http.ResponseWriter, r *http.Request) {
 		// RevertToggles also reverts the toggle changes made since the version
 		// being restored went live (see toggles_rollback.go).
 		RevertToggles bool `json:"revert_toggles"`
+		// BreakGlass asks for the rollback through a freeze; only an administrator may.
+		BreakGlass bool `json:"break_glass"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -96,6 +98,10 @@ func (s *Server) requestRollback(w http.ResponseWriter, r *http.Request) {
 	}
 	setAudit(r, fmt.Sprintf("%s/%s", project, in.Environment), clip("requested: "+in.Reason, 300))
 	id := identityFrom(r)
+	if in.BreakGlass && !s.mayManage(r) {
+		writeErr(w, http.StatusForbidden, "Only an administrator can ask for a rollback through a freeze.")
+		return
+	}
 	if msg := s.envRefusal(id, project, in.Environment); msg != "" {
 		writeErr(w, http.StatusForbidden, msg)
 		return
@@ -108,7 +114,7 @@ func (s *Server) requestRollback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sum, err := s.Engine.RequestRollback(engine.RollbackRequest{Project: project, Environment: in.Environment, Service: in.Service,
-		To: in.To, Reason: in.Reason, Actor: id.User, Queue: in.Queue})
+		To: in.To, Reason: in.Reason, Actor: id.User, Queue: in.Queue, BreakGlass: in.BreakGlass})
 	if err != nil {
 		s.fail(w, err)
 		return

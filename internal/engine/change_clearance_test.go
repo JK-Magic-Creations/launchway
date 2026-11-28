@@ -53,6 +53,7 @@ func setChangePolicy(t *testing.T, e *Engine, p change.Policy) {
 // goes on when it is given.
 func TestMediumRiskWaitsForAClearance(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	id := createBy(t, e, 1, "ann")
 	build(t, e, id, "1.4.2")
@@ -120,6 +121,7 @@ func TestMediumRiskWaitsForAClearance(t *testing.T) {
 // A refused Clearance ends the Launch.
 func TestRefusingAClearanceEndsTheLaunch(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	id := createBy(t, e, 1, "ann")
 	build(t, e, id, "1.4.2")
@@ -139,6 +141,7 @@ func TestRefusingAClearanceEndsTheLaunch(t *testing.T) {
 // A high risk needs the board: a quorum of two, from the group the policy names.
 func TestHighRiskNeedsTheBoardsQuorum(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	setChangePolicy(t, e, change.Policy{Rules: []change.Rule{{Name: "Scary", Weight: 70, When: `true`}}, CAB: &change.Group{Groups: []string{"cab"}, Count: 2}})
 	id := createBy(t, e, 1, "ann")
@@ -169,6 +172,7 @@ func TestHighRiskNeedsTheBoardsQuorum(t *testing.T) {
 // Without a board, a high risk needs a normal Clearance and the record says it deserves a harder look.
 func TestHighRiskWithNoBoardNeedsAClearanceWithAWarning(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	setChangePolicy(t, e, change.Policy{Rules: []change.Rule{{Name: "Scary", Weight: 70, When: `true`}}})
 	id := createBy(t, e, 1, "ann")
@@ -189,6 +193,7 @@ func TestHighRiskWithNoBoardNeedsAClearanceWithAWarning(t *testing.T) {
 // A low-risk change, and a standard one, go on without waiting; the record still says why.
 func TestLowRiskAndStandardChangesDoNotWait(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	setChangePolicy(t, e, change.Policy{Rules: []change.Rule{{Name: "Never", Weight: 10, When: `false`}}})
 	id := createBy(t, e, 1, "ann")
@@ -199,6 +204,7 @@ func TestLowRiskAndStandardChangesDoNotWait(t *testing.T) {
 	}
 
 	e2, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e2)
 	addPeople(t, e2, "ann", "bob")
 	setChangePolicy(t, e2, change.Policy{Rules: []change.Rule{{Name: "Scary", Weight: 70, When: `true`}}})
 	if err := e2.StoreChangeTemplates("library", "v1", []change.Template{{Name: "Any shop change", When: `change.tests != "passed" || true`, Repositories: []string{"shop"}}}); err != nil {
@@ -215,6 +221,7 @@ func TestLowRiskAndStandardChangesDoNotWait(t *testing.T) {
 // One person in the Organization: required still means a receipt, with no wait (nobody else could clear it).
 func TestOnePersonOrganizationGetsAReceiptEvenWhenRequired(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	id := createBy(t, e, 1, "ann")
 	build(t, e, id, "1.0.0")
 	want(t, statuses(t, e, id), "deploy-prod", "queued")
@@ -228,6 +235,7 @@ func TestOnePersonOrganizationGetsAReceiptEvenWhenRequired(t *testing.T) {
 // alone, and the author is refused whatever the policy says.
 func TestCardDataScopeSeparatesDuties(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	if err := e.Inventory().UpsertComponent(e.scope0(), store.Component{ID: "cmp_shop", Kind: store.ComponentRepository, Name: "shop", Ref: "shop", Flight: "shop", Source: store.SourceBuiltin}); err != nil {
 		t.Fatal(err)
 	}
@@ -264,25 +272,35 @@ func TestCardDataScopeSeparatesDuties(t *testing.T) {
 // An emergency needs a reason, goes on at once, and must be reviewed by someone else.
 func TestEmergencyNeedsAReasonAndAReview(t *testing.T) {
 	e, clk := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	id := createBy(t, e, 1, "ann")
 	build(t, e, id, "1.0.1")
 	c := theChange(t, e, id)
-	if _, err := e.DeclareEmergency(c.ID, "ann", "   "); !errors.Is(err, ErrInvalid) {
+	if _, err := e.DeclareEmergency(c.ID, "ann", false, "Checkout is down"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("an emergency declared by someone who is not an administrator: %v", err)
+	}
+	if _, err := e.DeclareEmergency(c.ID, "ann", true, "   "); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an emergency with no reason: %v", err)
 	}
 	want(t, statuses(t, e, id), "deploy-prod", "waiting")
-	c, err := e.DeclareEmergency(c.ID, "ann", "Checkout is down")
-	if err != nil || c.Type != store.ChangeTypeEmergency || c.EmergencyReason != "Checkout is down" || c.State != store.ChangeImplementing {
+	c, err := e.DeclareEmergency(c.ID, "ann", true, "Checkout is down")
+	if err != nil || c.Type != store.ChangeTypeEmergency || c.EmergencyReason != "Checkout is down" || c.EmergencyBy != "ann" || c.State != store.ChangeImplementing {
 		t.Fatalf("emergency: %+v, %v", c, err)
 	}
 	want(t, statuses(t, e, id), "deploy-prod", "queued")
-	if _, err := e.DeclareEmergency(c.ID, "ann", "again"); !errors.Is(err, ErrConflict) {
+	if _, err := e.DeclareEmergency(c.ID, "ann", true, "again"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("declared twice: %v", err)
 	}
-	// The review: not the person who made it.
+	// The review: not the person who made it, nor the one who declared it.
 	if _, err := e.ReviewChange(c.ID, ChangeDecider{Actor: "ann"}, "fine"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("the author reviewed their own emergency: %v", err)
+	}
+	if _, err := e.Changes().Update(e.scope0(), c.ID, 1, func(x *store.Change) error { x.EmergencyBy = "ada"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.ReviewChange(c.ID, ChangeDecider{Actor: "ada"}, "fine"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("the administrator who declared an emergency reviewed it: %v", err)
 	}
 	clk.t = clk.t.Add(80 * 3600 * 1000 * 1000 * 1000)
 	if over, err := e.OverdueReviews(); err != nil || len(over) != 1 || over[0].ID != c.ID {
@@ -306,6 +324,7 @@ func TestEmergencyNeedsAReasonAndAReview(t *testing.T) {
 // Withdrawing a change that waits ends its Launch.
 func TestWithdrawingAChangeEndsItsLaunch(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	id := createBy(t, e, 1, "ann")
 	build(t, e, id, "1.0.0")
@@ -323,6 +342,7 @@ func TestWithdrawingAChangeEndsItsLaunch(t *testing.T) {
 // A policy that does not pass its own check is refused, and a stored policy that stopped passing holds the Launch back.
 func TestPolicyIsCheckedAndFailsClosed(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	for name, p := range map[string]change.Policy{
 		"not CEL":    {Rules: []change.Rule{{Name: "x", Weight: 5, When: `change.files_changed > 1 and true`}}},
@@ -353,6 +373,7 @@ func TestPolicyIsCheckedAndFailsClosed(t *testing.T) {
 // Standard changes are replaced as a set, and a bad one refuses the whole set.
 func TestStoredTemplatesAreReplacedAsASet(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	good := []change.Template{{Name: "a", When: `true`}, {Name: "b", When: `change.tests == "passed"`, Repositories: []string{"shop*"}}}
 	if err := e.StoreChangeTemplates("lib", "v1", good); err != nil {
 		t.Fatal(err)
@@ -375,8 +396,9 @@ func TestStoredTemplatesAreReplacedAsASet(t *testing.T) {
 // record, and in card-data scope an unmapped author holds the Clearance until they are known.
 func TestCommitAuthorsAreMappedAndSeparated(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob", "cy")
-	if _, err := e.db.Exec(`UPDATE users SET email = 'bob@example.com' WHERE username = 'bob'`); err != nil {
+	if _, err := e.db.Exec(`UPDATE users SET email = 'bob@example.com', email_verified = 1 WHERE username = 'bob'`); err != nil {
 		t.Fatal(err)
 	}
 	e.SetChangeRange(func(project, to, from string) (ChangeRange, bool) {
@@ -406,6 +428,7 @@ func TestCommitAuthorsAreMappedAndSeparated(t *testing.T) {
 
 func TestUnmappedAuthorHoldsACardDataClearance(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	if err := e.Inventory().UpsertComponent(e.scope0(), store.Component{ID: "cmp_shop", Kind: store.ComponentRepository, Name: "shop", Ref: "shop", Flight: "shop", Source: store.SourceBuiltin}); err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +447,7 @@ func TestUnmappedAuthorHoldsACardDataClearance(t *testing.T) {
 	}
 	// Refusing is still possible, and once the author is a known person (not the decider) the Clearance goes.
 	addPeople(t, e, "zed")
-	e.db.Exec(`UPDATE users SET email = 'zed@elsewhere.test' WHERE username = 'zed'`)
+	e.db.Exec(`UPDATE users SET email = 'zed@elsewhere.test', email_verified = 1 WHERE username = 'zed'`)
 	e.Changes().Update(e.scope0(), c.ID, 1, func(x *store.Change) error {
 		x.Evidence.Mapped, x.Evidence.Unmapped = []store.MappedAuthor{{Email: "zed@elsewhere.test", User: "zed"}}, nil
 		x.Authors = append(x.Authors, "zed")
@@ -438,6 +461,7 @@ func TestUnmappedAuthorHoldsACardDataClearance(t *testing.T) {
 // A plan this Flight made says how many resources it destroys, and the rule that asks is judged by it.
 func TestPlanDestroysAreOnTheChange(t *testing.T) {
 	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	id := createBy(t, e, 1, "ann")
 	if _, err := e.SaveCacReport(context.Background(), CacReport{RunID: id, Step: "build", Attempt: 1, Project: "shop", Kind: CacPlan, Status: "planned",
@@ -453,4 +477,13 @@ func TestPlanDestroysAreOnTheChange(t *testing.T) {
 	if c.Evidence.Facts.PlanDestroy != 3 || !fired {
 		t.Fatalf("%+v", c)
 	}
+}
+
+// knownRange makes the commits of every change read whole, so that a test judges the rest.
+func knownRange(t *testing.T, e *Engine) {
+	t.Helper()
+	e.SetChangeRange(func(project, to, from string) (ChangeRange, bool) {
+		return ChangeRange{Files: 1, Paths: []string{"src/a.go"}}, true
+	})
+	t.Cleanup(func() { e.SetChangeRange(nil) })
 }

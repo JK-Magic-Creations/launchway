@@ -21,7 +21,7 @@ func TestEnvironmentTierAndChangeDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	prod, stg := m["production"], m["staging"]
-	if prod.tier() != change.TierProduction || prod.changeSetting() != change.ModeRecord {
+	if prod.tier() != change.TierProduction || prod.changeSetting() != change.ModeRequired {
 		t.Errorf("production: %s %s", prod.tier(), prod.changeSetting())
 	}
 	if stg.tier() != change.TierStaging || stg.changeSetting() != change.ModeNone {

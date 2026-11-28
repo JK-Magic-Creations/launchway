@@ -34,7 +34,13 @@ type APIToken = store.APIToken
 // now, and a new session for them. Sessions that ended before staleBefore
 // (idle) or now (absolute) are forgotten in passing.
 func (e *Engine) SignIn(user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
-	return e.ident().SignIn(e.scope0(), user, groups, profile, sessionHash, now, expiresAt, staleBefore)
+	if err := e.ident().SignIn(e.scope0(), user, groups, profile, sessionHash, now, expiresAt, staleBefore); err != nil {
+		return err
+	}
+	if e.knows(schemaChangeClearance) { // whether the provider vouched for the address, for the checks on who wrote a change
+		return e.Changes().SetEmailVerified(e.scope0(), user, profile.Verified && profile.Email != "")
+	}
+	return nil
 }
 
 // SessionByHash looks a session up. It returns ErrNotFound if there is none.

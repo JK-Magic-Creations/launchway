@@ -14,13 +14,14 @@ func init() {
 	migrations = append(migrations, incidentsMigration)
 }
 
-// 82: incidents holds one row per incident (state open, mitigated or resolved; draft until a person confirms it or a second
+// 83: incidents holds one row per incident (state open, mitigated or resolved; draft until a person confirms it or a second
 // signal agrees); incident_events is its timeline; incident_changes holds the changes suggested as its cause, each with a
 // score and whether a person confirmed it. The links of inventory_incidents are copied into incidents; the old table stays,
 // unread, so that an older server still works.
 //
 //	Compatibility: additive: new tables and a copy of rows, ignored by an older server.
-//	Downgrade: nothing to undo.
+//	Downgrade: nothing to undo; the old table is never changed, and an older server goes on writing it (what it writes later is
+//	not copied).
 var incidentsMigration = migration{additive, `
 CREATE TABLE incidents (
   base_id       TEXT    NOT NULL,

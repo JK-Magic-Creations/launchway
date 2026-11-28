@@ -13,7 +13,7 @@ func init() {
 	migrations = append(migrations, changeFreezesMigration)
 }
 
-// 83: change_freezes holds each freeze: the Environment it is for ("" for every Environment), when it starts and ends (Unix
+// 84: change_freezes holds each freeze: the Environment it is for ("" for every Environment), when it starts and ends (Unix
 // milliseconds), and why.
 //
 //	Compatibility: additive: a new table, ignored by an older server.

@@ -48,6 +48,9 @@ type Claims struct {
 	Groups   []string
 	Name     string // the name claim, if any: for showing and for authoring commits
 	Email    string // the email claim, unless the provider says it is unverified
+	// EmailVerified is true only when the provider said so (email_verified true): an address with no such claim is kept for
+	// showing, but names nobody for the checks that ask who wrote a change.
+	EmailVerified bool
 }
 
 // NewOIDC fills in defaults. It does not contact the provider.
@@ -268,7 +271,7 @@ func (c *OIDC) claims(subject string, m map[string]any) (*Claims, error) {
 		out.Name = strings.TrimSpace(s)
 	}
 	if s, ok := m["email"].(string); ok && m["email_verified"] != false && validEmail(s) {
-		out.Email = s
+		out.Email, out.EmailVerified = s, m["email_verified"] == true
 	}
 	slices.Sort(out.Groups)
 	out.Groups = slices.Compact(out.Groups)

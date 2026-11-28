@@ -123,7 +123,7 @@ func TestDeclaredIncidentSuggestsItsLikelyCause(t *testing.T) {
 		t.Fatalf("the change was marked before a person confirmed: %+v", c)
 	}
 	// The person confirms: the change counts as a failure.
-	n, err = e.LinkIncident(n.ID, c1.ID, "ann")
+	n, err = e.LinkIncident(n.ID, c1.ID, "ann", everyone)
 	if err != nil || n.ChangeID != c1.ID {
 		t.Fatalf("link: %+v %v", n, err)
 	}
@@ -195,21 +195,21 @@ func TestIncidentRefusals(t *testing.T) {
 	// A change of another Repository cannot have caused it; nor can one launched after it opened.
 	other, _ := e.Changes().Insert(e.scope0(), store.Change{ID: "chg_web", Repository: "web", Environment: "prod", DeploymentID: "dep_w", State: store.ChangeClosedSuccess, CreatedAt: 1})
 	_ = other
-	if _, err := e.LinkIncident(n.ID, "chg_web", "ann"); !errors.Is(err, ErrConflict) {
+	if _, err := e.LinkIncident(n.ID, "chg_web", "ann", everyone); !errors.Is(err, ErrConflict) {
 		t.Errorf("a change of another Repository: %v", err)
 	}
 	e.Changes().Insert(e.scope0(), store.Change{ID: "chg_later", Repository: "shop", Environment: "prod", DeploymentID: "dep_l", State: store.ChangeClosedSuccess, CreatedAt: n.OpenedAt + 1000})
-	if _, err := e.LinkIncident(n.ID, "chg_later", "ann"); !errors.Is(err, ErrConflict) {
+	if _, err := e.LinkIncident(n.ID, "chg_later", "ann", everyone); !errors.Is(err, ErrConflict) {
 		t.Errorf("a change made after the incident: %v", err)
 	}
 	e.Changes().Insert(e.scope0(), store.Change{ID: "chg_link", Repository: "", Project: "x", State: store.ChangeRecorded, Source: store.ChangeSourceLink, CreatedAt: 1})
-	if _, err := e.LinkIncident(n.ID, "chg_link", "ann"); !errors.Is(err, ErrConflict) {
+	if _, err := e.LinkIncident(n.ID, "chg_link", "ann", everyone); !errors.Is(err, ErrConflict) {
 		t.Errorf("a link kept elsewhere: %v", err)
 	}
-	if _, err := e.LinkIncident(n.ID, "chg_nowhere", "ann"); !errors.Is(err, ErrNotFound) {
+	if _, err := e.LinkIncident(n.ID, "chg_nowhere", "ann", everyone); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a change that is not there: %v", err)
 	}
-	if _, err := e.LinkIncident(n.ID, c1.ID, "ann"); err != nil {
+	if _, err := e.LinkIncident(n.ID, c1.ID, "ann", everyone); err != nil {
 		t.Errorf("the right change: %v", err)
 	}
 	// States go one way.
@@ -279,7 +279,7 @@ func TestRollbackIsOneTapAndNeverAutomatic(t *testing.T) {
 	if offer.Available {
 		t.Fatalf("offered with no cause confirmed and no strong suggestion: %+v", offer)
 	}
-	if _, err := e.LinkIncident(n.ID, c2.ID, "ann"); err != nil {
+	if _, err := e.LinkIncident(n.ID, c2.ID, "ann", everyone); err != nil {
 		t.Fatal(err)
 	}
 	n, _ = e.Incidents().Get(e.scope0(), n.ID)
@@ -287,7 +287,7 @@ func TestRollbackIsOneTapAndNeverAutomatic(t *testing.T) {
 	if !offer.Available || offer.FromVersion != "1.1.0" || offer.ToVersion != "1.0.0" || offer.Environment != "prod" || offer.Risk == "" {
 		t.Fatalf("offer: %+v", offer)
 	}
-	sum, err := e.RollBackIncident(n.ID, "ann")
+	sum, err := e.RollBackIncident(n.ID, "ann", mayRollBack)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestRollbackIsOneTapAndNeverAutomatic(t *testing.T) {
 	if offer := e.IncidentRollback(n); offer.Available || !strings.Contains(offer.Why, "not what") {
 		t.Fatalf("offered after the rollback: %+v", offer)
 	}
-	if _, err := e.RollBackIncident(n.ID, "ann"); !errors.Is(err, ErrConflict) {
+	if _, err := e.RollBackIncident(n.ID, "ann", mayRollBack); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a second rollback: %v", err)
 	}
 }
@@ -314,7 +314,7 @@ func TestNoRollbackOfferWithoutACause(t *testing.T) {
 	if o := e.IncidentRollback(n); o.Available || o.Why == "" {
 		t.Fatalf("%+v", o)
 	}
-	if _, err := e.RollBackIncident(n.ID, "ann"); !errors.Is(err, ErrConflict) {
+	if _, err := e.RollBackIncident(n.ID, "ann", mayRollBack); !errors.Is(err, ErrConflict) {
 		t.Fatalf("%v", err)
 	}
 }
@@ -403,3 +403,6 @@ func TestSchema82CopiesTheOldIncidents(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 }
+
+var everyone = func(string) bool { return true }
+var mayRollBack = func(string, string) bool { return true }

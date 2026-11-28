@@ -23,7 +23,11 @@ func (env Environment) changeSetting() string { return change.ModeFor(env.tier()
 
 // changeMode is what applies to a Launch of a Project here.
 func (env Environment) changeMode(pciScope bool) string {
-	return change.ModeFor(env.tier(), env.Change, pciScope)
+	tier := env.tier()
+	if pciScope && (env.Protected || (env.Tier == "" && !change.TierKnown(env.Name))) {
+		tier = change.TierProduction // for card data an Environment that is protected, or that says nothing of what it is, is production
+	}
+	return change.ModeFor(tier, env.Change, pciScope)
 }
 
 // checkEnvironmentChange checks an Environment's tier, change setting and window.

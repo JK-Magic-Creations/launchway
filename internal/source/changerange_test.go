@@ -21,7 +21,7 @@ func TestChangeRangeReadsFilesPathsAndAuthors(t *testing.T) {
 	repo.Commit(map[string]string{"migrations/001.sql": "create table t(id int);", "main.go": "package main // 2"}, "migrate")
 	testlib.Git(t, repo.Work, "commit", "-q", "--allow-empty", "-m", "by Eli", "--author=Eli <eli@example.com>")
 	testlib.Git(t, repo.Work, "push", "-q", "origin", "main")
-	repo.Commit(map[string]string{"infra/main.tf": "resource {}"}, "infra")
+	repo.Commit(map[string]string{"infra/main.tf": "resource {}"}, "infra\n\nCo-authored-by: Fay <fay@example.com>")
 	last := repo.Head()
 	eng, err := engine.Open(engine.Options{Database: testdb.New(t), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
@@ -36,19 +36,36 @@ func TestChangeRangeReadsFilesPathsAndAuthors(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, ok := m.ChangeRange("app", last, first)
-	if !ok || r.Files != 3 || !slices.Contains(r.Paths, "migrations/001.sql") || !slices.Contains(r.Kinds, "database") || !slices.Contains(r.Kinds, "infrastructure") {
+	if !ok || r.Files != 3 || len(r.Paths) != 3 || !slices.Contains(r.Paths, "migrations/001.sql") || !slices.Contains(r.Kinds, "database") || !slices.Contains(r.Kinds, "infrastructure") {
 		t.Fatalf("%+v %v", r, ok)
 	}
 	var emails []string
 	for _, a := range r.Authors {
 		emails = append(emails, a.Email)
 	}
-	if !slices.Equal(emails, []string{"d@example.com", "eli@example.com"}) {
+	if !slices.Equal(emails, []string{"d@example.com", "eli@example.com", "fay@example.com"}) {
 		t.Fatalf("authors: %v", emails)
 	}
-	// With no earlier commit only the commit launched is read.
-	if r, ok := m.ChangeRange("app", last, ""); !ok || r.Files != 1 || r.Paths[0] != "infra/main.tf" || len(r.Authors) != 1 {
-		t.Fatalf("one commit: %+v %v", r, ok)
+	// With no earlier Launch the history up to the commit launched is read: every file it ever changed, and all who wrote it.
+	if r, ok := m.ChangeRange("app", last, ""); !ok || r.Files != 4 || r.Partial || len(r.Authors) != 3 {
+		t.Fatalf("the whole history: %+v %v", r, ok)
+	}
+	// A history deeper than the cap is partial: it is not the whole range, and the change treats it as unknown.
+	maxRangeCommits = 2
+	t.Cleanup(func() { maxRangeCommits = 500 })
+	if r, ok := m.ChangeRange("app", last, ""); !ok || !r.Partial || r.Note == "" {
+		t.Fatalf("a long history: %+v %v", r, ok)
+	}
+	if r, ok := m.ChangeRange("app", last, first); !ok || !r.Partial {
+		t.Fatalf("a long range: %+v %v", r, ok)
+	}
+	maxRangeCommits = 500
+	// An earlier commit that cannot be read is not the same as none: nothing is guessed.
+	if _, ok := m.ChangeRange("app", last, "0123456789abcdef0123456789abcdef01234567"); ok {
+		t.Fatal("a range from a commit the mirror does not have was read")
+	}
+	if _, ok := m.ChangeRange("app", last, "not-a-commit"); ok {
+		t.Fatal("a range from a commit that is not one was read")
 	}
 	// What cannot be read is said so, never guessed.
 	if _, ok := m.ChangeRange("nowhere", last, first); ok {

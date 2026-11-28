@@ -156,3 +156,11 @@ func (s *Changes) OverdueReviews(sc Scope, before int64) ([]Change, error) {
 	})
 	return out, err
 }
+
+// SetEmailVerified records whether the identity provider vouched for a person's address when they signed in.
+func (s *Changes) SetEmailVerified(sc Scope, user string, verified bool) error {
+	return s.env.Do(sc, true, func(q *Q) error {
+		_, err := q.Exec(`UPDATE users SET email_verified = ? WHERE base_id = ? AND username = ?`, b2i(verified), q.Base(), user)
+		return err
+	})
+}

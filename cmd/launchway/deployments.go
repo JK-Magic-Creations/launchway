@@ -20,7 +20,7 @@ var deploymentsUsage = themed(`Usage:
   launchway deployments options  --env E [--project P] [--service S] [--json]
         what a service can go back to in an {environment}, and what each choice does
   launchway deployments rollback --env E [--project P] [--service S] [--to DEPLOYMENT|VERSION]
-                                 --reason TEXT [--queue] [--revert-toggles] [--dry-run]
+                                 --reason TEXT [--queue] [--revert-toggles] [--break-glass] [--dry-run]
         send a service back to an earlier successful deployment (the previous one by default): a {rollback}
   launchway deployments review list [--json]       {emergency_rollbacks} waiting for a review
   launchway deployments review RUN-ID --comment TEXT   acknowledge one, saying what you checked
@@ -181,6 +181,7 @@ func (cl *client) rollback(args []string) error {
 	to := fs.String("to", "", "the deployment or version to restore (default: the previous successful one)")
 	reason := fs.String("reason", "", "why; required, and recorded with the rollback")
 	queue := fs.Bool("queue", false, "wait behind a deployment that holds the lock")
+	breakGlass := fs.Bool("break-glass", false, "an administrator asking for it through a freeze (the reason is recorded)")
 	revertToggles := fs.Bool("revert-toggles", false, "also revert the toggle changes made since that version went live")
 	dry := fs.Bool("dry-run", false, "only say what it would do")
 	if pos, err := parseArgs(fs, args); err != nil {
@@ -204,7 +205,7 @@ func (cl *client) rollback(args []string) error {
 	if *dry {
 		return nil
 	}
-	body := map[string]any{"environment": env, "service": service, "to": *to, "reason": *reason, "queue": *queue, "revert_toggles": *revertToggles}
+	body := map[string]any{"environment": env, "service": service, "to": *to, "reason": *reason, "queue": *queue, "revert_toggles": *revertToggles, "break_glass": *breakGlass}
 	var sum struct {
 		engine.RunSummary
 		ToggleReverts []struct {

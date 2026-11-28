@@ -98,8 +98,10 @@ func (c *cmd) changeGate(id string, def *pipeline.Step, env Environment, u unit,
 func (c *cmd) changeResumed(id string, rec store.Change, env Environment, hold *ChangeHold) (*store.Change, changeGateWord) {
 	switch rec.State {
 	case store.ChangeImplementing, store.ChangeScheduled, store.ChangeWatching:
-		if hold != nil && rec.Type != store.ChangeTypeEmergency && rec.State != store.ChangeWatching {
-			if rec.State == store.ChangeScheduled && c.st.Steps[id].WaitKind == WaitChange {
+		// A freeze holds a change in every state it can be in when its Launch is about to go. Only an emergency an administrator
+		// declared goes through one.
+		if hold != nil && !(rec.Type == store.ChangeTypeEmergency && rec.EmergencyBy != "") {
+			if rec.State == store.ChangeScheduled && c.st.Steps[id].Status == StepWaitingS && c.st.Steps[id].WaitKind == WaitChange {
 				return &rec, changeStop // already waiting for it
 			}
 			return c.holdChange(id, &rec, env, hold, true)
@@ -198,11 +200,18 @@ func (c *cmd) changeEvidence(stepID string, env Environment, u unit) (store.Chan
 	ev.Facts.OutsideBusinessHours = outsideBusinessHours(time.UnixMilli(c.now), env)
 	if h := c.e.changeRangeHook(); h != nil {
 		if r, ok := h(st.Project, st.Trigger.SHA, c.prevCommit(u)); ok {
-			ev.Facts.FilesChanged, ev.Facts.Paths, ev.Facts.KnownRange = r.Files, r.Paths, true
+			ev.Facts.FilesChanged, ev.Facts.Paths, ev.Facts.KnownRange = r.Files, r.Paths, !r.Partial
 			ev.Facts.PlanDestroy = r.PlanDestroy
 			ev.Facts.Kinds = r.Kinds
+			if r.Partial {
+				ev.Facts.RangeNote = "only part of the history could be read (" + r.Note + "), so the commits are treated as unknown"
+			}
 			c.mapAuthors(&ev, r.Authors)
+		} else {
+			ev.Facts.RangeNote = "the commits could not be read from the Repository, so they are treated as unknown"
 		}
+	} else {
+		ev.Facts.RangeNote = "this server reads no commits, so they are treated as unknown"
 	}
 	ev.Facts.PlanDestroy += c.plannedDestroys()
 	return ev, nil
@@ -221,7 +230,11 @@ type ChangeRange struct {
 	Paths       []string
 	Kinds       []string
 	PlanDestroy int
-	Authors     []CommitAuthor // everyone who wrote a commit in the range
+	Authors     []CommitAuthor // everyone who wrote or committed a commit in the range, or is named as a co-author
+	// Partial says the history was longer than could be read (Note says by how much): what was read is not the whole range,
+	// so the change is judged as if the range were unknown.
+	Partial bool
+	Note    string
 }
 
 // CommitAuthor is a commit's author as Git records them.
@@ -271,28 +284,27 @@ func (c *cmd) changeLaunched(ch *store.Change, depID string) {
 	if ch == nil {
 		return
 	}
-	rec, now, e := *ch, c.now, c.e
-	rec.DeploymentID = depID
-	c.after(func() {
-		sc, cs := e.scope0(), e.Changes()
-		if _, err := cs.Insert(sc, rec); err != nil {
-			e.log.Error("writing a change record", "change", rec.ID, "err", err)
-			return
-		}
-		_, err := cs.Update(sc, rec.ID, now, func(x *store.Change) error {
-			x.DeploymentID = depID
-			if x.State == store.ChangeAssess || x.State == store.ChangeDraft {
-				x.State = store.ChangeImplementing
-			}
-			return nil
-		})
-		if err != nil {
-			e.log.Error("updating a change record", "change", rec.ID, "err", err)
-			return
-		}
-		e.changeEvent(rec.ID, now, "opened", rec.Starter, rec.Summary)
-	})
+	rec, tx, cs, sc := *ch, c.storeTx(), c.e.Changes(), c.e.scope0()
+	rec.DeploymentID, rec.State = depID, store.ChangeImplementing
+	inserted, err := cs.InsertIn(sc, tx, rec)
+	if err == nil && !inserted {
+		err = cs.LaunchedIn(sc, tx, rec.ID, depID, c.now) // it waited for a Clearance or a window first
+	}
+	kind, detail := "opened", rec.Summary
+	if !inserted {
+		kind, detail = "launched", "the Launch went on and opened a deployment"
+	}
+	if err == nil {
+		err = cs.AddEventIn(sc, tx, rec.ID, store.ChangeEvent{At: c.now, Kind: kind, Actor: rec.Starter, Detail: detail})
+	}
+	if err != nil {
+		c.dbFail(err)
+	}
 }
+
+// storeTx is the command's transaction as the store takes it: the change record is written in it, with the events that make the
+// Launch wait or go, so that there is never a Launch without its record or a record of a Launch that did not happen.
+func (c *cmd) storeTx() store.Querier { return txConn{c.tx} }
 
 // changeEvent adds an entry to a change's timeline; a failure is logged, never fatal, because the record is evidence
 // and the Launch has happened.

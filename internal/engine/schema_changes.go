@@ -13,13 +13,14 @@ func init() {
 	migrations = append(migrations, changesMigration)
 }
 
-// 80: changes holds one record per change, with its type, risk, state, who and what, the evidence as JSON and the
+// 81: changes holds one record per change, with its type, risk, state, who and what, the evidence as JSON and the
 // result; change_events is its timeline. The links of inventory_changes (the number a CMDB or a person gave a
 // change) are copied into changes, in the state recorded, so that the one table answers for both; the old table stays
 // where it is, unread, so that an older server still works.
 //
 //	Compatibility: additive: new tables and a copy of rows, ignored by an older server.
-//	Downgrade: nothing to undo; an older server goes on writing inventory_changes, which the copy does not follow.
+//	Downgrade: nothing to undo, and nothing is lost: the old table is never changed, and an older server goes on writing it. What
+//	the older server writes after this migration is not copied; a newer server reads changes only.
 var changesMigration = migration{additive, `
 CREATE TABLE changes (
   base_id          TEXT    NOT NULL,
@@ -82,6 +83,6 @@ CREATE TABLE change_events (
 INSERT INTO changes(base_id, id, external_id, provider, project, component_id, deployment_id, run_id, summary, change_type, mode,
     state, approved_by, source, created_by, created_at, updated_at)
   SELECT base_id, id, external_id, source, project, component_id, deployment_id, run_id, summary, 'normal', 'record',
-    'recorded', approved_by, 'link', created_by, created_at, created_at
+    COALESCE(NULLIF(state, ''), 'recorded'), approved_by, 'link', created_by, created_at, created_at
   FROM inventory_changes;
 `}

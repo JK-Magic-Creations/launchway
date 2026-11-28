@@ -7,7 +7,7 @@ import (
 )
 
 func quiet() Context {
-	return Context{Change: ChangeFacts{Tests: "passed", Paths: []string{"src/app.go"}, Kinds: []string{}, Authors: []string{"ann"}, Starter: "ann"},
+	return Context{Change: ChangeFacts{Tests: "passed", Paths: []string{"src/app.go"}, Kinds: []string{}, Authors: []string{"ann"}, Starter: "ann", KnownRange: true},
 		Service: ServiceFacts{Repository: "shop"}, Environment: EnvFacts{Name: "prod", Tier: "production"}}
 }
 
@@ -132,5 +132,14 @@ func TestGroupAllowsAndNeeds(t *testing.T) {
 	g := &Group{Users: []string{"Ada"}, Groups: []string{"cab"}, Count: 2}
 	if !g.Allows("ada", nil) || !g.Allows("zed", []string{"cab"}) || g.Allows("zed", []string{"web"}) || g.Needed() != 2 {
 		t.Fatal("group rules")
+	}
+}
+
+func TestUnreadCommitsAreARiskOnTheirOwn(t *testing.T) {
+	c := quiet()
+	c.Change.KnownRange = false
+	got := DefaultPolicy().Score(context.Background(), Vars(c))
+	if got.Total != 30 || got.Level != LevelMedium || len(got.Reasons) != 1 || got.Reasons[0].Rule != "Commits not read" {
+		t.Fatalf("%+v", got)
 	}
 }

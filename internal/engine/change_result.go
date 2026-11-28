@@ -141,7 +141,7 @@ func (c *cmd) changeRestored(def *pipeline.Step, env Environment, depID string) 
 			Environment: env.Name, Service: def.Service, Tier: env.tier(), RunID: st.ID, RunNumber: st.Number, StepID: def.ID, DeploymentID: depID,
 			Version: r.To.Version, PreviousVersion: r.From.Version, Summary: fmt.Sprintf("Roll back %s in %s from %s to %s", def.Service, env.Name, r.From.Version, r.To.Version),
 			Why: clipText(r.Reason, 500), Type: store.ChangeTypeEmergency, Mode: mode, Receipt: true, State: store.ChangeImplementing, Starter: r.Actor,
-			Authors: []string{r.Actor}, EmergencyReason: clipText(r.Reason, 1000), BackOut: "Roll forward to " + r.From.Version, Source: store.ChangeSourceLaunch,
+			Authors: []string{r.Actor}, EmergencyReason: clipText(r.Reason, 1000), EmergencyBy: r.Actor, BackOut: "Roll forward to " + r.From.Version, Source: store.ChangeSourceLaunch,
 			CreatedBy: r.Actor, CreatedAt: now, UpdatedAt: now,
 			Evidence: store.ChangeEvidence{Facts: store.ChangeFacts{Tests: "none", Paths: []string{}, Kinds: []string{}}}}
 	}

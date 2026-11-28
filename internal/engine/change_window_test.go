@@ -127,10 +127,10 @@ func TestFreezeHoldsLaunchesAndAnEmergencyGoesThrough(t *testing.T) {
 	}
 	releaseHolds(e)
 	want(t, statuses(t, e, id2), "deploy-prod", "waiting") // the freeze is still in force
-	if _, err := e.DeclareEmergency(c.ID, "ada", ""); !errors.Is(err, ErrInvalid) {
+	if _, err := e.DeclareEmergency(c.ID, "ada", true, ""); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an emergency with no reason: %v", err)
 	}
-	c, err = e.DeclareEmergency(c.ID, "ada", "Payments are down")
+	c, err = e.DeclareEmergency(c.ID, "ada", true, "Payments are down")
 	if err != nil || c.Type != store.ChangeTypeEmergency {
 		t.Fatalf("emergency: %+v %v", c, err)
 	}
@@ -156,6 +156,7 @@ func TestFreezeHoldsLaunchesAndAnEmergencyGoesThrough(t *testing.T) {
 // A change that waited for a Clearance meets the window after it: cleared at a bad hour, it is scheduled.
 func TestClearedChangeStillWaitsForTheWindow(t *testing.T) {
 	e, clk := newDeployEngine(t, windowEnv(businessWindow, "required"))
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	id := createBy(t, e, 1, "ann")
 	build(t, e, id, "1.0.0")
@@ -179,6 +180,7 @@ func TestClearedChangeStillWaitsForTheWindow(t *testing.T) {
 // Two open changes to one service in one Environment are flagged on both.
 func TestConflictingChangesAreFlagged(t *testing.T) {
 	e, _ := newDeployEngine(t, windowEnv(nil, "required"))
+	knownRange(t, e)
 	addPeople(t, e, "ann", "bob")
 	first := createBy(t, e, 1, "ann")
 	build(t, e, first, "1.0.0")

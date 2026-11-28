@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/change"
+	"github.com/jk-magic-creations/launchway/internal/notify"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
@@ -58,8 +59,8 @@ func (e *Engine) SetChangePolicy(p change.Policy, by string) error {
 	if err := p.Check(); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	if t := p.Templates; t != nil && !pipeline.ValidVersion(t.Version) {
-		return fmt.Errorf("%w: templates: version %q is not a tag or a full commit id, so a standard change is a reviewed release", ErrInvalid, t.Version)
+	if t := p.Templates; t != nil && !pipeline.IsCommitID(t.Version) {
+		return fmt.Errorf("%w: templates: version %q is not a full commit id; a tag can be moved, and a standard change goes without a Clearance, so it is pinned to the commit that was reviewed", ErrInvalid, t.Version)
 	}
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -146,8 +147,11 @@ func (c *cmd) decideChange(id string, ch *store.Change, env Environment, pci boo
 	for _, r := range score.Reasons {
 		ch.RiskReasons = append(ch.RiskReasons, store.RiskFact{Rule: r.Rule, Weight: r.Weight, Why: r.Why})
 	}
-	if name, ok := change.Match(ctx, templates, c.st.Project, vars); ok {
-		ch.Type, ch.Template = store.ChangeTypeStandard, name
+	// A standard change goes without a Clearance, so it is matched only on commits that were read whole.
+	if ch.Evidence.Facts.KnownRange {
+		if name, ok := change.Match(ctx, templates, c.st.Project, vars); ok {
+			ch.Type, ch.Template = store.ChangeTypeStandard, name
+		}
 	}
 	conflicts, err := c.openConflicts(ch, env)
 	if err != nil {
@@ -176,15 +180,16 @@ func (c *cmd) decideChange(id string, ch *store.Change, env Environment, pci boo
 	if need.warning != "" {
 		ch.RiskReasons = append(ch.RiskReasons, store.RiskFact{Rule: "No board named", Why: need.warning})
 	}
-	rec, now, e := *ch, c.now, c.e
 	c.emit(DeployWaitingChange, Payload{Step: id, Requires: schemaChangeClearance, Deploy: &DeployEvent{Environment: env.Name, Service: ch.Service, Change: ch.ID, Needed: need.count}})
-	c.after(func() {
-		if _, err := e.Changes().Insert(e.scope0(), rec); err != nil {
-			e.log.Error("writing a change record", "change", rec.ID, "err", err)
-			return
-		}
-		e.changeEvent(rec.ID, now, "assessed", rec.Starter, fmt.Sprintf("%s change, %s risk (%d); needs %d %s", rec.Type, rec.RiskLevel, rec.RiskScore, rec.Needed, stageWord(need.stage)))
-	})
+	tx, cs, sc := c.storeTx(), c.e.Changes(), c.e.scope0()
+	_, err = cs.InsertIn(sc, tx, *ch)
+	if err == nil {
+		err = cs.AddEventIn(sc, tx, ch.ID, store.ChangeEvent{At: c.now, Kind: "assessed", Actor: ch.Starter,
+			Detail: fmt.Sprintf("%s change, %s risk (%d); needs %d %s", ch.Type, ch.RiskLevel, ch.RiskScore, ch.Needed, stageWord(need.stage))})
+	}
+	if err != nil {
+		c.dbFail(err)
+	}
 	return ch, changeStop
 }
 
@@ -331,6 +336,9 @@ func (e *Engine) DecideChange(id string, approve bool, who ChangeDecider, commen
 	switch {
 	case !group.Allows(who.Actor, who.Groups):
 		return nil, fmt.Errorf("%w: only %s may decide on %s", ErrForbidden, group.Describe(), id)
+	case approve && pci && !ch.Evidence.Facts.KnownRange:
+		return nil, fmt.Errorf("%w: this Project is in card-data scope, and the commits of this change were not read whole (%s), so it cannot be told who wrote them or that you did not; it is held until they can be read (launch again once the Repository can be read)",
+			ErrConflict, nonEmpty(ch.Evidence.Facts.RangeNote, "no reason was recorded"))
 	case approve && pci && len(ch.Evidence.Unmapped) > 0:
 		return nil, fmt.Errorf("%w: this Project is in card-data scope, and %s wrote commits in this change but is not a person Launchway knows by that verified e-mail address, so it cannot be told that you did not write them; they must sign in with that address (or an administrator must set it on their account) before this can be cleared",
 			ErrConflict, strings.Join(ch.Evidence.Unmapped, ", "))
@@ -480,9 +488,11 @@ func (e *Engine) resumeChangeStep(changeID, runID, stepID, failReason string) er
 // DeclareEmergency makes a change waiting for a Clearance an emergency: it goes on at once, and a review must follow. It
 // needs a reason, and the person must be one who may launch to the Environment (the API checks that); it is the person who
 // started the Launch, or anyone the API lets operate there.
-func (e *Engine) DeclareEmergency(id, actor, reason string) (store.Change, error) {
+func (e *Engine) DeclareEmergency(id, actor string, administrator bool, reason string) (store.Change, error) {
 	reason, actor = strings.TrimSpace(reason), strings.TrimSpace(actor)
 	switch {
+	case !administrator:
+		return store.Change{}, fmt.Errorf("%w: only an administrator can declare an emergency change, because it goes through its window, and its freeze, without a Clearance; ask one, or give the Clearance a person needs to give", ErrForbidden)
 	case actor == "":
 		return store.Change{}, fmt.Errorf("%w: an emergency needs someone to declare it", ErrInvalid)
 	case reason == "":
@@ -492,11 +502,16 @@ func (e *Engine) DeclareEmergency(id, actor, reason string) (store.Change, error
 	}
 	now := e.now().UnixMilli()
 	var runID, stepID string
+	frozen := false
+	if before, err := e.Changes().Get(e.scope0(), id); err == nil {
+		hold, herr := e.ChangeHold(before)
+		frozen = herr != nil || (hold != nil && hold.Kind == HoldFreeze) // a calendar that cannot be read is told as a freeze
+	}
 	ch, err := e.Changes().Update(e.scope0(), id, now, func(x *store.Change) error {
 		if x.State != store.ChangeAwaitingClearance && x.State != store.ChangeAwaitingCAB && x.State != store.ChangeScheduled {
 			return fmt.Errorf("%w: change %s is %s: only a change that waits (for a Clearance, a window or a freeze) can be made an emergency", ErrConflict, id, strings.ReplaceAll(x.State, "_", " "))
 		}
-		x.Type, x.State, x.EmergencyReason, x.Receipt = store.ChangeTypeEmergency, store.ChangeImplementing, reason, false
+		x.Type, x.State, x.EmergencyReason, x.EmergencyBy, x.Receipt = store.ChangeTypeEmergency, store.ChangeImplementing, reason, actor, false
 		runID, stepID = x.RunID, x.StepID
 		return nil
 	})
@@ -507,6 +522,11 @@ func (e *Engine) DeclareEmergency(id, actor, reason string) (store.Change, error
 		return ch, err
 	}
 	e.changeEvent(id, now, "emergency", actor, reason)
+	if frozen {
+		e.NotifyEvent(context.Background(), notify.Event{Kind: notify.ChangeBreakGlass, Project: ch.Repository, Environment: ch.Environment, RunID: ch.RunID, RunNumber: ch.RunNumber,
+			Title: fmt.Sprintf("%s lifted a freeze for %s %s on %s", actor, ch.Repository, ch.Version, ch.Environment), Detail: "Reason: " + reason + ". The change must be reviewed by someone else.",
+			Link: "/changes/" + ch.ID, Key: "breakglass:" + ch.ID})
+	}
 	if err := e.resumeChangeStep(id, runID, stepID, ""); err != nil {
 		return ch, err
 	}
@@ -527,8 +547,8 @@ func (e *Engine) ReviewChange(id string, who ChangeDecider, note string) (store.
 			return fmt.Errorf("%w: change %s is not an emergency change, so it has no review", ErrConflict, id)
 		case x.ReviewedAt != 0:
 			return fmt.Errorf("%w: change %s was reviewed already, by %s", ErrConflict, id, x.ReviewedBy)
-		case who.madeIt(*x):
-			return fmt.Errorf("%w: %s made this change, so someone else must review it", ErrForbidden, who.Actor)
+		case who.madeIt(*x) || who.isOneOf([]string{x.EmergencyBy}):
+			return fmt.Errorf("%w: %s made this change or declared it an emergency, so someone else must review it", ErrForbidden, who.Actor)
 		}
 		x.ReviewedBy, x.ReviewedAt, x.ReviewNote = who.Actor, now, clipText(note, 1000)
 		return nil
@@ -589,23 +609,23 @@ func (c *cmd) openConflicts(ch *store.Change, env Environment) ([]store.Change, 
 }
 
 // flagConflicts says on the new change, and on each one it conflicts with, that another is open to the same service here. It
-// is a warning: it names the other change and who started it, and blocks nothing.
+// is a warning: it names the other change and who started it, and blocks nothing. It is written in the command's transaction.
 func (c *cmd) flagConflicts(ch *store.Change, others []store.Change) {
-	e, now := c.e, c.now
+	tx, cs, sc := c.storeTx(), c.e.Changes(), c.e.scope0()
+	var theirs []string
 	for _, o := range others {
 		ch.RiskReasons = append(ch.RiskReasons, store.RiskFact{Rule: "Another change is open here",
 			Why: fmt.Sprintf("%s: %s, started by %s", o.ID, o.Summary, nonEmpty(o.Starter, "someone"))})
-	}
-	mine, theirs := ch.ID, make([]string, 0, len(others))
-	for _, o := range others {
 		theirs = append(theirs, o.ID)
 	}
-	c.after(func() {
-		for _, id := range theirs {
-			e.changeEvent(id, now, "conflict", "", "change "+mine+" to the same service in the same Environment is open too")
+	for _, id := range theirs {
+		if err := cs.AddEventIn(sc, tx, id, store.ChangeEvent{At: c.now, Kind: "conflict", Detail: "change " + ch.ID + " to the same service in the same Environment is open too"}); err != nil {
+			c.dbFail(err)
+			return
 		}
-		e.changeEvent(mine, now, "conflict", "", "open to the same service in the same Environment: "+strings.Join(theirs, ", "))
-	})
+	}
+	// The new change's own entry is written once the change is (see the callers).
+	ch.Evidence.Steps = append(ch.Evidence.Steps, store.StepFact{Step: "conflict", Kind: "conflict", Status: "open", Detail: strings.Join(theirs, ", ")})
 }
 
 // waitingChange finds the change a deploy step waits for a Clearance on, if it does.

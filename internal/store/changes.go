@@ -82,7 +82,8 @@ type ChangeFacts struct {
 	PlanDestroy          int      `json:"plan_destroy"`
 	Kinds                []string `json:"kinds"`
 	CleanLaunches        int      `json:"clean_launches"` // the last Launches of this Project here that closed clean, in a row
-	KnownRange           bool     `json:"known_range"`    // whether the commit range (files, paths, authors) could be read
+	KnownRange           bool     `json:"known_range"`    // whether the commit range (files, paths, authors) could be read, whole
+	RangeNote            string   `json:"range_note,omitempty"`
 }
 
 // ChangeEvidence is what a change carries for an auditor.
@@ -146,6 +147,7 @@ type Change struct {
 	// EmergencyReason is why a change was declared an emergency; ReviewedBy, ReviewedAt and ReviewNote are the review
 	// that must follow it.
 	EmergencyReason string `json:"emergency_reason,omitempty"`
+	EmergencyBy     string `json:"emergency_by,omitempty"` // the administrator who declared it
 	ReviewedBy      string `json:"reviewed_by,omitempty"`
 	ReviewedAt      int64  `json:"reviewed_at,omitempty"`
 	ReviewNote      string `json:"review_note,omitempty"`
@@ -184,7 +186,7 @@ func NewChanges(env *Env) *Changes { return &Changes{env: env} }
 const changeCols = `id, external_id, provider, project, repository, component_id, environment, service, tier, run_id, run_number, step_id, deployment_id,
 	version, previous_version, commit_sha, branch, summary, why, change_type, mode, receipt, state, risk_score, risk_level, risk_reasons,
 	starter, authors, approved_by, evidence, back_out, result, result_detail, rollback_run, source, created_by, created_at, updated_at, closed_at,
-	emergency_reason, reviewed_by, reviewed_at, review_note, template, needed`
+	emergency_reason, emergency_by, reviewed_by, reviewed_at, review_note, template, needed`
 
 func scanChange(r Row) (Change, error) {
 	var c Change
@@ -194,7 +196,7 @@ func scanChange(r Row) (Change, error) {
 		&c.StepID, &c.DeploymentID, &c.Version, &c.PreviousVersion, &c.CommitSHA, &c.Branch, &c.Summary, &c.Why, &c.Type, &c.Mode, &receipt,
 		&c.State, &c.RiskScore, &c.RiskLevel, &reasons, &c.Starter, &authors, &c.ApprovedBy, &evidence, &c.BackOut, &c.Result, &c.ResultDetail,
 		&c.RollbackRun, &c.Source, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.ClosedAt,
-		&c.EmergencyReason, &c.ReviewedBy, &c.ReviewedAt, &c.ReviewNote, &c.Template, &c.Needed)
+		&c.EmergencyReason, &c.EmergencyBy, &c.ReviewedBy, &c.ReviewedAt, &c.ReviewNote, &c.Template, &c.Needed)
 	if err != nil {
 		return c, err
 	}
@@ -263,24 +265,93 @@ func (c *Change) defaults() {
 // Insert adds a change. It reports false, and changes nothing, when a change with that id is already there, so that a
 // record made twice (a command tried again, two servers) is made once.
 func (s *Changes) Insert(sc Scope, c Change) (bool, error) {
-	c.defaults()
 	inserted := false
 	err := s.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`INSERT INTO changes(base_id, `+changeCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-			ON CONFLICT (base_id, id) DO NOTHING`,
-			q.Base(), c.ID, c.ExternalID, c.Provider, c.Project, c.Repository, c.ComponentID, c.Environment, c.Service, c.Tier, c.RunID, c.RunNumber, c.StepID,
-			c.DeploymentID, c.Version, c.PreviousVersion, c.CommitSHA, c.Branch, c.Summary, c.Why, c.Type, c.Mode, b2i(c.Receipt), c.State,
-			c.RiskScore, c.RiskLevel, jsonOr(c.RiskReasons, "[]"), c.Starter, jsonOr(c.Authors, "[]"), c.ApprovedBy, jsonOr(c.Evidence, "{}"),
-			c.BackOut, c.Result, c.ResultDetail, c.RollbackRun, c.Source, c.CreatedBy, c.CreatedAt, c.UpdatedAt, c.ClosedAt,
-			c.EmergencyReason, c.ReviewedBy, c.ReviewedAt, c.ReviewNote, c.Template, c.Needed)
-		if err != nil {
-			return err
-		}
-		n, _ := res.RowsAffected()
-		inserted = n > 0
-		return nil
+		var err error
+		inserted, err = insertChange(q, q.Base(), c)
+		return err
 	})
 	return inserted, err
+}
+
+func insertChange(q Querier, base string, c Change) (bool, error) {
+	c.defaults()
+	res, err := q.Exec(`INSERT INTO changes(base_id, `+changeCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT (base_id, id) DO NOTHING`,
+		base, c.ID, c.ExternalID, c.Provider, c.Project, c.Repository, c.ComponentID, c.Environment, c.Service, c.Tier, c.RunID, c.RunNumber, c.StepID,
+		c.DeploymentID, c.Version, c.PreviousVersion, c.CommitSHA, c.Branch, c.Summary, c.Why, c.Type, c.Mode, b2i(c.Receipt), c.State,
+		c.RiskScore, c.RiskLevel, jsonOr(c.RiskReasons, "[]"), c.Starter, jsonOr(c.Authors, "[]"), c.ApprovedBy, jsonOr(c.Evidence, "{}"),
+		c.BackOut, c.Result, c.ResultDetail, c.RollbackRun, c.Source, c.CreatedBy, c.CreatedAt, c.UpdatedAt, c.ClosedAt,
+		c.EmergencyReason, c.EmergencyBy, c.ReviewedBy, c.ReviewedAt, c.ReviewNote, c.Template, c.Needed)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// In the transaction of a command. The engine writes a change record in the same transaction as the events that make the
+// Launch wait or go, so that there is never a Launch without its record, or a record of a Launch that did not happen. The
+// caller holds the transaction (and, on SQLite, the write lock). With several Organizations on PostgreSQL the transaction is
+// first bound to the Base, as Do does.
+func (s *Changes) bind(sc Scope, tx Querier) error {
+	if !sc.Valid() {
+		return ErrNotFound
+	}
+	if s.env.PG {
+		_, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, string(sc.id))
+		return err
+	}
+	return nil
+}
+
+// InsertIn is Insert in the caller's transaction.
+func (s *Changes) InsertIn(sc Scope, tx Querier, c Change) (bool, error) {
+	if err := s.bind(sc, tx); err != nil {
+		return false, err
+	}
+	return insertChange(tx, string(sc.id), c)
+}
+
+// SetStateIn moves a change to a state in the caller's transaction, if it is in one of the states from.
+func (s *Changes) SetStateIn(sc Scope, tx Querier, id, state string, at int64, from ...string) error {
+	if err := s.bind(sc, tx); err != nil {
+		return err
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(from)), ",")
+	args := []any{state, at, string(sc.id), id}
+	for _, f := range from {
+		args = append(args, f)
+	}
+	_, err := tx.Exec(`UPDATE changes SET state = ?, updated_at = ? WHERE base_id = ? AND id = ? AND state IN (`+marks+`)`, args...)
+	return err
+}
+
+// LaunchedIn gives a change the deployment its Launch opened and makes it implementing, in the caller's transaction.
+func (s *Changes) LaunchedIn(sc Scope, tx Querier, id, deploymentID string, at int64) error {
+	if err := s.bind(sc, tx); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE changes SET deployment_id = ?, state = 'implementing', updated_at = ? WHERE base_id = ? AND id = ? AND state IN ('draft','assess','scheduled','implementing')`,
+		deploymentID, at, string(sc.id), id)
+	return err
+}
+
+// AddEventIn is AddEvent in the caller's transaction.
+func (s *Changes) AddEventIn(sc Scope, tx Querier, id string, ev ChangeEvent) error {
+	if err := s.bind(sc, tx); err != nil {
+		return err
+	}
+	var seq int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM change_events WHERE base_id = ? AND change_id = ?`, string(sc.id), id).Scan(&seq); err != nil {
+		return err
+	}
+	if seq > changeEventsMax {
+		return nil
+	}
+	_, err := tx.Exec(`INSERT INTO change_events(base_id, change_id, seq, at, kind, actor, detail) VALUES(?,?,?,?,?,?,?)`,
+		string(sc.id), id, seq, ev.At, ev.Kind, ev.Actor, clipText(ev.Detail, 2000))
+	return err
 }
 
 func one(sc Scope, s *Changes, what, query string, args ...any) (Change, error) {
@@ -390,12 +461,12 @@ func (s *Changes) Update(sc Scope, id string, at int64, fn func(c *Change) error
 		if _, err := q.Exec(`UPDATE changes SET external_id = ?, provider = ?, component_id = ?, deployment_id = ?, version = ?, previous_version = ?,
 				commit_sha = ?, summary = ?, why = ?, change_type = ?, mode = ?, receipt = ?, state = ?, risk_score = ?, risk_level = ?, risk_reasons = ?,
 				authors = ?, approved_by = ?, evidence = ?, back_out = ?, result = ?, result_detail = ?, rollback_run = ?, updated_at = ?, closed_at = ?,
-				emergency_reason = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?, template = ?, needed = ?
+				emergency_reason = ?, emergency_by = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?, template = ?, needed = ?
 			WHERE base_id = ? AND id = ?`,
 			c.ExternalID, c.Provider, c.ComponentID, c.DeploymentID, c.Version, c.PreviousVersion, c.CommitSHA, c.Summary, c.Why, c.Type, c.Mode,
 			b2i(c.Receipt), c.State, c.RiskScore, c.RiskLevel, jsonOr(c.RiskReasons, "[]"), jsonOr(c.Authors, "[]"), c.ApprovedBy,
 			jsonOr(c.Evidence, "{}"), c.BackOut, c.Result, c.ResultDetail, c.RollbackRun, c.UpdatedAt, c.ClosedAt,
-			c.EmergencyReason, c.ReviewedBy, c.ReviewedAt, c.ReviewNote, c.Template, c.Needed, q.Base(), id); err != nil {
+			c.EmergencyReason, c.EmergencyBy, c.ReviewedBy, c.ReviewedAt, c.ReviewNote, c.Template, c.Needed, q.Base(), id); err != nil {
 			return err
 		}
 		out = c
@@ -531,8 +602,9 @@ type MappedAuthor struct {
 	User  string `json:"user"`
 }
 
-// PeopleByEmail says which people the e-mail addresses belong to, by lower-cased address: those who have signed in with that
-// verified address (a user's profile keeps only an address the provider has not said is unverified), and local accounts.
+// PeopleByEmail says which people the e-mail addresses belong to, by lower-cased address: those whose identity provider vouched
+// for the address when they signed in (email_verified true). An address nobody vouched for, and the address of a local account
+// (which is not confirmed by anything), names nobody here: it could be anyone's.
 func (s *Changes) PeopleByEmail(sc Scope, emails []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(emails) == 0 {
@@ -544,31 +616,21 @@ func (s *Changes) PeopleByEmail(sc Scope, emails []string) (map[string]string, e
 		for _, e := range emails {
 			args = append(args, strings.ToLower(e))
 		}
-		for _, query := range []string{
-			`SELECT username, LOWER(email) FROM users WHERE base_id = ? AND email <> '' AND LOWER(email) IN (` + marks + `)`,
-			`SELECT username, LOWER(email) FROM local_accounts WHERE base_id = ? AND disabled = 0 AND email <> '' AND LOWER(email) IN (` + marks + `)`,
-		} {
-			rows, err := q.Query(query, args...)
-			if err != nil {
-				return err
-			}
-			for rows.Next() {
-				var u, e string
-				if err := rows.Scan(&u, &e); err != nil {
-					rows.Close()
-					return err
-				}
-				if _, dup := out[e]; !dup {
-					out[e] = u
-				}
-			}
-			if err := rows.Err(); err != nil {
-				rows.Close()
-				return err
-			}
-			rows.Close()
+		rows, err := q.Query(`SELECT username, LOWER(email) FROM users WHERE base_id = ? AND email_verified = 1 AND email <> '' AND LOWER(email) IN (`+marks+`) ORDER BY username`, args...)
+		if err != nil {
+			return err
 		}
-		return nil
+		defer rows.Close()
+		for rows.Next() {
+			var u, e string
+			if err := rows.Scan(&u, &e); err != nil {
+				return err
+			}
+			if _, dup := out[e]; !dup {
+				out[e] = u
+			}
+		}
+		return rows.Err()
 	})
 	return out, err
 }

@@ -71,6 +71,8 @@ type RollbackRequest struct {
 	// Queue says to wait behind a deployment that holds the environment's
 	// lock, rather than be refused.
 	Queue bool
+	// BreakGlass is an administrator asking for the rollback through a freeze; the API checks who may.
+	BreakGlass bool
 }
 
 // unitDep is one deployment of a service as the rollback logic sees it.
@@ -454,7 +456,7 @@ func (e *Engine) RequestRollback(rq RollbackRequest) (*RunSummary, error) {
 	r := &pipeline.Restore{
 		To:     pipeline.RestoreTo{Deployment: target.Deployment, Version: target.Version, Run: target.Run, RunNumber: target.RunNumber, At: target.At},
 		From:   pipeline.RestoreFrom{Deployment: plan.Current.Deployment, Version: plan.Current.Version, Run: plan.Current.Run, RunNumber: plan.Current.Number},
-		Reason: rq.Reason, Actor: rq.Actor,
+		Reason: rq.Reason, Actor: rq.Actor, BreakGlass: rq.BreakGlass,
 	}
 	hist, err := unitHistory(e.db, rq.Project, rq.Environment, rq.Service)
 	if err != nil {
@@ -577,6 +579,9 @@ func (c *cmd) startRestore(id string, def *pipeline.Step) {
 	env, ok := c.e.live().envs[def.Environment]
 	if !ok {
 		c.failStep(id, fmt.Sprintf("environment %s is not configured on this server", def.Environment))
+		return
+	}
+	if c.restoreFrozen(id, def, env) {
 		return
 	}
 	u := unit{def.Environment, st.Project, def.Service}

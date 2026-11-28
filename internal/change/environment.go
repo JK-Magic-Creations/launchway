@@ -28,6 +28,17 @@ const (
 // Modes lists the change settings.
 var Modes = []string{ModeNone, ModeRecord, ModeRequired}
 
+// TierKnown says whether a name says what tier an Environment is.
+func TierKnown(name string) bool {
+	n := strings.ToLower(name)
+	for _, w := range []string{"production", "prod", "live", "staging", "stage", "stg", "preprod", "uat", "test", "qa", "testing", "dev", "development"} {
+		if n == w || strings.HasPrefix(n, w+"-") || strings.HasSuffix(n, "-"+w) || strings.Contains(n, "-"+w+"-") {
+			return true
+		}
+	}
+	return false
+}
+
 // TierOf is the tier an Environment has when its configuration names none: read from its name, else dev.
 func TierOf(name string) string {
 	n := strings.ToLower(name)
@@ -78,7 +89,7 @@ func ModeFor(tier, setting string, pciScope bool) string {
 	if m == "" {
 		m = ModeNone
 		if tier == TierProduction {
-			m = ModeRecord
+			m = ModeRequired // the production tier asks for the Clearance its risk needs (an Organization of one gets a receipt)
 		}
 	}
 	if pciScope && tier == TierProduction {

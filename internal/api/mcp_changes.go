@@ -86,7 +86,7 @@ func addChangeRecordTools(srv *mcp.Server, c *mcpCall) {
 			return c.invTool(ctx, "cancel_change", http.MethodPost, apiPath("/api/v1/changes/%s/cancel", in.ID), map[string]string{"reason": in.Reason})
 		})
 	addTool(srv, c, &mcp.Tool{Name: "declare_emergency_change", Annotations: changes("Declare an emergency change", false, false),
-		Description: "Make a change that waits for a Clearance an emergency: its Launch goes on at once, with a reason that is required, and someone other than the author must review it afterwards. Audited."},
+		Description: "Administrators only. Make a change that waits (for a Clearance, a window or a freeze) an emergency: its Launch goes on at once, with a reason that is required, and someone other than its authors and the administrator who declared it must review it afterwards. Lifting a freeze is told to the Organization. Audited."},
 		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in changeReasonIn) (squadronOut, error) {
 			return c.invTool(ctx, "declare_emergency_change", http.MethodPost, apiPath("/api/v1/changes/%s/emergency", in.ID), map[string]string{"reason": in.Reason})
 		})

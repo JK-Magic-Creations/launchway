@@ -203,7 +203,8 @@ func (s *Server) changeCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/v1/changes/{id}/emergency: make a change that waits an emergency: it goes on at once and must be reviewed
-// afterwards. {"reason"} is required.
+// afterwards by someone other than the author and the administrator who declared it. {"reason"} is required, and so is the
+// administrator role.
 func (s *Server) changeEmergency(w http.ResponseWriter, r *http.Request) {
 	var in changeActionIn
 	if !decode(w, r, &in) {
@@ -213,13 +214,8 @@ func (s *Server) changeEmergency(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if c.State == store.ChangeScheduled {
-		if hold, err := s.Engine.ChangeHold(c); err == nil && hold != nil && hold.Kind == engine.HoldFreeze && !s.mayManage(r) {
-			writeErr(w, http.StatusForbidden, "A freeze is lifted for one change only by an administrator, with a reason: "+hold.Why+".")
-			return
-		}
-	}
-	out, err := s.Engine.DeclareEmergency(c.ID, identityFrom(r).User, in.Reason)
+	// Only an administrator declares an emergency: it goes through the window and the freeze without a Clearance.
+	out, err := s.Engine.DeclareEmergency(c.ID, identityFrom(r).User, s.mayManage(r), in.Reason)
 	if err != nil {
 		s.fail(w, err)
 		return

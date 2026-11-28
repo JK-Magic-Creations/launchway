@@ -14,14 +14,17 @@ func init() {
 	migrations = append(migrations, changeClearanceMigration)
 }
 
-// 81: changes gets the reason of an emergency, its review, the standard change that matched and how many Clearances it
+// 82: changes gets the reason of an emergency, who declared it, its review, the standard change that matched and how many Clearances it
 // needs; risk_policies holds an Organization's change policy as JSON (its risk rules, thresholds and who clears); change_templates
 // holds the standard changes last read from Git; change_approvals holds each Clearance given or refused, one per person.
 //
 //	Compatibility: additive: new columns with defaults and new tables, ignored by an older server.
-//	Downgrade: nothing to undo.
+//	Downgrade: nothing to undo; an older server ignores the new columns and tables, and users.email_verified, which says whether
+//	the identity provider vouched for a person's address (0 until they next sign in).
 var changeClearanceMigration = migration{additive, `
 ALTER TABLE changes ADD COLUMN emergency_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE changes ADD COLUMN emergency_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE changes ADD COLUMN reviewed_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE changes ADD COLUMN reviewed_at {{BIG}} NOT NULL DEFAULT 0;
 ALTER TABLE changes ADD COLUMN review_note TEXT NOT NULL DEFAULT '';

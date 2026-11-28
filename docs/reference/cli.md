@@ -819,12 +819,12 @@ Rolls a service back after its deployment succeeded, and reviews Aborts (emergen
 
 ```text
 launchway deployments options  --env E [--project P] [--service S] [--json]
-launchway deployments rollback --env E [--project P] [--service S] [--to DEPLOYMENT|VERSION] --reason TEXT [--queue] [--dry-run]
+launchway deployments rollback --env E [--project P] [--service S] [--to DEPLOYMENT|VERSION] --reason TEXT [--queue] [--break-glass] [--dry-run]
 launchway deployments review list [--json]
 launchway deployments review RUN_ID --comment TEXT
 ```
 
-`options` says what the service can be rolled back to: the earlier successful deployments, newest first, each with what it would revert and the consequence, or why nothing can be done and what would help. `rollback` prints the same, then asks for the roll back; the previous successful deployment is the default, and `--to` takes a deployment ID or a version. `--reason` is required and recorded. `--queue` waits behind a deployment that holds the environment's lock; without it the command is refused, naming that run. `--dry-run` only prints what it would do. `--project` may be left out when one service is deployed to the environment. `review list` shows Aborts of protected environments that no approver has acknowledged, and whether you may; `review RUN_ID --comment TEXT` acknowledges one (`--comment` is required).
+`options` says what the service can be rolled back to: the earlier successful deployments, newest first, each with what it would revert and the consequence, or why nothing can be done and what would help. `rollback` prints the same, then asks for the roll back; the previous successful deployment is the default, and `--to` takes a deployment ID or a version. `--reason` is required and recorded. `--queue` waits behind a deployment that holds the environment's lock; without it the command is refused, naming that run. `--break-glass` (administrators) asks for it through a freeze. `--dry-run` only prints what it would do. `--project` may be left out when one service is deployed to the environment. `review list` shows Aborts of protected environments that no approver has acknowledged, and whether you may; `review RUN_ID --comment TEXT` acknowledges one (`--comment` is required).
 
 The same operations are the MCP tools `get_rollback_options`, `rollback_deployment`, `list_rollback_reviews` and `review_rollback`, and the routes in the [HTTP API](http-api.md).
 
@@ -1130,7 +1130,7 @@ launchway change show ID [--json]
 launchway change approve ID [--comment TEXT]
 launchway change reject ID [--comment TEXT]
 launchway change cancel ID [--reason TEXT]
-launchway change emergency ID --reason TEXT
+launchway change emergency ID --reason TEXT   (administrators)
 launchway change review ID [--note TEXT]
 launchway change overdue
 launchway change policy show [--json]

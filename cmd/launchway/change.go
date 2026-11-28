@@ -17,7 +17,7 @@ const changeUsage = `Usage:
   launchway change approve ID [--comment TEXT]       give a Clearance (not the person who made it; a high risk needs the board's quorum)
   launchway change reject ID [--comment TEXT]        refuse it: the Launch ends
   launchway change cancel ID [--reason TEXT]         withdraw a change that waits for a Clearance: the Launch ends
-  launchway change emergency ID --reason TEXT        make it an emergency: it goes on at once, and must be reviewed afterwards
+  launchway change emergency ID --reason TEXT        make it an emergency (administrators): it goes on at once, and must be reviewed afterwards
   launchway change review ID [--note TEXT]           review an emergency change (not the person who made it)
   launchway change overdue                           emergency changes nobody has reviewed in time
   launchway change policy show [--json]              the risk rules, thresholds and who clears

@@ -117,6 +117,7 @@ func DefaultRules() []Rule {
 	return []Rule{
 		{Name: "Large change", Weight: 20, When: `change.files_changed > 200`},
 		{Name: "Touches migrations or infrastructure", Weight: 25, When: `change.paths.exists(p, begins(p, "migrations/") || begins(p, "infra/") || begins(p, "terraform/"))`},
+		{Name: "Commits not read", Weight: 30, When: `!change.known_range`},
 		{Name: "Tests failed or missing", Weight: 40, When: `change.tests != "passed"`},
 		{Name: "High or critical findings", Weight: 30, When: `change.findings.high + change.findings.critical > 0`},
 		{Name: "Service has failed often", Weight: 20, When: `service.change_fail_rate_90d > 0.15`},

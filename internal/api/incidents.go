@@ -177,7 +177,8 @@ func (s *Server) incidentAct(what string) http.HandlerFunc {
 				writeErr(w, http.StatusBadRequest, "say which change: {\"change\": \"chg_...\"}")
 				return
 			}
-			out, err = s.Engine.LinkIncident(id, in.Change, who)
+			id0 := identityFrom(r)
+			out, err = s.Engine.LinkIncident(id, in.Change, who, func(repo string) bool { return repo == "" || s.authorize(id0, auth.Read, repo) })
 		case "mitigate":
 			out, err = s.Engine.MitigateIncident(id, who)
 		case "resolve":
@@ -189,7 +190,12 @@ func (s *Server) incidentAct(what string) http.HandlerFunc {
 					return
 				}
 			}
-			out, err = s.Engine.RollBackIncident(id, who)
+			id0 := identityFrom(r)
+			// The change it rolls back may be of another Repository or Environment than the incident names: the role is
+			// needed on that one.
+			out, err = s.Engine.RollBackIncident(id, who, func(repo, env string) bool {
+				return s.authorize(id0, auth.Operate, repo) && s.envRefusal(id0, repo, env) == ""
+			})
 		}
 		if err != nil {
 			s.fail(w, err)

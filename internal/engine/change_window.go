@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
@@ -62,7 +63,7 @@ func (e *Engine) launchHold(env Environment, at time.Time) (*ChangeHold, error) 
 func (e *Engine) ChangeHold(c store.Change) (*ChangeHold, error) {
 	env, ok := e.live().envs[c.Environment]
 	if !ok {
-		return nil, nil
+		return nil, fmt.Errorf("environment %s is not configured on this server, so what holds a Launch to it cannot be told", c.Environment)
 	}
 	return e.launchHold(env, e.now())
 }
@@ -75,22 +76,41 @@ func (c *cmd) holdChange(id string, ch *store.Change, env Environment, hold *Cha
 		return nil, changeStop
 	}
 	ch.State, ch.Receipt = store.ChangeScheduled, false
-	rec, now, e := *ch, c.now, c.e
 	c.emit(DeployWaitingChange, Payload{Step: id, Requires: schemaChangeClearance, Deploy: &DeployEvent{Environment: env.Name, Service: ch.Service, Change: ch.ID}})
-	c.after(func() {
-		sc, cs := e.scope0(), e.Changes()
-		if !exists {
-			if _, err := cs.Insert(sc, rec); err != nil {
-				e.log.Error("writing a change record", "change", rec.ID, "err", err)
-				return
-			}
-		} else if _, err := cs.Update(sc, rec.ID, now, func(x *store.Change) error { x.State = store.ChangeScheduled; return nil }); err != nil {
-			e.log.Error("scheduling a change record", "change", rec.ID, "err", err)
-			return
-		}
-		e.changeEvent(rec.ID, now, "held", rec.Starter, hold.Why)
-	})
+	tx, cs, sc := c.storeTx(), c.e.Changes(), c.e.scope0()
+	var err error
+	if exists {
+		err = cs.SetStateIn(sc, tx, ch.ID, store.ChangeScheduled, c.now, store.ChangeImplementing, store.ChangeScheduled)
+	} else {
+		_, err = cs.InsertIn(sc, tx, *ch)
+	}
+	if err == nil {
+		err = cs.AddEventIn(sc, tx, ch.ID, store.ChangeEvent{At: c.now, Kind: "held", Actor: ch.Starter, Detail: hold.Why})
+	}
+	if err != nil {
+		c.dbFail(err)
+	}
 	return ch, changeStop
+}
+
+// restoreFrozen says whether a rollback must wait: in a freeze a rollback does not go either, unless an administrator asked
+// for it with break-glass (the reason a rollback always has is recorded with it). It fails the step, saying so. A calendar that
+// cannot be read holds it back.
+func (c *cmd) restoreFrozen(id string, def *pipeline.Step, env Environment) bool {
+	if !c.e.knows(schemaChangeFreezes) {
+		return false
+	}
+	hold, err := c.e.launchHold(env, time.UnixMilli(c.now))
+	switch {
+	case err != nil:
+		c.e.log.Warn("the calendar of freezes could not be read; the rollback is held back", "err", err)
+		c.failStep(id, "the calendar of freezes could not be read just now, so the rollback is held back; ask again in a moment")
+		return true
+	case hold != nil && hold.Kind == HoldFreeze && !def.Restore.BreakGlass:
+		c.failStep(id, "this rollback is refused: "+hold.Why+". An administrator can ask for it again with break-glass, giving the reason; it is then recorded as an emergency")
+		return true
+	}
+	return false
 }
 
 // holdsChecked remembers, for each Engine, when it last looked for held Launches whose hold is over.

@@ -277,8 +277,10 @@ const (
 	PullChangesRequested = "pull.changes_requested"
 	PullMentioned        = "pull.mentioned"
 	PullQueueFailed      = "pull.queue_failed"
+	// ChangeBreakGlass: an administrator lifted a freeze for one change (internal/engine/change_clearance.go).
+	ChangeBreakGlass = "change.break_glass"
 )
 
 func init() {
-	Events = append(Events, PullReviewRequested, PullApproved, PullChangesRequested, PullMentioned, PullQueueFailed)
+	Events = append(Events, ChangeBreakGlass, PullReviewRequested, PullApproved, PullChangesRequested, PullMentioned, PullQueueFailed)
 }
