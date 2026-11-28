@@ -109,6 +109,7 @@ type inventoryRow struct {
 	Running             int    `json:"running"`
 	Health              string `json:"health"` // healthy, failing, running or none
 	Mine                bool   `json:"mine"`
+	LastAt              int64  `json:"last_at"` // when a Flight of it last finished a Sortie
 }
 
 // GET /api/v1/inventory: the Squadrons with their application-service facts, the business applications, the
@@ -160,6 +161,7 @@ func (s *Server) inventoryOverview(w http.ResponseWriter, r *http.Request) {
 			for _, fl := range by[u.Name] {
 				row.Flights++
 				row.Needs += fl.Needs
+				row.LastAt = max(row.LastAt, fl.LastAt)
 				row.Running += fl.Running
 				switch {
 				case fl.Last == "failed":
