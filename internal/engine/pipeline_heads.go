@@ -18,12 +18,36 @@ func (e *Engine) PipelineHeads(projects []string, pairs []PipelineKey, after *Pi
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]string, len(heads))
+	for i, h := range heads {
+		ids[i] = h.Run
+	}
+	byID := map[string]*RunSummary{}
+	if len(ids) > 0 {
+		rows, err := store.RunsByID(e.db, e.runCols(), ids)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			r, err := e.scanRun(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			byID[r.ID] = r
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
 	runs := make([]*RunSummary, 0, len(heads))
 	out := make([]PipelineHead, 0, len(heads))
 	for _, h := range heads {
-		r, err := e.runSummary(h.Run)
-		if err != nil {
-			return nil, err
+		r := byID[h.Run]
+		if r == nil {
+			continue
 		}
 		runs = append(runs, r)
 		out = append(out, PipelineHead{PipelineKey: h.PipelineKey, Run: r})

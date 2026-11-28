@@ -451,7 +451,7 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 func (cl *client) start(args []string) error {
 	fs := flag.NewFlagSet("runs start", flag.ContinueOnError)
 	ref := fs.String("ref", "", "the branch or tag to run; default the Repository's default branch")
-	pipelineKey := fs.String("pipeline", "", "the key of the pipeline file in .launchway/pipelines/ (default: the repository's default pipeline)")
+	pipelineKey := fs.String("pipeline", "", "the pipeline's key, not the file name: nightly for .launchway/pipelines/nightly.yaml (default: the repository's default pipeline)")
 	var inputs multi
 	fs.Var(&inputs, "i", "an input value, name=value; give it once for each input (a list: name=a,b,c)")
 	wait := fs.Bool("wait", false, "wait for the run to finish, and exit with its outcome")

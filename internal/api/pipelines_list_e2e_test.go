@@ -35,6 +35,13 @@ func TestPipelineSummaryPages(t *testing.T) {
 	if page.Pipelines[0].Latest.ID != b {
 		t.Fatalf("the newest Flight of the pipeline is %s, got %s", b, page.Pipelines[0].Latest.ID)
 	}
+	var one struct {
+		Pipelines []any `json:"pipelines"`
+	}
+	getJSON(t, e.srv.URL+"/api/v1/pipelines?limit=1", &one)
+	if len(one.Pipelines) > 1 {
+		t.Fatalf("a page holds at most limit rows: %d", len(one.Pipelines))
+	}
 	var none struct {
 		Pipelines []any `json:"pipelines"`
 	}

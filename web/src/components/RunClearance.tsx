@@ -46,6 +46,7 @@ export function ClearanceCard({ run, step, now, mayDecide, onDecided }: { run: R
   const already = !!me && (p.approvals ?? []).some((a) => a.actor === me.user);
   const why = already ? "You have already given your approval; it needs someone else."
     : !among ? `Only ${who} may decide this, and you are not among them.` : refusal?.text ?? "";
+  // The server refuses everyone outside the named approvers, and a second approval from the same person; Hold is still allowed to the latter.
   const blocked = already || !among;
   const decide = async (go: boolean) => {
     setBusy(true); setError(null);
@@ -73,9 +74,9 @@ export function ClearanceCard({ run, step, now, mayDecide, onDecided }: { run: R
       {mayDecide && blocked && <p className="faint" role="note">{why}</p>}
       {mayDecide && (
         <form onSubmit={(e) => e.preventDefault()}>
-          <input disabled={blocked} aria-label={`Comment (kept with the ${terms().lower("clearance")})`} placeholder={`Comment (kept with the ${terms().lower("clearance")})`} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} />
+          <input disabled={!among} aria-label={`Comment (kept with the ${terms().lower("clearance")})`} placeholder={`Comment (kept with the ${terms().lower("clearance")})`} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} />
           <button type="button" className="btn btn-primary" disabled={busy || blocked || !!refusal} title={why || undefined} onClick={() => decide(true)}>Clear for launch</button>
-          <button type="button" className="btn btn-danger-outline" disabled={busy || blocked || (!!refusal && !refusal.mayReject)} title={blocked ? why : undefined} onClick={() => decide(false)}>Hold</button>
+          <button type="button" className="btn btn-danger-outline" disabled={busy || !among || (!!refusal && !refusal.mayReject)} title={!among ? why : undefined} onClick={() => decide(false)}>Hold</button>
         </form>
       )}
       {refusal && mayDecide && !blocked && <p className="faint small">{refusal.text}</p>}

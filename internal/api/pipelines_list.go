@@ -3,12 +3,14 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
@@ -98,8 +100,9 @@ func (s *Server) listPipelineHeads(w http.ResponseWriter, r *http.Request) {
 	scope := only // nil: every Repository
 	var pairs []store.PipelineKey
 	if unit := q.Get("project"); unit != "" {
+		gone := func() { writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", unit)) }
 		if !s.unitExists(unit) {
-			writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", unit))
+			gone()
 			return
 		}
 		by, _, _, err := s.squadronData(r)
@@ -110,6 +113,10 @@ func (s *Server) listPipelineHeads(w http.ResponseWriter, r *http.Request) {
 		repos := []string{}
 		for _, f := range by[unit] {
 			repos = append(repos, f.Name)
+		}
+		if len(repos) == 0 && !s.mayManage(r) && !s.projectOwner(r, unit) {
+			gone() // a Project none of whose Repositories the caller reads is, to them, a Project that is not there
+			return
 		}
 		m := s.inventoryManager(r)
 		comps, err := m.Store.Components(m.Scope, unit)
@@ -145,12 +152,13 @@ func (s *Server) listPipelineHeads(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, PipelineRow{Project: h.Project, PipelineFile: h.File, Latest: h.Run})
 	}
 	// A configured Repository that has never run has no row in the table: show its default pipeline, within this page's range.
-	ran, err := s.Engine.ProjectsWithRuns()
+	ran, names, err := s.pipelineRepositories()
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	for _, p := range s.projects() {
+	for _, name := range names {
+		p := struct{ Name string }{name}
 		k := store.PipelineKey{Project: p.Name}
 		if slices.Contains(ran, p.Name) || (scope != nil && !slices.Contains(scope, p.Name)) || (after != nil && !after.Less(k)) {
 			continue
@@ -163,12 +171,13 @@ func (s *Server) listPipelineHeads(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(rows, func(i, j int) bool {
 		return store.PipelineKey{Project: rows[i].Project, File: rows[i].PipelineFile}.Less(store.PipelineKey{Project: rows[j].Project, File: rows[j].PipelineFile})
 	})
+	// A page holds at most limit rows, and whenever rows were cut off, or the table has more, it says where the next page starts.
+	cut := len(rows) > limit
+	if cut {
+		rows = rows[:limit]
+	}
 	out := pipelinePage{Pipelines: rows}
-	if more {
-		if len(rows) > limit {
-			rows = rows[:limit]
-			out.Pipelines = rows
-		}
+	if (more || cut) && len(rows) > 0 {
 		last := rows[len(rows)-1]
 		out.NextCursor = encodeCursor(store.PipelineKey{Project: last.Project, File: last.PipelineFile})
 	}
@@ -177,11 +186,12 @@ func (s *Server) listPipelineHeads(w http.ResponseWriter, r *http.Request) {
 
 // The bounds of a search through a Flight's logs: matches returned, bytes of line text, time spent and lines read in a step.
 const (
-	logSearchMatches = 200
-	logSearchBytes   = 256 << 10
-	logSearchLine    = 300
-	logSearchTime    = 8 * time.Second
-	logSearchPerStep = 2000
+	logSearchMatches  = 200
+	logSearchBytes    = 256 << 10
+	logSearchLine     = 300
+	logSearchTime     = 8 * time.Second
+	logSearchPerStep  = 2000
+	logSearchParallel = 2
 )
 
 // LogHit is one line of a step's log that holds the searched text.
@@ -207,7 +217,26 @@ func (s *Server) searchRunLogs(w http.ResponseWriter, r *http.Request) {
 	if n, _ := strconv.Atoi(q.Get("limit")); n > 0 {
 		max = min(n, logSearchMatches)
 	}
+	// At most two searches at a time for one caller: each reads logs.
+	who := identityFrom(r).User
+	if who == "" {
+		who = r.RemoteAddr
+	}
+	v, _ := logSearchSlots.LoadOrStore(who, make(chan struct{}, logSearchParallel))
+	slot := v.(chan struct{})
+	select {
+	case slot <- struct{}{}:
+		defer func() { <-slot }()
+	default:
+		w.Header().Set("Retry-After", "2")
+		writeErr(w, http.StatusTooManyRequests, "two searches of logs are already running for you: wait for one to finish")
+		return
+	}
 	d, err := s.Engine.GetRun(r.PathValue("id"))
+	if errors.Is(err, engine.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "There is no such Flight here. One pruned by the history policy may be kept in the archive: archived Flights are listed with include_archived, and their logs open from the archive bundle.")
+		return
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -227,15 +256,25 @@ steps:
 		if st.Attempt == 0 {
 			continue
 		}
+		if r.Context().Err() != nil {
+			return
+		}
 		if time.Now().After(deadline) {
 			reason = "time"
 			break
 		}
-		lines, att, err := s.Engine.QueryLogs(d.ID, st.ID, engine.LogQuery{Search: text, Limit: logSearchPerStep})
+		lines, att, err := s.Engine.QueryLogs(d.ID, st.ID, engine.LogQuery{Search: text, Limit: min(logSearchPerStep, max-n+1)})
 		if err != nil {
 			continue
 		}
 		for _, l := range lines {
+			if r.Context().Err() != nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				reason = "time"
+				break steps
+			}
 			t := l.Text
 			if len(t) > logSearchLine {
 				t = strings.ToValidUTF8(t[:logSearchLine], "") + "…"
@@ -260,3 +299,33 @@ steps:
 	_ = enc.Encode(map[string]any{"done": true, "truncated": reason != "", "reason": reason, "matches": n})
 	flush()
 }
+
+// pipelineNames is what each page of the list needs besides the table: which Repositories have run and which are configured.
+// Both change rarely, so a request within a few seconds of another reuses the answer.
+var pipelineNames struct {
+	sync.Mutex
+	owner    *Server
+	at       time.Time
+	ran, all []string
+}
+
+func (s *Server) pipelineRepositories() (ran, all []string, err error) {
+	n := &pipelineNames
+	n.Lock()
+	defer n.Unlock()
+	if n.owner == s && time.Since(n.at) < 5*time.Second && n.all != nil {
+		return n.ran, n.all, nil
+	}
+	if ran, err = s.Engine.ProjectsWithRuns(); err != nil {
+		return nil, nil, err
+	}
+	all = []string{}
+	for _, p := range s.projects() {
+		all = append(all, p.Name)
+	}
+	n.owner, n.at, n.ran, n.all = s, time.Now(), ran, all
+	return ran, all, nil
+}
+
+// logSearchSlots holds, for each caller, the room for searches in progress.
+var logSearchSlots sync.Map
