@@ -33,13 +33,14 @@ const (
 
 // note is the payload of one notification.
 type note struct {
-	From   string   `json:"from"` // the sending server's instance ID
-	Kind   string   `json:"kind"`
-	Run    string   `json:"run"`
-	Steps  []string `json:"steps,omitempty"`  // noteRun: the steps that changed
-	All    bool     `json:"all,omitempty"`    // noteRun: too many to list; every step may have changed
-	Queued bool     `json:"queued,omitempty"` // noteRun: a step was queued, so waiting runners should look
-	Step   string   `json:"step,omitempty"`   // noteLog
+	From   string    `json:"from"` // the sending server's instance ID
+	Kind   string    `json:"kind"`
+	Run    string    `json:"run"`
+	Steps  []string  `json:"steps,omitempty"`  // noteRun: the steps that changed
+	All    bool      `json:"all,omitempty"`    // noteRun: too many to list; every step may have changed
+	Queued bool      `json:"queued,omitempty"` // noteRun: a step was queued, so waiting runners should look
+	Hint   *wakeHint `json:"hint,omitempty"`   // noteRun: who may take what was queued, so that few waiting runners need to look
+	Step   string    `json:"step,omitempty"`   // noteLog
 	// noteLog: the lines are FromSeq..ToSeq (inclusive) of this attempt.
 	Attempt int `json:"attempt,omitempty"`
 	FromSeq int `json:"from_seq,omitempty"`
@@ -57,18 +58,33 @@ func (e *Engine) notifyOthers(tx *txx, n note) error {
 		return nil
 	}
 	n.From = e.instance
-	data, err := json.Marshal(n)
+	data, err := fitNote(n)
 	if err != nil {
 		return err
+	}
+	_, err = tx.Exec(`SELECT pg_notify(?, ?)`, e.channel, string(data))
+	return err
+}
+
+// fitNote encodes a note so that it is well inside PostgreSQL's limit. A note too large loses its
+// list of steps first (the receiver reads them back), then its hint (the receiver then wakes one
+// Station of each kind, which is always safe).
+func fitNote(n note) ([]byte, error) {
+	data, err := json.Marshal(n)
+	if err != nil {
+		return nil, err
 	}
 	if len(data) > maxNoteBytes && len(n.Steps) > 0 {
 		n.Steps, n.All = nil, true
 		if data, err = json.Marshal(n); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	_, err = tx.Exec(`SELECT pg_notify(?, ?)`, e.channel, string(data))
-	return err
+	if len(data) > maxNoteBytes && n.Hint != nil {
+		n.Hint = nil
+		data, err = json.Marshal(n)
+	}
+	return data, err
 }
 
 // channelFor names the notification channel for a schema. Notifications
@@ -157,7 +173,8 @@ func (e *Engine) handleNote(n note) {
 	switch n.Kind {
 	case noteRun:
 		if n.Queued {
-			e.notify()
+			e.broadcast() // deploy and verify polls wait on the shared channel
+			e.wakeLeases(n.Hint)
 		}
 		steps := map[string]bool{}
 		for _, id := range n.Steps {
