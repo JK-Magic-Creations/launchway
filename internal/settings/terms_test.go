@@ -11,7 +11,7 @@ import (
 )
 
 func TestTermsCheck(t *testing.T) {
-	ok := []Terms{{}, {Set: "aviation"}, {Set: "business", Overrides: map[string]string{"guide": "Coach", "unit_plural": "Crews"}}}
+	ok := []Terms{{}, {Set: "aviation"}, {Set: "business"}, {Overrides: map[string]string{"guide": "Coach", "unit_plural": "Crews"}}}
 	for _, v := range ok {
 		if err := v.check(); err != nil {
 			t.Errorf("%+v: %v", v, err)
@@ -32,21 +32,17 @@ func TestTermsCheck(t *testing.T) {
 	}
 }
 
-func TestLevelsFollowTheSetAndOverrides(t *testing.T) {
-	if got := (Terms{}).levelsFor(Levels{}); got != DefaultLevels || got.Unit.Singular != "Squadron" {
+func TestLevelsFollowTheTableAndOverrides(t *testing.T) {
+	if got := (Terms{}).levelsFor(Levels{}); got != DefaultLevels || got.Unit.Singular != "Project" || got.Project.Plural != "Repositories" {
 		t.Fatalf("default: %+v", got)
 	}
-	b := Terms{Set: "business"}.levelsFor(Levels{})
-	if b.Organisation.Singular != "Organization" || b.Unit.Plural != "Teams" {
-		t.Fatalf("business: %+v", b)
-	}
-	o := Terms{Set: "aviation", Overrides: map[string]string{"unit": "Flight", "organization": "Company", "installation_plural": "Sites"}}.levelsFor(Levels{})
-	if o.Unit.Plural != "Flights" || o.Organisation.Plural != "Companies" || o.Installation.Singular != "Base" || o.Installation.Plural != "Sites" {
+	o := Terms{Overrides: map[string]string{"unit": "Crew", "organization": "Company", "installation_plural": "Sites"}}.levelsFor(Levels{})
+	if o.Unit.Plural != "Crews" || o.Organisation.Plural != "Companies" || o.Installation.Singular != "Organization" || o.Installation.Plural != "Sites" {
 		t.Fatalf("overrides: %+v", o)
 	}
 	// An older explicit levels entry still applies under the set; an override beats it.
-	l := Terms{}.levelsFor(Levels{Unit: LevelName{Singular: "Group"}})
-	if l.Unit.Singular != "Group" || l.Unit.Plural != "Groups" {
+	l := Terms{}.levelsFor(Levels{Unit: LevelName{Singular: "Team"}})
+	if l.Unit.Singular != "Team" || l.Unit.Plural != "Teams" {
 		t.Fatalf("legacy: %+v", l.Unit)
 	}
 }
@@ -66,14 +62,14 @@ func TestComposeReportsTheTermsAndTheLevelsTheyGive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lay.Terms.Set != "business" || lay.Levels.Unit.Singular != "Crew" || lay.Levels.Organisation.Singular != "Organization" {
+	if lay.Levels.Unit.Singular != "Crew" || lay.Levels.Organisation.Singular != "Group" {
 		t.Fatalf("got %+v %+v", lay.Terms, lay.Levels)
 	}
 	_, lay, err = Compose(boot, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lay.Terms.Set != "aviation" || lay.Levels.Installation.Singular != "Base" || lay.Terms.Overrides == nil {
+	if lay.Levels.Installation.Singular != "Organization" || lay.Terms.Overrides == nil {
 		t.Fatalf("defaults: %+v %+v", lay.Terms, lay.Levels)
 	}
 }

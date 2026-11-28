@@ -31,8 +31,8 @@ const PROVIDERS = [
 export function FirstRunWizard({ overview }: { overview: ConfigOverview }) {
   const me = useContext(MeContext);
   const [orgName, setOrgName] = useState(overview.organisation?.display_name ?? "");
-  const [words, setWords] = useState<WordsValue>(() => ({ set: terms().set, overrides: { ...terms().overrides } }));
-  const wordsAtStart = useState(() => JSON.stringify({ set: terms().set, overrides: terms().overrides }))[0];
+  const [words, setWords] = useState<WordsValue>(() => ({ overrides: { ...terms().overrides } }));
+  const wordsAtStart = useState(() => JSON.stringify({ overrides: terms().overrides }))[0];
   const wt = makeTerms(words);
   // A Squadron is always there now: the wizard asks only for the first one's name (Main when nobody has made one).
   const [unitName, setUnitName] = useState(overview.units_in_use ? "" : "Main");
@@ -72,7 +72,7 @@ export function FirstRunWizard({ overview }: { overview: ConfigOverview }) {
   };
 
   const changes: ChangeRequest[] = [];
-  if (inst && JSON.stringify({ set: words.set, overrides: words.overrides }) !== wordsAtStart) {
+  if (inst && JSON.stringify({ overrides: words.overrides }) !== wordsAtStart) {
     changes.push({ kind: "installation", name: "installation", spec: withWords(inst.spec, words) as Spec, version: inst.version });
   }
   if (org && orgName.trim() && orgName.trim() !== (org.spec.display_name ?? "")) {

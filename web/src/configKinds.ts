@@ -41,8 +41,6 @@ function levelFields(): FieldDef[] {
     );
   }
   out.push(
-    { path: "terms.set", label: "Set of words", type: "select", section: "What things are called", options: [{ value: "", label: "Aviation (the default)" }, { value: "aviation", label: "Aviation" }, { value: "business", label: "Plain business" }],
-      help: P.t12 },
     { path: "terms.overrides", label: "Renamed words", type: "map", section: "What things are called", help: P.t13 },
   );
   return out;
