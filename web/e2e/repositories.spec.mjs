@@ -88,12 +88,13 @@ describe("the Repositories list from the sidebar", () => {
 });
 
 describe("the Repositories list from a Project", () => {
-  it("has the trail, only that Project's repositories and the tabs of this way in", async () => {
+  it("has the shell trail, only that Project's repositories and the tabs of this way in", async () => {
     const { page, ctx } = await open("/units/shop/repositories");
     await page.waitForSelector('[role="table"][aria-label="Repositories"]');
     assert.deepEqual(await names(page), ["shop-api"]);
-    assert.match(await page.locator('nav[aria-label="Trail"]').first().textContent(), /shop.*Repositories/);
-    assert.ok(!/\bCode\b/.test(await page.locator("main").first().textContent().then((t) => t.slice(0, 200))), "no retired section name in the head");
+    assert.match(await page.locator('nav[aria-label="You are here"]').textContent(), /Projects\s*shop\s*Repositories/, "the shell's trail names the Project");
+    assert.equal(await page.locator('nav[aria-label="Trail"]').count(), 0, "one trail, not two");
+    assert.ok(!/\bCode\b/.test(await page.locator('nav[aria-label="You are here"]').textContent()), "no retired section name in the trail");
     assert.deepEqual(await tabNames(page), ["All", "Failing"]);
     assert.ok(await page.getByText("In this project", { exact: true }).count());
     assert.ok(await page.getByRole("link", { name: "Assign repositories" }).count());

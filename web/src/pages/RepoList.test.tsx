@@ -96,14 +96,15 @@ describe("the Repositories list, with the inventory", () => {
 });
 
 describe("the Repositories list, from a project", () => {
-  it("shows only that project's repositories, with the tabs of the project way in and the trail", async () => {
+  it("shows only that project's repositories, with the tabs of the project way in and no second trail (the shell has the trail)", async () => {
     history.replaceState(null, "", "/units/pay/repositories");
     mount("pay");
     const list = await screen.findByRole("table", { name: "Repositories" });
     expect(within(list).getByRole("link", { name: "payments-api" })).toBeTruthy();
     expect(within(list).queryByRole("link", { name: "storefront" })).toBeNull();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["All2", "Failing1"]);
-    expect(screen.getByRole("navigation", { name: "Trail" }).textContent).toMatch(/pay.*Repositories/);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("pay · Repositories");
+    expect(screen.queryByRole("navigation", { name: "Trail" })).toBeNull();
     expect(screen.getByRole("columnheader", { name: "In this project" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Assign repositories" })).toHaveAttribute("href", "/units/pay/projects/new");
     fireEvent.click(screen.getByRole("tab", { name: /Failing/ }));

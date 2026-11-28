@@ -172,7 +172,6 @@ export function RepoListPage({ unit }: { unit?: string }) {
   return (
     <div className="page">
       <ListHeader
-        eyebrow={unit ? <nav aria-label="Trail" className="rl-trail"><Link href="/units">{T("{Units}")}</Link> › <Link href={`/units/${encodeURIComponent(unit)}`}>{unit}</Link> › Repositories</nav> : undefined}
         title={unit ? `${unit} · Repositories` : "Repositories"}
         description={unit ? T("The repositories filed in this {unit}. Add more with Assign repositories.") : "Every repository you can see, across all projects, hosted here or on a connected Git host."}
         primary={primary} more={more} />
