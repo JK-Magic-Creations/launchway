@@ -644,17 +644,32 @@ The rules:
 - Every migration that creates a table or column lists it in a schema marker (`schemaMarkers`), so
   the startup check can tell when it was skipped.
 
-How a database that already recorded a stand-in is repaired (`schema_repair.go`): on every start,
-after the migrations and before the schema check, the server looks at each schema from 28 up whose
-marked tables or columns are missing from a database that records it. For each, it applies that
-migration's own statements again, safely: CREATE TABLE and CREATE INDEX get IF NOT EXISTS, ADD COLUMN
-runs only when the column is missing (checked in the catalog, since SQLite has no ADD COLUMN IF NOT
-EXISTS), DROP statements are skipped, and statements that write rows (backfills) run only when every
-table the migration creates was missing, so rows already there are never written twice. Nothing is
-dropped or rewritten. It is one transaction (under the migration advisory lock on PostgreSQL), each
-repair is logged ("repaired a migration that an earlier build recorded without running it", with
-what it created), and the schemas repaired are recorded in `meta` under `standin_repaired`. If it
-cannot repair a schema, the log says "could not repair", and the schema check names what is missing
-and says how the repair works. The tests are in `schema_repair_test.go`: a database built the way
-candidate 5 left it, on SQLite and PostgreSQL, a whole database (nothing is repaired), a stand-in with
-a backfill (52), and each schema from 29 up held empty in turn.
+How a database that already recorded a stand-in is repaired (`schema_repair.go`, `internal/store/repair.go`):
+inside the migration step, under the same lock the migrations take (the advisory lock on PostgreSQL), the
+server first looks at each schema from 28 up whose marked tables or columns are missing from a database
+that records it, and repairs it **before** applying the migrations still to come (so a later migration that
+alters a table the stand-in left out does not fail first). It looks again after the migrations, and then the
+schema check runs. To repair a schema it applies that migration's own statements again, safely: CREATE
+TABLE and CREATE INDEX get IF NOT EXISTS, ADD COLUMN runs only when the column is missing (checked in the
+catalog, since SQLite has no ADD COLUMN IF NOT EXISTS), DROP INDEX becomes DROP INDEX IF EXISTS (an index
+holds no data, and a leftover one can block the new index), DROP of a table or column is skipped, and
+statements that write rows (backfills) run only when none of the migration's marked tables and columns
+existed, so rows already there are never written twice. Objects that a later migration retired are not
+made again. Nothing is dropped or rewritten. It is one transaction; on PostgreSQL it waits at most ten
+seconds for a table lock and then says so (stop the other servers and start again). Each repair is logged
+("repaired a migration that an earlier build recorded without running it", with what it created), and the
+schemas repaired are merged into `meta` under `standin_repaired`; nothing is logged or written when there
+was nothing to create. If it cannot repair a schema, the log says "could not repair", and the schema check
+names what is missing and says how the repair works. Every migration from 29 up has a marker
+(`TestEveryMigrationFrom29HasAMarker`), because the marker is how a skipped migration is found. The tests
+are in `schema_repair_test.go`.
+
+What the repair does not do: it works from the markers, so a partly present migration is only completed
+where a marker lists the missing object. It does not repair a missing column of a table that exists unless
+the column is in a marker (every column a migration adds is), a column of the wrong type, a changed
+default or constraint, a missing index (an index is made again only while its migration is repaired, that
+is, when a marked table or column is missing), or rows that a backfill should have written to a migration
+that was only partly present. To repair such a thing by hand, take a backup, read the migration's SQL in
+`internal/engine/schemaNN.go`, and run only the statements for the missing objects against the database
+(`ALTER TABLE ... ADD COLUMN ...`, `CREATE INDEX IF NOT EXISTS ...`); never change `meta.schema_version` to hide
+a mismatch.

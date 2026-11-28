@@ -32,6 +32,10 @@ import (
 // PostgreSQL, and it logs each schema it repaired and what it created. The
 // numbers repaired are recorded in meta (schemaRepairedKey).
 //
+// It runs twice inside migrate, under the lock the migrations take: before
+// them, for what the database records now (so a migration still to come that
+// alters a table a stand-in left out does not fail first), and after them.
+//
 // A schema that cannot be repaired this way (its table is missing but an
 // earlier schema's table it alters is missing too, say) is left alone and
 // named by the schema check.
@@ -45,21 +49,43 @@ const schemaRepairFrom = 28
 // schemaRepairedKey is the meta key listing the schemas this repair rebuilt.
 const schemaRepairedKey = "standin_repaired"
 
-// schemasToRepair returns the schemas, in order, that the database records
-// and whose marked objects are missing.
-func schemasToRepair(d *dbx, recorded int) ([]int, error) {
-	set := map[int]bool{}
+// repairPlan returns, in order, what must be made again for a database that
+// records schema recorded: each schema (28 up, no later than this build
+// knows) whose marked tables or columns are missing. Objects that a later
+// migration retired are never made again.
+func repairPlan(d *dbx, recorded, known int) ([]store.MigrationRepair, error) {
+	limit := min(recorded, known, len(migrations))
+	skip := map[string]bool{}
 	for _, m := range schemaMarkers {
-		if m.schema < schemaRepairFrom || !m.dueAt(recorded) || m.schema > len(migrations) {
+		if m.retired != 0 && m.retired <= recorded {
+			for _, t := range m.tables {
+				skip[t] = true
+			}
+			for _, c := range m.columns {
+				skip[c] = true
+			}
+		}
+	}
+	by := map[int]*store.MigrationRepair{}
+	missing := map[int]bool{}
+	var order []int
+	for _, m := range schemaMarkers {
+		if m.schema < schemaRepairFrom || m.schema > limit || !m.dueAt(recorded) {
 			continue
 		}
-		missing := false
+		r := by[m.schema]
+		if r == nil {
+			r = &store.MigrationRepair{Schema: m.schema, SQL: migrations[m.schema-1].sql, Skip: skip}
+			by[m.schema] = r
+			order = append(order, m.schema)
+		}
 		for _, t := range m.tables {
 			ok, err := schemaTableExists(d, t)
 			if err != nil {
 				return nil, err
 			}
-			missing = missing || !ok
+			r.Tables = append(r.Tables, t)
+			missing[m.schema] = missing[m.schema] || !ok
 		}
 		for _, c := range m.columns {
 			table, column, _ := strings.Cut(c, ".")
@@ -67,31 +93,28 @@ func schemasToRepair(d *dbx, recorded int) ([]int, error) {
 			if err != nil {
 				return nil, err
 			}
-			missing = missing || !ok
-		}
-		if missing {
-			set[m.schema] = true
+			r.Columns = append(r.Columns, c)
+			missing[m.schema] = missing[m.schema] || !ok
 		}
 	}
-	var out []int
-	for n := range set {
-		out = append(out, n)
+	sort.Ints(order)
+	var out []store.MigrationRepair
+	for _, n := range order {
+		if missing[n] {
+			out = append(out, *by[n])
+		}
 	}
-	sort.Ints(out)
 	return out, nil
 }
 
-// repairStandIns completes the migrations a stand-in left out. It returns
-// the schemas it rebuilt (none for a database that is whole). The statements
-// are applied by store.RepairMigrations.
-func repairStandIns(d *dbx, recorded int, log *slog.Logger) ([]int, error) {
-	todo, err := schemasToRepair(d, recorded)
-	if err != nil || len(todo) == 0 {
+// repairStandIns completes the migrations a stand-in left out, for a
+// database that records schema recorded. The caller holds the migration lock.
+// It returns the schemas it rebuilt (none for a database that is whole). The
+// statements are applied by store.RepairMigrations.
+func repairStandIns(d *dbx, recorded, known int, log *slog.Logger) ([]int, error) {
+	reps, err := repairPlan(d, recorded, known)
+	if err != nil || len(reps) == 0 {
 		return nil, err
-	}
-	var reps []store.MigrationRepair
-	for _, n := range todo {
-		reps = append(reps, store.MigrationRepair{Schema: n, SQL: migrations[n-1].sql})
 	}
 	done, failed, err := store.RepairMigrations(d.DB, d.pg, reps, schemaRepairedKey, func(n int, created []string) {
 		log.Warn("repaired a migration that an earlier build recorded without running it: created what it brings and was missing",
@@ -106,11 +129,36 @@ func repairStandIns(d *dbx, recorded int, log *slog.Logger) ([]int, error) {
 	return done, err
 }
 
-// repairAndCheck completes any migration an earlier build recorded without
-// running (a stand-in) before the check refuses the database for lacking it.
-func repairAndCheck(d *dbx, recorded int, log *slog.Logger) error {
-	if _, err := repairStandIns(d, recorded, log); err != nil {
+// prepareMeta makes the meta table and, for a database that already records
+// a schema, repairs the migrations an earlier build recorded without running,
+// before this build applies any more of them. Called by migrate with the
+// lock held.
+func prepareMeta(d *dbx, known int, log *slog.Logger) error {
+	if _, err := d.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	info, err := readSchema(d)
+	if err != nil {
+		return err
+	}
+	if info.Database == 0 {
+		return nil
+	}
+	if _, err := repairStandIns(d, info.Database, known, log); err != nil {
 		return fmt.Errorf("repairing migrations an earlier build left empty: %w", err)
 	}
-	return checkSchemaMarkers(d, recorded, log)
+	return nil
+}
+
+// readSchemaRepaired reads the schema after the migrations and repairs what
+// is still missing, so that the schema check that follows sees the result.
+func readSchemaRepaired(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
+	info, err := readSchema(d)
+	if err != nil {
+		return info, err
+	}
+	if _, err := repairStandIns(d, info.Database, known, log); err != nil {
+		return info, fmt.Errorf("repairing migrations an earlier build left empty: %w", err)
+	}
+	return info, nil
 }

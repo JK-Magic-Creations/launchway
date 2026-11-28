@@ -82,6 +82,7 @@ var schemaMarkers = []schemaMarker{
 	schemaMarkersHistory,
 	schemaMarkersAuditChain,
 	schemaMarkersDashboards,
+	schemaMarkersExpressions,
 }
 
 func init() { schemaMarkers = append(schemaMarkers, schemaMarkersInventory...) }
