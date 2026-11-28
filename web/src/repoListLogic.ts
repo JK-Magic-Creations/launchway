@@ -39,15 +39,14 @@ export function standing(r: RepoRow): Standing {
   return { state: "ok", word: "Recovered" };
 }
 
-/** The short name of a Git host: the built-in one is "Hosted here", well-known hosts are named, any other keeps its address
+/** The short name of a Git host: the built-in one is "Hosted here"; any other keeps its address
  * without a leading "www.". */
 export function hostLabel(host: string): string {
   const h = host.trim().toLowerCase();
   if (!h) return "";
   if (h === "local") return "Local folder";
   if (h === "launchway" || (typeof location !== "undefined" && (h === location.host.toLowerCase() || h === location.hostname.toLowerCase()))) return "Hosted here";
-  const name = { "github.com": "GitHub", "gitlab.com": "GitLab", "bitbucket.org": "Bitbucket" }[h.replace(/^www\./, "")];
-  return name ?? h.replace(/^www\./, "");
+  return h.replace(/^www\./, "");
 }
 
 /** Failing is a standing that needs a person: failing now, or not reachable. The Failing view and the word agree. */
