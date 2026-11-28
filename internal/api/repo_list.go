@@ -62,6 +62,12 @@ type repoListRow struct {
 	Mine        bool          `json:"mine"`
 	Starred     bool          `json:"starred"`
 	Error       string        `json:"error,omitempty"`
+	// Description is what the Git host says the repository is for, when it says (a repository kept here has none yet).
+	// Pipelines counts the pipelines that have run for it; FailedStep names the step that failed first in its last
+	// Flight, when that Flight failed. Both are read for the page of rows only, in one query each.
+	Description string `json:"description,omitempty"`
+	Pipelines   int    `json:"pipelines"`
+	FailedStep  string `json:"failed_step,omitempty"`
 }
 
 func hostOfAddress(addr string) string {
@@ -210,11 +216,15 @@ func (s *Server) repositoryList(w http.ResponseWriter, r *http.Request) {
 		next = rowKey(rows[limit-1])
 	}
 	s.fillLanguages(r.Context(), rows, hosted)
+	s.fillExtras(rows)
 	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "next": next})
 }
 
 func fillHosted(row *repoListRow, h forge.Repository, pulls map[string]int) {
 	row.Path, row.Host, row.Visibility, row.Archived, row.OpenPulls = h.Path, "Launchway", string(h.Visibility), h.Archived, pulls[h.ID]
+	if d, _ := h.Ext["description"].(string); d != "" {
+		row.Description = d
+	}
 	if row.DefaultBranch == "" {
 		row.DefaultBranch = h.DefaultBranch
 	}
@@ -295,6 +305,28 @@ func (s *Server) fillLanguages(ctx context.Context, rows []repoListRow, hosted [
 		}
 		if json.Unmarshal([]byte(d), &rep) == nil && len(rep.Languages) > 0 {
 			rows[i].Language = rep.Languages[0].Name
+		}
+	}
+}
+
+// fillExtras sets the pipeline count and the step that failed, for the page of rows only and with one query for each,
+// whatever the number of rows. A failed read leaves them out: the list is still right without them.
+func (s *Server) fillExtras(rows []repoListRow) {
+	var names, runs []string
+	for _, r := range rows {
+		if r.Name != "" {
+			names = append(names, r.Name)
+		}
+		if r.Last != nil && r.Last.Status == "failed" {
+			runs = append(runs, r.Last.ID)
+		}
+	}
+	counts, _ := s.Engine.RepoPipelineCounts(names)
+	failed, _ := s.Engine.FailedSteps(runs)
+	for i := range rows {
+		rows[i].Pipelines = counts[rows[i].Name]
+		if rows[i].Last != nil {
+			rows[i].FailedStep = failed[rows[i].Last.ID]
 		}
 	}
 }
