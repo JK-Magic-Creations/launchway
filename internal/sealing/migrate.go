@@ -3,7 +3,6 @@ package sealing
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -179,7 +178,6 @@ func (s *Service) Migrate(ctx context.Context, reseal bool) (Result, error) {
 func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 	var res Result
 	for _, c := range Registry {
-		c = s.forSchema(ctx, c)
 		cursor, cursorBase := "", ""
 		for {
 			type row struct{ base, key, val string }
@@ -189,12 +187,11 @@ func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 			}
 			var rows []row
 			// A table of Organizations is walked by (Organization, key): the same key may be in several.
-			q, args := fmt.Sprintf(`SELECT %s, %s FROM %s WHERE %s > ?%s ORDER BY %s LIMIT %d`, c.Key, c.Column, c.Table, c.Key, where, c.Key, batch), []any{cursor}
+			sel, cmp, ord, args := c.Key, c.Key+" > ?", c.Key, []any{cursor}
 			if c.BaseCol != "" {
-				q = fmt.Sprintf(`SELECT %s, %s, %s FROM %s WHERE (%s, %s) > (?, ?)%s ORDER BY %s, %s LIMIT %d`,
-					c.BaseCol, c.Key, c.Column, c.Table, c.BaseCol, c.Key, where, c.BaseCol, c.Key, batch)
-				args = []any{cursorBase, cursor}
+				sel, cmp, ord, args = c.BaseCol+", "+c.Key, "("+c.BaseCol+", "+c.Key+") > (?, ?)", c.BaseCol+", "+c.Key, []any{cursorBase, cursor}
 			}
+			q := fmt.Sprintf(`SELECT %s, %s FROM %s WHERE %s%s ORDER BY %s LIMIT %d`, sel, c.Column, c.Table, cmp, where, ord, batch)
 			err := eachRow(ctx, s.db, q, args, func(rs *sql.Rows) error {
 				var r row
 				var err error
@@ -209,6 +206,10 @@ func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 				rows = append(rows, r)
 				return nil
 			})
+			if c.BaseCol != "" && isMissingColumn(err) {
+				c.BaseCol = "" // a database older than the schema that added it: one Organization, the default one
+				continue
+			}
 			if isMissingTable(err) {
 				break // a column of a later schema than this database's: nothing to seal in it yet
 			}
@@ -330,6 +331,14 @@ func (s *Service) remaining(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+func isMissingColumn(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "no such column") || strings.Contains(m, "column") && strings.Contains(m, "does not exist")
+}
+
 func isMissingTable(err error) bool {
 	if err == nil {
 		return false
@@ -353,17 +362,4 @@ func (s *Service) scrubEnd(ctx context.Context) {
 	if !s.db.Postgres() {
 		_, _ = s.kdb.Exec(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	}
-}
-
-// forSchema drops the Organization column of a registered column when the database is older than the schema that
-// added it (such a database has one Organization, the default one).
-func (s *Service) forSchema(ctx context.Context, c Column) Column {
-	if c.BaseCol == "" {
-		return c
-	}
-	var x string
-	if err := s.db.QueryRow(ctx, "SELECT "+c.BaseCol+" FROM "+c.Table+" WHERE 1 = 0").Scan(&x); err != nil && !errors.Is(err, sql.ErrNoRows) && !isMissingTable(err) {
-		c.BaseCol = ""
-	}
-	return c
 }

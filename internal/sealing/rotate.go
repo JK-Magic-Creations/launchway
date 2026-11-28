@@ -96,7 +96,6 @@ func (s *Service) VerifyAll(ctx context.Context) (Drill, error) {
 		return d, keyring.ErrNoRootKey
 	}
 	for _, c := range Registry {
-		c = s.forSchema(ctx, c)
 		where := ""
 		if c.Where != "" {
 			where = " AND (" + c.Where + ")"
@@ -107,14 +106,23 @@ func (s *Service) VerifyAll(ctx context.Context) (Drill, error) {
 		if c.BaseCol != "" {
 			baseSel = c.BaseCol + " AS b, "
 		}
-		err := eachRow(ctx, s.db, "SELECT "+baseSel+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where, []any{keyring.Prefix + "%"}, func(rs *sql.Rows) error {
-			var r row
-			if err := rs.Scan(&r.b, &r.k, &r.v); err != nil {
-				return err
-			}
-			rows = append(rows, r)
-			return nil
-		})
+		read := func() error {
+			rows = nil
+			return eachRow(ctx, s.db, "SELECT "+baseSel+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where, []any{keyring.Prefix + "%"}, func(rs *sql.Rows) error {
+				var r row
+				if err := rs.Scan(&r.b, &r.k, &r.v); err != nil {
+					return err
+				}
+				rows = append(rows, r)
+				return nil
+			})
+		}
+		err := read()
+		if err != nil && c.BaseCol != "" && isMissingColumn(err) {
+			// A database older than the schema that added the Organization column: one Organization, the default one.
+			c.BaseCol, baseSel = "", "'' AS b, "
+			err = read()
+		}
 		if err != nil {
 			if isMissingTable(err) {
 				continue
