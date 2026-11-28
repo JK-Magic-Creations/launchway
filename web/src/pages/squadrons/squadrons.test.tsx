@@ -90,7 +90,7 @@ describe("Add a Project", () => {
 describe("a Squadron's page", () => {
   it("shows its Repositories, what needs a person, and keeps the tab in the address", async () => {
     serve();
-    await open("/units/payments");
+    await open("/units/payments/settings");
     expect(await screen.findByRole("heading", { level: 1, name: "Payments" })).toBeInTheDocument();
     expect(await screen.findByText("Run #7 of shop-api failed on main")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "shop-api" })).toHaveAttribute("href", "/projects/shop-api/pipeline");
@@ -111,37 +111,29 @@ describe("a Squadron's page", () => {
 
   it("opens straight on a bookmarked tab", async () => {
     serve();
-    await open("/units/payments?tab=operations");
+    await open("/units/payments/settings?tab=operations");
     expect(await screen.findByText("Started by hand")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Operations" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("says what a Project is for when it is empty, and offers to add a Repository", async () => {
     serve();
-    await open("/units/storefront");
+    await open("/units/storefront/settings");
     expect(await screen.findByText(/a named folder of .* with its own people and shared settings/)).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Add a (Repository|Codebase)/ })[0]).toHaveAttribute("href", "/units/storefront/projects/new");
   });
 
   it("explains instead of offering when the person may not make Repositories", async () => {
     serve({ "/api/v1/units/storefront": { name: "storefront", display_name: "", flights: [], needs: [], people: [], settings: [], operations: [], operations_complete: true, may_manage: false, why: "Only administrators add a Repository here." } });
-    await open("/units/storefront");
+    await open("/units/storefront/settings");
     expect(await screen.findByText("Only administrators add a Repository here.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Add a (Repository|Codebase)/ })).not.toBeInTheDocument();
   });
 
   it("says plainly that a Project does not exist", async () => {
     serve({}, (_m, p) => (p === "/api/v1/units/ghost" ? json({ error: "There is no such Project." }, 404) : undefined));
-    await open("/units/ghost");
+    await open("/units/ghost/settings");
     expect(await screen.findByText(/There is no .* called ghost/)).toBeInTheDocument();
-  });
-
-  it("is listed with every Project and the Repositories in none", async () => {
-    serve();
-    await open("/units");
-    const link = await screen.findByRole("link", { name: "Payments" });
-    expect(link).toHaveAttribute("href", "/units/payments");
-    expect(screen.getByText("Unfiled (1)")).toBeInTheDocument();
   });
 });
 

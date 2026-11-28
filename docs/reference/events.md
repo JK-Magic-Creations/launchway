@@ -278,6 +278,21 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `run.rerun` | `POST /api/v1/runs/{id}/rerun`: re-running from a step |
 | `run.keep` | `PUT /api/v1/runs/{id}/keep` (also `launchway history keep`); the detail says whether the Flight is kept for good |
 | `history.policy.set` | `PUT /api/v1/history/policy` (also `launchway history policy set`); the detail lists what changed: run days, archive, audit days, pruning |
+| `inventory.service.set` | `PUT /api/v1/units/{name}/service`: a Project's owner, support group, business application, CMDB id, PCI scope or business unit was set |
+| `inventory.component.set` | `PUT /api/v1/inventory/components/{id}`: a component's CMDB id or the environments it may launch to |
+| `inventory.component.confirm` | `POST /api/v1/inventory/components/{id}/confirm`: a link a repository's file or a rule proposed was confirmed |
+| `inventory.component.assign` | `POST /api/v1/inventory/components/{id}/assign`: a component was put under a Project by hand |
+| `inventory.component.unassign` | `POST /api/v1/inventory/components/{id}/unassign`: a component was taken out of a Project |
+| `inventory.rule.add` | `POST /api/v1/inventory/rules`: an assignment rule was added |
+| `inventory.rule.delete` | `DELETE /api/v1/inventory/rules/{id}`: an assignment rule was stopped |
+| `inventory.connection.set` | `PUT /api/v1/inventory/connection`: the provider in charge of the inventory; the detail names the provider, never a credential |
+| `inventory.sync` | `POST /api/v1/inventory/sync`: the inventory was refreshed and the CMDB read; the detail counts services, components and differences |
+| `inventory.import` | `POST /api/v1/inventory/import`: a Project was made from an application service in the CMDB |
+| `inventory.conflict.resolve` | `POST /api/v1/inventory/conflicts/{id}/resolve`: a difference from the CMDB was marked dealt with |
+| `inventory.change.add` | `POST /api/v1/units/{name}/changes`: a change record was tied to a Project |
+| `inventory.incident.add` | `POST /api/v1/units/{name}/incidents`: an incident was tied to a Project |
+| `inventory.incident.close` | `POST /api/v1/inventory/incidents/{id}/close`: an incident was closed |
+| `inventory.evidence.export` | `GET /api/v1/units/{name}/evidence`: an evidence pack was made; the detail names it |
 | `run_trigger.create` | `POST /api/v1/projects/{name}/run-triggers`: a Repository now starts a run when another Repository's run or launch ends |
 | `run_trigger.delete` | `DELETE /api/v1/projects/{name}/run-triggers/{trigger}`: a trigger on another Repository's results was removed |
 | `run_trigger.from_graph` | `POST /api/v1/projects/{name}/run-triggers/graph`: result triggers made from what the software graph says the Repository depends on; the detail says how many |

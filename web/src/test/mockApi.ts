@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import type { RunDetail } from "../api";
 import { approval, environment, me, project, run, runner, step } from "./fixtures";
 import { registryFixtures } from "./registryFixtures";
+import { projectFixtures } from "./projectFixtures";
 import { moveFixtures } from "./squadronFixtures";
 
 /** A stand-in for the server for tests that draw whole pages: fixtures for the main lists, an empty answer
@@ -83,6 +84,7 @@ export function installServer(overrides: Record<string, unknown> = {}, who = me(
     ...browseFixtures(),
     ...toggleFixtures(),
     ...moveFixtures(),
+    ...projectFixtures(),
     ...overrides,
   };
   class FakeSource { onopen = null; onerror = null; addEventListener() {} removeEventListener() {} close() {} }

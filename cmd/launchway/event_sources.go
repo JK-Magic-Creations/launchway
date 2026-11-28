@@ -348,4 +348,5 @@ func startSources(ctx context.Context, cfg *config.Config, mgr *source.Manager, 
 	srv.AdaptersOff = cfg.MultiBase
 	mgr.SetAdaptersOff(cfg.MultiBase)
 	srv.StartEventAdapters(ctx)
+	srv.StartInventorySync(ctx)
 }

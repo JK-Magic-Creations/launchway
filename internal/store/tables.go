@@ -69,6 +69,18 @@ var Tables = []Table{
 	{Name: "service_accounts", Class: Scoped},
 	{Name: "dashboard_layouts", Class: Scoped},
 
+	// Base: the inventory of Projects (schemas 77 to 79).
+	{Name: "business_applications", Class: Scoped},
+	{Name: "project_services", Class: Scoped},
+	{Name: "components", Class: Scoped},
+	{Name: "component_projects", Class: Scoped},
+	{Name: "component_environments", Class: Scoped},
+	{Name: "assignment_rules", Class: Scoped},
+	{Name: "cmdb_connection", Class: Scoped},
+	{Name: "cmdb_conflicts", Class: Scoped},
+	{Name: "inventory_changes", Class: Scoped},
+	{Name: "inventory_incidents", Class: Scoped},
+
 	// Pending S2: the run engine.
 	{Name: "runs", Class: Pending, Stage: "S2", Why: "project name"},
 	{Name: "run_archive", Class: Pending, Stage: "S2", Why: "project name"},

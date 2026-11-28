@@ -1,0 +1,38 @@
+/* Projects: the list, a Project's page of cards, and the dialogs that assign, make and connect. Colors come from the design tokens. */
+.pj-page { display: flex; flex-direction: column; gap: 16px; }
+.pj-tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.pj-tools label { display: inline-flex; gap: 6px; align-items: center; }
+.pj-tools select { max-width: 16rem; }
+.pj-tile { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r2); background: var(--sheet); border: 1px solid var(--line); font-weight: 700; color: var(--text); flex: none; }
+.pj-row { display: grid; grid-template-columns: 32px minmax(10rem, 2fr) minmax(7rem, 1fr) minmax(6rem, 1fr) minmax(8rem, 1fr); gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); }
+.pj-row:first-child { border-top: 0; }
+.pj-row .nm { font-weight: 600; }
+.pj-row .sb { color: var(--faint); font-size: 0.875rem; overflow-wrap: anywhere; }
+.pj-row .star { background: none; border: 0; cursor: pointer; font-size: 1rem; color: var(--faint); padding: 2px 6px; }
+.pj-row .star[aria-pressed="true"] { color: var(--warn); }
+.pj-tag { display: inline-block; padding: 0 6px; border: 1px solid var(--warn); border-radius: var(--r2); font-size: 0.75rem; font-weight: 600; color: var(--text); }
+.pj-pager { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 16px; border-top: 1px solid var(--line); }
+.pj-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 16px; align-items: start; }
+.pj-wide { grid-column: 1 / -1; }
+.pj-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; padding: 12px 16px; }
+.pj-facts dt { color: var(--faint); }
+.pj-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pj-matrix { width: 100%; border-collapse: collapse; }
+.pj-matrix th, .pj-matrix td { padding: 6px 12px; text-align: left; border-top: 1px solid var(--line); }
+.pj-matrix thead th { border-top: 0; color: var(--faint); font-weight: 600; }
+.pj-notallowed { color: var(--faint); font-style: italic; }
+.pj-list { list-style: none; margin: 0; padding: 0; }
+.pj-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; padding: 8px 16px; border-top: 1px solid var(--line); }
+.pj-list li:first-child { border-top: 0; }
+.pj-form { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
+.pj-modal { width: min(46rem, 94vw); max-height: 90vh; overflow: auto; }
+.pj-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.pj-head h2 { margin: 0; font-size: 1.125rem; }
+.pj-pick { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow: auto; }
+.pj-pick li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 16px; border-top: 1px solid var(--line); }
+.pj-pick li:first-child { border-top: 0; }
+.pj-mono { font-family: var(--mono, ui-monospace, monospace); font-size: 0.875rem; }
+@media (max-width: 700px) {
+  .pj-row { grid-template-columns: 32px 1fr; }
+  .pj-row > :nth-child(n+3) { grid-column: 2; }
+}

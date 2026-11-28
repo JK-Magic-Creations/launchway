@@ -11,6 +11,7 @@ func (s *Server) routes() []route {
 	all = append(all, s.outsideHostRoutes()...) // outside Git hosts (outside_hosts.go)
 	all = append(all, s.guideRoutes()...)       // the first-run guide (guide_routes.go)
 	all = append(all, s.stepRoutes()...)        // a library's custom steps (steps.go)
+	all = append(all, s.inventoryRoutes()...)   // Projects as application services and their components (inventory.go)
 	return all
 }
 

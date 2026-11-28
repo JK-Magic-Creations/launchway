@@ -180,6 +180,24 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `PUT /api/v1/inbox/read` | `mark_inbox` | `inbox read` | `not needed by terraform` | equal |
 | `GET /api/v1/info` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
 | `GET /api/v1/insights` | `get_insights` | `insights` | — | equal |
+| `GET /api/v1/inventory` | `list_inventory` | `inventory list` | `not needed by terraform` | equal |
+| `GET /api/v1/inventory/components` | `list_components` | `inventory components` | `not needed by terraform` | equal |
+| `PUT /api/v1/inventory/components/{id}` | `set_component` | `inventory component set` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/components/{id}/assign` | `assign_component` | `inventory assign` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/components/{id}/confirm` | `confirm_component` | `inventory confirm` | `not needed by terraform` | equal |
+| `GET /api/v1/inventory/components/{id}/suggestions` | `suggest_assignments` | `inventory suggest` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/components/{id}/unassign` | `unassign_component` | `inventory unassign` | `not needed by terraform` | equal |
+| `GET /api/v1/inventory/conflicts` | `list_cmdb_differences` | `inventory differences` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/conflicts/{id}/resolve` | `resolve_cmdb_difference` | `inventory differences resolve` | `not needed by terraform` | equal |
+| `GET /api/v1/inventory/connection` | `get_cmdb_connection` | `inventory connection get` | `not needed by terraform` | equal |
+| `PUT /api/v1/inventory/connection` | `set_cmdb_connection` | `inventory connection set` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/import` | `import_cmdb_service` | `inventory import` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/incidents/{id}/close` | `close_incident` | `inventory incident close` | `not needed by terraform` | equal |
+| `GET /api/v1/inventory/rules` | `list_assignment_rules` | `inventory rules list` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/rules` | `add_assignment_rule` | `inventory rules add` | `not needed by terraform` | equal |
+| `DELETE /api/v1/inventory/rules/{id}` | `delete_assignment_rule` | `inventory rules delete` | `not needed by terraform` | equal |
+| `GET /api/v1/inventory/services` | `list_cmdb_services` | `inventory services` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/sync` | `sync_inventory` | `inventory sync` | `not needed by terraform` | equal |
 | `GET /api/v1/launch-lines` | — | — | — | exempt: a read model for the Home page, worked out from a run's steps and deployments, which list_runs, get_run and get_deployments already give in full |
 | `GET /api/v1/layouts-export` | `organize` | `organize` | — | equal |
 | `POST /api/v1/layouts-import` | `organize` | `organize` | — | equal |
@@ -618,7 +636,12 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/units` | `list_units` | `squadrons list` | — | equal |
 | `POST /api/v1/units` | `create_unit` | `squadrons create` | `launchway_unit (the same object; no change)` | equal |
 | `GET /api/v1/units/{name}` | `get_unit` | `squadrons show` | — | equal |
+| `POST /api/v1/units/{name}/changes` | `record_change` | `inventory change add` | `not needed by terraform` | equal |
+| `GET /api/v1/units/{name}/evidence` | — | `inventory evidence` | `not needed by terraform` | exempt: the pack is a file for an auditor (a zip, or a stream of lines); an agent reads the same facts through get_project_inventory and verify_audit |
+| `POST /api/v1/units/{name}/incidents` | `record_incident` | `inventory incident add` | `not needed by terraform` | equal |
+| `GET /api/v1/units/{name}/inventory` | `get_project_inventory` | `inventory show` | `not needed by terraform` | equal |
 | `POST /api/v1/units/{name}/projects` | `create_project_in_unit` | `squadrons add-flight` | `launchway_project with unit (the same object; no change)` | equal |
+| `PUT /api/v1/units/{name}/service` | `set_project_service` | `inventory set` | `not needed by terraform` | equal |
 | `GET /api/v1/units/{name}/team` | `get_squadron_team` | `squadrons team` | — | equal |
 | `GET /api/v1/user` | — | — | — | exempt: a compatibility call that tools written for other Git hosts send; the same operations are the repository tools and commands |
 | `POST /api/v1/user/repos` | — | — | — | exempt: a compatibility call that tools written for other Git hosts send; the same operations are the repository tools and commands |
