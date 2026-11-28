@@ -17,8 +17,8 @@ export function InboxLink({ current }: { current: boolean }) {
   const total = n.unread + n.waiting;
   return (
     <a className={"btn btn-sm" + (current ? " on" : "")} href="/inbox" onClick={(e) => { e.preventDefault(); navigate("/inbox"); }} aria-current={current ? "page" : undefined}
-      aria-label={total > 0 ? `Inbox: ${n.unread} unread, ${n.waiting} waiting on you` : "Inbox: nothing new"} data-act="inbox">
-      <Icon name="bell" size="s" /><span className="hide-s">Inbox</span>{total > 0 && <span className="num" aria-hidden="true">{total}</span>}
+      aria-label={total > 0 ? `Inbox ${total}: ${n.unread} unread, ${n.waiting} waiting on you` : "Inbox: nothing new"} data-act="inbox">
+      <Icon name="bell" size="s" /><span className="hide-s">Inbox</span>{total > 0 && <> <span className="num" aria-hidden="true">{total}</span></>}
     </a>
   );
 }

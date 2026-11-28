@@ -44,7 +44,7 @@ describe("the search field in the top bar", () => {
 describe("the inbox in the top bar", () => {
   it("is one button: an icon, the word, and the count as plain text, with no second bordered circle", async () => {
     render(<InboxLink current={false} />);
-    const a = await screen.findByRole("link", { name: /Inbox: 1 unread, 2 waiting on you/ });
+    const a = await screen.findByRole("link", { name: /Inbox 3: 1 unread, 2 waiting on you/ });
     expect(a).toHaveClass("btn");
     expect(a.querySelector(".chip")).toBeNull();
     expect(a).toHaveTextContent("Inbox3");
