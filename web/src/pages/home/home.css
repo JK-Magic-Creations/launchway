@@ -64,3 +64,12 @@
 .hset-f textarea, .hset-f input, .hset-f select { width: 100%; }
 .hset-a { display: flex; gap: 8px; }
 .wtoggle { align-self: flex-start; }
+
+/* one-tap Clearances: large touch targets, and the reason a button is off written beside it */
+.wclr { align-items: flex-start; }
+.wclr .wtap { margin-left: auto; gap: 8px; }
+.wclr .wtap .btn { min-height: 40px; min-width: 72px; }
+.wwhy { flex: 1 1 100%; margin: 0; }
+@media (max-width: 640px) {
+  .wclr .wtap { width: 100%; } .wclr .wtap .btn { flex: 1 1 0; min-height: 48px; font-size: 15px; }
+}

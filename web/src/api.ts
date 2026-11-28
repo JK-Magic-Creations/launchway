@@ -1,4 +1,5 @@
 // Types mirror the Go API in internal/engine and internal/source.
+import type { ApprovalProgress } from "./api/approvals";
 import { rerunBody, rerunQuery, type RerunFrom } from "./api/flow"; // flow control (schema 24)
 
 export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
@@ -791,7 +792,7 @@ export interface RunPipelineText { text: string; draft: boolean; hash?: string; 
 
 export interface Ref { name: string; kind: "branch" | "tag"; sha: string; subject: string; author: string; committed_at: number }
 
-export interface Approval {
+export interface Approval extends ApprovalProgress {
   run_id: string;
   project: string;
   run_number: number;

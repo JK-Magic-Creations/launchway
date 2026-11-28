@@ -16,6 +16,7 @@ import { terms } from "../../terms";
 import { organizeApi, type AttentionItem } from "../../organizeApi";
 import { announce } from "../../kit/announce";
 import { Card } from "./Card";
+import { Clearances } from "./Clearances";
 import { byScope, forgetHome, inTeam, useHomeAnswer } from "./data";
 
 const HomeWork = lazy(() => import("../../work/HomeWork"));
@@ -85,23 +86,6 @@ export function Needs({ def, item, me, now, onScope }: WidgetProps) {
           {setAside.length > 0 && <button type="button" className="btn btn-sm wtoggle" aria-pressed={showSet} onClick={() => setShowSet(!showSet)}>{showSet ? "Hide" : "Show"} set aside ({setAside.length})</button>}
         </>
       )}
-    </Card>
-  );
-}
-
-// ---- Clearances waiting on me ----
-
-export function Clearances({ def, item, now, onScope }: WidgetProps) {
-  const { approvals } = useInstallation();
-  const oldest = approvals.reduce((a, x) => (a === 0 || (x.waiting_since && x.waiting_since < a) ? x.waiting_since : a), 0);
-  return (
-    <Card def={def} count={null} scope={undefined} onScope={onScope} href="/activity/approvals">
-      <div className="wbig">{approvals.length}</div>
-      <div className="wmuted">{approvals.length === 0 ? "Nothing waits on you." : `oldest ${ago(oldest, now)}`}</div>
-      {item.size !== "s" && approvals.length > 0 && <ul className="wlist">{approvals.slice(0, 3).map((a) => (
-        <Row key={a.run_id + a.step_id} state="wait" aside={<a className="btn btn-sm" href={`/runs/${a.run_id}`} onClick={onLink}>Review</a>}><b>{a.project} #{a.run_number}</b><span className="wmuted">{a.message || a.commit_subject}</span></Row>
-      ))}</ul>}
-      {item.size === "s" && approvals.length > 0 && <div className="wchips">{approvals.slice(0, 2).map((a) => <a key={a.run_id + a.step_id} className="vchip warn" href={`/runs/${a.run_id}`} onClick={onLink}>{a.project} #{a.run_number}</a>)}</div>}
     </Card>
   );
 }
