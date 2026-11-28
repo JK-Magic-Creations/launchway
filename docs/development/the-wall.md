@@ -123,7 +123,13 @@ bare domain) gets one answer, after one lookup. Sessions and tokens are looked u
 so another Organization's credential is as unknown as one that never existed. A route is **Organization-aware** only
 when it is listed in `baseAware` and every statement it makes goes through a Scope; every other route answers
 not-found for an Organization other than the server's own (the default one), so it cannot show the installation's one
-set of tables. Moving a stage means making its routes aware in the same change. The reserved labels are
+set of tables. Moving a stage means making its routes aware in the same change. Who may do what in an Organization other
+than the server's own is decided by the policy `Server.BasePolicy` gives for it; without one, nobody has any role
+there (the bootstrap file's bindings are the default Organization's, never another's). **The path form shares one
+origin** (cookies, `Origin` checks and the browser's storage are common to every Organization), so it is for
+development and single-tenant trials only; hosted installations use one host name for each Organization.
+A host name an Organization is given by name must be a plain domain name outside the wildcard domain (the label alone
+decides under it), and punycode (`xn--`) labels need an explicit `AllowIDN`. The reserved labels are
 `store.ReservedHandles()`.
 
 ## Keys {#keys}
@@ -132,8 +138,15 @@ Each Organization other than the default one has its own key-encryption key (`en
 installation's root key; its data keys are wrapped by that key and its sealed values bind the Organization (the `Org`
 slot of a `keyring.Binding`, `store.BindingOrg(scope)`; `""` for the default Organization, so what was sealed before
 Organizations existed still opens). A value sealed for one Organization does not open for another. `sealing.Service`
-can rotate one Organization's key (`RotateBase`) and shred it (`ShredBase`: its sealed values are then lost for good,
-backups included). A registered secret column in an Organization table names its Organization column (`BaseCol`), so
+can rotate one Organization's key (`RotateBase`) and shred it (`ShredBase`, only for a suspended Organization).
+**What shredding does and does not defeat.** It deletes the Organization's key-encryption key and data keys from the
+database. From then on its sealed values cannot be opened from the database as it is, nor from a copy made after the
+shred; nothing makes new keys for a suspended or shredded Organization, and other servers drop what they cached within
+30 seconds. It does **not** defeat a copy of the database made *before* the shred, used together with the root key:
+the Organization's key-encryption key is wrapped only by the root key, which the operator holds. Proof against that
+needs a part of the Organization's key held outside the database (a key the customer holds); that is not built, and
+until it is, shredding is not a promise of destruction in backups. Key operations (rotation, root-key replacement, the
+orphan search, the restore drill) walk every Organization whatever its status. A registered secret column in an Organization table names its Organization column (`BaseCol`), so
 the sealing passes walk it by Organization and key.
 
 ## What is still ahead

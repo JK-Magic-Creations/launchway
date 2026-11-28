@@ -142,7 +142,7 @@ var (
 		Why:     "the credentials of the queue, stream or bucket that feeds an event source",
 	}
 	cmdbConnectionColumn = Column{
-		Table: "cmdb_connection", Column: "config_sealed", Key: "base_id", Purpose: keyring.PurposeSecrets,
+		Table: "cmdb_connection", Column: "config_sealed", Key: "base_id", BaseCol: "base_id", Purpose: keyring.PurposeSecrets,
 		Writers: []string{"internal/store/inventory_connection.go"},
 		Why:     "the credentials of the connection to a CMDB: with them the inventory and the change records of the organization could be read and changed",
 	}

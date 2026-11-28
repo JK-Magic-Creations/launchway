@@ -61,6 +61,9 @@ func cmdBases(args []string) error {
 		return err
 	}
 	defer eng.Close()
+	if sfx, err := store.PatternSuffix(cfg.Bases.Host); err == nil {
+		eng.Bases().SetDomainSuffix(sfx) // no Organization may be given a host name under the wildcard domain
+	}
 	return runBases(eng, args[0], words, *name, *host, os.Stdout, time.Now())
 }
 

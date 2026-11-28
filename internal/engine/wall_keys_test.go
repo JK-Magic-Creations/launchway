@@ -417,3 +417,22 @@ func TestSealingPassesWorkAsTheApplicationRole(t *testing.T) {
 		}
 	}
 }
+
+// The application's role is granted on the tables before several Organizations are turned on; the one-way step that
+// drops and makes the tables again gives the grants back.
+func TestGrantsSurviveTheContractionOfTheKeys(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("privileges are PostgreSQL's: set " + testdb.EnvVar)
+	}
+	addr, clk := testdb.New(t), newClock()
+	single := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	app := appRole(t, single, addr)
+	single.Close()
+	e := openMulti(t, addr, clk)
+	_ = e
+	for _, name := range store.Names(store.Scoped) {
+		if _, err := app.Exec(`SELECT 1 FROM ` + name + ` LIMIT 0`); err != nil {
+			t.Errorf("the application role lost its privileges on %s: %v", name, err)
+		}
+	}
+}

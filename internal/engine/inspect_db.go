@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/keyring"
@@ -73,7 +74,16 @@ func (i *Inspected) Postgres() bool { return i.d.pg }
 // KeyStore is where the keyring's data keys are read from, on the database as it is.
 func (i *Inspected) KeyStore() keyring.KeyStore {
 	env := &store.Env{DB: dbxConn{i.d}, PG: i.d.pg}
-	return keyStore{store.NewKeys(env, store.NewRegistry(env, false))}
+	k := store.NewKeys(env, store.NewRegistry(env, false))
+	k.Schema = func() int {
+		var v string
+		var n int
+		if err := i.d.QueryRow(`SELECT value FROM meta WHERE key = ?`, "schema_version").Scan(&v); err == nil {
+			n, _ = strconv.Atoi(v)
+		}
+		return n
+	}
+	return keyStore{k}
 }
 
 // BaseIDs lists the Organizations, as far as this database has them.

@@ -28,10 +28,19 @@ func (e *Env) ContractSettingsKeys(_ context.Context, minSchema int) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		var grants []string
+		if e.PG {
+			if grants, err = grantsOf(q, []string{"config_objects", "config_changes", "config_imports", "config_revisions", "variables", "variable_changes", "encryption_deks"}); err != nil {
+				return err
+			}
+		}
 		for _, stmt := range contractSettingsSQL {
 			if _, err := q.Exec(Render(e.PG, stmt)); err != nil {
 				return fmt.Errorf("making the keys of the configuration, variable and key tables begin with base_id: %w\n%s", err, stmt)
 			}
+		}
+		if err := regrant(q, grants); err != nil {
+			return err
 		}
 		var cur string
 		_ = q.QueryRow(`SELECT value FROM meta WHERE key = 'schema_min'`).Scan(&cur)

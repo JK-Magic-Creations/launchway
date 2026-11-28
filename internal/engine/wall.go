@@ -51,7 +51,9 @@ func (c txConn) Rollback() error                             { return c.t.Rollba
 func (e *Engine) openWall(multi bool) error {
 	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock}
 	reg := store.NewRegistry(env, multi)
-	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: store.NewKeys(env, reg)}
+	keys := store.NewKeys(env, reg)
+	keys.Schema = func() int { return e.schema }
+	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys}
 	if !multi {
 		return nil
 	}

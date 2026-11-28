@@ -49,9 +49,14 @@ type Base struct {
 
 // Registry knows the Bases and issues scopes.
 type Registry struct {
-	env   *Env
-	multi bool
+	env    *Env
+	multi  bool
+	suffix string // the wildcard domain's ".example.com": addresses under it belong to the Organization of their label
 }
+
+// SetDomainSuffix says which domain the Organizations' own addresses are under (the router sets it from bases.host), so
+// that an Organization cannot be given a host name under it that another's label would be.
+func (r *Registry) SetDomainSuffix(suffix string) { r.suffix = suffix }
 
 // NewRegistry returns the Registry; multi says whether the multi_base switch
 // is on (a second Base can be created, and host and handle resolve to it).
@@ -186,6 +191,30 @@ type NewBase struct {
 	Host      string // optional full host name
 	CreatedBy string
 	Now       int64
+	// AllowIDN allows a label or host name in punycode (xn--...), which can look like another's. Off unless asked for.
+	AllowIDN bool
+}
+
+// checkHost refuses a host name that is not a plain domain name, one that is in punycode unless allowed, and one under
+// the wildcard domain that is not the Organization's own label there (that address is another Organization's, or a
+// reserved one's, whatever the Organization asks for). One message for every reason.
+func (r *Registry) checkHost(handle, host string, idn bool) error {
+	if host == "" {
+		return nil
+	}
+	bad := fmt.Errorf("%w: that host name cannot be used for an Organization", ErrConflict)
+	if len(host) > 253 {
+		return bad
+	}
+	for _, l := range strings.Split(host, ".") {
+		if !labelRe.MatchString(l) || len(l) > 63 || (strings.HasPrefix(l, "xn--") && !idn) {
+			return bad
+		}
+	}
+	if r.suffix != "" && (strings.HasSuffix(host, r.suffix) || "."+host == r.suffix) && host != handle+r.suffix {
+		return bad
+	}
+	return nil
 }
 
 var handleRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)
@@ -227,6 +256,12 @@ func (r *Registry) CreateBase(_ context.Context, nb NewBase) (Base, error) {
 		return Base{}, fmt.Errorf("%w: that label cannot be used for an Organization", ErrConflict)
 	}
 	host := strings.ToLower(strings.TrimSpace(nb.Host))
+	if err := r.checkHost(handle, host, nb.AllowIDN); err != nil {
+		return Base{}, err
+	}
+	if strings.HasPrefix(handle, "xn--") && !nb.AllowIDN {
+		return Base{}, fmt.Errorf("%w: that label cannot be used for an Organization", ErrConflict)
+	}
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return Base{}, err

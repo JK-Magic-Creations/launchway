@@ -37,6 +37,7 @@ func NewRouter(reg *Registry, hostPattern string, pathForm bool) (*Router, error
 			return nil, err
 		}
 		rt.suffix = sfx
+		reg.SetDomainSuffix(sfx)
 	}
 	if reg.Multi() && rt.suffix == "" && !pathForm {
 		return nil, fmt.Errorf("several Organizations are on, but neither bases.host (a wildcard domain such as *.example.com) nor bases.path_prefix is set, so no request could be told which Organization it is for")
@@ -79,9 +80,12 @@ func (rt *Router) ScopeForRequest(ctx context.Context, host, path string) (Scope
 		}
 		return sc, rest, nil
 	}
-	// A host that was given to one Organization by name (its own domain) comes first.
-	if sc, err := rt.reg.ScopeForHost(ctx, host); err == nil {
-		return sc, path, nil
+	// A host that was given to one Organization by name (its own domain) is looked up, but never under the wildcard
+	// domain: there the label alone decides, so a host name recorded for one Organization cannot be another's address.
+	if rt.suffix == "" || !strings.HasSuffix(host, rt.suffix) {
+		if sc, err := rt.reg.ScopeForHost(ctx, host); err == nil {
+			return sc, path, nil
+		}
 	}
 	label, ok := "", false
 	if rt.suffix != "" && strings.HasSuffix(host, rt.suffix) {
@@ -125,6 +129,9 @@ func cleanHost(h string) string {
 	}
 	return strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(h, "."), "["), "]")
 }
+
+// PatternSuffix returns the part after the star of a wildcard domain such as *.example.com, and an error if it is not one.
+func PatternSuffix(p string) (string, error) { return patternSuffix(p) }
 
 // IsReservedHandle reports whether a label is one no Organization may take.
 func IsReservedHandle(label string) bool { return reserved[strings.ToLower(label)] }

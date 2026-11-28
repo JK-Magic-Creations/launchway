@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sync"
 )
 
 // DEKRecord is a data key as stored: wrapped by a key-encryption key.
@@ -36,20 +35,9 @@ type Keys struct {
 	env *Env
 	reg *Registry
 
-	once sync.Once
-	old  bool
-}
-
-// legacy reports whether the database is below schema 80, where encryption_deks has no base_id and there are no
-// Organization keys: the keys of the one Organization are then read and written the way every build before did
-// (keys_legacy.go). A database that was migrated stays migrated, so the answer is kept.
-func (k *Keys) legacy() bool {
-	k.once.Do(func() {
-		var n int
-		err := k.env.DB.QueryRow(`SELECT count(base_id) FROM encryption_deks WHERE 1 = 0`).Scan(&n)
-		k.old = err != nil
-	})
-	return k.old
+	// Schema says which schema the database is at (the engine's own, or what the database records). Below SettingsSchema
+	// the key tables have no base_id and there are no Organization keys (keys_legacy.go).
+	Schema func() int
 }
 
 // NewKeys returns the key store on the environment.
@@ -76,6 +64,12 @@ func BindingOrg(sc Scope) string {
 func (k *Keys) scope(ctx context.Context, org string) (Scope, error) {
 	return k.reg.ServiceScope(ctx, baseOf(org))
 }
+
+// SettingsSchema is the schema that gave the key tables their Organization.
+const SettingsSchema = 80
+
+// legacy reports whether the database is below schema 80, from the schema it is at, not from a statement that failed.
+func (k *Keys) legacy() bool { return k.Schema != nil && k.Schema() < SettingsSchema }
 
 // DEK returns a data key as stored.
 func (k *Keys) DEK(ctx context.Context, org, purpose string, version uint32) (DEKRecord, bool, error) {

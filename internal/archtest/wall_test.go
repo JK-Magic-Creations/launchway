@@ -201,7 +201,7 @@ var doors = map[string][]string{
 	"ScopeForRequest": {"internal/api/base_routing.go"},
 	// A background job acting in a named Base, and the loop over all of them.
 	"ServiceScope": {},
-	"ForEachBase":  {},
+	"ForEachBase":  {"internal/settings/service_status.go"},
 }
 
 // TestScopeDoorsAreCalledOnlyFromTheirFiles lists who may obtain a Scope.

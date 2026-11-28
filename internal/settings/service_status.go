@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/redact"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ServerState is what one server last said about the configuration.
@@ -116,19 +118,44 @@ func (s *Service) pruneHistory() {
 	s.mu.Lock()
 	cur, last := s.cur, s.lastPrune
 	s.mu.Unlock()
-	if cur == nil || cur.History.Retain == "" || time.Since(last) < time.Hour {
-		return
-	}
-	d, ok := pipeline.ParseRetain(cur.History.Retain)
-	if !ok {
+	if time.Since(last) < time.Hour {
 		return
 	}
 	s.mu.Lock()
 	s.lastPrune = time.Now()
 	s.mu.Unlock()
-	if n, err := s.eng.PruneConfigHistory(s.eng.LiveScope(), time.Now().Add(-d).UnixMilli()); err != nil {
+	if cur != nil {
+		s.pruneOne(s.eng.LiveScope(), cur.History.Retain)
+	}
+	// Every other Organization keeps its history by its own setting, whatever its status.
+	_ = s.eng.Bases().ForEachBase(context.Background(), func(sc store.Scope) error {
+		if sc == s.eng.LiveScope() {
+			return nil
+		}
+		_, objs, err := s.eng.ConfigSnapshot(sc)
+		if err != nil {
+			return err
+		}
+		c, _, err := Compose(s.boot, objs)
+		if err != nil {
+			return err
+		}
+		s.pruneOne(sc, c.History.Retain)
+		return nil
+	})
+}
+
+func (s *Service) pruneOne(sc store.Scope, retain string) {
+	if retain == "" {
+		return
+	}
+	d, ok := pipeline.ParseRetain(retain)
+	if !ok {
+		return
+	}
+	if n, err := s.eng.PruneConfigHistory(sc, time.Now().Add(-d).UnixMilli()); err != nil {
 		s.log.Warn("could not remove old configuration history", "err", err)
 	} else if n > 0 {
-		s.log.Info("removed configuration history older than the retention setting", "changes", n, "retain", cur.History.Retain)
+		s.log.Info("removed configuration history older than the retention setting", "changes", n, "retain", retain)
 	}
 }
