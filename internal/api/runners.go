@@ -398,7 +398,7 @@ func (s *Server) mayManageRunners(id *identity) bool {
 	if id.limited() && (len(id.scope) > 0 || id.repoAccess != "" || (id.capRole != auth.NoRole && id.capRole < need)) {
 		return false
 	}
-	return max(id.floor, s.cur().Policy.RoleEverywhere(id.User, id.Groups)) >= need
+	return max(id.floor, s.policyOf(id).RoleEverywhere(id.User, id.Groups)) >= need
 }
 
 func (s *Server) manageRefusal() string {

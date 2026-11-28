@@ -111,7 +111,7 @@ func (s *Server) accountSummary(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t := accountTokens{Items: list, MaxDays: s.tokenMaxDays(), DefaultDays: min(defaultTokenDays, s.tokenMaxDays())}
-		if have := s.cur().Policy.RoleAnywhere(id.User, id.Groups); have > auth.NoRole {
+		if have := s.policyOf(id).RoleAnywhere(id.User, id.Groups); have > auth.NoRole {
 			t.YourRole = have.String()
 		}
 		out["tokens"] = t
