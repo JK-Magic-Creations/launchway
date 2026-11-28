@@ -47,7 +47,7 @@ type AppConfigChange struct {
 // the secret is kept.
 type AppConfigKey struct {
 	ID, Project, Service, Environment, Kind, Name, Prefix, SecretHash, CreatedBy, RotatedTo string
-	CreatedAt, ExpiresAt, RevokedAt, LastUsedAt                                       int64
+	CreatedAt, ExpiresAt, RevokedAt, LastUsedAt                                             int64
 }
 
 // AppConfigDelivery is what was last asked of one runtime for one place, and what
