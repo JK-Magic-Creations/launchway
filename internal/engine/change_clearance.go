@@ -655,7 +655,7 @@ func (e *Engine) changeApprovals() []Approval {
 				continue
 			}
 			a := Approval{RunID: c.RunID, Project: c.Repository, RunNumber: c.RunNumber, StepID: c.StepID, Kind: "change", ChangeID: c.ID,
-				Message: fmt.Sprintf("Launch %s to %s: %s change, %s risk (%d)", c.Version, c.Environment, c.Type, c.RiskLevel, c.RiskScore),
+				Message:   fmt.Sprintf("Launch %s to %s: %s change, %s risk (%d)", c.Version, c.Environment, c.Type, c.RiskLevel, c.RiskScore),
 				StartedBy: c.Starter, CommitSubject: c.Why, ShortSHA: c.CommitSHA[:min(len(c.CommitSHA), 8)], Branch: c.Branch,
 				WaitingSince: c.CreatedAt, ApprovalsNeeded: max(c.Needed, 1), Approvals: []ApprovalRecord{}}
 			if perr == nil {

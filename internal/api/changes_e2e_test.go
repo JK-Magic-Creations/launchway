@@ -303,6 +303,9 @@ func TestChangeCalendarAndFreezesOverHTTP(t *testing.T) {
 	if code, body := cal(vic, ""); code != 200 || !strings.Contains(body, "chg_pay") || strings.Contains(body, "chg_web") || !strings.Contains(body, "a freeze on production") {
 		t.Fatalf("a viewer's calendar: %d %s", code, body)
 	}
+	if code, body := cal(ada, "?environment=nowhere"); code != 200 || !strings.Contains(body, `"environments":[]`) {
+		t.Fatalf("a calendar of no Environment is an empty list, not null: %d %s", code, body)
+	}
 	if code, _ := cal(ada, "?from=2026-12-31&to=2026-12-01"); code != 400 {
 		t.Fatalf("a calendar that ends before it starts: %d", code)
 	}

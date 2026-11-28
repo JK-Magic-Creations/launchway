@@ -174,3 +174,7 @@ launchway change calendar --environment production
 **Conflicts.** When a change is made while another change to the same service in the same Environment is still going on, both records say so (`Another change is open here`, and an entry on each timeline). It is a warning: it names the other change and who started it, and blocks nothing.
 
 **The calendar.** `GET /api/v1/change-calendar` and `launchway change calendar` list the changes by day, scheduled and past, with each Environment's window, whether a Launch could go there now, and the freezes. Narrow it by Environment or Project; a person sees the changes of the Repositories they may read.
+
+## The pages {#pages}
+
+**Changes** in the sidebar has the **Calendar** (the Environments with their windows and whether a Launch could go now, the freezes, and the changes by day) and **Change records** (every change, filtered by state). A change's page shows what was launched, why its risk is what it is, who made it and who cleared it (and the commit authors Launchway does not know as people), the evidence, how it went, and its timeline; while it waits for a Clearance it has the buttons to approve or reject. A Project's page links to its changes. **Business applications**, from the Projects list, shows each application with its Projects, the share of its changes in the last 90 days that failed or were rolled back, and its open incidents. The incident pages are at `/incidents`; see [Incidents](incidents.md).

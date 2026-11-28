@@ -24,7 +24,7 @@ describe("sections", () => {
   });
   it("marks the pages that are not built yet", () => {
     expect(section("traffic").tabs.every((t) => t.soon)).toBe(true);
-    expect(section("changes").tabs.every((t) => t.soon)).toBe(true);
+    expect(section("changes").tabs.filter((t) => t.soon).map((t) => t.id)).toEqual(["freezes", "rules", "tickets"]);
     expect(section("activity").tabs.some((t) => t.soon)).toBe(false);
   });
   it("hides what a person may not use", () => {

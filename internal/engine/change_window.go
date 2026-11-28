@@ -202,7 +202,7 @@ type windowView struct {
 
 // EnvironmentChanges lists the Environments with their tier, change setting and window, and whether a Launch could go now.
 func (e *Engine) EnvironmentChanges() []EnvironmentChangeView {
-	var out []EnvironmentChangeView
+	out := []EnvironmentChangeView{}
 	for _, env := range e.Environments() {
 		v := EnvironmentChangeView{Name: env.Name, Tier: env.tier(), Change: env.changeSetting()}
 		if w := env.Window; w != nil {
