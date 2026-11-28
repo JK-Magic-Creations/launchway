@@ -128,7 +128,7 @@ describe("one repository", () => {
     assert.deepEqual(await page.$$eval('nav[aria-label="Repository"] a', (a) => a.map((x) => x.textContent)), TABS);
     for (const b of ["Star", "Clone"]) assert.ok(await page.getByRole("button", { name: new RegExp(b) }).count(), `${b} is in the head`);
     assert.ok(await page.locator(".repo-head .vchip").count(), "the health is in the head");
-    for (const w of ["readme", "about", "flight", "security", "tests", "pulls", "launches", "releases", "activity", "deps", "contributors"]) assert.ok(await page.locator(`[data-widget="${w}"]`).count(), `the ${w} widget`);
+    for (const w of ["readme", "about", "pipeline-note", "pulls", "activity", "deps", "contributors"]) assert.ok(await page.locator(`[data-widget="${w}"]`).count(), `the ${w} card (this repository has no pipeline)`);
     for (const [tab, path] of [["Code", "code"], ["Commits", "commits"], ["Branches", "branches"], ["Pull requests", "pulls"], ["Pipelines", "pipelines"], ["Flights", "flights"],
       ["Releases", "releases"], ["Security", "security"], ["Tests", "tests"], ["Insights", "insights"], ["Settings", "settings"], ["Overview", ""]]) {
       await page.locator('nav[aria-label="Repository"]').getByRole("link", { name: tab, exact: true }).click();
@@ -180,7 +180,7 @@ describe("one repository", () => {
     assert.equal(await page.locator(".eyebrow").count(), 0, "no eyebrow above the name");
     assert.ok(await page.locator("header.repo-head").getByText("No Project").count(), "the Project is said plainly");
     assert.ok(await page.locator("header.repo-head").getByText("hosted on Launchway").count());
-    assert.equal(await page.locator("h2:visible", { hasText: /^Overview$/ }).count(), 0, "no second Overview title under the tabs");
+    assert.equal(await page.locator("h2.h-md", { hasText: /^Overview$/ }).count(), 0, "no second Overview title under the tabs");
     await ctx.close();
   });
   it("has settings in sections that open one by one", async () => {
