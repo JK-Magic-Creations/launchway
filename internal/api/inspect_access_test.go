@@ -21,6 +21,7 @@ func init() {
 		"GET /api/v1/runs/{id}/deployments/{dep}/inspect/describe": {"GET", "/api/v1/runs/{pay}/deployments/dep_x/inspect/describe?pod=p", "", [6]int{401, 404, 403, 404, 404, 404}},
 		"GET /api/v1/runs/{id}/deployments/{dep}/access":           {"GET", "/api/v1/runs/{pay}/deployments/dep_x/access", "", [6]int{401, 404, 404, 404, 404, 404}},
 		"POST /api/v1/runs/{id}/deployments/{dep}/access/sessions": {"POST", "/api/v1/runs/{pay}/deployments/dep_x/access/sessions", `{"kind":"exec","pod":"p"}`, [6]int{401, 404, 403, 404, 404, 404}},
+		"GET /api/v1/access/grants":                                {"GET", "/api/v1/access/grants", "", [6]int{401, 403, 403, 403, 403, 200}},
 		"GET /api/v1/access/sessions":                              {"GET", "/api/v1/access/sessions", "", [6]int{401, 200, 200, 200, 200, 200}},
 		"GET /api/v1/access/sessions/{sid}/stream":                 {"GET", "/api/v1/access/sessions/ins_x/stream", "", [6]int{401, 404, 404, 404, 404, 404}},
 		"POST /api/v1/access/sessions/{sid}/input":                 {"POST", "/api/v1/access/sessions/ins_x/input", `{}`, [6]int{401, 404, 404, 404, 404, 404}},
