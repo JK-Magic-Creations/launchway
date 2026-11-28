@@ -68,12 +68,12 @@ func (s *Server) EnableSigning() {
 	// requires verified commits takes none (the check fails closed).
 	p.Sign = func(ctx context.Context, payload []byte) ([]byte, error) {
 		if !s.liveContext(ctx) {
-			return nil, errors.New("signing is not available in this Organization yet")
+			return nil, signing.ErrNotInOrganization
 		}
 		return svc.SignPayload(ctx, payload)
 	}
 	if s.Forge.Forks != nil {
-		s.Forge.Forks.Sign = svc.SignPayload
+		s.Forge.Forks.Sign = p.Sign
 	}
 	p.Verify = func(ctx context.Context, objs []storage.PushObject) []signing.Result {
 		if !s.liveContext(ctx) {

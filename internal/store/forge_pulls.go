@@ -532,3 +532,11 @@ func noRowsAffected(res sql.Result, err error) error {
 	}
 	return nil
 }
+
+// UnlinkPullRun removes the Organization's links from pull requests to a run that is gone.
+func (p *Pulls) UnlinkPullRun(sc Scope, runID string) error {
+	return p.env.Do(sc, true, func(q *Q) error {
+		_, err := q.Exec(`DELETE FROM pull_runs WHERE base_id = ? AND run_id = ?`, q.Base(), runID)
+		return err
+	})
+}

@@ -37,6 +37,7 @@ func TestUpgradeFromSchema66KeepsEverythingAndAddsTheOverviewTables(t *testing.T
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
+	defer cur.Close()
 	if n := strings.Count(log.String(), "applied a database migration"); n != 1 || !strings.Contains(log.String(), "applied a database migration\" schema=67 ") {
 		t.Errorf("want exactly migration 67 applied:\n%s", log.String())
 	}
@@ -44,20 +45,20 @@ func TestUpgradeFromSchema66KeepsEverythingAndAddsTheOverviewTables(t *testing.T
 	if info, err := cur.Schema(ctx); err != nil || info.Database != 67 || info.Code != 67 || !info.Compatible() {
 		t.Fatalf("%+v %v", info, err)
 	}
-	// The new statements read the old rows. The pull request statements are the wall's (they name base_id, schema 88), so
-	// they run on the current build over the same database.
-	cur.Close()
-	cur = mustOpenAs(t, addr, clk, 0, &syncBuffer{})
-	pulls, err := cur.PullActivity(ctx, []string{"rep1"}, "", 0, 10)
+	// The pull request statements are the wall's (they name base_id, schema 88), so they run on the current build over the
+	// same database.
+	now := mustOpenAs(t, addr, clk, 0, &syncBuffer{}) // a second engine, so the one at schema 67 stays open for the checks below
+	pulls, err := now.PullActivity(ctx, []string{"rep1"}, "", 0, 10)
 	if err != nil || len(pulls) != 4 || pulls[0].Kind != "pull_closed" || pulls[1].Kind != "pull_merged" || pulls[1].Who != "bob" || pulls[3].Kind != "pull_opened" {
 		t.Fatalf("pull activity: %+v %v", pulls, err)
 	}
+	if mine, err := now.PullActivity(ctx, []string{"rep1"}, "bob", 0, 10); err != nil || len(mine) != 1 || mine[0].Kind != "pull_merged" {
+		t.Fatalf("one person's pull activity: %+v %v", mine, err)
+	}
+	now.Close()
 	pushes, err := cur.AuditActivity(ctx, []string{"acme/shop"}, []string{"git.push"}, "", 0, 10)
 	if err != nil || len(pushes) != 1 || pushes[0].Who != "ada" {
 		t.Fatalf("audit activity: %+v %v", pushes, err)
-	}
-	if mine, err := cur.PullActivity(ctx, []string{"rep1"}, "bob", 0, 10); err != nil || len(mine) != 1 || mine[0].Kind != "pull_merged" {
-		t.Fatalf("one person's pull activity: %+v %v", mine, err)
 	}
 	if none, err := cur.AuditActivity(ctx, []string{"acme/shop"}, []string{"git.push"}, "bob", 0, 10); err != nil || len(none) != 0 {
 		t.Fatalf("one person's pushes: %+v %v", none, err)

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,9 +114,6 @@ func TestPullRequestsAreOneOrganizationsOwn(t *testing.T) {
 	if body := g.mustAs(t, "acme", "GET", "/api/v1/repositories/ops/web/pulls/1/conversation", ""); !strings.Contains(body, "comment of acme") || !strings.Contains(body, "review of acme") || strings.Contains(body, "bravo") {
 		t.Errorf("acme's conversation: %s", body)
 	}
-	if body := g.mustAs(t, "acme", "GET", "/api/v1/pulls/inbox", ""); strings.Contains(body, "BRAVO") {
-		t.Errorf("acme's inbox: %s", body)
-	}
 	// A third Organization with no repository has none of it, and answers as a repository that is nowhere.
 	if code, body := g.as(t, "empty", "GET", "/api/v1/repositories/ops/web/pulls", ""); code != 404 {
 		t.Errorf("the empty Organization's list: %d %s", code, body)
@@ -216,5 +215,64 @@ func TestPullRequestsAreOneOrganizationsOwn(t *testing.T) {
 	}
 	if body := g.mustAs(t, "acme", "GET", repo+"/pulls?state=merged", ""); !strings.Contains(body, `"total":0`) {
 		t.Errorf("acme's merged list: %s", body)
+	}
+	// The inbox: the same reviewer (ada, who is signed in in both) is asked to review a pull request of someone else in
+	// each Organization, so only the Organization predicate keeps one's inbox from showing the other's.
+	for _, base := range []string{"acme", "bravo"} {
+		id, err := g.eng.ForgeRows().RepositoryIDByPath(g.scope[base], "ops/web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := g.eng.PullRows().CreatePull(g.scope[base], store.PullNew{ID: "pul_inbox_" + base, RepoID: id, Author: "zed", Title: "INBOX-" + strings.ToUpper(base), SourceBranch: "x", TargetBranch: "main", Labels: "[]",
+			Reviewers: []string{"ada"}}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ mine, other string }{{"acme", "BRAVO"}, {"bravo", "ACME"}} {
+		body := g.mustAs(t, c.mine, "GET", "/api/v1/pulls/inbox", "")
+		if !strings.Contains(body, "INBOX-"+strings.ToUpper(c.mine)) || strings.Contains(body, "INBOX-"+c.other) {
+			t.Errorf("%s's inbox: %s", c.mine, body)
+		}
+	}
+}
+
+// The gate that decides whether a pipeline of a pull request may start fails closed: from a context with no Organization
+// (the project poller's) it works for the Organization the server runs on, and a hosted repository's pull request it
+// cannot read is one that waits.
+func TestForkGateFailsClosedAndWorksWithoutAnOrganizationInTheContext(t *testing.T) {
+	g := newWallGit(t)
+	f, sc := g.eng.ForgeRows(), g.eng.LiveScope()
+	addr := g.srv.URL + "/git/ops/web.git"
+	con, err := f.ConnectionByName(sc, "launchway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CreateRepository(sc, store.RepositoryRow{ID: "rep_l", ConnectionID: con.ID, Home: "ops", Name: "web", Path: "ops/web", DefaultBranch: "main", Visibility: "private", CloneHTTPS: addr, CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CreateRepository(sc, store.RepositoryRow{ID: "rep_fork", ConnectionID: con.ID, Home: "bob", Name: "web", Path: "bob/web", DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	p := g.eng.PullRows()
+	if _, _, err := p.CreatePull(sc, store.PullNew{ID: "pul_1", RepoID: "rep_l", Author: "ada", Title: "own", SourceBranch: "a", TargetBranch: "main", Labels: "[]"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.CreatePull(sc, store.PullNew{ID: "pul_2", RepoID: "rep_l", SourceRepo: "rep_fork", Author: "mallory", Title: "from a fork", SourceBranch: "a", TargetBranch: "main", Labels: "[]"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background() // no Organization, as the poller's
+	if v := g.api.forkGate(ctx, "", addr, 1, ""); v.Fork || v.Wait != "" {
+		t.Errorf("a pull request of the repository itself: %+v", v)
+	}
+	if v := g.api.forkGate(ctx, "", addr, 2, ""); !v.Fork || v.Wait == "" {
+		t.Errorf("a pull request from a fork by someone with nothing merged: %+v", v)
+	}
+	// A hosted repository's pull request that cannot be read (there is none of that number) waits.
+	if v := g.api.forkGate(ctx, "", addr, 99, ""); !v.Fork || v.Wait == "" {
+		t.Errorf("an unreadable pull request ran: %+v", v)
+	}
+	// An address that is not a hosted repository is not a fork's.
+	if v := g.api.forkGate(ctx, "", "https://example.org/other/repo.git", 1, ""); v.Fork || v.Wait != "" {
+		t.Errorf("a repository this server does not host: %+v", v)
 	}
 }

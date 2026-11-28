@@ -21,6 +21,9 @@ type DB = store.CtxDB
 // Errors; test with errors.Is.
 var (
 	ErrNotFound = errors.New("no such signing key")
+	// ErrNotInOrganization is what signing says in an Organization other than the one the server runs on: the keys are
+	// the installation's own until stage S2. It is a decision, not a failure, so nobody records it as one.
+	ErrNotInOrganization = errors.New("signing is not available in this Organization yet")
 	ErrExists   = errors.New("that key is already registered")
 	ErrInvalid  = errors.New("invalid signing key")
 )
