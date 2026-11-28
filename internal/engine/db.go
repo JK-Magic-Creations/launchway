@@ -1449,7 +1449,7 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		}
 		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(7123401)`)
 	}
-	if _, err := d.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+	if err := prepareMeta(d, known, log); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {
@@ -1463,7 +1463,7 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		log.Info("applied a database migration", "schema", applied, "compatibility", migrations[applied-1].compat.String(),
 			"minimum", minimumFor(applied))
 	}
-	info, err := readSchema(d)
+	info, err := readSchemaRepaired(d, known, log)
 	if err != nil {
 		return info, err
 	}

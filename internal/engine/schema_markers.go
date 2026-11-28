@@ -82,6 +82,7 @@ var schemaMarkers = []schemaMarker{
 	schemaMarkersHistory,
 	schemaMarkersAuditChain,
 	schemaMarkersDashboards,
+	schemaMarkersExpressions,
 }
 
 func init() { schemaMarkers = append(schemaMarkers, schemaMarkersInventory...) }
@@ -204,7 +205,10 @@ func schemaMarkerMissing(missing []missingSchemaMarker) string {
 
 func schemaMarkerRefusal(recorded int, missing []missingSchemaMarker) string {
 	return fmt.Sprintf("database schema check failed: recorded schema %d does not match its tables and columns: %s. "+
-		"Restore the database from a known-good backup, or recreate only the listed objects with the corresponding migration SQL in internal/engine/db.go; "+
+		"On every start Launchway first repairs migrations that an earlier build recorded without running (empty stand-ins, schema %d and later): "+
+		"it creates the missing tables, indexes and columns of a listed schema with that migration's own statements, never dropping or changing data, and logs each repair "+
+		"(\"repaired a migration\"). This one was not repaired: see the earlier \"could not repair\" log line for the reason. "+
+		"Restore the database from a known-good backup, or recreate only the listed objects with the corresponding migration SQL in internal/engine (schemaNN.go); "+
 		"do not change meta.schema_version to hide the mismatch. To start anyway, set %s=1 (unsafe: runs may fail later)",
-		recorded, schemaMarkerMissing(missing), schemaCheckSkipEnv)
+		recorded, schemaMarkerMissing(missing), schemaRepairFrom, schemaCheckSkipEnv)
 }

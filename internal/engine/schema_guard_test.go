@@ -32,8 +32,11 @@ func TestSchemaGuardRefusesIncompleteDatabase(t *testing.T) {
 		"schema 18 (richer test reports and coverage): missing table coverage_files; "+
 		"schema 19 (verify and ai steps): missing column steps.kind; "+
 		"schema 44 (per-test statistics and flaky digests): missing columns coverage_files.covered_lines, coverage_files.missed_lines. "+
-		"Restore the database from a known-good backup, or recreate only the listed objects with the corresponding migration SQL in internal/engine/db.go; "+
-		"do not change meta.schema_version to hide the mismatch. To start anyway, set LAUNCHWAY_SKIP_SCHEMA_CHECK=1 (unsafe: runs may fail later)", len(migrations))
+		"On every start Launchway first repairs migrations that an earlier build recorded without running (empty stand-ins, schema %d and later): "+
+		"it creates the missing tables, indexes and columns of a listed schema with that migration's own statements, never dropping or changing data, and logs each repair "+
+		"(\"repaired a migration\"). This one was not repaired: see the earlier \"could not repair\" log line for the reason. "+
+		"Restore the database from a known-good backup, or recreate only the listed objects with the corresponding migration SQL in internal/engine (schemaNN.go); "+
+		"do not change meta.schema_version to hide the mismatch. To start anyway, set LAUNCHWAY_SKIP_SCHEMA_CHECK=1 (unsafe: runs may fail later)", len(migrations), schemaRepairFrom)
 	if err == nil || err.Error() != want {
 		t.Fatalf("opening an incomplete database:\n got: %v\nwant: %s", err, want)
 	}
