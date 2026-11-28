@@ -8114,7 +8114,7 @@ paths:
             x-launchway-audit: config.define
     /api/v1/projects/{name}/applications/{service}/config/values/{setting}:
         put:
-            description: 'Sets or unsets a value: {environment, zone, owner (application or repository), value, unset, reason}. Checked against the rules. 202 and waiting when a protected environment holds an advance for approval.'
+            description: 'Sets a value, or removes it (unset): {environment, zone, owner (application or repository), value, unset, reason}. Checked against the rules. 202 and waiting when a protected environment holds an advance for approval.'
             operationId: put_api_v1_projects_name_applications_service_config_values_setting
             parameters:
                 - in: path
@@ -8150,7 +8150,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'Sets or unsets a value: {environment, zone, owner (application or repository), value, unset, reason}.'
+            summary: 'Sets a value, or removes it (unset): {environment, zone, owner (application or repository), value, unset, reason}.'
             tags:
                 - projects
             x-launchway-access: project-operator
