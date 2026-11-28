@@ -124,7 +124,7 @@ export function StepPage({ library, name }: { library: string; name: string }) {
         {data.used_by.length === 0 ? <p className="faint">No Repository you may see has run it.</p> : (
           <ul>{data.used_by.map((u) => (
             <li key={u.project + u.commit}>
-              <Link href={`/code/${encodeURIComponent(u.project)}`}>{u.project}</Link> at <Mono>{u.commit.slice(0, 8)}</Mono>, {u.runs} {u.runs === 1 ? "run" : "runs"}
+              <Link href={`/projects/${encodeURIComponent(u.project)}`}>{u.project}</Link> at <Mono>{u.commit.slice(0, 8)}</Mono>, {u.runs} {u.runs === 1 ? "run" : "runs"}
               {u.newest && <> ({u.newest} is newer{u.widens ? " and asks for more" : ""})</>}
             </li>
           ))}</ul>

@@ -296,7 +296,7 @@ export function DeploymentPanel({ run, step }: { run: RunDetail; step: StepView 
         <dd>{d.holding ? terms().say(`Holds ${d.environment}'s lock for ${d.service}: other {runs} wait until it is done.`) : `Does not hold ${d.environment}'s lock${d.verdict ? " (released when it ended)" : ""}.`}</dd>
         <dt>Opened</dt><dd>{clock(d.opened_at)}{d.deployed_at ? <SpanFaint>, deployed {clock(d.deployed_at)}</SpanFaint> : null}</dd>
       </dl>
-      <p className="dep-launch"><Link href={`/runs/${run.id}/launch/${d.id}`}>Open this Launch</Link> <SpanFaint>{P.t18}</SpanFaint></p>
+      <p className="dep-launch"><Link href={`/runs/${run.id}?launch=${encodeURIComponent(d.id)}`}>Open this Launch</Link> <SpanFaint>{P.t18}</SpanFaint></p>
       <Observed d={d} now={now} />
       <DeploymentControls run={run} d={d} now={now} />
       <DeploymentRollback d={d} />

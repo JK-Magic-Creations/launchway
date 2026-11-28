@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { sidebarGroups } from "./sidebar";
 import { me } from "../test/fixtures";
 import { breadcrumbs, tabOn, locate, NO_FACTS, pageTitle, redirectFor, sectionOf, SECTIONS, visibleSections, visibleTabs, section, MOVED, type Facts } from "./model";
 
@@ -136,6 +137,27 @@ describe("old addresses", () => {
   });
   it("only moves to addresses that have a page", () => {
     for (const [, to] of MOVED) expect(locate(to), to).not.toBeNull();
+  });
+});
+
+describe("tab targets", () => {
+  it("every tab of every section has a page or a redirect", () => {
+    const moved = new Set(MOVED.map(([from]) => from));
+    for (const s of SECTIONS) for (const t of s.tabs) {
+      const path = t.href.split("?")[0]!;
+      expect(locate(path) !== null || moved.has(path), `${s.id}/${t.id} -> ${t.href}`).toBe(true);
+    }
+  });
+  it("every sidebar item has a page or a redirect", () => {
+    const moved = new Set(MOVED.map(([from]) => from));
+    for (const g of sidebarGroups()) for (const i of g.items) {
+      const path = i.href.split("?")[0]!;
+      expect(locate(path) !== null || moved.has(path), `${g.id}/${i.id} -> ${i.href}`).toBe(true);
+    }
+  });
+  it("renders /settings/security as a page with a title", () => {
+    expect(locate("/settings/security")).not.toBeNull();
+    expect(pageTitle("/settings/security")).toBe("Security · Launchway");
   });
 });
 
