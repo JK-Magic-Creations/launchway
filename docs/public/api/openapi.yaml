@@ -4414,7 +4414,7 @@ paths:
             x-launchway-access: signed-in
     /api/v1/inventory:
         get:
-            description: 'The Squadrons as application services: owner, support group, business application, CMDB id, PCI scope, how many Flights and components, health; the business applications; the CMDB connection; how many components no Squadron holds and how many differences wait. Makes the built-in inventory first when it is over ten minutes old.'
+            description: 'The Projects as application services: owner, support group, business application, CMDB id, PCI scope, how many Repositories and components, health; the business applications; the CMDB connection; how many components no Project holds and how many differences wait. Makes the built-in inventory first when it is over ten minutes old.'
             operationId: get_api_v1_inventory
             responses:
                 "200":
@@ -4431,13 +4431,13 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'The Squadrons as application services: owner, support group, business application, CMDB id, PCI scope, how many Flights and components, health; the business applications; the CMDB connection; how many components no Squadron holds and how many differences wait.'
+            summary: 'The Projects as application services: owner, support group, business application, CMDB id, PCI scope, how many Repositories and components, health; the business applications; the CMDB connection; how many components no Project holds and how many differences wait.'
             tags:
                 - inventory
             x-launchway-access: signed-in
     /api/v1/inventory/components:
         get:
-            description: The components with their Squadrons, home, CMDB id and allowed Airfields; project limits to one Squadron, unassigned=1 to those no Squadron holds.
+            description: The components with their Projects, home, CMDB id and allowed environments; project limits to one Project, unassigned=1 to those no Project holds.
             operationId: get_api_v1_inventory_components
             responses:
                 "200":
@@ -4454,13 +4454,13 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: The components with their Squadrons, home, CMDB id and allowed Airfields; project limits to one Squadron, unassigned=1 to those no Squadron holds.
+            summary: The components with their Projects, home, CMDB id and allowed environments; project limits to one Project, unassigned=1 to those no Project holds.
             tags:
                 - inventory
             x-launchway-access: signed-in
     /api/v1/inventory/components/{id}:
         put:
-            description: Sets cmdb_id and allowed_environments (names or patterns; an empty list removes the limit). An administrator or the owner of its home Squadron. A Launch of its Flight to another Airfield fails at the deploy step.
+            description: Sets cmdb_id and allowed_environments (names or patterns; an empty list removes the limit). An administrator or the owner of its home Project. A Launch of its Repository to another environment fails at the deploy step.
             operationId: put_api_v1_inventory_components_id
             parameters:
                 - in: path
@@ -4493,7 +4493,7 @@ paths:
             x-launchway-audit: inventory.component.set
     /api/v1/inventory/components/{id}/assign:
         post:
-            description: '{"project", "home"} puts a component under a Squadron. An administrator or that Squadron''s owner.'
+            description: '{"project", "home"} puts a component under a Project. An administrator or that Project''s owner.'
             operationId: post_api_v1_inventory_components_id_assign
             parameters:
                 - in: path
@@ -4519,14 +4519,14 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: '{"project", "home"} puts a component under a Squadron.'
+            summary: '{"project", "home"} puts a component under a Project.'
             tags:
                 - inventory
             x-launchway-access: signed-in
             x-launchway-audit: inventory.component.assign
     /api/v1/inventory/components/{id}/suggestions:
         get:
-            description: The Squadrons a component might belong to, best first, each with its reason.
+            description: The Projects a component might belong to, best first, each with its reason.
             operationId: get_api_v1_inventory_components_id_suggestions
             parameters:
                 - in: path
@@ -4551,7 +4551,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: The Squadrons a component might belong to, best first, each with its reason.
+            summary: The Projects a component might belong to, best first, each with its reason.
             tags:
                 - inventory
             x-launchway-access: signed-in
@@ -4694,7 +4694,7 @@ paths:
             x-launchway-audit: inventory.connection.set
     /api/v1/inventory/import:
         post:
-            description: '{"cmdb_id", "name"} makes a Squadron from an application service and binds it.'
+            description: '{"cmdb_id", "name"} makes a Project from an application service and binds it.'
             operationId: post_api_v1_inventory_import
             parameters:
                 - $ref: '#/components/parameters/Csrf'
@@ -4713,14 +4713,14 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: '{"cmdb_id", "name"} makes a Squadron from an application service and binds it.'
+            summary: '{"cmdb_id", "name"} makes a Project from an application service and binds it.'
             tags:
                 - inventory
             x-launchway-access: admin
             x-launchway-audit: inventory.import
     /api/v1/inventory/incidents/{id}/close:
         post:
-            description: Closes an incident. An administrator or the owner of its Squadron.
+            description: Closes an incident. An administrator or the owner of its Project.
             operationId: post_api_v1_inventory_incidents_id_close
             parameters:
                 - in: path
@@ -4834,7 +4834,7 @@ paths:
             x-launchway-audit: inventory.rule.delete
     /api/v1/inventory/services:
         get:
-            description: The application services the CMDB holds, each with the Squadron it is bound to.
+            description: The application services the CMDB holds, each with the Project it is bound to.
             operationId: get_api_v1_inventory_services
             responses:
                 "200":
@@ -4851,7 +4851,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: The application services the CMDB holds, each with the Squadron it is bound to.
+            summary: The application services the CMDB holds, each with the Project it is bound to.
             tags:
                 - inventory
             x-launchway-access: admin
@@ -19342,7 +19342,7 @@ paths:
             x-launchway-access: signed-in
     /api/v1/units/{name}/changes:
         post:
-            description: 'Ties a change record to the Squadron; file: true opens it in the CMDB in charge. An administrator or the owner.'
+            description: 'Ties a change record to the Project; file: true opens it in the CMDB in charge. An administrator or the owner.'
             operationId: post_api_v1_units_name_changes
             parameters:
                 - in: path
@@ -19368,14 +19368,14 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'Ties a change record to the Squadron; file: true opens it in the CMDB in charge.'
+            summary: 'Ties a change record to the Project; file: true opens it in the CMDB in charge.'
             tags:
                 - units
             x-launchway-access: signed-in
             x-launchway-audit: inventory.change.add
     /api/v1/units/{name}/evidence:
         get:
-            description: 'An evidence pack for from and to (dates; at most 400 days, default 90): a zip with a manifest of hashes (default) or format=ndjson. An administrator or the Squadron''s owner.'
+            description: 'An evidence pack for from and to (dates; at most 400 days, default 90): a zip with a manifest of hashes (default) or format=ndjson. An administrator or the Project''s owner.'
             operationId: get_api_v1_units_name_evidence
             parameters:
                 - in: path
@@ -19407,7 +19407,7 @@ paths:
             x-launchway-audit: inventory.evidence.export
     /api/v1/units/{name}/incidents:
         post:
-            description: 'Ties an incident to the Squadron, a component and the change it was likely caused by; file: true opens it in the CMDB in charge.'
+            description: 'Ties an incident to the Project, a component and the change it was likely caused by; file: true opens it in the CMDB in charge.'
             operationId: post_api_v1_units_name_incidents
             parameters:
                 - in: path
@@ -19433,14 +19433,14 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'Ties an incident to the Squadron, a component and the change it was likely caused by; file: true opens it in the CMDB in charge.'
+            summary: 'Ties an incident to the Project, a component and the change it was likely caused by; file: true opens it in the CMDB in charge.'
             tags:
                 - units
             x-launchway-access: signed-in
             x-launchway-audit: inventory.incident.add
     /api/v1/units/{name}/inventory:
         get:
-            description: 'One Squadron''s inventory: facts, components (those of Flights the caller may read), the table of what is launched in each Airfield and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days.'
+            description: 'One Project''s inventory: facts, components (those of Repositories the caller may read), the table of what is launched in each environment and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days.'
             operationId: get_api_v1_units_name_inventory
             parameters:
                 - in: path
@@ -19465,7 +19465,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'One Squadron''s inventory: facts, components (those of Flights the caller may read), the table of what is launched in each Airfield and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days.'
+            summary: 'One Project''s inventory: facts, components (those of Repositories the caller may read), the table of what is launched in each environment and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days.'
             tags:
                 - units
             x-launchway-access: signed-in
@@ -19504,7 +19504,7 @@ paths:
             x-launchway-audit: project.create_in_unit
     /api/v1/units/{name}/service:
         put:
-            description: Sets owner, support_group, business_application, cmdb_id, pci_scope and organization (a field left out stays). An administrator or the Squadron's owner; 409 if another Squadron has the application service id.
+            description: Sets owner, support_group, business_application, cmdb_id, pci_scope and organization (a field left out stays). An administrator or the Project's owner; 409 if another Project has the application service id.
             operationId: put_api_v1_units_name_service
             parameters:
                 - in: path
