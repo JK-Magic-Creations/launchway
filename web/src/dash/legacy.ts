@@ -42,9 +42,15 @@ export function narrow<T>(c: { project: string; branch: string }, list: T[], pro
   return list.filter((t) => (!c.project || project(t) === c.project) && (!c.branch || !branch || branch(t) === c.branch));
 }
 
-/** What the Needs you card lists for a viewing and a Repository: the server's answer narrowed, and the entries set aside. */
+/** What the Needs you card lists for a viewing and a Repository: the server's answer narrowed, and the entries set aside. A
+ * Clearance is not listed here: the Clearances widget has them (the page sentence counts them apart, as `waiting`). */
 export function narrowNeeds(data: HomeAnswer, scope: WidgetScope, project: string, me: Me) {
-  return { list: narrow({ project, branch: "" }, byScope(scope, me, data.needs, (n) => n.project), (n) => n.project), setAside: byScope(scope, me, data.dismissed, (n) => n.project) };
+  const mine = byScope(scope, me, data.needs, (n) => n.project);
+  return {
+    list: narrow({ project, branch: "" }, mine.filter((n) => n.kind !== "decision"), (n) => n.project),
+    waiting: narrow({ project, branch: "" }, mine.filter((n) => n.kind === "decision"), (n) => n.project).length,
+    setAside: byScope(scope, me, data.dismissed, (n) => n.project).filter((n) => n.kind !== "decision"),
+  };
 }
 
 /** What only the browser can read: an unhealthy application, a runner that does not answer. Under Mine only an administrator sees them. */

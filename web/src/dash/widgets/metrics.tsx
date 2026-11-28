@@ -9,7 +9,7 @@ export default defineWidget<{ cur: InsightDelivery | null; prev: InsightDelivery
   title: "Delivery metrics",
   question: "How fast and how safely do we deliver?",
   sizes: ["l", "m"],
-  levels: ["home"],
+  levels: ["home", "project", "application", "environment"],
   controls: { period: true, filters: ["repository"] },
   live: ["launch"],
   every: 60000, // a Launch changes the numbers; without the live channel, once a minute

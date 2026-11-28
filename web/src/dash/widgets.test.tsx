@@ -63,16 +63,14 @@ describe("Needs you", () => {
     expect(screen.queryByText("Nothing needs you.")).toBeNull();
   });
 
-  it("gives a Clearance its own name, one main button (Review), and Snooze and Set aside in the menu", async () => {
-    answer.needs = [{ key: "decision:run_2/approve", kind: "decision", tone: "warn", project: "shop-web", title: "Waiting for a decision: Release shop-web", why: "Paused.", do: "Review", since: 1000, href: "/runs/run_2?step=approve" }];
+  it("does not repeat a Clearance: the Clearances widget lists them, so Needs you leaves them out of the list and the count", async () => {
+    answer.needs = [{ key: "decision:run_2/approve", kind: "decision", tone: "warn", project: "shop-web", title: "Waiting for a decision: Release shop-web", why: "Paused.", do: "Review", since: 1000, href: "/runs/run_2?step=approve" }, failed()];
+    answer.dismissed = [{ ...answer.needs[0], key: "decision:run_9/approve" }];
     draw(needs);
-    const row = (await screen.findByText("Release shop-web")).closest("li") as HTMLElement;
-    expect(within(row).queryByText(/Waiting for a decision/)).toBeNull();
-    expect(within(row).getByText(/Clearance · Paused\./)).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: /^Review/ })).toHaveClass("btn-primary");
-    expect(within(row).queryByRole("button", { name: "Snooze a day" })).toBeNull();
-    await userEvent.click(within(row).getByRole("button", { name: /^More for / }));
-    expect(within(row).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Snooze a day", "Set aside"]);
+    expect(await screen.findByText(/#7 of shop-api failed on main/)).toBeInTheDocument();
+    expect(screen.queryByText(/Release shop-web/)).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveTextContent("Needs you 1");
+    expect(screen.queryByRole("button", { name: /Show set aside/ })).toBeNull();
   });
 
   it("makes Re-run failed steps the main button of a failed Flight the person may operate, with See why in the menu", async () => {
