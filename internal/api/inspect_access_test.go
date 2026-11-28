@@ -27,13 +27,14 @@ func init() {
 		"DELETE /api/v1/access/sessions/{sid}":                     {"DELETE", "/api/v1/access/sessions/ins_x", "", [6]int{401, 404, 404, 404, 404, 404}},
 		"GET /api/v1/access/sessions/{sid}/recording":              {"GET", "/api/v1/access/sessions/ins_x/recording", "", [6]int{401, 403, 403, 403, 403, 404}},
 		"POST /api/runner/v1/deploy/access-input":                  {"POST", "/api/runner/v1/deploy/access-input", "{}", [6]int{401, 401, 401, 401, 401, 401}},
-		"GET /access/f/{token}/{path...}":                          {"GET", "/access/f/bad.zz.bad/x", "", [6]int{404, 404, 404, 404, 404, 404}},
-		"HEAD /access/f/{token}/{path...}":                         {"HEAD", "/access/f/bad.zz.bad/x", "", [6]int{404, 404, 404, 404, 404, 404}},
-		"POST /access/f/{token}/{path...}":                         {"POST", "/access/f/bad.zz.bad/x", "{}", [6]int{404, 404, 404, 404, 404, 404}},
-		"PUT /access/f/{token}/{path...}":                          {"PUT", "/access/f/bad.zz.bad/x", "{}", [6]int{404, 404, 404, 404, 404, 404}},
-		"PATCH /access/f/{token}/{path...}":                        {"PATCH", "/access/f/bad.zz.bad/x", "{}", [6]int{404, 404, 404, 404, 404, 404}},
-		"DELETE /access/f/{token}/{path...}":                       {"DELETE", "/access/f/bad.zz.bad/x", "", [6]int{404, 404, 404, 404, 404, 404}},
-		"OPTIONS /access/f/{token}/{path...}":                      {"OPTIONS", "/access/f/bad.zz.bad/x", "", [6]int{404, 404, 404, 404, 404, 404}},
+		"GET /access/f/start/{token}":                              {"GET", "/access/f/start/bad.zz.bad", "", [6]int{404, 404, 404, 404, 404, 404}},
+		"GET /access/f/s/{sid}/{path...}":                          {"GET", "/access/f/s/ins_x/x", "", [6]int{403, 403, 403, 403, 403, 403}},
+		"HEAD /access/f/s/{sid}/{path...}":                         {"HEAD", "/access/f/s/ins_x/x", "", [6]int{403, 403, 403, 403, 403, 403}},
+		"POST /access/f/s/{sid}/{path...}":                         {"POST", "/access/f/s/ins_x/x", "{}", [6]int{403, 403, 403, 403, 403, 403}},
+		"PUT /access/f/s/{sid}/{path...}":                          {"PUT", "/access/f/s/ins_x/x", "{}", [6]int{403, 403, 403, 403, 403, 403}},
+		"PATCH /access/f/s/{sid}/{path...}":                        {"PATCH", "/access/f/s/ins_x/x", "{}", [6]int{403, 403, 403, 403, 403, 403}},
+		"DELETE /access/f/s/{sid}/{path...}":                       {"DELETE", "/access/f/s/ins_x/x", "", [6]int{403, 403, 403, 403, 403, 403}},
+		"OPTIONS /access/f/s/{sid}/{path...}":                      {"OPTIONS", "/access/f/s/ins_x/x", "", [6]int{403, 403, 403, 403, 403, 403}},
 	} {
 		permissionTable[k] = v
 	}

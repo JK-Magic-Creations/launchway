@@ -12,13 +12,14 @@ A gap is something an interface lacks today; the number may only go down. An exe
 |---|---|---|---|---|
 | `GET /.well-known/launchway/signing-key.pub` | `get_signing_installation_key` | `signing installation-key` | — | exempt: the same public key as a plain file at a fixed address, for allowed-signers files and anyone verifying without signing in |
 | `GET /.well-known/oauth-protected-resource/mcp` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
-| `DELETE /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
-| `GET /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
-| `HEAD /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
-| `OPTIONS /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
-| `PATCH /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
-| `POST /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
-| `PUT /access/f/{token}/{path...}` | — | — | — | exempt: the browser address of a pod's port: its signature is the permission, for one session |
+| `DELETE /access/f/s/{sid}/{path...}` | — | — | — | exempt: a pod's port in the browser: the session's own cookie is the permission, checked again every minute |
+| `GET /access/f/s/{sid}/{path...}` | — | — | — | exempt: a pod's port in the browser: the session's own cookie is the permission, checked again every minute |
+| `HEAD /access/f/s/{sid}/{path...}` | — | — | — | exempt: a pod's port in the browser: the session's own cookie is the permission, checked again every minute |
+| `OPTIONS /access/f/s/{sid}/{path...}` | — | — | — | exempt: a pod's port in the browser: the session's own cookie is the permission, checked again every minute |
+| `PATCH /access/f/s/{sid}/{path...}` | — | — | — | exempt: a pod's port in the browser: the session's own cookie is the permission, checked again every minute |
+| `POST /access/f/s/{sid}/{path...}` | — | — | — | exempt: a pod's port in the browser: the session's own cookie is the permission, checked again every minute |
+| `PUT /access/f/s/{sid}/{path...}` | — | — | — | exempt: a pod's port in the browser: the session's own cookie is the permission, checked again every minute |
+| `GET /access/f/start/{token}` | — | — | — | exempt: the one-time start address of a pod's port in the browser: it is used once and sets a cookie for that one session |
 | `POST /api/runner/v1/artifacts/begin` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `PUT /api/runner/v1/artifacts/chunk` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |
 | `POST /api/runner/v1/artifacts/commit` | — | — | — | exempt: the runner protocol: only runners call it, with their own credentials |

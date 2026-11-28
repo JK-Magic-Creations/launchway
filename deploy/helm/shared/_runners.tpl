@@ -393,7 +393,7 @@ spec:
 {{- $ins := dict "read" ($in.read | default false) "logs" (and $in.read $in.logs | default false) "control" (and $in.read (not (empty $in.controlWorkloads)) | default false) -}}
 {{- if and $in.exec (not (empty $in.read)) }}{{ $_ := set $ins "exec" true }}{{ end -}}
 {{- if and $in.forward (not (empty $in.read)) }}{{ $_ := set $ins "forward" true }}{{ end -}}
-{{- if and $in.debug (not (empty $in.read)) (not (empty $in.debugImages)) }}{{ $_ := set $ins "debug" true }}{{ $_ := set $ins "debug_images" $in.debugImages }}{{ end -}}
+{{- if and $in.debug (not (empty $in.read)) (not (empty $in.debugImages)) }}{{ $_ := set $ins "debug" true }}{{ $_ := set $ins "debug_images" $in.debugImages }}{{ if $in.debugAsRoot }}{{ $_ := set $ins "debug_as_root" true }}{{ end }}{{ end -}}
 {{- $_ := set $target "inspect" $ins }}
 {{- end -}}
 {{- $file := dict "server" .server "data" "/var/lib/launchway-runner" "secrets" ($r.secretStores | default dict) "deploy" (dict "targets" (dict $r.target $target) "repos" $r.repos) -}}

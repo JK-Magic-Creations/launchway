@@ -166,6 +166,7 @@
         "inspect": {
           "controlWorkloads": true,
           "debug": true,
+          "debugAsRoot": true,
           "debugImages": true,
           "exec": true,
           "forward": true,

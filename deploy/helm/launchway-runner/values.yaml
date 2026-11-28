@@ -443,9 +443,12 @@ deployRunner:
       exec: false
       forward: false
       debug: false
-      # -- The images a debug container may use, exactly as written; none means debug containers
-      # are refused even when debug is on.
+      # -- The images a debug container may use, exactly as written and pinned by digest
+      # (name@sha256:...); none means debug containers are refused even when debug is on.
       debugImages: []
+      # -- Let a debug container run as root. By default it must not: the pod refuses an image
+      # that would.
+      debugAsRoot: false
   # -- A ValidatingAdmissionPolicy (Kubernetes 1.30 or newer) letting the launch Station change
   # only an Application's operation and refresh annotation, never its spec.
   admissionPolicy:

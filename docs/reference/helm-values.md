@@ -573,7 +573,8 @@ runs a release that knows them, and take them out before rolling back to one tha
 | `delivery.deployRunner.rbac.inspect.exec` | boolean | `false` | Create on pods/exec in the rollout namespaces: a shell in a delivery's pods. Sets `inspect.exec` in the runner's file. Needs `inspect.read`. Grant it only where people may be given a shell |
 | `delivery.deployRunner.rbac.inspect.forward` | boolean | `false` | Create on pods/portforward: a pod's port in the browser or on a laptop. Sets `inspect.forward`. Needs `inspect.read` |
 | `delivery.deployRunner.rbac.inspect.debug` | boolean | `false` | Update on pods/ephemeralcontainers and create on pods/attach: debug containers. Sets `inspect.debug`. Needs `inspect.read` and `debugImages` |
-| `delivery.deployRunner.rbac.inspect.debugImages` | list | `[]` | The images a debug container may use, exactly as written; with none, debug containers are refused |
+| `delivery.deployRunner.rbac.inspect.debugImages` | list | `[]` | The images a debug container may use, exactly as written and pinned by digest (`name@sha256:...`); with none, debug containers are refused |
+| `delivery.deployRunner.rbac.inspect.debugAsRoot` | boolean | `false` | Let a debug container run as root (sets `inspect.debug_as_root`). By default it must not |
 | `delivery.deployRunner.admissionPolicy.enabled` | boolean | `true` | A ValidatingAdmissionPolicy (Kubernetes 1.30 or newer) letting the deploy runner change only an Application's operation and refresh annotation |
 | `delivery.deployRunner.poolToken.existingSecret` | string | `""` | A Secret holding the pool token. Empty: made by the install hook Job if absent and kept on upgrade |
 | `delivery.deployRunner.poolToken.existingSecretKey` | string | `token` | |

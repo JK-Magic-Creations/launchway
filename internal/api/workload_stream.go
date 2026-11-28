@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -64,6 +65,7 @@ func (s *Server) sessionStreamH(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.longLived(r)
 	defer cancel()
 	defer func() { s.finishSession(info, "the person left") }()
+	record := info.Kind != engine.InspectForward && s.cur().Workload.LimitsOrDefault().Record
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -84,6 +86,9 @@ func (s *Server) sessionStreamH(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(chunks) > 0 {
 			_ = rc.Flush()
+			if !record {
+				s.Engine.TrimSessionOutput(info.ID, after) // nothing records it, so what was shown is not kept
+			}
 		}
 		if len(chunks) == 0 && (state == engine.InspectDone || state == engine.InspectFailed || state == engine.InspectCanceled) {
 			end, _ := json.Marshal(map[string]any{"state": state, "error": why})
@@ -146,18 +151,20 @@ func (s *Server) sessionCloseH(w http.ResponseWriter, r *http.Request) {
 
 // sessionRecordingH returns a session's recording (asciicast v2). Only an
 // administrator may; the person's own session is not enough, because what
-// a shell showed can be what the Airfield protects.
+// a shell showed can be what the Airfield protects. It is found by the
+// session's id, so it is there after the session's own record is gone.
 func (s *Server) sessionRecordingH(w http.ResponseWriter, r *http.Request) {
-	info, err := s.Engine.SessionOf(r.PathValue("sid"))
+	sid := r.PathValue("sid")
+	setAudit(r, sid, "read the recording of session "+sid)
+	key, err := s.Engine.RecordingOf(sid)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	setAudit(r, info.RunID+"/"+info.Deployment, "read the recording of session "+info.ID)
-	rd, err := s.Engine.OpenAccessRecording(r.Context(), engine.RecordingKey(info.ID, info.StartedAt))
+	rd, err := s.Engine.OpenAccessRecording(r.Context(), key)
 	if err != nil {
 		if errors.Is(err, engine.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, "this session has no recording")
+			writeErr(w, http.StatusNotFound, "this recording is no longer kept")
 			return
 		}
 		s.fail(w, err)
@@ -165,7 +172,7 @@ func (s *Server) sessionRecordingH(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rd.Close()
 	w.Header().Set("Content-Type", "application/x-asciicast")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+info.ID+`.cast"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+sid+`.cast"`)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, rd)
 }
@@ -183,7 +190,11 @@ func (s *Server) recordSession(info *engine.SessionInfo) (string, error) {
 	data := buildCast(info, p, chunks)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return s.Engine.PutAccessRecording(ctx, info.ID, info.StartedAt, data)
+	key, err := s.Engine.PutAccessRecording(ctx, info.ID, info.StartedAt, data)
+	if err != nil {
+		return "", err
+	}
+	return key, s.Engine.KeepRecording(info.ID, key)
 }
 
 // buildCast makes the asciicast v2 text of a session's output.
@@ -241,6 +252,16 @@ func (s *Server) deployAccessInput(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// A runner holds a bounded number of these at once: one that opens more
+	// than its sessions need is refused rather than holding the server's connections.
+	sem := runnerPollSlot(in.Runner.ID)
+	select {
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
+	default:
+		writeErr(w, http.StatusTooManyRequests, "this Station already has as many input polls open as it may")
+		return
+	}
 	ctx, cancel := s.longLived(r)
 	defer cancel()
 	wait := time.Duration(min(max(in.WaitSeconds, 0), 25)) * time.Second
@@ -257,4 +278,15 @@ func (s *Server) deployAccessInput(w http.ResponseWriter, r *http.Request) {
 		frames = []engine.InspectChunkRow{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"frames": frames, "stop": stop})
+}
+
+// maxInputPolls bounds the input long polls one Station holds open (a
+// session holds one).
+const maxInputPolls = engine.MaxAirfieldSessions * 2
+
+var inputPolls sync.Map // runner id -> chan struct{}
+
+func runnerPollSlot(runner string) chan struct{} {
+	v, _ := inputPolls.LoadOrStore(runner, make(chan struct{}, maxInputPolls))
+	return v.(chan struct{})
 }

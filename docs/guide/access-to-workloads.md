@@ -77,22 +77,28 @@ Airfield rules.
 The Station holds to the same limits as the server. Taking a grant away ends a session that is running within
 fifteen seconds.
 
-**Read-only.** A grant with `read_only: true` gives a shell that can be watched but not typed in, and anyone
-can ask for read-only with `--read-only`. What is typed is dropped on the server and again on the Station.
+**Read-only.** A grant with `read_only: true` gives a shell with nothing to type into, and anyone can ask
+for read-only with `--read-only`. A read-only session runs the default shell only: it refuses a command and
+refuses a debug container (a command can do anything on its own), and the shell's input is closed from the
+start, so nothing typed can reach the process. What is typed is also dropped on the server and on the Station.
 
 ## What is recorded
 
-- **The Logbook** has an entry when a session starts (who, which pod, which Airfield, read-only or not,
-  recorded or not, the reason) and when it ends (how long, why it ended, the recording's key), whoever or
-  whatever ends it, as well as the request itself. Reading logs, events and describe is in the Logbook too.
+- **The Logbook** has an entry when a session starts (who, which pod and container, the command, the debug
+  image, the port, read-only or not, recorded or not, the reason) and when it ends (how long, why it ended,
+  bytes in and out, the exit code, the recording's key), whoever or whatever ends it, as well as the request
+  itself. Reading logs, events and describe is in the Logbook too.
 - **The terminal stream** of a shell or debug container is kept in the blob store as an
   [asciicast](https://docs.asciinema.org/manual/asciicast/v2/) file, unless `workload_access.record` is
   `false`. It holds what the terminal **printed**, not what was typed, so a password typed with the echo off
-  is not in it. Output is not scanned: anything a shell prints is in the file. If recording is on and the
+  is not in it. Output is not scanned: anything a shell prints is in the file. A session ends when it has
+  carried 16 MiB, so what is held in the database for it while it runs is bounded. If recording is on and the
   server has no blob store, sessions do not open. Only an administrator can download a recording
-  (`GET /api/v1/access/sessions/{sid}/recording`). Recordings are not deleted automatically yet; remove them
-  by hand from the store when your policy says so.
-- A forward is recorded as a session (who, which pod and port, how long) but its traffic is not.
+  (`GET /api/v1/access/sessions/{sid}/recording`), found by the session's id. Recordings are deleted after
+  `workload_access.recording_retention_days` (90 by default), when sessions end.
+- **What was typed** is held only until the Station has taken it, then forgotten, and anything left is removed
+  when the session ends. When recording is off, what was shown is not kept either.
+- A forward is recorded as a session (who, which pod and port, how long, bytes) but its traffic is not.
 
 Closing the page or the command ends the session.
 
@@ -117,13 +123,23 @@ launchway port-forward RUN DEPLOYMENT --pod P 5433:5432 --reason "check the repl
 
 The command listens on `127.0.0.1` only and carries all its connections over one session.
 
-In the browser, a session of mode `http` answers with a short-lived signed address, `/access/f/TOKEN/`. The
-address is the permission, for that one session: it stops working when the session ends or its window
-closes. Each request the browser makes there is passed to the pod and the answer comes back. The pod's page
-is **sandboxed**: it may run scripts and submit forms, but it gets an empty origin, so it cannot read the
-server's cookies or call its API; cookies are dropped in both directions, and redirects are kept inside the
-address. A page that links to absolute paths (`/app.js`) will not find them; use one that links relatively.
-WebSockets are not carried; use `launchway port-forward` for those.
+In the browser, a session of mode `http` answers with a **one-time start address**, `/access/f/start/TOKEN`,
+valid for two minutes. Using it once sets a cookie (`HttpOnly`, `SameSite=Strict`, limited to the path of that
+one session) and redirects to the port, so a copy of the address is worthless after the first use. Each
+request the browser makes under that path is passed to the pod and the answer comes back. The grant is checked
+again at least every minute: when the person's sign-in ends, or the grant is taken away, the port closes.
+Opening a port in the browser needs a signed-in browser session.
+
+**A pod's page must not share an origin with Launchway.** Set `workload_access.forward_origin`
+(for example `https://pods.example.com`, with its own DNS name and certificate pointing at the same server)
+and pages are served from that origin alone, which refuses everything else; this is required for use in
+production. Without it, a pod's page is served on Launchway's own origin, **sandboxed** (an empty origin: it
+cannot read the server's cookies or call its API), which means its own scripts and subresources cannot carry
+the port's cookie: scripts and workers are refused unless the request is a top-level navigation, and only a
+single self-contained page works. In both modes cookies, `Link`, `Refresh`, `Clear-Site-Data` and
+`Service-Worker-Allowed` of the pod's answers are dropped, redirects stay inside the address, and request
+bodies up to 1 MiB are carried. A page that links to absolute paths (`/app.js`) will not find them; use one
+that links relatively. WebSockets are not carried; use `launchway port-forward` for those.
 
 ## Shell and debug container
 
@@ -134,9 +150,14 @@ launchway exec RUN DEPLOYMENT --pod P --debug IMAGE [--container TARGET] [--reas
 
 The default command is `/bin/sh`. The exit code of the command is the command's. A **debug container** is an
 ephemeral container added to the pod; it shares the target container's processes, runs with no extra
-capabilities and without privilege escalation, and can use only an image the Airfield lists in
-`inspect.debug_images`. Kubernetes cannot remove an ephemeral container: it stays in the pod's description,
-ended, until the pod is replaced.
+capabilities, without privilege escalation and **not as root** (the pod refuses an image that would;
+`inspect.debug_as_root` allows it), and its input ends with the session (`stdinOnce`). It can use only an
+image the Airfield lists in `inspect.debug_images`, and each must be **pinned by digest**
+(`name@sha256:...`), so what runs beside a production container is the image that was reviewed.
+Kubernetes cannot remove an ephemeral container: it stays in the pod's description, ended, until the pod is
+replaced. Because it shares the target's processes, it can read the variables they were started with in `/proc/PID/environ`,
+secrets passed as variables included: grant `access.debug` as you would read access to those
+secrets.
 
 ## What this does not do
 

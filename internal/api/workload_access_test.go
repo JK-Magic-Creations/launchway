@@ -143,22 +143,22 @@ func TestSessionsNeedSignIn(t *testing.T) {
 func TestForwardAddressIsSignedAndExpires(t *testing.T) {
 	key := []byte("k")
 	now := time.Unix(1_000_000, 0)
-	tok := signForward(key, "ins_abc", now.Add(time.Minute).Unix())
-	if sid, ok := checkForward(key, tok, now); !ok || sid != "ins_abc" {
+	tok := signForward(key, "start", "ins_abc", now.Add(time.Minute).Unix())
+	if sid, ok := checkForward(key, "start", tok, now); !ok || sid != "ins_abc" {
 		t.Fatalf("valid token refused: %v %q", ok, sid)
 	}
-	if _, ok := checkForward(key, tok, now.Add(2*time.Minute)); ok {
+	if _, ok := checkForward(key, "start", tok, now.Add(2*time.Minute)); ok {
 		t.Fatal("an expired address worked")
 	}
-	if _, ok := checkForward([]byte("other"), tok, now); ok {
+	if _, ok := checkForward([]byte("other"), "start", tok, now); ok {
 		t.Fatal("another key's address worked")
 	}
 	tampered := strings.Replace(tok, "ins_abc", "ins_abd", 1)
-	if _, ok := checkForward(key, tampered, now); ok {
+	if _, ok := checkForward(key, "start", tampered, now); ok {
 		t.Fatal("a changed session id worked")
 	}
 	for _, bad := range []string{"", "a.b", "a.b.c.d", strings.Repeat("x", 300)} {
-		if _, ok := checkForward(key, bad, now); ok {
+		if _, ok := checkForward(key, "start", bad, now); ok {
 			t.Fatalf("%q worked", bad)
 		}
 	}

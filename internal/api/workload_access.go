@@ -3,10 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
@@ -240,6 +240,14 @@ func (s *Server) openSessionH(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "say which pod")
 		return
 	}
+	if (d.ReadOnly || in.ReadOnly) && (len(in.Command) > 0 || in.Kind == engine.InspectDebug) {
+		writeErr(w, http.StatusBadRequest, "a read-only session runs the default shell only: ask for no command, and not for a debug container")
+		return
+	}
+	if in.Kind == engine.InspectForward && in.Mode != "tcp" && id.session == "" {
+		writeErr(w, http.StatusBadRequest, "a pod's port in the browser needs a signed-in browser session, so that the grant can be checked again while it is open")
+		return
+	}
 	lim := s.cur().Workload.LimitsOrDefault()
 	record := lim.Record && in.Kind != engine.InspectForward
 	if record && !s.Engine.RecordingAvailable() {
@@ -254,13 +262,16 @@ func (s *Server) openSessionH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
+	if id.session != "" {
+		s.Engine.SetSessionAuth(sid, id.session)
+	}
 	s.record(&engine.AuditEntry{At: now.UnixMilli(), User: id.User, Source: s.clientAddr(r), RequestID: reqID(r), Action: "access.session_start",
 		Project: t.Project, Target: t.RunID + "/" + t.Deployment + "/" + in.Pod,
-		Detail: clip(fmt.Sprintf("session %s: %s on %s in Airfield %s; read-only %t; recorded %t; reason: %s", sid, in.Kind, in.Pod, t.Target, req.ReadOnly, record, in.Reason), 300), Outcome: "ok"})
+		Detail: clip(startDetail(sid, in, req, t.Target, record), 600), Outcome: "ok"})
 	go s.watchSession(sid)
 	out := SessionOut{ID: sid, Kind: in.Kind, ExpiresAt: now.Add(max).UnixMilli(), ReadOnly: req.ReadOnly, Recorded: record}
 	if in.Kind == engine.InspectForward && req.Mode == "http" {
-		u, err := s.forwardURL(r.Context(), sid, now.Add(max))
+		u, err := s.forwardURL(r.Context(), sid, now)
 		if err != nil {
 			s.Engine.CancelInspect(sid, "could not sign the address")
 			s.fail(w, err)
@@ -277,6 +288,9 @@ func (s *Server) sessionRequest(in sessionIn, readOnly bool, lim auth.WorkloadLi
 	max := lim.Max
 	req := inspect.SessionRequest{Pod: in.Pod, Container: in.Container, Command: in.Command, TTY: in.TTY, Cols: in.Cols, Rows: in.Rows,
 		ReadOnly: readOnly || in.ReadOnly, Image: in.Image, Port: in.Port, Mode: in.Mode, IdleSeconds: int(lim.Idle / time.Second)}
+	if in.Kind != engine.InspectForward {
+		req.MaxBytes = engine.SessionOutputCap // what a shell prints is kept until it ends: bounded
+	}
 	if in.Kind == engine.InspectForward {
 		max = lim.ForwardWindow
 		req.MaxBytes = lim.ForwardBytes
@@ -313,8 +327,26 @@ func (s *Server) watchSession(sid string) {
 	}
 }
 
+// startDetail is the Logbook's account of what a session was asked to do.
+func startDetail(sid string, in sessionIn, req inspect.SessionRequest, airfield string, record bool) string {
+	what := fmt.Sprintf("%s on %s", in.Kind, in.Pod)
+	if req.Container != "" {
+		what += " container " + req.Container
+	}
+	switch in.Kind {
+	case engine.InspectDebug:
+		what += " image " + req.Image
+	case engine.InspectForward:
+		what += fmt.Sprintf(" port %d (%s)", req.Port, req.Mode)
+	}
+	if len(req.Command) > 0 {
+		what += " command " + strings.Join(req.Command, " ")
+	}
+	return fmt.Sprintf("session %s: %s in Airfield %s; read-only %t; recorded %t; reason: %s", sid, what, airfield, req.ReadOnly, record, in.Reason)
+}
+
 // finishSession ends a session if it has not ended, and writes its end in
-// the Logbook once (and its recording): who, what, how long.
+// the Logbook once (and its recording): who, what, how long, how much.
 func (s *Server) finishSession(info *engine.SessionInfo, why string) {
 	switch info.State {
 	case engine.InspectPending, engine.InspectTaken:
@@ -323,16 +355,22 @@ func (s *Server) finishSession(info *engine.SessionInfo, why string) {
 			info = fresh
 		}
 	}
+	s.Engine.SessionDone(info.ID) // what was typed is not kept past the end
 	if !s.Engine.ClaimSessionEnd(info.ID) {
 		return
 	}
 	var p inspect.SessionRequest
 	_ = json.Unmarshal(info.Params, &p)
+	var res inspect.SessionEnd
+	_ = json.Unmarshal(info.Result, &res)
 	end := info.EndedAt
 	if end == 0 {
 		end = s.Now().UnixMilli()
 	}
-	detail := fmt.Sprintf("session %s: %s on %s, %ds; %s", info.ID, info.Kind, p.Pod, max(end-info.StartedAt, 0)/1000, nonEmptyStr(info.Error, info.State))
+	detail := fmt.Sprintf("session %s: %s on %s, %ds; %s; bytes in %d, out %d", info.ID, info.Kind, p.Pod, max(end-info.StartedAt, 0)/1000, nonEmptyStr(info.Error, nonEmptyStr(res.Reason, info.State)), res.BytesIn, res.BytesOut)
+	if res.ExitCode != nil {
+		detail += fmt.Sprintf("; exit code %d", *res.ExitCode)
+	}
 	outcome := "ok"
 	if info.Kind != engine.InspectForward && s.cur().Workload.LimitsOrDefault().Record {
 		if key, err := s.recordSession(info); err != nil {
@@ -343,7 +381,26 @@ func (s *Server) finishSession(info *engine.SessionInfo, why string) {
 		}
 	}
 	s.record(&engine.AuditEntry{At: s.Now().UnixMilli(), User: info.Actor, Source: "runner", Action: "access.session_end", Project: info.Project,
-		Target: info.RunID + "/" + info.Deployment + "/" + p.Pod, Detail: clip(detail, 300), Outcome: outcome})
+		Target: info.RunID + "/" + info.Deployment + "/" + p.Pod, Detail: clip(detail, 600), Outcome: outcome})
+	s.pruneRecordings()
+}
+
+var lastRecordingPrune atomic.Int64
+
+// pruneRecordings deletes recordings past their retention, at most once an hour.
+func (s *Server) pruneRecordings() {
+	now := s.Now().Unix()
+	last := lastRecordingPrune.Load()
+	if now-last < 3600 || !lastRecordingPrune.CompareAndSwap(last, now) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if n, err := s.Engine.PruneRecordings(ctx, s.cur().Workload.LimitsOrDefault().RecordingRetention); err != nil {
+		s.Log.Warn("deleting old recordings of sessions", "err", err)
+	} else if n > 0 {
+		s.Log.Info("deleted old recordings of sessions", "count", n)
+	}
 }
 
 func nonEmptyStr(a, b string) string {
@@ -352,8 +409,6 @@ func nonEmptyStr(a, b string) string {
 	}
 	return b
 }
-
-var errNoStore = errors.New("no blob store")
 
 func (s *Server) listSessionsH(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)

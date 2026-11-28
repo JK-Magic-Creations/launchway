@@ -504,7 +504,8 @@ Kubernetes API with its own identity, and runs no other steps. Its token must be
 | `deploy.targets.<name>.inspect.exec` | boolean | `false` | Let it open an interactive shell in a pod of the delivery when the server asks (the server checks the person's grant first). Needs `inspect.read`. See [Access to running workloads](../guide/access-to-workloads.md) |
 | `deploy.targets.<name>.inspect.forward` | boolean | `false` | Let it open a port of a pod, for the browser or a laptop. Needs `inspect.read` |
 | `deploy.targets.<name>.inspect.debug` | boolean | `false` | Let it add a debug container to a pod. Needs `inspect.read` and `inspect.debug_images` |
-| `deploy.targets.<name>.inspect.debug_images` | list | none | The images a debug container may use, exactly as written; with none, debug containers are refused |
+| `deploy.targets.<name>.inspect.debug_images` | list | none | The images a debug container may use, exactly as written and pinned by digest (`name@sha256:...`); with none, debug containers are refused |
+| `deploy.targets.<name>.inspect.debug_as_root` | boolean | `false` | Let a debug container run as root. By default it must not run as root, and the pod refuses an image that would |
 | `deploy.targets.<name>.inspect.scale_max` | number | `0` | The most replicas a person may scale a workload to; `0` turns scaling off |
 | `deploy.repos.<name>.url` | URL or path | required | The GitOps repository the Station clones and pushes to, by the name pipelines use (`write_back.repo`). No credentials in the URL |
 | `deploy.repos.<name>.argocd_url` | URL | `url` | The repository's address as Argo CD's Applications write it, when it differs |

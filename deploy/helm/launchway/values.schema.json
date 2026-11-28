@@ -917,6 +917,7 @@
     "exec": { "type": "boolean" },
     "forward": { "type": "boolean" },
     "debug": { "type": "boolean" },
+    "debugAsRoot": { "type": "boolean" },
     "debugImages": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1 } },
     "controlWorkloads": {
       "type": ["object", "null"],

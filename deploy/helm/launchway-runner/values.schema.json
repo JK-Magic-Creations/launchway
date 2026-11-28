@@ -973,6 +973,9 @@
                 "debug": {
                   "type": "boolean"
                 },
+                "debugAsRoot": {
+                  "type": "boolean"
+                },
                 "debugImages": {
                   "type": [
                     "array",
