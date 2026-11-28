@@ -67,3 +67,12 @@ func (e *Engine) AuditActivity(ctx context.Context, targets, actions []string, w
 func (e *Engine) PullActivity(ctx context.Context, repoIDs []string, who string, until int64, limit int) ([]store.ActivityRow, error) {
 	return store.PullActivity(ctx, e.Database(), repoIDs, who, until, limit)
 }
+
+// OpenPullCounts is the number of open pull requests of each repository, by repository id; empty when this database
+// does not keep pull requests.
+func (e *Engine) OpenPullCounts(ctx context.Context) (map[string]int, error) {
+	if !e.PullRequests() {
+		return map[string]int{}, nil
+	}
+	return store.OpenPullCounts(ctx, e.Database())
+}

@@ -12,6 +12,7 @@ import (
 
 const reposUsage = `Usage:
   launchway repos list [--json]                          the repositories this server hosts that you may read
+  launchway repos summary [--json]                       every Repository you may see with its Project, last Flight and open pull requests
   launchway repos get OWNER/NAME [--json]                one repository, with its clone address
   launchway repos create NAME [--owner O] [--branch B]   make an empty repository (administrators)
                          [--visibility private|internal|public]
@@ -43,6 +44,7 @@ var reposCommands = map[string]func(*client, []string) error{
 	"import-archive":     (*client).reposImportArchive,
 	"archive":            (*client).reposArchive,
 	"list":               (*client).reposList,
+	"summary":            (*client).reposSummary,
 	"get":                (*client).reposGet,
 	"create":             (*client).reposCreate,
 	"update":             (*client).reposUpdate,

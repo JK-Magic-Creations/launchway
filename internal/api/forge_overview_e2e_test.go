@@ -171,3 +171,56 @@ func TestContributorsJobCutAtTheCapSaysAtLeast(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+// The Repositories list is one answer: a hosted repository nothing runs for is a row of its own, with its open pull
+// requests counted; a person who cannot read a private repository does not see it, and follows one with a star.
+func TestRepositoryListRows(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	ada, vic := e.signIn(t, "ada"), e.signIn(t, "vic")
+	repos := e.srv.URL + "/api/v1/repositories"
+	ada.do("POST", repos, `{"owner":"acme","name":"shop","visibility":"public"}`)
+	ada.do("POST", repos, `{"owner":"other","name":"secret","visibility":"private"}`)
+	tok := e.tokenFor(t, "ada", "t")
+	src := workingCopy(t)
+	commit(t, src, "main.go", "package main\n", "go")
+	mustGit(t, src, "push", "-q", withToken(e.srv.URL, "/git/acme/shop.git", tok), "HEAD:refs/heads/main")
+	mustGit(t, src, "checkout", "-q", "-b", "feature")
+	commit(t, src, "b.txt", "b\n", "feature work")
+	mustGit(t, src, "push", "-q", withToken(e.srv.URL, "/git/acme/shop.git", tok), "feature:refs/heads/feature")
+	if r := ada.do("POST", repos+"/acme/shop/pulls", `{"title":"Add feature","source_branch":"feature"}`); r.status != 201 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	var out struct {
+		Items []repoListRow `json:"items"`
+	}
+	ada.get(e.srv.URL+"/api/v1/repository-list").json(t, &out)
+	var shop *repoListRow
+	for i := range out.Items {
+		if out.Items[i].Path == "acme/shop" {
+			shop = &out.Items[i]
+		}
+	}
+	if shop == nil || shop.Name != "" || shop.Host != "Launchway" || shop.OpenPulls != 1 || shop.Starred {
+		t.Fatalf("the hosted row: %+v of %+v", shop, out.Items)
+	}
+	if r := ada.do("POST", e.srv.URL+"/api/v1/me/favorites", `{"item":"repository:acme/shop","on":true}`); r.status != 200 {
+		t.Fatalf("star: %d %s", r.status, r.body)
+	}
+	ada.get(e.srv.URL+"/api/v1/repository-list").json(t, &out)
+	for _, r := range out.Items {
+		if r.Path == "acme/shop" && !r.Starred {
+			t.Fatalf("the star is not kept: %+v", r)
+		}
+	}
+	var seen repoListRowsT
+	vic.get(e.srv.URL+"/api/v1/repository-list").json(t, &seen)
+	for _, r := range seen.Items {
+		if r.Path == "other/secret" {
+			t.Fatalf("a private repository was listed to someone who cannot read it: %+v", r)
+		}
+	}
+}
+
+type repoListRowsT struct {
+	Items []repoListRow `json:"items"`
+}

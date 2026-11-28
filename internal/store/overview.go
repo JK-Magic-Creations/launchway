@@ -202,3 +202,24 @@ func PullActivity(ctx context.Context, q CtxQueryer, repoIDs []string, actor str
 	}
 	return out, rows.Err()
 }
+
+// ---- open pull requests per repository ----
+
+// OpenPullCounts returns how many pull requests are open in each of the repositories (the ones with none are left out).
+func OpenPullCounts(ctx context.Context, q CtxQueryer) (map[string]int, error) {
+	rows, err := q.Query(ctx, `SELECT repo_id, count(*) FROM pull_requests WHERE state = 'open' GROUP BY repo_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
