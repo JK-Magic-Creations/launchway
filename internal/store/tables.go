@@ -110,7 +110,7 @@ var Tables = []Table{
 	{Name: "inventory_changes", Class: Scoped},
 	{Name: "inventory_incidents", Class: Scoped},
 
-	// Base: application configuration (schema 82).
+	// Base: application configuration (schema 81).
 	{Name: "appcfg_defs", Class: Scoped},
 	{Name: "appcfg_layers", Class: Scoped},
 	{Name: "appcfg_changes", Class: Scoped},
