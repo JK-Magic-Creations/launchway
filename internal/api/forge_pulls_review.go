@@ -202,7 +202,12 @@ func (s *Server) applySuggestionsTo(w http.ResponseWriter, r *http.Request, comm
 	}
 	id := identityFrom(r)
 	// Applying commits to the source branch: a protected one takes it only from an administrator, as a push would.
-	if rules, _ := s.Forge.Rules.Patterns(r.Context(), repo.ID); len(rules) > 0 {
+	rules, err := s.Forge.Rules.Patterns(r.Context(), repo.ID)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "the repository's branch rules could not be read; nothing was changed")
+		return
+	}
+	if len(rules) > 0 {
 		if err := refrulesCheck(rules, p.SourceBranch, s.authorize(id, auth.AdministerProject, repo.Path)); err != nil {
 			writeErr(w, http.StatusForbidden, err.Error())
 			return

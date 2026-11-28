@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // DB is what the store needs of a database.
@@ -20,12 +21,27 @@ type DB interface {
 
 // Store is the pull request tables.
 type Store struct {
-	db  DB
-	now func() time.Time
+	db    DB
+	rows  *istore.Forge
+	scope func(ctx context.Context) istore.Scope
+	now   func() time.Time
+}
+
+// hosted is what a database gives the pull request store beside statements: the rows of the wall and the Organization
+// of a context (the engine's Database does). The rules of a protected branch are read and written through them.
+type hosted interface {
+	ForgeRows() *istore.Forge
+	ScopeOf(ctx context.Context) istore.Scope
 }
 
 // NewStore makes a store over a database.
-func NewStore(db DB) *Store { return &Store{db: db, now: time.Now} }
+func NewStore(db DB) *Store {
+	h, ok := db.(hosted)
+	if !ok {
+		panic("the pull request store needs a database that hosts the Git hosting rows (the engine's Database does)")
+	}
+	return &Store{db: db, rows: h.ForgeRows(), scope: h.ScopeOf, now: time.Now}
+}
 
 func ms(t time.Time) int64 {
 	if t.IsZero() {

@@ -122,8 +122,8 @@ var (
 		},
 	}
 	webhookURLColumn = Column{
-		Table: "repo_webhooks", Column: "url", Key: "id", Purpose: keyring.PurposeSecrets,
-		Writers: []string{"internal/forge/webhooks/store.go"},
+		Table: "repo_webhooks", Column: "url", Key: "id", BaseCol: "base_id", Purpose: keyring.PurposeSecrets,
+		Writers: []string{"internal/store/forge_hooks.go"},
 		Why:     "the address a webhook delivers to: chat services' incoming webhooks carry their token in the path",
 	}
 	totpColumn = Column{
@@ -162,8 +162,8 @@ var (
 		Why:     "the private signing key of the installation, with which Launchway signs the merge and suggestion commits it makes: with it, a commit could be made that looks like the product's",
 	}
 	webhooksColumn = Column{
-		Table: "repo_webhooks", Column: "secret_sealed", Key: "id", Purpose: keyring.PurposeSecrets,
-		Writers: []string{"internal/forge/webhooks/store.go"},
+		Table: "repo_webhooks", Column: "secret_sealed", Key: "id", BaseCol: "base_id", Purpose: keyring.PurposeSecrets,
+		Writers: []string{"internal/store/forge_hooks.go"},
 		Why:     "the secrets that sign webhook deliveries",
 		legacy: func(ctx context.Context, s *Service, stored string) ([]byte, error) {
 			sl, err := legacySealer(ctx, s, "webhook_secret_seal", "webhook-secret")
@@ -322,6 +322,16 @@ func (s *Service) Webhooks() *HookBox {
 // SealURL seals a hook's address, bound to the hook.
 func (b *HookBox) SealURL(ctx context.Context, row string, plain []byte) (string, error) {
 	return b.urls.Seal(ctx, row, plain)
+}
+
+// SealURLIn is SealURL for a hook of an Organization (org as in a keyring Binding: "" is the default one).
+func (b *HookBox) SealURLIn(ctx context.Context, org, row string, plain []byte) (string, error) {
+	return b.urls.SealIn(ctx, org, row, plain)
+}
+
+// OpenURLIn is OpenURL for a hook of an Organization.
+func (b *HookBox) OpenURLIn(ctx context.Context, org, row, stored string) ([]byte, error) {
+	return b.urls.OpenIn(ctx, org, row, stored)
 }
 
 // OpenURL opens the stored address of a hook.

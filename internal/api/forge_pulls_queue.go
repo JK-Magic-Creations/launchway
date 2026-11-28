@@ -31,7 +31,11 @@ func (s *Server) pullQueueGet(w http.ResponseWriter, r *http.Request) {
 		s.failPull(w, err)
 		return
 	}
-	rules, _ := s.Forge.Pulls.Store.Rules(r.Context(), repo.ID)
+	rules, err := s.Forge.Pulls.Store.Rules(r.Context(), repo.ID)
+	if err != nil {
+		s.failPull(w, err)
+		return
+	}
 	rule, covered := pulls.RuleFor(rules, p.TargetBranch)
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": covered && rule.MergeQueue, "branch": p.TargetBranch, "entry": mine, "queue": q})
 }

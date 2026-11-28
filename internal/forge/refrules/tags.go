@@ -88,7 +88,7 @@ func ValidateTagRules(rs []TagRule) error {
 
 // TagRules returns a repository's protected tag rules, in the order they were made.
 func (s *Store) TagRules(ctx context.Context, repoID string) ([]TagRule, error) {
-	rows, err := store.TagRulesOf(ctx, s.db, repoID)
+	rows, err := s.rows.TagRules(s.scope(ctx), repoID)
 	if err != nil {
 		return nil, err
 	}
@@ -108,18 +108,13 @@ func (s *Store) SetTagRules(ctx context.Context, repoID string, rs []TagRule, by
 	if err := ValidateTagRules(rs); err != nil {
 		return err
 	}
-	if err := store.ReplaceTagRules(ctx, s.db, repoID); err != nil {
-		return err
-	}
 	now := s.now().UnixMilli()
+	rows := make([]store.TagRuleRow, 0, len(rs))
 	for i, r := range rs {
 		pl, _ := json.Marshal(r.Pipelines)
-		row := store.TagRuleRow{Pattern: r.Pattern, CreateRole: r.CreateRole, ChangeRole: r.ChangeRole, Pipelines: string(pl)}
-		if err := store.AddTagRule(ctx, s.db, ids.New("tgr"), repoID, row, now+int64(i), by); err != nil {
-			return err
-		}
+		rows = append(rows, store.TagRuleRow{ID: ids.New("tgr"), Pattern: r.Pattern, CreateRole: r.CreateRole, ChangeRole: r.ChangeRole, Pipelines: string(pl), CreatedAt: now + int64(i)})
 	}
-	return nil
+	return s.rows.ReplaceTagRules(s.scope(ctx), repoID, rows, by)
 }
 
 // TagActor is who pushes: an administrator of the repository, someone else who

@@ -281,7 +281,12 @@ func (s *Server) syncFork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "this repository is archived; its branches take no changes")
 		return
 	}
-	if rules, _ := s.Forge.Rules.Patterns(r.Context(), fork.ID); len(rules) > 0 {
+	rules, err := s.Forge.Rules.Patterns(r.Context(), fork.ID)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "the repository's branch rules could not be read; nothing was changed")
+		return
+	}
+	if len(rules) > 0 {
 		br := orName(in.Branch, fork.DefaultBranch)
 		if err := refrulesCheck(rules, br, s.authorize(id, auth.AdministerProject, fork.Path)); err != nil {
 			writeErr(w, http.StatusForbidden, err.Error())

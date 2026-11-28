@@ -784,12 +784,16 @@ func (f *Forge) PurgingRepositories(sc Scope) ([]string, error) {
 	return out, err
 }
 
+// repoOwnedScoped are the Organization tables whose rows belong to one repository and go with it; their statements
+// name base_id.
+var repoOwnedScoped = []string{"branch_rules", "branch_writers", "tag_rules", "repo_webhooks"}
+
 // repoOwnedTables are the tables, not yet Organization tables, whose rows belong to one repository and go with it,
 // named by the column that holds the repository's ID. The pull request tables are removed through their pull requests.
 // The repository ID is one the Organization's own lookup gave, so these statements cannot reach another's rows.
 var repoOwnedTables = []struct{ table, column string }{
-	{"branch_rules", "repo_id"}, {"branch_writers", "repo_id"}, {"tag_rules", "repo_id"}, {"repo_mirrors", "repo_id"},
-	{"repo_webhooks", "repo_id"}, {"repo_pull_settings", "repo_id"}, {"pull_counters", "repo_id"},
+	{"repo_mirrors", "repo_id"},
+	{"repo_pull_settings", "repo_id"}, {"pull_counters", "repo_id"},
 	{"pull_queue", "repo_id"}, {"imported_comments", "repo_id"}, {"imported_issues", "repo_id"}, {"repo_languages", "repo_id"}, {"repo_contributors", "repo_id"},
 }
 
@@ -803,6 +807,8 @@ func RepoOwnedTables() []string {
 	for _, t := range repoOwnedTables {
 		out = append(out, t.table)
 	}
+	out = append(out, repoOwnedScoped...)
+	out = append(out, "repo_hook_deliveries")
 	return append(append(out, pullChildTables...), "pull_requests", "ssh_keys", "repo_aliases")
 }
 
@@ -832,6 +838,14 @@ func (f *Forge) DeleteRepoRows(sc Scope, repoID string) (bool, error) {
 		}
 		if _, err := q.Exec(`DELETE FROM pull_requests WHERE repo_id = ?`, repoID); err != nil {
 			return err
+		}
+		if _, err := q.Exec(`DELETE FROM repo_hook_deliveries WHERE base_id = ? AND hook_id IN (SELECT id FROM repo_webhooks WHERE base_id = ? AND repo_id = ?)`, q.Base(), q.Base(), repoID); err != nil {
+			return err
+		}
+		for _, t := range repoOwnedScoped {
+			if _, err := q.Exec(`DELETE FROM `+t+` WHERE base_id = ? AND repo_id = ?`, q.Base(), repoID); err != nil {
+				return err
+			}
 		}
 		for _, t := range repoOwnedTables {
 			if _, err := q.Exec(`DELETE FROM `+t.table+` WHERE `+t.column+` = ?`, repoID); err != nil {

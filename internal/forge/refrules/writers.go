@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Writer is a rule that admits a pipeline identity to a protected branch: a
@@ -63,24 +65,19 @@ func ValidateWriters(ws []Writer) error {
 
 // Writers returns a repository's pipeline writer rules.
 func (s *Store) Writers(ctx context.Context, repoID string) ([]Writer, error) {
-	rows, err := s.db.Query(ctx, `SELECT branch, projects, files FROM branch_writers WHERE repo_id = ? ORDER BY created_at, id`, repoID)
+	rows, err := s.rows.BranchWriters(s.scope(ctx), repoID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Writer{}
-	for rows.Next() {
-		var w Writer
-		var projects, files string
-		if err := rows.Scan(&w.Branch, &projects, &files); err != nil {
-			return nil, err
-		}
-		if json.Unmarshal([]byte(projects), &w.Projects) != nil || json.Unmarshal([]byte(files), &w.Files) != nil {
+	for _, r := range rows {
+		w := Writer{Branch: r.Branch}
+		if json.Unmarshal([]byte(r.Projects), &w.Projects) != nil || json.Unmarshal([]byte(r.Files), &w.Files) != nil {
 			continue // a row nothing can read admits nothing
 		}
 		out = append(out, w)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SetWriters replaces a repository's pipeline writer rules.
@@ -88,18 +85,14 @@ func (s *Store) SetWriters(ctx context.Context, repoID string, ws []Writer, by s
 	if err := ValidateWriters(ws); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(ctx, `DELETE FROM branch_writers WHERE repo_id = ?`, repoID); err != nil {
-		return err
-	}
+	now := s.now().UnixMilli()
+	rows := make([]store.BranchWriterRow, 0, len(ws))
 	for i, w := range ws {
 		projects, _ := json.Marshal(w.Projects)
 		files, _ := json.Marshal(w.Files)
-		if _, err := s.db.Exec(ctx, `INSERT INTO branch_writers(id, repo_id, branch, projects, files, created_at, created_by) VALUES(?,?,?,?,?,?,?)`,
-			fmt.Sprintf("wr_%s_%d", repoID, i), repoID, w.Branch, string(projects), string(files), s.now().UnixMilli()+int64(i), by); err != nil {
-			return err
-		}
+		rows = append(rows, store.BranchWriterRow{ID: fmt.Sprintf("wr_%s_%d", repoID, i), Branch: w.Branch, Projects: string(projects), Files: string(files), CreatedAt: now + int64(i)})
 	}
-	return nil
+	return s.rows.ReplaceBranchWriters(s.scope(ctx), repoID, rows, by)
 }
 
 // Admits judges what a pipeline identity of a project pushes to a branch:

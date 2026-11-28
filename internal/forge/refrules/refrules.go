@@ -11,46 +11,36 @@ package refrules
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"path"
 	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
-// DB is what the store needs of a database.
+// DB is the database the rules live in. It must host the Git hosting rows and say which Organization a context is for
+// (the engine's Database does).
 type DB interface {
-	Exec(ctx context.Context, q string, a ...any) (sql.Result, error)
-	Query(ctx context.Context, q string, a ...any) (*sql.Rows, error)
+	ForgeRows() *store.Forge
+	ScopeOf(ctx context.Context) store.Scope
 }
 
-// Store is the rules' table.
+// Store is the rules' tables. Rules act for the Organization the context belongs to, and a repository ID of another
+// Organization has none.
 type Store struct {
-	db  DB
-	now func() time.Time
+	rows  *store.Forge
+	scope func(ctx context.Context) store.Scope
+	now   func() time.Time
 }
 
 // New makes a store over a database.
-func New(db DB) *Store { return &Store{db: db, now: time.Now} }
+func New(db DB) *Store { return &Store{rows: db.ForgeRows(), scope: db.ScopeOf, now: time.Now} }
 
 // Patterns returns a repository's protected branch patterns, sorted.
 func (s *Store) Patterns(ctx context.Context, repoID string) ([]string, error) {
-	rows, err := s.db.Query(ctx, `SELECT pattern FROM branch_rules WHERE repo_id = ? ORDER BY pattern`, repoID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return s.rows.BranchPatterns(s.scope(ctx), repoID)
 }
 
 // Validate checks a pattern.
@@ -85,33 +75,7 @@ func (s *Store) Set(ctx context.Context, repoID string, patterns []string, by st
 	}
 	// A pattern that stays keeps its row (and the merge rules on it); one that
 	// goes is deleted; a new one is added.
-	have, err := s.Patterns(ctx, repoID)
-	if err != nil {
-		return err
-	}
-	keep := map[string]bool{}
-	for _, p := range clean {
-		keep[p] = true
-	}
-	had := map[string]bool{}
-	for _, p := range have {
-		had[p] = true
-		if !keep[p] {
-			if _, err := s.db.Exec(ctx, `DELETE FROM branch_rules WHERE repo_id = ? AND pattern = ?`, repoID, p); err != nil {
-				return err
-			}
-		}
-	}
-	for _, p := range clean {
-		if had[p] {
-			continue
-		}
-		if _, err := s.db.Exec(ctx, `INSERT INTO branch_rules(id, repo_id, pattern, push_role, created_at, created_by) VALUES(?,?,?,?,?,?)`,
-			ids.New("rul"), repoID, p, "admin", s.now().UnixMilli(), by); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.rows.SetBranchPatterns(s.scope(ctx), repoID, clean, s.now().UnixMilli(), by, func() string { return ids.New("rul") })
 }
 
 // Update is one ref a push moves.

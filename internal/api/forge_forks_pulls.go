@@ -185,7 +185,11 @@ func (s *Server) mayUpdateHead(r *http.Request, id *identity, repo forge.Reposit
 		if !s.authorize(id, auth.Operate, repo.Path) {
 			return http.StatusForbidden, "you need the operator role on " + repo.Path + " to change its branches"
 		}
-		if rules, _ := s.Forge.Rules.Patterns(ctx, repo.ID); len(rules) > 0 {
+		rules, err := s.Forge.Rules.Patterns(ctx, repo.ID)
+		if err != nil {
+			return http.StatusServiceUnavailable, "the repository's branch rules could not be read; nothing was changed"
+		}
+		if len(rules) > 0 {
 			if err := refrulesCheck(rules, p.SourceBranch, s.authorize(id, auth.AdministerProject, repo.Path)); err != nil {
 				return http.StatusForbidden, err.Error()
 			}
@@ -213,7 +217,11 @@ func (s *Server) mayUpdateHead(r *http.Request, id *identity, repo forge.Reposit
 		}
 		return http.StatusForbidden, "you need write access to " + fork.Path + ", or to be a maintainer of " + repo.Path + " on a pull request that allows maintainer edits"
 	}
-	if rules, _ := s.Forge.Rules.Patterns(ctx, fork.ID); len(rules) > 0 {
+	rules, err := s.Forge.Rules.Patterns(ctx, fork.ID)
+	if err != nil {
+		return http.StatusServiceUnavailable, "the repository's branch rules could not be read; nothing was changed"
+	}
+	if len(rules) > 0 {
 		if err := refrulesCheck(rules, p.SourceBranch, s.authorize(id, auth.AdministerProject, fork.Path)); err != nil {
 			return http.StatusForbidden, "in " + fork.Path + ": " + err.Error()
 		}

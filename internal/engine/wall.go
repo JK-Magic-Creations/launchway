@@ -70,6 +70,9 @@ func (e *Engine) openWall(multi bool) error {
 	if err := env.ContractGitKeys(ctx, schemaWallGit); err != nil {
 		return err
 	}
+	if err := env.ContractGitRulesKeys(ctx, schemaWallGitRules); err != nil {
+		return err
+	}
 	if err := env.EnsureRLS(ctx); err != nil {
 		return err
 	}
