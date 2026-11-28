@@ -65,7 +65,9 @@ func addDocs(srv *mcp.Server, c *mcpCall) {
 	// The tools for what needs attention and for organizing lists are registered here too (mcp_attention.go, mcp_organize.go).
 	addAttentionTool(srv, c)
 	addOrganizeTool(srv, c)
+	addDashboardTool(srv, c)
 	addSquadronTools(srv, c)
+	addInventoryTools(srv, c) // Projects as application services and their components (mcp_inventory.go)
 	addAccountTools(srv, c)
 	addRecentTool(srv, c)
 	text := func(uri, mime, body string) mcp.ResourceHandler {

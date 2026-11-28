@@ -278,6 +278,21 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `run.rerun` | `POST /api/v1/runs/{id}/rerun`: re-running from a step |
 | `run.keep` | `PUT /api/v1/runs/{id}/keep` (also `launchway history keep`); the detail says whether the Flight is kept for good |
 | `history.policy.set` | `PUT /api/v1/history/policy` (also `launchway history policy set`); the detail lists what changed: run days, archive, audit days, pruning |
+| `inventory.service.set` | `PUT /api/v1/units/{name}/service`: a Project's owner, support group, business application, CMDB id, PCI scope or business unit was set |
+| `inventory.component.set` | `PUT /api/v1/inventory/components/{id}`: a component's CMDB id or the environments it may launch to |
+| `inventory.component.confirm` | `POST /api/v1/inventory/components/{id}/confirm`: a link a repository's file or a rule proposed was confirmed |
+| `inventory.component.assign` | `POST /api/v1/inventory/components/{id}/assign`: a component was put under a Project by hand |
+| `inventory.component.unassign` | `POST /api/v1/inventory/components/{id}/unassign`: a component was taken out of a Project |
+| `inventory.rule.add` | `POST /api/v1/inventory/rules`: an assignment rule was added |
+| `inventory.rule.delete` | `DELETE /api/v1/inventory/rules/{id}`: an assignment rule was stopped |
+| `inventory.connection.set` | `PUT /api/v1/inventory/connection`: the provider in charge of the inventory; the detail names the provider, never a credential |
+| `inventory.sync` | `POST /api/v1/inventory/sync`: the inventory was refreshed and the CMDB read; the detail counts services, components and differences |
+| `inventory.import` | `POST /api/v1/inventory/import`: a Project was made from an application service in the CMDB |
+| `inventory.conflict.resolve` | `POST /api/v1/inventory/conflicts/{id}/resolve`: a difference from the CMDB was marked dealt with |
+| `inventory.change.add` | `POST /api/v1/units/{name}/changes`: a change record was tied to a Project |
+| `inventory.incident.add` | `POST /api/v1/units/{name}/incidents`: an incident was tied to a Project |
+| `inventory.incident.close` | `POST /api/v1/inventory/incidents/{id}/close`: an incident was closed |
+| `inventory.evidence.export` | `GET /api/v1/units/{name}/evidence`: an evidence pack was made; the detail names it |
 | `run_trigger.create` | `POST /api/v1/projects/{name}/run-triggers`: a Repository now starts a run when another Repository's run or launch ends |
 | `run_trigger.delete` | `DELETE /api/v1/projects/{name}/run-triggers/{trigger}`: a trigger on another Repository's results was removed |
 | `run_trigger.from_graph` | `POST /api/v1/projects/{name}/run-triggers/graph`: result triggers made from what the software graph says the Repository depends on; the detail says how many |
@@ -541,7 +556,11 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `labels.set` | `PUT /api/v1/organize/{area}/labels`: Replaces an item's labels (up to 20, lower case) |
 | `layout.set` | `PUT /api/v1/layouts/{page}`: Sets the shared layout of a page at a level, and whether it is locked for the levels below |
 | `layout.reset` | `DELETE /api/v1/layouts/{page}`: Removes a level's shared layout of a page (`?scope=`) |
-| `prefs.layout.set` | `PUT /api/v1/me/layouts/{page}`: Saves the caller's own arrangement of a page; it follows them across devices and never changes what others see |
+| `dashboard.role.set` | `PUT /api/v1/dashboards/roles/{role}`: Sets the default dashboard of a role, checked like a person's own |
+| `dashboard.role.reset` | `DELETE /api/v1/dashboards/roles/{role}`: Puts a role's default dashboard back to the built-in one |
+| `prefs.dashboard.set` | `PUT /api/v1/me/dashboard`: Saves the caller's own arrangement of the Home widgets; it follows them across devices and never changes what others see |
+| `prefs.dashboard.reset` | `DELETE /api/v1/me/dashboard`: Takes the caller back to the default of their role |
+| `prefs.layout.set` | `PUT /api/v1/me/layouts/{page}`: Saves the caller's own arrangement of a page (Home widgets are kept by `prefs.dashboard.set`); it follows them across devices and never changes what others see |
 | `prefs.layout.reset` | `DELETE /api/v1/me/layouts/{page}`: Resets the caller's own arrangement of a page to the shared default |
 | `prefs.layout.reset_all` | `DELETE /api/v1/me/layouts`: Resets all of the caller's own arrangements (favorites stay) |
 | `prefs.favorite` | `POST /api/v1/me/favorites`: Adds or removes a favorite for the caller |

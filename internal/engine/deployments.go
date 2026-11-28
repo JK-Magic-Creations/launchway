@@ -344,6 +344,10 @@ func (c *cmd) startDeploy(id string, def *pipeline.Step) {
 		c.failStep(id, fmt.Sprintf("project %s may not deploy to %s", st.Project, env.Name))
 		return
 	}
+	if why := c.e.inventoryRefusal(st.Project, env.Name); why != "" {
+		c.failStep(id, why)
+		return
+	}
 	version, err := c.resolve(def, def.Version)
 	if err == nil {
 		_, err = c.resolveChanges(def)

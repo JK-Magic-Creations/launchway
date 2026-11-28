@@ -237,6 +237,8 @@ export const PAGES: PageInfo[] = [
     (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: "Pipelines" }]),
   page("/projects/:name/pipelines/:key", "pipelines", undefined, (p) => `Pipeline ${p.key} of ${p.name}`,
     (p) => [{ label: "Pipelines", href: "/pipelines" }, { label: `${p.name} / ${p.key === "_default" ? "pipeline" : p.key}` }]),
+  page("/units/:name/settings", "home", undefined, (p) => terms().say(`Settings of {unit} ${p.name}`),
+    (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: "Settings" }]),
   page("/units/:name/insights", "home", undefined, (p) => `Insights of ${p.name}`,
     (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: "Insights" }]),
   page("/units/:name/projects/new", "home", undefined, (p) => terms().say(`Add a {project} to ${p.name}`),

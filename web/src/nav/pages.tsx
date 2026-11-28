@@ -91,9 +91,10 @@ const ConfigListPage = lz(() => import("../pages/ConfigList"), "ConfigListPage")
 const ConfigObjectPage = lz(() => import("../pages/ConfigObject"), "ConfigObjectPage");
 const SetupGuidePage = lz(() => import("../pages/SetupGuide"), "SetupGuidePage");
 const WorkRoutes = lazy(() => import("../work/WorkRoutes"));
-const UnitListPage = lz(() => import("../pages/squadrons/UnitList"), "UnitListPage");
 const AddSquadronPage = lz(() => import("../pages/squadrons/AddSquadron"), "AddSquadronPage");
 const SquadronViewPage = lz(() => import("../pages/squadrons/SquadronPage"), "SquadronViewPage");
+const ProjectsListPage = lz(() => import("../pages/projects/ProjectsList"), "ProjectsListPage");
+const ProjectInventoryPage = lz(() => import("../pages/projects/ProjectPage"), "ProjectInventoryPage");
 const AddFlightPage = lz(() => import("../pages/squadrons/AddFlight"), "AddFlightPage");
 const ChooseSquadronPage = lz(() => import("../pages/squadrons/ChooseSquadron"), "ChooseSquadronPage");
 const OrganizePage = lz(() => import("../pages/OrganizeSquadrons"), "OrganizePage");
@@ -109,9 +110,10 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/": return <HomePage />;
     case "/projects": return <ProjectsPage />;
     case "/projects/new": return <ChooseSquadronPage />;
-    case "/units": return <UnitListPage />;
+    case "/units": return <ProjectsListPage />;
     case "/units/new": return <AddSquadronPage />;
-    case "/units/:name": return <SquadronViewPage key={p.name} name={p.name} />;
+    case "/units/:name": return <ProjectInventoryPage key={p.name} name={p.name} />;
+    case "/units/:name/settings": return <SquadronViewPage key={p.name} name={p.name} />;
     case "/units/:name/projects/new": return <AddFlightPage key={p.name} unit={p.name} />;
     case "/projects/:name": return <ProjectPage key={p.name} name={p.name} />;
     case "/projects/:name/pipeline": return <PipelinePage key={p.name} name={p.name} />;

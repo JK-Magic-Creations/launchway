@@ -449,10 +449,11 @@ web-test:
 web-size:
 	cd web && npm ci --no-audit --no-fund --prefer-offline >/dev/null && npm run size
 
-# The Pipelines pages and the Flight page in a real browser (web/scripts/e2e-pipelines.mjs), against a throwaway server with demo data.
-# Same needs as web-a11y.
+# The end-to-end tests of the sidebar and the Home dashboard (web/e2e): Chromium drives a throwaway server with demo
+# data (scripts/a11y-server.sh), through Node's own test runner and playwright-core. Needs a Chromium in
+# ~/.cache/ms-playwright (npx playwright-core install chromium) or LAUNCHWAY_A11Y_CHROME, and make all first.
 web-e2e: all
-	scripts/a11y-server.sh node web/scripts/e2e-pipelines.mjs
+	scripts/a11y-server.sh node web/e2e/run.mjs
 
 # The accessibility scans in a real browser (docs/guide/accessibility.md). The fast part runs in
 # make check (web-test: axe-core in jsdom over every kit part and routed page, and the token contrast test). This

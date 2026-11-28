@@ -450,6 +450,13 @@ Downloads are sent as `application/octet-stream` (or `application/zip`) with `Co
 | `GET /api/v1/layouts/{page}` | `signed-in` | — | The layout of a page: each level's shared layout from the Organization down (a locked level stops the ones below), the caller's own, and the result in effect. `?scope=`. |
 | `PUT /api/v1/layouts/{page}` | `signed-in` | `layout.set` | Sets the shared layout of a page at a level, and whether it is locked for the levels below. Needs the right to arrange that level. |
 | `DELETE /api/v1/layouts/{page}` | `signed-in` | `layout.reset` | Removes a level's shared layout of a page (`?scope=`). |
+| `GET /api/v1/dashboard/widgets` | `signed-in` | | Lists the widgets a Home dashboard holds: each one's id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard. |
+| `GET /api/v1/me/dashboard` | `signed-in` | | The caller's Home dashboard: `layout` (their own, or the default of the role), the role's `default`, and whether it is `customized`; `?role=` picks the role (developer, team-lead, approver or administrator). |
+| `PUT /api/v1/me/dashboard` | `signed-in` | `prefs.dashboard.set` | Saves the caller's own arrangement, `{"widgets":[{"id","size","scope"}]}`; known widgets only, each once, at most 24, with a size and scope the widget supports. |
+| `DELETE /api/v1/me/dashboard` | `signed-in` | `prefs.dashboard.reset` | Takes the caller back to the default of their role. |
+| `GET /api/v1/dashboards/roles/{role}` | `admin` | | The default dashboard of a role, and the built-in one it started from. |
+| `PUT /api/v1/dashboards/roles/{role}` | `admin` | `dashboard.role.set` | Sets the default dashboard of a role, checked like a person's own. |
+| `DELETE /api/v1/dashboards/roles/{role}` | `admin` | `dashboard.role.reset` | Puts a role's default back to the built-in one. |
 | `PUT /api/v1/me/layouts/{page}` | `signed-in` | `prefs.layout.set` | Saves the caller's own arrangement of a page; it follows them across devices and never changes what others see. |
 | `DELETE /api/v1/me/layouts/{page}` | `signed-in` | `prefs.layout.reset` | Resets the caller's own arrangement of a page to the shared default. |
 | `DELETE /api/v1/me/layouts` | `signed-in` | `prefs.layout.reset_all` | Resets all of the caller's own arrangements (favorites stay). |
@@ -1227,6 +1234,36 @@ token is offered the item routes only for the work it holds). The guides are [tr
 | `POST /api/v1/work/proposals/dismiss` | `signed-in` | `work.proposal_dismiss` | Dismisses proposed groups with a reason (required); the findings are remembered and not proposed again. |
 | `POST /api/v1/work/proposals/merge` | `signed-in` | `work.proposal_merge` | Joins proposed groups of one source into the group named in `into`. |
 | `POST /api/v1/work/health` | `signed-in` | `work.health` | Checks a hosted repository (`{repository}`) for a README, license, owners file, pipeline file, protected default branch and tests, and proposes what is missing as one group. |
+
+## Projects and the inventory {#squadrons-and-the-inventory}
+
+Projects as application services, their components, the CMDB connection, changes, incidents and the evidence pack; see [Projects as application services](../guide/projects.md).
+
+| Route | Access | Audit | What it does |
+|---|---|---|---|
+| `GET /api/v1/inventory` | `signed-in` | — | The Projects as application services: owner, support group, business application, CMDB id, PCI scope, how many Repositories and components, health; the business applications; the CMDB connection; how many components no Project holds and how many differences wait. Makes the built-in inventory first when it is over ten minutes old. |
+| `GET /api/v1/units/{name}/inventory` | `signed-in` | — | One Project's inventory: facts, components (those of Repositories the caller may read), the table of what is launched in each environment and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days. |
+| `PUT /api/v1/units/{name}/service` | `signed-in` | `inventory.service.set` | Sets `owner`, `support_group`, `business_application`, `cmdb_id`, `pci_scope` and `organization` (a field left out stays). An administrator or the Project's owner; only an administrator changes `pci_scope`; `409` if another Project has the application service id. |
+| `GET /api/v1/inventory/components` | `signed-in` | — | The components with their Projects, home, CMDB id and allowed environments; `project` limits to one Project, `unassigned=1` to those no Project holds, `pending=1` to the links waiting for confirmation (with `project`, one Project's). A caller sees only components of repositories they may read. |
+| `PUT /api/v1/inventory/components/{id}` | `signed-in` | `inventory.component.set` | Sets `cmdb_id` and `allowed_environments` (names or patterns; an empty list removes the limit). An administrator or the owner of its home Project. A Launch of its Repository to another environment fails at the deploy step. |
+| `POST /api/v1/inventory/components/{id}/assign` | `signed-in` | `inventory.component.assign` | `{"project", "home"}` puts a component under a Project. An administrator or that Project's owner. |
+| `POST /api/v1/inventory/components/{id}/confirm` | `signed-in` | `inventory.component.confirm` | `{"project"}` counts a link that a repository's file or a rule proposed; until then it waits. An administrator or the Project's owner, who must be able to read the repository. |
+| `POST /api/v1/inventory/components/{id}/unassign` | `signed-in` | `inventory.component.unassign` | `{"project"}` takes it out and keeps rules and files from putting it back. |
+| `GET /api/v1/inventory/components/{id}/suggestions` | `signed-in` | — | The Projects a component might belong to, best first, each with its reason. |
+| `GET /api/v1/inventory/rules` | `signed-in` | — | The assignment rules. |
+| `POST /api/v1/inventory/rules` | `admin` | `inventory.rule.add` | `{"kind": cmdb, topic or name, "pattern", "project"}`; evaluated at once. Answers the rule and what the refresh did. |
+| `DELETE /api/v1/inventory/rules/{id}` | `admin` | `inventory.rule.delete` | Stops a rule; what it assigned stays. |
+| `GET /api/v1/inventory/connection` | `admin` | — | The provider in charge, its settings (never its credentials), whether credentials are kept, and the last sync. |
+| `PUT /api/v1/inventory/connection` | `admin` | `inventory.connection.set` | `{"provider": builtin, servicenow, rest or code, "config", "secret"}`. Checked before it is saved (transforms compile, the address passes the egress allow-list); the secret is sealed under the root key. |
+| `POST /api/v1/inventory/sync` | `admin` | `inventory.sync` | Refreshes the built-in inventory and, with a CMDB in charge, reads it and creates what it lacks. Never overwrites; answers counts, notes and the differences left. |
+| `GET /api/v1/inventory/services` | `admin` | — | The application services the CMDB holds, each with the Project it is bound to. |
+| `POST /api/v1/inventory/import` | `admin` | `inventory.import` | `{"cmdb_id", "name"}` makes a Project from an application service and binds it. |
+| `GET /api/v1/inventory/conflicts` | `admin` | — | The differences a sync left alone (`all=1` includes the dealt-with). |
+| `POST /api/v1/inventory/conflicts/{id}/resolve` | `admin` | `inventory.conflict.resolve` | Marks a difference as dealt with. |
+| `POST /api/v1/units/{name}/changes` | `signed-in` | `inventory.change.add` | Ties a change record to the Project; `file: true` opens it in the CMDB in charge. An administrator or the owner. |
+| `POST /api/v1/units/{name}/incidents` | `signed-in` | `inventory.incident.add` | Ties an incident to the Project, a component and the change it was likely caused by; `file: true` opens it in the CMDB in charge. |
+| `POST /api/v1/inventory/incidents/{id}/close` | `signed-in` | `inventory.incident.close` | Closes an incident. An administrator or the owner of its Project. |
+| `GET /api/v1/units/{name}/evidence` | `signed-in` | `inventory.evidence.export` | An evidence pack for `from` and `to` (dates; at most 400 days, default 90): a zip with a manifest of hashes (default) or `format=ndjson`. An administrator or the Project's owner. |
 
 ## MCP
 

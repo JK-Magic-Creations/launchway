@@ -95,6 +95,11 @@ var (
 		Writers: []string{"internal/store/event_adapters.go"},
 		Why:     "the credentials of the queue, stream or bucket that feeds an event source",
 	}
+	cmdbConnectionColumn = Column{
+		Table: "cmdb_connection", Column: "config_sealed", Key: "base_id", Purpose: keyring.PurposeSecrets,
+		Writers: []string{"internal/store/inventory_connection.go"},
+		Why:     "the credentials of the connection to a CMDB: with them the inventory and the change records of the organization could be read and changed",
+	}
 	outsideHooksColumn = Column{
 		Table: "outside_hooks", Column: "secret_sealed", Key: "id", Purpose: keyring.PurposeSecrets,
 		Writers: []string{"internal/store/outside_hooks.go"},
@@ -136,7 +141,7 @@ var (
 // same change. TestSchemaSecretColumnsAreRegistered fails on a column whose
 // name looks like it holds a secret and that is neither here nor explained in
 // ExplainedColumns.
-var Registry = []Column{webhooksColumn, webhookURLColumn, eventSourcesColumn, eventSourceConfigColumn, outsideHooksColumn, totpColumn, hostKeysColumn, metaColumn, stateColumn, signingColumn}
+var Registry = []Column{webhooksColumn, webhookURLColumn, eventSourcesColumn, eventSourceConfigColumn, cmdbConnectionColumn, outsideHooksColumn, totpColumn, hostKeysColumn, metaColumn, stateColumn, signingColumn}
 
 // ExplainedColumns lists columns whose names look like they hold a secret, and why
 // they do not: a hash of a random value (a fast hash is right for 256 random
@@ -286,6 +291,9 @@ func (s *Service) EventSourceConfigs() *Box { return &Box{s, eventSourceConfigCo
 
 // OutsideHooks is the box of the secrets of webhooks made on outside Git hosts.
 func (s *Service) OutsideHooks() *Box { return &Box{s, outsideHooksColumn} }
+
+// CMDBConnection is the box of the credentials of a CMDB connection (cmdb_connection.config_sealed).
+func (s *Service) CMDBConnection() *Box { return &Box{s, cmdbConnectionColumn} }
 
 // Enabled says whether new values can be sealed.
 func (b *Box) Enabled() bool { return b.s.Encrypted() }

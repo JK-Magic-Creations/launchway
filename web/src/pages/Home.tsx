@@ -1,102 +1,34 @@
-import { OrganizeCallout } from "../components/OrganizeCallout";
-import { useHostedRepos } from "./hostedRepos";
-import { lazy, Suspense, useState, type ReactNode } from "react";
-import type { Approval, Me, Project, RunSummary, Runner } from "../api";
-import type { LaunchLineView } from "../api/launch";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Me } from "../api";
+import { baseId, dashboardApi, settingFields, type Catalog, type DashboardLayout, type WidgetDef, type WidgetSize } from "../api/dashboard";
 import { useMe } from "../auth";
-import { EntityLink, Linked } from "../components/EntityLink";
+import { Link } from "../components/ui";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { Link, StatusPill } from "../components/ui";
-import { ago } from "../format";
-import { checklist, nextStep, type CheckItem, type AppRow } from "../guided/derive";
 import { useInstallation } from "../guided/facts";
-import { headline, needsYou, type Need } from "../guided/needs";
-import { pullNeeds, usePullInbox, type InboxItem } from "../guided/pullNeeds";
-import { useImageCount, useLaunchLines } from "../guided/useLaunchLines";
+import { announce } from "../kit/announce";
+import { DivLoading, DivPage, PSub } from "../kit/bits";
+import { Dialog } from "../kit/Dialog";
 import { Icon } from "../kit/Icon";
-import { LaunchLine, toStations } from "../kit/LaunchLine";
-import { LinkButton, PageHead, Sheet } from "../kit/layout";
-import { Status, StateChip, type State } from "../kit/Status";
+import { PageHead } from "../kit/layout";
 import { useNow } from "../live";
-import { onLink } from "../router";
-import { Explore } from "./HomeExplore";
-import { AddButtons } from "./squadrons/shared";
 import { terms } from "../terms";
-import { DivLoading, DivPage, PSub, SpanFaint, SpanFaintSmall } from "../kit/bits";
+import { useHostedRepos } from "./hostedRepos";
+import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
+import { flushSave, queueSave } from "./home/saver";
+import { SettingsDialog } from "./home/SettingsDialog";
+import { RENDERERS } from "./home/widgets";
+import "./home/home.css";
 
-// Loaded after the first paint: Home draws without it.
-const HomeWork = lazy(() => import("../work/HomeWork"));
-// What needs you, what runs, the projects by category: loaded after the first paint (one call, see HomeSections).
-const HomeSections = lazy(() => import("./HomeSections"));
+const SIZE_WORD: Record<WidgetSize, string> = { s: "Small", m: "Wide", l: "Full width" };
 
-/** Home answers one question: what should I do next? A new installation sees what to set up, in order;
- * a busy one sees what needs it today, then the changes on their way. Everything on it comes from the server's own state. */
+/** Home answers one question: what should I do next? A grid of widgets that each person arranges, starting from the
+ * default of their role. Everything on it comes from the server's own state. */
 export function HomePage() {
   const me = useMe();
   const inst = useInstallation();
-  const now = useNow(30000);
-  const lines = useLaunchLines();
-  const images = useImageCount(inst.projects);
-  const pullInbox = usePullInbox();
   if (!me) return null;
   if (!inst.loaded) return <DivPage><DivLoading>Loading…</DivLoading></DivPage>;
-  return <Home me={me} projects={inst.projects} runs={inst.runs} runners={inst.runners} environments={inst.environments}
-    applications={inst.applications} approvals={inst.approvals} now={now} lines={lines ?? []} images={images} pullInbox={pullInbox} />;
-}
-
-export interface HomeProps {
-  me: Me;
-  projects: Project[];
-  runs: RunSummary[];
-  runners: Runner[];
-  environments: import("../api").EnvironmentView[];
-  applications: AppRow[];
-  approvals: Approval[];
-  now: number;
-  /** The launch lines of the latest runs; empty until they are known. */
-  lines?: LaunchLineView[];
-  /** Different images found, or null while it is not known. */
-  images?: number | null;
-  /** Pull requests waiting on this person (reviews asked, changes asked, a queue that failed). */
-  pullInbox?: InboxItem[];
-}
-
-export function Home({ me, projects, runs, runners, environments, applications, approvals, now, lines = [], images = null, pullInbox = [] }: HomeProps) {
-  const items = me.admin ? checklist(me, { projects, runners, runs, environments }) : [];
-  const next = nextStep(items);
-  const legacy = [...needsYou({ projects, approvals, runners, applications, me }, lines, now), ...pullNeeds(pullInbox)];
-  // Failed runs and decisions are the server's to say (a failure a newer run is retrying needs nobody); the rest stay here.
-  const extra = legacy.filter((n) => !/^(run|approval):/.test(n.key));
-  const [serverNeeds, setServerNeeds] = useState<number | null>(null);
-  const needCount = serverNeeds === null ? legacy.length : serverNeeds + extra.length;
-  const finished = items.length > 0 && next.item === null;
-  const fresh = items.length > 0 && next.done === 0 && runs.length === 0;
-  const onTheirWay = lines.filter((l) => l.tone !== "ok" && l.tone !== "idle").length;
-  const h = headline(needCount, onTheirWay);
-  return (
-    <div className="page home">
-      <PageHead eyebrow={me.user ? `Hello, ${me.user}` : undefined} title={fresh ? "Welcome" : h.title}
-        sentence={fresh ? terms().say("Launchway builds, tests and {deploy:does} your software. Let us get you started.") : h.sentence}
-        actions={projects.length > 0 ? <AddButtons flightFirst /> : undefined} />
-
-      <ErrorBoundary name="The repositories without a pipeline"><HostedWithoutPipelines projects={projects.length} admin={!!me.admin} /></ErrorBoundary>
-      <ErrorBoundary name="The organize suggestion"><OrganizeCallout /></ErrorBoundary>
-      {next.item && <ErrorBoundary name="The next step" resetKey={next.item.href}><NextStepCard item={next.item} done={next.done} total={next.total} /></ErrorBoundary>}
-      {finished && <div className="callout callout-ok guided-allset" role="status"><strong>You are all set up.</strong> {terms().say("{Projects}, a {runner}, a first {run} and an {environment} are in place.")}</div>}
-
-      <ErrorBoundary name="The home cards"><Suspense fallback={<div aria-busy="true" style={{ minHeight: 420 }} />}><HomeSections onCount={setServerNeeds} extra={extra} /></Suspense></ErrorBoundary>
-      <ErrorBoundary name="The work in progress"><Suspense fallback={null}><HomeWork /></Suspense></ErrorBoundary>
-
-      <ErrorBoundary name="Changes on their way"><ChangesOnTheirWay lines={lines} runs={runs} now={now} /></ErrorBoundary>
-
-      {items.length > 0 && next.item && <ErrorBoundary name="The checklist"><Checklist items={items} done={next.done} /></ErrorBoundary>}
-      {!me.admin && projects.length === 0 && (
-        <div className="card"><h2 className="h-sm">Nothing to show yet</h2><PSub>{terms().say("No {project} has been added. An administrator adds the first one.")}</PSub></div>
-      )}
-
-      <ErrorBoundary name="The Explore strip"><Explore projects={projects} applications={applications} environments={environments} approvals={approvals} images={images} /></ErrorBoundary>
-    </div>
-  );
+  return <Home me={me} />;
 }
 
 /** Repositories Launchway hosts but that no project reads a pipeline from: said plainly, with the way to add one. */
@@ -116,101 +48,175 @@ export function HostedWithoutPipelines({ projects, admin }: { projects: number; 
   );
 }
 
-export function NextStepCard({ item, done, total }: { item: CheckItem; done: number; total: number }) {
-  return (
-    <section className="card guided-next" aria-labelledby="next-h">
-      <div className="guided-eyebrow">Your next step</div>
-      <h2 id="next-h" className="guided-next-title">{item.title}</h2>
-      <p className="guided-next-why">{item.why}</p>
-      <div className="guided-next-actions">
-        <Link href={item.href} className="btn btn-primary">{item.button}</Link>
-        <SpanFaint>{done} of {total} essentials done</SpanFaint>
-      </div>
-      <div className="guided-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Setup progress"><i style={{ width: `${(done / Math.max(total, 1)) * 100}%` }} /></div>
-    </section>
-  );
-}
+type Target = "me" | RoleId;
 
-/** The checklist shrinks: what is done folds into one line, and what is left is a list of links. */
-export function Checklist({ items, done }: { items: CheckItem[]; done: number }) {
-  const left = items.filter((i) => !i.done);
-  const finished = items.filter((i) => i.done);
-  return (
-    <section className="card" aria-labelledby="check-h">
-      <h2 id="check-h" className="h-sm">{terms().say("Setup {checklist}")} <SpanFaint>({done} of {items.length} done)</SpanFaint></h2>
-      {finished.length > 0 && <p className="faint guided-doneline">Done: {finished.map((i) => i.title).join(", ")}.</p>}
-      <ol className="guided-check">
-        {left.map((i) => (
-          <li key={i.id}>
-            <span className="guided-dot" aria-hidden="true">{items.indexOf(i) + 1}</span>
-            <span className="guided-check-text">
-              <Link href={i.href}>{i.title}</Link>
-              <SpanFaint>{i.why}</SpanFaint>
-            </span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
+export function Home({ me }: { me: Me }) {
+  const inst = useInstallation();
+  const now = useNow(30000);
+  const role = useMemo(() => dashboardRole(me), [me]);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [layout, setLayout] = useState<DashboardLayout | null>(null);
+  const [customized, setCustomized] = useState(false);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [target, setTarget] = useState<Target>("me");
+  const [adding, setAdding] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const focusId = useRef<string | null>(null);
 
-/** The things that need a person: one plain sentence and one action each. Quiet when there are none. */
-export function NeedsSheet({ list }: { list: Need[] }) {
+  // The catalog and the person's arrangement; an administrator editing a role's default sees that role's.
+  useEffect(() => {
+    let live = true;
+    dashboardApi.catalog().then((c) => { if (live) setCatalog(c); }).catch(() => { if (live) setError("The widgets could not be loaded."); });
+    return () => { live = false; };
+  }, []);
+  const load = useCallback((t: Target) => {
+    const p = t === "me" ? dashboardApi.mine(role).then((d) => ({ layout: d.layout, customized: d.customized })) : dashboardApi.role(t).then((d) => ({ layout: d.layout, customized: d.customized }));
+    p.then((d) => { setLayout(d.layout); setCustomized(d.customized); setError(""); }).catch(() => setError("Your Home could not be loaded."));
+  }, [role]);
+  useEffect(() => { load("me"); }, [load]);
+
+  // Every change is kept a moment after it is made, together with where it goes; it is written at once on Done, when
+  // another layout is chosen, on leaving the page and when the tab is closed.
+  const save = useCallback((next: DashboardLayout) => {
+    setLayout(next);
+    queueSave({
+      layout: next, target,
+      run: () => (target === "me" ? dashboardApi.saveMine(role, next).then((d) => setCustomized(d.customized)) : dashboardApi.saveRole(target, next).then(() => setCustomized(true))),
+      failed: () => setError("The change could not be kept. Try again."),
+    });
+  }, [role, target]);
+  useEffect(() => {
+    const out = () => flushSave();
+    window.addEventListener("pagehide", out);
+    return () => { window.removeEventListener("pagehide", out); flushSave(); };
+  }, []);
+  // After a move or an add the widget keeps (or takes) the focus.
+  useEffect(() => {
+    if (!focusId.current) return;
+    document.querySelector<HTMLElement>(`[data-widget="${focusId.current}"]`)?.focus();
+    focusId.current = null;
+  }, [layout]);
+
+  const defs = useMemo(() => new Map((catalog?.widgets ?? []).map((d) => [d.id, d])), [catalog]);
+  const unavailable = useCallback((id: string, g: boolean) => setGone((s) => { if (s.has(id) === g) return s; const n = new Set(s); if (g) n.add(id); else n.delete(id); return n; }), []);
+
+  if (error && !layout) return <DivPage><p role="alert" className="callout">{error} <button type="button" className="btn btn-sm" onClick={() => load(target)}>Try again</button></p></DivPage>;
+  if (!layout || !catalog) return <DivPage><DivLoading>Loading…</DivLoading></DivPage>;
+
+  const place = (id: string) => `${layout.widgets.findIndex((w) => w.id === id) + 1} of ${layout.widgets.length}`;
+  const move = (id: string, to: number | -1 | 1, relative?: boolean) => {
+    const next = relative ? moveBy(layout, id, to as -1 | 1) : moveTo(layout, id, to);
+    if (next === layout) return;
+    focusId.current = id;
+    save(next);
+    announce(`${terms().say(defs.get(id)?.title ?? id)} moved to ${next.widgets.findIndex((w) => w.id === id) + 1} of ${next.widgets.length}.`);
+  };
+  const reset = async () => {
+    try {
+      await flushSave();
+      const l = target === "me" ? (await dashboardApi.resetMine(role)).layout : (await dashboardApi.resetRole(target)).layout;
+      setLayout(l); setCustomized(false); announce(target === "me" ? "Home is back to the default of your role." : "The default is back to the built-in one.");
+    } catch { setError("It could not be reset. Try again."); }
+  };
+  const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && RENDERERS[baseId(w.id)] && (editing || !gone.has(w.id)));
+  const needsNow = inst.approvals.length;
+  const sentence = needsNow > 0 ? (needsNow === 1 ? "One thing waits for your decision." : `${needsNow} things wait for your decision.`) : "Here is what needs you, and what is on its way.";
+  const done = (
+    <button type="button" className="btn btn-primary" onClick={() => { flushSave(); setEditing(false); setTarget("me"); if (target !== "me") load("me"); }}>Done</button>
+  );
+
   return (
-    <section className="sheet" aria-label="Needs your attention">
-      <div className="sh-h"><h2>Needs you</h2><div className="r">{list.length > 0 && <StateChip state="wait">{String(list.length)}</StateChip>}</div></div>
-      {list.length === 0 ? <p className="sh-b faint">Nothing needs you.</p> : list.map((a) => (
-        <div key={a.key} className={`need ${a.tone}`}>
-          <div className={`ico-tile ${a.tone}`}><Icon name={a.icon} /></div>
-          <div className="tx">
-            <div className="ti"><Linked text={a.title} entities={a.entities} /></div>
-            <div className="ds"><Linked text={a.detail} entities={a.detailEntities ?? a.entities} /></div>
+    <div className={"page home" + (editing ? " editing" : "")}>
+      <PageHead eyebrow={me.user ? `Hello, ${me.user}` : undefined} title={terms().say("{Home}")} sentence={sentence}
+        actions={editing ? done : <button type="button" className="btn" onClick={() => setEditing(true)} data-act="customize"><Icon name="edit" size="s" />Customize</button>} />
+      <ErrorBoundary name="The repositories without a pipeline"><HostedWithoutPipelines projects={inst.projects.length} admin={!!me.admin} /></ErrorBoundary>
+      {error && <p role="alert" className="callout">{error}</p>}
+
+      {editing && (
+        <section className="hbar" aria-label="Customize Home">
+          <p className="hbar-t">Drag a widget to move it, or focus it and use the arrow keys. Each widget has buttons to change its size or remove it.</p>
+          <div className="hbar-a">
+            {me.admin && (
+              <label className="hbar-sel">Arranging
+                <select value={target} onChange={(e) => { const t = e.target.value as Target; flushSave(); setLayout(null); setTarget(t); load(t); }}>
+                  <option value="me">My Home</option>
+                  {catalog.roles.map((r) => <option key={r.id} value={r.id}>The default of {r.title}</option>)}
+                </select>
+              </label>
+            )}
+            <button type="button" className="btn" onClick={() => setAdding(true)} disabled={notOnLayout(layout, catalog.widgets).length === 0 || layout.widgets.length >= catalog.max_widgets}><Icon name="plus" size="s" />Add widget</button>
+            <button type="button" className="btn" onClick={reset} disabled={target === "me" && !customized}>{target === "me" ? "Reset to my role's default" : "Reset to the built-in default"}</button>
           </div>
-          <div className="acts"><LinkButton href={a.href} sm kind={a.tone === "warn" ? "pri" : undefined}>{a.button}</LinkButton></div>
-        </div>
-      ))}
-    </section>
-  );
-}
+        </section>
+      )}
 
-const TONE: Record<string, State> = { bad: "bad", wait: "wait", run: "run", ok: "ok", idle: "skip" };
-
-/** The changes on their way: each recent run as a launch line from the commit to the places it goes.
- * Before the lines are known, the latest runs are listed instead. */
-export function ChangesOnTheirWay({ lines, runs, now }: { lines: LaunchLineView[]; runs: RunSummary[]; now: number }): ReactNode {
-  if (lines.length === 0) return <LatestRuns runs={runs} now={now} />;
-  return (
-    <Sheet title="Changes on their way" actions={<SpanFaintSmall>Each dot is a place a change has to pass</SpanFaintSmall>}>
-      {lines.map((l) => (
-        <a key={l.run} href={`/runs/${l.run}`} onClick={onLink} className={`brow ${l.tone === "bad" ? "bad" : l.tone === "wait" ? "wait" : ""}`}>
-          <div className="ct"><b>{l.message || terms().say(`{Run} #${l.number}`)}</b><span>{l.project} · run #{l.number}{l.actor ? ` · ${l.actor}` : ""} · {ago(l.created_at, now)}</span></div>
-          <LaunchLine stations={toStations(l.stations)} compact />
-          <div className="now"><Status state={TONE[l.tone] ?? "skip"} /><span>{l.now}</span></div>
-        </a>
-      ))}
-    </Sheet>
-  );
-}
-
-export function LatestRuns({ runs, now }: { runs: RunSummary[]; now: number }): ReactNode {
-  if (runs.length === 0) return null;
-  return (
-    <section className="card" aria-labelledby="latest-h">
-      <div className="card-head">
-        <h2 id="latest-h" className="h-sm">{terms().say("Latest {runs}")}</h2>
-        <Link href="/activity">All activity</Link>
+      {visible.length === 0 && <p className="wempty">{editing ? "Nothing is here. Add a widget." : "Nothing is on your Home. Choose Customize to add widgets."}</p>}
+      <div className="hgrid">
+        {visible.map((item) => {
+          const def = defs.get(baseId(item.id)) as WidgetDef;
+          const size = def.sizes.includes(item.size) ? item.size : def.sizes[0];
+          const title = terms().say(def.title);
+          return (
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- while arranging, a widget is a draggable item moved with the arrow keys (the buttons in it do the same)
+            <section key={item.id} data-widget={item.id} aria-labelledby={"w-" + item.id}
+              className={`w ${size}${def.tall ? " tall" : ""}${dragging === item.id ? " drag" : ""}${over === item.id ? " over" : ""}${gone.has(item.id) ? " gone" : ""}`}
+              {...(editing ? { tabIndex: 0, draggable: true } : {})}
+              aria-describedby={editing ? "hint-" + item.id : undefined}
+              onDragStart={(e) => { setDragging(item.id); e.dataTransfer.setData("text/plain", item.id); e.dataTransfer.effectAllowed = "move"; }}
+              onDragEnd={() => { setDragging(null); setOver(null); }}
+              onDragOver={(e) => { if (editing && dragging) { e.preventDefault(); setOver(item.id); } }}
+              onDragLeave={() => setOver((o) => (o === item.id ? null : o))}
+              onDrop={(e) => { e.preventDefault(); const from = e.dataTransfer.getData("text/plain") || dragging; setDragging(null); setOver(null); if (from && from !== item.id) move(from, layout.widgets.findIndex((w) => w.id === item.id)); }}
+              onKeyDown={(e) => {
+                if (!editing || e.target !== e.currentTarget) return;
+                const step = ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as Record<string, -1 | 1>)[e.key];
+                if (step) { e.preventDefault(); move(item.id, step, true); }
+              }}>
+              {editing && (
+                <div className="wtools">
+                  <span id={"hint-" + item.id} className="sr-only">{title}, widget {place(item.id)}. Use the arrow keys to move it.</span>
+                  <Icon name="grip" size="s" className="wgrip" />
+                  <div role="group" aria-label={`Size of ${title}`} className="wsizes">
+                    {def.sizes.map((s) => <button key={s} type="button" className="btn btn-sm" aria-pressed={size === s} aria-label={`${SIZE_WORD[s]}: ${title}`} title={SIZE_WORD[s]} onClick={() => save(resize(layout, item.id, s))}>{s.toUpperCase()}</button>)}
+                  </div>
+                  {settingFields(def).length > 0 && <button type="button" className="btn btn-sm" aria-label={`Edit ${title}`} onClick={() => setEditId(item.id)}><Icon name="edit" size="s" /></button>}
+                  <button type="button" className="btn btn-sm" aria-label={`Move ${title} earlier`} onClick={() => move(item.id, -1, true)}>↑</button>
+                  <button type="button" className="btn btn-sm" aria-label={`Move ${title} later`} onClick={() => move(item.id, 1, true)}>↓</button>
+                  <button type="button" className="btn btn-sm" aria-label={`Remove ${title}`} onClick={() => { save(remove(layout, item.id)); announce(`${title} removed.`); }}><Icon name="x" size="s" /></button>
+                </div>
+              )}
+              <ErrorBoundary name={`The ${title.toLowerCase()} widget`} resetKey={item.id}>
+                {RENDERERS[baseId(item.id)]({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g) })}
+              </ErrorBoundary>
+              {editing && gone.has(item.id) && <p className="wmuted wgone">Nothing to show for you now, so this is hidden when you are done.</p>}
+            </section>
+          );
+        })}
       </div>
-      <ul className="guided-list">
-        {runs.slice(0, 3).map((r) => (
-          <li key={r.id}>
-            <StatusPill status={r.status} />
-            <EntityLink kind="project" name={r.project} />
-            <EntityLink kind="run" name={`#${r.number}`} id={r.id} />
-            <span className="guided-grow faint">{r.message || r.pipeline}</span>
-            <SpanFaint>{ago(r.created_at, now)}</SpanFaint>
-          </li>
-        ))}
-      </ul>
-    </section>
+
+      {editId && (() => {
+        const it = layout.widgets.find((w) => w.id === editId);
+        const d = it && defs.get(baseId(it.id));
+        return it && d ? <SettingsDialog def={d} item={it} projects={inst.projects} onClose={() => setEditId(null)} onSave={(st) => { save(setSettings(layout, it.id, st)); setEditId(null); }} /> : null;
+      })()}
+      {adding && (
+        <Dialog label="Add a widget" onClose={() => setAdding(false)} className="hcat">
+          <div className="sh-h"><h2>Add a widget</h2><div className="r"><button type="button" className="iconbtn" onClick={() => setAdding(false)} aria-label="Close"><Icon name="x" /></button></div></div>
+          <ul className="hcat-l">
+            {notOnLayout(layout, catalog.widgets).map((d) => (
+              <li key={d.id}>
+                <div><b>{terms().say(d.title)}</b><div className="wmuted">{terms().say(d.description)}</div></div>
+                <button type="button" className="btn btn-primary btn-sm" aria-label={`Add ${terms().say(d.title)}`} onClick={() => { const next = add(layout, d, catalog.max_widgets); save(next); announce(`${terms().say(d.title)} added.`); setAdding(false); if (settingFields(d).length > 0) setEditId(next.widgets[next.widgets.length - 1].id); }}>Add</button>
+              </li>
+            ))}
+            {notOnLayout(layout, catalog.widgets).length === 0 && <li className="wmuted">Every widget is already on your Home.</li>}
+          </ul>
+        </Dialog>
+      )}
+    </div>
   );
 }
