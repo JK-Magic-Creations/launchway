@@ -61,7 +61,7 @@ describe("the Pipelines page", () => {
     await waitFor(() => expect(within(table).queryByRole("link", { name: "shop-api / nightly" })).toBeNull());
     expect(location.search).toContain("tab=failing");
     await userEvent.click(screen.getByRole("button", { name: /^All \d/ }));
-    await userEvent.click(within(table).getAllByRole("button", { name: "Sort by name" })[0]);
+    await userEvent.click(within(table).getAllByRole("button", { name: /^Pipeline/ })[0]);
     expect(location.search).toContain("sort=name");
   });
   it("Run opens the run form with the inputs of that pipeline file", async () => {

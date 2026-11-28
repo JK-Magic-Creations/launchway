@@ -2,7 +2,7 @@
 .pp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; }
 .pp-bar .grow { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
 .pp-bar select, .pp-bar input[type="search"], .pp-sel { min-height: 32px; border: 1px solid var(--line-2); background: var(--sheet); color: var(--ink); border-radius: 8px; padding: 0 8px; font: inherit; font-size: 13px; }
-.pp-tabs { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--sheet-2); }
+.pp-tabs { display: flex; flex-wrap: wrap; max-width: 100%; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--sheet-2); }
 .pp-tabs button { border: 0; background: none; color: var(--ink-2); font: 600 13px var(--font); padding: 5px 10px; border-radius: 6px; cursor: pointer; }
 .pp-tabs button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .pp-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r2); background: var(--sheet); }
@@ -36,6 +36,7 @@ table.pp td.nm a { font-weight: 600; }
 .pp-star { all: unset; cursor: pointer; font-size: 17px; line-height: 1; color: var(--ink-3); padding: 2px 4px; border-radius: 4px; }
 .pp-star[aria-pressed="true"] { color: var(--warn); }
 .pp-star:focus-visible { outline: 2px solid var(--signal); }
+.pp-note a { text-decoration: underline; }
 .pp-note { color: var(--ink-3); font-size: 13px; margin-top: 10px; }
 
 .pp-now { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--signal); border-radius: var(--r2); background: var(--sheet); margin: 12px 0; }
@@ -97,3 +98,4 @@ table.pp td.nm a { font-weight: 600; }
 .ll-hit { background: color-mix(in srgb, var(--signal) 24%, transparent); }
 .fl-outline { width: 100%; border-collapse: collapse; font-size: 13px; }
 .fl-outline th, .fl-outline td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.pp-bar > *, .pp-bar .grow > * { min-width: 0; max-width: 100%; }

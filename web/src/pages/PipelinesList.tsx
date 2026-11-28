@@ -87,7 +87,7 @@ export function PipelinesPage({ unit }: { unit?: string }) {
   const failing = data.rows.filter((r) => stateOfRow(r.latest) === "failed").length;
   const nowRunning = data.rows.filter((r) => ["running", "waiting"].includes(stateOfRow(r.latest))).length;
   const unitName = unit ? units.find((u) => u.name === unit)?.display_name || unit : "";
-  const sortBtn = (label: string, s: Sort) => <button type="button" onClick={() => setSort(s)} aria-label={`Sort by ${SORT_WORD[s]}`}>{label}{sort === s ? " ▾" : ""}</button>;
+  const sortBtn = (label: string, s: Sort) => <button type="button" onClick={() => setSort(s)} title={`Sort by ${SORT_WORD[s]}`}>{label}{sort === s ? " ▾" : ""}</button>;
   const ariaSort = (s: Sort) => (sort === s ? "descending" as const : "none" as const);
   const count = (t: Tab) => (t === "all" ? data.rows.length : t === "failing" ? failing : t === "starred" ? [...stars].filter((id) => data.rows.some((r) => r.id === id)).length : null);
 

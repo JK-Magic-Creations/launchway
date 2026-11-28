@@ -31,7 +31,7 @@ await page.getByRole("button", { name: /^Failing/ }).click();
 await page.waitForTimeout(200);
 check(page.url().includes("tab=failing") && (await page.locator("table.pp tbody tr.row").count()) >= 1, "the Failing tab keeps the failed pipelines and is in the address");
 await page.getByRole("button", { name: /^All \d/ }).click();
-await page.getByRole("button", { name: "Sort by name" }).click();
+await page.getByRole("button", { name: /^Pipeline/ }).click();
 check(page.url().includes("sort=name"), "sorting by name is in the address");
 await page.getByRole("button", { name: "Run shop-api / pipeline" }).click();
 await page.waitForSelector("dialog[open]", { timeout: 10000 });
