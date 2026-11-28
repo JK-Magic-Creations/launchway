@@ -724,7 +724,15 @@ func (ps *parser) bool(n *yaml.Node, at string) bool {
 func (ps *parser) int(n *yaml.Node, at string) int {
 	v, err := strconv.Atoi(ps.scalar(n, at))
 	if err != nil {
-		ps.add(n, at, "retry is a number of extra attempts, such as retry: 2, or a mapping such as retry: { times: 3, wait: 10s }")
+		name := at
+		if i := strings.LastIndex(name, "."); i >= 0 {
+			name = name[i+1:]
+		}
+		if name == "retry" {
+			ps.add(n, at, "retry is a number of extra attempts, such as retry: 2, or a mapping such as retry: { times: 3, wait: 10s }")
+		} else {
+			ps.add(n, at, "%s is a whole number, such as 2", name)
+		}
 	}
 	return v
 }

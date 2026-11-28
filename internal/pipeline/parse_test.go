@@ -500,3 +500,23 @@ func TestPullRequestsAndSupersede(t *testing.T) {
 		}
 	}
 }
+
+// A whole-number field names itself in its error.
+func TestWholeNumberErrorNamesTheField(t *testing.T) {
+	cases := []struct{ field, src, want string }{
+		{"max_parallel", "pipeline: a\nsteps:\n  s:\n    image: alpine\n    run: x\n    for_each: { v: [a, b] }\n    max_parallel: two\n", "max_parallel is a whole number"},
+		{"retry.times", "pipeline: a\nsteps:\n  s: { image: alpine, run: x, retry: { times: many } }\n", "times is a whole number"},
+	}
+	for _, c := range cases {
+		_, err := Parse([]byte(c.src))
+		if err == nil {
+			t.Fatalf("%s: no error", c.field)
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: want %q in %v", c.field, c.want, err)
+		}
+		if strings.Contains(err.Error(), "extra attempts") {
+			t.Errorf("%s: the message still talks about retry: %v", c.field, err)
+		}
+	}
+}
