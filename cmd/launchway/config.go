@@ -49,9 +49,7 @@ const configUsage = `Usage:
   launchway config check-signin --issuer URL --client-id ID --redirect-url URL --secret-env VAR
                      [--admin-group G] [--admin-user U]   check sign-in answers; prints the auth: block for the file
 
-  launchway config app ...                            the configuration of an application in each environment:
-                                                      list, define, set, retreat, explain, compare, history, import,
-                                                      render, delivery, delivery-set, waiting, approve, keys (see below)
+  launchway config app ...                            an application's configuration in each environment (see below)
 
   launchway health-sources|models|policy-sources get|set|create|delete|restore|history ...   likewise
   launchway projects list|get|set|create|delete|restore|history ...   the same for Repositories
