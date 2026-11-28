@@ -68,7 +68,7 @@ var DashboardCatalog = withSettings([]WidgetDef{
 	{ID: "failed", View: "list", Title: "Failed {runs}", Summary: "{Runs} that failed and are not being retried.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/runs", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}},
 	{ID: "changes", View: "line-of-changes", Title: "Changes on their way", Summary: "The three most relevant changes: waiting on me, then failed, then furthest along.", Sizes: []string{"l"}, Scopes: allScopes, Source: "GET /api/v1/launch-lines"},
 	{ID: "launches", View: "list", Title: "Latest {Deploys}", Summary: "The latest {Deploys}, each with its {environment} and version, and a way back where one is offered.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/deployments", Views: []string{"list", "number"}, Filters: []string{"project"}},
-	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "Deployments a week, lead time and change failure rate.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights"},
+	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "The four DORA measures: {deploys} frequency, lead time for changes, change failure rate and time to restore, each with its rating and its trend against the period before.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights", Filters: []string{"project"}},
 	{ID: "projects", View: "table", Title: "My {units}", Summary: "The {units} of {projects} with their health.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Tall: true},
 	{ID: "security", View: "number", Title: "Security findings", Summary: "Findings of the latest run of each pipeline, by severity.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/projects"},
 	{ID: "queue", View: "number", Title: "{Queue} and {runners}", Summary: "{Runs} waiting for a {runner}, and how busy the {runners} are.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/runners"},
@@ -249,9 +249,9 @@ func defaultDashboard(role string) DashboardLayout {
 		}
 		// The widths of the approved design.
 		switch id {
-		case "changes":
+		case "changes", "metrics":
 			it.Size = "l"
-		case "metrics", "projects", "prs", "activity", "running":
+		case "projects", "prs", "activity", "running":
 			it.Size = "m"
 		}
 		l.Widgets = append(l.Widgets, it)

@@ -9,9 +9,10 @@ Each widget is one shared definition: a title, the sizes it takes, whether it ha
 | Widget | What it shows |
 | --- | --- |
 | **Needs you** | What waits on a decision or has failed, one action each (the rule below). |
-| **Approvals waiting on me** | How many Clearances wait on you, the oldest, and the first ones with a way to review. |
-| **Flights in the air** | Flights running or waiting for a Runner, with their progress. |
-| **Failed Flights** | Failures that nothing newer is retrying. |
+| **Clearances waiting on me** | How many Clearances wait on you, the oldest, and the first ones with the evidence and two buttons: **Clear** and **Hold** (see [One tap](#one-tap)). |
+| **Flights in the air** | Flights running or waiting for a Runner, with their progress and **Cancel**. |
+| **Failed Flights** | Failures that nothing newer is retrying, each with **Re-run failed steps**. |
+| **Latest Launches** | The latest Launches with their environment and version, and **Roll back** where the server offers one. Not in any role's default: add it from the catalog. |
 | **Changes on their way** | Always the three most relevant: those that wait on you, then the failed ones, then the furthest along. The header says "3 of N", and **View all** opens the Flights list. |
 | **Delivery metrics** | Launches a week, lead time and change failure rate, from [Insights](measuring-delivery.md). Hidden until there is a Launch to measure. |
 | **My Projects** | Your Repositories with their health, by Project. |
@@ -42,7 +43,36 @@ The default depends on your role:
 
 Your role is read from what Launchway already knows (never from what happens to be in a queue): an administrator is an Administrator, a person in a group whose name says lead or manager is a Team lead, a person who may not run anything and is in a group whose name says approver is an Approver, and everyone else is a Developer.
 
-An administrator chooses **Arranging** in the Customize bar to change the default of a role the same way; a person who has not arranged their own Home sees the new default. The same is done with `launchway dashboard role set ROLE FILE`, `PUT /api/v1/dashboards/roles/{role}` and the MCP tool `dashboard` (action `set_role`). Every layout is checked before it is kept: known widgets only, each once, at most 24, with a size and a scope the widget supports. A saved layout also has a slot for each widget's own settings, which the shipped widgets do not use yet.
+An administrator chooses **Arranging** in the Customize bar to change the default of a role the same way; a person who has not arranged their own Home sees the new default. The same is done with `launchway dashboard role set ROLE FILE`, `PUT /api/v1/dashboards/roles/{role}` and the MCP tool `dashboard` (action `set_role`). Every layout is checked before it is kept: known widgets only, each once, at most 24, with a size and a scope the widget supports. A saved layout also holds each widget's own settings (a note's text, a pinned address, and the choices below).
+
+## Live
+
+An open Home changes the moment something does, with no timer and no refresh. The page keeps one connection to `GET /api/v1/stream?notices=1` (server-sent events, so it works through the same proxy as the Flight page's live log). The server sends small notices: a Flight started, moved or ended, a Clearance began or stopped waiting, a Launch changed state. A notice carries no record, only which Flight and which Project; the page fetches again only the widgets that read that kind of thing, with your own rights. You are sent notices only for Projects you may read.
+
+Each person may hold six of these connections (tabs) and a server 2,000; one beyond is answered `429` with `Retry-After`. If the connection drops the page reconnects after one second, then two, four and so on up to thirty, and reads again what it missed when it is back. When it cannot be had at all (an older server, a proxy that cuts it) the page falls back to reading every 15 to 30 seconds, as it did before.
+
+## One tap
+
+On **Clearances waiting on me** each Clearance shows who started it, when it expires, how many approvals it needs and how many it has, what the Flight's tests and findings say and where the change is. **Clear** and **Hold** answer it in one tap; both are large on a phone. They are the same calls as the Flight's page, so the same rules hold: only the people the Clearance names (or anyone with the operator role if it names none), not the person who started the Flight where the installation does not allow that, not twice, and not after the deadline. A button the server would refuse is off, and the reason is written beside it. A Clearance that needs two approvals records yours and waits for the second.
+
+## Actions on cards
+
+**Cancel** on a Flight in the air and **Re-run failed steps** on a failed one ask first (the second shows what runs again and what is reused, from the server's plan) and need the operator role on the Project; after a re-run a message offers **Undo**, which cancels the new Flight. **Roll back** on a Launch is the Launch page's own control, with its reason and its emergency path on a protected environment. Every action calls what the Flight or Launch page calls, so the server refuses what it would refuse there.
+
+## Shared layouts
+
+A person with the admin role on a Project (its owner or lead) chooses **Share with a project** in the Customize bar. Members who can read the Project then see **Use <name>** above their Home, and choose **Use a copy** (a layout of their own, changed by nobody else) or **Follow it** (they see the Project's layout, kept in sync, until they arrange their own, which ends following; **Stop following, keep what I see** keeps a copy). The same is done with `launchway dashboard shared share|show|unshare PROJECT`, `launchway dashboard use PROJECT [--follow]`, `launchway dashboard unfollow`, the routes under `/api/v1/projects/{name}/dashboard` and `/api/v1/me/dashboard/shared`, and the MCP tool `dashboard` (actions `share`, `shared`, `unshare`, `use`, `unfollow`). A shared layout may hold only widgets the whole Project can use.
+
+## Make your own widgets
+
+A widget is data. Choose **Add widget**, then **Make a widget…**, or use `launchway dashboard widget create FILE`, `POST /api/v1/dashboard/custom-widgets` or the MCP tool `dashboard` (action `custom_create`). A definition has a title, a **view** (list, number, chart, table or line of changes), the sizes it may take, a few settings (the words shown when there is nothing, a label for a number, a link), an **audience** and a **source**:
+
+- **Audience**: only you; everyone in a Project (needs the admin role on it); or everyone (administrators).
+- **A list from Launchway**: an entity (Flights, Launches, Clearances, findings or tests), a few named filters, an order and a number of rows, at most 50. The server checks every filter name and value, never reads without a bound, and answers with what *you* may see: pointing a widget at a Project you cannot read shows nothing, whoever made it.
+- **An Insights measure**: one of the measures of [Insights](measuring-delivery.md) over 1 to 90 days, for everything you may see or one Project.
+- **A step that runs code**: a lookup step of a Repository's pipeline, the same kind of step a form uses to make an option list. It runs on a Runner as a Flight of its own, writes a JSON list of rows (`value`, `label`, `description`), gets no secrets, and is held to the caps of form lookups (a few at once for a Repository, two for a person, one a second). Making the widget and refreshing it need the operator role on the Repository; people who only read see the last list made. No code runs in the browser or in the server.
+
+Shipped widgets are customized, not copied: **Edit** on **Needs you**, **Flights in the air**, **Failed Flights**, **Recent activity** and **Latest Launches** lets you show them as a number and narrow them to one Project or branch.
 
 ## Needs you
 
@@ -58,7 +88,7 @@ Besides failures, **Needs you** lists a deployment that failed and was not follo
 
 ## Flights in the air
 
-The widget lists the Flights in progress: the pipeline, the step it is at, how long, and a bar for how many steps are done. A Flight that waits for a decision says so. The page asks again every ten seconds.
+The widget lists the Flights in progress: the pipeline, the step it is at, how long, and a bar for how many steps are done. A Flight that waits for a decision says so. It changes the moment a Flight starts, moves or ends (see [Live](#live)).
 
 ## Finding your way around
 

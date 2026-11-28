@@ -197,7 +197,7 @@ func (s *Server) validateSource(ctx context.Context, id *identity, src *CustomSo
 		}
 		allowed, ok := queryEntities[q.Entity]
 		if !ok {
-			return "the entity is one of runs, launches, clearances, findings or tests"
+			return "the entity is one of {runs}, launches, clearances, findings or tests"
 		}
 		if len(q.Filters) > 6 {
 			return "a query has at most 6 filters"

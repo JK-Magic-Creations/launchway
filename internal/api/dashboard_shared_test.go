@@ -58,7 +58,9 @@ func TestASharedLayoutIsAdoptedOrFollowed(t *testing.T) {
 	e := leadsEnv(t)
 	base := e.srv.URL
 	lena, vic, otto, nobody := e.signIn(t, "lena"), e.signIn(t, "vic"), e.signIn(t, "otto"), e.signIn(t, "nobody")
-	share := func(who *browser, project, body string) int { return who.do("PUT", base+"/api/v1/projects/"+project+"/dashboard", body).status }
+	share := func(who *browser, project, body string) int {
+		return who.do("PUT", base+"/api/v1/projects/"+project+"/dashboard", body).status
+	}
 
 	// Only the lead of a Project shares with it.
 	if got := share(vic, "pay-api", `{"layout":{"widgets":[{"id":"needs","size":"m"}]}}`); got != 403 {

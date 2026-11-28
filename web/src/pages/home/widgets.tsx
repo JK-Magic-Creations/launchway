@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Me, RunSummary } from "../../api";
 import { isCustom, type DashboardItem, type WidgetDef, type WidgetScope } from "../../api/dashboard";
 import { ago, duration } from "../../format";
@@ -8,6 +8,8 @@ import { needsYou } from "../../guided/needs";
 import { usePullInbox } from "../../guided/pullNeeds";
 import { useLaunchLines } from "../../guided/useLaunchLines";
 import { insightsApi, type InsightDelivery } from "../../insightsApi";
+import { DoraPanel } from "../../components/DoraPanel";
+import { useLivePoll } from "../../homeLive";
 import { LaunchLine, toStations } from "../../kit/LaunchLine";
 import { Status, stateOf, type State } from "../../kit/Status";
 import { Markdown } from "../../markdown";
@@ -16,7 +18,7 @@ import { terms } from "../../terms";
 import { organizeApi, type AttentionItem } from "../../organizeApi";
 import { announce } from "../../kit/announce";
 import { Card } from "./Card";
-import { Clearances } from "./Clearances";
+import { Clearances } from "./WaitingCards";
 import { CancelFlight, RerunFailed } from "./CardActions";
 import { Launches } from "./Launches";
 import { CustomWidgetCard } from "./Custom";
@@ -183,32 +185,26 @@ export function Changes({ def, item, me, now, onScope }: WidgetProps) {
 
 // ---- delivery metrics ----
 
-function Spark({ points, tone }: { points: number[]; tone: string }) {
-  if (points.length < 2) return null;
-  const max = Math.max(...points, 1);
-  const d = points.map((p, i) => `${(100 * i) / (points.length - 1)},${28 - (26 * p) / max}`).join(" ");
-  return <svg className="wspark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke={`var(--${tone})`} strokeWidth="2" vectorEffect="non-scaling-stroke" points={d} /></svg>;
-}
+const RANGES = [7, 30, 90] as const;
 
-export function Metrics({ def, onUnavailable }: WidgetProps) {
-  const [d, setD] = useState<InsightDelivery | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    insightsApi.get({ days: 28 }, true).then((a) => { if (live) setD(a.insights.delivery ?? null); }).catch(() => { if (live) setD(null); });
-    return () => { live = false; };
-  }, []);
-  const none = d === null || (d !== undefined && d.launches === 0);
-  useEffect(() => { onUnavailable(none); }, [none, onUnavailable]);
-  const lead = d ? d.lead_time_median_s : 0;
+export function Metrics({ def, item, onScope }: WidgetProps) {
+  const [days, setDays] = useState<number>(30);
+  const [d, setD] = useState<{ cur: InsightDelivery | null; prev: InsightDelivery | null } | undefined>(undefined);
+  const project = typeof item.settings?.filter_project === "string" ? (item.settings.filter_project as string) : "";
+  const reload = useCallback(() => {
+    const ask = project ? { flight: project } : {};
+    Promise.all([insightsApi.get({ ...ask, days }, true), insightsApi.get({ ...ask, days, before: days }, true)])
+      .then(([a, b]) => setD({ cur: a.insights.delivery ?? null, prev: b.insights.delivery ?? null }))
+      .catch(() => setD({ cur: null, prev: null }));
+  }, [days, project]);
+  useEffect(() => { reload(); }, [reload]);
+  useLivePoll(["launch"], reload, 60000); // a Launch changes the numbers; without the live channel, once a minute
   return (
-    <Card def={def} count={null} href="/activity/insights">
-      {d === undefined ? <Loading /> : !d || none ? <Empty>No deliveries in the last four weeks.</Empty> : (
-        <div className="wmetrics">
-          <div><div className="wmuted">{terms().say("{Deploys}")} a week</div><div className="wbig ok">{Math.round(d.frequency_per_week * 10) / 10}</div><Spark points={d.series.map((p) => p.launches)} tone="ok" /></div>
-          <div><div className="wmuted">Lead time</div><div className="wbig sig">{lead ? duration(lead * 1000) : "none"}</div><Spark points={d.series.map((p) => p.lead_time_median_s)} tone="signal" /></div>
-          <div><div className="wmuted">Change failure</div><div className="wbig warn">{Math.round(d.change_failure_rate * 100)}%</div><Spark points={d.series.map((p) => (p.launches ? p.failures / p.launches : 0))} tone="warn" /></div>
-        </div>
-      )}
+    <Card def={def} count={null} onScope={onScope} href="/activity/insights">
+      <div className="wdays" role="group" aria-label="Period">
+        {RANGES.map((r) => <button key={r} type="button" className="btn btn-sm" aria-pressed={days === r} onClick={() => setDays(r)}>{r} days</button>)}
+      </div>
+      {d === undefined ? <Loading /> : <DoraPanel d={d.cur} prev={d.prev} days={days} />}
     </Card>
   );
 }

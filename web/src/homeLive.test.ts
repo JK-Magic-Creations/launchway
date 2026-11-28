@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { onNotice, resetLiveForTests, useLivePoll, useLiveState } from "./homeLive";
+import { resetLiveForTests, useLivePoll } from "./homeLive";
 
 class FakeSource {
   static all: FakeSource[] = [];
@@ -13,56 +13,61 @@ class FakeSource {
   close() { this.closed = true; }
   send(n: object) { this.handlers.notice?.({ data: JSON.stringify(n) } as MessageEvent); }
 }
+const last = () => FakeSource.all[FakeSource.all.length - 1];
 
 beforeEach(() => { vi.useFakeTimers(); FakeSource.all = []; resetLiveForTests(() => new FakeSource()); });
 afterEach(() => { resetLiveForTests(); vi.useRealTimers(); });
 
 describe("the live channel", () => {
-  it("hands a notice to whoever listens, once for the whole page", () => {
-    const got: string[] = [];
-    const off1 = onNotice((n) => got.push("a" + n.topic));
-    const off2 = onNotice((n) => got.push("b" + n.topic));
+  it("is one connection for every reader on the page, closed when the last one leaves", () => {
+    const a = renderHook(() => useLivePoll(["run"], () => {}, 1000));
+    const b = renderHook(() => useLivePoll(["launch"], () => {}, 1000));
     expect(FakeSource.all).toHaveLength(1);
-    FakeSource.all[0].send({ topic: "run", run_id: "r", project: "p" });
-    expect(got).toEqual(["arun", "brun"]);
-    off1(); off2();
+    a.unmount();
+    expect(FakeSource.all[0].closed).toBe(false);
+    b.unmount();
     expect(FakeSource.all[0].closed).toBe(true);
   });
 
-  it("reconnects with a growing wait, and says it is down after three failures", () => {
-    const { result } = renderHook(() => useLiveState());
-    const off = onNotice(() => {});
+  it("reconnects with a growing wait, says it is down after three failures, and keeps trying", () => {
+    const { result } = renderHook(() => useLivePoll(["run"], () => {}, 1000));
     expect(result.current).toBe("connecting");
-    act(() => FakeSource.all[0].onerror?.());
-    expect(FakeSource.all).toHaveLength(1);
+    act(() => last().onerror?.());
     act(() => { vi.advanceTimersByTime(2000); });
     expect(FakeSource.all).toHaveLength(2); // the first wait is about a second
-    act(() => FakeSource.all[1].onerror?.());
-    act(() => { vi.advanceTimersByTime(3000); });
+    act(() => last().onerror?.());
+    act(() => { vi.advanceTimersByTime(1900); });
+    expect(FakeSource.all).toHaveLength(2); // the second is about two
+    act(() => { vi.advanceTimersByTime(1000); });
     expect(FakeSource.all).toHaveLength(3);
-    act(() => FakeSource.all[2].onerror?.());
+    act(() => last().onerror?.());
     expect(result.current).toBe("down");
-    act(() => { vi.advanceTimersByTime(6000); });
-    expect(FakeSource.all).toHaveLength(4); // it keeps trying
-    act(() => FakeSource.all[3].onopen?.());
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(FakeSource.all).toHaveLength(4);
+    act(() => last().onopen?.());
     expect(result.current).toBe("live");
-    off();
   });
 
-  it("reads again on a matching notice only, and by timer only while the channel is down", () => {
+  it("reads again on a matching notice only, once for several, and by timer only while the channel is down", () => {
     const reload = vi.fn();
     const { result } = renderHook(() => useLivePoll(["clearance"], reload, 5000));
-    act(() => FakeSource.all[0].onopen?.());
+    act(() => last().onopen?.());
     expect(result.current).toBe("live");
     act(() => { vi.advanceTimersByTime(20000); });
     expect(reload).not.toHaveBeenCalled(); // live: no refresh timer
-    act(() => FakeSource.all[0].send({ topic: "launch", run_id: "r", project: "p" }));
+    act(() => last().send({ topic: "launch", run_id: "r", project: "p" }));
     act(() => { vi.advanceTimersByTime(500); });
     expect(reload).not.toHaveBeenCalled(); // not a thing this reads
-    act(() => { FakeSource.all[0].send({ topic: "clearance", run_id: "r", project: "p" }); FakeSource.all[0].send({ topic: "clearance", run_id: "s", project: "p" }); });
+    act(() => { last().send({ topic: "clearance", run_id: "r", project: "p" }); last().send({ topic: "clearance", run_id: "s", project: "p" }); });
     act(() => { vi.advanceTimersByTime(500); });
-    expect(reload).toHaveBeenCalledTimes(1); // two notices together, one read
-    for (let i = 0; i < 3; i++) act(() => FakeSource.all[FakeSource.all.length - 1].onerror?.());
+    expect(reload).toHaveBeenCalledTimes(1);
+    // After a break the channel opens again: whatever changed meanwhile is read.
+    act(() => last().onerror?.());
+    act(() => { vi.advanceTimersByTime(2000); });
+    act(() => last().onopen?.());
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(reload).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 3; i++) act(() => last().onerror?.());
     expect(result.current).toBe("down");
     reload.mockClear();
     act(() => { vi.advanceTimersByTime(5000); });

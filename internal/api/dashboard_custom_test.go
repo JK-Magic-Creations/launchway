@@ -36,8 +36,8 @@ func TestCustomWidgetsAreValidatedBeforeTheyAreKept(t *testing.T) {
 		"a setting it has not":  `{"title":"x","view":"list","sizes":["m"],"audience":"person","settings":{"token":"s3cret"},"source":{"kind":"query","query":{"entity":"runs"}}}`,
 		"an organization one by someone who is not an administrator": `{"title":"x","view":"list","sizes":["m"],"audience":"organization","source":{"kind":"query","query":{"entity":"runs"}}}`,
 		"a project one by someone who does not lead it":              `{"title":"x","view":"list","sizes":["m"],"audience":"project","project":"pay-api","source":{"kind":"query","query":{"entity":"runs"}}}`,
-		"code in a chart":                                            `{"title":"x","view":"chart","sizes":["m"],"audience":"person","source":{"kind":"code","code":{"project":"pay-api","step":"s"}}}`,
-		"code that is not a lookup step":                             `{"title":"x","view":"list","sizes":["m"],"audience":"person","source":{"kind":"code","code":{"project":"pay-api","step":"nothing"}}}`,
+		"code in a chart":                `{"title":"x","view":"chart","sizes":["m"],"audience":"person","source":{"kind":"code","code":{"project":"pay-api","step":"s"}}}`,
+		"code that is not a lookup step": `{"title":"x","view":"list","sizes":["m"],"audience":"person","source":{"kind":"code","code":{"project":"pay-api","step":"nothing"}}}`,
 	}
 	for name, body := range bad {
 		if got, _ := createWidget(t, otto, base, body); got != 400 {

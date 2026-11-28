@@ -90,3 +90,12 @@
 .hedit form { padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; max-height: 75vh; overflow: auto; }
 .hedit fieldset { border: 1px solid var(--line); border-radius: var(--r1); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .hedit .hset-f { display: flex; flex-direction: column; gap: 4px; flex: 1 1 12rem; }
+
+/* the four DORA measures */
+.dora { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 12px 16px; }
+.dora-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dora-h { display: flex; align-items: center; gap: 6px; }
+.dora-i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--sheet-2); color: var(--ink-2); font: 600 11px var(--font); cursor: help; padding: 0; }
+.dora-r { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wdays { display: inline-flex; gap: 2px; margin-left: auto; }
+.wdays .btn[aria-pressed="true"] { background: var(--signal-wash); border-color: var(--signal); color: var(--signal-ink); }

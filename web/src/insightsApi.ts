@@ -21,13 +21,16 @@ export interface Insights {
   tests_total: number; tests_failed: number; tests_flaky: number; delivery?: InsightDelivery; truncated?: boolean;
 }
 export interface InsightsAnswer { scope: "flight" | "squadron" | "installation"; name: string; insights: Insights }
-export interface InsightsAsk { flight?: string; squadron?: string; days: number; branch?: string }
+/** `before` shifts the period back by that many days: the period before, to compare with. */
+export interface InsightsAsk { flight?: string; squadron?: string; days: number; before?: number; branch?: string }
 
 const query = (a: InsightsAsk, format?: string) => {
   const q = new URLSearchParams();
   if (a.flight) q.set("flight", a.flight);
   if (a.squadron) q.set("squadron", a.squadron);
-  q.set("from", new Date(Date.now() - a.days * 86400000).toISOString());
+  const back = a.before ?? 0;
+  q.set("from", new Date(Date.now() - (a.days + back) * 86400000).toISOString());
+  if (back) q.set("to", new Date(Date.now() - back * 86400000).toISOString());
   if (a.branch) q.set("branch", a.branch);
   if (format) q.set("format", format);
   return "?" + q.toString();
