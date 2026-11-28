@@ -36,9 +36,13 @@ const PAGES = [
   ["Pipeline templates", "/library/starters"], ["Depot", "/depot/store"], ["Switches", "/projects/shop-api/toggles"],
   ["Tests of a project", "/projects/shop-api/tests"],
   ["API tokens", "/settings/access/keys"], ["Repository settings", "/repositories/launchway/shop/settings"],
-  ["Who can reach a repository", "/repositories/launchway/shop/settings?tab=reach"],
+  ["Who can reach a repository", "/repositories/launchway/shop/settings?section=keys"],
   ["Squadrons", "/units"], ["A Squadron", "/units/shop"], ["An empty Squadron", "/units/archive"], ["Add a Squadron", "/units/new"],
   ["Add a Flight", "/units/shop/projects/new"], ["Choose a Squadron", "/projects/new"], ["Organize into Squadrons", "/units/organize"],
+  ["Repositories", "/repositories"], ["Repositories of a Project", "/units/shop/repositories"], ["A repository's overview", "/repositories/launchway/shop"],
+  ["Repository pipelines", "/repositories/launchway/shop/pipelines"], ["Repository Flights", "/repositories/launchway/shop/flights"], ["Repository releases", "/repositories/launchway/shop/releases"],
+  ["Repository tests", "/repositories/launchway/shop/tests"], ["Repository insights", "/repositories/launchway/shop/insights"], ["Repository security", "/repositories/launchway/shop/security"],
+  ["Repository settings, branch rules", "/repositories/launchway/shop/settings?section=branches"],
   ["Sign-in", "/signin", { signedOut: true }],
 ];
 const VIEWS = [["1440", { width: 1440, height: 900 }], ["390", { width: 390, height: 844 }]];

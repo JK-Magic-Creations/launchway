@@ -202,3 +202,54 @@ func PullActivity(ctx context.Context, q CtxQueryer, repoIDs []string, actor str
 	}
 	return out, rows.Err()
 }
+
+// ---- open pull requests per repository ----
+
+// OpenPullCounts returns how many pull requests are open in each of the repositories (the ones with none are left out).
+func OpenPullCounts(ctx context.Context, q CtxQueryer) (map[string]int, error) {
+	rows, err := q.Query(ctx, `SELECT repo_id, count(*) FROM pull_requests WHERE state = 'open' GROUP BY repo_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// LanguagesGetMany returns the cached languages answers (JSON) of the repositories that have one, by repository id.
+func LanguagesGetMany(ctx context.Context, q CtxQueryer, repoIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(repoIDs) == 0 {
+		return out, nil
+	}
+	ph := ""
+	args := make([]any, len(repoIDs))
+	for i, id := range repoIDs {
+		if i > 0 {
+			ph += ","
+		}
+		ph += "?"
+		args[i] = id
+	}
+	rows, err := q.Query(ctx, `SELECT repo_id, data FROM repo_languages WHERE repo_id IN (`+ph+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, data string
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		out[id] = data
+	}
+	return out, rows.Err()
+}

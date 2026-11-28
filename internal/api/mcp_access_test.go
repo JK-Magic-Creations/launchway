@@ -93,11 +93,12 @@ var mcpPermissionTable = map[string]mcpRow{
 	// Hosted repositories, with Git hosting off in this server: every call that
 	// is offered answers feature_off (not found). Operators are offered the
 	// tools that change one, only an administrator the one that creates.
-	"list_repositories": {nil, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
-	"get_repository":    {map[string]any{"owner": "o", "name": "x"}, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
-	"update_repository": {map[string]any{"owner": "o", "name": "x", "visibility": "public"}, false, [5]string{mUnlisted, mUnlisted, mNotFound, mNotFound, mNotFound}},
-	"delete_repository": {map[string]any{"owner": "o", "name": "x"}, false, [5]string{mUnlisted, mUnlisted, mNotFound, mNotFound, mNotFound}},
-	"create_repository": {map[string]any{"name": "x"}, false, [5]string{mUnlisted, mUnlisted, mUnlisted, mUnlisted, mNotFound}},
+	"list_repository_summaries": {nil, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
+	"list_repositories":         {nil, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
+	"get_repository":            {map[string]any{"owner": "o", "name": "x"}, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
+	"update_repository":         {map[string]any{"owner": "o", "name": "x", "visibility": "public"}, false, [5]string{mUnlisted, mUnlisted, mNotFound, mNotFound, mNotFound}},
+	"delete_repository":         {map[string]any{"owner": "o", "name": "x"}, false, [5]string{mUnlisted, mUnlisted, mNotFound, mNotFound, mNotFound}},
+	"create_repository":         {map[string]any{"name": "x"}, false, [5]string{mUnlisted, mUnlisted, mUnlisted, mUnlisted, mNotFound}},
 	// Git over SSH, deploy keys, protected branches and webhooks, with hosting off: the SSH status says so plainly; every other call that
 	// is offered answers feature_off. Operators are offered the tools that change a repository's keys, branches and hooks.
 	"list_users":                   {nil, false, [5]string{mRefused, mRefused, mRefused, mRefused, mOK}},

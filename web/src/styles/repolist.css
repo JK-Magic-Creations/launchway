@@ -1,0 +1,48 @@
+/* The Repositories list: a toolbar of tabs, filters and sort, then rows as a grid. */
+.rl-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; }
+.rl-toolbar .rl-find { flex: 1 1 220px; max-width: 320px; min-height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--control-line); background: var(--sheet); color: var(--ink); font: inherit; }
+.rl-toolbar select { min-height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--control-line); background: var(--sheet); color: var(--ink); font: inherit; }
+.rl-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.rl-list { background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; }
+.rl-head, .rl-row { display: grid; grid-template-columns: 2.4fr 1.3fr 1.5fr .7fr 1.1fr 130px 40px; gap: 14px; align-items: center; padding: 12px 16px; }
+.rl-head { padding-block: 8px; color: var(--ink-3); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line); }
+.rl-row { border-top: 1px solid var(--line); }
+.rl-head + .rl-row, .rl-row:first-of-type { border-top: 0; }
+.rl-row:hover { background: var(--sheet-2); }
+.rl-name { min-width: 0; }
+.rl-name a { font-weight: 700; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.rl-name a:hover { text-decoration: underline; }
+.rl-meta { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
+.rl-tag { display: inline-block; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; font-size: 11.5px; color: var(--ink-2); margin-right: 4px; }
+.rl-tag.home { border-color: var(--signal); color: var(--signal-ink); }
+.rl-star { background: none; border: 0; cursor: pointer; font-size: 18px; line-height: 1; color: var(--ink-3); border-radius: 6px; min-width: 32px; min-height: 32px; }
+.rl-star[aria-pressed="true"] { color: var(--warn); }
+.rl-pager { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--ink-3); }
+.rl-pager .rl-count { margin-right: auto; }
+@media (max-width: 900px) {
+  .rl-head { display: none; }
+  .rl-row { grid-template-columns: 1fr 40px; }
+  .rl-row > :nth-child(n+2):not(:last-child) { grid-column: 1; }
+}
+
+/* The head of one repository, and the title of the tab under it. */
+.repo-head .repo-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.repo-head h1 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.repo-sub { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 6px 0 12px; }
+.repo-sub .acts { margin-left: auto; display: flex; gap: 8px; }
+.repo-sub .sentence { margin: 2px 0 0; }
+.repo-sub h2 { margin: 0; font-size: 18px; }
+.commit-day { margin: 0; padding: 10px 14px 4px; display: flex; gap: 10px; align-items: baseline; }
+.card .commit-list li { grid-template-columns: minmax(0, 1fr) minmax(90px, 180px) 60px 70px auto; }
+.commit-flight { min-height: 18px; }
+@media (max-width: 760px) { .card .commit-list li { grid-template-columns: 1fr auto; } }
+
+/* Settings: sections on the left, the section on the right. */
+.rs-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
+.rs-nav ul { list-style: none; margin: 0; padding: 0; position: sticky; top: 12px; }
+.rs-nav a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--ink-2); text-decoration: none; }
+.rs-nav a:hover { background: var(--sheet-3); color: var(--ink); }
+.rs-nav a.on { background: var(--signal-wash); color: var(--ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--signal); }
+.rs-body { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 800px) { .rs-layout { grid-template-columns: 1fr; } .rs-nav ul { display: flex; flex-wrap: wrap; gap: 4px; position: static; } }
+.rl-trail a { text-decoration: underline; }
