@@ -25,5 +25,7 @@ data:
 {{- /* The step namespace, the ServiceAccount, the RBAC and the Deployment are rendered by the
 templates shared with the launchway chart (deploy/helm/shared), so the two cannot differ. */ -}}
 {{- include "launchway.shared.executorAccess" $ctx }}
+{{ include "launchway.shared.podCostAccess" (dict "root" . "r" $r "name" (get $ctx "name") "sa" (get $ctx "sa")) }}
+---
 {{ include "launchway.shared.runnerDeployment" $ctx }}
 {{- end }}

@@ -164,6 +164,7 @@ type Engine struct {
 
 	wakeMu sync.Mutex
 	wake   chan struct{}
+	leases leaseWaiters // Stations waiting in Lease (leasewait.go)
 
 	stop      chan struct{}
 	cancelBg  context.CancelFunc
@@ -227,6 +228,7 @@ type Job struct {
 	StepID      string            `json:"step_id"`
 	Attempt     int               `json:"attempt"`
 	Image       string            `json:"image"`
+	Urgent      bool              `json:"urgent,omitempty"` // on the release lane (pipeline.Urgent): a deploy, a rollout or what follows an approval
 	Script      string            `json:"script"`
 	Env         map[string]string `json:"env"`
 	// Secrets are references only. The runner looks the values up, adds
@@ -855,61 +857,6 @@ func (e *Engine) resume(runID, actor string, draftSecrets *bool) error {
 // other servers alone; a missed notification costs at most this long.
 const recheckEvery = 2 * time.Second
 
-// Lease hands the oldest queued step a runner may take to it, waiting up to
-// wait for one to become available. It returns nil, nil if there is none. It
-// stops waiting when ctx ends, for example because the runner disconnected.
-//
-// The steps of a run share a workspace, which lives on one runner. So once a
-// runner has taken a step of a run, it holds the run: the run's later steps
-// are given only to it, for as long as it is seen (it leases, heartbeats or
-// sends logs) at least every RunnerTimeout. After that, or once it has said
-// it is leaving, any runner may take the run over and carries on in a fresh
-// workspace. All of this is decided from the database, so it holds however
-// many servers there are.
-//
-// Steps of runs nobody holds go to any runner, but a runner that is already
-// working leaves them to a runner that is doing nothing, if one has been
-// seen within the lease TTL, so that runs spread across runners.
-func (e *Engine) Lease(ctx context.Context, r RunnerInfo, wait time.Duration) (*Job, error) {
-	deadline := time.Now().Add(wait)
-	for {
-		ch := e.waitChan()
-		select {
-		case <-e.stop:
-			return nil, ErrClosed
-		default:
-		}
-		e.touchRunner(r)
-		job, err := e.tryLease(r)
-		if err != nil || job != nil {
-			return job, err
-		}
-		left := time.Until(deadline)
-		if left <= 0 {
-			return nil, nil
-		}
-		if e.db.pg {
-			left = min(left, recheckEvery)
-		}
-		if due := e.nextRetryDue(e.now().UnixMilli()); due > 0 {
-			// A retry is waiting for its time: look again when it comes.
-			left = min(left, time.Duration(due-e.now().UnixMilli())*time.Millisecond+10*time.Millisecond)
-		}
-		t := time.NewTimer(left)
-		select {
-		case <-ch:
-			t.Stop()
-		case <-t.C:
-		case <-ctx.Done():
-			t.Stop()
-			return nil, ctx.Err()
-		case <-e.stop:
-			t.Stop()
-			return nil, ErrClosed
-		}
-	}
-}
-
 func (e *Engine) tryLease(r RunnerInfo) (*Job, error) {
 	now := e.now()
 	if r.Auth == AuthIdentity && e.knows(schemaIdentity) {
@@ -1486,7 +1433,7 @@ func (e *Engine) runTx(runID string, create bool, fn func(c *cmd) error) error {
 				if len(x.events) > 0 {
 					e.publishChanges(x.runID, x.changed)
 					if x.queued {
-						e.notify()
+						e.notifyQueued(x)
 					}
 				}
 			}
@@ -1700,7 +1647,7 @@ func (c *cmd) persist() error {
 			return err
 		}
 	}
-	return c.e.notifyOthers(c.tx, note{Kind: noteRun, Run: c.runID, Steps: changed, Queued: c.queued})
+	return c.e.notifyOthers(c.tx, c.runNote(changed))
 }
 
 // persistSchema8 writes what schema 8 added to the derived tables: the
@@ -1856,7 +1803,7 @@ func (c *cmd) advance() {
 					return
 				}
 				changed = len(c.events) > before
-			case def.IsApproval():
+			case def.WaitsForPerson():
 				c.emit(StepWaiting, c.approvalWait(id, def, s.Attempt+1))
 				changed = true
 			case def.IsImage() && (c.imageRefused(id, def) || c.gateImage(id, def)):
@@ -2015,6 +1962,16 @@ func nonEmpty(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// sweepFacts says whether any step is queued, and which runners hold a lease (one statement).
+// When the database cannot be read it says yes and nothing is known of the runners.
+func (e *Engine) sweepFacts() (busy map[string]bool, queued bool) {
+	busy, queued, err := store.SweepFacts(e.db)
+	if err != nil {
+		return nil, true
+	}
+	return busy, queued
 }
 
 // touchRunner records that a runner is alive and what it says it is.

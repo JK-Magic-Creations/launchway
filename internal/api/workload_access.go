@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -396,6 +397,8 @@ func (s *Server) finishSession(info *engine.SessionInfo, why string) {
 
 var lastRecordingPrune atomic.Int64
 
+var recordingPruners sync.Map // the servers whose recordings are being pruned on a timer
+
 // recordingPruner deletes recordings past their retention on a timer, for
 // as long as the server runs.
 func (s *Server) recordingPruner() {
@@ -453,6 +456,9 @@ func (s *Server) listSessionsH(w http.ResponseWriter, r *http.Request) {
 
 // workloadRoutes are the routes of access to running workloads.
 func (s *Server) workloadRoutes() []route {
+	if _, started := recordingPruners.LoadOrStore(s, true); !started {
+		go s.recordingPruner() // one timer per server, for as long as it runs
+	}
 	d := "/api/v1/runs/{id}/deployments/{dep}"
 	rs := []route{
 		{"GET " + d + "/inspect/events", runRead, "deployment.events", s.inspectEventsH},

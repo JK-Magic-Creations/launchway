@@ -3,5 +3,7 @@
 {{- $ctx := dict "root" . "r" .Values.runner "name" (printf "%s-runner" $fullname) "sa" (include "launchway.runnerServiceAccount" .) "component" "runner" "stepNamespace" (include "launchway.stepNamespace" .) "tokenSecret" (include "launchway.runnerTokenSecretName" .) "tokenKey" (include "launchway.runnerTokenSecretKey" .) "config" (include "launchway.runnerConfig" .) -}}
 {{- /* The templates are shared with the launchway-runner chart (deploy/helm/shared). */ -}}
 {{- include "launchway.shared.executorAccess" $ctx }}
+{{ include "launchway.shared.podCostAccess" (dict "root" . "r" (get $ctx "r") "name" (get $ctx "name") "sa" (get $ctx "sa")) }}
+---
 {{ include "launchway.shared.runnerDeployment" $ctx }}
 {{- end }}

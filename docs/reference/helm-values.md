@@ -372,6 +372,21 @@ Kubernetes API.
 | `runner.kubernetes.helperImage` | string | `""` (busybox 1.37) | The step pods' helper image; needs `sh` and `tar` |
 | `runner.kubernetes.serviceAccount` | string | `""` (none, no token mounted) | The ServiceAccount step pods run as |
 | `runner.kubernetes.priorityClassName` | string | `""` (none) | The PriorityClass copied into every step pod, so that builds give way to your services when the node runs short of memory. Not the same as `runner.priorityClassName`, which is for the Station pod itself |
+| `runner.kubernetes.urgentPriorityClassName` | string | `""` (the same as `priorityClassName`) | The PriorityClass of the pods of steps on the release lane (deploys, rollouts, steps that follow an approval). Give it a higher value than `priorityClassName`. See [Fast start](/guide/fast-start) |
+| `runner.kubernetes.priorityClasses.create` | boolean | `false` | Make the two PriorityClasses (cluster-wide objects, which need the right to create them): a low one for builds and a higher one for the release lane (both with `preemptionPolicy: Never`), and use them unless `priorityClassName` and `urgentPriorityClassName` are set |
+| `runner.kubernetes.priorityClasses.buildName` | string | `launchway-builds` | Name of the class for builds |
+| `runner.kubernetes.priorityClasses.releaseName` | string | `launchway-releases` | Name of the class for the release lane |
+| `runner.kubernetes.priorityClasses.buildValue` | integer | `-100` | Value of the class for builds. Not above 0 |
+| `runner.kubernetes.priorityClasses.releaseValue` | integer | `-10` | Value of the class for the release lane. Not above 0: the chart refuses more, so that a step pod can never push a service off a node |
+| `runner.warm.images` | boolean | `false` | Keep the images that waiting steps need, and the ones the Station's pool uses most, on the node: the Station's `warm.images`. See [Fast start](/guide/fast-start) |
+| `runner.warm.interval` | duration | `30s` | How often the Station asks for the list and tends what it keeps |
+| `runner.warm.maxImages` | integer | `20` | The most images kept this way |
+| `runner.warm.maxBytes` | quantity | `20Gi` | The most disk pulled images may take (Podman and Docker Stations; the Kubernetes executor is bounded by `maxImages`) |
+| `runner.warm.pods` | integer | `0` | Idle step pods kept ready for the kinds of step used most. Each holds what its steps ask for, and counts against the step namespace's quota |
+| `runner.warm.podIdle` | duration | `30m` | How long a warm pod may wait before it is replaced |
+| `runner.warm.podMaxMemory` | quantity | `2Gi` | A step asking for more memory gets no warm pod |
+| `runner.warm.podMaxCpu` | quantity | `2` | A step asking for more CPU gets no warm pod |
+| `runner.warm.node` | string | `""` | The node the Stations run on, to warm images there |
 | `runner.kubernetes.nodeSelector` | map | `{}` | Node selector for step pods (`runner.nodeSelector` is for the runner pods) |
 | `runner.kubernetes.cpu` | string or number | `""` (`50m`) | CPU request of each step container, unless the pipeline asks |
 | `runner.kubernetes.memory` | string or number | `""` (`64Mi`) | Memory request of each step container, unless the pipeline asks |
@@ -407,7 +422,7 @@ Kubernetes API.
 | `runner.secretStores` | map | `{}` | Secret stores runners may read, as [`secrets`](runner-config.md#secrets). Mount token or certificate files with `extraVolumes`. There is no `env` store unless you define one |
 | `runner.resources` | object | requests `100m` CPU, `128Mi` memory, `2Gi` ephemeral storage; limits `1Gi` memory, `12Gi` ephemeral storage | Keep the ephemeral-storage limit above `runner.dataVolume.sizeLimit` |
 | `runner.dataVolume.sizeLimit` | quantity | `10Gi` | Runners clone each run's commit here and copy it into the step pod |
-| `runner.terminationGracePeriodSeconds` | integer | `60` | On SIGTERM a runner stops its steps (10s grace each) and hands them back to run again |
+| `runner.terminationGracePeriodSeconds` | integer | `3600` | Time allowed for a Station to stop. On SIGTERM it takes no more steps and lets running steps finish, with heartbeats, for this long less 30 seconds (`LAUNCHWAY_SHUTDOWN_GRACE`); only then are the rest stopped and handed back to run again. Long on purpose, so scaling in does not cut a step off. A rolling update waits for busy Stations that long |
 | `runner.nodeSelector` | map | `{}` | |
 | `runner.tolerations` | list | `[]` | |
 | `runner.affinity` | map | `{}` | |
@@ -666,6 +681,25 @@ Metrics are served on a port of their own on every pod, never through the Ingres
 | `runner.autoscaling.targetMemoryUtilizationPercentage` | integer | none | Target memory use of the requests |
 | `runner.autoscaling.extraMetrics` | list | `[]` | More HPA v2 metric specs; the queue depth is the best signal for Stations |
 | `runner.autoscaling.behavior` | map | `{}` | The HPA behavior |
+| `runner.queueScaling.keda.enabled` | boolean | `false` | Create a ScaledObject (`keda.sh/v1alpha1`) that scales the Stations on the work waiting for them, read from your Prometheus. The event-driven autoscaler that serves it is yours to run. Turn `runner.autoscaling` and `runner.stationScaling` off first: only one thing may set the replica count. See [Scaling Stations](../guide/scaling-stations.md) |
+| `runner.queueScaling.keda.pool` | string | `default` | The Station pool whose steps are counted (`launchway_queue_depth{pool}`) |
+| `runner.queueScaling.keda.minReplicas` | integer | `2` | Fewest Stations; 0 lets the pool scale to zero |
+| `runner.queueScaling.keda.maxReplicas` | integer | `20` | Most Stations |
+| `runner.queueScaling.keda.threshold` | integer | `runner.concurrency` | Steps, waiting plus running, one Station takes before another is added |
+| `runner.queueScaling.keda.pollingInterval` | integer | `15` | Seconds between looks at the metric |
+| `runner.queueScaling.keda.cooldownPeriod` | integer | `300` | Seconds before scaling to zero; applies only when `minReplicas` is 0 |
+| `runner.queueScaling.keda.prometheus.serverAddress` | string | `""` | The Prometheus to ask, such as `http://prometheus.monitoring.svc:9090`. Required |
+| `runner.queueScaling.keda.prometheus.query` | string | waiting plus running steps of the pool | The query whose value divided by `threshold` is the Station count |
+| `runner.queueScaling.keda.prometheus.authenticationRef` | map | `{}` | A TriggerAuthentication for that Prometheus: `{ name: prometheus-auth, kind: TriggerAuthentication }` |
+| `runner.queueScaling.keda.behavior.scaleUp.stabilizationWindowSeconds` | integer | `0` | Up at once |
+| `runner.queueScaling.keda.behavior.scaleDown.stabilizationWindowSeconds` | integer | `300` | Down only after the metric has stayed lower this long |
+| `runner.stationScaling.enabled` | boolean | `false` | The server's own Station pool autoscaler: it sets the Stations' replica count through the scale subresource, from the engine's own count of waiting and busy Stations. Needs no Prometheus. Writes `station_scaling` into the server's file, gives the server pods the service account token, and adds a Role limited to get and update on `deployments/scale` (or `statefulsets/scale`) of the named workloads. With `networkPolicy.enabled` the servers may reach the Kubernetes API on `networkPolicy.runner.kubernetesAPI`. See [Scaling Stations](../guide/scaling-stations.md) |
+| `runner.stationScaling.minReplicas` | integer | `2` | Fewest Stations |
+| `runner.stationScaling.maxReplicas` | integer | `20` | Most Stations |
+| `runner.stationScaling.interval` | duration | `15s` | How often every pool is looked at |
+| `runner.stationScaling.stableWindow` | duration | `5m` | How long the pool must need fewer Stations before any are removed |
+| `runner.stationScaling.pool` | string | `default` | The Station pool the chart's Stations belong to |
+| `runner.stationScaling.extraPools` | list | `[]` | More pools to scale, each `{ name, kind, target, minReplicas, maxReplicas, concurrency }`: a Deployment or StatefulSet in the release namespace that you run yourself |
 | `tracing.enabled` | boolean | `false` | Send traces over OTLP/HTTP (JSON encoding) to a collector. Written to the servers' configuration only when on, and to the Stations as environment variables |
 | `tracing.endpoint` | text | none | The collector's traces address, such as `https://collector.observability.svc:4318/v1/traces`. Allow it in the installation's `egress.allow` and in `networkPolicy.server.extraEgress` (and `networkPolicy.runner.extraEgress` for the Stations) |
 | `tracing.headers.existingSecret` | text | none | A Secret holding extra request headers as one value, `Name=value,Name2=value2` |

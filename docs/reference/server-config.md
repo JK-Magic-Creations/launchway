@@ -169,6 +169,28 @@ servers of the version before an upgrade can still read it; a key written here w
 | `observability.tracing.sample_ratio` | number | `1` | The share of traces kept, from 0 to 1 |
 | `observability.tracing.viewer_url_template` | text | none | An address with `{trace_id}` in it, such as `https://traces.example.com/trace/{trace_id}`. When set, the Sortie page links to the trace. Unset: the page shows the id with a copy button |
 
+## Station scaling {#station-scaling}
+
+The built-in Station pool autoscaler: off unless enabled. A bootstrap setting, read before the database. It needs the
+server to run in the cluster whose Deployments or StatefulSets it scales, with a service account that may get and update
+their `scale` subresource. See [Scaling Stations](../guide/scaling-stations.md). The Helm chart writes this section only
+when `runner.stationScaling.enabled` is true.
+
+<!-- keys: server -->
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `station_scaling.enabled` | boolean | `false` | Run the autoscaler. Every server runs the loop and reports its status; one of them, chosen by a database lock, changes the replica counts |
+| `station_scaling.namespace` | text | the server's own namespace | The namespace of the workloads named in `pools` |
+| `station_scaling.interval` | duration | `15s` | How often every pool is looked at; at least `5s` |
+| `station_scaling.stable_window` | duration | `5m` | How long a pool must need fewer Stations before any are removed |
+| `station_scaling.pools[].name` | text | none | The Station pool; `default` is the pool of Stations that use the shared token |
+| `station_scaling.pools[].kind` | text | `Deployment` | `Deployment` or `StatefulSet` |
+| `station_scaling.pools[].target` | text | none | The name of the workload that runs the pool's Stations |
+| `station_scaling.pools[].min` | integer | `0` | Fewest Stations |
+| `station_scaling.pools[].max` | integer | none | Most Stations; at least 1 |
+| `station_scaling.pools[].concurrency` | integer | `1` | Steps one of the pool's Stations takes at once. The wanted Station count is the steps running and waiting divided by it, rounded up. The chart sets it from `runner.concurrency` |
+
 ## Encryption
 
 See [Encryption at rest](../guide/encryption-at-rest.md). The root key is held outside the database; these settings say where. With none set, a new installation generates a key file in its data directory, and an existing one starts "not encrypted at rest" with a warning until one is configured. At most one holder may be configured; set `encryption.holder` to say which when settings for several are present. Environment variables override the file: `LAUNCHWAY_ROOT_KEY_FILE`, `LAUNCHWAY_ROOT_KEY` (the key itself, base64), `LAUNCHWAY_ROOT_KEY_PREVIOUS_FILE`, `LAUNCHWAY_ROOT_KEY_PREVIOUS`, `LAUNCHWAY_KEYSTORE_PASSPHRASE_FILE`.
@@ -293,6 +315,7 @@ the highest role wins.
 | `projects[].queues.manual_runs` | whole number | the server's `queues.manual_runs` | Overrides `queues.manual_runs` for this Flight |
 | `projects[].queues.automation_runs` | whole number | the server's `queues.automation_runs` | Overrides `queues.automation_runs` for this Flight |
 | `projects[].queues.supersede_pull_requests` | boolean | the server's `queues.supersede_pull_requests` | Overrides `queues.supersede_pull_requests` for this Flight |
+| `projects[].queues.release_first_max_wait` | duration or `off` | none | Not used: only the top-level `queues.release_first_max_wait` applies |
 | `projects[].push.branch_prefix` | text | `launchway/` | Lets the pipeline editor save to the repository. Saves go to a new branch `<prefix><you>/<date-time>`. Letters, digits, `-`, `_`, `.` and `/`, at most 100 |
 | `projects[].push.allow_direct` | list of patterns | none | Branches that may be saved to directly |
 | `projects[].schedules.enabled` | boolean | the server's `schedules.enabled` | Turns this Flight's [schedules](pipeline.md#schedule) on or off |
@@ -417,6 +440,7 @@ Flight may override these settings.
 | `queues.manual_runs` | whole number | no limit | How many Sorties started by hand, by a webhook or by a re-run go at once |
 | `queues.automation_runs` | whole number | `2` | How many Sorties started by [automation accounts](#automation-accounts) go at once: a burst of Maintenance (dependency updates) runs this many at a time |
 | `queues.supersede_pull_requests` | boolean | `true` | A new commit on a pull request cancels the older run of the same pull request, with the reason on the old run. A pipeline's `supersede: false` keeps every run of its own |
+| `queues.release_first_max_wait` | duration or `off` | `2m` | In a Ramp (ramp) that has `release_first: true`, a build step that has waited this long counts as urgent too, so builds cannot starve behind steps on the release lane. `off`: no cap. Set at the top level only. See [Fast start](/guide/fast-start) |
 
 ## Automation accounts
 
@@ -524,6 +548,7 @@ takes effect when each server next restarts.
 | `forge.cache_gib` | whole number | no limit | How much the repository caches on this server may take, in GiB; the least recently used are removed |
 | `forge.maintain_every` | text | `15m` | How often packs are consolidated, collected and checked. At least `1m` |
 | `forge.mirror_allow` | list of text | none | Internal hosts and networks that mirrors and imports may contact: a host name (`git.corp.example`, or `*.corp.example`), an address or a network (`10.20.0.0/16`). Launchway refuses to contact an internal address (loopback, private, link-local, cloud metadata) that is not listed here, so nobody who can set up a mirror can use the server to reach the network around it. Public addresses need no entry. Only `https` and `http` addresses are mirrored, and a redirect is not followed |
+| `forge.adapter_allow` | list of text | none | The same list as `forge.mirror_allow`, for event sources fed by an adapter (a message broker, a stream, a bucket): the internal hosts and networks they may connect to. A list of its own, so that allowing a Git host does not allow a broker. Every connection an adapter makes is checked when it is made, so a name that later points at an internal address is refused too. Public addresses need no entry. On a hosted installation (`multi_base`) no adapter runs on the server |
 | `forge.ssh.listen` | text | none | Turn on Git over SSH: the address to listen on, such as `:2222`. Empty is off. See [Git over SSH](../guide/git-over-ssh.md) |
 | `forge.ssh.public_host` | text | host of `forge.public_url` | The host SSH clone addresses name |
 | `forge.ssh.public_port` | whole number | the port of `listen` | The port SSH clone addresses name; 22 makes them `git@host:owner/name.git` |
@@ -631,6 +656,7 @@ starts.
 | `runner_pools[].projects` | list of patterns | required for a build pool (`["*"]` for all) | Flights a build pool's Stations take work for. The pool named `default` may leave it out |
 | `runner_pools[].events` | list | every event | A build pool: only runs started this way, such as `push` or `manual`, and not, say, pull requests |
 | `runner_pools[].require_identity` | boolean | `false` | Refuse shared tokens: only Stations enrolled with a join token for the pool serve it. For the pool named `default` (the build pool of the shared Station token), refuse the shared token; turn the built-in Station off first |
+| `runner_pools[].release_first` | boolean | `false` | For a build pool: give a step on the release lane (a Launch, a rollout, or a step that follows an approval) a Station before a build step, except builds that have waited longer than `queues.release_first_max_wait`. See [Fast start](/guide/fast-start) |
 
 ## Station administration {#runner-administration}
 

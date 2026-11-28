@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,7 +11,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway/internal/api"
+	"github.com/jk-magic-creations/launchway/internal/config"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	_ "github.com/jk-magic-creations/launchway/internal/eventsrc/brokers" // the adapters that use a client library; remove this line to build without them
+	forgeegress "github.com/jk-magic-creations/launchway/internal/forge/egress"
+	"github.com/jk-magic-creations/launchway/internal/source"
 )
 
 const eventSourcesUsage = `Usage:
@@ -19,6 +25,9 @@ const eventSourcesUsage = `Usage:
                                 [--schema-file FILE] [--ref REF] [--debounce SECONDS | --batch SECONDS]
                                 [--max-body BYTES] [--rate PER_MINUTE]     make a source; its signing secret is shown once
   launchway event-sources change FLIGHT NAME [the same flags] [--enable=false] [--rotate-secret]
+  launchway event-sources kinds                                   what can feed a source besides a call: brokers, streams, buckets, times
+  launchway event-sources create FLIGHT --name NAME --kind KIND [--setting NAME=VALUE ...] [--secret NAME=VALUE ...] [the flags above]
+                                (administrators; see "event-sources kinds" for each kind's settings; a secret is sealed and never shown again)
   launchway event-sources delete FLIGHT NAME
   launchway event-sources test FLIGHT NAME --body FILE|-          judge a body as a call would be; nothing starts, nothing is recorded
 
@@ -45,6 +54,8 @@ func cmdEventSources(args []string) error {
 			return cl.sourcesList(args[1:])
 		case "create", "change":
 			return cl.sourcesWrite(args[0], args[1:])
+		case "kinds":
+			return cl.sourcesKinds()
 		case "delete":
 			return cl.sourcesDelete(args[1:])
 		case "test":
@@ -56,7 +67,50 @@ func cmdEventSources(args []string) error {
 
 type sourceRow struct {
 	engine.EventSource
-	URL string `json:"url"`
+	URL    string `json:"url"`
+	Kind   string `json:"kind"`
+	Health *struct {
+		State     string `json:"state"`
+		LastError string `json:"last_error"`
+		Received  int64  `json:"received"`
+		Delivered int64  `json:"delivered"`
+	} `json:"health"`
+}
+
+// sourcesKinds prints what can feed an event source.
+func (cl *client) sourcesKinds() error {
+	var out struct {
+		Kinds []struct {
+			Kind, Summary string
+			Fields        []struct {
+				Name, Help, Default string
+				Required, Secret    bool
+			}
+		} `json:"kinds"`
+	}
+	if err := cl.call("GET", "/api/v1/event-source-kinds", nil, &out); err != nil {
+		return err
+	}
+	for _, k := range out.Kinds {
+		fmt.Fprintf(cl.out, "%s: %s\n", k.Kind, k.Summary)
+		for _, f := range k.Fields {
+			tag := ""
+			switch {
+			case f.Secret && f.Required:
+				tag = " (secret, required)"
+			case f.Secret:
+				tag = " (secret)"
+			case f.Required:
+				tag = " (required)"
+			}
+			def := ""
+			if f.Default != "" {
+				def = " [" + f.Default + "]"
+			}
+			fmt.Fprintf(cl.out, "    %s%s%s  %s\n", f.Name, tag, def, f.Help)
+		}
+	}
+	return nil
 }
 
 func (cl *client) sourcesList(args []string) error {
@@ -82,7 +136,18 @@ func (cl *client) sourcesList(args []string) error {
 			if !s.Enabled {
 				state = " (off)"
 			}
-			fmt.Fprintf(cl.out, "%s%s  %s\n", s.Name, state, s.URL)
+			if s.Kind != "" && s.Kind != "webhook" {
+				health := "not started"
+				if s.Health != nil {
+					health = fmt.Sprintf("%s, %d received, %d delivered", s.Health.State, s.Health.Received, s.Health.Delivered)
+					if s.Health.LastError != "" {
+						health += "; last error: " + s.Health.LastError
+					}
+				}
+				fmt.Fprintf(cl.out, "%s%s  fed by %s: %s\n", s.Name, state, s.Kind, health)
+			} else {
+				fmt.Fprintf(cl.out, "%s%s  %s\n", s.Name, state, s.URL)
+			}
 			keys := make([]string, 0, len(s.Mapping))
 			for k := range s.Mapping {
 				keys = append(keys, k)
@@ -114,8 +179,11 @@ func (cl *client) sourcesWrite(verb string, args []string) error {
 	rate := fs.Int("rate", 0, "calls a minute")
 	enable := fs.Bool("enable", true, "false turns the source off")
 	rotate := fs.Bool("rotate-secret", false, "make a new signing secret (shown once)")
-	var maps stringList
+	var maps, settings, secrets stringList
 	fs.Var(&maps, "map", "INPUT=EXPRESSION (repeat for each input)")
+	kind := fs.String("kind", "", "feed the source from an adapter (event-sources kinds) instead of a call to its address")
+	fs.Var(&settings, "setting", "NAME=VALUE of the adapter (repeat for each)")
+	fs.Var(&secrets, "secret", "NAME=VALUE of an adapter credential, sealed and never shown again (repeat for each)")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -163,6 +231,23 @@ func (cl *client) sourcesWrite(verb string, args []string) error {
 	}
 	if set["enable"] {
 		in["enabled"] = *enable
+	}
+	if *kind != "" {
+		in["kind"] = *kind
+	}
+	for key, list := range map[string]stringList{"settings": settings, "secrets": secrets} {
+		if len(list) == 0 {
+			continue
+		}
+		m := map[string]string{}
+		for _, kv := range list {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok || k == "" {
+				return usageErr("--%s takes NAME=VALUE, not %q", strings.TrimSuffix(key, "s"), kv)
+			}
+			m[k] = v
+		}
+		in[key] = m
 	}
 	if *schemaFile != "" {
 		b, err := os.ReadFile(*schemaFile) //nolint:gosec // G703: the person's own flag, read as the person
@@ -251,4 +336,16 @@ func (cl *client) sourcesTest(args []string) error {
 			fmt.Fprintf(cl.out, "  dedupe key: %s\n", res.Key)
 		}
 	})
+}
+
+// startSources starts the project manager and, with it, the event sources that an adapter feeds.
+func startSources(ctx context.Context, cfg *config.Config, mgr *source.Manager, srv *api.Server) {
+	mgr.Start(ctx)
+	g, err := forgeegress.New(cfg.Forge.AdapterAllow)
+	if err == nil {
+		srv.AdapterGuard = g
+	}
+	srv.AdaptersOff = cfg.MultiBase
+	mgr.SetAdaptersOff(cfg.MultiBase)
+	srv.StartEventAdapters(ctx)
 }

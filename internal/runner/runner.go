@@ -74,6 +74,11 @@ type Runner struct {
 	// heartbeats say they are alive. StatusEvery is how often the runner logs
 	// one line of what it has done; default 10m, negative: never.
 	StallAfter, StatusEvery time.Duration
+	// ShutdownGrace, when positive, lets running steps finish this long after a stop (graceful.go).
+	ShutdownGrace time.Duration
+	// BusyChange is told when this Station starts or stops holding steps. It must not block.
+	BusyChange func(busy bool)
+	busy       busyCount
 
 	spoolActive activeSteps   // steps this process is running
 	spoolKick   chan struct{} // asks the spool delivery to look now
@@ -145,6 +150,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	r.Log.Info("runner started", "name", r.Info.Name, "executor", r.Exec.Name(), "concurrency", r.Concurrency, "server", r.Client.Server)
 	go r.collectGarbage(ctx)
 	go r.deliverSpools(ctx)
+	go r.warmLoop(ctx)
 
 	if r.StatusEvery == 0 {
 		r.StatusEvery = 10 * time.Minute
@@ -157,7 +163,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	go r.vitals().report(gctx, r.Log, r.StatusEvery, "runner")
 	var wg sync.WaitGroup
 	loopDone := make(chan struct{})
-	go func() { defer close(loopDone); r.takeSteps(ctx, &wg) }()
+	go func() { defer close(loopDone); r.takeSteps(ctx, r.stepContext(ctx), &wg) }()
 	select {
 	case <-loopDone:
 		r.leave(&wg)
@@ -168,8 +174,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
-// takeSteps leases steps and starts them until ctx ends.
-func (r *Runner) takeSteps(ctx context.Context, wg *sync.WaitGroup) {
+// takeSteps leases steps and starts them until ctx ends. Steps run under stepCtx.
+func (r *Runner) takeSteps(ctx, stepCtx context.Context, wg *sync.WaitGroup) {
 	vl := r.vitals().loop("lease")
 	slots := make(chan struct{}, r.Concurrency)
 	backoff := time.Second
@@ -206,12 +212,14 @@ func (r *Runner) takeSteps(ctx context.Context, wg *sync.WaitGroup) {
 			continue
 		}
 		wg.Add(1)
+		r.holding(1)
 		end := r.vitals().begin("step "+job.StepID, time.Time{})
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
+			defer r.holding(-1)
 			defer end()
-			r.execute(ctx, job)
+			r.execute(stepCtx, job)
 		}()
 	}
 }
@@ -609,7 +617,7 @@ func (r *Runner) runStep(ctx context.Context, job *engine.Job, sys func(string, 
 	spec := executor.Spec{
 		RunID: job.RunID, StepID: job.StepID, Attempt: job.Attempt, LeaseID: job.LeaseID,
 		Containers: r.containerSpecs(job), Container: job.Container,
-		Name: "launchway-" + job.LeaseID, Image: job.Image, Script: job.Script, Env: env,
+		Name: "launchway-" + job.LeaseID, Image: job.Image, Urgent: job.Urgent, Script: job.Script, Env: env,
 		Workspace: ws, WorkspaceID: workspaceID(job), MetaDir: meta, Mask: mask.Mask, Hold: mask.Hold, AsksResources: job.ResourcesAsked,
 		Usage: &executor.Usage{},
 	}
@@ -910,61 +918,6 @@ func (r *Runner) workspace(ctx context.Context, job *engine.Job, sys func(string
 		return "", err
 	}
 	return dir, nil
-}
-
-// collectGarbage removes workspaces nobody has touched for a day, and lets
-// the executor release anything it holds for finished runs.
-func (r *Runner) collectGarbage(ctx context.Context) {
-	if cl, ok := r.Exec.(executor.Cleaner); ok {
-		go r.reap(ctx, cl, r.reapKick, reapEvery)
-	}
-	t := time.NewTicker(time.Hour)
-	defer t.Stop()
-	for {
-		root := filepath.Join(r.DataDir, "workspaces")
-		entries, _ := os.ReadDir(root)
-		for _, e := range entries {
-			info, err := e.Info()
-			if err == nil && time.Since(info.ModTime()) > 24*time.Hour {
-				_ = os.RemoveAll(filepath.Join(root, e.Name()))
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
-}
-
-// reapEvery is how often the reaper asks the server which runs have ended.
-const reapEvery = 30 * time.Second
-
-// reap is the reaper: it has the executor release what it holds for runs
-// that ended (a Kubernetes run's pod, which holds namespace quota), every
-// interval, at once at the start (a crashed runner's pods are found by the
-// next one), and soon after any step reports its result, which may be the
-// run's last. The executor decides what to release (see executor.Cleaner).
-func (r *Runner) reap(ctx context.Context, cl executor.Cleaner, kick <-chan struct{}, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		if err := cl.Cleanup(ctx, r.Client.RunInfos); err != nil && ctx.Err() == nil {
-			r.Log.Warn("cleaning up after finished runs", "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		case <-kick:
-			// Let the server settle the run's status first.
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(min(2*time.Second, every)):
-			}
-		}
-	}
 }
 
 // finished logs a step's result and has the reaper look, since it may have

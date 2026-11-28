@@ -161,7 +161,7 @@ func (e *Engine) readNotifyRows(cursor int64) ([]struct {
 	run, kind string
 	data      string
 }, error) {
-	rows, err := e.db.Query(`SELECT seq, run_id, type, data FROM events WHERE seq > ? AND type IN (`+notifyEvents+`) ORDER BY seq LIMIT 200`, cursor)
+	rows, err := e.db.Query(`SELECT seq, run_id, type, data FROM events WHERE seq > ? AND type IN (`+notifyEvents+`) AND run_id NOT IN (SELECT id FROM runs WHERE event = ?) ORDER BY seq LIMIT 200`, cursor, pipeline.EventLookup)
 	if err != nil {
 		return nil, err
 	}

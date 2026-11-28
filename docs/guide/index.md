@@ -6,6 +6,7 @@ key and setting see the [reference](../reference/index.md).
 
 | Page | What it covers |
 |---|---|
+| [Run forms](run-forms.md) | Inputs as a form: lookups of tags, images and Airfields, conditions, code behind a field, questions in the middle of a Sortie, and the API an agent fills them with |
 | [Pipelines](pipelines.md) | Steps, containers and services, outputs, superseding older Sorties (runs), run inputs, loops, cleanup steps |
 | [Triggers](triggers.md) | Pull requests, schedules, webhooks |
 | [Editing pipelines](editor.md) | The web editor, draft runs of unsaved text, saving to Git |
@@ -29,6 +30,7 @@ key and setting see the [reference](../reference/index.md).
 | [Access to running workloads](access-to-workloads.md) | Logs, events and describe of a delivery's pods, a pod's port, a shell or a debug container: off until granted per Airfield, stricter on production, recorded and in the Logbook |
 | [Making a release](releases.md) | Versions, notes, Cargo and image digests, publishing and tags, immutability, public downloads, release branches, pipelines |
 | [Keep your code on another host](outside-host.md) | Connect a Git host Launchway does not host: choose a repository, run Sorties on it, report back, cut releases there, and the permissions to grant |
+| [Webhooks on outside hosts](outside-host-webhooks.md) | How Launchway makes, proves, re-keys and removes the webhook on each repository itself, what the status says, and what the token needs |
 | [What each outside host can do](outside-host-matrix.md) | The generated table of which features each host kind provides natively, by emulation or not at all, with the reasons and workarounds |
 | [Cut a release](cut-a-release.md) | One button: the version, the tag, the notes, the files, and a QR code to install the app on a phone |
 | [Promoting a release](promoting-releases.md) | The matrix, promotion with the exact digest, Return to base, Formations |

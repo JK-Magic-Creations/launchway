@@ -57,6 +57,8 @@ func run(args []string) error {
 	fs.DurationVar(&s.Duration, "duration", s.Duration, "idle-stations and steady: how long to hold the load")
 	fs.DurationVar(&s.PollWait, "poll-wait", s.PollWait, "how long a lease call waits at the server")
 	fs.DurationVar(&s.Timeout, "timeout", s.Timeout, "the longest to wait for runs to finish after the last start")
+	fs.IntVar(&s.Images, "images", s.Images, "different images the steps use (0 or 1: one)")
+	fs.DurationVar(&s.WarmEvery, "warm-every", s.WarmEvery, "how often each Station asks which images to keep ready (0: never; a Station with warm.images on asks every 30s)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -82,6 +84,8 @@ func run(args []string) error {
 	apply("duration", func() { sc.Duration = s.Duration })
 	apply("poll-wait", func() { sc.PollWait = s.PollWait })
 	apply("timeout", func() { sc.Timeout = s.Timeout })
+	apply("images", func() { sc.Images = s.Images })
+	apply("warm-every", func() { sc.WarmEvery = s.WarmEvery })
 	if err := sc.Validate(); err != nil {
 		return err
 	}

@@ -51,6 +51,9 @@ func (st *RunState) applyApproval(s *StepState, ev Event) {
 		s.Status = StepSucceeded
 		s.Error = ""
 		s.Approvals = append(s.Approvals, ApprovalRecord{Actor: p.Actor, At: ev.At, Comment: p.Comment})
+		if len(p.Outputs) > 0 {
+			s.Outputs = p.Outputs // an input step's answers
+		}
 	} else {
 		s.Status = StepFailed
 		s.Failures++
@@ -152,6 +155,9 @@ func (e *Engine) DecideAs(runID, stepID string, approve bool, who Decider, comme
 		}
 		if def.IsVerify() && c.e.knows(schemaVerify) {
 			return c.markVerifyByPerson(stepID, def, approve, who.Actor, comment)
+		}
+		if def.IsInput() {
+			return fmt.Errorf("%w: %s asks for answers, not a decision: answer it (launchway runs answer)", ErrConflict, stepID)
 		}
 		if !def.IsApproval() {
 			return fmt.Errorf("%w: %s is not an approval step", ErrConflict, stepID)

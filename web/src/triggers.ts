@@ -5,7 +5,7 @@
 
 import { call, type RunDetail, type RunSummary, type LibraryOverrides, type Problem, type Role } from "./api";
 
-export type InputType = "string" | "choice" | "boolean" | "number" | "list";
+export type InputType = "string" | "choice" | "boolean" | "number" | "list" | "date" | "datetime";
 
 /** One value a run is started with, as the pipeline declares it. */
 export interface RunInput {
@@ -19,7 +19,44 @@ export interface RunInput {
   pattern?: string;
   min?: number;
   max?: number;
+  label?: string;
+  message?: string;
+  placeholder?: string;
+  min_length?: number;
+  max_length?: number;
+  min_items?: number;
+  max_items?: number;
+  multiple?: boolean;
+  allow_custom?: boolean;
+  when?: string;
+  default_expr?: string;
+  /** The options are looked up on the server (see FormState). */
+  options_from?: { source: string; search?: boolean };
 }
+
+/** One choice a person may pick. */
+export interface FormOption { value: string; label?: string; description?: string; group?: string }
+
+/** A page of the options of a field, as the server looked them up. */
+export interface OptionList {
+  status: "ready" | "waiting" | "preparing" | "failed";
+  options: FormOption[];
+  total: number;
+  next?: string;
+  as_of?: number;
+  message?: string;
+  waiting_for?: string[];
+}
+
+export interface FieldState {
+  name: string; visible: boolean; required: boolean; value: string; given: boolean;
+  error?: string; cleared?: string; options?: OptionList;
+}
+
+export interface PlanStep { id: string; kind?: string; will: "run" | "skip" | "wait"; why?: string }
+
+/** What the server works out for the answers so far: the one place the form's logic lives. */
+export interface FormState { fields: FieldState[]; missing: string[]; valid: boolean; plan: PlanStep[] }
 
 export interface InputsInfo {
   ref: string;
@@ -101,6 +138,9 @@ export const triggersApi = {
     if (libraries && Object.keys(libraries).length) body.libraries = libraries;
     return call<RunSummary>("POST", `/api/v1/projects/${enc(project)}/runs`, body);
   },
+  /** Works out the form for the answers so far; field, search and cursor fetch more options of one field. */
+  resolve: (project: string, ref: string, inputs: Record<string, InputValue>, more?: { field: string; search?: string; cursor?: string }) =>
+    call<FormState>("POST", `/api/v1/projects/${enc(project)}/inputs/resolve`, { ref, inputs, ...more }),
   schedules: (project: string, background = false) => call<SchedulesView>("GET", `/api/v1/projects/${enc(project)}/schedules`, undefined, { background }),
   tokens: () => call<Token[]>("GET", "/api/v1/tokens"),
   tokenLimits: () => call<TokenLimits>("GET", "/api/v1/tokens/limits"),
@@ -121,6 +161,7 @@ export function initialValue(i: RunInput): InputValue {
   switch (i.type) {
     case "boolean": return d === "true";
     case "list": try { return d ? JSON.parse(d) as string[] : []; } catch { return []; }
+    case "choice": if (i.multiple) { try { return d ? JSON.parse(d) as string[] : []; } catch { return []; } } return d ?? "";
     default: return d ?? "";
   }
 }
@@ -140,12 +181,24 @@ export function checkValue(i: RunInput, v: InputValue): string {
       if (i.max !== undefined && n > i.max) return `must be at most ${i.max}`;
       return "";
     }
-    case "choice": return i.options?.includes(String(v)) || (!i.required && v === "") ? "" : "choose one of the options";
+    case "date": return v === "" || /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? (v === "" && i.required ? "a value is required" : "") : "write a date such as 2026-11-26";
+    case "datetime": return v === "" && i.required ? "a value is required" : "";
+    case "choice":
+      if (i.multiple) {
+        const n = (v as string[]).length;
+        if (i.min_items !== undefined && n < i.min_items) return `choose at least ${i.min_items}`;
+        if (i.max_items !== undefined && n > i.max_items) return `choose at most ${i.max_items}`;
+        return i.required && n === 0 ? "choose a value" : "";
+      }
+      if (i.options_from) return v === "" && i.required ? "choose a value" : "";
+      return i.options?.includes(String(v)) || (!i.required && v === "") ? "" : "choose one of the options";
     default: {
       const s = String(v);
       if (s === "") return i.required ? "a value is required" : "";
+      if (i.min_length !== undefined && [...s].length < i.min_length) return `must be at least ${i.min_length} characters`;
+      if (i.max_length !== undefined && [...s].length > i.max_length) return `must be at most ${i.max_length} characters`;
       if (i.pattern) {
-        try { if (!new RegExp(i.pattern, "u").test(s)) return `does not match the pattern ${i.pattern}`; } catch { /* the server's syntax; it checks */ }
+        try { if (!new RegExp(i.pattern, "u").test(s)) return i.message || `does not match the pattern ${i.pattern}`; } catch { /* the server's syntax; it checks */ }
       }
       return "";
     }

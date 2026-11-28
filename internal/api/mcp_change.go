@@ -34,6 +34,7 @@ func addChangeTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "control_rollout", Annotations: changes("Control a rollout", true, false),
 		Description: "Give a command to a deployment's rollout: promote (to the next step), promote-full (skip the remaining steps), abort (back to the stable version) or retry (an aborted rollout). get_deployments with run_id and deployment says which are possible now. A deploy Station carries the command out."},
 		mcpCallTimeout, controlRollout)
+	registerFormChangeTools(srv, c)
 }
 
 type startIn struct {

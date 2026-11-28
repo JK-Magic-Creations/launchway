@@ -72,6 +72,14 @@ Apache License 2.0). `make license-check` checks every module compiled into the 
 The QR code of the authenticator step is drawn by an encoder written for Launchway (no library); it is checked
 against an independent QR decoder, which is a test tool and not part of the program.
 
+## The MQTT client of event sources
+
+Event sources fed by an MQTT broker use the Eclipse Paho Go client (`github.com/eclipse/paho.mqtt.golang`). It is
+offered under the Eclipse Public License 2.0 or the Eclipse Distribution License 1.0; Launchway uses it under the
+Eclipse Distribution License 1.0, which is the BSD 3-Clause text. `make license-check` therefore skips that one module
+by name (see the Makefile) and checks every other module against the allow-list. The other client libraries of event
+sources (NATS, Kafka, AMQP, Redis) are Apache-2.0, BSD-3-Clause or BSD-2-Clause.
+
 ## Tools used only to build and test
 
 The accessibility checks use two npm packages that are development dependencies of the web

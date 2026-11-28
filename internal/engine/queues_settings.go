@@ -31,6 +31,10 @@ type QueueSettings struct {
 	// SupersedePullRequests says that a new commit on a pull request cancels
 	// the older run of the same pull request (default true).
 	SupersedePullRequests *bool
+	// ReleaseFirstMaxWait is how long a build step may wait before it counts as urgent too, in a pool that has
+	// release_first on, so that builds cannot starve behind steps on the release lane; the default is
+	// DefaultReleaseFirstMaxWait. A negative value means no cap. Installation level only.
+	ReleaseFirstMaxWait time.Duration
 	// Projects are the projects' own settings, which replace the installation's
 	// for each key they set.
 	Projects map[string]QueueSettings

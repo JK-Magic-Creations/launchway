@@ -17,6 +17,10 @@ type Scenario struct {
 	Duration time.Duration `json:"duration"`         // idle-stations and steady: how long to hold the load
 	PollWait time.Duration `json:"poll_wait"`        // how long a lease call waits at the server; the real Station asks 25s
 	Timeout  time.Duration `json:"timeout"`          // the longest to wait for the runs to finish after the last was started
+	// Images is how many different images the steps use (0 or 1: all steps use one); WarmEvery is how often each
+	// Station asks the server for the images to keep ready, as a Station with warm.images on does (0: never).
+	Images    int           `json:"images"`
+	WarmEvery time.Duration `json:"warm_every"`
 }
 
 // Presets are the named scenarios. Flags override any of their values.
@@ -60,7 +64,7 @@ func (s Scenario) Validate() error {
 func (s Scenario) Pipeline() string {
 	out := "pipeline: load\non:\n  push: { branches: [main] }\nsteps:\n"
 	for i := 1; i <= max(s.Steps, 1); i++ {
-		out += fmt.Sprintf("  step%d:\n    image: docker.io/library/alpine:3.22\n    run: echo load\n", i)
+		out += fmt.Sprintf("  step%d:\n    image: docker.io/library/alpine:3.%d\n    run: echo load\n", i, 22+(i-1)%max(s.Images, 1))
 		if i > 1 {
 			out += fmt.Sprintf("    needs: step%d\n", i-1)
 		}

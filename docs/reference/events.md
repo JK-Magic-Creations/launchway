@@ -298,6 +298,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `run.trust` | `POST /api/v1/runs/{id}/trust`: a maintainer approving a restricted run, *Run with secrets* (the comment is in the detail) |
 | `approval.approve` | `POST /api/v1/runs/{id}/steps/{step}/approve` |
 | `approval.reject` | `POST /api/v1/runs/{id}/steps/{step}/reject` |
+| `input.answer` | `POST /api/v1/runs/{id}/steps/{step}/answer`: the answers to an input step (the detail lists them, long values cut) |
 | `deployment.promote` | `POST /api/v1/runs/{id}/deployments/{dep}/promote`: the request only; the outcome is `deployment.command_outcome` |
 | `deployment.promote_full` | `POST /api/v1/runs/{id}/deployments/{dep}/promote-full` |
 | `deployment.abort` | `POST /api/v1/runs/{id}/deployments/{dep}/abort` |
@@ -432,6 +433,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `outside_host.create` | `POST /api/v1/outside-hosts` (also `launchway repos host add`): a connection to an outside Git host; the detail says its kind, address, where the credential is read from (never the credential) and the owners allowed |
 | `outside_host.delete` | `DELETE /api/v1/outside-hosts/{name}` |
 | `outside_host.test` | `POST /api/v1/outside-hosts/{name}/test`: the account the credential is and how many permissions it lacks |
+| `project.outside_webhook` | `POST /api/v1/projects/{name}/outside/webhook` (also `launchway repos outside webhook`): the webhook on the outside host was made again or its secret changed; the detail says which and the state it is in |
 | `project.outside_attach` | `PUT /api/v1/projects/{name}/outside`: a Flight attached to a repository on a connection, or its report switches changed |
 | `project.outside_detach` | `DELETE /api/v1/projects/{name}/outside` |
 | `outside_host.status` | A commit status written to the outside host for a Sortie, by the Sortie (the detail names the status and its state) |

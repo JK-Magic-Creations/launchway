@@ -42,10 +42,12 @@ image:
 chart-lint: charts-sync
 	helm lint deploy/helm/launchway --set externalURL=https://launchway.example.com --set strictValues=true
 	helm template t deploy/helm/launchway -f deploy/helm/launchway/examples/ha.yaml --set strictValues=true >/dev/null
+	helm template t deploy/helm/launchway -f deploy/helm/launchway/examples/scaling.yaml --set strictValues=true >/dev/null
 	scripts/chart-determinism.sh
 	helm lint deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/remote.yaml
 	helm template t deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/remote.yaml -f deploy/helm/launchway-runner/examples/networkpolicy.yaml >/dev/null
 	helm template t deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/deploy-runner.yaml >/dev/null
+	helm template t deploy/helm/launchway-runner -f deploy/helm/launchway-runner/examples/keda.yaml >/dev/null
 
 # The release gate for installing, upgrading and rolling back (deploy/test/upgrade/matrix.sh): kind,
 # podman, helm, minutes. A release is not cut unless it is green (docs/development/releasing.md).
@@ -261,7 +263,8 @@ ALLOWED_LICENSES := Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT,ISC,MPL-2.0,Unlicen
 license-check: tools
 	$(TOOLS)/go-licenses check ./cmd/launchway --allowed_licenses=$(ALLOWED_LICENSES) \
 		--ignore github.com/jk-magic-creations/launchway \
-		--ignore github.com/in-toto/attestation --ignore github.com/in-toto/in-toto-golang
+		--ignore github.com/in-toto/attestation --ignore github.com/in-toto/in-toto-golang \
+		--ignore github.com/eclipse/paho.mqtt.golang # dual-licensed EPL-2.0 or EDL-1.0; we use it under the EDL-1.0, which is the BSD-3-Clause text
 
 # shellcheck on the packaging, release and test scripts, always the pinned version in a container, so a
 # hosted runner's own (newer) shellcheck cannot report findings that a laptop does not.

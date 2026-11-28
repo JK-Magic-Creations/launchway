@@ -170,7 +170,7 @@ func TestTypedInputIsNotKept(t *testing.T) {
 func TestStartAddressIsOneTime(t *testing.T) {
 	clk, addr := newClock(), testdb.New(t)
 	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
-	if !e.ClaimSessionStart("ins_a") || e.ClaimSessionStart("ins_a") || !e.ClaimSessionStart("ins_b") {
+	if !e.ClaimSessionStart("ins_a", 1) || e.ClaimSessionStart("ins_a", 1) || !e.ClaimSessionStart("ins_a", 2) || !e.ClaimSessionStart("ins_b", 1) {
 		t.Fatal("the start of a session must be claimed once")
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 	"text/tabwriter"
@@ -18,6 +19,8 @@ const reposHostUsage = `Keeping code on another Git host (administrators; see th
   launchway repos host remove NAME                         forget a connection no Flight uses
   launchway repos host test NAME                           who the credential is, token expiry, which permissions it has and lacks
   launchway repos host repositories NAME [--query TEXT]    the repositories the credential reaches
+  launchway repos host webhooks NAME                      the webhooks Launchway made on the host: working, waiting, or why a repository is polled
+  launchway repos outside webhook FLIGHT [--rekey]        make a Flight's webhook again, or change its secret now
   launchway repos outside show FLIGHT                     the outside repository of a Flight, and what its host cannot do
   launchway repos outside attach FLIGHT [--connection NAME --repository OWNER/NAME]
                          [--statuses=false] [--comment=false]   attach a Flight, and switch its reports
@@ -35,7 +38,7 @@ type outsideHostView struct {
 
 func (cl *client) reposHost(args []string) error {
 	if len(args) == 0 {
-		return usageErr("launchway repos host list|matrix|add|remove|test|repositories")
+		return usageErr("launchway repos host list|matrix|add|remove|test|repositories|webhooks")
 	}
 	switch args[0] {
 	case "list":
@@ -55,6 +58,23 @@ func (cl *client) reposHost(args []string) error {
 		return tw.Flush()
 	case "matrix":
 		return cl.reposHostMatrix()
+	case "webhooks":
+		if len(args) != 2 {
+			return usageErr("launchway repos host webhooks NAME")
+		}
+		var page struct {
+			Items []hookStatusView `json:"items"`
+		}
+		if err := cl.call("GET", "/api/v1/outside-hosts/"+url.PathEscape(args[1])+"/webhooks", nil, &page); err != nil {
+			return err
+		}
+		if len(page.Items) == 0 {
+			fmt.Fprintln(cl.out, "No webhooks have been made through this connection yet.")
+		}
+		for _, h := range page.Items {
+			h.print(cl.out)
+		}
+		return nil
 	case "remove":
 		if len(args) != 2 {
 			return usageErr("launchway repos host remove NAME")
@@ -164,7 +184,7 @@ func (cl *client) reposHostAdd(args []string) error {
 
 func (cl *client) reposOutside(args []string) error {
 	if len(args) < 2 {
-		return usageErr("launchway repos outside show|attach|detach FLIGHT")
+		return usageErr("launchway repos outside show|attach|detach|webhook FLIGHT")
 	}
 	path := "/api/v1/projects/" + url.PathEscape(args[1]) + "/outside"
 	switch args[0] {
@@ -174,14 +194,30 @@ func (cl *client) reposOutside(args []string) error {
 			ReportStatuses         bool                         `json:"report_statuses"`
 			ReportComment          bool                         `json:"report_comment"`
 			Unsupported            map[string]map[string]string `json:"unsupported"`
+			Webhook                *hookStatusView              `json:"webhook"`
 		}
 		if err := cl.call("GET", path, nil, &v); err != nil {
 			return err
 		}
 		fmt.Fprintf(cl.out, "%s on %s. Commit statuses %v, pull request summary %v.\n", v.Repository, v.Connection, v.ReportStatuses, v.ReportComment)
+		if v.Webhook != nil {
+			v.Webhook.print(cl.out)
+		}
 		for k, d := range v.Unsupported {
 			fmt.Fprintf(cl.out, "  this host cannot do %s: %s. %s\n", k, d["reason"], d["workaround"])
 		}
+		return nil
+	case "webhook":
+		fs := flag.NewFlagSet("repos outside webhook", flag.ContinueOnError)
+		rekey := fs.Bool("rekey", false, "change the webhook's secret now")
+		if _, err := parseArgs(fs, args[2:]); err != nil {
+			return err
+		}
+		var st hookStatusView
+		if err := cl.call("POST", path+"/webhook", map[string]any{"rekey": *rekey}, &st); err != nil {
+			return err
+		}
+		st.print(cl.out)
 		return nil
 	case "detach":
 		if err := cl.call("DELETE", path, nil, nil); err != nil {
@@ -229,4 +265,27 @@ func (cl *client) reposHostMatrix() error {
 		}
 	}
 	return nil
+}
+
+// hookStatusView is the status of a webhook Launchway made on an outside host.
+type hookStatusView struct {
+	State      string `json:"state"`
+	Mode       string `json:"mode"`
+	Reason     string `json:"reason"`
+	Repository string `json:"repository"`
+	VerifiedAt int64  `json:"verified_at"`
+	RekeyedAt  int64  `json:"rekeyed_at"`
+}
+
+func (h hookStatusView) print(out io.Writer) {
+	repo := h.Repository
+	if repo == "" {
+		repo = "the repository"
+	}
+	switch h.State {
+	case "active":
+		fmt.Fprintf(out, "Webhook on %s: working (first proved %s, secret changed %s).\n", repo, stamp(h.VerifiedAt), stamp(h.RekeyedAt))
+	default:
+		fmt.Fprintf(out, "Webhook on %s: %s; Launchway polls. %s\n", repo, h.State, h.Reason)
+	}
 }

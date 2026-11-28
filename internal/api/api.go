@@ -92,10 +92,8 @@ type Server struct {
 	draining atomic.Bool                                         // see Drain
 	dbState  func(context.Context) (engine.DatabaseState, error) // tests replace it; see readyDatabase
 	stopMu   sync.Mutex
-	// pruneOnce starts the deleting of old session recordings.
-	pruneOnce sync.Once
-	stopped   chan struct{} // closed by Stop; see longLived
-	local     localRuntime  // built-in accounts: throttle and setup state (local_auth.go)
+	stopped  chan struct{} // closed by Stop; see longLived
+	local    localRuntime  // built-in accounts: throttle and setup state (local_auth.go)
 }
 
 // Auth configures sign-in.
@@ -255,7 +253,6 @@ func (s *Server) Handler() http.Handler {
 	if s.StreamPing <= 0 {
 		s.StreamPing = 15 * time.Second
 	}
-	s.pruneOnce.Do(func() { go s.recordingPruner() })
 	mux := http.NewServeMux()
 	for _, rt := range s.routes() {
 		s.register(mux, rt)
@@ -698,7 +695,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		writeInputErrors(w, ie)
 		return
 	}
-	run, err := s.Projects.StartRunWith(r.Context(), source.StartRequest{Project: r.PathValue("name"), Ref: in.Ref, Pipeline: in.PipelineFile, Actor: identityFrom(r).User, Libraries: in.Libraries, Inputs: given})
+	run, err := s.startChecked(r, source.StartRequest{Project: r.PathValue("name"), Ref: in.Ref, Pipeline: in.PipelineFile, Actor: identityFrom(r).User, Libraries: in.Libraries, Inputs: given})
 	if err != nil {
 		s.fail(w, err)
 		return

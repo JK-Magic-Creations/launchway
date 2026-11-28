@@ -275,6 +275,11 @@ func (e *Engine) DeleteEventSource(project, name string) error {
 			return err
 		}
 	}
+	if e.knows(schemaSourceAdapters) {
+		if err := store.DeleteHealth(tx, id); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 

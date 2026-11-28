@@ -12,6 +12,9 @@ func (h *Host) route(c *call) result {
 	if rest == c.r.URL.Path && h.prefix != "" {
 		return result{}
 	}
+	if res, mine := h.routeHooks(c, rest); mine {
+		return res
+	}
 	if rest == "/_apis/projects" && c.r.Method == http.MethodGet {
 		if b := params(c.q, "$top"); b != "" {
 			return bad("%s", b)

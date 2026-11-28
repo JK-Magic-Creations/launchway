@@ -25,6 +25,7 @@ package pipeline
 // it.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -32,6 +33,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -44,10 +46,14 @@ const (
 	InputBoolean = "boolean"
 	InputNumber  = "number"
 	InputList    = "list"
+	// InputDate is a day, 2026-11-26; InputDateTime a moment, written in UTC
+	// as 2026-11-26T14:30:00Z (an offset is accepted and converted).
+	InputDate     = "date"
+	InputDateTime = "datetime"
 )
 
 // InputTypes lists the input types, in the order they are documented.
-var InputTypes = []string{InputString, InputChoice, InputBoolean, InputNumber, InputList}
+var InputTypes = []string{InputString, InputChoice, InputBoolean, InputNumber, InputList, InputDate, InputDateTime}
 
 // Limits on inputs.
 const (
@@ -84,7 +90,31 @@ type Input struct {
 	// the input takes when a run is not given one: it stands before the
 	// input's own default.
 	From string `json:"from,omitempty"`
-	Line int    `json:"-"`
+	// Label is the name a form shows; the input's name when empty.
+	Label string `json:"label,omitempty"`
+	// Message is what a form says when a string does not match its pattern.
+	Message     string `json:"message,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
+	// MinLength and MaxLength bound a string, in characters.
+	MinLength *int `json:"min_length,omitempty"`
+	MaxLength *int `json:"max_length,omitempty"`
+	// MinItems and MaxItems bound a list, or a choice that takes several.
+	MinItems *int `json:"min_items,omitempty"`
+	MaxItems *int `json:"max_items,omitempty"`
+	// Multiple lets a choice take several options; its value is a list.
+	Multiple bool `json:"multiple,omitempty"`
+	// AllowCustom lets a choice whose options are looked up take a typed
+	// value that is not among them; the value is still checked by Pattern.
+	AllowCustom bool `json:"allow_custom,omitempty"`
+	// When is a CEL condition over the other answers: the input is shown, and
+	// checked, only when it is true (see inputs_form.go).
+	When string `json:"when,omitempty"`
+	// DefaultExpr is an expr expression that makes the default from the other
+	// answers; the plain Default is used when it gives nothing.
+	DefaultExpr string `json:"default_expr,omitempty"`
+	// OptionsFrom looks the options of a choice up.
+	OptionsFrom *OptionsFrom `json:"options_from,omitempty"`
+	Line        int          `json:"-"`
 
 	pattern *regexp.Regexp
 }
@@ -110,6 +140,10 @@ func (in *Input) zero() string {
 		return "false"
 	case InputList:
 		return "[]"
+	case InputChoice:
+		if in.Multiple {
+			return "[]"
+		}
 	}
 	return ""
 }
@@ -140,31 +174,115 @@ func (in *Input) Canon(raw string) (string, string) {
 			return "", fmt.Sprintf("must be at most %s", FormatNumber(*in.Max))
 		}
 		return FormatNumber(f), ""
-	case InputList:
-		items, msg := ParseList(raw)
-		if msg != "" {
-			return "", msg
+	case InputDate:
+		t, err := time.Parse("2006-01-02", strings.TrimSpace(raw))
+		if err != nil {
+			return "", fmt.Sprintf("%q is not a date: write it as 2026-11-26", clipText(raw, 40))
 		}
-		b, _ := json.Marshal(items)
-		return string(b), ""
+		return t.Format("2006-01-02"), ""
+	case InputDateTime:
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+		if err != nil {
+			return "", fmt.Sprintf("%q is not a date and time: write it as 2026-11-26T14:30:00Z", clipText(raw, 40))
+		}
+		return t.UTC().Format(time.RFC3339), ""
+	case InputList:
+		return in.canonItems(raw)
+	case InputChoice:
+		if in.Multiple {
+			return in.canonItems(raw)
+		}
 	}
 	if msg := checkText(raw, MaxInputValueLen); msg != "" {
 		return "", msg
 	}
 	switch in.Type {
 	case InputChoice:
-		if !slices.Contains(in.Options, raw) {
+		switch {
+		case in.Required && raw == "":
+			return "", "choose a value"
+		case in.Dynamic():
+			// The options are looked up, so whether the value is one of
+			// them is checked where they can be (CheckChoices).
+			if msg := in.checkPattern(raw); msg != "" && raw != "" {
+				return "", msg
+			}
+		case !slices.Contains(in.Options, raw):
 			return "", fmt.Sprintf("choose one of %s", strings.Join(quoteAll(in.Options), ", "))
 		}
 	default:
 		if in.Required && raw == "" {
 			return "", "a value is required"
 		}
-		if in.pattern != nil && raw != "" && !in.pattern.MatchString(raw) {
-			return "", fmt.Sprintf("%q does not match the pattern %s", clipText(raw, 60), in.Pattern)
+		if raw != "" {
+			if msg := in.checkLength(raw); msg != "" {
+				return "", msg
+			}
+			if msg := in.checkPattern(raw); msg != "" {
+				return "", msg
+			}
 		}
 	}
 	return raw, ""
+}
+
+// checkPattern says why text does not match the input's pattern, or nothing.
+func (in *Input) checkPattern(raw string) string {
+	re := in.pattern
+	if re == nil && in.Pattern != "" {
+		re, _ = regexp.Compile(in.Pattern) // an input read from JSON keeps its pattern as text
+	}
+	if re == nil || re.MatchString(raw) {
+		return ""
+	}
+	if in.Message != "" {
+		return in.Message
+	}
+	return fmt.Sprintf("%q does not match the pattern %s", clipText(raw, 60), in.Pattern)
+}
+
+func (in *Input) checkLength(raw string) string {
+	n := utf8.RuneCountInString(raw)
+	switch {
+	case in.MinLength != nil && n < *in.MinLength:
+		return fmt.Sprintf("must be at least %d characters (it is %d)", *in.MinLength, n)
+	case in.MaxLength != nil && n > *in.MaxLength:
+		return fmt.Sprintf("must be at most %d characters (it is %d)", *in.MaxLength, n)
+	}
+	return ""
+}
+
+// canonItems checks a list value, or the value of a choice that takes several
+// options, against the bounds on its items.
+func (in *Input) canonItems(raw string) (string, string) {
+	items, msg := ParseList(raw)
+	if msg != "" {
+		return "", msg
+	}
+	switch {
+	case in.MinItems != nil && len(items) < *in.MinItems:
+		return "", fmt.Sprintf("choose at least %d (there are %d)", *in.MinItems, len(items))
+	case in.MaxItems != nil && len(items) > *in.MaxItems:
+		return "", fmt.Sprintf("choose at most %d (there are %d)", *in.MaxItems, len(items))
+	case in.Required && len(items) == 0:
+		return "", "a value is required"
+	}
+	if in.Type == InputChoice {
+		for i, it := range items {
+			if slices.Contains(items[:i], it) {
+				return "", fmt.Sprintf("%q is chosen twice", clipText(it, 40))
+			}
+			if !in.Dynamic() && !slices.Contains(in.Options, it) {
+				return "", fmt.Sprintf("%q is not one of %s", clipText(it, 40), strings.Join(quoteAll(in.Options), ", "))
+			}
+			if in.Dynamic() {
+				if msg := in.checkPattern(it); msg != "" {
+					return "", msg
+				}
+			}
+		}
+	}
+	return listJSON(items), ""
 }
 
 // FormatNumber writes a number canonically: the shortest decimal that
@@ -266,6 +384,20 @@ func ResolveInputs(p *Pipeline, given map[string]string) (map[string]string, err
 // default. A value given for a variable that is locked is refused unless it
 // is the locked value. It also returns the variables it took.
 func ResolveInputsWith(p *Pipeline, given map[string]string, vars Variables) (map[string]string, []BoundVariable, error) {
+	return ResolveInputsAs(context.Background(), p, given, vars)
+}
+
+type askerKey struct{}
+
+// WithAsker says who a Sortie's inputs are for, so that a condition or a default that reads me works out the
+// same when the Sortie starts as it did in the form.
+func WithAsker(ctx context.Context, a Asker) context.Context {
+	return context.WithValue(ctx, askerKey{}, &a)
+}
+
+// ResolveInputsAs is ResolveInputsWith for the person the context names (WithAsker).
+func ResolveInputsAs(ctx context.Context, p *Pipeline, given map[string]string, vars Variables) (map[string]string, []BoundVariable, error) {
+	who, _ := ctx.Value(askerKey{}).(*Asker)
 	errs := InputErrors{}
 	out := make(map[string]string, len(p.Inputs))
 	bind := &varBinding{vars: vars}
@@ -278,9 +410,28 @@ func ResolveInputsWith(p *Pipeline, given map[string]string, vars Variables) (ma
 			}
 		}
 	}
+	shown, failed := map[string]bool{}, map[string]string{}
+	var typed map[string]any
+	if p.hasForm() {
+		shown, failed = Visibility(ctx, p, given, who, EventManual)
+		typed = typedAnswers(p, given)
+	}
 	for _, in := range p.Inputs {
 		in.compile()
 		raw, ok := given[in.Name]
+		if why := failed[in.Name]; why != "" {
+			errs[in.Name] = "the condition that shows this input could not be worked out: " + why
+			continue
+		}
+		if hidden := p.hasForm() && !shown[in.Name]; hidden {
+			// A hidden input takes its default; what was given for it is ignored.
+			if in.Default != nil {
+				out[in.Name] = *in.Default
+			} else {
+				out[in.Name] = in.zero()
+			}
+			continue
+		}
 		bv, bound := BoundVariable{}, false
 		if in.From != "" {
 			bv, bound = bind.lookup(in.From)
@@ -307,6 +458,14 @@ func ResolveInputsWith(p *Pipeline, given map[string]string, vars Variables) (ma
 				}
 			}
 			errs[in.Name] = fmt.Sprintf("the variable %s (%s) does not fit: %s", in.From, bv.Source, msg)
+		case in.DefaultExpr != "":
+			if v, ok, _ := in.DefaultFor(ctx, typed, who, EventManual); ok {
+				out[in.Name] = v
+			} else if in.Required {
+				errs[in.Name] = "a value is required"
+			} else {
+				out[in.Name] = in.zero()
+			}
 		case in.Default != nil:
 			out[in.Name] = *in.Default
 		case in.Required:
@@ -337,12 +496,21 @@ func CheckValues(p *Pipeline, values map[string]string) error {
 	if len(values) != len(p.Inputs) {
 		return fmt.Errorf("the pipeline declares %d inputs; %d values were given", len(p.Inputs), len(values))
 	}
+	shown := map[string]bool{}
+	if p.hasForm() {
+		shown, _ = Visibility(context.Background(), p, values, nil, EventManual)
+	}
 	for _, in := range p.Inputs {
 		v, ok := values[in.Name]
 		if !ok {
 			return fmt.Errorf("no value for the input %s", in.Name)
 		}
-		if v == in.zero() && !in.Required {
+		if p.hasForm() && !shown[in.Name] {
+			continue
+		}
+		if v == in.zero() && (!in.Required || in.When != "") {
+			// (a condition may read who asked, which this check does not know: an empty value of an input that
+			// has one was judged by ResolveInputs, which did)
 			continue
 		}
 		in.compile()
@@ -377,21 +545,25 @@ func inputNames(p *Pipeline) string {
 
 var inputKeys = []string{"type", "description", "default", "required", "options", "pattern", "min", "max", "options_from", "from"}
 
+func init() { inputKeys = append(inputKeys, formInputKeys...) }
+
 // parseInputs reads inputs: { name: { type, description, default, required,
 // options, pattern, min, max } }.
 func (ps *parser) parseInputs(n *yaml.Node, p *Pipeline) {
 	if n.Kind != yaml.MappingNode {
-		ps.add(n, "inputs", "inputs is a mapping of names to inputs, for example: version: { type: string, required: true }")
+		ps.add(n, ps.inputBase(), "inputs is a mapping of names to inputs, for example: version: { type: string, required: true }")
 		return
 	}
 	if len(n.Content)/2 > MaxInputs {
-		ps.add(n, "inputs", "a pipeline may have at most %d inputs", MaxInputs)
+		ps.add(n, ps.inputBase(), "a pipeline may have at most %d inputs", MaxInputs)
 		return
 	}
 	seen, vars := map[string]bool{}, map[string]string{}
+	allNodes := map[string]map[string]*yaml.Node{}
+	defer func() { ps.checkForm(p, allNodes) }()
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
-		at := "inputs." + k.Value
+		at := ps.inputBase() + "." + k.Value
 		if seen[k.Value] {
 			ps.add(k, at, "input %q is written twice", k.Value)
 			continue
@@ -406,6 +578,7 @@ func (ps *parser) parseInputs(n *yaml.Node, p *Pipeline) {
 		}
 		in := &Input{Name: k.Value, Type: InputString, Line: k.Line}
 		nodes := map[string]*yaml.Node{}
+		allNodes[k.Value] = nodes
 		ps.eachKey(v, at, inputKeys, func(k2, v2 *yaml.Node) {
 			nodes[k2.Value] = v2
 			where := at + "." + k2.Value
@@ -428,7 +601,9 @@ func (ps *parser) parseInputs(n *yaml.Node, p *Pipeline) {
 			case "from":
 				in.From = ps.variableName(v2, where)
 			case "options_from":
-				ps.add(k2, where, "options_from is not supported yet: list the options under options")
+				ps.parseOptionsFrom(in, v2, where)
+			default:
+				ps.parseFormKey(in, k2, v2, where)
 			}
 		})
 		if v.Kind != yaml.MappingNode {
@@ -451,7 +626,36 @@ func (ps *parser) checkInput(in *Input, at string, k *yaml.Node, nodes map[strin
 		}
 		return n != nil
 	}
-	if only("options", InputChoice) {
+	if nodes["options"] != nil && in.OptionsFrom != nil {
+		ps.add(nodes["options"], at+".options", "a choice takes options or options_from, not both")
+	}
+	only("min_length", InputString)
+	only("max_length", InputString)
+	only("multiple", InputChoice)
+	only("allow_custom", InputChoice)
+	if nodes["allow_custom"] != nil && in.OptionsFrom == nil {
+		ps.add(nodes["allow_custom"], at+".allow_custom", "allow_custom is for a choice whose options come from options_from; a typed value cannot be added to a fixed list")
+	}
+	if only("options_from", InputChoice) && nodes["options"] == nil && in.OptionsFrom != nil && in.OptionsFrom.Source == "" {
+		ps.add(nodes["options_from"], at+".options_from", "name a source")
+	}
+	for _, key := range []string{"min_items", "max_items"} {
+		if nodes[key] != nil && in.Type != InputList && !(in.Type == InputChoice && in.Multiple) {
+			ps.add(nodes[key], at+"."+key, "%s is for lists and for a choice with multiple: true", key)
+		}
+	}
+	if in.MinLength != nil && in.MaxLength != nil && *in.MinLength > *in.MaxLength {
+		ps.add(nodes["max_length"], at+".max_length", "max_length is less than min_length")
+	}
+	if in.MinItems != nil && in.MaxItems != nil && *in.MinItems > *in.MaxItems {
+		ps.add(nodes["max_items"], at+".max_items", "max_items is less than min_items")
+	}
+	if in.Message != "" && in.Pattern == "" {
+		ps.add(nodes["message"], at+".message", "message is what a form says when the pattern does not match; give a pattern")
+	}
+	if in.Type == InputChoice && in.OptionsFrom != nil {
+		// the options are looked up
+	} else if only("options", InputChoice) {
 		n := nodes["options"]
 		opts := ps.strList(n, at+".options")
 		switch {
@@ -469,10 +673,10 @@ func (ps *parser) checkInput(in *Input, at string, k *yaml.Node, nodes map[strin
 			}
 		}
 		in.Options = opts
-	} else if in.Type == InputChoice {
-		ps.add(k, at+".options", "a choice lists its options, for example: options: [dev, prod]")
+	} else if in.Type == InputChoice && in.OptionsFrom == nil {
+		ps.add(k, at+".options", "a choice lists its options, for example: options: [dev, prod], or looks them up: options_from: { source: git.tags }")
 	}
-	if only("pattern", InputString) {
+	if only("pattern", InputString, InputChoice) {
 		n := nodes["pattern"]
 		switch re, err := regexp.Compile(in.Pattern); {
 		case len(in.Pattern) > MaxPatternLen:
@@ -521,7 +725,7 @@ func (ps *parser) checkInput(in *Input, at string, k *yaml.Node, nodes map[strin
 // inputLiteral reads a value written in a pipeline for an input of the
 // given type: a single value, or for a list a YAML list of values.
 func (ps *parser) inputLiteral(n *yaml.Node, at, typ string) (string, bool) {
-	if typ == InputList && n.Kind == yaml.SequenceNode {
+	if (typ == InputList || typ == InputChoice) && n.Kind == yaml.SequenceNode {
 		items := []string{}
 		for _, c := range n.Content {
 			if c.Kind != yaml.ScalarNode {
@@ -685,4 +889,40 @@ func (p *Pipeline) UsesSchema13() bool {
 		}
 	}
 	return false
+}
+
+// hasForm reports whether any input has a condition or a default expression,
+// which need the answers to be worked out together.
+func (p *Pipeline) hasForm() bool {
+	for _, in := range p.Inputs {
+		if in.When != "" || in.DefaultExpr != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// typedAnswers is what expressions read as inputs: every declared input, with
+// the value given (or its plain default) as a typed value, and null for one
+// that has neither.
+func typedAnswers(p *Pipeline, given map[string]string) map[string]any {
+	typed := make(map[string]any, len(p.Inputs))
+	for _, in := range p.Inputs {
+		typed[in.Name] = nil
+		if raw, ok := given[in.Name]; ok {
+			if c, msg := in.canonLoose(raw); msg == "" {
+				typed[in.Name] = in.Typed(c, true)
+			}
+		} else if in.Default != nil {
+			typed[in.Name] = in.Typed(*in.Default, true)
+		}
+	}
+	return typed
+}
+
+func (ps *parser) inputBase() string {
+	if ps.inputsAt != "" {
+		return ps.inputsAt
+	}
+	return "inputs"
 }

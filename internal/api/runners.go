@@ -23,11 +23,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/runnerauth"
+	"github.com/jk-magic-creations/launchway/internal/stationscale"
 )
 
 type runnerIdentityKey struct{}
@@ -400,6 +402,12 @@ func (s *Server) manageRefusal() string {
 	return fmt.Sprintf("you need the %s role on every Flight to manage Stations (runner_admin)", s.runnersRole())
 }
 
+// stationScaling reports the built-in Station pool autoscaler's pools; nil while it is off.
+var stationScaling atomic.Pointer[func() []stationscale.Status]
+
+// SetStationScaling says where the pools' scaling status comes from.
+func SetStationScaling(f func() []stationscale.Status) { stationScaling.Store(&f) }
+
 // PoolView is a runner pool as people see it.
 type PoolView struct {
 	Name            string   `json:"name"`
@@ -414,10 +422,19 @@ type PoolView struct {
 	// Configured is false for the default pool when the configuration does
 	// not name it: it then serves every project no other pool serves.
 	Configured bool `json:"configured"`
+	// Scaling is what the built-in Station autoscaler does for this pool: omitted when it does not
+	// look after it.
+	Scaling *stationscale.Status `json:"scaling,omitempty"`
 }
 
 func (s *Server) listPools(w http.ResponseWriter, r *http.Request) {
 	out := []PoolView{}
+	scaling := map[string]stationscale.Status{}
+	if f := stationScaling.Load(); f != nil {
+		for _, st := range (*f)() {
+			scaling[st.Pool] = st
+		}
+	}
 	for _, p := range s.Engine.Pools() {
 		v := PoolView{Name: p.Name, Kind: p.Kind, Projects: nonNil(p.Projects), Events: nonNil(p.Events), Targets: nonNil(p.Targets),
 			RequireIdentity: p.RequireIdentity, Configured: p.Name != engine.DefaultPool || len(p.Projects) > 0 || len(p.Events) > 0 || p.RequireIdentity}
@@ -429,6 +446,9 @@ func (s *Server) listPools(w http.ResponseWriter, r *http.Request) {
 				v.SharedToken = dp.Token != "" && !dp.RequireIdentity
 				v.Targets = nonNil(dp.Targets)
 			}
+		}
+		if st, ok := scaling[p.Name]; ok {
+			v.Scaling = &st
 		}
 		out = append(out, v)
 	}

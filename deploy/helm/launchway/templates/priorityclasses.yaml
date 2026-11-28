@@ -1,0 +1,4 @@
+{{- if .Values.runner.enabled }}
+{{- /* Shared with the other chart (deploy/helm/shared). */ -}}
+{{ include "launchway.shared.priorityClasses" .Values.runner }}
+{{- end }}

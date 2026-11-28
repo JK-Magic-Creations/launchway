@@ -25,11 +25,13 @@ func (s *Server) outsideHostRoutes() []route {
 		{"DELETE /api/v1/outside-hosts/{name}", administer, "outside_host.delete", s.deleteOutsideHost},
 		{"POST /api/v1/outside-hosts/{name}/test", administer, "outside_host.test", s.testOutsideHost},
 		{"GET /api/v1/outside-hosts/{name}/repositories", administer, "", s.outsideHostRepositories},
+		{"GET /api/v1/outside-hosts/{name}/webhooks", administer, "", s.listOutsideHooks},
 		// The host proves itself with the connection's webhook secret, not a session; the handler checks and audits.
 		{"POST /api/v1/outside-hosts/{name}/webhook", public, "", s.outsideHostWebhook},
 		{"GET /api/v1/projects/{name}/outside", projectRead, "", s.getOutsideFlight},
 		{"PUT /api/v1/projects/{name}/outside", administer, "project.outside_attach", s.putOutsideFlight},
 		{"DELETE /api/v1/projects/{name}/outside", administer, "project.outside_detach", s.deleteOutsideFlight},
+		{"POST /api/v1/projects/{name}/outside/webhook", administer, "project.outside_webhook", s.setupOutsideHook},
 	}
 }
 

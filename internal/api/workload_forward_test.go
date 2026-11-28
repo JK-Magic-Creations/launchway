@@ -390,6 +390,7 @@ func TestShellSessionAuditRecordingAndReadOnly(t *testing.T) {
 		t.Fatalf("recording: %d %q", resp.StatusCode, body)
 	}
 	// Old recordings go; the session's own row is no longer needed to find or lose one.
+	time.Sleep(20 * time.Millisecond) // the index is kept to the millisecond
 	n, err := ie.eng2.PruneRecordings(context.Background(), time.Nanosecond)
 	if err != nil || n != 1 {
 		t.Fatalf("pruned %d: %v", n, err)

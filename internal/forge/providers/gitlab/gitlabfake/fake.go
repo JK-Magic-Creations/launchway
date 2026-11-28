@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/forge/hookfake"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +35,8 @@ type Host struct {
 	*httptest.Server
 	mu         sync.Mutex
 	Violations []string
+	// Hooks is the repository's webhooks (see hooks.go).
+	Hooks hookfake.List
 	// Requests is every accepted request as "METHOD path".
 	Requests []string
 	// Writes counts the accepted mutating requests.
@@ -222,6 +225,9 @@ func (h *Host) release(t string) map[string]any {
 // route answers one call; code 0 is an unknown call, bad a violation of the documented shape.
 func (h *Host) route(r *http.Request, esc string, q url.Values, in map[string]any, raw []byte) (int, any, string) {
 	m := r.Method
+	if code, out, bad, ok := h.hookRoute(m, esc, in); ok {
+		return code, out, bad
+	}
 	switch {
 	case m == "GET" && esc == "/api/v4/user":
 		return 200, map[string]any{"id": 3, "username": "svc-launchway", "name": "Launchway Service"}, ""

@@ -180,17 +180,17 @@ func TestTriggerProblems(t *testing.T) {
 		name, src, want string
 		line            int
 	}{
-		{"unknown type", "inputs:\n  a: { type: date }\n", "the type is string, choice, boolean, number, list", 2},
+		{"unknown type", "inputs:\n  a: { type: colour }\n", "the type is string, choice, boolean, number, list", 2},
 		{"choice without options", "inputs:\n  a: { type: choice }\n", "a choice lists its options", 2},
 		{"default not an option", "inputs:\n  a: { type: choice, options: [x], default: y }\n", "the default does not fit", 2},
 		{"options on a string", "inputs:\n  a: { options: [x] }\n", "options is for choice inputs", 2},
 		{"bad pattern", "inputs:\n  a: { pattern: \"(\" }\n", "not a regular expression", 2},
-		{"pattern on a number", "inputs:\n  a: { type: number, pattern: x }\n", "pattern is for string inputs", 2},
+		{"pattern on a number", "inputs:\n  a: { type: number, pattern: x }\n", "pattern is for string and choice inputs", 2},
 		{"min above max", "inputs:\n  a: { type: number, min: 3, max: 2 }\n", "max is less than min", 2},
 		{"default out of range", "inputs:\n  a: { type: number, max: 2, default: 3 }\n", "at most 2", 2},
 		{"bad name", "inputs:\n  A: {}\n", "not a valid input name", 2},
 		{"same variable", "inputs:\n  a-b: {}\n  a_b: {}\n", "would both be the variable LAUNCHWAY_INPUT_A_B", 3},
-		{"options_from", "inputs:\n  a: { type: choice, options: [x], options_from: step }\n", "options_from is not supported yet", 2},
+		{"options_from", "inputs:\n  a: { type: choice, options: [x], options_from: step }\n", "options_from: { source", 2},
 		{"required with push", "on: { push: { branches: [main] } }\ninputs:\n  a: { required: true }\n", "pushes start this pipeline", 3},
 		{"required with pull requests", "on: { pull_request: {} }\ninputs:\n  a: { required: true }\n", "pull requests start this pipeline", 3},
 		{"when unknown input", "steps:\n  s:\n    image: x\n    run: x\n    when: { input: nope }\n", `no input called "nope"`, 5},
