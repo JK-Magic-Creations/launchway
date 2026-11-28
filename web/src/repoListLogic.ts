@@ -18,19 +18,27 @@ export function rowStatus(r: RepoRow): { state: RowState; word: string } {
 export const failing = (r: RepoRow) => rowStatus(r).state === "bad";
 
 export type GlobalTab = "all" | "mine" | "starred" | "visited" | "unassigned";
-export type ProjectTab = "all" | "failing";
+export type ProjectTab = "all" | "home" | "shared" | "failing";
 export type Sort = "activity" | "name" | "failing" | "pulls";
 
 export const GLOBAL_TABS: { id: GlobalTab; label: string }[] = [
   { id: "all", label: "All" }, { id: "mine", label: "Mine" }, { id: "starred", label: "Starred" }, { id: "visited", label: "Last visited" }, { id: "unassigned", label: "Unassigned" },
 ];
-export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [{ id: "all", label: "All" }, { id: "failing", label: "Failing" }];
+export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [{ id: "all", label: "All" }, { id: "home", label: "Home here" }, { id: "shared", label: "Shared" }, { id: "failing", label: "Failing" }];
+
+/** The Project a repository is at home in: the inventory's home Project, else the one it is filed in. */
+export const homeOf = (r: RepoRow) => r.home_project || r.project || "";
+/** In a Project: its own (home here) or one it uses that is at home elsewhere (shared). */
+export const inProject = (r: RepoRow, unit: string) => r.project === unit || (r.projects ?? []).includes(unit);
+export const isShared = (r: RepoRow, unit: string) => inProject(r, unit) && homeOf(r) !== unit;
+/** The inventory said anything about Projects: only then are the tabs Home here and Shared meaningful. */
+export const hasMembership = (rows: RepoRow[]) => rows.some((r) => (r.projects ?? []).length > 0);
 export const SORTS: { id: Sort; label: string }[] = [
   { id: "activity", label: "Last activity" }, { id: "name", label: "Name" }, { id: "failing", label: "Failing first" }, { id: "pulls", label: "Open pull requests" },
 ];
 export const PAGE_SIZE = 25;
 
-export interface Filters { tab: string; q: string; project: string; host: string; language: string; sort: Sort; visited: string[] }
+export interface Filters { unit?: string; tab: string; q: string; project: string; host: string; language: string; sort: Sort; visited: string[] }
 
 export function applyFilters(rows: RepoRow[], f: Filters): RepoRow[] {
   const q = f.q.trim().toLowerCase();
@@ -40,6 +48,8 @@ export function applyFilters(rows: RepoRow[], f: Filters): RepoRow[] {
     if (f.tab === "visited" && !f.visited.includes(rowName(r))) return false;
     if (f.tab === "unassigned" && r.project) return false;
     if (f.tab === "failing" && !failing(r)) return false;
+    if (f.tab === "home" && f.unit && (!inProject(r, f.unit) || isShared(r, f.unit))) return false;
+    if (f.tab === "shared" && f.unit && !isShared(r, f.unit)) return false;
     if (f.project === "none" ? !!r.project : f.project && r.project !== f.project) return false;
     if (f.host && r.host !== f.host) return false;
     if (f.language && r.language !== f.language) return false;

@@ -1327,7 +1327,7 @@ Lists, makes, changes and deletes the Git repositories this server hosts. Git ho
 
 ```text
 launchway repos list [--json]
-launchway repos summary [--json]
+launchway repos summary [--limit N] [--cursor C] [--all] [--json]
 launchway repos get OWNER/NAME [--json]
 launchway repos create NAME [--owner O] [--branch B] [--visibility private|internal|public] [--json]
 launchway repos update OWNER/NAME [--visibility V] [--branch B] [--archived=false] [--rename-to OWNER/NAME] [--json]

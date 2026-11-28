@@ -12,7 +12,7 @@ import (
 
 const reposUsage = `Usage:
   launchway repos list [--json]                          the repositories this server hosts that you may read
-  launchway repos summary [--json]                       every Repository you may see with its Project, last Flight and open pull requests
+  launchway repos summary [--limit N] [--all] [--json]   every Repository you may see with its Project, last Flight and open pull requests
   launchway repos get OWNER/NAME [--json]                one repository, with its clone address
   launchway repos create NAME [--owner O] [--branch B]   make an empty repository (administrators)
                          [--visibility private|internal|public]

@@ -7,7 +7,7 @@ export interface RepoRowLast { id: string; number: number; status: string; creat
 
 export interface RepoRow {
   name?: string; path?: string; url?: string; host: string; default_branch?: string; visibility?: string; archived?: boolean;
-  language?: string; project?: string; project_name?: string; last?: RepoRowLast; history: string[]; running: number; needs: number;
+  language?: string; project?: string; project_name?: string; cmdb_id?: string; home_project?: string; projects?: string[]; last?: RepoRowLast; history: string[]; running: number; needs: number;
   open_pulls: number; updated_at: number; mine: boolean; starred: boolean; error?: string;
 }
 
@@ -20,8 +20,29 @@ export const rowHref = (r: RepoRow) => (r.path ? `/repositories/${r.path.split("
 /** The item a person follows or stops following (POST /api/v1/me/favorites). */
 export const rowFavorite = (r: RepoRow) => (r.path ? `repository:${r.path}` : `project:${r.name}`);
 
+const inflight = new Map<string, { at: number; p: Promise<RepoRow | null> }>();
+
 export const repoListApi = {
-  list: (background = false) => call<{ items: RepoRow[] }>("GET", "/api/v1/repository-list", undefined, { background }).then((r) => r.items),
+  /** Every row, read in pages of 500 until the server says there is no next one. */
+  list: async (background = false) => {
+    const out: RepoRow[] = [];
+    for (let cursor = ""; ;) {
+      const q = new URLSearchParams({ limit: "500", ...(cursor ? { cursor } : {}) });
+      const r = await call<{ items: RepoRow[]; next?: string }>("GET", `/api/v1/repository-list?${q}`, undefined, { background });
+      out.push(...r.items);
+      if (!r.next || out.length > 20000) return out;
+      cursor = r.next;
+    }
+  },
+  /** The row of one hosted repository: one request, shared by whatever on the page asks for it at the same time. */
+  one: (path: string, background = true): Promise<RepoRow | null> => {
+    const hit = inflight.get(path);
+    if (hit && Date.now() - hit.at < 5000) return hit.p;
+    const p = call<{ items: RepoRow[] }>("GET", `/api/v1/repository-list?${new URLSearchParams({ path })}`, undefined, { background }).then((r) => r.items.find((x) => x.path === path) ?? null);
+    inflight.set(path, { at: Date.now(), p });
+    p.catch(() => inflight.delete(path));
+    return p;
+  },
   star: (item: string, on: boolean) => call<{ favorites: string[] }>("POST", "/api/v1/me/favorites", { item, on }),
   create: (b: { owner: string; name: string; visibility: string; default_branch?: string }) => call<{ path: string }>("POST", "/api/v1/repositories", b),
 };

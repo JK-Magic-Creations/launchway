@@ -69,6 +69,24 @@ describe("the Repositories list, from the sidebar", () => {
   });
 });
 
+describe("the Repositories list, with the inventory", () => {
+  it("shows the CMDB id and the Home here and Shared tabs, with shared ones marked", async () => {
+    ROWS[0].cmdb_id = "APM0004211-01"; ROWS[0].home_project = "pay"; ROWS[0].projects = ["pay", "shop"];
+    ROWS[2].home_project = "shop"; ROWS[2].projects = ["shop", "pay"];
+    history.replaceState(null, "", "/units/pay/repositories");
+    mount("pay");
+    await screen.findByRole("table", { name: "Repositories" });
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["All", "Home here", "Shared", "Failing"]);
+    expect(screen.getByText(/CMDB APM0004211-01/)).toBeTruthy();
+    expect(screen.getByText(/shared · home in shop/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Shared" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "payments-api" })).toBeNull());
+    expect(screen.getByRole("link", { name: "storefront" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Assignment rules" })).toHaveAttribute("href", "/units/pay?assign=rules");
+    delete ROWS[0].cmdb_id; delete ROWS[0].home_project; delete ROWS[0].projects; delete ROWS[2].home_project; delete ROWS[2].projects;
+  });
+});
+
 describe("the Repositories list, from a project", () => {
   it("shows only that project's repositories, with the tabs of the project way in and the trail", async () => {
     history.replaceState(null, "", "/units/pay/repositories");

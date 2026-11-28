@@ -13,20 +13,11 @@ export interface Linked {
   setStarred: (on: boolean) => void;
 }
 
-const cache = new Map<string, { at: number; row: RepoRow | null }>();
-
 export function useLinked(path: string): Linked {
-  const [state, setState] = useState<{ path: string; row: RepoRow | null } | null>(() => {
-    const c = cache.get(path);
-    return c && Date.now() - c.at < 10000 ? { path, row: c.row } : null;
-  });
+  const [state, setState] = useState<{ path: string; row: RepoRow | null } | null>(null);
   useEffect(() => {
     let live = true;
-    repoListApi.list(true).then((rows) => {
-      const row = rows.find((r) => r.path === path) ?? null;
-      cache.set(path, { at: Date.now(), row });
-      if (live) setState({ path, row });
-    }).catch(() => { if (live) setState({ path, row: null }); });
+    repoListApi.one(path).then((row) => { if (live) setState({ path, row }); }).catch(() => { if (live) setState({ path, row: null }); });
     return () => { live = false; };
   }, [path]);
   const row = state?.path === path ? state.row : null;

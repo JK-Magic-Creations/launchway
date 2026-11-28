@@ -223,3 +223,33 @@ func OpenPullCounts(ctx context.Context, q CtxQueryer) (map[string]int, error) {
 	}
 	return out, rows.Err()
 }
+
+// LanguagesGetMany returns the cached languages answers (JSON) of the repositories that have one, by repository id.
+func LanguagesGetMany(ctx context.Context, q CtxQueryer, repoIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(repoIDs) == 0 {
+		return out, nil
+	}
+	ph := ""
+	args := make([]any, len(repoIDs))
+	for i, id := range repoIDs {
+		if i > 0 {
+			ph += ","
+		}
+		ph += "?"
+		args[i] = id
+	}
+	rows, err := q.Query(ctx, `SELECT repo_id, data FROM repo_languages WHERE repo_id IN (`+ph+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, data string
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		out[id] = data
+	}
+	return out, rows.Err()
+}

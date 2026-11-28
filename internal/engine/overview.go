@@ -76,3 +76,11 @@ func (e *Engine) OpenPullCounts(ctx context.Context) (map[string]int, error) {
 	}
 	return store.OpenPullCounts(ctx, e.Database())
 }
+
+// LanguagesCachedMany returns the cached languages answers of several repositories at once, by repository id.
+func (e *Engine) LanguagesCachedMany(ctx context.Context, repoIDs []string) (map[string]string, error) {
+	if !e.knows(schemaOverview) {
+		return map[string]string{}, nil
+	}
+	return store.LanguagesGetMany(ctx, e.Database(), repoIDs)
+}

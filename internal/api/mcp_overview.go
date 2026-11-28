@@ -125,16 +125,33 @@ func repoContributorsTool(ctx context.Context, c *mcpCall, _ *mcp.CallToolReques
 	return out, err
 }
 
-type repoSummariesOut struct {
-	Items []repoListRow `json:"items"`
+type repoSummariesIn struct {
+	Limit  int    `json:"limit,omitempty" jsonschema:"rows per page (at most 500; default 200)"`
+	Cursor string `json:"cursor,omitempty" jsonschema:"the next value of the earlier answer, for the following page"`
 }
 
-func repoSummariesTool(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ noIn) (repoSummariesOut, error) {
+type repoSummariesOut struct {
+	Items []repoListRow `json:"items"`
+	Next  string        `json:"next,omitempty"`
+}
+
+func repoSummariesTool(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in repoSummariesIn) (repoSummariesOut, error) {
 	var out repoSummariesOut
-	err := c.apiJSON(ctx, "list_repository_summaries", http.MethodGet, "/api/v1/repository-list", nil, &out)
+	q := url.Values{}
+	if in.Limit > 0 {
+		q.Set("limit", strconv.Itoa(in.Limit))
+	}
+	if in.Cursor != "" {
+		q.Set("cursor", in.Cursor)
+	}
+	err := c.apiJSON(ctx, "list_repository_summaries", http.MethodGet, "/api/v1/repository-list?"+q.Encode(), nil, &out)
 	for i := range out.Items {
 		it := &out.Items[i]
 		it.Name, it.Path, it.Error = untrusted(it.Name, 200), untrusted(it.Path, 200), untrusted(it.Error, 300)
+		it.ProjectName, it.URL, it.Language, it.CMDBID = untrusted(it.ProjectName, 200), untrusted(it.URL, 300), untrusted(it.Language, 100), untrusted(it.CMDBID, 100)
+		if it.Last != nil {
+			it.Last.Actor = untrusted(it.Last.Actor, 100)
+		}
 	}
 	return out, err
 }

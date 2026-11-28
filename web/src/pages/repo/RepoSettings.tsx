@@ -7,7 +7,7 @@ import { VariablesPanel } from "../../components/Variables";
 import { useInstallation } from "../../guided/facts";
 import { EmptyState, Sheet } from "../../kit/layout";
 import { terms } from "../../terms";
-import { oneOf, useUrlState, useViewTitle } from "../../urlState";
+import { oneOf, useSearch, useUrlState, useViewTitle } from "../../urlState";
 import { HooksPanel } from "../HooksPanel";
 import { MergeRulesPanel } from "../MergeRules";
 import { ProtectedTags } from "../ProtectedTags";
@@ -25,14 +25,20 @@ const ImportedHistory = lazy(() => import("../ImportedHistory"));
 export const SECTIONS = [
   ["general", "General"], ["branches", "Branch rules"], ["pulls", "Pull requests and merging"], ["owners", "Code owners and reviewers"],
   ["pipelines", "Pipelines and triggers"], ["environments", "Environments allowed"], ["variables", "Secrets and variables"], ["hooks", "Webhooks"],
-  ["keys", "Deploy keys and access tokens"], ["scanning", "Security scanning"], ["mirroring", "Mirroring"], ["history", "Imported history"], ["project", "Project"], ["danger", "Danger zone"],
+  ["keys", "Deploy keys and access tokens"], ["scanning", "Security scanning"], ["mirroring", "Mirroring"], ["history", "Imported history"], ["project", "Project and CMDB"], ["danger", "Danger zone"],
 ] as const;
 type Section = (typeof SECTIONS)[number][0];
+
+/** The tabs the settings page had before it had sections, and the section of each. */
+const OLD_TABS: Record<string, Section> = { keys: "keys", reach: "keys", hooks: "hooks", branches: "branches", merge: "pulls" };
 
 /** The settings of one repository, with a list of sections beside the one being edited. */
 export function RepoSettings({ path, section: forced }: { path: string; section?: Section }) {
   const [chosen, setChosen] = useUrlState<Section>("section", "general", oneOf(...SECTIONS.map((s) => s[0])));
-  const section = forced ?? chosen;
+  // Older links named a tab (?tab=hooks); they open the section that took its place.
+  const query = new URLSearchParams(useSearch());
+  const old = OLD_TABS[query.get("tab") ?? ""];
+  const section = forced ?? (query.get("section") ? chosen : (old ?? chosen));
   useViewTitle(section === "general" ? "" : (SECTIONS.find((s) => s[0] === section)?.[1] ?? ""));
   const [repo, setRepo] = useState<HostedRepo | null>(null);
   const [admin, setAdmin] = useState(false);
@@ -99,7 +105,7 @@ function Body({ section, repo, admin, onChanged, path }: { section: Section; rep
     ) : needPipeline;
     case "mirroring": return admin ? <MirrorsPanel path={repo.path} /> : needAdmin;
     case "history": return <Suspense fallback={<div className="loading">Loading…</div>}><ImportedHistory path={repo.path} /></Suspense>;
-    case "project": return <ProjectMove project={project} loaded={linked.loaded} current={linked.row?.project ?? ""} />;
+    case "project": return <ProjectMove project={project} loaded={linked.loaded} current={linked.row?.project ?? ""} row={linked.row} />;
   }
 }
 
@@ -112,7 +118,7 @@ function MirrorsPanel({ path }: { path: string }) {
 }
 
 /** Which Project the Repository is filed in, and moving it, with what the move changes shown first. */
-function ProjectMove({ project, loaded, current }: { project: string; loaded: boolean; current: string }) {
+function ProjectMove({ project, loaded, current, row }: { project: string; loaded: boolean; current: string; row: import("../../repoListApi").RepoRow | null }) {
   const [units, setUnits] = useState<SquadronSummary[] | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const to = pick ?? current;
@@ -146,7 +152,13 @@ function ProjectMove({ project, loaded, current }: { project: string; loaded: bo
         </div>
       )}
       {done && <p role="status">{done}</p>}
-      <p className="faint small">The CMDB component this repository belongs to is not kept by this server yet, so it is not shown.</p>
+      {row && (row.cmdb_id || (row.projects ?? []).length > 0) && (
+        <dl className="kvlist">
+          {row.cmdb_id && <><dt>CMDB component</dt><dd className="mono">{row.cmdb_id}</dd></>}
+          {(row.projects ?? []).length > 0 && <><dt>Belongs to</dt><dd>{(row.projects ?? []).map((p, i) => <span key={p}>{i > 0 && ", "}<Link href={`/units/${encodeURIComponent(p)}`}>{p}</Link>{p === (row.home_project || row.project) ? " (home)" : ""}</span>)}</dd></>}
+        </dl>
+      )}
+      {current && <p className="faint small">The CMDB id, other Projects and the rules that assign it are changed on <Link href={`/units/${encodeURIComponent(current)}`}>the Project's page</Link>.</p>}
     </Sheet>
   );
 }

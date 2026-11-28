@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -223,4 +224,49 @@ func TestRepositoryListRows(t *testing.T) {
 
 type repoListRowsT struct {
 	Items []repoListRow `json:"items"`
+}
+
+// The list is paged by a cursor, and ?path= answers one hosted repository.
+func TestRepositoryListPagesAndOnePath(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	ada := e.signIn(t, "ada")
+	for _, n := range []string{"a", "b", "c"} {
+		ada.do("POST", e.srv.URL+"/api/v1/repositories", `{"owner":"acme","name":"`+n+`","visibility":"public"}`)
+	}
+	type page struct {
+		Items []repoListRow `json:"items"`
+		Next  string        `json:"next"`
+	}
+	seen, cur, pages := map[string]int{}, "", 0
+	for {
+		var pg page
+		ada.get(e.srv.URL+"/api/v1/repository-list?limit=1&cursor="+url.QueryEscape(cur)).json(t, &pg)
+		if len(pg.Items) != 1 {
+			t.Fatalf("a page of one: %+v", pg)
+		}
+		seen[rowKey(pg.Items[0])]++
+		pages++
+		if pg.Next == "" || pages > 20 {
+			break
+		}
+		cur = pg.Next
+	}
+	for k, n := range seen {
+		if n != 1 {
+			t.Fatalf("%q came %d times", k, n)
+		}
+	}
+	for _, p := range []string{"acme/a", "acme/b", "acme/c"} {
+		if seen["\x00"+p] != 1 {
+			t.Fatalf("%s is not on any page: %v", p, seen)
+		}
+	}
+	var one page
+	ada.get(e.srv.URL+"/api/v1/repository-list?path=acme/b").json(t, &one)
+	if len(one.Items) != 1 || one.Items[0].Path != "acme/b" {
+		t.Fatalf("one path: %+v", one)
+	}
+	if r := ada.get(e.srv.URL + "/api/v1/repository-list?limit=0"); r.status != 400 {
+		t.Fatalf("limit 0: %d", r.status)
+	}
 }

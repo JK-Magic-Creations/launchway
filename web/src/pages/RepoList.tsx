@@ -12,7 +12,7 @@ import { navigate } from "../router";
 import { int, oneOf, useUrlState } from "../urlState";
 import { repoListApi, rowFavorite, rowHref, rowName, type RepoRow } from "../repoListApi";
 import {
-  applyFilters, distinct, GLOBAL_TABS, PAGE_SIZE, PROJECT_TABS, readVisited, rowStatus, SORTS, type Sort,
+  applyFilters, distinct, hasMembership, homeOf, inProject, isShared, GLOBAL_TABS, PAGE_SIZE, PROJECT_TABS, readVisited, rowStatus, SORTS, type Sort,
 } from "../repoListLogic";
 import { useHosting } from "./SshKeys";
 import { terms } from "../terms";
@@ -40,8 +40,10 @@ export function RepoListPage({ unit }: { unit?: string }) {
   const visited = useMemo(() => readVisited(), []);
 
   const all = useMemo(() => (rows.data ?? []).map((r) => ({ ...r, starred: starred[rowFavorite(r)] ?? r.starred })), [rows.data, starred]);
-  const scoped = useMemo(() => (unit ? all.filter((r) => r.project === unit) : all), [all, unit]);
-  const shown = useMemo(() => applyFilters(scoped, { tab, q, project: unit ? "" : project, host, language, sort, visited }), [scoped, tab, q, project, unit, host, language, sort, visited]);
+  const scoped = useMemo(() => (unit ? all.filter((r) => inProject(r, unit)) : all), [all, unit]);
+  const membership = useMemo(() => hasMembership(all), [all]);
+  const tabs = unit ? PROJECT_TABS.filter((t) => membership || (t.id !== "home" && t.id !== "shared")) : GLOBAL_TABS;
+  const shown = useMemo(() => applyFilters(scoped, { unit, tab, q, project: unit ? "" : project, host, language, sort, visited }), [scoped, tab, q, project, unit, host, language, sort, visited]);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   const at = Math.min(page, pages);
   const slice = shown.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
@@ -61,7 +63,9 @@ export function RepoListPage({ unit }: { unit?: string }) {
   const T = (s: string) => terms().say(s);
   const title = unit ? `${unit} · Repositories` : "Repositories";
   const actions = unit
-    ? <><LinkButton href={`/units/${encodeURIComponent(unit)}/projects/new`} kind="pri">Assign repositories</LinkButton></>
+    ? (membership
+      ? <><LinkButton href={`/units/${encodeURIComponent(unit)}?assign=rules`}>Assignment rules</LinkButton><LinkButton href={`/units/${encodeURIComponent(unit)}?assign=repository`} kind="pri">Assign repositories</LinkButton></>
+      : <LinkButton href={`/units/${encodeURIComponent(unit)}/projects/new`} kind="pri">Assign repositories</LinkButton>)
     : <>
       {me?.admin && <LinkButton href="/settings/connections">Connect a Git host</LinkButton>}
       {me?.admin && hosting === "on" && <LinkButton href="/repositories/import">Import</LinkButton>}
@@ -69,7 +73,6 @@ export function RepoListPage({ unit }: { unit?: string }) {
       {!me?.admin && <LinkButton href="/projects/new" kind="pri">Add a repository</LinkButton>}
       {hosting === "on" && <LinkButton href="/repositories/trash">Deleted</LinkButton>}
     </>;
-  const tabs = unit ? PROJECT_TABS : GLOBAL_TABS;
   const filtered = !!(q || project || host || language) || tab !== "all";
 
   return (
@@ -117,7 +120,7 @@ export function RepoListPage({ unit }: { unit?: string }) {
             <div role="columnheader">Repository</div><div role="columnheader">{unit ? "In this project" : "Project"}</div><div role="columnheader">{T("Last {run}")}</div>
             <div role="columnheader">Open PRs</div><div role="columnheader">Last change</div><div role="columnheader">Status</div><div role="columnheader"><span className="visually-hidden">Follow</span></div>
           </div>
-          {slice.map((r) => <Row key={rowName(r) + r.host} r={r} onStar={() => star(r)} />)}
+          {slice.map((r) => <Row key={rowName(r) + r.host} r={r} unit={unit} onStar={() => star(r)} />)}
         </div>
       )}
       {rows.data && (
@@ -135,16 +138,19 @@ export function RepoListPage({ unit }: { unit?: string }) {
   );
 }
 
-function Row({ r, onStar }: { r: RepoRow; onStar: () => void }) {
+function Row({ r, onStar, unit }: { r: RepoRow; onStar: () => void; unit?: string }) {
   const st = rowStatus(r);
   const name = rowName(r);
   return (
     <div className="rl-row" role="row">
       <div className="rl-name" role="cell">
         <Link href={rowHref(r)}>{name}</Link>
-        <div className="rl-meta">{r.language ? `${r.language} · ` : ""}{r.host}{r.visibility ? ` · ${r.visibility}` : ""}{r.archived ? " · archived" : ""}</div>
+        <div className="rl-meta">{r.language ? `${r.language} · ` : ""}{r.host}{r.cmdb_id ? ` · CMDB ${r.cmdb_id}` : ""}{r.visibility ? ` · ${r.visibility}` : ""}{r.archived ? " · archived" : ""}</div>
       </div>
-      <div role="cell">{r.project ? <Link href={`/units/${encodeURIComponent(r.project)}`} className="rl-tag home">{r.project_name || r.project}</Link> : <span className="rl-tag">unassigned</span>}</div>
+      <div role="cell">{unit
+        ? (isShared(r, unit) ? <span className="rl-tag">shared · home in {homeOf(r) || "no project"}</span> : <span className="rl-tag home">home</span>)
+        : <>{r.project ? <Link href={`/units/${encodeURIComponent(r.project)}`} className="rl-tag home">{r.project_name || r.project}</Link> : <span className="rl-tag">unassigned</span>}
+          {(r.projects ?? []).filter((p) => p !== r.project).map((p) => <Link key={p} href={`/units/${encodeURIComponent(p)}`} className="rl-tag">+ {p}</Link>)}</>}</div>
       <div role="cell">
         {r.last
           ? <><Status state={stateOf(r.last.status as RunStatus)} /> <Link href={`/runs/${r.last.id}`}>#{r.last.number} {r.last.status}</Link></>

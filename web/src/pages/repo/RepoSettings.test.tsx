@@ -31,6 +31,11 @@ describe("the settings of a repository", () => {
     fireEvent.click(screen.getByRole("link", { name: "Webhooks" }));
     expect(await screen.findByText("Add a webhook")).toBeTruthy();
   });
+  it("opens the section an old ?tab= link named", async () => {
+    history.replaceState(null, "", "/repositories/acme/shop/settings?tab=hooks");
+    render(<main><RepoSettings path="acme/shop" /></main>);
+    expect(await screen.findByText("Add a webhook")).toBeTruthy();
+  });
   it("says what a section needs when nothing runs for the repository yet", async () => {
     history.replaceState(null, "", "/repositories/acme/shop/settings?section=variables");
     render(<main><RepoSettings path="acme/shop" /></main>);
