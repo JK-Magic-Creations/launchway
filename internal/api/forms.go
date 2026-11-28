@@ -38,6 +38,9 @@ type lookupRun struct {
 	scope   string
 	user    string
 	done    bool // its Sortie ended: it no longer counts toward the limits
+	// rows and err are what a custom widget made of the list (dashboard_custom_data.go).
+	rows []WidgetRow
+	err  string
 }
 
 var formStates sync.Map // *Server → *formsState

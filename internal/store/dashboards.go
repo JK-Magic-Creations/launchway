@@ -43,3 +43,40 @@ func (i *Identity) DashboardDelete(sc Scope, kind, owner string) error {
 		return err
 	})
 }
+
+// More kinds of document share the table (no new schema): a Project's shared layout (kind project, owner the Project's
+// name), the Project a person follows (kind follow, owner the person) and a custom widget (kind widget, owner
+// "user:NAME:ID", "project:NAME:ID" or "org::ID").
+const (
+	DashboardProject = "project"
+	DashboardFollow  = "follow"
+	DashboardWidget  = "widget"
+)
+
+// DashboardRow is one stored document with who kept it and when.
+type DashboardRow struct {
+	Owner, Doc, By string
+	At             int64
+}
+
+// DashboardList returns the documents of a kind whose owner begins with prefix, by owner, at most limit.
+func (i *Identity) DashboardList(sc Scope, kind, prefix string, limit int) ([]DashboardRow, error) {
+	var out []DashboardRow
+	err := i.env.Do(sc, false, func(q *Q) error {
+		rows, err := q.Query(`SELECT owner, layout, updated_at, updated_by FROM dashboard_layouts
+			WHERE base_id = ? AND kind = ? AND substr(owner, 1, ?) = ? ORDER BY owner LIMIT ?`, q.Base(), kind, len([]rune(prefix)), prefix, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r DashboardRow
+			if err := rows.Scan(&r.Owner, &r.Doc, &r.At, &r.By); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

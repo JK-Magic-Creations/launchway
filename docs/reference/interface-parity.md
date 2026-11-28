@@ -131,6 +131,11 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/v1/connections` | `add_connection` | `repos connection add` | — | equal |
 | `POST /api/v1/connections/token` | — | `repos connection add` | — | exempt: pasting a token into a browser form is a human convenience; scripts and agents give a credential reference (an environment variable or file) with the same connection add |
 | `DELETE /api/v1/connections/{name}` | `remove_connection` | `repos connection remove` | — | equal |
+| `GET /api/v1/dashboard/custom-widgets` | `dashboard` | `dashboard` | — | equal |
+| `POST /api/v1/dashboard/custom-widgets` | `dashboard` | `dashboard` | — | equal |
+| `DELETE /api/v1/dashboard/custom-widgets/{id}` | `dashboard` | `dashboard` | — | equal |
+| `PUT /api/v1/dashboard/custom-widgets/{id}` | `dashboard` | `dashboard` | — | equal |
+| `GET /api/v1/dashboard/custom-widgets/{id}/data` | `dashboard` | `dashboard` | — | equal |
 | `GET /api/v1/dashboard/widgets` | `dashboard` | `dashboard` | — | equal |
 | `DELETE /api/v1/dashboards/roles/{role}` | `dashboard` | `dashboard` | — | equal |
 | `GET /api/v1/dashboards/roles/{role}` | `dashboard` | `dashboard` | — | equal |
@@ -215,6 +220,8 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `DELETE /api/v1/me/dashboard` | `dashboard` | `dashboard` | — | equal |
 | `GET /api/v1/me/dashboard` | `dashboard` | `dashboard` | — | equal |
 | `PUT /api/v1/me/dashboard` | `dashboard` | `dashboard` | — | equal |
+| `DELETE /api/v1/me/dashboard/shared` | `dashboard` | `dashboard` | — | equal |
+| `POST /api/v1/me/dashboard/shared` | `dashboard` | `dashboard` | — | equal |
 | `POST /api/v1/me/favorites` | — | — | — | exempt: a person's own favorites; a token or agent has no pages |
 | `DELETE /api/v1/me/layouts` | — | — | — | exempt: a person's own arrangement of the pages they look at; a token or agent has no pages |
 | `DELETE /api/v1/me/layouts/{page}` | — | — | — | exempt: a person's own arrangement of the pages they look at; a token or agent has no pages |
@@ -263,6 +270,9 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `DELETE /api/v1/projects/{name}/caches/{id}` | `delete_cache` | `caches delete` | `not needed by terraform` | equal |
 | `GET /api/v1/projects/{name}/configuration` | `get_configuration` | `configuration overview` | `not needed by terraform` | equal |
 | `GET /api/v1/projects/{name}/coverage` | — | `runs coverage` | — | gap: no MCP tool reads coverage yet |
+| `DELETE /api/v1/projects/{name}/dashboard` | `dashboard` | `dashboard` | — | equal |
+| `GET /api/v1/projects/{name}/dashboard` | `dashboard` | `dashboard` | — | equal |
+| `PUT /api/v1/projects/{name}/dashboard` | `dashboard` | `dashboard` | — | equal |
 | `POST /api/v1/projects/{name}/draft-runs` | `start_run (pipeline_text)` | — | — | gap: launchway runs start has no flag for a draft run yet |
 | `GET /api/v1/projects/{name}/event-sources` | `list_event_sources` | `event-sources list` | `not needed by terraform` | equal |
 | `POST /api/v1/projects/{name}/event-sources` | — | `event-sources create` | — | exempt: the signing secret is shown once and must not enter an agent's context; the console and the web interface make and rotate sources (launchway event-sources) |
