@@ -33,7 +33,7 @@ export interface StartInputsState {
 // useStartInputs reads the inputs of the pipeline at a ref, as the run
 // would, and keeps the form's values. When the ref changes, values already
 // typed are kept for inputs of the same name and type.
-export function useStartInputs(project: string, ref: string): StartInputsState {
+export function useStartInputs(project: string, ref: string, file = ""): StartInputsState {
   const [info, setInfo] = useState<InputsInfo | null>(null);
   const [loadErr, setLoadErr] = useState<unknown>(null);
   const [values, setValues] = useState<Record<string, InputValue>>({});
@@ -44,7 +44,7 @@ export function useStartInputs(project: string, ref: string): StartInputsState {
     if (!ref) return;
     let alive = true;
     setInfo(null); setLoadErr(null); setServerErrors(undefined);
-    triggersApi.inputs(project, ref).then((i) => {
+    triggersApi.inputs(project, ref, file).then((i) => {
       if (!alive) return;
       setInfo(i);
       setValues((old) => {
@@ -58,7 +58,7 @@ export function useStartInputs(project: string, ref: string): StartInputsState {
       });
     }).catch((e) => alive && setLoadErr(e));
     return () => { alive = false; };
-  }, [project, ref]);
+  }, [project, ref, file]);
 
   const ready = !!info && !info.problems?.length;
   const [form, setForm] = useState<FormState | null>(null);
@@ -72,7 +72,7 @@ export function useStartInputs(project: string, ref: string): StartInputsState {
     const mine = ++seq.current;
     let timer: ReturnType<typeof setTimeout>;
     const ask = () => {
-      triggersApi.resolve(project, ref, wired, more.current ?? undefined).then((f) => {
+      triggersApi.resolve(project, ref, wired, more.current ?? undefined, file).then((f) => {
         if (mine !== seq.current) return;
         setForm((old) => mergeForm(old, f));
         if (f.fields.some((x) => x.options?.status === "preparing")) timer = setTimeout(ask, 2000);
@@ -80,10 +80,10 @@ export function useStartInputs(project: string, ref: string): StartInputsState {
     };
     timer = setTimeout(ask, 250);
     return () => clearTimeout(timer);
-  }, [project, ref, ready, wired]);
+  }, [project, ref, ready, wired, file]);
   return {
     form,
-    search: (name, text) => { more.current = { field: name, search: text }; seq.current++; triggersApi.resolve(project, ref, wired, more.current).then((f) => setForm((old) => mergeForm(old, f))).catch(() => undefined); },
+    search: (name, text) => { more.current = { field: name, search: text }; seq.current++; triggersApi.resolve(project, ref, wired, more.current, file).then((f) => setForm((old) => mergeForm(old, f))).catch(() => undefined); },
     info, loadErr, values, touched, serverErrors, ready,
     set: (name, v) => {
       setValues((old) => ({ ...old, [name]: v }));
