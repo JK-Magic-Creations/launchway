@@ -25,7 +25,7 @@ describe("the registry of widgets", () => {
       expect(w.sizes.length).toBeGreaterThan(0);
       expect(w.levels.length).toBeGreaterThan(0);
       expect(typeof w.load).toBe("function");
-      expect(w.show.kind === "list" ? typeof w.show.rows : typeof w.show.body).not.toBe("undefined");
+      expect(w.show.kind === "list" ? typeof w.show.rows : w.show.kind === "number" ? typeof w.show.value : typeof w.show.body).not.toBe("undefined");
       expect(w.empty.length).toBeGreaterThan(0);
     }
   });

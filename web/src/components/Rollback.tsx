@@ -65,7 +65,7 @@ export function RollbackControl({ action, unit, compact }: { action?: ServerActi
   );
 }
 
-function RollbackDialog({ action, unit, pick, queue, onClose }: { action: ServerAction; unit: Unit; pick: boolean; queue: boolean; onClose: () => void }) {
+export function RollbackDialog({ action, unit, pick, queue, onClose }: { action: ServerAction; unit: Unit; pick: boolean; queue: boolean; onClose: () => void }) {
   const targets = action.targets ?? [];
   const now = useNow(30000);
   const [chosen, setChosen] = useState(targets[0]?.deployment ?? "");

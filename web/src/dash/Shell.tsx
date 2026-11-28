@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { WidgetScope } from "../api/dashboard";
 import { ago, duration } from "../format";
 import { useLivePoll } from "../homeLive";
@@ -8,7 +8,7 @@ import { terms } from "../terms";
 import { scopeWords } from "./legacy";
 import type { Action, AnyWidget, Context, Said, Size } from "./contract";
 import { forget } from "./api";
-import { Confirm, RowActions } from "./RowActions";
+import { Confirm, reasonOff, RowActions } from "./RowActions";
 import { showToast } from "./toast";
 
 /** How many rows a size shows before "Show N more", and the most one card ever unfolds (past that: View all). */
@@ -40,6 +40,17 @@ function useWidget(def: AnyWidget, ctx: Context, settings: Record<string, unknow
   return { s: st.key === key ? st : { key, ok: false, error: undefined, stale: false } as State, reload, retry: () => { set({ key: "", ok: false }); run(false); } };
 }
 
+function Figure({ f }: { f: ReturnType<Extract<AnyWidget["show"], { kind: "number" }>["value"]> }) {
+  return (
+    <>
+      <div className={"wbig" + (f.tone ? " " + f.tone : "")}>{f.n}{f.unit && <>{" "}<span className="wmuted">{f.unit}</span></>}</div>
+      {f.detail && <div className="wmuted">{f.detail}</div>}
+      {f.bar && <div className="wbar" role="progressbar" aria-label={f.bar.label} aria-valuemin={0} aria-valuemax={Math.max(f.bar.of, 1)} aria-valuenow={f.bar.value}><i style={{ width: `${(100 * f.bar.value) / Math.max(f.bar.of, 1)}%` }} /></div>}
+      {!!f.chips?.length && <div className="wchips">{f.chips.map((c) => <span key={c.text} className={"vchip" + (c.tone ? " " + c.tone : "")}>{c.text}</span>)}</div>}
+    </>
+  );
+}
+
 /** What went wrong, as a sentence: a network failure says the server could not be reached; the server's own reason starts with a capital. */
 function why(e: unknown): string {
   const m = e instanceof TypeError ? "The server could not be reached." : e instanceof Error ? e.message : "";
@@ -50,8 +61,11 @@ interface ScopeSwitch { value: WidgetScope; options: WidgetScope[]; onChange(s: 
 
 /** The frame of every widget: header (title, count, View all), loading, empty, error with Try again, rows with one action and
  * a "more" menu, the cap with "Show N more", confirmation, and live reload. A widget declares data and rows; this draws them. */
-export function Shell({ def, id, size, settings = {}, ctx, scope }: { def: AnyWidget; id: string; size: Size; settings?: Record<string, unknown>; ctx: Context; scope?: ScopeSwitch }) {
-  const title = terms().say(def.title);
+export function Shell({ def, id, size, settings = {}, ctx, scope, onEmpty }: { def: AnyWidget; id: string; size: Size; settings?: Record<string, unknown>; ctx: Context; scope?: ScopeSwitch; onEmpty?(empty: boolean): void }) {
+  // A widget with a title setting (a note, a pinned view) is titled by what the person wrote.
+  const own = def.settings?.title && typeof settings.title === "string" ? settings.title.trim() : "";
+  const title = own || terms().say(def.title);
+  const uid = useId();
   const { s, reload, retry } = useWidget(def, ctx, settings);
   const [open, setOpen] = useState(false);
   const [aside, setAside] = useState(false);
@@ -64,6 +78,8 @@ export function Shell({ def, id, size, settings = {}, ctx, scope }: { def: AnyWi
   const rows = list ? list.rows(s.data, ctx) : [];
   const set = list?.aside?.(s.data, ctx) ?? [];
   const n = !s.ok ? null : def.count ? def.count(s.data, ctx) : list ? rows.length : null;
+  const gone = !!def.hideWhenEmpty && s.ok && !!list && rows.length === 0;
+  useEffect(() => { onEmpty?.(gone); }, [gone, onEmpty]);
   const cap = open ? MAX : CAP[size];
   const shown = [...rows.slice(0, cap), ...(aside ? set : [])];
   const sig = shown.map((r) => r.key).join("|");
@@ -94,17 +110,23 @@ export function Shell({ def, id, size, settings = {}, ctx, scope }: { def: AnyWi
   const asNumber = s.ok && n !== null && settings.view === "number" ? def.controls?.asNumber : undefined;
   const Dialog = pending?.dialog;
   const skel = <div className="wskel" style={{ height: CAP[size] * 52 }} />;
-  const row = (r: (typeof rows)[number]) => (
+  const row = (r: (typeof rows)[number]) => {
+    const reason = r.primary && !r.primary.href ? reasonOff(r.primary, ctx) : "";
+    const whyId = `${uid}-${r.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    return (
     <li key={r.key} className="wrow">
       {r.status && <Status state={r.status} />}
       <div className="wtx">
         {r.href ? <a href={r.href} onClick={onLink}><b>{r.title}</b></a> : <b>{r.title}</b>}
         {(r.detail || r.time) && <span className="wmuted">{[r.detail, r.time && (r.time.word === "ago" ? ago(r.time.at, ctx.now) : duration(ctx.now - r.time.at))].filter(Boolean).join(" · ")}</span>}
+        {r.note && <span className="wmuted">{r.note}</span>}
+        {reason && <span id={whyId} className="wmuted wwhy">{reason}</span>}
         {r.progress !== undefined && <div className="wbar" role="progressbar" aria-label={`${r.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={r.progress}><i style={{ width: r.progress + "%" }} /></div>}
       </div>
-      {(r.primary || !!r.more?.length) && <div className="waside"><RowActions row={r} ctx={ctx} act={act} /></div>}
+      {(r.primary || !!r.more?.length) && <div className="waside"><RowActions row={r} ctx={ctx} act={act} why={whyId} /></div>}
     </li>
-  );
+    );
+  };
 
   return (
     <>
@@ -127,11 +149,12 @@ export function Shell({ def, id, size, settings = {}, ctx, scope }: { def: AnyWi
         ) : skel) : (
           <>
             {s.stale && <p className="wmuted" role="status">Not up to date: the last try to read this again failed.</p>}
-            {show.kind === "body" ? <Suspense fallback={skel}><show.body data={s.data} ctx={ctx} size={size} /></Suspense>
+            {show.kind === "body" ? <Suspense fallback={skel}><show.body data={s.data} ctx={ctx} size={size} settings={settings} reload={reload} /></Suspense>
+              : show.kind === "number" ? <Figure f={show.value(s.data, ctx)} />
               : asNumber ? <><div className="wbig">{n}</div><div className="wmuted">{asNumber(n!)}</div></>
               : (
                 <>
-                  {rows.length === 0 && <p className="wempty">{def.empty}</p>}
+                  {rows.length === 0 && <p className="wempty">{terms().say(def.empty)}</p>}
                   {shown.length > 0 && <ul className="wlist wd">{shown.map(row)}</ul>}
                   {rows.length > CAP[size] && <button type="button" className="btn btn-sm wtoggle" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show fewer" : `Show ${Math.min(rows.length, MAX) - CAP[size]} more`}</button>}
                   {set.length > 0 && <button type="button" className="btn btn-sm wtoggle" aria-pressed={aside} onClick={() => setAside(!aside)}>{aside ? "Hide" : "Show"} set aside ({set.length})</button>}
