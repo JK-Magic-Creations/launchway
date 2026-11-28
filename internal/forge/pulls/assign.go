@@ -9,9 +9,7 @@ import (
 // openRequests counts the open pull requests of a repository a person has
 // been asked to review: their load.
 func (s *Store) openRequests(ctx context.Context, repoID, name string) int {
-	var n int
-	_ = s.db.QueryRow(ctx, `SELECT count(*) FROM pull_people pp JOIN pull_requests pr ON pr.id = pp.pull_id
-		WHERE pr.repo_id = ? AND pr.state = 'open' AND pp.kind = 'reviewer' AND pp.name = ?`, repoID, name).Scan(&n)
+	n, _ := s.pulls.OpenReviewRequests(s.sc(ctx), repoID, name)
 	return n
 }
 

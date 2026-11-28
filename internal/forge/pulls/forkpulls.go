@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
-	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // headRef is the ref, in the repository the pull request is in, that holds its
@@ -60,7 +59,7 @@ func (s *Service) openFromFork(ctx context.Context, repoID, author string, n New
 	case trefs[branchRef(n.TargetBranch)] == "":
 		return PullRequest{}, invalid("the branch %s does not exist; choose a branch of this repository to merge into", n.TargetBranch)
 	}
-	if open, err := store.OpenPullsFromFork(ctx, s.Store.db, n.SourceRepo, n.SourceBranch); err == nil {
+	if open, err := s.Store.pulls.OpenPullsFromFork(s.Store.sc(ctx), n.SourceRepo, n.SourceBranch); err == nil {
 		for _, o := range open {
 			if o.RepoID != repoID {
 				continue
@@ -133,7 +132,7 @@ func (s *Service) forkHeadsMoved(ctx context.Context, forkID, actor string, ups 
 		if !ok || zero(u.New) {
 			continue
 		}
-		open, err := store.OpenPullsFromFork(ctx, s.Store.db, forkID, br)
+		open, err := s.Store.pulls.OpenPullsFromFork(s.Store.sc(ctx), forkID, br)
 		if err != nil {
 			s.Log.Warn("looking for pull requests from a fork", "err", err)
 			continue
@@ -192,7 +191,7 @@ func (s *Service) SetMaintainerEdits(ctx context.Context, p PullRequest, on bool
 	if p.SourceRepo == "" {
 		return invalid("maintainer edits are for pull requests from a fork; a branch of this repository is edited by whoever may push to it")
 	}
-	return store.SetPullEdits(ctx, s.Store.db, p.RepoID, p.Number, on)
+	return s.Store.pulls.SetPullEdits(s.Store.sc(ctx), p.RepoID, p.Number, on)
 }
 
 // ApproveRun records that a person with write access to the target approved the
@@ -201,21 +200,21 @@ func (s *Service) ApproveRun(ctx context.Context, p PullRequest) error {
 	if p.SourceRepo == "" {
 		return invalid("only a pull request from a fork waits for approval to run")
 	}
-	return store.ApproveRunHead(ctx, s.Store.db, p.RepoID, p.Number, p.HeadSHA)
+	return s.Store.pulls.ApproveRunHead(s.Store.sc(ctx), p.RepoID, p.Number, p.HeadSHA)
 }
 
 // ForkRunNeedsApproval says whether the pipeline of this pull request's head
 // may not start yet: it is from a fork and its author has no pull request
 // merged into the target, and nobody approved this head.
 func (s *Service) ForkRunNeedsApproval(ctx context.Context, repoID string, number int) (needs bool, why string, err error) {
-	p, err := store.ForkPullOf(ctx, s.Store.db, repoID, number)
+	p, err := s.Store.pulls.ForkPullOf(s.Store.sc(ctx), repoID, number)
 	if err != nil || p.SourceRepo == "" {
 		return false, "", err
 	}
 	if p.ApprovedHead == p.HeadSHA && p.HeadSHA != "" {
 		return false, "", nil
 	}
-	merged, err := store.AuthorHasMergedPull(ctx, s.Store.db, repoID, p.Author)
+	merged, err := s.Store.pulls.AuthorHasMergedPull(s.Store.sc(ctx), repoID, p.Author)
 	if err != nil {
 		return false, "", err
 	}
@@ -227,7 +226,7 @@ func (s *Service) ForkRunNeedsApproval(ctx context.Context, repoID string, numbe
 
 // IsFork reports whether a pull request of the repository comes from a fork.
 func (s *Service) IsFork(ctx context.Context, repoID string, number int) (bool, error) {
-	p, err := store.ForkPullOf(ctx, s.Store.db, repoID, number)
+	p, err := s.Store.pulls.ForkPullOf(s.Store.sc(ctx), repoID, number)
 	if err != nil {
 		return false, err
 	}

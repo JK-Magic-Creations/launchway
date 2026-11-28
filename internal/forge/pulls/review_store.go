@@ -2,13 +2,13 @@ package pulls
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Verdicts of a review.
@@ -84,69 +84,55 @@ type Review struct {
 // or review (not theirs).
 var ErrForbidden = errors.New("not allowed")
 
-const commentCols = `id, review_id, thread_id, author, body, path, commit_sha, side, start_line, line, orig_line, suggestion, has_suggestion, applied_sha, outdated, resolved, resolved_by, deleted, created_at, updated_at`
-
-func scanComment(sc interface{ Scan(...any) error }) (Comment, error) {
-	var c Comment
-	var hs, out, res, del int
-	var created, updated int64
-	if err := sc.Scan(&c.ID, &c.ReviewID, &c.ThreadID, &c.Author, &c.Body, &c.Path, &c.CommitSHA, &c.Side, &c.StartLine, &c.Line, &c.OrigLine, &c.Suggestion, &hs,
-		&c.AppliedSHA, &out, &res, &c.ResolvedBy, &del, &created, &updated); err != nil {
-		return c, err
-	}
-	c.HasSuggestion, c.Outdated, c.Resolved, c.Deleted = hs != 0, out != 0, res != 0, del != 0
-	c.CreatedAt, c.UpdatedAt = fromMS(created), fromMS(updated)
+func fromCommentRow(r istore.PullCommentRow) Comment {
+	c := Comment{ID: r.ID, ReviewID: r.ReviewID, ThreadID: r.ThreadID, Author: r.Author, Body: r.Body, Path: r.Path, CommitSHA: r.CommitSHA, Side: r.Side,
+		StartLine: r.StartLine, Line: r.Line, OrigLine: r.OrigLine, Suggestion: r.Suggestion, HasSuggestion: r.HasSuggestion, AppliedSHA: r.AppliedSHA,
+		Outdated: r.Outdated, Resolved: r.Resolved, ResolvedBy: r.ResolvedBy, Deleted: r.Deleted, CreatedAt: fromMS(r.CreatedAt), UpdatedAt: fromMS(r.UpdatedAt)}
 	if c.Deleted {
 		c.Body, c.Suggestion, c.HasSuggestion = "", "", false
 	}
-	return c, nil
+	return c
 }
 
 // AddComment stores a comment. A review comment names its file and line; a
 // reply carries the thread of the comment it answers.
 func (s *Store) AddComment(ctx context.Context, pullID string, c Comment) (Comment, error) {
 	c.ID = ids.New("pcm")
-	now := s.now()
+	now := ms(s.now())
 	if c.Path != "" && c.ThreadID == "" {
 		c.ThreadID = c.ID
 	}
 	if c.Path != "" && c.OrigLine == 0 {
 		c.OrigLine = c.Line
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO pull_comments(id, pull_id, review_id, thread_id, author, body, path, commit_sha, side, start_line, line, orig_line, suggestion, has_suggestion, created_at, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, c.ID, pullID, c.ReviewID, c.ThreadID, c.Author, c.Body, c.Path, c.CommitSHA, c.Side, c.StartLine, c.Line, c.OrigLine,
-		c.Suggestion, b2i(c.HasSuggestion), ms(now), ms(now))
-	if err != nil {
-		return c, err
+	if err := s.pulls.AddPullComment(s.sc(ctx), pullID, istore.PullCommentRow{ID: c.ID, ReviewID: c.ReviewID, ThreadID: c.ThreadID, Author: c.Author, Body: c.Body, Path: c.Path,
+		CommitSHA: c.CommitSHA, Side: c.Side, StartLine: c.StartLine, Line: c.Line, OrigLine: c.OrigLine, Suggestion: c.Suggestion, HasSuggestion: c.HasSuggestion,
+		CreatedAt: now, UpdatedAt: now}); err != nil {
+		return c, nf(err)
 	}
 	return s.Comment(ctx, pullID, c.ID)
 }
 
 // Comment finds a comment of a pull request.
 func (s *Store) Comment(ctx context.Context, pullID, id string) (Comment, error) {
-	c, err := scanComment(s.db.QueryRow(ctx, `SELECT `+commentCols+` FROM pull_comments WHERE pull_id = ? AND id = ?`, pullID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, ErrNotFound
+	r, err := s.pulls.PullComment(s.sc(ctx), pullID, id)
+	if err != nil {
+		return Comment{}, nf(err)
 	}
-	return c, err
+	return fromCommentRow(r), nil
 }
 
 // Comments lists every comment of a pull request, oldest first.
 func (s *Store) Comments(ctx context.Context, pullID string) ([]Comment, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+commentCols+` FROM pull_comments WHERE pull_id = ? ORDER BY created_at, id`, pullID)
+	rows, err := s.pulls.PullComments(s.sc(ctx), pullID)
 	if err != nil {
-		return nil, err
+		return nil, nf(err)
 	}
-	defer rows.Close()
 	out := []Comment{}
-	for rows.Next() {
-		c, err := scanComment(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
+	for _, r := range rows {
+		out = append(out, fromCommentRow(r))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // EditComment changes a comment's text; only its author may.
@@ -161,16 +147,15 @@ func (s *Store) EditComment(ctx context.Context, pullID, id, by, body string, su
 	if c.AppliedSHA != "" {
 		return c, conflict("this suggestion was already applied; write a new comment")
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE pull_comments SET body = ?, suggestion = ?, has_suggestion = ?, updated_at = ? WHERE id = ?`, body, sugg, b2i(hasSugg), ms(s.now()), id); err != nil {
-		return c, err
+	if err := s.pulls.EditPullComment(s.sc(ctx), pullID, id, body, sugg, hasSugg, ms(s.now())); err != nil {
+		return c, nf(err)
 	}
 	return s.Comment(ctx, pullID, id)
 }
 
 // DeleteComment removes a comment's text (the thread keeps its shape).
 func (s *Store) DeleteComment(ctx context.Context, pullID, id string) error {
-	_, err := s.db.Exec(ctx, `UPDATE pull_comments SET deleted = 1, updated_at = ? WHERE pull_id = ? AND id = ?`, ms(s.now()), pullID, id)
-	return err
+	return nf(s.pulls.DeletePullComment(s.sc(ctx), pullID, id, ms(s.now())))
 }
 
 // Resolve marks every comment of a thread resolved (or open again).
@@ -179,20 +164,12 @@ func (s *Store) Resolve(ctx context.Context, pullID, thread, by string, on bool)
 	if !on {
 		by2 = ""
 	}
-	res, err := s.db.Exec(ctx, `UPDATE pull_comments SET resolved = ?, resolved_by = ?, updated_at = ? WHERE pull_id = ? AND thread_id = ?`, b2i(on), by2, ms(s.now()), pullID, thread)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return nf(s.pulls.ResolvePullThread(s.sc(ctx), pullID, thread, by2, on, ms(s.now())))
 }
 
 // Reanchor moves a review comment's anchor.
-func (s *Store) Reanchor(ctx context.Context, id string, line, start int, sha string, outdated bool) error {
-	_, err := s.db.Exec(ctx, `UPDATE pull_comments SET line = ?, start_line = ?, commit_sha = ?, outdated = ? WHERE id = ?`, line, start, sha, b2i(outdated), id)
-	return err
+func (s *Store) Reanchor(ctx context.Context, pullID, id string, line, start int, sha string, outdated bool) error {
+	return nf(s.pulls.ReanchorPullComment(s.sc(ctx), pullID, id, line, start, sha, outdated))
 }
 
 // MarkApplied records the commit that applied a suggestion and resolves its thread.
@@ -201,71 +178,54 @@ func (s *Store) MarkApplied(ctx context.Context, pullID, id, sha, by string) err
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE pull_comments SET applied_sha = ? WHERE id = ?`, sha, id); err != nil {
-		return err
+	if err := s.pulls.MarkPullCommentApplied(s.sc(ctx), pullID, id, sha); err != nil {
+		return nf(err)
 	}
 	return s.Resolve(ctx, pullID, c.ThreadID, by, true)
 }
 
-const reviewCols = `id, author, verdict, body, commit_sha, author_role, state, dismissed_by, dismissed_reason, created_at, reviewer_groups`
+func fromReviewRow(r istore.PullReviewRow) Review {
+	out := Review{ID: r.ID, Author: r.Author, Verdict: r.Verdict, Body: r.Body, CommitSHA: r.CommitSHA, Role: r.Role, State: r.State,
+		DismissedBy: r.DismissedBy, DismissedReason: r.DismissedReason, CreatedAt: fromMS(r.CreatedAt)}
+	_ = json.Unmarshal([]byte(r.Groups), &out.Groups)
+	return out
+}
 
 // AddReview stores a review.
 func (s *Store) AddReview(ctx context.Context, pullID string, r Review) (Review, error) {
 	r.ID = ids.New("prv")
-	if _, err := s.db.Exec(ctx, `INSERT INTO pull_reviews(id, pull_id, author, verdict, body, commit_sha, author_role, created_at, reviewer_groups) VALUES(?,?,?,?,?,?,?,?,?)`,
-		r.ID, pullID, r.Author, r.Verdict, r.Body, r.CommitSHA, r.Role, ms(s.now()), groupsJSON(r.Groups)); err != nil {
-		return r, err
+	if err := s.pulls.AddPullReview(s.sc(ctx), pullID, istore.PullReviewRow{ID: r.ID, Author: r.Author, Verdict: r.Verdict, Body: r.Body, CommitSHA: r.CommitSHA,
+		Role: r.Role, CreatedAt: ms(s.now()), Groups: groupsJSON(r.Groups)}); err != nil {
+		return r, nf(err)
 	}
 	return s.Review(ctx, pullID, r.ID)
 }
 
-func scanReview(sc interface{ Scan(...any) error }) (Review, error) {
-	var r Review
-	var at int64
-	var groups string
-	err := sc.Scan(&r.ID, &r.Author, &r.Verdict, &r.Body, &r.CommitSHA, &r.Role, &r.State, &r.DismissedBy, &r.DismissedReason, &at, &groups)
-	r.CreatedAt = fromMS(at)
-	_ = json.Unmarshal([]byte(groups), &r.Groups)
-	return r, err
-}
-
 // Review finds a review of a pull request.
 func (s *Store) Review(ctx context.Context, pullID, id string) (Review, error) {
-	r, err := scanReview(s.db.QueryRow(ctx, `SELECT `+reviewCols+` FROM pull_reviews WHERE pull_id = ? AND id = ?`, pullID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, ErrNotFound
+	r, err := s.pulls.PullReview(s.sc(ctx), pullID, id)
+	if err != nil {
+		return Review{}, nf(err)
 	}
-	return r, err
+	return fromReviewRow(r), nil
 }
 
 // Reviews lists the reviews of a pull request, oldest first.
 func (s *Store) Reviews(ctx context.Context, pullID string) ([]Review, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+reviewCols+` FROM pull_reviews WHERE pull_id = ? ORDER BY created_at, id`, pullID)
+	rows, err := s.pulls.PullReviews(s.sc(ctx), pullID)
 	if err != nil {
-		return nil, err
+		return nil, nf(err)
 	}
-	defer rows.Close()
 	out := []Review{}
-	for rows.Next() {
-		r, err := scanReview(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	for _, r := range rows {
+		out = append(out, fromReviewRow(r))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // DismissReview marks a review dismissed, with who and why.
 func (s *Store) DismissReview(ctx context.Context, pullID, id, by, reason string) error {
-	res, err := s.db.Exec(ctx, `UPDATE pull_reviews SET state = 'dismissed', dismissed_by = ?, dismissed_reason = ? WHERE pull_id = ? AND id = ? AND state = 'submitted'`, by, reason, pullID, id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return nf(s.pulls.DismissPullReview(s.sc(ctx), pullID, id, by, reason))
 }
 
 // Mentions lists the users a text mentions with @name, once each, in order.
