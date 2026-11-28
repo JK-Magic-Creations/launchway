@@ -6,12 +6,10 @@ import { RunHeader, RunStats, storedDensity, saveDensity, type Density } from ".
 import { whyWaiting } from "../components/whyWaiting";
 import { UsageNote } from "../components/UsageNote";
 import type { StepUsage } from "../components/usageText";
-import { historyApi } from "../historyApi";
 import { RerunButton, RerunFailedButton, RerunPicker } from "../components/Rerun";
 import { StepCauseView } from "../components/StepCause";
 import { RunFlowBanners } from "../components/RunFlow";
-import { ClearanceCard } from "../components/RunClearance";
-import { InputAnswerCard } from "../components/RunInput";
+import { KeepButton, WaitingCards } from "../components/RunWaiting";
 import { FlightSearch, LaunchesTab, OutlineTab, StepList } from "../components/RunSteps";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { setUrl, useViewTitle } from "../urlState";
@@ -262,7 +260,6 @@ function RunBody({ id }: { id: string }) {
   // Only approvals wait for someone to decide; deploy steps wait for their
   // environment's lock or for the deployment to finish.
   const waitingStep = done ? undefined : run.step_list.find((s) => s.status === "waiting" && s.kind === "approval");
-  const inputStep = done ? undefined : run.step_list.find((s) => s.status === "waiting" && s.kind === "input");
   const deploying = done ? undefined : run.step_list.find((s) => s.status === "waiting" && (s.kind === "deploy" || s.kind === "rollback" || s.kind === "rollout"));
   const phases = deployPhases(run);
   const mayOperate = canOperate(me, run.project);
@@ -290,10 +287,7 @@ function RunBody({ id }: { id: string }) {
       <RunHeader run={run} now={now} done={done} live={live} density={density} onDensity={changeDensity} select={select} setTab={setTab}
         waitingStep={waitingStep} verifyWaiting={verifyWaiting} deploying={deploying} deployingPhase={deploying ? deployingPhase(run, deploying) : undefined}
         actions={<>
-          {mayRerun && run.step_list.length > 0 && <RerunButton run={run} step={run.step_list[0]} label="Re-run" />}
-          {mayOperate && done && <button type="button" className="btn" disabled={busy} aria-pressed={!!run.kept}
-            title={run.kept ? terms().say("Let pruning remove this {run} when its days are up") : terms().say("Never prune this {run}")}
-            onClick={() => act(async () => { await historyApi.keep(run.id, !run.kept); load(true); })}>{run.kept ? "Unkeep" : "Keep"}</button>}
+          {mayRerun && run.step_list.length > 0 && <RerunButton run={run} step={run.step_list[0]} label="Re-run" />}{mayOperate && done && <KeepButton run={run} onChanged={() => load(true)} />}
           {mayOperate && done && run.status === "failed" && !run.needs_newer_server && !run.draft && <RerunFailedButton run={run} />}
           {mayOperate && !done && !run.cancel_requested && mayCancel && (
             <button type="button" className="btn btn-danger-outline" disabled={busy} onClick={() => act(() => api.cancel(run.id))}>Cancel</button>
@@ -426,8 +420,7 @@ function RunBody({ id }: { id: string }) {
         <div className="sh-h"><h2>The pipeline</h2><div className="r"><SpanFaintSmall>{P.t17}</SpanFaintSmall></div></div>
         <div className="sh-b"><Graph steps={loopView.steps} groups={run.graph.groups} selected={loopView.nodeOf(selected)} onSelect={(id) => { select(id); if (tab !== "steps") setTab("steps"); }} now={now} phases={phases} /></div>
       </section>
-      {inputStep && <InputAnswerCard run={run} step={inputStep} now={now} onAnswered={() => load(true)} />}
-      {waitingStep && <ClearanceCard run={run} step={waitingStep} now={now} mayDecide={mayOperate} onDecided={() => load(true)} />}
+      <WaitingCards run={run} now={now} mayDecide={mayOperate} onDecided={() => load(true)} />
       <RunStats run={run} now={now} done={done} holding={!!waitingStep} />
 
       <div className="tabs" role="tablist">
