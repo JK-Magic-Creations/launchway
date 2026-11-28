@@ -25,8 +25,11 @@ import (
 
 // Options configure a Service. Zero values are the defaults noted.
 type Options struct {
-	DB     DB
-	Sealer Sealer
+	DB DB
+	// EachBase runs fn once for each active Organization with a context that is for it: the background delivery walks
+	// them all. Without it (tests) delivery is for the context it is given.
+	EachBase func(ctx context.Context, fn func(ctx context.Context) error) error
+	Sealer   Sealer
 	// Client sends the requests; it must refuse addresses the installation
 	// does not allow (egress.Guard.HTTPClient).
 	Client *http.Client
@@ -53,6 +56,7 @@ type Options struct {
 type Service struct {
 	o    Options
 	st   *store
+	h    DB
 	wake chan struct{}
 }
 
@@ -85,7 +89,11 @@ func New(o Options) *Service {
 	if o.Client == nil {
 		o.Client = &http.Client{Timeout: o.Timeout}
 	}
-	return &Service{o: o, st: &store{db: o.DB, seal: o.Sealer, now: o.Now}, wake: make(chan struct{}, 1)}
+	h := o.DB
+	if h == nil {
+		panic("the webhook service needs a database that hosts the Git hosting rows (the engine's Database does)")
+	}
+	return &Service{o: o, st: &store{rows: h.ForgeRows(), scope: h.ScopeOf, seal: o.Sealer, now: o.Now}, h: h, wake: make(chan struct{}, 1)}
 }
 
 // NewHook is a hook to create.
@@ -157,12 +165,12 @@ func (s *Service) Get(ctx context.Context, id string) (Hook, error) {
 
 // ForRepository lists the hooks of one repository.
 func (s *Service) ForRepository(ctx context.Context, repoID string) ([]Hook, error) {
-	return masked(s.st.hooks(ctx, `repo_id = ?`, repoID))
+	return masked(s.st.forRepository(ctx, repoID))
 }
 
 // ForOwner lists the hooks that cover an owner's repositories.
 func (s *Service) ForOwner(ctx context.Context, owner string) ([]Hook, error) {
-	return masked(s.st.hooks(ctx, `repo_id = '' AND owner = ?`, owner))
+	return masked(s.st.forOwner(ctx, owner))
 }
 
 // masked hides the path of each hook's address (see MaskURL).
@@ -243,7 +251,7 @@ func (s *Service) Delivery(ctx context.Context, id string) (Delivery, error) {
 // own hooks and its owner's. The payload is built once per hook (it carries
 // the delivery's ID).
 func (s *Service) Emit(ctx context.Context, repoID, owner, event string, p Payload) {
-	hooks, err := s.st.hooks(ctx, `active = 1 AND (repo_id = ? OR (repo_id = '' AND owner = ?))`, repoID, owner)
+	hooks, err := s.st.activeFor(ctx, repoID, owner)
 	if err != nil {
 		s.o.Log.Error("finding the webhooks of an event", "err", err)
 		return
@@ -335,8 +343,21 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Sweep makes the attempts that are due.
+// Sweep makes the attempts that are due, in every Organization.
 func (s *Service) Sweep(ctx context.Context) {
+	each := s.o.EachBase
+	if each == nil {
+		each = func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+	}
+	if err := each(ctx, func(bctx context.Context) error {
+		s.sweepBase(bctx)
+		return nil
+	}); err != nil {
+		s.o.Log.Warn("walking the Organizations for webhook deliveries", "err", err)
+	}
+}
+
+func (s *Service) sweepBase(ctx context.Context) {
 	ids, err := s.st.due(ctx, s.o.Now(), 50)
 	if err != nil {
 		s.o.Log.Warn("looking for webhook deliveries that are due", "err", err)
@@ -405,7 +426,7 @@ func (s *Service) attempt(ctx context.Context, id string, once bool) (Delivery, 
 	}
 	secret := ""
 	if sealed != "" {
-		if b, err := s.o.Sealer.Open(ctx, h.ID, sealed); err != nil {
+		if b, err := s.st.openSecret(ctx, h.ID, sealed); err != nil {
 			d.Error = "the secret could not be opened with this server's key"
 		} else {
 			secret = string(b)

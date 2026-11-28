@@ -104,14 +104,14 @@ var allowedImports = map[string][]string{
 	"internal/forge/providers/github/githubfake":           {"internal/forge/hookfake"},
 	"internal/forge/githttp":                               {"internal/forge", "internal/forge/storage"},
 	"internal/forge/gitssh":                                {},
-	"internal/forge/refrules":                              {"internal/ids", "internal/store"}, // the protected tags' statements, which the wall keeps in internal/store
+	"internal/forge/refrules":                              {"internal/ids", "internal/store"}, // the rules' statements, which the wall keeps in internal/store
 	"internal/forge/signing":                               {"internal/forge/storage", "internal/gitexec", "internal/ids", "internal/store"},
 	"internal/mail":                                        {"internal/ids", "internal/metrics", "internal/pipeline", "internal/store"},
 	"internal/mail/smtptest":                               {},
 	"internal/notices":                                     {"internal/ids", "internal/mail", "internal/store"},
 	"internal/forge/pulls":                                 {"internal/forge/signing", "internal/forge/storage", "internal/gitexec", "internal/ids", "internal/store"},
 	"internal/forge/sshkeys":                               {"internal/ids", "internal/store"},
-	"internal/forge/webhooks":                              {"internal/ids", "internal/verify", "internal/metrics"},
+	"internal/forge/webhooks":                              {"internal/ids", "internal/verify", "internal/metrics", "internal/store"},
 	"internal/forge/hosting":                               {"internal/auth", "internal/blobstore", "internal/egress", "internal/engine", "internal/forge", "internal/forge/egress", "internal/forge/githttp", "internal/forge/mirror", "internal/forge/providers/launchway", "internal/forge/pulls", "internal/forge/refrules", "internal/forge/sshkeys", "internal/forge/storage", "internal/forge/store", "internal/forge/webhooks", "internal/gitexec", "internal/sealing", "internal/forge/forks", "internal/store"},
 	"internal/forge/mirror":                                {"internal/forge", "internal/forge/egress", "internal/forge/storage", "internal/forge/store", "internal/gitexec", "internal/ids", "internal/redact", "internal/metrics"},
 	"internal/forge/providers/launchway":                   {"internal/forge", "internal/forge/pulls", "internal/forge/store", "internal/store"},

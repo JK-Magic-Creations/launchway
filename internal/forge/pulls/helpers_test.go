@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
 	"github.com/jk-magic-creations/launchway/internal/gitexec"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
@@ -54,6 +55,14 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	if err := st.Create(context.Background(), repoID); err != nil {
+		t.Fatal(err)
+	}
+	// The repository is a row of the Organization: rules are only written for a repository the Organization has.
+	f, sc := eng.ForgeRows(), eng.LiveScope()
+	if err := f.CreateConnection(sc, istore.ConnectionRow{ID: "con1", Name: "launchway", Kind: "launchway", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CreateRepository(sc, istore.RepositoryRow{ID: repoID, ConnectionID: "con1", Home: "ada", Name: "demo", Path: "ada/demo", DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	svc := NewService(NewStore(eng.Database()), st, slog.New(slog.NewTextHandler(io.Discard, nil)))

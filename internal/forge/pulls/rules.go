@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Roles of a person on a repository, lowest first.
@@ -175,33 +176,24 @@ func (r *Rule) Validate() error {
 	return nil
 }
 
-const ruleCols = `pattern, required_approvals, approval_role, required_checks, require_up_to_date, require_resolved, no_self_approval, require_signed, bypass_admins, extra`
-
 // Rules lists a repository's rules, by pattern.
 func (s *Store) Rules(ctx context.Context, repoID string) ([]Rule, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+ruleCols+` FROM branch_rules WHERE repo_id = ? ORDER BY pattern`, repoID)
+	rows, err := s.rows.BranchRules(s.scope(ctx), repoID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Rule{}
-	for rows.Next() {
-		var r Rule
-		var checks string
-		var up, res, self, sig, byp int
-		var extra string
-		if err := rows.Scan(&r.Pattern, &r.RequiredApprovals, &r.ApprovalRole, &checks, &up, &res, &self, &sig, &byp, &extra); err != nil {
-			return nil, err
-		}
-		r.setExtra(extra)
-		_ = json.Unmarshal([]byte(checks), &r.RequiredChecks)
+	for _, row := range rows {
+		r := Rule{Pattern: row.Pattern, RequiredApprovals: row.RequiredApprovals, ApprovalRole: row.ApprovalRole}
+		r.setExtra(row.Extra)
+		_ = json.Unmarshal([]byte(row.RequiredChecks), &r.RequiredChecks)
 		if r.RequiredChecks == nil {
 			r.RequiredChecks = []string{}
 		}
-		r.RequireUpToDate, r.RequireResolved, r.NoSelfApproval, r.RequireSigned, r.BypassAdmins = up != 0, res != 0, self != 0, sig != 0, byp != 0
+		r.RequireUpToDate, r.RequireResolved, r.NoSelfApproval, r.RequireSigned, r.BypassAdmins = row.UpToDate, row.Resolved, row.NoSelfApproval, row.Signed, row.BypassAdmins
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SetRule writes the merge rules of one pattern, protecting the pattern if it
@@ -211,20 +203,9 @@ func (s *Store) SetRule(ctx context.Context, repoID string, r Rule, by string) e
 		return err
 	}
 	checks, _ := json.Marshal(r.RequiredChecks)
-	res, err := s.db.Exec(ctx, `UPDATE branch_rules SET required_approvals = ?, approval_role = ?, required_checks = ?, require_up_to_date = ?, require_resolved = ?,
-		no_self_approval = ?, require_signed = ?, bypass_admins = ?, extra = ? WHERE repo_id = ? AND pattern = ?`,
-		r.RequiredApprovals, r.ApprovalRole, string(checks), b2i(r.RequireUpToDate), b2i(r.RequireResolved), b2i(r.NoSelfApproval), b2i(r.RequireSigned), b2i(r.BypassAdmins), r.extra(), repoID, r.Pattern)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		return nil
-	}
-	_, err = s.db.Exec(ctx, `INSERT INTO branch_rules(id, repo_id, pattern, push_role, created_at, created_by, required_approvals, approval_role, required_checks,
-		require_up_to_date, require_resolved, no_self_approval, require_signed, bypass_admins, extra) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		ids.New("rul"), repoID, r.Pattern, "admin", ms(s.now()), by, r.RequiredApprovals, r.ApprovalRole, string(checks),
-		b2i(r.RequireUpToDate), b2i(r.RequireResolved), b2i(r.NoSelfApproval), b2i(r.RequireSigned), b2i(r.BypassAdmins), r.extra())
-	return err
+	return s.rows.SetBranchRule(s.scope(ctx), repoID, istore.BranchRuleRow{ID: ids.New("rul"), Pattern: r.Pattern, CreatedAt: ms(s.now()), CreatedBy: by,
+		RequiredApprovals: r.RequiredApprovals, ApprovalRole: r.ApprovalRole, RequiredChecks: string(checks), Extra: r.extra(),
+		UpToDate: r.RequireUpToDate, Resolved: r.RequireResolved, NoSelfApproval: r.NoSelfApproval, Signed: r.RequireSigned, BypassAdmins: r.BypassAdmins})
 }
 
 // RuleFor combines the rules whose patterns cover a branch into the strictest
