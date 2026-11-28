@@ -133,16 +133,6 @@ func ChunkTrim(db AccessDB, key string, seq int64) {
 	_, _ = db.Exec(`UPDATE inspect_chunks SET body = '' WHERE request_id = ? AND seq = ? AND body <> ''`, key, seq)
 }
 
-// ChunkFind reads the first chunk of a stream whose body contains text.
-func ChunkFind(db AccessDB, key, text string) (ChunkRow, bool, error) {
-	var c ChunkRow
-	err := db.QueryRow(`SELECT seq, created_at, body FROM inspect_chunks WHERE request_id = ? AND body LIKE ? ORDER BY seq LIMIT 1`, key, "%"+text+"%").Scan(&c.Seq, &c.At, &c.Body)
-	if err != nil {
-		return c, false, nil //nolint:nilerr // no row is not a failure: the caller says there is none
-	}
-	return c, true, nil
-}
-
 // ChunksBefore lists chunks of a stream made before at (Unix ms).
 func ChunksBefore(db AccessDB, key string, at int64, limit int) ([]ChunkRow, error) {
 	return chunkRows(db.Query(`SELECT seq, created_at, body FROM inspect_chunks WHERE request_id = ? AND created_at < ? ORDER BY seq LIMIT ?`, key, at, limit))

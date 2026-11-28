@@ -232,9 +232,37 @@ paths:
             tags:
                 - '{owner}'
             x-launchway-access: repo-viewer
+    /access/f/open/{token}:
+        get:
+            description: The address a person follows to open a pod's port in the browser, valid two minutes and usable once. It needs the sign-in of the person who opened the port. With no workload_access.forward_origin it sets the port's cookie (HttpOnly, SameSite=Lax, scoped to the session's path) and redirects to the port; with one it redirects to the session's own host
+            operationId: get_access_f_open_token
+            parameters:
+                - in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: The address a person follows to open a pod's port in the browser, valid two minutes and usable once.
+            tags:
+                - access
+            x-launchway-access: public
     /access/f/s/{sid}/{path...}:
         delete:
-            description: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
             operationId: delete_access_f_s_sid_path...
             parameters:
                 - in: path
@@ -256,12 +284,12 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute.'
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
             tags:
                 - access
             x-launchway-access: public
         get:
-            description: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
             operationId: get_access_f_s_sid_path...
             parameters:
                 - in: path
@@ -283,12 +311,12 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute.'
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
             tags:
                 - access
             x-launchway-access: public
         head:
-            description: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
             operationId: head_access_f_s_sid_path...
             parameters:
                 - in: path
@@ -310,12 +338,12 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute.'
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
             tags:
                 - access
             x-launchway-access: public
         options:
-            description: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
             operationId: options_access_f_s_sid_path...
             parameters:
                 - in: path
@@ -337,12 +365,12 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute.'
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
             tags:
                 - access
             x-launchway-access: public
         patch:
-            description: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
             operationId: patch_access_f_s_sid_path...
             parameters:
                 - in: path
@@ -364,12 +392,12 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute.'
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
             tags:
                 - access
             x-launchway-access: public
         post:
-            description: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
             operationId: post_access_f_s_sid_path...
             parameters:
                 - in: path
@@ -391,12 +419,12 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute.'
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
             tags:
                 - access
             x-launchway-access: public
         put:
-            description: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
             operationId: put_access_f_s_sid_path...
             parameters:
                 - in: path
@@ -418,13 +446,13 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: 'A pod''s port in the browser, for the browser that used the start address: the cookie is the permission, and the grant is checked again at least every minute.'
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
             tags:
                 - access
             x-launchway-access: public
     /access/f/start/{token}:
         get:
-            description: The one-time start address of a pod's port in the browser, valid two minutes. Using it once sets a cookie (HttpOnly, SameSite=Strict, scoped to that session's path) and redirects to the port. A second use is refused. Without workload_access.forward_origin it also needs the sign-in of the person who opened the port
+            description: 'On the session''s own host under workload_access.forward_origin: the one-time hand-over of the click-through for that host''s cookie (HttpOnly, SameSite=Strict, host-only, scoped to the session''s path). A second use is refused'
             operationId: get_access_f_start_token
             parameters:
                 - in: path
@@ -446,7 +474,7 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             security: []
-            summary: The one-time start address of a pod's port in the browser, valid two minutes.
+            summary: 'On the session''s own host under workload_access.forward_origin: the one-time hand-over of the click-through for that host''s cookie (HttpOnly, SameSite=Strict, host-only, scoped to the session''s path).'
             tags:
                 - access
             x-launchway-access: public

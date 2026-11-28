@@ -383,7 +383,7 @@ use. Everything here is off until a grant turns it on. See
 | `workload_access.sessions_per_user` | number | `3` | Open sessions one person may have |
 | `workload_access.forward_bytes` | number | `67108864` | What one port-forward may carry, in bytes; at most 1 GiB |
 | `workload_access.recording_retention_days` | number | `90` | How long recordings of shells and debug containers are kept; older ones are deleted when sessions end |
-| `workload_access.forward_origin` | URL | none | A separate origin (`https://pods.example.com`, a scheme and host only) that alone serves a pod's page in the browser. Needed for use in production: without it a pod's page is served on Launchway's own origin, sandboxed, and only a single self-contained page works |
+| `workload_access.forward_origin` | URL | none | A separate origin (`https://pods.example.com`, a scheme and host only) that alone serves a pod's page in the browser, each session on a host of its own (`SESSION.pods.example.com`: wildcard DNS and certificate needed). Needed for use in production: without it a pod's page is served on Launchway's own origin, sandboxed, with no scripts, and only a single self-contained page works |
 
 ## Drafts and pull requests
 

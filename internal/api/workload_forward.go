@@ -11,12 +11,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/deploy/inspect"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 )
@@ -41,12 +41,12 @@ import (
 // page, not for production.
 
 const (
+	forwardOpenPrefix  = "/access/f/open/"
 	forwardStartPrefix = "/access/f/start/"
 	forwardPathPrefix  = "/access/f/s/"
 	forwardCookie      = "lw_fwd"
 	forwardWait        = 60 * time.Second
 	forwardStartFor    = 2 * time.Minute
-	forwardRecheck     = 60 * time.Second
 	forwardPiece       = 32 << 10 // raw bytes of a request body in one frame
 )
 
@@ -81,23 +81,53 @@ func checkForward(key []byte, purpose, token string, now time.Time) (string, boo
 	return parts[0], true
 }
 
-// forwardBase is the address a forward is served from: the separate origin
-// when one is set, else Launchway's own (a path).
+// forwardBase is the separate origin pods are served from ("" when there is none).
 func (s *Server) forwardBase() string { return s.cur().Workload.LimitsOrDefault().ForwardOrigin }
 
+// hostLabel is a session's own name as a host label (ids have an underscore, which a host name may not).
+func hostLabel(sid string) string { return strings.Replace(sid, "_", "-", 1) }
+
+// forwardHostOf is the address a session is served from: its own host under
+// the forward origin (wildcard DNS and certificate), so that no two sessions
+// share an origin or a cookie.
+func (s *Server) forwardHostOf(sid string) string {
+	u, err := url.Parse(s.forwardBase())
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + hostLabel(sid) + "." + u.Host
+}
+
+// forwardURL is the address the person's click goes to, on Launchway's own origin.
 func (s *Server) forwardURL(ctx context.Context, sid string, now time.Time) (string, error) {
 	key, err := s.forwardKey(ctx)
 	if err != nil {
 		return "", err
 	}
-	return s.forwardBase() + forwardStartPrefix + signForward(key, "start", sid, now.Add(forwardStartFor).Unix()), nil
+	return forwardOpenPrefix + signForward(key, "open", sid, now.Add(forwardStartFor).Unix()), nil
 }
 
-// onForwardOrigin says whether a request belongs on this server's forward
-// origin, and whether that origin is set.
-func (s *Server) forwardOriginOK(r *http.Request) bool {
+// onForwardHost says whether a request came to the forward origin or one of its session hosts.
+func (s *Server) onForwardHost(r *http.Request) bool {
 	o := s.forwardBase()
-	return o == "" || sameHost(o, r.Host)
+	if o == "" {
+		return false
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(r.Host)
+	return h == strings.ToLower(u.Host) || strings.HasSuffix(h, "."+strings.ToLower(u.Host))
+}
+
+// hostIsSessions says whether a request came to this session's own host (or, with no separate origin, anywhere).
+func (s *Server) hostIsSession(r *http.Request, sid string) bool {
+	if s.forwardBase() == "" {
+		return true
+	}
+	u, err := url.Parse(s.forwardHostOf(sid))
+	return err == nil && strings.EqualFold(u.Host, r.Host)
 }
 
 // sessionWindowEnd is when a forward session's window closes.
@@ -111,12 +141,33 @@ func liveForward(info *engine.SessionInfo, err error) bool {
 	return err == nil && info.Kind == engine.InspectForward && (info.State == engine.InspectTaken || info.State == engine.InspectPending)
 }
 
-// forwardStartH is the one-time exchange of the start address for a cookie.
-func (s *Server) forwardStartH(w http.ResponseWriter, r *http.Request) {
+// setForwardCookie gives the browser the permission for one session: HttpOnly,
+// limited to the session's path, host-only. Strict when the pod has its own
+// host; Lax on Launchway's own origin, where the sandboxed page's requests
+// are cross-site and would carry nothing at all otherwise.
+func (s *Server) setForwardCookie(w http.ResponseWriter, r *http.Request, key []byte, info *engine.SessionInfo) {
+	end := sessionWindowEnd(info)
+	same := http.SameSiteLaxMode
+	if s.forwardBase() != "" {
+		same = http.SameSiteStrictMode
+	}
+	http.SetCookie(w, &http.Cookie{Name: forwardCookie, Value: signForward(key, "cookie", info.ID, end.Unix()), Path: forwardPathPrefix + info.ID + "/",
+		Expires: end, HttpOnly: true, Secure: s.isHTTPS(r) || strings.HasPrefix(s.forwardBase(), "https:"), SameSite: same})
+}
+
+// forwardOpenH is the person's click-through on Launchway's own origin. It
+// takes the sign-in of the person who opened the port, so the address is
+// worth nothing to anyone else, and it is used once. With no separate origin
+// it gives the cookie here; with one it hands over to the session's own host.
+func (s *Server) forwardOpenH(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if !s.forwardOriginOK(r) {
-		writeErr(w, http.StatusNotFound, "a pod's port is served from "+s.forwardBase())
+	if s.onForwardHost(r) {
+		writeErr(w, http.StatusNotFound, "this address opens from Launchway")
+		return
+	}
+	if d := r.Header.Get("Sec-Fetch-Dest"); d != "" && d != "document" {
+		writeErr(w, http.StatusForbidden, "open a pod's port by following the link, not from a page")
 		return
 	}
 	key, err := s.forwardKey(r.Context())
@@ -124,7 +175,7 @@ func (s *Server) forwardStartH(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "something went wrong on the server")
 		return
 	}
-	sid, ok := checkForward(key, "start", r.PathValue("token"), s.Now())
+	sid, ok := checkForward(key, "open", r.PathValue("token"), s.Now())
 	if !ok {
 		writeErr(w, http.StatusNotFound, "this address has expired or is not valid: open the port again")
 		return
@@ -134,22 +185,57 @@ func (s *Server) forwardStartH(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusGone, "the session this address belongs to has ended: open the port again")
 		return
 	}
-	if s.forwardBase() == "" {
-		// On Launchway's own origin the person's sign-in is there to be checked.
-		if me, err := s.identify(r, false); err != nil || me == nil || me.User != info.Actor {
-			writeErr(w, http.StatusForbidden, "open this address in the browser you opened the port in, signed in as the same person")
-			return
-		}
+	if me, err := s.identify(r, false); err != nil || me == nil || me.User != info.Actor {
+		writeErr(w, http.StatusForbidden, "open this address in the browser you opened the port in, signed in as the same person")
+		return
 	}
-	if !s.Engine.ClaimSessionStart(sid) {
+	if !s.Engine.ClaimSessionStart(sid, 1) {
 		writeErr(w, http.StatusGone, "this address was already used: open the port again")
 		return
 	}
-	end := sessionWindowEnd(info)
-	http.SetCookie(w, &http.Cookie{Name: forwardCookie, Value: signForward(key, "cookie", sid, end.Unix()), Path: forwardPathPrefix + sid + "/",
-		Expires: end, HttpOnly: true, Secure: s.isHTTPS(r), SameSite: http.SameSiteStrictMode})
+	if base := s.forwardHostOf(sid); base != "" {
+		tok := signForward(key, "start", sid, s.Now().Add(forwardStartFor).Unix())
+		http.Redirect(w, r, base+forwardStartPrefix+tok, http.StatusSeeOther)
+		return
+	}
+	s.setForwardCookie(w, r, key, info)
 	http.Redirect(w, r, forwardPathPrefix+sid+"/", http.StatusSeeOther)
 }
+
+// forwardStartH is the exchange, on the session's own host, of the one-time
+// start the click-through handed over for the cookie of that host.
+func (s *Server) forwardStartH(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if s.forwardBase() == "" {
+		writeErr(w, http.StatusNotFound, "no pod is served here")
+		return
+	}
+	key, err := s.forwardKey(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "something went wrong on the server")
+		return
+	}
+	sid, ok := checkForward(key, "start", r.PathValue("token"), s.Now())
+	if !ok || !s.hostIsSession(r, sid) {
+		writeErr(w, http.StatusNotFound, "this address has expired or is not valid: open the port again from Launchway")
+		return
+	}
+	info, err := s.Engine.SessionOf(sid)
+	if !liveForward(info, err) {
+		writeErr(w, http.StatusGone, "the session this address belongs to has ended: open the port again")
+		return
+	}
+	if !s.Engine.ClaimSessionStart(sid, 2) {
+		writeErr(w, http.StatusGone, "this address was already used: open the port again")
+		return
+	}
+	s.setForwardCookie(w, r, key, info)
+	http.Redirect(w, r, forwardPathPrefix+sid+"/", http.StatusSeeOther)
+}
+
+// forwardRecheck is how often a session's grant is checked again (a variable for tests).
+var forwardRecheck = 60 * time.Second
 
 var forwardChecked sync.Map // session id -> Unix seconds of the last check
 
@@ -161,7 +247,7 @@ func (s *Server) forwardStillAllowed(info *engine.SessionInfo) bool {
 	if last, ok := forwardChecked.Load(info.ID); ok && now-last.(int64) < int64(forwardRecheck/time.Second) {
 		return true
 	}
-	ok := s.forwardGrantHolds(info)
+	ok := s.sessionGrantHolds(info)
 	if !ok {
 		forwardChecked.Delete(info.ID)
 		s.finishSession(info, "the person's access ended")
@@ -171,7 +257,7 @@ func (s *Server) forwardStillAllowed(info *engine.SessionInfo) bool {
 	return true
 }
 
-func (s *Server) forwardGrantHolds(info *engine.SessionInfo) bool {
+func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 	if s.Auth == nil {
 		return false
 	}
@@ -187,7 +273,7 @@ func (s *Server) forwardGrantHolds(info *engine.SessionInfo) bool {
 	if err != nil {
 		return false
 	}
-	return s.workloadCan(&identity{User: sess.User, Groups: sess.Groups, Via: viaSession, session: hash}, t, auth.AccessForward).Allowed
+	return s.workloadCan(&identity{User: sess.User, Groups: sess.Groups, Via: viaSession, session: hash}, t, sessionPerm[info.Kind]).Allowed
 }
 
 var forwardDropRequest = map[string]bool{"cookie": true, "authorization": true, "host": true, "connection": true, "upgrade": true, "content-length": true,
@@ -196,11 +282,11 @@ var forwardDropRequest = map[string]bool{"cookie": true, "authorization": true, 
 // forwardH passes one browser request to the pod and returns its answer.
 func (s *Server) forwardH(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !s.forwardOriginOK(r) {
-		writeErr(w, http.StatusNotFound, "a pod's port is served from "+s.forwardBase())
+	sid := r.PathValue("sid")
+	if !s.hostIsSession(r, sid) {
+		writeErr(w, http.StatusNotFound, "this port is served from "+s.forwardHostOf(sid))
 		return
 	}
-	sid := r.PathValue("sid")
 	key, err := s.forwardKey(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "something went wrong on the server")
@@ -346,9 +432,9 @@ func (s *Server) forwardAnswer(w http.ResponseWriter, r *http.Request, sid strin
 
 // Headers of a pod's response that would let its page act beyond itself.
 var forwardDropResponse = map[string]bool{"set-cookie": true, "set-cookie2": true, "clear-site-data": true, "link": true, "refresh": true,
-	"service-worker-allowed": true, "content-length": true, "strict-transport-security": true, "public-key-pins": true, "alt-svc": true}
+	"service-worker-allowed": true, "content-length": true, "strict-transport-security": true, "public-key-pins": true, "alt-svc": true, "x-sendfile": true}
 
-// scriptTypes are content types that run as code or as a worker.
+// scriptType says whether a content type runs as code or as a worker.
 func scriptType(ct string) bool {
 	mt, _, err := mime.ParseMediaType(ct)
 	if err != nil {
@@ -368,11 +454,15 @@ func (s *Server) writeForwardHead(w http.ResponseWriter, r *http.Request, h *ins
 	separate := s.forwardBase() != ""
 	for k, vs := range h.Headers {
 		lk := strings.ToLower(k)
-		if forwardDropResponse[lk] || strings.HasPrefix(lk, "access-control-") {
+		if forwardDropResponse[lk] || strings.HasPrefix(lk, "access-control-") || strings.HasPrefix(lk, "x-accel-") {
 			continue
 		}
 		for _, v := range vs {
-			if lk == "location" && strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") {
+			if lk == "location" {
+				// Only a path on the pod itself, kept under the session's address: an address elsewhere is not followed.
+				if !strings.HasPrefix(v, "/") || strings.HasPrefix(v, "//") || strings.HasPrefix(v, "/\\") {
+					continue
+				}
 				v = base + v
 			}
 			if lk == "content-type" && !separate && scriptType(v) && r.Header.Get("Sec-Fetch-Mode") != "navigate" {
@@ -383,13 +473,13 @@ func (s *Server) writeForwardHead(w http.ResponseWriter, r *http.Request, h *ins
 	}
 	hd := w.Header()
 	if separate {
-		// The origin is the pod page's own: it keeps its identity (so its own
-		// requests carry this port's cookie) and nothing else.
-		hd.Add("Content-Security-Policy", "sandbox allow-same-origin allow-scripts allow-forms allow-popups allow-downloads")
+		// The session has a host of its own: the page keeps that identity (so its requests carry this
+		// port's cookie) and nothing else, and nothing may frame it.
+		hd.Add("Content-Security-Policy", "sandbox allow-same-origin allow-scripts allow-forms allow-popups allow-downloads; frame-ancestors 'none'")
 	} else {
-		// A sandbox without allow-same-origin gives the page an empty origin:
-		// it cannot read the server's cookies, storage or API.
-		hd.Add("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-downloads; frame-ancestors 'self'")
+		// A sandbox without allow-same-origin gives the page an empty origin (no cookies, storage or API
+		// of the server), and without allow-scripts it runs none.
+		hd.Add("Content-Security-Policy", "sandbox allow-forms allow-popups allow-downloads; frame-ancestors 'self'")
 	}
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Referrer-Policy", "no-referrer")
@@ -404,7 +494,7 @@ func (s *Server) writeForwardHead(w http.ResponseWriter, r *http.Request, h *ins
 
 // forwardRoutes are the routes of the browser address.
 func (s *Server) forwardRoutes() []route {
-	out := []route{{"GET " + forwardStartPrefix + "{token}", public, "", s.forwardStartH}}
+	out := []route{{"GET " + forwardOpenPrefix + "{token}", public, "", s.forwardOpenH}, {"GET " + forwardStartPrefix + "{token}", public, "", s.forwardStartH}}
 	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 		out = append(out, route{m + " " + forwardPathPrefix + "{sid}/{path...}", public, "", s.forwardH})
 	}

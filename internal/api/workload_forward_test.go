@@ -66,6 +66,8 @@ func TestForwardProxyEndToEnd(t *testing.T) {
 		w.Header().Set("Set-Cookie", "pod=1")
 		w.Header().Set("Link", "</x.js>; rel=preload")
 		w.Header().Set("Clear-Site-Data", `"cookies"`)
+		w.Header().Set("X-Accel-Redirect", "/internal/secret")
+		w.Header().Set("X-Sendfile", "/etc/passwd")
 		switch r.URL.Path {
 		case "/app.js":
 			w.Header().Set("Content-Type", "text/javascript")
@@ -75,6 +77,15 @@ func TestForwardProxyEndToEnd(t *testing.T) {
 			_, _ = io.WriteString(w, "n"+strconv.Itoa(len(b)))
 		case "/go":
 			w.Header().Set("Location", "/hello")
+			w.WriteHeader(http.StatusFound)
+		case "/away":
+			w.Header().Set("Location", "https://elsewhere.example/x")
+			w.WriteHeader(http.StatusFound)
+		case "/slash":
+			w.Header().Set("Location", "//elsewhere.example/x")
+			w.WriteHeader(http.StatusFound)
+		case "/rel":
+			w.Header().Set("Location", "hello")
 			w.WriteHeader(http.StatusFound)
 		default:
 			w.Header().Set("Content-Type", "text/plain")
@@ -111,7 +122,7 @@ func TestForwardProxyEndToEnd(t *testing.T) {
 	}
 	var out SessionOut
 	mustJSON(t, body, &out)
-	if !strings.HasPrefix(out.URL, forwardStartPrefix) || out.Recorded {
+	if !strings.HasPrefix(out.URL, forwardOpenPrefix) || out.Recorded {
 		t.Fatalf("%+v", out)
 	}
 	// Someone else holding the address gets nothing from it: not signed in as ada, not the cookie.
@@ -128,7 +139,8 @@ func TestForwardProxyEndToEnd(t *testing.T) {
 			fwd = ck
 		}
 	}
-	if fwd == nil || !fwd.HttpOnly || fwd.SameSite != http.SameSiteStrictMode || fwd.Path != forwardPathPrefix+out.ID+"/" {
+	// On Launchway's own origin the sandboxed page's requests are cross-site: Lax, host-only, this session's path.
+	if fwd == nil || !fwd.HttpOnly || fwd.SameSite != http.SameSiteLaxMode || fwd.Domain != "" || fwd.Path != forwardPathPrefix+out.ID+"/" {
 		t.Fatalf("cookie %+v", fwd)
 	}
 	if resp, _ = c.do(t, "GET", ie.srv2.URL+out.URL, "", "Cookie", me); resp.StatusCode != 410 {
@@ -145,11 +157,21 @@ func TestForwardProxyEndToEnd(t *testing.T) {
 			t.Errorf("the pod's %s reached the browser", h)
 		}
 	}
-	if !strings.Contains(strings.Join(resp.Header.Values("Content-Security-Policy"), "|"), "sandbox") {
+	if csp := strings.Join(resp.Header.Values("Content-Security-Policy"), "|"); !strings.Contains(csp, "sandbox") || strings.Contains(csp, "allow-scripts") || strings.Contains(csp, "allow-same-origin") {
 		t.Errorf("no sandbox: %q", resp.Header.Values("Content-Security-Policy"))
 	}
 	if resp, _ = c.do(t, "GET", base+"/go", "", "Cookie", fc); resp.Header.Get("Location") != forwardPathPrefix+out.ID+"/hello" {
 		t.Errorf("redirect left the address: %q", resp.Header.Get("Location"))
+	}
+	for path, name := range map[string]string{"/away": "an address elsewhere", "/slash": "a protocol-relative address", "/rel": "a relative address"} {
+		if resp, _ = c.do(t, "GET", base+path, "", "Cookie", fc); resp.Header.Get("Location") != "" {
+			t.Errorf("%s was passed on: %q", name, resp.Header.Get("Location"))
+		}
+	}
+	for _, h := range []string{"X-Accel-Redirect", "X-Sendfile"} {
+		if resp, _ = c.do(t, "GET", base+"/hello", "", "Cookie", fc); resp.Header.Get(h) != "" {
+			t.Errorf("the pod's %s reached the browser", h)
+		}
 	}
 	if resp, _ = c.do(t, "GET", base+"/app.js", "", "Cookie", fc, "Sec-Fetch-Mode", "no-cors"); resp.StatusCode != 403 {
 		t.Errorf("a script was served on Launchway's own origin: %d", resp.StatusCode)
@@ -166,20 +188,83 @@ func TestForwardProxyEndToEnd(t *testing.T) {
 	if resp, _ = c.do(t, "GET", base+"/hello", "", "Cookie", forwardCookie+"=bad.zz.bad"); resp.StatusCode != 403 {
 		t.Errorf("a made-up cookie: %d", resp.StatusCode)
 	}
-	// With a separate origin set, the pod's page runs there, with its scripts, and only there.
-	wp2, err := auth.NewWorkloadPolicy([]auth.WorkloadGrant{{User: "ada", Permissions: []string{auth.AccessForward}, Airfields: []string{tgt.Target}}}, auth.WorkloadLimits{ForwardOrigin: ie.srv2.URL})
+	// With a separate origin set, each session has a host of its own and its cookie is Strict and host-only.
+	wp2, err := auth.NewWorkloadPolicy([]auth.WorkloadGrant{{User: "ada", Permissions: []string{auth.AccessForward}, Airfields: []string{tgt.Target}}}, auth.WorkloadLimits{ForwardOrigin: "http://pods.test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ie.api.Reconfigure(Live{Policy: pol, Workload: wp2})
-	if resp, _ = c.do(t, "GET", base+"/app.js", "", "Cookie", fc, "Sec-Fetch-Mode", "no-cors"); resp.StatusCode != 200 || !strings.Contains(strings.Join(resp.Header.Values("Content-Security-Policy"), "|"), "allow-same-origin") {
-		t.Errorf("on its own origin a pod's script is refused or unsandboxed: %d %v", resp.StatusCode, resp.Header.Values("Content-Security-Policy"))
+	resp, body = c.do(t, "POST", open, `{"kind":"forward","pod":"shop-bbb-1","port":8080,"mode":"http"}`, "Cookie", me)
+	var out2 SessionOut
+	mustJSON(t, body, &out2)
+	host2 := hostLabel(out2.ID) + ".pods.test"
+	if resp.StatusCode != 201 || strings.Contains(host2, "_") {
+		t.Fatalf("second session: %d %s", resp.StatusCode, body)
 	}
-	req, _ := http.NewRequest("GET", base+"/hello", nil)
-	req.Host = "other.example"
-	req.Header.Set("Cookie", fc)
-	if r2, err := c.c.Do(req); err != nil || r2.StatusCode != 404 {
-		t.Errorf("a pod's page was served on another origin: %v %v", r2, err)
+	if resp, _ = c.do(t, "GET", ie.srv2.URL+out2.URL, ""); resp.StatusCode != 403 {
+		t.Fatalf("the click-through worked for a stranger: %d", resp.StatusCode)
+	}
+	resp, _ = c.do(t, "GET", ie.srv2.URL+out2.URL, "", "Cookie", me)
+	loc := resp.Header.Get("Location")
+	if resp.StatusCode != 303 || !strings.HasPrefix(loc, "http://"+host2+forwardStartPrefix) || len(resp.Cookies()) != 0 {
+		t.Fatalf("hand-over: %d %q", resp.StatusCode, loc)
+	}
+	startPath := strings.TrimPrefix(loc, "http://"+host2)
+	if resp, _ = c.do(t, "GET", ie.srv2.URL+out2.URL, "", "Cookie", me); resp.StatusCode != 410 {
+		t.Errorf("the click-through worked twice: %d", resp.StatusCode)
+	}
+	// The start address is only good on the session's own host, and once.
+	if resp, _ = c.do(t, "GET", ie.srv2.URL+startPath, ""); resp.StatusCode != 404 {
+		t.Errorf("the start address worked on another host: %d", resp.StatusCode)
+	}
+	req0, _ := http.NewRequest("GET", ie.srv2.URL+startPath, nil)
+	req0.Host = host2
+	r0, err := c.c.Do(req0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r0.Body.Close()
+	var fwd2 *http.Cookie
+	for _, ck := range r0.Cookies() {
+		if ck.Name == forwardCookie {
+			fwd2 = ck
+		}
+	}
+	if r0.StatusCode != 303 || fwd2 == nil || fwd2.SameSite != http.SameSiteStrictMode || !fwd2.HttpOnly || fwd2.Domain != "" || fwd2.Path != forwardPathPrefix+out2.ID+"/" {
+		t.Fatalf("start on its own host: %d %+v", r0.StatusCode, fwd2)
+	}
+	get := func(host, path string, hdr ...string) (*http.Response, string) {
+		req, _ := http.NewRequest("GET", ie.srv2.URL+path, nil)
+		req.Host = host
+		req.Header.Set("Cookie", forwardCookie+"="+fwd2.Value)
+		for i := 0; i+1 < len(hdr); i += 2 {
+			req.Header.Set(hdr[i], hdr[i+1])
+		}
+		r, err := c.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r, string(b)
+	}
+	resp, body = get(host2, forwardPathPrefix+out2.ID+"/hello")
+	csp := strings.Join(resp.Header.Values("Content-Security-Policy"), "|")
+	if resp.StatusCode != 200 || body != "hello from the pod" || !strings.Contains(csp, "allow-same-origin") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("on its own host: %d %q %q", resp.StatusCode, body, csp)
+	}
+	if resp, _ = get(host2, forwardPathPrefix+out2.ID+"/app.js", "Sec-Fetch-Mode", "no-cors"); resp.StatusCode != 200 {
+		t.Errorf("a pod's script is refused on its own host: %d", resp.StatusCode)
+	}
+	// Another session's host, or Launchway's own, never serves this session.
+	for _, h := range []string{hostLabel(out.ID) + ".pods.test", "pods.test", "127.0.0.1:1", ""} {
+		host := h
+		if resp, _ = get(host, forwardPathPrefix+out2.ID+"/hello"); resp.StatusCode != 404 {
+			t.Errorf("host %q served the session: %d", h, resp.StatusCode)
+		}
+	}
+	if resp, _ = get("x.pods.test", "/api/v1/info"); resp.StatusCode != 404 {
+		t.Errorf("the forward origin served something other than a pod: %d", resp.StatusCode)
 	}
 	ie.api.Reconfigure(Live{Policy: pol, Workload: wp})
 	// The person signs out: within the minute the port closes.
@@ -331,4 +416,35 @@ func chunkRows(in []engine.SessionChunk) []engine.InspectChunkRow {
 		out[i] = engine.InspectChunkRow{Body: c.Body}
 	}
 	return out
+}
+
+// Taking a grant away ends a shell too, within the re-check, without the person's terminal being open.
+func TestRevokingTheGrantEndsAShell(t *testing.T) {
+	old := forwardRecheck
+	forwardRecheck = 200 * time.Millisecond
+	defer func() { forwardRecheck = old }()
+	ie := setupInspectWith(t, argocd.Inspect{Read: true, Exec: true}, false, &echoPods{})
+	tgt, _ := ie.eng2.InspectTargetOf(ie.runID, ie.dep)
+	pol, _ := auth.NewPolicy([]auth.Binding{{User: "ada", Role: auth.Operator}})
+	grant := []auth.WorkloadGrant{{User: "ada", Permissions: []string{auth.AccessShell}, Airfields: []string{tgt.Target}}}
+	wp, _ := auth.NewWorkloadPolicy(grant, auth.WorkloadLimits{Record: false})
+	ie.api.Auth = &Auth{Policy: pol, IdleTimeout: time.Hour, Lifetime: time.Hour}
+	ie.api.Reconfigure(Live{Policy: pol, Workload: wp})
+	now := time.Now()
+	if err := ie.eng2.SignIn("ada", nil, engine.Profile{}, auth.Hash("v"), now.UnixMilli(), now.Add(time.Hour).UnixMilli(), 0); err != nil {
+		t.Fatal(err)
+	}
+	c := newNoRedirect()
+	resp, body := c.do(t, "POST", ie.srv2.URL+"/api/v1/runs/"+ie.runID+"/deployments/"+ie.dep+"/access/sessions", `{"kind":"exec","pod":"shop-bbb-1"}`, "Cookie", sessionCookie+"=v")
+	if resp.StatusCode != 201 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	var out SessionOut
+	mustJSON(t, body, &out)
+	empty, _ := auth.NewWorkloadPolicy(nil, auth.WorkloadLimits{})
+	ie.api.Reconfigure(Live{Policy: pol, Workload: empty})
+	waitUntil(t, "the shell to end", func() bool {
+		s, _ := ie.eng2.SessionOf(out.ID)
+		return s != nil && s.State != engine.InspectTaken && s.State != engine.InspectPending
+	})
 }

@@ -27,6 +27,7 @@ func init() {
 		"DELETE /api/v1/access/sessions/{sid}":                     {"DELETE", "/api/v1/access/sessions/ins_x", "", [6]int{401, 404, 404, 404, 404, 404}},
 		"GET /api/v1/access/sessions/{sid}/recording":              {"GET", "/api/v1/access/sessions/ins_x/recording", "", [6]int{401, 403, 403, 403, 403, 404}},
 		"POST /api/runner/v1/deploy/access-input":                  {"POST", "/api/runner/v1/deploy/access-input", "{}", [6]int{401, 401, 401, 401, 401, 401}},
+		"GET /access/f/open/{token}":                               {"GET", "/access/f/open/bad.zz.bad", "", [6]int{404, 404, 404, 404, 404, 404}},
 		"GET /access/f/start/{token}":                              {"GET", "/access/f/start/bad.zz.bad", "", [6]int{404, 404, 404, 404, 404, 404}},
 		"GET /access/f/s/{sid}/{path...}":                          {"GET", "/access/f/s/ins_x/x", "", [6]int{403, 403, 403, 403, 403, 403}},
 		"HEAD /access/f/s/{sid}/{path...}":                         {"HEAD", "/access/f/s/ins_x/x", "", [6]int{403, 403, 403, 403, 403, 403}},

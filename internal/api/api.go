@@ -92,8 +92,10 @@ type Server struct {
 	draining atomic.Bool                                         // see Drain
 	dbState  func(context.Context) (engine.DatabaseState, error) // tests replace it; see readyDatabase
 	stopMu   sync.Mutex
-	stopped  chan struct{} // closed by Stop; see longLived
-	local    localRuntime  // built-in accounts: throttle and setup state (local_auth.go)
+	// pruneOnce starts the deleting of old session recordings.
+	pruneOnce sync.Once
+	stopped   chan struct{} // closed by Stop; see longLived
+	local     localRuntime  // built-in accounts: throttle and setup state (local_auth.go)
 }
 
 // Auth configures sign-in.
@@ -253,6 +255,7 @@ func (s *Server) Handler() http.Handler {
 	if s.StreamPing <= 0 {
 		s.StreamPing = 15 * time.Second
 	}
+	s.pruneOnce.Do(func() { go s.recordingPruner() })
 	mux := http.NewServeMux()
 	for _, rt := range s.routes() {
 		s.register(mux, rt)

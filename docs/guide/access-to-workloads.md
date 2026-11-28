@@ -123,23 +123,30 @@ launchway port-forward RUN DEPLOYMENT --pod P 5433:5432 --reason "check the repl
 
 The command listens on `127.0.0.1` only and carries all its connections over one session.
 
-In the browser, a session of mode `http` answers with a **one-time start address**, `/access/f/start/TOKEN`,
-valid for two minutes. Using it once sets a cookie (`HttpOnly`, `SameSite=Strict`, limited to the path of that
-one session) and redirects to the port, so a copy of the address is worthless after the first use. Each
-request the browser makes under that path is passed to the pod and the answer comes back. The grant is checked
-again at least every minute: when the person's sign-in ends, or the grant is taken away, the port closes.
-Opening a port in the browser needs a signed-in browser session.
+In the browser, a session of mode `http` answers with an address on Launchway, `/access/f/open/TOKEN`, valid
+two minutes. The person follows it (a click, in the browser they are signed in with): it takes their sign-in,
+so a copy of it is worthless to anyone else, and it works once. It sets a cookie (`HttpOnly`, limited to the
+path of that one session, host-only) and takes them to the port. Each request the browser makes under that
+path is passed to the pod and the answer comes back. The grant is checked again every minute, with no
+terminal open too: when the person's sign-in ends, or the grant is taken away, the port closes, and so do a
+shell, a debug container or a local forward. Opening a port in the browser needs a signed-in browser session.
 
-**A pod's page must not share an origin with Launchway.** Set `workload_access.forward_origin`
-(for example `https://pods.example.com`, with its own DNS name and certificate pointing at the same server)
-and pages are served from that origin alone, which refuses everything else; this is required for use in
-production. Without it, a pod's page is served on Launchway's own origin, **sandboxed** (an empty origin: it
-cannot read the server's cookies or call its API), which means its own scripts and subresources cannot carry
-the port's cookie: scripts and workers are refused unless the request is a top-level navigation, and only a
-single self-contained page works. In both modes cookies, `Link`, `Refresh`, `Clear-Site-Data` and
-`Service-Worker-Allowed` of the pod's answers are dropped, redirects stay inside the address, and request
-bodies up to 1 MiB are carried. A page that links to absolute paths (`/app.js`) will not find them; use one
-that links relatively. WebSockets are not carried; use `launchway port-forward` for those.
+**A pod's page must not share an origin with Launchway, or with another session's.** Set
+`workload_access.forward_origin` (for example `https://pods.example.com`) and each session is served from
+a host of its own, `SESSION.pods.example.com`, so that no two sessions share an origin or a cookie, and
+Launchway's own address never serves a pod. This needs a **wildcard DNS name and certificate**
+(`*.pods.example.com`) pointing at the server. The cookie is `SameSite=Strict`, the page keeps its own
+identity and its scripts, and nothing may frame it. This is required for use in production.
+
+Without it, a pod's page is served on Launchway's own origin, **sandboxed** (an empty origin, no scripts: it
+cannot read the server's cookies or call its API). The cookie is `SameSite=Lax`, because the sandboxed page's
+requests count as cross-site. That mode is limited to **single, self-contained pages**: scripts and workers
+are refused unless the request is a top-level navigation, and subresources do not carry the cookie.
+
+In both modes cookies, `Link`, `Refresh`, `Clear-Site-Data`, `Service-Worker-Allowed`, `X-Accel-*` and
+`X-Sendfile` of the pod's answers are dropped, a redirect is followed only when it is a path on the pod
+(`/x`), and request bodies up to 1 MiB are carried. A page that links to absolute paths (`/app.js`) will not
+find them; use one that links relatively. WebSockets are not carried; use `launchway port-forward` for those.
 
 ## Shell and debug container
 

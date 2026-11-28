@@ -441,7 +441,7 @@ func sameHost(origin, host string) bool {
 func (s *Server) splitOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A pod's page, when a separate origin serves it, has nothing else there.
-		if fo := s.forwardBase(); fo != "" && sameHost(fo, r.Host) && !strings.HasPrefix(r.URL.Path, "/access/f/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+		if s.onForwardHost(r) && !strings.HasPrefix(r.URL.Path, "/access/f/s/") && !strings.HasPrefix(r.URL.Path, forwardStartPrefix) && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
 			hostedError(w, http.StatusNotFound, "This address serves only a pod's port.")
 			return
 		}

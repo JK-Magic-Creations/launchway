@@ -305,6 +305,7 @@ func (s *Server) sessionRequest(in sessionIn, readOnly bool, lim auth.WorkloadLi
 // watchSession writes down a session's end when it comes, whoever ends it.
 func (s *Server) watchSession(sid string) {
 	stopped := s.stopping()
+	lastGrant := time.Now()
 	for {
 		select {
 		case <-stopped:
@@ -319,6 +320,14 @@ func (s *Server) watchSession(sid string) {
 		case engine.InspectDone, engine.InspectFailed, engine.InspectCanceled:
 			s.finishSession(info, "")
 			return
+		}
+		if time.Since(lastGrant) >= forwardRecheck && s.Engine.SessionAuth(sid) != "" {
+			// A shell, a debug container or a port ends within a minute of the person losing the grant or the sign-in.
+			lastGrant = time.Now()
+			if !s.sessionGrantHolds(info) {
+				s.finishSession(info, "the person's access ended")
+				return
+			}
 		}
 		if s.Now().UnixMilli()-info.StartedAt > int64(engine.SessionCeiling/time.Millisecond)+60_000 {
 			s.finishSession(info, "the session outlived its limit")
@@ -387,6 +396,20 @@ func (s *Server) finishSession(info *engine.SessionInfo, why string) {
 
 var lastRecordingPrune atomic.Int64
 
+// recordingPruner deletes recordings past their retention on a timer, for
+// as long as the server runs.
+func (s *Server) recordingPruner() {
+	stopped := s.stopping()
+	for {
+		select {
+		case <-stopped:
+			return
+		case <-time.After(time.Hour):
+			s.pruneRecordingsNow()
+		}
+	}
+}
+
 // pruneRecordings deletes recordings past their retention, at most once an hour.
 func (s *Server) pruneRecordings() {
 	now := s.Now().Unix()
@@ -394,6 +417,10 @@ func (s *Server) pruneRecordings() {
 	if now-last < 3600 || !lastRecordingPrune.CompareAndSwap(last, now) {
 		return
 	}
+	s.pruneRecordingsNow()
+}
+
+func (s *Server) pruneRecordingsNow() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if n, err := s.Engine.PruneRecordings(ctx, s.cur().Workload.LimitsOrDefault().RecordingRetention); err != nil {

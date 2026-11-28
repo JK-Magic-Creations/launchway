@@ -340,13 +340,17 @@ func (e *Engine) SessionAuth(id string) string {
 	return rows[0].Body
 }
 
-// ClaimSessionStart says whether this is the first use of a session's
-// one-time start address.
-func (e *Engine) ClaimSessionStart(id string) bool {
+// ClaimSessionStart says whether this is the first use of one step of a
+// session's one-time start (step 1: the person's click-through on Launchway;
+// step 2: the exchange for a cookie on the pod's own address).
+func (e *Engine) ClaimSessionStart(id string, step int64) bool {
 	unlock := e.writeLock()
 	defer unlock()
-	return store.ChunkInsert(accessDB{e.db}, id+".start", 1, "", e.now().UnixMilli()) == nil
+	return store.ChunkInsert(accessDB{e.db}, id+".start", step, "", e.now().UnixMilli()) == nil
 }
+
+// recordingOf is the stream that holds one session's recording key.
+func recordingOf(id string) string { return recordingIndex + "." + id }
 
 // KeepRecording lists a recording so that it can be found by the session's
 // id after the session's own row is gone, and pruned by age.
@@ -357,25 +361,25 @@ func (e *Engine) KeepRecording(id, key string) error {
 	if err != nil {
 		return err
 	}
+	now := e.now().UnixMilli()
 	b, _ := json.Marshal(map[string]string{"id": id, "key": key})
-	return store.ChunkInsert(accessDB{e.db}, recordingIndex, n, string(b), e.now().UnixMilli())
+	if err := store.ChunkInsert(accessDB{e.db}, recordingIndex, n, string(b), now); err != nil {
+		return err
+	}
+	return store.ChunkInsert(accessDB{e.db}, recordingOf(id), 1, key, now)
 }
 
 // RecordingOf finds a session's recording key.
 func (e *Engine) RecordingOf(id string) (string, error) {
-	c, ok, err := store.ChunkFind(accessDB{e.db}, recordingIndex, `"id":`+strconvQuote(id))
+	rows, err := store.ChunksAfter(accessDB{e.db}, recordingOf(id), 0, 1)
 	if err != nil {
 		return "", err
 	}
-	if !ok {
+	if len(rows) == 0 {
 		return "", fmt.Errorf("%w: a recording of session %s", ErrNotFound, id)
 	}
-	var v struct{ Key string }
-	_ = json.Unmarshal([]byte(c.Body), &v)
-	return v.Key, nil
+	return rows[0].Body, nil
 }
-
-func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
 
 // PruneRecordings deletes recordings kept more than retention ago and says
 // how many.
@@ -389,8 +393,14 @@ func (e *Engine) PruneRecordings(ctx context.Context, retention time.Duration) (
 	}
 	n := 0
 	for _, r := range rows {
-		var v struct{ Key string }
-		if json.Unmarshal([]byte(r.Body), &v) == nil && len(v.Key) > len(RecordingPrefix) && v.Key[:len(RecordingPrefix)] == RecordingPrefix {
+		var v struct{ ID, Key string }
+		_ = json.Unmarshal([]byte(r.Body), &v)
+		if v.ID != "" {
+			unlock := e.writeLock()
+			store.ChunkDelete(accessDB{e.db}, recordingOf(v.ID))
+			unlock()
+		}
+		if len(v.Key) > len(RecordingPrefix) && v.Key[:len(RecordingPrefix)] == RecordingPrefix {
 			if err := e.arts.Store.Delete(ctx, v.Key); err != nil {
 				return n, err
 			}
