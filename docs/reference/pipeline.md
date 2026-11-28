@@ -47,8 +47,10 @@ runs, and an unknown key is always an error: the message lists the keys allowed 
   `^[a-z0-9][a-z0-9-]{0,62}$` (lower-case letters, digits and hyphens, 1 to 63 characters).
 - A file may be at most 256 KiB. The parser looks for `.launchway/pipeline.yaml`, then
   `.launchway/pipeline.yml`.
-- There is no expression language. Values are written in place, or taken from a small closed set
-  of [value forms](#value-forms).
+- A step has no expression language. Values are written in place, or taken from a small closed set
+  of [value forms](#value-forms). In a pipeline file only three fields take an expression (see
+  [Expressions](expressions.md)): an input's `when` (CEL), `default_expr` and the
+  `with` values of an option source (expr).
 
 ## A complete example
 
@@ -165,12 +167,12 @@ steps:
 <!-- keys: on -->
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `push` | mapping | none | Start a run when a matching branch or tag is pushed |
-| `pull_request` | mapping | none | Start a run when a pull request is opened or its head moves. Write `pull_request: {}` (or the key with no value) for every pull request, or filter by the branch they target with `into` (see [Pull request](#pull-request)) |
-| `schedule` | list | none | Start runs at times written as cron expressions. At most 20 |
-| `webhook` | mapping, or a list of mappings | none | Let other systems start runs by calling a URL. At most 20 |
+| `push` | mapping | none | Start a Flight when a matching branch or tag is pushed |
+| `pull_request` | mapping | none | Start a Flight when a pull request is opened or its head moves. Write `pull_request: {}` (or the key with no value) for every pull request, or filter by the branch they target with `into` (see [Pull request](#pull-request)) |
+| `schedule` | list | none | Start Flights at times written as cron expressions. At most 20 |
+| `webhook` | mapping, or a list of mappings | none | Let other systems start Flights by calling a URL. At most 20 |
 
-The server polls each Repository's repository (every 30 seconds by default; see
+The server polls each Repository (every 30 seconds by default; see
 [`projects[].poll`](server-config.md#projects)), so a push starts a run at the next poll, or at once
 when the Git host calls the Repository's Git webhook.
 
@@ -181,7 +183,7 @@ when the Git host calls the Repository's Git webhook.
 |---|---|---|---|
 | `branches` | pattern, one value or a list | none | Branch names that start a Flight, such as `main` or `release/*` |
 | `tags` | pattern, one value or a list | none | Tag names that start a Flight, such as `v*` |
-| `paths` | [path patterns](#path-filters) | none | A push to a branch starts a run only if a changed file matches one |
+| `paths` | [path patterns](#path-filters) | none | A push to a branch starts a Flight only if a changed file matches one |
 | `paths_ignore` | [path patterns](#path-filters) | none | A push to a branch starts a Flight unless every changed file matches one. Not together with `paths` |
 
 At least one of `branches` or `tags` is required. `paths` and `paths_ignore` filter branch pushes
@@ -817,7 +819,7 @@ Other output names are refused.
 <!-- keys: image-tag -->
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `registry` | name | `launchway` in `tags` (required in `cache`) | An artifacts (registry) the runner's configuration names ([`images.registries`](runner-config.md#images)), in lower case; or `launchway`, the [built-in artifacts](../guide/registry.md), which needs no runner configuration: the step gets its address and a credential made for the Flight. A tag that names no artifacts uses it, and its `repository` may leave out the Repository (`api` in Repository `cart` is `cart/api`) |
+| `registry` | name | `launchway` in `tags` (required in `cache`) | A registry the runner's configuration names ([`images.registries`](runner-config.md#images)), in lower case; or `launchway`, the [built-in registry](../guide/registry.md), which needs no runner configuration: the step gets its address and a credential made for the Flight. A tag that names no registry uses it, and its `repository` may leave out the Repository (`api` in Repository `cart` is `cart/api`) |
 | `repository` | text | required | The repository in that artifacts, without the host, such as `team/app` |
 | `tag` | [value](#value-forms) | required | The tag, such as `latest` or `{ run: short_sha }` |
 
@@ -826,7 +828,7 @@ Other output names are refused.
 <!-- keys: image-cache -->
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `registry` | name | required | An artifacts the runner's configuration names |
+| `registry` | name | required | A registry the runner's configuration names |
 | `repository` | text | required | The cache repository, such as `team/cache/app` |
 
 The cache is kept per trust scope, as a script step's caches are: the tag `buildcache` is the
@@ -1269,7 +1271,7 @@ steps:
 An ai step asks a model one question: instructions, a prompt and inputs taken from earlier steps'
 outputs and artifacts. It runs no script. The runner makes the call with a key from its own secret
 stores (`ai: true` in its configuration); the key never enters a step's container. The model's
-answer is untrusted text: it can become the step's outputs and an artifacts, never run anything. The
+answer is untrusted text: it can become the step's outputs and an artifact, never run anything. The
 model must be one of the server's [`ai.models`](server-config.md#ai-models) that the Repository may
 use. `timeout` defaults to `10m`, from `10s` to `1h`. It may be in a template, where `model`, `instructions` and `prompt` may be `{ param: … }` and its inputs name steps of the same template; the model is checked against the server's artifacts after expansion. It cannot be in a loop, and
 takes no `run`, `image`, `env`, `secrets`, `artifacts`, `reports` or `fetch`. It needs a server that
@@ -1297,7 +1299,7 @@ Each input in `inputs`:
 |---|---|---|---|
 | `label` | text | the source's name | What the input is called in the prompt: letters, digits, spaces, `_`, `.` and `-`, at most 60 characters; unique in the step |
 | `output` | `step.key` | | An output of a step this one needs. One of `output` or `artifact` |
-| `artifact` | `step/name` | | An artifacts a step this one needs kept |
+| `artifact` | `step/name` | | An artifact a step this one needs kept |
 | `file` | path | every file | With `artifact`: one file of it, without `..` or a leading `/` |
 | `max_bytes` | whole number | `65536` | How much of it is sent, 1 to 1048576; more is cut, saying so |
 
@@ -1573,7 +1575,7 @@ it ends: a Flight that fails, is canceled or is lost to a server that died frees
 finds a lane with runs waiting and no live holder starts the first of them.
 
 A Flight that waits for an approval still holds its lane, until the approval is decided or expires (its
-`timeout`, 72 hours by default), so runs behind it wait that long too. The Flight's own `timeout` does
+`timeout`, 24 hours by default), so runs behind it wait that long too. The Flight's own `timeout` does
 not count that wait (see `timeout` in [top-level keys](#top-level-keys)), so only the approval's `timeout` ends it. If that is too long
 for the lane, give the approval a shorter `timeout`, or put the approval in a pipeline of its own.
 There is no key that lets a Flight give its lane up while it waits; that is on the backlog.
@@ -1949,7 +1951,7 @@ most 20 per step.
 | `into` | directory | the workspace | A directory relative to the workspace to put the files in, keeping their paths below it. Required when `from` is a loop and there is no `member` |
 | `member` | mapping | all members | With a loop: one member, named by a value for every key of the loop, such as `{ os: linux, arch: amd64 }`. Its files go directly in `into` |
 
-A step that runs only after a failure (`when.upstream: failed`) cannot fetch an artifacts kept only
+A step that runs only after a failure (`when.upstream: failed`) cannot fetch an artifact kept only
 on success.
 
 Fetching from a loop: `{ from: build, name: binary, into: dist }` puts every member's files in
@@ -1993,7 +1995,7 @@ steps:
 Runner works out each cache's key and restores the entry that has it; after the script, it saves the
 paths under that key if there was none. At most 10 per step. A cache is an optimisation: when one
 cannot be restored or saved the step runs on, the reason is in the step's log, and its outcome never
-changes. Only a step that runs a script has `cache`; an image step's own `cache` key, an artifacts
+changes. Only a step that runs a script has `cache`; an image step's own `cache` key, a registry repository
 that keeps build layers, is a different thing with a different shape.
 
 <!-- keys: cache -->

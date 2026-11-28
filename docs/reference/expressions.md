@@ -77,7 +77,7 @@ An expression is evaluated with no side effects and no input or output.
 
 | Limit | Value |
 |---|---|
-| the text of an expression | 1000 characters, nested at most 24 deep (an expr program of at most 400 parts) |
+| the text of an expression | 1000 characters (300 in a form field: an input's `when`, `default_expr` and an option source's `expr` values), nested at most 24 deep (an expr program of at most 400 parts) |
 | the work of a CEL evaluation | a cost of 20000, about one for each step; the helpers cost more on long text |
 | the memory of an expr evaluation | 100000 values |
 | the time of one evaluation | 500 milliseconds; every helper checks the clock |
