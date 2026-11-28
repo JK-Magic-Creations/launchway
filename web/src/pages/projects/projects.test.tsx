@@ -124,7 +124,7 @@ describe("a Project's page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Payments API" })).toBeInTheDocument();
     expect(screen.getByText("payments-oncall")).toBeInTheDocument();
     expect(screen.getByText("APM0004211")).toBeInTheDocument();
-    const matrix = screen.getByRole("region", { name: "Launches by environment" });
+    const matrix = screen.getByRole("region", { name: /^Launches by (environment|Airfield)/ });
     expect(within(matrix).getByText("v2.4.1")).toBeInTheDocument();
     expect(within(matrix).getByText("not allowed")).toBeInTheDocument();
     expect(within(matrix).getByRole("rowheader", { name: /card-sdk/ })).toHaveTextContent("shared");
@@ -147,7 +147,7 @@ describe("a Project's page", () => {
     serve({}, (m, p) => (m === "POST" && p === "/api/v1/inventory/components/cmp_new/assign" ? json({}) : m === "POST" && p === "/api/v1/inventory/rules" ? json({ rule: { id: "rul_2", kind: "cmdb", pattern: "APM0004211", project: "payments" } }, 201) : undefined));
     await open("/units/payments");
     await userEvent.click(await screen.findByRole("button", { name: "Assign repositories and pipelines" }));
-    const box = await screen.findByRole("list", { name: "Repositories under no Project" });
+    const box = await screen.findByRole("list", { name: /^Repositories under no / });
     const items = within(box).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("payments-webhooks");
     expect(items[0]).toHaveTextContent("Suggested: the repository's service file names this application service");

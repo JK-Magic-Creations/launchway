@@ -15,10 +15,10 @@ export function LaunchesCard({ data, onAllow }: { data: ProjectInventory; onAllo
   const envs = data.environments ?? [];
   return (
     <Sheet title={`Launches by ${t.lower("environment")}`} className="pj-wide">
-      {rows.length === 0 || envs.length === 0 ? <p className="sh-b faint">{rows.length === 0 ? "No components yet." : "No environments are set up yet, so nothing has launched."}</p> : (
+      {rows.length === 0 || envs.length === 0 ? <p className="sh-b faint">{rows.length === 0 ? "No components yet." : t.say("No {environments} are set up yet, so nothing has launched.")}</p> : (
         // A table wider than the card scrolls, and a keyboard reaches it only when the region takes focus.
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        <div role="region" aria-label="Launches by environment" tabIndex={0} style={{ overflowX: "auto" }}>
+        <div role="region" aria-label={`Launches by ${t.lower("environment")}`} tabIndex={0} style={{ overflowX: "auto" }}>
           <table className="pj-matrix">
             <thead><tr><th scope="col">Component</th>{envs.map((e) => <th scope="col" key={e}>{e}</th>)}{onAllow && <th scope="col"><span className="visually-hidden">Where it may launch</span></th>}</tr></thead>
             <tbody>

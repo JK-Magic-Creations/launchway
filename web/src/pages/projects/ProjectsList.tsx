@@ -111,7 +111,7 @@ export function ProjectsListPage() {
         </EmptyState></Sheet>
       ) : (
         <Sheet pad={false}>
-          {shown.length === 0 && <p className="sh-b faint">{tab === "all" ? "Nothing matches." : tab === "mine" ? "You are the owner of none yet." : tab === "starred" ? "Star a Project to keep it here." : tab === "visited" ? "Nothing opened in this browser yet." : "No Project is in the scope of card-data rules."}</p>}
+          {shown.length === 0 && <p className="sh-b faint">{tab === "all" ? "Nothing matches." : tab === "mine" ? "You are the owner of none yet." : tab === "starred" ? t.say("Star a {unit} to keep it here.") : tab === "visited" ? "Nothing opened in this browser yet." : t.say("No {unit} is in the scope of card-data rules.")}</p>}
           <ul className="rowlist pj-rows">
             {shown.map((p) => (
               <li key={p.name} className="pj-row" data-project={p.name}>

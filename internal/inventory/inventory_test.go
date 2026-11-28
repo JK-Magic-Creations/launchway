@@ -38,8 +38,8 @@ type fakeSources struct {
 }
 
 func (f *fakeSources) Flights(context.Context) ([]FlightInfo, error) { return f.flights, nil }
-func (f *fakeSources) Images(context.Context) ([]string, error)       { return f.images, nil }
-func (f *fakeSources) Units(context.Context) ([]string, error)        { return f.units, nil }
+func (f *fakeSources) Images(context.Context) ([]string, error)      { return f.images, nil }
+func (f *fakeSources) Units(context.Context) ([]string, error)       { return f.units, nil }
 
 func newManager(t *testing.T) (*Manager, *fakeSources) {
 	t.Helper()

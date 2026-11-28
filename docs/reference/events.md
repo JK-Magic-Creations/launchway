@@ -278,7 +278,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `run.rerun` | `POST /api/v1/runs/{id}/rerun`: re-running from a step |
 | `run.keep` | `PUT /api/v1/runs/{id}/keep` (also `launchway history keep`); the detail says whether the Sortie is kept for good |
 | `history.policy.set` | `PUT /api/v1/history/policy` (also `launchway history policy set`); the detail lists what changed: run days, archive, audit days, pruning |
-| `inventory.service.set` | `PUT /api/v1/units/{name}/service`: a Squadron's owner, support group, business application, CMDB id, PCI scope or organization was set |
+| `inventory.service.set` | `PUT /api/v1/units/{name}/service`: a Squadron's owner, support group, business application, CMDB id, PCI scope or business unit was set |
 | `inventory.component.set` | `PUT /api/v1/inventory/components/{id}`: a component's CMDB id or the Airfields it may launch to |
 | `inventory.component.assign` | `POST /api/v1/inventory/components/{id}/assign`: a component was put under a Squadron by hand |
 | `inventory.component.unassign` | `POST /api/v1/inventory/components/{id}/unassign`: a component was taken out of a Squadron |

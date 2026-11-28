@@ -1,6 +1,6 @@
 # Squadrons and the inventory
 
-A **Squadron** is an application service: one named thing a team is accountable for, with an owner, a support group, the repositories, pipelines and images that make it, and the Airfields each may launch to. This page is the guide to the Squadrons list and page, the inventory behind it, and how to connect a CMDB (configuration management database) when you have one. A Squadron is stored as a `unit`, and the API paths, commands and file keys keep that name. The plain word for it is Project (see [Squadrons and Flights](squadrons-and-flights.md)).
+A **Squadron** is an application service: one named thing a team is accountable for, with an owner, a support group, the repositories, pipelines and images that make it, and the Airfields each may launch to. This page is the guide to the Squadrons list and page, the inventory behind it, and how to connect a CMDB (configuration management database) when you have one. A Squadron is stored as a `unit`, and the API paths, commands and file keys keep that name. Its plain word is Team (see [Squadrons and Flights](squadrons-and-flights.md)).
 
 You do not have to set anything up. Launchway keeps its own inventory from what it already knows, and a CMDB is something you add later.
 

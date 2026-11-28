@@ -1086,7 +1086,7 @@ launchway audit verify [--json]
 
 ## launchway inventory
 
-Squadrons as application services: who owns each, the components under it, the environments a component may launch to, rules that assign repositories, the connection to a CMDB, changes and incidents, and evidence packs. See [Squadrons as application services](../guide/projects.md). Reading needs a sign-in; changing a Squadron's facts, assigning and recording changes is for an administrator or the Squadron's owner; rules, the connection, sync, import and differences are an administrator's.
+Squadrons as application services: who owns each, the components under it, the Airfields a component may launch to, rules that assign repositories, the connection to a CMDB, changes and incidents, and evidence packs. See [Squadrons as application services](../guide/projects.md). Reading needs a sign-in; changing a Squadron's facts, assigning and recording changes is for an administrator or the Squadron's owner; rules, the connection, sync, import and differences are an administrator's.
 
 ```text
 launchway inventory list [--json]

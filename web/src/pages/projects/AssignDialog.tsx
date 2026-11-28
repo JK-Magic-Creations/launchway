@@ -4,6 +4,7 @@ import { ErrorBox } from "../../components/ui";
 import { Button } from "../../kit/layout";
 import { Dialog } from "../../kit/Dialog";
 import { Tabs } from "../../kit/Tabs";
+import { terms } from "../../terms";
 import { projectsApi, type Component, type Rule, type Suggestion } from "../../projectsApi";
 
 type Tab = "repository" | "pipeline" | "rules";
@@ -72,7 +73,7 @@ export function AssignDialog({ project, title, cmdbId, onClose, onDone }: { proj
         {tab !== "rules" && (items === null ? <div className="loading">Loading…</div> : shown.length === 0 ? <p className="sub">Nothing is waiting: every {tab} is under a Project.</p> : (
           <>
             <p className="faint small">Suggested first: a repository's service file or CMDB component names this application service, a rule fits, or the names are alike.</p>
-            <ul className="pj-pick" aria-label={tab === "repository" ? "Repositories under no Project" : "Pipelines under no Project"}>
+            <ul className="pj-pick" aria-label={terms().say(tab === "repository" ? "Repositories under no {unit}" : "Pipelines under no {unit}")}>
               {shown.map((c) => (
                 <li key={c.id}>
                   <input type="checkbox" id={`as-${c.id}`} checked={chosen.includes(c.id)} onChange={() => toggle(c.id)} />
@@ -86,7 +87,7 @@ export function AssignDialog({ project, title, cmdbId, onClose, onDone }: { proj
         {tab === "rules" && (
           <>
             <p className="sub">A rule keeps assigning: it is evaluated now and whenever the inventory is refreshed.</p>
-            <ul className="pj-list" aria-label="Rules of this Project">
+            <ul className="pj-list" aria-label={terms().say("Rules of this {unit}")}>
               {rules.length === 0 && <li className="faint">No rules yet.</li>}
               {rules.map((r) => <li key={r.id}><span>{RULE_KINDS.find((k) => k.id === r.kind)?.label} <b className="pj-mono">{r.pattern}</b></span><Button sm onClick={() => dropRule(r.id)}>Stop the rule</Button></li>)}
             </ul>

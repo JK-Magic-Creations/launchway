@@ -17,7 +17,7 @@
     "/\\b[a-z]{3}_[0-9a-z]{16,}\\b/g"
   ],
   "words": [
-    "asciicast",
+    "asciicast", "CMDB", "CMDBs",
     "subresources",
     "Hardpoint", "Hardpoints", "autoscalers", "Autoscalers", "permissioned", "hotspots",
     "subkey",
