@@ -1,165 +1,202 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useMe } from "../auth";
-import { ErrorBox, Link } from "../components/ui";
-import { PageTabs } from "../components/PageTabs";
+import { Link } from "../components/ui";
 import { ago } from "../format";
 import { useLoad } from "../guided/useLoad";
 import { Dialog } from "../kit/Dialog";
-import { EmptyState, LinkButton, PageHead, Sheet } from "../kit/layout";
-import { Status, stateOf } from "../kit/Status";
+import { ErrorBox } from "../components/ui";
+import { Icon } from "../kit/Icon";
+import { LinkButton } from "../kit/layout";
+import { StateChip, stateOf } from "../kit/Status";
+import {
+  ListBody, ListHeader, ListRows, ListToolbar, Pager, RowMenu, focusList, paginate, useListView,
+  type EmptyCopy, type ListColumn, type ListFilter, type MenuEntry,
+} from "../kit/list";
 import type { RunStatus } from "../api";
-import { navigate } from "../router";
-import { int, oneOf, useUrlState } from "../urlState";
+import { oneOf, type Codec } from "../urlState";
+import { navigate, onLink } from "../router";
+import { projectsApi } from "../projectsApi";
 import { repoListApi, rowFavorite, rowHref, rowName, type RepoRow } from "../repoListApi";
 import {
-  applyFilters, distinct, hasMembership, homeOf, inProject, isShared, GLOBAL_TABS, PAGE_SIZE, PROJECT_TABS, readVisited, rowStatus, SORTS, type Sort,
+  applyFilters, distinct, hasMembership, homeOf, hostLabel, inProject, isShared, GLOBAL_TABS, PAGE_SIZE, PROJECT_TABS, readVisited, SORTS, standing,
 } from "../repoListLogic";
 import { useHosting } from "./SshKeys";
 import { terms } from "../terms";
 import "../styles/repolist.css";
 
-const SORT_IDS = SORTS.map((s) => s.id) as Sort[];
+const SORT_IDS = SORTS.map((s) => s.id);
+/** Where a repository is filed under a Project: the page that moves them, for people who may manage Projects. */
+const ORGANIZE = "/units/organize";
 
 /** The Repositories: one page with two ways in. From the sidebar it lists every Repository the person may see; under
- * a Project (unit) it lists that Project's Repositories, with the same columns and filters. */
+ * a Project (unit) it lists that Project's Repositories, with the same columns and filters. It is the shared list kit
+ * (kit/list) with this page's rows. */
 export function RepoListPage({ unit }: { unit?: string }) {
   const me = useMe();
   const hosting = useHosting();
   const load = useCallback((bg: boolean) => repoListApi.list(bg), []);
   const rows = useLoad(load, 15000);
+  const loadProjects = useCallback(() => projectsApi.list(), []);
+  const inventory = useLoad(loadProjects);
+  const loadDetail = useCallback(() => (unit ? projectsApi.show(unit) : Promise.resolve(null)), [unit]);
+  const detail = useLoad(loadDetail);
   const [starred, setStarred] = useState<Record<string, boolean>>({});
-  const [tab, setTab] = useUrlState("tab", "all", oneOf<string>(...(unit ? PROJECT_TABS : GLOBAL_TABS).map((t) => t.id)));
-  const [q, setQ] = useUrlState("q", "");
-  const [project, setProject] = useUrlState("project", "");
-  const [host, setHost] = useUrlState("host", "");
-  const [language, setLanguage] = useUrlState("language", "");
-  const [sort, setSort] = useUrlState<Sort>("sort", "activity", oneOf(...SORT_IDS));
-  const [page, setPage] = useUrlState("page", 1, int(1));
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const visited = useMemo(() => readVisited(), []);
+  const T = (s: string) => terms().say(s);
 
   const all = useMemo(() => (rows.data ?? []).map((r) => ({ ...r, starred: starred[rowFavorite(r)] ?? r.starred })), [rows.data, starred]);
   const scoped = useMemo(() => (unit ? all.filter((r) => inProject(r, unit)) : all), [all, unit]);
   const membership = useMemo(() => hasMembership(all), [all]);
-  const tabs = unit ? PROJECT_TABS.filter((t) => membership || (t.id !== "home" && t.id !== "shared")) : GLOBAL_TABS;
-  const shown = useMemo(() => applyFilters(scoped, { unit, tab, q, project: unit ? "" : project, host, language, sort, visited }), [scoped, tab, q, project, unit, host, language, sort, visited]);
-  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
-  const at = Math.min(page, pages);
-  const slice = shown.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
-  useEffect(() => { if (page > pages) setPage(pages); }, [page, pages, setPage]);
+  const tabDefs = unit ? PROJECT_TABS.filter((t) => membership || (t.id !== "home" && t.id !== "shared")) : GLOBAL_TABS;
+  const tabIds = useMemo(() => tabDefs.map((t) => t.id as string), [tabDefs]);
   const projects = useMemo(() => {
     const m = new Map<string, string>();
     for (const r of all) if (r.project) m.set(r.project, r.project_name || r.project);
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [all]);
+  const hosts = useMemo(() => [...new Set(distinct(scoped, (r) => r.host).map(hostLabel))] as string[], [scoped]);
+  const languages = useMemo(() => distinct(scoped, (r) => r.language), [scoped]);
+  // A value in the address that is not one of the choices reads as "all" (and the page says so) rather than filtering everything out.
+  const codecs = useMemo(() => ({
+    project: oneOf("none", ...projects.map(([id]) => id)) as Codec<string>,
+    host: oneOf(...hosts) as Codec<string>,
+    language: oneOf(...languages) as Codec<string>,
+  }), [projects, hosts, languages]);
+  const view = useListView({ tabs: tabIds, sorts: SORT_IDS, filters: codecs, pageSize: PAGE_SIZE });
+  const { project, host, language } = view.filters;
+  const refused = rows.data ? Object.entries(view.rejected).filter(([n]) => !(unit && n === "project")) : [];
+
+  const shown = useMemo(
+    () => applyFilters(scoped, { unit, tab: view.tab, q: view.q, project: unit ? "" : project, host, language, sort: view.sort as (typeof SORTS)[number]["id"], visited }),
+    [scoped, unit, view.tab, view.q, project, host, language, view.sort, visited],
+  );
+  const counts = useMemo(
+    () => Object.fromEntries(tabIds.map((t) => [t, applyFilters(scoped, { unit, tab: t, q: "", project: "", host: "", language: "", sort: "activity", visited }).length])),
+    [scoped, tabIds, unit, visited]);
+  const page = paginate(shown, view.page, PAGE_SIZE);
+  const projectName = unit ? (inventory.data?.projects?.find((p) => p.name === unit)?.display_name || all.find((r) => r.project === unit)?.project_name || unit) : "";
+
+  const filters: ListFilter[] = [
+    ...(unit ? [] : [{ id: "project", label: "Project", allLabel: T("{Unit}: all"), value: project,
+      options: [...projects.map(([id, label]) => ({ value: id, label })), ...(all.some((r) => !r.project) ? [{ value: "none", label: "No Project" }] : [])] }]),
+    { id: "host", label: "Host", allLabel: "Host: all", value: host, options: hosts.map((h) => ({ value: h, label: h })) },
+    { id: "language", label: "Language", allLabel: "Language: all", value: language, options: languages.map((l) => ({ value: l, label: l })) },
+  ];
 
   const star = async (r: RepoRow) => {
     const item = rowFavorite(r), on = !r.starred;
     setStarred((s) => ({ ...s, [item]: on }));
+    if (!on && view.tab === "starred") setTimeout(() => focusList("repositories"), 0);
     try { await repoListApi.star(item, on); } catch (e) { setError(e); setStarred((s) => ({ ...s, [item]: !on })); }
   };
 
-  const T = (s: string) => terms().say(s);
-  const title = unit ? `${unit} · Repositories` : "Repositories";
-  const actions = unit
-    ? (membership
-      ? <><LinkButton href={`/units/${encodeURIComponent(unit)}?assign=rules`}>Assignment rules</LinkButton><LinkButton href={`/units/${encodeURIComponent(unit)}?assign=repository`} kind="pri">Assign repositories</LinkButton></>
-      : <LinkButton href={`/units/${encodeURIComponent(unit)}/projects/new`} kind="pri">Assign repositories</LinkButton>)
-    : <>
-      {me?.admin && <LinkButton href="/settings/connections">Connect a Git host</LinkButton>}
-      {me?.admin && hosting === "on" && <LinkButton href="/repositories/import">Import</LinkButton>}
-      {me?.admin && hosting === "on" && <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>New repository</button>}
-      {!me?.admin && <LinkButton href="/projects/new" kind="pri">Add a repository</LinkButton>}
-      {hosting === "on" && <LinkButton href="/repositories/trash">Deleted</LinkButton>}
-    </>;
-  const filtered = !!(q || project || host || language) || tab !== "all";
+  const admin = !!me?.admin;
+  const canAssign = !!inventory.data?.may_manage;
+  const inventoryOn = !!inventory.data && !["", "builtin"].includes(inventory.data.connection?.provider ?? "");
+  const mayEdit = !!detail.data?.may_edit;
+  const go = (href: string) => () => navigate(href);
+
+  // The header: ONE primary action, the rest behind "More". Nothing is offered that the person may not do.
+  let primary: React.ReactNode = null, more: MenuEntry[] = [];
+  if (unit) {
+    const u = encodeURIComponent(unit);
+    if (mayEdit && membership) {
+      primary = <LinkButton href={`/units/${u}?assign=repository`} kind="pri">Assign repositories</LinkButton>;
+      more.push({ id: "rules", label: "Assignment rules", onChoose: go(`/units/${u}?assign=rules`) });
+    } else if (mayEdit) {
+      primary = <LinkButton href={`/units/${u}/projects/new`} kind="pri">Add a repository</LinkButton>;
+    }
+  } else if (admin && hosting === "on") {
+    primary = <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>New repository</button>;
+    more = [{ id: "import", label: "Import", onChoose: go("/repositories/import") }, { id: "connect", label: "Connect a Git host", onChoose: go("/settings/connections") }];
+  } else if (admin) {
+    primary = <LinkButton href="/settings/connections" kind="pri">Connect a Git host</LinkButton>;
+  } else {
+    primary = <LinkButton href="/projects/new" kind="pri">Add a repository</LinkButton>;
+  }
+  if (!unit && hosting === "on") more.push({ id: "deleted", label: "Deleted repositories", onChoose: go("/repositories/trash") });
+
+  const where = (r: RepoRow) => {
+    if (unit) return isShared(r, unit) ? <span className="rl-tag">shared · home in {homeOf(r) || "no Project"}</span> : <span className="rl-tag home">home</span>;
+    if (!r.project) {
+      return <><span className="rl-tag">No Project</span>{canAssign && <a href={ORGANIZE} onClick={onLink} className="rl-assign" aria-label={`Assign ${rowName(r)} to a Project`}>Assign</a>}</>;
+    }
+    const others = (r.projects ?? []).filter((p) => p !== r.project);
+    const tag = (p: string) => <Link key={p} href={`/units/${encodeURIComponent(p)}`} className="rl-tag">{p}</Link>;
+    return (
+      <>
+        <Link href={`/units/${encodeURIComponent(r.project)}`} className="rl-tag home">{r.project_name || r.project}</Link>
+        {others.length === 1 && <>+ {tag(others[0])}</>}
+        {others.length > 1 && <details className="rl-others"><summary>+ {others.length} other Projects</summary>{others.map(tag)}</details>}
+      </>
+    );
+  };
+
+  const columns: ListColumn<RepoRow>[] = [
+    { id: "project", header: unit ? "In this Project" : "Project", width: "1.4fr", render: where },
+    {
+      id: "flight", header: T("Last {run}"), width: "1.3fr",
+      render: (r) => r.last
+        ? <>
+          <Link href={`/runs/${r.last.id}`}>#{r.last.number}</Link> <StateChip state={stateOf(r.last.status as RunStatus)} />
+          {r.last.status === "failed" && r.failed_step && <div className="lk-faint">at step {r.failed_step}</div>}
+          {r.needs > 0 && <div className="lk-faint">{T(`Waiting for ${r.needs} {clearance}${r.needs > 1 ? "s" : ""}`)}</div>}
+        </>
+        : <span className="faint">{r.name ? "No Flights yet" : "Not connected"}</span>,
+    },
+    { id: "pulls", header: "Pull requests", width: ".8fr", render: (r) => (r.path ? <Link href={`${rowHref(r)}/pulls`}><b>{r.open_pulls}</b></Link> : "—") },
+    { id: "change", header: "Last change", width: "1.1fr", render: (r) => <span className="faint">{r.updated_at > 0 ? ago(r.updated_at) : "—"}{r.last?.actor ? ` · ${r.last.actor}` : ""}</span> },
+    {
+      id: "status", header: "Status", width: "1.6fr",
+      render: (r) => { const st = standing(r); return <><StateChip state={st.state}>{st.word}</StateChip>{r.error && <div className="lk-faint">{r.error}</div>}</>; },
+    },
+  ];
+  const menuFor = (r: RepoRow): MenuEntry[] => [
+    { id: "open", label: "Open", onChoose: go(rowHref(r)) },
+    ...(r.path ? [{ id: "settings", label: "Settings", onChoose: go(`${rowHref(r)}/settings`) }] : []),
+    ...(canAssign && !r.project ? [{ id: "assign", label: "Assign to a Project", onChoose: go(ORGANIZE) }] : []),
+    { id: "star", label: r.starred ? "Unstar" : "Star", onChoose: () => star(r) },
+  ];
+
+  const EMPTY: Record<string, string[]> = {
+    mine: ["None are yours yet", "Repositories you own or start Flights on are listed here."],
+    starred: ["No stars yet", "Star one with the ☆ in its row."],
+    visited: ["Nothing opened lately", "The ones you open are listed here, newest first. Kept in this browser only: another browser starts empty."],
+    unassigned: ["Every repository has a Project", "One that no Project holds is listed here."],
+    home: ["None at home here", "A repository whose home is this Project is listed here."],
+    shared: ["Nothing shared in", "A repository from another Project that this one uses is listed here."],
+    failing: ["Nothing is failing", "A repository that is failing or cannot be reached is listed here."],
+  };
+  const [title, text] = EMPTY[view.tab] ?? [];
+  const empty: EmptyCopy = title
+    ? { title, body: text }
+    : unit
+      ? { title: `No repositories in ${projectName} yet`, body: "Assign repositories to this Project by hand or by rule.", action: primary }
+      : { title: "No repositories yet", body: "Connect a Git host, import repositories or make a new one, and it is listed here.", action: primary };
+  const searched = view.q !== "" || Object.values(view.filters).some((v) => v !== "");
 
   return (
     <div className="page">
-      <PageHead eyebrow={unit ? <nav aria-label="Trail" className="rl-trail"><Link href="/units">{T("{Units}")}</Link> › <Link href={`/units/${encodeURIComponent(unit)}`}>{unit}</Link> › Repositories</nav> : undefined}
-        title={title}
-        sentence={unit ? T("The repositories filed in this {unit}. Add more with Assign repositories.") : "Every repository you can see, across all projects, hosted here or on a connected Git host."}
-        actions={actions} />
-      <ErrorBox error={error ?? rows.error} />
-      <div className="rl-toolbar">
-        <PageTabs tabs={tabs} current={tab} onChange={(t) => { setTab(t); setPage(1); }} label="Which repositories" />
-        <input className="rl-find" type="search" aria-label="Filter repositories" placeholder="Filter repositories" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-        <div className="rl-filters">
-          {!unit && (
-            <select aria-label="Project" value={project} onChange={(e) => { setProject(e.target.value); setPage(1); }}>
-              <option value="">{T("{Unit}: all")}</option>
-              {projects.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-              <option value="none">Unassigned</option>
-            </select>
-          )}
-          <select aria-label="Host" value={host} onChange={(e) => { setHost(e.target.value); setPage(1); }}>
-            <option value="">Host: all</option>
-            {distinct(scoped, (r) => r.host).map((h) => <option key={h} value={h}>{h}</option>)}
-          </select>
-          <select aria-label="Language" value={language} onChange={(e) => { setLanguage(e.target.value); setPage(1); }}>
-            <option value="">Language: all</option>
-            {distinct(scoped, (r) => r.language).map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
-          <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            {SORTS.map((s) => <option key={s.id} value={s.id}>Sort: {s.label.toLowerCase()}</option>)}
-          </select>
-        </div>
-      </div>
-      {!rows.data && !rows.error && <div className="loading" role="status">Loading…</div>}
-      {rows.data && slice.length === 0 && (
-        <Sheet><EmptyState title={filtered ? "No repository matches" : "No repositories yet"}
-          action={filtered ? <button type="button" className="btn" onClick={() => { setTab("all"); setQ(""); setProject(""); setHost(""); setLanguage(""); }}>Clear the filters</button>
-            : <LinkButton href="/projects/new" kind="pri">Add a repository</LinkButton>}>
-          {filtered ? "Change or clear the filters to see more." : "Connect a Git host, import repositories or make a new one, and it is listed here."}
-        </EmptyState></Sheet>
-      )}
-      {slice.length > 0 && (
-        <div className="rl-list" role="table" aria-label="Repositories">
-          <div className="rl-head" role="row">
-            <div role="columnheader">Repository</div><div role="columnheader">{unit ? "In this project" : "Project"}</div><div role="columnheader">{T("Last {run}")}</div>
-            <div role="columnheader">Open PRs</div><div role="columnheader">Last change</div><div role="columnheader">Status</div><div role="columnheader"><span className="visually-hidden">Follow</span></div>
-          </div>
-          {slice.map((r) => <Row key={rowName(r) + r.host} r={r} unit={unit} onStar={() => star(r)} />)}
-        </div>
-      )}
-      {rows.data && (
-        <nav className="rl-pager" aria-label="Pages">
-          <span className="rl-count" role="status">{shown.length === 0 ? "No repositories" : `Showing ${(at - 1) * PAGE_SIZE + 1} to ${Math.min(at * PAGE_SIZE, shown.length)} of ${shown.length} repositories`}</span>
-          {pages > 1 && <>
-            <button type="button" className="btn btn-sm" disabled={at <= 1} onClick={() => setPage(at - 1)} aria-label="Previous page">‹</button>
-            <span>Page {at} of {pages}</span>
-            <button type="button" className="btn btn-sm" disabled={at >= pages} onClick={() => setPage(at + 1)} aria-label="Next page">›</button>
-          </>}
-        </nav>
-      )}
+      <ListHeader
+        title={unit ? `${projectName} · Repositories` : "Repositories"}
+        description={unit ? T("The repositories filed in this {unit}. Add more with Assign repositories.") : "Every repository you can see, across all Projects, hosted here or on a connected Git host."}
+        primary={primary} more={more} />
+      <ErrorBox error={error} />
+      <ListToolbar noun="repositories" tabs={tabDefs.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] }))} tab={view.tab} tabHref={view.tabHref} onTab={view.setTab}
+        q={view.q} onQ={view.setQ} filters={filters} onFilter={view.setFilter} sorts={SORTS.map((s) => ({ id: s.id, label: s.label }))} sort={view.sort} onSort={view.setSort} />
+      {refused.length > 0 && <p className="rl-refused" role="status">{refused.map(([n, v]) => `“${v}” is not a ${n} here`).join("; ")}, so all are shown.</p>}
+      <ListBody noun="repositories" loading={rows.loading} loaded={!!rows.data} error={rows.error} onRetry={rows.reload} count={shown.length} narrowed={searched} onClear={view.clear} empty={empty}>
+        <ListRows noun="repositories" label="Repositories" nameHeader="Repository" columns={columns} items={page.slice} rowKey={(r) => rowName(r) + r.host}
+          name={(r) => <Link href={rowHref(r)}>{rowName(r)}</Link>}
+          lines={(r) => [r.description, [r.language, hostLabel(r.host), r.pipelines > 0 ? `${r.pipelines} pipeline${r.pipelines === 1 ? "" : "s"}` : "", inventoryOn && r.cmdb_id ? `Inventory id ${r.cmdb_id}` : "", r.visibility, r.archived ? "archived" : ""].filter(Boolean).join(" · ")]}
+          tile={() => <Icon name="code" />}
+          star={(r) => <button type="button" className="rl-star" aria-pressed={r.starred} aria-label={`${r.starred ? "Unstar" : "Star"} ${rowName(r)}`} title={r.starred ? "Starred" : "Star"} onClick={() => star(r)}>{r.starred ? "★" : "☆"}</button>}
+          menu={(r) => <RowMenu label="⋮" caret={false} ariaLabel={`More for ${rowName(r)}`} entries={menuFor(r)} />} />
+      </ListBody>
+      {rows.data && <Pager noun="repositories" at={page.at} pages={page.pages} from={page.from} to={page.to} total={page.total} onPage={view.setPage} />}
       {creating && <NewRepository onClose={() => setCreating(false)} onMade={(path) => { setCreating(false); navigate(`/repositories/${path}`); }} />}
-    </div>
-  );
-}
-
-function Row({ r, onStar, unit }: { r: RepoRow; onStar: () => void; unit?: string }) {
-  const st = rowStatus(r);
-  const name = rowName(r);
-  return (
-    <div className="rl-row" role="row">
-      <div className="rl-name" role="cell">
-        <Link href={rowHref(r)}>{name}</Link>
-        <div className="rl-meta">{r.language ? `${r.language} · ` : ""}{r.host}{r.cmdb_id ? ` · CMDB ${r.cmdb_id}` : ""}{r.visibility ? ` · ${r.visibility}` : ""}{r.archived ? " · archived" : ""}</div>
-      </div>
-      <div role="cell">{unit
-        ? (isShared(r, unit) ? <span className="rl-tag">shared · home in {homeOf(r) || "no project"}</span> : <span className="rl-tag home">home</span>)
-        : <>{r.project ? <Link href={`/units/${encodeURIComponent(r.project)}`} className="rl-tag home">{r.project_name || r.project}</Link> : <span className="rl-tag">unassigned</span>}
-          {(r.projects ?? []).filter((p) => p !== r.project).map((p) => <Link key={p} href={`/units/${encodeURIComponent(p)}`} className="rl-tag">+ {p}</Link>)}</>}</div>
-      <div role="cell">
-        {r.last
-          ? <><Status state={stateOf(r.last.status as RunStatus)} /> <Link href={`/runs/${r.last.id}`}>#{r.last.number} {r.last.status}</Link></>
-          : <span className="faint">{r.name ? "no Flights yet" : "not connected"}</span>}
-      </div>
-      <div role="cell"><b>{r.path ? r.open_pulls : "—"}</b></div>
-      <div role="cell" className="faint">{r.updated_at > 0 ? ago(r.updated_at) : "—"}{r.last?.actor ? ` · ${r.last.actor}` : ""}</div>
-      <div role="cell"><span className={`vchip ${st.state === "idle" ? "" : st.state}`}>{st.word}</span></div>
-      <div role="cell"><button type="button" className="rl-star" aria-pressed={r.starred} aria-label={`${r.starred ? "Stop following" : "Follow"} ${name}`} title={r.starred ? "Starred" : "Star"} onClick={onStar}>{r.starred ? "★" : "☆"}</button></div>
     </div>
   );
 }

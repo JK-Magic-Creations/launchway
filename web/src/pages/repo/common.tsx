@@ -13,8 +13,9 @@ import { ActionPicture, type ActionIcon } from "./icons";
 import { useMe, canOperate } from "../../auth";
 import { StartDialog } from "../../components/StartRun";
 import { Dialog } from "../../kit/Dialog";
+import { StateChip } from "../../kit/Status";
 import { repoListApi, rowFavorite } from "../../repoListApi";
-import { recordVisit, rowStatus } from "../../repoListLogic";
+import { recordVisit, standing } from "../../repoListLogic";
 import { CloneBox } from "../Repositories";
 import { useLinked, useProject, useProjectRuns } from "./linked";
 import "../../styles/code.css";
@@ -118,7 +119,7 @@ export function RepoHeader({ path }: { path: string }) {
     projectsApi.list().then((l) => { if (live) setMayAssign(!!l.may_manage); }).catch(() => undefined);
     return () => { live = false; };
   }, [unfiled]);
-  const st = row ? rowStatus(row) : null;
+  const st = row ? standing(row) : null;
   const star = async () => {
     if (!row) return;
     const on = !row.starred;
@@ -129,7 +130,7 @@ export function RepoHeader({ path }: { path: string }) {
   return (
     <header className="phead repo-head">
       <div className="t">
-        <h1>{name} {st && <span className={`vchip ${st.state === "idle" ? "" : st.state}`}>{st.word}</span>}</h1>
+        <h1>{name} {st && <StateChip state={st.state}>{st.word}</StateChip>}</h1>
         <p className="sentence repo-facts">
           {row?.project ? <Link href={`/units/${encodeURIComponent(row.project)}`} className="rl-tag home">{row.project_name || row.project}</Link>
             : linked.loaded ? <><span className="rl-tag">No Project</span>{mayAssign && <a href="/units/organize" onClick={onLink} className="rl-assign" aria-label={`Assign ${name} to a Project`}>Assign</a>}</> : null}
