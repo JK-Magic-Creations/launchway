@@ -294,7 +294,7 @@ func (s *Service) Webhook(ctx context.Context, name string, r *http.Request) (De
 	}
 	if hookID != "" {
 		// A signed delivery, a test one too, is the proof that the hook works.
-		if _, err := engstore.MarkHookVerified(ctx, s.st.DB(), hook.ID, msOf(s.now())); err != nil {
+		if _, err := s.st.Rows().MarkHookVerified(s.st.Scope(ctx), hook.ID, msOf(s.now())); err != nil {
 			return Delivery{}, err
 		}
 	}
@@ -409,7 +409,7 @@ func (s *Service) QuietFlights(ctx context.Context, cutoff time.Time) ([]Flight,
 		if !c.Enabled {
 			continue
 		}
-		if at, ok, err := s.fl.OutsideLastDelivery(c.ID); err != nil {
+		if at, ok, err := s.fl.OutsideLastDelivery(ctx, c.ID); err != nil {
 			return nil, err
 		} else if ok && time.UnixMilli(at).After(cutoff) {
 			continue
@@ -450,7 +450,7 @@ func (s *Service) LastDelivery(ctx context.Context, name string) (time.Time, boo
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	at, ok, err := s.fl.OutsideLastDelivery(c.ID)
+	at, ok, err := s.fl.OutsideLastDelivery(ctx, c.ID)
 	return time.UnixMilli(at).UTC(), ok, err
 }
 

@@ -267,7 +267,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.Handle("/", s.ui())
 	s.mux = mux
-	return s.requestIDs(s.requestMetrics(s.recoverer(s.hsts(securityHeaders(s.baseRouting(s.splitOrigin(s.registryMiddleware(s.gitAlias(routed(mux)))), s.splitOrigin(routed(mux))))))))
+	return s.requestIDs(s.requestMetrics(s.recoverer(s.hsts(securityHeaders(s.baseRouting(s.splitOrigin(s.registryMiddleware(s.gitAlias(routed(mux)))), s.splitOrigin(s.gitAlias(routed(mux)))))))))
 }
 
 // ---- shutting down ----

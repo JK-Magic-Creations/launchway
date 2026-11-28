@@ -74,8 +74,27 @@ func baseAware(pattern string) bool {
 		return true
 	case path == "/api/v1/variables" || strings.HasPrefix(path, "/api/v1/variables/"), path == "/api/v1/projects/{name}/variables":
 		return true
+	case isGitRoute(pattern):
+		// Git over HTTP: the repository is found in the Organization the address names, so a clone, a fetch, a push and a
+		// ref listing against another Organization's repository is answered as one that does not exist.
+		return true
+	case path == "/api/v1/repositories", path == "/api/v1/repositories/{owner}/{name}":
+		return true
+	case path == "/api/v1/repository-trash" || strings.HasPrefix(path, "/api/v1/repository-trash/"):
+		return true
+	case path == "/api/v1/user/ssh-keys" || strings.HasPrefix(path, "/api/v1/user/ssh-keys/"):
+		return true
+	case strings.HasPrefix(path, "/api/v1/repositories/{owner}/{name}/deploy-keys"):
+		return true
 	}
 	return false
+}
+
+// liveRequest says whether a request is for the Organization the server runs on (the default one): the jobs and the
+// installation's own lists that are not Organization-scoped yet (project watchers, token repository lists, work
+// items) are only touched for it.
+func (s *Server) liveRequest(r *http.Request) bool {
+	return s.baseScope(r) == s.Engine.LiveScope()
 }
 
 // baseGate refuses, with the uniform not-found answer, a request for another Organization on a route that is not

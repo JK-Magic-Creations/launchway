@@ -26,6 +26,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge/refrules"
 	"github.com/jk-magic-creations/launchway/internal/forge/sshkeys"
 	"github.com/jk-magic-creations/launchway/internal/keyring"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 const viaSSH = "ssh"
@@ -150,8 +151,26 @@ func (s *Server) pushPolicy(c gitCaller, repo forge.Repository) func(context.Con
 // sshHandler is the application side of the SSH server.
 type sshHandler struct{ s *Server }
 
+// scopeFor is the Organization an SSH connection is for, from the user name the client connected as ("git" is the
+// default Organization, "git+<label>" the one with that label). An Organization that cannot be named is refused as an
+// unknown key is.
+func (h sshHandler) scopeFor(ctx context.Context) (store.Scope, error) {
+	switch {
+	case h.s.Router != nil:
+		return h.s.Router.ScopeForSSHUser(ctx, gitssh.UserFrom(ctx))
+	case h.s.Engine.Bases().Multi():
+		return store.Scope{}, store.ErrNotFound
+	}
+	return h.s.Engine.LiveScope(), nil
+}
+
 func (h sshHandler) Authenticate(ctx context.Context, key ssh.PublicKey, remote string) (gitssh.Identity, error) {
 	s := h.s
+	sc, err := h.scopeFor(ctx)
+	if err != nil {
+		return gitssh.Identity{}, errors.New("unknown key")
+	}
+	ctx = store.WithScope(ctx, sc)
 	k, err := s.Forge.Keys.ByFingerprint(ctx, ssh.FingerprintSHA256(key))
 	if err != nil {
 		return gitssh.Identity{}, errors.New("unknown key")
@@ -159,13 +178,13 @@ func (h sshHandler) Authenticate(ctx context.Context, key ssh.PublicKey, remote 
 	if k.Expired(s.Now()) {
 		return gitssh.Identity{}, fmt.Errorf("the key %s has expired", k.Name)
 	}
-	c := gitCaller{sshKey: k.Fingerprint}
+	c := gitCaller{sshKey: k.Fingerprint, base: sc}
 	switch k.Kind {
 	case sshkeys.Deploy:
 		kc := k
 		c.deploy, c.user = &kc, "deploy key "+k.Name
 	default:
-		c.id = &identity{User: k.Owner, Groups: k.Groups, Via: viaSSH}
+		c.id = &identity{User: k.Owner, Groups: k.Groups, Via: viaSSH, base: sc}
 		c.user = k.Owner
 	}
 	return gitssh.Identity{Name: c.user, Fingerprint: k.Fingerprint, Data: struct {
@@ -174,7 +193,12 @@ func (h sshHandler) Authenticate(ctx context.Context, key ssh.PublicKey, remote 
 	}{c, k.ID}}, nil
 }
 
-func (h sshHandler) AuthenticatePrincipals(_ context.Context, principals []string, cert *ssh.Certificate, _ string) (gitssh.Identity, error) {
+func (h sshHandler) AuthenticatePrincipals(ctx context.Context, principals []string, cert *ssh.Certificate, _ string) (gitssh.Identity, error) {
+	// The authorities that sign certificates are the installation's: their principals are the default Organization's
+	// people, never another Organization's.
+	if sc, err := h.scopeFor(ctx); err != nil || sc != h.s.Engine.LiveScope() {
+		return gitssh.Identity{}, errors.New("certificates are not accepted here")
+	}
 	if len(principals) == 0 || strings.TrimSpace(principals[0]) == "" {
 		return gitssh.Identity{}, errors.New("the certificate names no principal")
 	}
@@ -192,6 +216,7 @@ type sshCaller = struct {
 
 func (h sshHandler) Used(ctx context.Context, id gitssh.Identity, remote string) {
 	if d, ok := id.Data.(sshCaller); ok && d.keyID != "" {
+		ctx = store.WithScope(ctx, d.base)
 		if err := h.s.Forge.Keys.Touch(ctx, d.keyID, remote, h.s.Now()); err != nil {
 			h.s.Log.Warn("recording that an SSH key was used", "err", err)
 		}
@@ -206,6 +231,9 @@ func (h sshHandler) Serve(ctx context.Context, sess gitssh.Session, cmd gitssh.C
 	s := h.s
 	d, _ := sess.Identity.Data.(sshCaller)
 	c := d.gitCaller
+	if c.base.Valid() {
+		ctx = store.WithScope(ctx, c.base) // everything below finds repositories, rules and keys in this Organization only
+	}
 	say := func(format string, a ...any) { fmt.Fprintf(sess.Err, "Launchway: "+format+"\n", a...) }
 	q := gitReq{svc: cmd.Service, class: repoRead, path: repoSubject(splitPath(cmd.Path))}
 	if cmd.Service == githttp.ReceivePack {

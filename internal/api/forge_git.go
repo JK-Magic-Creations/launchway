@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge/githttp"
 	"github.com/jk-magic-creations/launchway/internal/forge/sshkeys"
 	"github.com/jk-magic-creations/launchway/internal/metrics"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/work"
 )
 
@@ -109,6 +110,7 @@ type gitCaller struct {
 	deploy *sshkeys.Key         // a repository's deploy key (SSH only)
 	pipe   *githttp.DeployClaim // a deploy step's own credential (HTTP only)
 	sshKey string               // the fingerprint of the key an SSH caller used
+	base   store.Scope          // the Organization an SSH connection is for
 	user   string
 }
 

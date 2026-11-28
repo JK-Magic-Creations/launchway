@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
@@ -87,9 +88,9 @@ func (e *Engine) PutOutsideSummaryComment(project string, number int, key string
 }
 
 // OutsideLastDelivery is when a connection last received a webhook delivery (Unix ms).
-func (e *Engine) OutsideLastDelivery(connection string) (int64, bool, error) {
+func (e *Engine) OutsideLastDelivery(ctx context.Context, connection string) (int64, bool, error) {
 	if !e.knows(schemaHosts) {
 		return 0, false, nil
 	}
-	return store.LastDeliveryAt(e.db, connection)
+	return e.wall.forge.LastDeliveryAt(e.ScopeOf(ctx), connection)
 }

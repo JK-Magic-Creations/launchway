@@ -19,6 +19,7 @@ type wallState struct {
 	config    *store.Config
 	variables *store.Variables
 	keys      *store.Keys
+	forge     *store.Forge
 }
 
 // dbxConn lets the store run on the engine's database handle, so its
@@ -53,7 +54,7 @@ func (e *Engine) openWall(multi bool) error {
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
 	keys.Schema = func() int { return e.schema }
-	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys}
+	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys, forge: store.NewForge(env)}
 	if !multi {
 		return nil
 	}
@@ -62,6 +63,9 @@ func (e *Engine) openWall(multi bool) error {
 		return err
 	}
 	if err := env.ContractSettingsKeys(ctx, schemaWallSettings); err != nil {
+		return err
+	}
+	if err := env.ContractGitKeys(ctx, schemaWallGit); err != nil {
 		return err
 	}
 	if err := env.EnsureRLS(ctx); err != nil {
@@ -80,6 +84,30 @@ func (e *Engine) Bases() *store.Registry { return e.wall.registry }
 
 // VariableRows is the store of variables set at levels; every method takes a Scope from Bases().
 func (e *Engine) VariableRows() *store.Variables { return e.wall.variables }
+
+// ForgeRows is the store of the Git hosting core (connections, repositories, events, deliveries, hooks, old addresses,
+// the trash, SSH keys); every method takes a Scope.
+func (e *Engine) ForgeRows() *store.Forge { return e.wall.forge }
+
+// ScopeOf is the Organization the work of a context is for: the one a request was routed to (store.ScopeFrom) or, while
+// there is one Organization, the default one. With several on and none resolved there is none, and the store refuses
+// it: a job that has no request says whose it is with LiveContext.
+func (e *Engine) ScopeOf(ctx context.Context) store.Scope {
+	if sc, ok := store.ScopeFrom(ctx); ok {
+		return sc
+	}
+	if e.wall.registry.Multi() {
+		return store.Scope{}
+	}
+	return e.scope0()
+}
+
+// LiveContext is ctx for work that is the running server's own and not a request's (starting the Git storage,
+// maintenance, mirror syncs): it acts for the Organization the server runs on, the default one, until the run engine
+// and the jobs move to scopes of their own (stages S2 and S8).
+func (e *Engine) LiveContext(ctx context.Context) context.Context {
+	return store.WithScope(ctx, e.scope0())
+}
 
 // Identity is the store of people, sessions and tokens; every method takes a
 // Scope from Bases().

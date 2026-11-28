@@ -41,7 +41,14 @@ func (h *Hosting) NoteDeleted(ctx context.Context, id, by string) error {
 
 // TrashList lists the deleted repositories.
 func (h *Hosting) TrashList(ctx context.Context) ([]forge.TrashedRepository, error) {
-	return h.Forge.TrashList(ctx, h.Connection.ID, h.TrashRetention())
+	conn, err := h.Provider.ConnectionOf(ctx)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return h.Forge.TrashList(ctx, conn.ID, h.TrashRetention())
 }
 
 // TrashGet finds one deleted repository by its ID.

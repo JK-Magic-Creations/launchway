@@ -199,9 +199,11 @@ var doors = map[string][]string{
 	"ScopeForHandle": {},
 	// The router: the Organization a request is for, from the address it came to (stage S8). Only the middleware.
 	"ScopeForRequest": {"internal/api/base_routing.go"},
+	// Git over SSH: the Organization from the user name the client connected as. Only the SSH handler.
+	"ScopeForSSHUser": {"internal/api/forge_ssh.go"},
 	// A background job acting in a named Base, and the loop over all of them.
 	"ServiceScope": {},
-	"ForEachBase":  {"internal/settings/service_status.go"},
+	"ForEachBase":  {"internal/settings/service_status.go", "internal/forge/hosting/hosting.go"},
 }
 
 // TestScopeDoorsAreCalledOnlyFromTheirFiles lists who may obtain a Scope.

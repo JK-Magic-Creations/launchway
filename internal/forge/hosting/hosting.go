@@ -31,6 +31,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge/webhooks"
 	"github.com/jk-magic-creations/launchway/internal/gitexec"
 	"github.com/jk-magic-creations/launchway/internal/sealing"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ConnectionName is the name of the connection of kind launchway, made when
@@ -111,6 +112,8 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
+	// Starting the storage and the server's own connection is the running server's work, for the Organization it runs on.
+	ctx = o.Engine.LiveContext(ctx)
 	v, err := CheckGit(ctx)
 	if err != nil {
 		return nil, err
@@ -169,7 +172,7 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 	pullSvc := pulls.NewService(pulls.NewStore(o.Engine.Database()), sto, o.Log)
 	po.Pulls = pullSvc // the provider answers for proposals with the pull-request service
 	prov := launchway.New(conn, fs, sto, po)
-	fk := &forks.Service{Repos: prov.Repositories(), ByID: fs.Repository, Git: sto, DB: o.Engine.Database(), Log: o.Log}
+	fk := &forks.Service{Repos: prov.Repositories(), ByID: fs.Repository, Git: sto, DB: o.Engine.Database(), Rows: fs, Log: o.Log}
 	pullSvc.SameNetwork = fk.SameNetwork
 	ms.SetCreator(prov.Repositories())
 	db := o.Engine.Database()
@@ -198,7 +201,11 @@ func (h *Hosting) Resolve(ctx context.Context, path string) (forge.Repository, e
 // retired or abandoned, verify a sample, and evict old caches. Each server
 // does its own; the storage's leases keep two from repacking one repository.
 func (h *Hosting) Start(ctx context.Context) {
-	h.Mirrors.Start(ctx)
+	// The server's own jobs (mirror syncs, outside hooks, pull request sweeps) act for the Organization the server runs
+	// on until they move to scopes of their own; the storage maintenance below goes through every Organization.
+	live := h.o.Engine.LiveContext(ctx)
+	h.Mirrors.Start(live)
+	ctx = live
 	go h.Hooks.Run(ctx)
 	go h.sweepPulls(ctx)
 	every := h.o.Every
@@ -222,6 +229,21 @@ func (h *Hosting) Start(ctx context.Context) {
 // Maintain runs one round over every live repository. verify adds the
 // integrity check (re-reading packs against their SHA-256).
 func (h *Hosting) Maintain(ctx context.Context, verify bool) {
+	if err := h.o.Engine.Bases().ForEachBase(ctx, func(sc istore.Scope) error {
+		h.maintainBase(istore.WithScope(ctx, sc), verify)
+		return nil
+	}); err != nil {
+		h.log.Warn("hosting maintenance: walking the Organizations", "err", err)
+	}
+	if h.o.CacheBytes > 0 {
+		if _, err := h.Store.EvictCaches(h.o.CacheBytes); err != nil {
+			h.log.Warn("hosting maintenance: evicting caches", "err", err)
+		}
+	}
+}
+
+// maintainBase is one round over one Organization's live repositories.
+func (h *Hosting) maintainBase(ctx context.Context, verify bool) {
 	page, err := h.Provider.Repositories().List(ctx, "")
 	if err != nil {
 		h.log.Warn("hosting maintenance: listing repositories", "err", err)
@@ -245,11 +267,6 @@ func (h *Hosting) Maintain(ctx context.Context, verify bool) {
 		}
 	}
 	h.PurgeExpired(ctx)
-	if h.o.CacheBytes > 0 {
-		if _, err := h.Store.EvictCaches(h.o.CacheBytes); err != nil {
-			h.log.Warn("hosting maintenance: evicting caches", "err", err)
-		}
-	}
 }
 
 // Purge removes a repository that is in the trash for good, by the one removal path (TrashPurge, which the

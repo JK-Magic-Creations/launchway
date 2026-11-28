@@ -12,7 +12,6 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
 	"github.com/jk-magic-creations/launchway/internal/gitexec"
-	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Bounds of what a template is turned into.
@@ -24,7 +23,7 @@ const (
 
 // SetTemplate marks a repository as a template, or not.
 func (s *Service) SetTemplate(ctx context.Context, id string, on bool) error {
-	return store.SetTemplate(ctx, s.DB, id, on)
+	return s.Rows.Rows().SetTemplate(s.Rows.Scope(ctx), id, on)
 }
 
 // Manifest reads .launchway/template.yaml at the tip of a template's default

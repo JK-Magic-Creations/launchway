@@ -79,6 +79,19 @@ var Tables = []Table{
 	{Name: "encryption_deks", Class: Scoped},
 	{Name: "encryption_base_keks", Class: Scoped},
 
+	// Base, Stage S3: the Git hosting core (schema 81).
+	{Name: "forge_connections", Class: Scoped},
+	{Name: "forge_repositories", Class: Scoped},
+	{Name: "forge_events", Class: Scoped},
+	{Name: "forge_deliveries", Class: Scoped},
+	{Name: "outside_hooks", Class: Scoped},
+	{Name: "repo_aliases", Class: Scoped},
+	{Name: "repo_trash", Class: Scoped},
+	{Name: "ssh_keys", Class: Scoped},
+
+	// Base, Stage S5: an Organization's ceilings and its weight in the share of the Runners (schema 81).
+	{Name: "base_limits", Class: Scoped},
+
 	// Base: the inventory of Projects (schemas 77 to 79).
 	{Name: "business_applications", Class: Scoped},
 	{Name: "project_services", Class: Scoped},
@@ -113,8 +126,6 @@ var Tables = []Table{
 	{Name: "release_downloads", Class: Pending, Stage: "S2", Why: "release id"},
 	{Name: "tag_rules", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "flight_badges", Class: Pending, Stage: "S2", Why: "project name"},
-	{Name: "repo_aliases", Class: Pending, Stage: "S3", Why: "repo_id"},
-	{Name: "repo_trash", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "repo_languages", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "repo_contributors", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "work_reactions", Class: Pending, Stage: "S4", Why: "work item or comment"},
@@ -166,11 +177,6 @@ var Tables = []Table{
 	{Name: "policy_waiver_events", Class: Pending, Stage: "S2", Why: "waiver"},
 
 	// Pending S3: Git hosting, pull requests, Git connections.
-	{Name: "forge_connections", Class: Pending, Stage: "S3", Why: "connection name (unique installation-wide)"},
-	{Name: "forge_repositories", Class: Pending, Stage: "S3", Why: "connection and path"},
-	{Name: "forge_deliveries", Class: Pending, Stage: "S3", Why: "connection"},
-	{Name: "outside_hooks", Class: Pending, Stage: "S3", Why: "connection"},
-	{Name: "forge_events", Class: Pending, Stage: "S3", Why: "installation-wide sequence"},
 	{Name: "repo_refs", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "repo_packs", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "repo_generation", Class: Pending, Stage: "S3", Why: "repo_id"},
@@ -190,7 +196,6 @@ var Tables = []Table{
 	{Name: "pull_reviews", Class: Pending, Stage: "S3", Why: "pull request"},
 	{Name: "pull_revisions", Class: Pending, Stage: "S3", Why: "pull request"},
 	{Name: "pull_runs", Class: Pending, Stage: "S3", Why: "pull request and run"},
-	{Name: "ssh_keys", Class: Pending, Stage: "S3", Why: "owner name; fingerprint unique installation-wide"},
 	{Name: "owner_fork_settings", Class: Pending, Stage: "S3", Why: "owner name"},
 
 	// Pending S4: settings, variables, keys.

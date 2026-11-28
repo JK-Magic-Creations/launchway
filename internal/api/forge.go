@@ -268,7 +268,9 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request, in repoUpda
 		return
 	}
 	if renamedFrom != "" {
-		s.tokensFollowRename(renamedFrom, got)
+		if s.liveRequest(r) {
+			s.tokensFollowRename(renamedFrom, got)
+		}
 		s.emitRepository(ctx, identityFrom(r).User, got, "renamed", map[string]string{"old_path": renamedFrom})
 	}
 	s.writeRepo(w, r, http.StatusOK, got)
@@ -286,7 +288,9 @@ func (s *Server) deleteRepo(w http.ResponseWriter, r *http.Request) {
 		if s.Forge.Trash != nil {
 			_ = s.Forge.Trash.NoteDeleted(r.Context(), gone.ID, identityFrom(r).User)
 		}
-		s.tokensForgetRepo(gone)
+		if s.liveRequest(r) {
+			s.tokensForgetRepo(gone)
+		}
 		s.emitRepository(r.Context(), identityFrom(r).User, gone, "deleted", nil)
 	}
 	w.WriteHeader(http.StatusNoContent)

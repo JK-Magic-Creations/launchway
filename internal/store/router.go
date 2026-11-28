@@ -101,6 +101,25 @@ func (rt *Router) ScopeForRequest(ctx context.Context, host, path string) (Scope
 	return sc, path, nil
 }
 
+// ScopeForSSHUser is the door of Git over SSH: the Organization an SSH connection is for, from the user name the client
+// connected as. With one Organization it is always the default one. With several, "git+<label>" is the Organization with
+// that label (an unknown, suspended or reserved label is refused as an unknown key is, after the same lookup) and any
+// other user name, "git" the usual, is the default Organization, as it was before there were several.
+func (rt *Router) ScopeForSSHUser(ctx context.Context, user string) (Scope, error) {
+	if !rt.reg.Multi() {
+		return rt.reg.DefaultScope(), nil
+	}
+	label, ok := strings.CutPrefix(strings.ToLower(user), "git+")
+	if !ok {
+		return rt.reg.DefaultScope(), nil
+	}
+	sc, err := rt.reg.ScopeForHandle(ctx, labelOrDecoy(label, true))
+	if err != nil || label == "" {
+		return Scope{}, ErrNotFound
+	}
+	return sc, nil
+}
+
 // labelOrDecoy keeps the cost of an address that cannot name an Organization the same as one that does: it
 // is looked up like any other, finds nothing, and gets the same answer.
 func labelOrDecoy(label string, ok bool) string {

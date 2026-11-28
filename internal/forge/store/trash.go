@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/forge"
-	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // The trash of hosted repositories: who deleted one and when (the statements are in internal/store), the list with
@@ -15,12 +14,12 @@ import (
 
 // NoteTrashed records who moved a repository to the trash.
 func (s *Store) NoteTrashed(ctx context.Context, id, by string) error {
-	return istore.RecordTrash(ctx, s.db, id, ms(s.now()), by)
+	return s.rows.RecordTrash(s.scope(ctx), id, ms(s.now()), by)
 }
 
 // ForgetTrashNote drops the note of a repository that was restored.
 func (s *Store) ForgetTrashNote(ctx context.Context, id string) error {
-	return istore.ClearTrash(ctx, s.db, id)
+	return s.rows.ClearTrash(s.scope(ctx), id)
 }
 
 // TrashList lists a connection's deleted repositories with their notes, oldest deletion first. The Path of each is
@@ -30,7 +29,7 @@ func (s *Store) TrashList(ctx context.Context, connection string, retention time
 	if err != nil {
 		return nil, err
 	}
-	notes, err := istore.TrashRows(ctx, s.db)
+	notes, err := s.rows.TrashRows(s.scope(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +77,7 @@ func (s *Store) RestoreRepositoryAs(ctx context.Context, id, home, name string, 
 	if !InTrash(r) {
 		return fmt.Errorf("%w: repository %s is not in the trash", forge.ErrInvalid, id)
 	}
-	rows, err := istore.TrashRows(ctx, s.db)
+	rows, err := s.rows.TrashRows(s.scope(ctx))
 	if err != nil {
 		return err
 	}
@@ -98,7 +97,7 @@ func (s *Store) RestoreRepositoryAs(ctx context.Context, id, home, name string, 
 	if err := s.MoveRepository(ctx, id, home, name, path, clone); err != nil {
 		return err
 	}
-	return istore.ClearTrash(ctx, s.db, id)
+	return s.rows.ClearTrash(s.scope(ctx), id)
 }
 
 // BeginPurge marks the removal of a trashed repository as begun, so that one that stops half way is found again.
@@ -110,16 +109,16 @@ func (s *Store) BeginPurge(ctx context.Context, id string) error {
 	if !InTrash(r) {
 		return fmt.Errorf("%w: repository %s is not in the trash", forge.ErrInvalid, id)
 	}
-	return istore.MarkPurgeStarted(ctx, s.db, id, ms(s.now()))
+	return s.rows.MarkPurgeStarted(s.scope(ctx), id, ms(s.now()))
 }
 
 // UnfinishedPurges lists repositories whose removal began and did not finish.
 func (s *Store) UnfinishedPurges(ctx context.Context) ([]string, error) {
-	return istore.PurgingRepositories(ctx, s.db)
+	return s.rows.PurgingRepositories(s.scope(ctx))
 }
 
 // DeleteRepositoryRows removes a trashed repository's own rows and the repository itself (after its Git storage went).
 func (s *Store) DeleteRepositoryRows(ctx context.Context, id string) error {
-	_, err := istore.DeleteRepoRows(ctx, s.db, id, TrashPrefix)
+	_, err := s.rows.DeleteRepoRows(s.scope(ctx), id)
 	return err
 }

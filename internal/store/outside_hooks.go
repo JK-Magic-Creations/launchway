@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -18,11 +16,6 @@ import (
 type HookSealer interface {
 	Seal(ctx context.Context, row string, plain []byte) (string, error)
 	Open(ctx context.Context, row, stored string) ([]byte, error)
-}
-
-// CtxRowQueryer reads one row with a context.
-type CtxRowQueryer interface {
-	QueryRow(ctx context.Context, q string, args ...any) *sql.Row
 }
 
 // HookRow is one row of outside_hooks. The secret is not part of it.
@@ -77,13 +70,37 @@ func decodeSecrets(v string) HookSecrets {
 	return s
 }
 
+// sealerFor seals and opens a hook's secrets for a row under the Organization's own keys when the sealer can
+// (internal/sealing's Box; every Organization but the default one has its own keys, the default one's stay under the
+// installation's), so that a secret sealed for one Organization does not open for another.
+func sealerFor(s HookSealer, sc Scope) rowSealer { return rowSealer{s, sc} }
+
+type rowSealer struct {
+	s  HookSealer
+	sc Scope
+}
+
+func (r rowSealer) seal(ctx context.Context, row string, plain []byte) (string, error) {
+	if o, ok := r.s.(orgSealer); ok {
+		return o.SealIn(ctx, BindingOrg(r.sc), row, plain)
+	}
+	return r.s.Seal(ctx, row, plain)
+}
+
+func (r rowSealer) open(ctx context.Context, row, stored string) ([]byte, error) {
+	if o, ok := r.s.(orgSealer); ok {
+		return o.OpenIn(ctx, BindingOrg(r.sc), row, stored)
+	}
+	return r.s.Open(ctx, row, stored)
+}
+
 // PutHook writes the row of a repository's hook, sealing sec (when not nil) for the row; a row that exists is
 // replaced, keeping its ID and, when sec is nil, its secrets. The caller gives the ID it will use for a new row.
-func PutHook(ctx context.Context, x CtxExecer, seal HookSealer, h HookRow, sec *HookSecrets) error {
+func (f *Forge) PutHook(ctx context.Context, sc Scope, seal HookSealer, h HookRow, sec *HookSecrets) error {
 	sealed := ""
 	if sec != nil {
 		var err error
-		if sealed, err = seal.Seal(ctx, h.ID, []byte(sec.encode())); err != nil {
+		if sealed, err = sealerFor(seal, sc).seal(ctx, h.ID, []byte(sec.encode())); err != nil {
 			return err
 		}
 	}
@@ -91,18 +108,40 @@ func PutHook(ctx context.Context, x CtxExecer, seal HookSealer, h HookRow, sec *
 	if sec != nil {
 		keep = `excluded.secret_sealed`
 	}
-	_, err := x.Exec(ctx, `INSERT INTO outside_hooks(id, connection_id, repo_path, state, reason, host_hook_id, host_extra, secret_sealed, events, fails, created_at, verified_at, rekeyed_at, checked_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(connection_id, repo_path) DO UPDATE SET state = excluded.state, reason = excluded.reason, host_hook_id = excluded.host_hook_id,
-		host_extra = excluded.host_extra, secret_sealed = `+keep+`, events = excluded.events, fails = excluded.fails, verified_at = excluded.verified_at,
-		rekeyed_at = excluded.rekeyed_at, checked_at = excluded.checked_at`,
-		h.ID, h.ConnectionID, h.Repository, h.State, h.Reason, h.HostHookID, h.HostExtra, sealed, h.Events, h.Fails, h.CreatedAt, h.VerifiedAt, h.RekeyedAt, h.CheckedAt)
-	return err
+	return f.env.Do(sc, true, func(q *Q) error {
+		_, err := q.Exec(`INSERT INTO outside_hooks(base_id, id, connection_id, repo_path, state, reason, host_hook_id, host_extra, secret_sealed, events, fails, created_at, verified_at, rekeyed_at, checked_at)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(base_id, connection_id, repo_path) DO UPDATE SET state = excluded.state, reason = excluded.reason, host_hook_id = excluded.host_hook_id,
+			host_extra = excluded.host_extra, secret_sealed = `+keep+`, events = excluded.events, fails = excluded.fails, verified_at = excluded.verified_at,
+			rekeyed_at = excluded.rekeyed_at, checked_at = excluded.checked_at`,
+			q.Base(), h.ID, h.ConnectionID, h.Repository, h.State, h.Reason, h.HostHookID, h.HostExtra, sealed, h.Events, h.Fails, h.CreatedAt, h.VerifiedAt, h.RekeyedAt, h.CheckedAt)
+		return err
+	})
+}
+
+func (f *Forge) hooks(sc Scope, where string, args ...any) ([]HookRow, error) {
+	var out []HookRow
+	err := f.env.Do(sc, false, func(q *Q) error {
+		rows, err := q.Query(`SELECT `+hookCols+` FROM outside_hooks WHERE base_id = ? `+where, append([]any{q.Base()}, args...)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			h, err := scanHook(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, h)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // HookOf returns the hook of a repository of a connection; false when there is none.
-func HookOf(ctx context.Context, q CtxQueryer, connection, repo string) (HookRow, bool, error) {
-	hs, err := queryHooks(ctx, q, `WHERE connection_id = ? AND repo_path = ?`, connection, repo)
+func (f *Forge) HookOf(sc Scope, connection, repo string) (HookRow, bool, error) {
+	hs, err := f.hooks(sc, `AND connection_id = ? AND repo_path = ?`, connection, repo)
 	if err != nil || len(hs) == 0 {
 		return HookRow{}, false, err
 	}
@@ -110,8 +149,8 @@ func HookOf(ctx context.Context, q CtxQueryer, connection, repo string) (HookRow
 }
 
 // HookByID returns a hook by its ID; false when there is none.
-func HookByID(ctx context.Context, q CtxQueryer, id string) (HookRow, bool, error) {
-	hs, err := queryHooks(ctx, q, `WHERE id = ?`, id)
+func (f *Forge) HookByID(sc Scope, id string) (HookRow, bool, error) {
+	hs, err := f.hooks(sc, `AND id = ?`, id)
 	if err != nil || len(hs) == 0 {
 		return HookRow{}, false, err
 	}
@@ -119,62 +158,54 @@ func HookByID(ctx context.Context, q CtxQueryer, id string) (HookRow, bool, erro
 }
 
 // HooksOfConnection lists the hooks of a connection, by repository.
-func HooksOfConnection(ctx context.Context, q CtxQueryer, connection string) ([]HookRow, error) {
-	return queryHooks(ctx, q, `WHERE connection_id = ? ORDER BY repo_path`, connection)
+func (f *Forge) HooksOfConnection(sc Scope, connection string) ([]HookRow, error) {
+	return f.hooks(sc, `AND connection_id = ? ORDER BY repo_path`, connection)
 }
 
-// AllHooks lists every hook, by connection and repository.
-func AllHooks(ctx context.Context, q CtxQueryer) ([]HookRow, error) {
-	return queryHooks(ctx, q, `ORDER BY connection_id, repo_path`)
-}
-
-func queryHooks(ctx context.Context, q CtxQueryer, where string, args ...any) ([]HookRow, error) {
-	rows, err := q.Query(ctx, `SELECT `+hookCols+` FROM outside_hooks `+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []HookRow
-	for rows.Next() {
-		h, err := scanHook(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
+// AllHooks lists every hook of the Organization, by connection and repository.
+func (f *Forge) AllHooks(sc Scope) ([]HookRow, error) {
+	return f.hooks(sc, `ORDER BY connection_id, repo_path`)
 }
 
 // HookSecretsOf opens the secrets of a hook.
-func HookSecretsOf(ctx context.Context, q CtxRowQueryer, seal HookSealer, id string) (HookSecrets, error) {
+func (f *Forge) HookSecretsOf(ctx context.Context, sc Scope, seal HookSealer, id string) (HookSecrets, error) {
 	var sealed string
-	err := q.QueryRow(ctx, `SELECT secret_sealed FROM outside_hooks WHERE id = ?`, id).Scan(&sealed)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := f.env.Do(sc, false, func(q *Q) error {
+		return q.QueryRow(`SELECT secret_sealed FROM outside_hooks WHERE base_id = ? AND id = ?`, q.Base(), id).Scan(&sealed)
+	})
+	if isNoRows(err) {
 		return HookSecrets{}, fmt.Errorf("no hook %s", id)
 	}
 	if err != nil || sealed == "" {
 		return HookSecrets{}, err
 	}
-	b, err := seal.Open(ctx, id, sealed)
+	b, err := sealerFor(seal, sc).open(ctx, id, sealed)
 	if err != nil {
 		return HookSecrets{}, err
 	}
 	return decodeSecrets(string(b)), nil
 }
 
-// MarkHookVerified records the first signed delivery of a hook (and the state it makes it), and returns whether
-// this was the first.
-func MarkHookVerified(ctx context.Context, x CtxExecer, id string, at int64) (bool, error) {
-	res, err := x.Exec(ctx, `UPDATE outside_hooks SET verified_at = ?, state = 'active', reason = '', fails = 0 WHERE id = ? AND verified_at = 0`, at, id)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+// MarkHookVerified records the first signed delivery of a hook (and the state it makes it), and returns whether this
+// was the first.
+func (f *Forge) MarkHookVerified(sc Scope, id string, at int64) (bool, error) {
+	var first bool
+	err := f.env.Do(sc, true, func(q *Q) error {
+		res, err := q.Exec(`UPDATE outside_hooks SET verified_at = ?, state = 'active', reason = '', fails = 0 WHERE base_id = ? AND id = ? AND verified_at = 0`, at, q.Base(), id)
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		first = n > 0
+		return nil
+	})
+	return first, err
 }
 
 // DeleteHook removes a hook's row.
-func DeleteHook(ctx context.Context, x CtxExecer, id string) error {
-	_, err := x.Exec(ctx, `DELETE FROM outside_hooks WHERE id = ?`, id)
-	return err
+func (f *Forge) DeleteHook(sc Scope, id string) error {
+	return f.env.Do(sc, true, func(q *Q) error {
+		_, err := q.Exec(`DELETE FROM outside_hooks WHERE base_id = ? AND id = ?`, q.Base(), id)
+		return err
+	})
 }
