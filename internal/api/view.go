@@ -1,0 +1,242 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
+)
+
+// One meaning of "viewing", on the server. Every endpoint a dashboard widget reads takes the same query parameters
+// (view, unit, project, application, environment, pipeline, days), turns them into a rowFilter with viewFilter, and
+// applies the filter inside its query. The browser never filters by viewing.
+//
+//	Mine                  the person started the Flight or Launch, wrote its commit, or a Clearance waits on them
+//	My Projects           the row's Repository is in a Project the person belongs to: a role binding names them (or a
+//	                      group of theirs) on specific Repositories of the Project; a binding that covers every
+//	                      Repository does not count
+//	Everything I can see  anything the person may read
+//
+// All three narrow inside what the person may read: the filter never widens a list, and every endpoint still checks
+// read rights as before. A named entity the person cannot read answers exactly as one that does not exist.
+
+// Viewing choices, in the words of the API.
+const (
+	viewMine = "mine"
+	viewTeam = "team"
+	viewAll  = "all"
+)
+
+// errNoSuchEntity is the one answer for a Project, Repository, application or environment that does not exist and for
+// one the person may not read.
+var errNoSuchEntity = errors.New("no such thing here")
+
+// dashContext is what a dashboard hands every endpoint its widgets read.
+type dashContext struct {
+	Viewing     string // mine, team or all
+	Unit        string // Project (folder); the machine key is unit
+	Repository  string // Repository; the machine key is project
+	Application string
+	Environment string
+	Pipeline    string // a pipeline file of the Repository
+	Days        int
+}
+
+// readDashContext reads the parameters of the design's section 2.6. Nothing is required.
+func readDashContext(q url.Values) (dashContext, error) {
+	c := dashContext{Viewing: q.Get("view"), Unit: q.Get("unit"), Repository: q.Get("project"), Application: q.Get("application"),
+		Environment: q.Get("environment"), Pipeline: q.Get("pipeline")}
+	switch c.Viewing {
+	case "":
+		c.Viewing = viewAll
+	case viewMine, viewTeam, viewAll:
+	default:
+		return c, errors.New("view is one of mine, team, all")
+	}
+	if c.Pipeline != "" && c.Repository == "" {
+		return c, errors.New("pipeline needs project: the pipeline file is one of a Repository")
+	}
+	if v := q.Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 366 {
+			return c, errors.New("days is a number from 1 to 366")
+		}
+		c.Days = n
+	}
+	for _, v := range []string{c.Unit, c.Repository, c.Application, c.Environment, c.Pipeline} {
+		if len(v) > 200 {
+			return c, errors.New("a name is at most 200 characters")
+		}
+	}
+	return c, nil
+}
+
+// rowFilter is the viewing and the entity of a dashboard, worked out for one person: the Repositories rows may come
+// from (nil: any the person may read, already checked by the endpoint) and, for Mine, whose rows.
+type rowFilter struct {
+	Context dashContext
+	// Repos limits rows to these Repositories; nil says no limit beyond the person's own rights, empty says none.
+	Repos []string
+	// Mine limits rows to those the person started or wrote; User and Names say who that is.
+	Mine  bool
+	User  string
+	Names []string
+}
+
+// None says no row can pass.
+func (f rowFilter) None() bool { return f.Repos != nil && len(f.Repos) == 0 || f.Mine && f.User == "" }
+
+// Keeps says whether a Repository's rows may pass (the Mine rule is a row's own and is checked apart).
+func (f rowFilter) Keeps(repo string) bool { return f.Repos == nil || slices.Contains(f.Repos, repo) }
+
+// RunCond is the filter as conditions on a runs table (aliased or not), to join with AND.
+func (f rowFilter) RunCond(projectCol, actorCol, authorCol string) (string, []any) {
+	var parts []string
+	var args []any
+	if f.Repos != nil {
+		c, a := store.WhereIn(projectCol, f.Repos)
+		parts, args = append(parts, c), append(args, a...)
+	}
+	if f.Mine {
+		c, a := store.WhereMadeBy(actorCol, authorCol, f.User, f.Names)
+		parts, args = append(parts, c), append(args, a...)
+	}
+	if len(parts) == 0 {
+		return "", nil
+	}
+	return strings.Join(parts, " AND "), args
+}
+
+// namesOf are the names a commit may carry for the person.
+func namesOf(id *identity) []string {
+	var out []string
+	for _, n := range []string{id.Profile.Email, id.Profile.Name} {
+		if n = strings.TrimSpace(n); n != "" && n != id.User && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// memberRepositories are the Repositories in Projects the person belongs to: a Project is the person's when a role
+// binding names them (or a group of theirs) on specific Repositories of it. known is every Repository there is.
+func (s *Server) memberRepositories(id *identity, known []string) []string {
+	if id.User == "" || s.Auth == nil {
+		return []string{}
+	}
+	unit, _ := s.unitOf()
+	pol := s.policyOf(id)
+	mine := map[string]bool{}
+	for _, r := range known {
+		if u := unit[r]; u != "" && !mine[u] && pol.NamedOn(id.User, id.Groups, r) {
+			mine[u] = true
+		}
+	}
+	out := []string{}
+	for _, r := range known {
+		if u := unit[r]; u != "" && mine[u] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// viewFilter is the one function that says what a viewing and an entity mean for a person. It returns errNoSuchEntity
+// for a named Project, Repository, application or environment that is unknown or that the person may not read.
+func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
+	f := rowFilter{Context: c, User: id.User, Names: namesOf(id)}
+	readable, err := s.visibleProjects(id) // nil: everything
+	if err != nil {
+		return f, err
+	}
+	known, err := s.knownProjects()
+	if err != nil {
+		return f, err
+	}
+	// pool is what the person may read, as a sorted list; entities and the viewing only take away from it.
+	pool := readable
+	if pool == nil {
+		pool = known
+	}
+	// restricted says some narrowing was made, so that "all of it" stays nil.
+	restricted := readable != nil
+	narrow := func(names []string) {
+		restricted = true
+		keep := map[string]bool{}
+		for _, n := range names {
+			keep[n] = true
+		}
+		out := []string{}
+		for _, p := range pool {
+			if keep[p] {
+				out = append(out, p)
+			}
+		}
+		pool = out
+	}
+	if c.Repository != "" {
+		if !slices.Contains(pool, c.Repository) {
+			return f, errNoSuchEntity
+		}
+		narrow([]string{c.Repository})
+	}
+	if c.Unit != "" {
+		unit, _ := s.unitOf()
+		var in []string
+		for _, p := range pool {
+			if unit[p] == c.Unit {
+				in = append(in, p)
+			}
+		}
+		if len(in) == 0 {
+			return f, errNoSuchEntity
+		}
+		narrow(in)
+	}
+	if c.Application != "" || c.Environment != "" {
+		repos, err := s.Engine.LaunchRepositories(c.Application, c.Environment)
+		if err != nil {
+			return f, err
+		}
+		narrow(repos)
+		if len(pool) == 0 {
+			// Nothing the person may read launches there: said as it is said of a name that exists nowhere.
+			return f, errNoSuchEntity
+		}
+	}
+	switch c.Viewing {
+	case viewTeam:
+		narrow(s.memberRepositories(id, pool))
+	case viewMine:
+		f.Mine = true
+	}
+	if restricted {
+		sort.Strings(pool)
+		f.Repos = pool
+	}
+	return f, nil
+}
+
+// viewFilterOf reads the context of a request and works out its filter; on failure it has answered.
+func (s *Server) viewFilterOf(w http.ResponseWriter, r *http.Request) (rowFilter, bool) {
+	c, err := readDashContext(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return rowFilter{}, false
+	}
+	f, err := s.viewFilter(identityFrom(r), c)
+	switch {
+	case errors.Is(err, errNoSuchEntity):
+		writeErr(w, http.StatusNotFound, "there is no such Project, Repository, application or environment here")
+		return f, false
+	case err != nil:
+		s.fail(w, err)
+		return f, false
+	}
+	return f, true
+}

@@ -5,6 +5,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 func (s *Server) stepLogs(w http.ResponseWriter, r *http.Request) {
@@ -79,21 +80,13 @@ func (s *Server) decide(approve bool) http.HandlerFunc {
 			return
 		}
 		setAudit(r, r.PathValue("id")+"/"+r.PathValue("step"), "")
-		// An approval that names a deployment needs the role on its
-		// environment too.
-		if env, err := s.Engine.EnvironmentOf(r.PathValue("id"), r.PathValue("step"), ""); err != nil {
+		// An approval that names a deployment needs the role on its environment too.
+		if msg, err := s.environmentRefusal(identityFrom(r), r.PathValue("id"), r.PathValue("step")); err != nil {
 			s.fail(w, err)
 			return
-		} else if env != "" {
-			project, err := s.Engine.RunProject(r.PathValue("id"))
-			if err != nil {
-				s.fail(w, err)
-				return
-			}
-			if msg := s.envRefusal(identityFrom(r), project, env); msg != "" {
-				writeErr(w, http.StatusForbidden, msg)
-				return
-			}
+		} else if msg != "" {
+			writeErr(w, http.StatusForbidden, msg)
+			return
 		}
 		id := identityFrom(r)
 		d, err := s.Engine.DecideAs(r.PathValue("id"), r.PathValue("step"), approve, engine.Decider{Actor: id.User, Groups: id.Groups, Emails: emailsOf(id)}, in.Comment)
@@ -105,26 +98,111 @@ func (s *Server) decide(approve bool) http.HandlerFunc {
 	}
 }
 
-func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Engine.Approvals()
+// environmentRefusal is why the person may not decide at this step because of the environment its Launch goes to, or "".
+// decide and the list of Clearances both ask it, so the list never offers what the decision would refuse.
+func (s *Server) environmentRefusal(id *identity, runID, stepID string) (string, error) {
+	env, err := s.Engine.EnvironmentOf(runID, stepID, "")
+	if err != nil || env == "" {
+		return "", err
+	}
+	project, err := s.Engine.RunProject(runID)
 	if err != nil {
-		s.fail(w, err)
+		return "", err
+	}
+	return s.envRefusal(id, project, env), nil
+}
+
+// decisionRights says, for one Clearance, why the person may not approve it and why they may not reject it ("" is: they
+// may). It makes the checks of the web layer (the operator role, the role on the environment) and then asks
+// engine.MayDecide, which runs the checks of the decision itself, so this and the decision cannot disagree.
+func (s *Server) decisionRights(id *identity, a engine.Approval) (approve, reject string) {
+	if !s.authorize(id, auth.Operate, a.Project) {
+		const m = "You need the operator role here."
+		return m, m
+	}
+	if msg, err := s.environmentRefusal(id, a.RunID, a.StepID); err != nil {
+		return reasonOf(err), reasonOf(err)
+	} else if msg != "" {
+		return capital(msg), capital(msg)
+	}
+	ap, rj := s.Engine.MayDecide(a.RunID, a.StepID, engine.Decider{Actor: id.User, Groups: id.Groups, Emails: emailsOf(id)})
+	return reasonOf(ap), reasonOf(rj)
+}
+
+// reasonOf is an error of the engine as a sentence for a person: without the word of its kind.
+func reasonOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	m := err.Error()
+	for _, p := range []string{"not allowed: ", "conflict: ", "invalid: ", "not found: "} {
+		m = strings.TrimPrefix(m, p)
+	}
+	return capital(m)
+}
+
+func capital(m string) string {
+	if m == "" {
+		return m
+	}
+	return strings.ToUpper(m[:1]) + m[1:]
+}
+
+// approvalRow is a Clearance as the list gives it: with whether the caller may approve it and may reject it, and why not.
+type approvalRow struct {
+	engine.Approval
+	MayApprove bool   `json:"may_approve"`
+	MayReject  bool   `json:"may_reject"`
+	ApproveWhy string `json:"approve_why,omitempty"`
+	RejectWhy  string `json:"reject_why,omitempty"`
+	WaitsOnMe  bool   `json:"waits_on_me"`
+}
+
+// decisionRowsCap is how many Clearances a list checks one by one (each reads its Flight): the first, newest first.
+const decisionRowsCap = 200
+
+// listApprovals is GET /api/v1/approvals: the Clearances waiting that the caller may read, narrowed by the viewing and
+// the entity of the dashboard (view, unit, project, application, environment). Each says whether it waits on the caller.
+// view=mine lists the ones that wait on them: the ones they may approve.
+func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
+	f, ok := s.viewFilterOf(w, r)
+	if !ok {
 		return
 	}
 	id := identityFrom(r)
-	out := list[:0]
-	protected := map[string]bool{}
-	for _, e := range s.Engine.Environments() {
-		protected[e.Name] = e.Protected
-	}
-	for _, a := range list {
-		if s.authorize(id, auth.Read, a.Project) {
-			if len(out) < 100 { // the first ones are the ones a page shows
+	out := []approvalRow{}
+	if !f.None() || (f.Mine && f.User != "") {
+		list, err := s.Engine.Approvals()
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		protected := map[string]bool{}
+		for _, e := range s.Engine.Environments() {
+			protected[e.Name] = e.Protected
+		}
+		for _, a := range list {
+			if !s.authorize(id, auth.Read, a.Project) || !f.Keeps(a.Project) {
+				continue
+			}
+			if len(out) < decisionRowsCap {
 				if env, err := s.Engine.EnvironmentOf(a.RunID, a.StepID, ""); err == nil && env != "" {
 					a.Environment, a.Protected = env, protected[env]
 				}
+				if f.Context.Environment != "" && a.Environment != f.Context.Environment {
+					continue
+				}
 			}
-			out = append(out, a)
+			row := approvalRow{Approval: a}
+			if len(out) < decisionRowsCap {
+				row.ApproveWhy, row.RejectWhy = s.decisionRights(id, a)
+				row.MayApprove, row.MayReject = row.ApproveWhy == "", row.RejectWhy == ""
+				row.WaitsOnMe = row.MayApprove
+			}
+			if f.Mine && !row.WaitsOnMe {
+				continue
+			}
+			out = append(out, row)
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

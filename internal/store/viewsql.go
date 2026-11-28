@@ -1,0 +1,86 @@
+package store
+
+import "strings"
+
+// The pieces of SQL that the dashboard's viewing filter adds to the queries behind the widgets (runs, Launches,
+// Clearances, findings). They are fragments of a WHERE clause for the engine's list queries to join with AND, so the
+// filter is part of the query and never a loop over everything in Go. The rule they express is written once, in
+// internal/api/view.go; the fragments are only its translation.
+
+// maxMarks is the most `?` in one IN list: far under SQLite's and PostgreSQL's limits of bound values per statement.
+const maxMarks = 500
+
+// WhereIn is "col IN (...)" for these values, split into several lists joined by OR when there are many, so that the
+// number of bound values stays inside what the databases accept. An empty list matches nothing.
+func WhereIn(col string, vals []string) (string, []any) {
+	if len(vals) == 0 {
+		return "1 = 0", nil
+	}
+	var parts []string
+	args := make([]any, 0, len(vals))
+	for i := 0; i < len(vals); i += maxMarks {
+		end := min(i+maxMarks, len(vals))
+		parts = append(parts, col+" IN ("+marks(end-i)+")")
+		for _, v := range vals[i:end] {
+			args = append(args, v)
+		}
+	}
+	if len(parts) == 1 {
+		return parts[0], args
+	}
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
+// WhereMadeBy is "the run was started by this person or its commit was written by one of the names they are known by"
+// for the columns of a runs table (or an alias of it). No names matches nothing.
+func WhereMadeBy(actorCol, authorCol, user string, names []string) (string, []any) {
+	if user == "" {
+		return "1 = 0", nil
+	}
+	if len(names) == 0 {
+		return actorCol + " = ?", []any{user}
+	}
+	args := []any{user}
+	for _, n := range names {
+		args = append(args, n)
+	}
+	return "(" + actorCol + " = ? OR " + authorCol + " IN (" + marks(len(names)) + "))", args
+}
+
+// WhereRunMadeBy is WhereMadeBy for a table that points at its run: the rows whose run it is.
+func WhereRunMadeBy(runCol, user string, names []string) (string, []any) {
+	cond, args := WhereMadeBy("actor", "author", user, names)
+	return runCol + " IN (SELECT id FROM runs WHERE " + cond + ")", args
+}
+
+// LaunchRepositories lists the Repositories that have a Launch to this application and/or environment (either may be
+// empty for any), so that a dashboard narrowed to an application or an environment can narrow every list to them. It
+// runs on the engine's connection until the Flight tables move into the store.
+func LaunchRepositories(q Queryer, application, environment string, limit int) ([]string, error) {
+	query := `SELECT DISTINCT project FROM deployments WHERE 1 = 1`
+	var args []any
+	if application != "" {
+		query += ` AND application = ?`
+		args = append(args, application)
+	}
+	if environment != "" {
+		query += ` AND environment = ?`
+		args = append(args, environment)
+	}
+	query += ` ORDER BY project LIMIT ?`
+	args = append(args, limit)
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

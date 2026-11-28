@@ -24,18 +24,24 @@ func (e *Engine) Decide(runID, stepID string, approve bool, actor, comment strin
 	return err
 }
 
-// markVerifyByPerson decides a verification waiting for a person (on_inconclusive:
-// pause) like an approval: approving marks it passed.
-func (c *cmd) markVerifyByPerson(stepID string, def *pipeline.Step, approve bool, actor, comment string) error {
+// verifyRefusal is why a person may not mark a paused verification with this outcome, or nil.
+func (c *cmd) verifyRefusal(stepID string, def *pipeline.Step, outcome, actor string) error {
 	s := c.st.Steps[stepID]
 	if s.Status != StepWaitingS || s.WaitKind != WaitVerify {
 		return fmt.Errorf("%w: %s is not waiting for a decision (it is %s)", ErrConflict, stepID, s.Status)
 	}
+	return c.overrideRefusal(def, actor, outcome)
+}
+
+// markVerifyByPerson decides a verification waiting for a person (on_inconclusive:
+// pause) like an approval: approving marks it passed.
+func (c *cmd) markVerifyByPerson(stepID string, def *pipeline.Step, approve bool, actor, comment string) error {
+	s := c.st.Steps[stepID]
 	outcome := "failed"
 	if approve {
 		outcome = "passed"
 	}
-	if err := c.overrideRefusal(def, actor, outcome); err != nil {
+	if err := c.verifyRefusal(stepID, def, outcome, actor); err != nil {
 		return err
 	}
 	reason := nonEmpty(comment, "decided on the approvals page")

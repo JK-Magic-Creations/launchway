@@ -301,3 +301,19 @@ func (p *Policy) BindingsOn(project string) []Binding {
 	}
 	return out
 }
+
+// NamedOn reports whether a binding names this person (or one of their groups) on specific Repositories and covers
+// project among them. A binding that covers every Repository (no list, or a bare "*") does not count: it says who may
+// see everything, not which Repositories someone works in. It is what "My Projects" is built from.
+func (p *Policy) NamedOn(user string, groups []string, project string) bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.bindings {
+		b := &p.bindings[i]
+		if b.Role > NoRole && len(b.Projects) > 0 && !slices.Contains(b.Projects, "*") && b.applies(user, groups) && b.covers(project) {
+			return true
+		}
+	}
+	return false
+}

@@ -91,21 +91,33 @@ func (c *cmd) approvalsNeeded(def *pipeline.Step) (int, string) {
 	return n, from
 }
 
-// decideApproval makes a decision on an approval step that is waiting.
-func (c *cmd) decideApproval(stepID string, def *pipeline.Step, approve bool, who Decider, comment string) (*Decision, error) {
+// approvalRefusal is why this person may not make this decision on the step now, or nil. It is the one place the rules of
+// an approval step are written: decideApproval asks it before deciding and MayDecide asks it to say, without deciding,
+// whether a Clearance waits on someone, so the list and the action cannot disagree.
+func (c *cmd) approvalRefusal(stepID string, def *pipeline.Step, approve bool, who Decider) error {
 	s := c.st.Steps[stepID]
 	actor := who.Actor
 	switch {
 	case s.Status != StepWaitingS:
-		return nil, fmt.Errorf("%w: %s is not waiting for a decision (it is %s)", ErrConflict, stepID, s.Status)
+		return fmt.Errorf("%w: %s is not waiting for a decision (it is %s)", ErrConflict, stepID, s.Status)
 	case c.now >= s.Deadline:
-		return nil, fmt.Errorf("%w: %s is no longer waiting: nobody decided within %s", ErrConflict, stepID, def.Timeout.Short())
+		return fmt.Errorf("%w: %s is no longer waiting: nobody decided within %s", ErrConflict, stepID, def.Timeout.Short())
 	case def.Approvers.Restricts() && !def.Approvers.Allows(actor, who.Groups):
-		return nil, fmt.Errorf("%w: only %s may decide %s", ErrForbidden, def.Approvers.Describe(), stepID)
+		return fmt.Errorf("%w: only %s may decide %s", ErrForbidden, def.Approvers.Describe(), stepID)
 	case approve && !c.st.selfApproval(c.e) && actor == c.st.Trigger.Actor:
-		return nil, fmt.Errorf("%w: %s started this run, so someone else must approve it (you may still reject it)", ErrForbidden, actor)
+		return fmt.Errorf("%w: %s started this run, so someone else must approve it (you may still reject it)", ErrForbidden, actor)
 	case approve && slices.ContainsFunc(s.Approvals, func(r ApprovalRecord) bool { return r.Actor == actor }):
-		return nil, fmt.Errorf("%w: %s has already approved %s; another person must approve it", ErrConflict, actor, stepID)
+		return fmt.Errorf("%w: %s has already approved %s; another person must approve it", ErrConflict, actor, stepID)
+	}
+	return nil
+}
+
+// decideApproval makes a decision on an approval step that is waiting.
+func (c *cmd) decideApproval(stepID string, def *pipeline.Step, approve bool, who Decider, comment string) (*Decision, error) {
+	s := c.st.Steps[stepID]
+	actor := who.Actor
+	if err := c.approvalRefusal(stepID, def, approve, who); err != nil {
+		return nil, err
 	}
 	p := Payload{Step: stepID, Attempt: s.Attempt, Actor: actor, Comment: comment}
 	if !approve {
