@@ -27,7 +27,7 @@ Star an item to make it a favorite. Favorites are yours: they show first on Home
 
 ## Finding anything
 
-Press **/** (or choose the search field in the top bar) to open the finder. Before you type it offers your favorites and what you opened lately. As you type it searches the pages and actions, the documentation (from the copy in the program, so it works offline) and, on the server, the Flights, repositories, folders, open pull requests and Sorties you may see, and, if you may manage access, the people: a Sortie is found by its number (`#412`), the start of its commit, or its branch, a pull request by its number or title. Results are ranked (exact name, then start of a name, then a word in it, then anywhere in it, then a near miss) and grouped by kind. The server only searches what you are allowed to read.
+Press **Ctrl K** (**Cmd K** on a Mac) or **/** (or choose the search field in the top bar) to open the finder. Before you type it offers your favorites and what you opened lately. As you type it searches the pages and actions, the documentation (from the copy in the program, so it works offline) and, on the server, the Flights, repositories, folders, open pull requests and Sorties you may see, and, if you may manage access, the people: a Sortie is found by its number (`#412`), the start of its commit, or its branch, a pull request by its number or title. Results are ranked (exact name, then start of a name, then a word in it, then anywhere in it, then a near miss) and grouped by kind. The server only searches what you are allowed to read.
 
 ## Layouts: a default for everyone, and your own
 

@@ -177,7 +177,7 @@ await journey("the code host of a project: with no connection the page says so a
 
 await journey("open Learn with the keyboard and search it", async (page) => {
   await open(page, "/");
-  await tabTo(page, /^Learn/);
+  await tabTo(page, /^(Learn|Flight school)/); // the last link before the person at the foot of the sidebar
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/learn/);
   await page.getByRole("heading", { level: 1 }).waitFor();
@@ -189,6 +189,14 @@ await journey("open Learn with the keyboard and search it", async (page) => {
 
 await journey("overlays: Escape closes a dialog, the user menu and the Wingman panel and returns focus to where it came from", async (page) => {
   await open(page, "/");
+  // The sidebar comes first in the tab order, so the person at its foot is reached before the search.
+  await tabTo(page, /sam\.rivera/);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), false);
+  assert.match((await active(page)).name, /sam\.rivera/);
+
   const bar = await tabTo(page, /What do you want to do/);
   assert.equal(bar.tag, "button");
   await page.keyboard.press("Enter");
@@ -196,17 +204,10 @@ await journey("overlays: Escape closes a dialog, the user menu and the Wingman p
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.match((await active(page)).name, /What do you want to do/, "focus returned to the search button");
-
-  await tabTo(page, /Signed in as/);
-  await page.keyboard.press("Enter");
-  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), true);
-  await page.keyboard.press("Escape");
-  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), false);
-  assert.match((await active(page)).name, /Signed in as/);
 });
 
 await journey("the help buttons are in the same place on every page, and do not move when the top bar's inbox link arrives", async (page) => {
-  const where = () => page.evaluate(() => ["learn", "guide"].map((a) => { const r = document.querySelector(`[data-act="${a}"]`)?.getBoundingClientRect(); return r ? Math.round(r.x / 4) + "," + Math.round(r.y) : "missing"; }).join(" "));
+  const where = () => page.evaluate(() => ["guide"].map((a) => { const r = document.querySelector(`[data-act="${a}"]`)?.getBoundingClientRect(); return r ? Math.round(r.x / 4) + "," + Math.round(r.y) : "missing"; }).join(" "));
   const seen = [];
   for (const p of ["/", "/activity", "/projects", "/settings", "/learn", `/runs/${runs.RUN_FAILED}`]) {
     await open(page, p);

@@ -180,6 +180,29 @@ steps:
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 500m, memory: 512Mi }
 
+  # The sidebar and Home in a real browser (web/e2e), against a throwaway server with demo data. The step image is
+  # Alpine, where Playwright's own Chromium (built for glibc) does not run: Alpine's Chromium is installed instead and
+  # named for the scripts, and it runs without the sandbox because the step is root in a container. The server needs
+  # git, curl and python3 for its demo data.
+  web-e2e:
+    description: Drive the sidebar and Home in a real browser
+    image: docker.io/library/node:24-alpine
+    needs: build-binary
+    run: |
+      apk add --no-cache chromium git curl python3
+      export npm_config_cache="$PWD/.cache/npm" LAUNCHWAY_A11Y_CHROME=/usr/bin/chromium LAUNCHWAY_E2E_NO_SANDBOX=1
+      (cd web && npm ci --no-audit --no-fund)
+      scripts/a11y-server.sh node web/e2e/run.mjs
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    cache:
+      - name: npm
+        paths: [.cache/npm]
+        key: { files: ["web/package-lock.json"], text: node-24 }
+        fallback: latest
+        max_age: 7d
+    resources: { cpu: 1, memory: 3Gi }
+    timeout: 15m
+
   # ---- the image ---------------------------------------------------------------------------
   # The image is built from the sources alone. The workspace by now also holds the steps' caches (Go
   # modules and build cache, npm) and node_modules, several gigabytes that the builder would never read
@@ -187,7 +210,7 @@ steps:
   image-context:
     description: Set the sources apart for the image build
     image: docker.io/library/golang:1.27
-    needs: [test, gate-pipeline, security-go, security-web]
+    needs: [test, gate-pipeline, security-go, security-web, web-e2e]
     when: { branch: main, changed: [ "**", "!docs/**", "!**/*.md" ] }
     run: |
       rm -rf build/context && mkdir -p build/context
