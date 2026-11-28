@@ -94,7 +94,7 @@ describe("event sources", () => {
   });
   it("keeps the event log reachable", async () => {
     const { page, ctx } = await open("/activity/events");
-    await page.getByRole("link", { name: "event sources" }).waitFor();
+    await page.locator("main").getByRole("link", { name: "event sources" }).waitFor();
     await ctx.close();
   });
 });
