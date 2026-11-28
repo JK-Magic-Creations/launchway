@@ -54,7 +54,13 @@ function lineRange(hash: string): [number, number] | null {
 /** LogView shows a step's output. New lines are appended without drawing the rest again; the view follows
  * the end until the person scrolls up (then it stays put and offers "Jump to latest"). While the step runs it
  * says "live" and when it last printed. Screen readers get a summary every ten seconds, not each line. */
-export function LogView({ lines, live, empty, dropped = 0, now: nowProp }: { lines: LogLine[]; live: boolean; empty: string; dropped?: number; now?: number }) {
+export function LogView({ lines, live, empty, dropped = 0, now: nowProp, toolbar }: { lines: LogLine[]; live: boolean; empty: string; dropped?: number; now?: number; toolbar?: boolean }) {
+  const [ts, setTs] = useState(false);
+  const [wrap, setWrap] = useState(false);
+  const [raw, setRaw] = useState(false);
+  const [find, setFind] = useState("");
+  const [closed, setClosed] = useState<Set<number>>(() => new Set());
+  const [hitAt, setHitAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
   const [window_, setWindow] = useState(WINDOW);
@@ -112,9 +118,44 @@ export function LogView({ lines, live, empty, dropped = 0, now: nowProp }: { lin
   const quiet = live && lastAt > 0 && now - lastAt > QUIET_MS;
   const silence = lastAt > 0 ? Math.max(0, Math.floor((now - lastAt) / 1000)) : 0;
 
+  const needle = find.trim().toLowerCase();
+  const hits = needle ? shown.filter((l) => l.text.toLowerCase().includes(needle)).map((l) => l.seq) : [];
+  const jump = (to: number) => {
+    if (!hits.length) return;
+    const i = (to + hits.length) % hits.length;
+    setHitAt(i); setFollow(false);
+    box.current?.querySelector(`[data-seq="${hits[i]}"]`)?.scrollIntoView?.({ block: "center" });
+  };
+  // A folded group (::group:: ... ::endgroup::) hides the lines inside it until it is opened.
+  const view: { l: LogLine; head: boolean; hidden: boolean }[] = [];
+  let open = -1;
+  for (const l of shown) {
+    const head = !raw && l.text.startsWith("::group::");
+    const end = !raw && l.text.startsWith("::endgroup::");
+    if (end) { open = -1; continue; }
+    view.push({ l, head, hidden: open >= 0 && closed.has(open) });
+    if (head) open = l.seq;
+  }
+  const flip = (seq: number) => setClosed((c) => { const n = new Set(c); if (n.has(seq)) n.delete(seq); else n.add(seq); return n; });
+  const when = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false });
   return (
     <div className="logwrap">
-      <div className="log" ref={box} onScroll={onScroll} role="log" aria-live="off" aria-label="Output">
+      {toolbar && (
+        <div className="logbar" role="toolbar" aria-label="Log tools">
+          <input type="search" aria-label="Find in this log" placeholder="Find in this log" value={find} onChange={(e) => { setFind(e.target.value); setHitAt(0); }}
+            onKeyDown={(e) => { if (e.key === "Enter") jump(hitAt + (e.shiftKey ? -1 : 1)); }} />
+          {needle && <><span className="faint small" role="status">{hits.length} {hits.length === 1 ? "match" : "matches"}</span>
+            <button type="button" className="btn btn-sm" onClick={() => jump(hitAt - 1)} disabled={!hits.length}>Previous</button>
+            <button type="button" className="btn btn-sm" onClick={() => jump(hitAt + 1)} disabled={!hits.length}>Next</button></>}
+          <button type="button" className="btn btn-sm" aria-pressed={ts} onClick={() => setTs(!ts)}>Timestamps</button>
+          <button type="button" className="btn btn-sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>Wrap</button>
+          <button type="button" className="btn btn-sm" aria-pressed={follow} onClick={() => setFollow(!follow)}>Follow</button>
+          <button type="button" className="btn btn-sm" aria-pressed={raw} onClick={() => setRaw(!raw)}>Raw</button>
+          <button type="button" className="btn btn-sm" disabled={!range} title={range ? "Copy the address of the chosen line" : "Choose a line number first"}
+            onClick={() => { void navigator.clipboard?.writeText(location.origin + location.pathname + location.search + hash).catch(() => undefined); }}>Copy link to line</button>
+        </div>
+      )}
+      <div className={"log" + (wrap ? " wrap" : "")} ref={box} onScroll={onScroll} role="log" aria-live="off" aria-label="Output">
         {dropped > 0 && (
           <p className="log-note">{dropped.toLocaleString()} earlier lines are not kept in this view to keep the page fast; all of them are in the full log, which the API and the command line serve.</p>
         )}
@@ -124,10 +165,12 @@ export function LogView({ lines, live, empty, dropped = 0, now: nowProp }: { lin
           </button>
         )}
         {shown.length === 0 && <div className="log-empty">{empty}</div>}
-        {shown.map((l) => (
-          <div key={l.seq} data-seq={l.seq} id={`L${l.seq}`} className={`ll ll-${l.stream}` + (range && l.seq >= range[0] && l.seq <= range[1] ? " ll-linked" : "")}>
+        {view.filter((v) => !v.hidden).map(({ l, head }) => (
+          <div key={l.seq} data-seq={l.seq} id={`L${l.seq}`} className={`ll ll-${l.stream}` + (range && l.seq >= range[0] && l.seq <= range[1] ? " ll-linked" : "") + (hits.includes(l.seq) ? " ll-hit" : "")}>
             <a className="ln" tabIndex={-1} href={`#L${l.seq}`} onClick={(e) => pick(e, l.seq)} aria-label={`Link to line ${l.seq}`}>{l.seq}</a>
-            <span className="lt">{renderAnsi(l.text)}</span>
+            {head && <button type="button" className="fold" aria-expanded={!closed.has(l.seq)} aria-label={`${closed.has(l.seq) ? "Open" : "Fold"} ${l.text.slice(9)}`} onClick={() => flip(l.seq)}>{closed.has(l.seq) ? "▸" : "▾"}</button>}
+            {ts && <span className="lts">{when(l.at)}</span>}
+            <span className="lt">{raw ? l.text.replace(/\x1b\[[0-9;]*m/g, "") /* eslint-disable-line no-control-regex */ : head ? l.text.slice(9) : renderAnsi(l.text)}</span>
           </div>
         ))}
         {live && (

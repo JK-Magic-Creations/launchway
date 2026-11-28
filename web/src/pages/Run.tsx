@@ -2,13 +2,15 @@ import { RunPullRequest } from "../components/RunPullRequest";
 import { RollbackBanner, RolledBackLine } from "../components/RollbackRun";
 import { EXPLAIN } from "../learn/links";
 import { LearnLink } from "../learn/LearnLink";
-import { RunHeader, storedDensity, saveDensity, type Density } from "../components/RunHeader";
+import { RunHeader, RunStats, storedDensity, saveDensity, type Density } from "../components/RunHeader";
 import { whyWaiting } from "../components/whyWaiting";
 import { UsageNote } from "../components/UsageNote";
 import type { StepUsage } from "../components/usageText";
 import { RerunButton, RerunFailedButton, RerunPicker } from "../components/Rerun";
 import { StepCauseView } from "../components/StepCause";
 import { RunFlowBanners } from "../components/RunFlow";
+import { ClearanceCard } from "../components/RunClearance";
+import { FlightSearch, LaunchesTab, OutlineTab, StepList } from "../components/RunSteps";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { setUrl, useViewTitle } from "../urlState";
 import { api, call, ApiError, type AttemptInputs, type DeploymentView, type InputVar, type LogLine, type RunDetail, type RunEvent, type RunPipelineText, type StepView } from "../api";
@@ -67,12 +69,12 @@ function stepFromURL(): string | null {
   return new URLSearchParams(location.search).get("step");
 }
 
-type Tab = "graph" | "tests" | "coverage" | "reports" | "images" | "verification" | "artifacts" | "security" | "policy" | "events" | "definition";
+type Tab = "steps" | "graph" | "launches" | "tests" | "coverage" | "reports" | "images" | "verification" | "artifacts" | "security" | "policy" | "events" | "definition";
 
 // tabFromURL is the tab named by ?tab= in the address.
 function tabFromURL(): Tab {
   const t = new URLSearchParams(location.search).get("tab");
-  return t === "tests" || t === "coverage" || t === "reports" || t === "images" || t === "verification" || t === "artifacts" || t === "security" || t === "policy" || t === "events" || t === "definition" ? t : "graph";
+  return t === "graph" || t === "launches" || t === "tests" || t === "coverage" || t === "reports" || t === "images" || t === "verification" || t === "artifacts" || t === "security" || t === "policy" || t === "events" || t === "definition" ? t : "steps";
 }
 
 // setQuery changes the address's query. Choosing a tab or a step is a history entry (Back returns to the one before);
@@ -106,14 +108,14 @@ function RunBody({ id }: { id: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTabState] = useState<Tab>(tabFromURL);
   const [testStep, setTestStepState] = useState(() => new URLSearchParams(location.search).get("tests_step") ?? "");
-  const setTab = useCallback((t: Tab) => { setTabState(t); setQuery({ tab: t === "graph" ? "" : t }); }, []);
+  const setTab = useCallback((t: Tab) => { setTabState(t); setQuery({ tab: t === "steps" ? "" : t }); }, []);
   // Back and Forward move between the tabs and steps that were chosen.
   useEffect(() => {
     const on = () => { setSelected(stepFromURL()); setTabState(tabFromURL()); };
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
   }, []);
-  useViewTitle(tab === "graph" ? terms().say(`{Run} ${id.slice(-6)}`) : `${tab[0].toUpperCase()}${tab.slice(1)} · run ${id.slice(-6)}`);
+  useViewTitle(tab === "steps" ? terms().say(`{Run} ${id.slice(-6)}`) : `${tab[0].toUpperCase()}${tab.slice(1)} · run ${id.slice(-6)}`);
   const setTestStep = useCallback((s: string) => { setTestStepState(s); setQuery({ tests_step: s }, "replace"); }, []);
   const [density, setDensity] = useState<Density>(storedDensity);
   const changeDensity = useCallback((d: Density) => { setDensity(d); saveDensity(d); }, []);
@@ -270,14 +272,14 @@ function RunBody({ id }: { id: string }) {
   const verifySteps = run.step_list.filter((s) => s.kind === "verify");
   const verifyFailed = verifySteps.filter((s) => s.status === "failed").length;
   const verifyWaiting = done ? undefined : verifySteps.find((s) => s.status === "waiting" && s.wait_kind === "verify");
-  const tabs: [Tab, string][] = [["graph", terms().say("Steps and the {run_log}")], ["tests", terms().say("{Debrief}")],
+  const tabs: [Tab, string][] = [["steps", "Steps and logs"], ["graph", "Graph"], ["tests", "Tests"],
     ...(declaresCoverage || tab === "coverage" ? [["coverage", "Coverage"] as [Tab, string]] : []),
     ...(declaresHTML || tab === "reports" ? [["reports", "Reports"] as [Tab, string]] : []),
     ...(images.length ? [["images", "Images"] as [Tab, string]] : []),
     ...(verifySteps.length ? [["verification", "Verification"] as [Tab, string]] : []),
-    ["security", "Security"], ["artifacts", terms().say("{Artifacts}")], ...(run.policy ? [["policy", "Policy"] as [Tab, string]] : []),
+    ["security", "Security"], ["artifacts", terms().say("{Artifacts}")], ["launches", terms().say("{Deploys}")], ...(run.policy ? [["policy", "Policy"] as [Tab, string]] : []),
     ["events", "Event log"], ["definition", "Pipeline"]];
-  const shownTab: Tab = (tab === "images" && !images.length) || (tab === "verification" && !verifySteps.length) ? "graph" : tab;
+  const shownTab: Tab = (tab === "images" && !images.length) || (tab === "verification" && !verifySteps.length) ? "steps" : tab;
 
   return (
     <div className={"page page-wide run-page dens-" + density}>
@@ -285,8 +287,10 @@ function RunBody({ id }: { id: string }) {
       <RunHeader run={run} now={now} done={done} live={live} density={density} onDensity={changeDensity} select={select} setTab={setTab}
         waitingStep={waitingStep} verifyWaiting={verifyWaiting} deploying={deploying} deployingPhase={deploying ? deployingPhase(run, deploying) : undefined}
         actions={<>
+          {mayRerun && run.step_list.length > 0 && <RerunButton run={run} step={run.step_list[0]} label="Re-run" />}
+          {mayOperate && done && run.status === "failed" && !run.needs_newer_server && !run.draft && <RerunFailedButton run={run} />}
           {mayOperate && !done && !run.cancel_requested && mayCancel && (
-            <button type="button" className="btn btn-danger-outline" disabled={busy} onClick={() => act(() => api.cancel(run.id))}>Cancel run</button>
+            <button type="button" className="btn btn-danger-outline" disabled={busy} onClick={() => act(() => api.cancel(run.id))}>Cancel</button>
           )}
           {mayOperate && (run.actions ?? []).filter((a) => a.available && ["run_next", "hold", "release"].includes(a.name)).map((a) => (
             <button key={a.name} type="button" className="btn" disabled={busy} onClick={() => act(() => call("POST", `/api/v1/runs/${run.id}/queue`, { action: a.name }))}>
@@ -367,17 +371,10 @@ function RunBody({ id }: { id: string }) {
       <ErrorBoundary name={P.t10} resetKey={run.id}><RunTrigger run={run} /></ErrorBoundary>
       <ErrorBoundary name="The variables in effect" resetKey={run.id}><RunVariables runId={run.id} /></ErrorBoundary>
 
-      {waitingStep && selected !== waitingStep.id && (
-        <div className="callout callout-wait">
-          <span><strong>{waitingStep.id}</strong> is waiting for {terms().lower("clearance")}: {waitingStep.message}</span>
-          <button type="button" className="btn" onClick={() => select(waitingStep.id)}>{mayOperate ? "Decide" : "View"}</button>
-        </div>
-      )}
-
       {verifyWaiting && selected !== verifyWaiting.id && (
         <div className="callout callout-wait">
           <span><strong>{verifyWaiting.id}</strong> {P.t11}</span>
-          <button type="button" className="btn" onClick={() => { select(verifyWaiting.id); setTab("graph"); }}>{mayOperate ? "Decide" : "View"}</button>
+          <button type="button" className="btn" onClick={() => { select(verifyWaiting.id); setTab("steps"); }}>{mayOperate ? "Decide" : "View"}</button>
         </div>
       )}
 
@@ -411,13 +408,20 @@ function RunBody({ id }: { id: string }) {
           {mayRerun && <RerunPicker run={run} />}
           {mayOperate && !run.needs_newer_server && !run.draft && !rerunTarget && <RerunFailedButton run={run} />}
           {mayRerun && run.step_list.length > 1 && <RerunButton run={run} step={run.step_list[0]} label="Re-run everything" />}
-          <BtnSm onClick={() => { select(firstFailed.id); setTab("graph"); }}>Open the log of {firstFailed.id}</BtnSm>
+          <BtnSm onClick={() => { select(firstFailed.id); setTab("steps"); }}>Open the log of {firstFailed.id}</BtnSm>
           {firstFailed.policy_blocked && <BtnSm onClick={() => setTab("policy")}>See the policy decision</BtnSm>}
         </>} />
       )}
 
-      <DeploymentSummary run={run} onSelect={(s) => { select(s); setTab("graph"); }} />
-      <VerificationSummaryRows list={verifications.list} onSelect={(s) => { select(s); setTab("graph"); }} />
+      <DeploymentSummary run={run} onSelect={(s) => { select(s); setTab("steps"); }} />
+      <VerificationSummaryRows list={verifications.list} onSelect={(s) => { select(s); setTab("steps"); }} />
+
+      <section className="sheet runline-sheet" aria-label={terms().say("The pipeline of this {run}")}>
+        <div className="sh-h"><h2>The pipeline</h2><div className="r"><SpanFaintSmall>{P.t17}</SpanFaintSmall></div></div>
+        <div className="sh-b"><Graph steps={loopView.steps} groups={run.graph.groups} selected={loopView.nodeOf(selected)} onSelect={(id) => { select(id); if (tab !== "steps") setTab("steps"); }} now={now} phases={phases} /></div>
+      </section>
+      {waitingStep && <ClearanceCard run={run} step={waitingStep} now={now} mayDecide={mayOperate} onDecided={() => load(true)} />}
+      <RunStats run={run} now={now} done={done} holding={!!waitingStep} />
 
       <div className="tabs" role="tablist">
         {tabs.map(([k, label]) => (
@@ -443,27 +447,29 @@ function RunBody({ id }: { id: string }) {
       </div>
 
       <ErrorBoundary name={`The ${shownTab} tab`} resetKey={shownTab + run.id}>
-      {shownTab === "graph" && (
-        <>
-          <section className="sheet runline-sheet" aria-label={terms().say("The pipeline of this {run}")}>
-            <div className="sh-h"><h2>The pipeline</h2><div className="r"><SpanFaintSmall>{P.t17}</SpanFaintSmall></div></div>
-            <div className="sh-b"><Graph steps={loopView.steps} groups={run.graph.groups} selected={loopView.nodeOf(selected)} onSelect={select} now={now} phases={phases} /></div>
-          </section>
-          {loop && <LoopPanel run={run} loop={loop} selected={selected} onSelect={select} />}
-          {step && (step.kind === "approval"
-            ? <ApprovalPanel run={run} step={step} now={now} mayDecide={mayOperate} rerun={mayRerun} />
-            : <StepPanel run={run} step={step} now={now} sink={logSink} rerun={mayRerun} verifications={verifications}
-              showTests={(s) => { setTestStep(s); setTab("tests"); }} showImages={() => setTab("images")} showPolicy={() => setTab("policy")} />)}
-        </>
+      {shownTab === "steps" && (
+        <div className="fl-split">
+          <StepList run={run} selected={loopView.nodeOf(selected)} onSelect={select} now={now} />
+          <div>
+            <FlightSearch run={run} onOpen={(s, seq) => { select(s); window.setTimeout(() => { location.hash = `#L${seq}`; }, 300); }} />
+            {loop && <LoopPanel run={run} loop={loop} selected={selected} onSelect={select} />}
+            {step && (step.kind === "approval"
+              ? <ApprovalPanel run={run} step={step} now={now} mayDecide={mayOperate} rerun={mayRerun} carded={waitingStep?.id === step.id} />
+              : <StepPanel run={run} step={step} now={now} sink={logSink} rerun={mayRerun} verifications={verifications}
+                showTests={(s) => { setTestStep(s); setTab("tests"); }} showImages={() => setTab("images")} showPolicy={() => setTab("policy")} />)}
+          </div>
+        </div>
       )}
+      {shownTab === "graph" && <OutlineTab run={run} now={now} onSelect={(id) => { select(id); setTab("steps"); }} />}
+      {tab === "launches" && <LaunchesTab run={run} />}
       {tab === "tests" && <TestsTab run={run} step={testStep} onStep={setTestStep}
         version={run.status + run.step_list.map((s) => s.status + s.attempt).join()} />}
       {tab === "coverage" && <CoverageTab run={run} version={run.status + run.step_list.map((s) => s.status + s.attempt).join()} />}
       {tab === "reports" && <ReportsTab run={run} version={run.status + run.step_list.map((s) => s.status + s.attempt).join()} />}
       {shownTab === "images" && <ImagesTab run={run} version={run.status + run.step_list.map((s) => s.status + s.attempt).join()}
-        onStep={(s) => { select(s); setTab("graph"); }} onShow={setTab} />}
+        onStep={(s) => { select(s); setTab("steps"); }} onShow={setTab} />}
       {shownTab === "verification" && <VerificationsTab run={run} list={verifications.list} error={verifications.error} reload={verifications.reload}
-        onStep={(s) => { select(s); setTab("graph"); }} />}
+        onStep={(s) => { select(s); setTab("steps"); }} />}
       {tab === "artifacts" && <ArtifactsTab run={run} version={run.status + run.step_list.map((s) => s.status + s.attempt).join()} />}
       {tab === "security" && <SecurityTab run={run} version={run.status + run.step_list.map((s) => s.status + s.attempt).join()} />}
       {tab === "policy" && <PolicyTab run={run} version={run.status + run.step_list.map((s) => s.status + s.attempt).join()} />}
@@ -610,7 +616,7 @@ function StepPanel({ run, step, now, sink, rerun, showTests, showImages, showPol
       )}
       {step.status === "failed" && following && !reused && <ExplainFailure run={run} step={step} />}
       {step.kind === "image" && <ImageResult run={run} step={step} showImages={showImages} />}
-      {!(deploys && step.attempt === 0) && step.kind !== "verify" && <LogView lines={lines} live={isLive} empty={empty} dropped={dropped} />}
+      {!(deploys && step.attempt === 0) && step.kind !== "verify" && <LogView lines={lines} live={isLive} empty={empty} dropped={dropped} toolbar />}
       <div className="stepinfo only-everything">
         {step.run && (
           <details>
@@ -673,7 +679,7 @@ function ImageResult({ run, step, showImages }: { run: RunDetail; step: StepView
 
 // ApprovalPanel shows an approval step: what it asks, the context to decide
 // in, and the decision, or the buttons to make one.
-function ApprovalPanel({ run, step, now, mayDecide, rerun }: { run: RunDetail; step: StepView; now: number; mayDecide: boolean; rerun: boolean }) {
+function ApprovalPanel({ run, step, now, mayDecide, rerun, carded }: { run: RunDetail; step: StepView; now: number; mayDecide: boolean; rerun: boolean; carded?: boolean }) {
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -745,7 +751,8 @@ function ApprovalPanel({ run, step, now, mayDecide, rerun }: { run: RunDetail; s
         {waiting && !mayDecide && (
           <PSub>{P.t27}{run.project} must decide this.</PSub>
         )}
-        {waiting && mayDecide && (
+        {waiting && mayDecide && carded && <PSub>Decide it in the {terms().lower("clearance")} card above the tabs.</PSub>}
+        {waiting && mayDecide && !carded && (
           <form className="approval-form" onSubmit={(e) => e.preventDefault()}>
             <LabelField>
               <span>Comment <SpanFaint>{P.t28}</SpanFaint></span>

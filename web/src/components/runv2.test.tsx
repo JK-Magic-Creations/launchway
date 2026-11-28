@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DeploymentView, RunDetail } from "../api";
 import { run, step } from "../test/fixtures";
 import { FailurePanel } from "./FailurePanel";
-import { RunHeader } from "./RunHeader";
+import { RunHeader, RunStats } from "./RunHeader";
 import { RunLine, stepStations } from "./RunLine";
 import { runSentence, whyWaiting } from "./whyWaiting";
 import { explainFailure } from "../guided/derive";
@@ -108,9 +108,10 @@ describe("the run header and its density", () => {
       onDensity={() => {}} select={() => {}} setTab={() => {}} actions={null} />
   );
   it("Summary shows the sentence and the band, and says what it hides", () => {
-    render(base("summary"));
+    render(<>{base("summary")}<RunStats run={detail([s("test", { status: "failed", exit_code: 1 })], { status: "failed", started_at: 1000, finished_at: 5000 })} now={NOW} done /></>);
     expect(screen.getByText("Flight #97 stopped at test.")).toBeInTheDocument();
     expect(screen.getByText("Took")).toBeInTheDocument();
+    expect(screen.getByText("Security")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Run details" })).not.toBeInTheDocument();
     expect(screen.getByText(/Choose Everything/)).toBeInTheDocument();
   });
