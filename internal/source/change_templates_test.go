@@ -41,16 +41,17 @@ func TestChangeTemplatesAreReadFromGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	src := change.TemplateSource{Library: "org", Version: "v1"}
+	src := change.TemplateSource{Library: "org", Version: v1}
 
 	l := m.LoadChangeTemplates(ctx, src)
 	if l.Refused != nil || l.Unreachable != nil || l.Commit != v1 || len(l.Templates) != 2 || l.Templates[0].Name != "image-only" || l.Templates[0].Repositories[0] != "shop*" {
 		t.Fatalf("%+v", l)
 	}
 	for _, c := range []struct{ version, want string }{
-		{"v2", "more.yaml: the condition of the standard change \"broken\""},
-		{"next", "next is a branch of org; pin standard changes to a tag or a full commit id"},
+		{bad, "more.yaml: the condition of the standard change \"broken\""},
+		{"next", "next is a branch of org; pin standard changes to a full commit id"},
 		{"v9", `the library org has no tag or commit "v9"`},
+		{"v1", "v1 is a tag of org; pin standard changes to a full commit id"},
 	} {
 		x := src
 		x.Version = c.version
@@ -75,7 +76,7 @@ func TestChangeTemplatesAreReadFromGit(t *testing.T) {
 		t.Fatalf("stored: %+v", list)
 	}
 	// A source that is refused leaves no standard change: nothing is widened by a file that cannot be read.
-	if err := eng.SetChangePolicy(change.Policy{Templates: &change.TemplateSource{Library: "org", Version: "v2"}}, "admin"); err != nil {
+	if err := eng.SetChangePolicy(change.Policy{Templates: &change.TemplateSource{Library: "org", Version: bad}}, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.RefreshChangeTemplates(ctx); err != nil {
