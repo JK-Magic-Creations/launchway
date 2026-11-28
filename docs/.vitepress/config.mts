@@ -211,6 +211,7 @@ export default defineConfig({
           { text: 'Pipelines', link: '/guide/pipelines' },
           { text: 'Triggers', link: '/guide/triggers' },
           { text: 'Queues and limits', link: '/guide/queues' },
+          { text: 'Scaling Stations', link: '/guide/scaling-stations' },
           { text: 'Events', link: '/guide/events' },
           { text: 'Event sources', link: '/guide/event-sources' },
           { text: 'Triggers on results', link: '/guide/result-triggers' },

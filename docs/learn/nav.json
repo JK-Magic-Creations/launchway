@@ -73,6 +73,7 @@
         "guide/pipelines",
         "guide/triggers",
         "guide/queues",
+        "guide/scaling-stations",
         "guide/events",
         "guide/event-sources",
         "guide/result-triggers",

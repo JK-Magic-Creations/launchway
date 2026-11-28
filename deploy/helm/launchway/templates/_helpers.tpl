@@ -144,6 +144,7 @@ database's URL is never a stored value: the servers build it from the Secret tha
 {{- end -}}
 {{- include "launchway.validateStorage" . -}}
 {{- include "launchway.validateAI" . -}}
+{{- include "launchway.validateStationScaling" . -}}
 {{- end -}}
 
 {{/* Checks of the model registry (ai.*) and of who may call models. */}}
@@ -214,6 +215,15 @@ owns may not appear in it.
 {{- if not (kindIs "invalid" .Values.tracing.sampleRatio) }}{{ $_ := set $tr "sample_ratio" (float64 .Values.tracing.sampleRatio) }}{{ end -}}
 {{- with .Values.tracing.viewerURLTemplate }}{{ $_ := set $tr "viewer_url_template" . }}{{ end -}}
 {{- $_ := set $config "observability" (dict "tracing" $tr) -}}
+{{- end -}}
+{{- /* The Station pool autoscaler is written only when it is on, so the file stays readable by the version before. */ -}}
+{{- if .Values.runner.stationScaling.enabled -}}
+{{- $ss := .Values.runner.stationScaling -}}
+{{- $pools := list -}}
+{{- range (include "launchway.stationScalingPools" . | fromJsonArray) -}}
+{{- $pools = append $pools (dict "name" .name "kind" .kind "target" .target "min" (int64 .min) "max" (int64 .max) "concurrency" (int64 .concurrency)) -}}
+{{- end -}}
+{{- $_ := set $config "station_scaling" (dict "enabled" true "namespace" .Release.Namespace "interval" (toString $ss.interval) "stable_window" (toString $ss.stableWindow) "pools" $pools) -}}
 {{- end -}}
 {{- /* Since schema 23 the file is bootstrap only: projects (and every other setting an
        administrator manages) are imported into the database once, by the first server that

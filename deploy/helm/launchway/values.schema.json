@@ -544,6 +544,8 @@
     "runner": {
       "type": "object",
       "properties": {
+        "queueScaling": {"type": "object", "properties": {"keda": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "pool": {"type": "string"}, "minReplicas": {"type": "integer", "minimum": 0}, "maxReplicas": {"type": "integer", "minimum": 1}, "threshold": {"type": ["integer", "string", "null"]}, "pollingInterval": {"type": "integer", "minimum": 1}, "cooldownPeriod": {"type": "integer", "minimum": 0}, "prometheus": {"type": "object", "properties": {"serverAddress": {"type": "string"}, "query": {"type": "string"}, "authenticationRef": {"type": "object"}}}, "behavior": {"type": "object"}}}}},
+        "stationScaling": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "minReplicas": {"type": "integer", "minimum": 0}, "maxReplicas": {"type": "integer", "minimum": 1}, "interval": {"type": "string", "pattern": "^[0-9]+(ms|s|m|h)$"}, "stableWindow": {"type": "string", "pattern": "^[0-9]+(ms|s|m|h)$"}, "pool": {"type": "string"}, "extraPools": {"$ref": "#/definitions/objectList"}}},
         "autoscaling": { "$ref": "#/definitions/autoscaling" },
         "enabled": { "type": "boolean" },
         "replicas": { "type": "integer", "minimum": 0 },

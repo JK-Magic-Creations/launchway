@@ -238,7 +238,8 @@ func TestRunnerChartSchema(t *testing.T) {
 	mr := mp["runner"].(map[string]any)["properties"].(map[string]any)
 	rr := rp["runner"].(map[string]any)["properties"].(map[string]any)
 	for k, v := range mr {
-		if k == "serverURL" {
+		// The server's own Station pool autoscaler runs in the server, so only the main chart has it.
+		if k == "serverURL" || k == "stationScaling" {
 			continue
 		}
 		if !reflect.DeepEqual(v, rr[k]) {

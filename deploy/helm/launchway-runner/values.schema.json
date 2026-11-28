@@ -762,6 +762,62 @@
         },
         "autoscaling": {
           "$ref": "#/definitions/autoscaling"
+        },
+        "queueScaling": {
+          "type": "object",
+          "properties": {
+            "keda": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "pool": {
+                  "type": "string"
+                },
+                "minReplicas": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxReplicas": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "threshold": {
+                  "type": [
+                    "integer",
+                    "string",
+                    "null"
+                  ]
+                },
+                "pollingInterval": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "cooldownPeriod": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "prometheus": {
+                  "type": "object",
+                  "properties": {
+                    "serverAddress": {
+                      "type": "string"
+                    },
+                    "query": {
+                      "type": "string"
+                    },
+                    "authenticationRef": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "behavior": {
+                  "type": "object"
+                }
+              }
+            }
+          }
         }
       }
     },

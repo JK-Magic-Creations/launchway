@@ -78,6 +78,8 @@ type Config struct {
 	Forge     ForgeConfig     `yaml:"forge"`
 	// Observability: the metrics endpoint and trace export (bootstrap settings).
 	Observability ObservabilityConfig `yaml:"observability"`
+	// StationScaling is the built-in Station pool autoscaler (bootstrap setting; off unless enabled).
+	StationScaling StationScalingConfig `yaml:"station_scaling"`
 	// Registry is the built-in OCI registry.
 	Registry RegistryConfig `yaml:"registry"`
 	// Reports bounds test attachments, coverage and HTML reports, and says

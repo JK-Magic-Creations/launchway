@@ -1073,7 +1073,7 @@ The create body:
 | Route | Access | Audit | What it does |
 |---|---|---|---|
 | `GET /api/v1/runners` | `any-viewer` | — | The Stations that have contacted the server: `id`, `name`, `executor`, `version`, `last_seen`, `online`, their pool, labels and whether they are enrolled (with the key's fingerprint and age), and for launch Stations their targets. |
-| `GET /api/v1/runner-pools` | `any-viewer` | — | The Ramps (`runner_pools` in the configuration, and the default pool): name, kind, Flights, events and whether the pool requires identity. |
+| `GET /api/v1/runner-pools` | `any-viewer` | — | The Ramps (`runner_pools` in the configuration, and the default pool): name, kind, Flights, events and whether the pool requires identity. When the [built-in Station pool autoscaler](../guide/scaling-stations.md) looks after a pool, a `scaling` object holds its target, replicas now and wanted, waiting steps, busy Stations, the reason and whether this server is the one that changes the count. |
 | `GET /api/v1/runner-join-tokens` | `signed-in` | — | The join tokens that are still usable, never their values. Needs the role `runner_admin` names. |
 | `POST /api/v1/runner-join-tokens` | `signed-in` | `runner.join_token.create` | Makes a join token for a pool: `{"pool", "labels", "description", "max_uses", "ttl", "ephemeral"}` (`ttl` such as `1h`, the default; at most 7 days). Answers `201` with the value (`lwj_…`) in `token`, shown once: only its hash is stored. Needs the role `runner_admin` names. |
 | `POST /api/v1/runner-join-tokens/{id}/revoke` | `signed-in` | `runner.join_token.revoke` | Revokes a join token. |

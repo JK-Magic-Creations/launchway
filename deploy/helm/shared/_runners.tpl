@@ -186,6 +186,47 @@ subjects:
 {{- end }}
 {{- end -}}
 
+{{/* "true" when something other than the chart sets the Stations' replica count. Takes runner values. */}}
+{{- define "launchway.shared.stationsScaled" -}}
+{{- if or (($.autoscaling | default dict).enabled) ((($.queueScaling | default dict).keda | default dict).enabled) (($.stationScaling | default dict).enabled) -}}true{{- end -}}
+{{- end -}}
+
+{{/* The right a Station needs, when something scales the Stations, to mark its own pod busy or idle:
+     patch on pods in the release namespace. Takes root, r, name, sa. */}}
+{{- define "launchway.shared.podCostAccess" -}}
+{{- if include "launchway.shared.stationsScaled" .r | trim }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .name }}-pod-cost
+  namespace: {{ .root.Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list .root "runner") | nindent 4 }}
+rules:
+  # The pod-deletion-cost annotation of the Station's own pod. Pod names are not known in advance,
+  # so the right is for pods in this namespace, and only the patch verb.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .name }}-pod-cost
+  namespace: {{ .root.Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list .root "runner") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .name }}-pod-cost
+subjects:
+  - kind: ServiceAccount
+    name: {{ .sa }}
+    namespace: {{ .root.Release.Namespace }}
+{{- end }}
+{{- end -}}
+
 {{/* The build runners' Deployment and PodDisruptionBudget. The ConfigMap .name holds runner.yaml. */}}
 {{- define "launchway.shared.runnerDeployment" -}}
 {{- $root := .root -}}
@@ -198,7 +239,9 @@ metadata:
   labels:
     {{- include "launchway.componentLabels" (list $root .component) | nindent 4 }}
 spec:
-  {{- if not (($r.autoscaling | default dict).enabled) }}
+  {{- /* The replica count belongs to whatever scales the Stations (an HPA, the event-driven autoscaler or
+         the server's own pool autoscaler): the chart does not write it, so an upgrade keeps the live count. */}}
+  {{- if not (include "launchway.shared.stationsScaled" $r | trim) }}
   replicas: {{ $r.replicas }}
   {{- end }}
   revisionHistoryLimit: 5
@@ -278,6 +321,21 @@ spec:
                 secretKeyRef:
                   name: {{ .tokenSecret }}
                   key: {{ .tokenKey }}
+            {{- end }}
+            {{- /* A pod's termination grace period is its time to finish: steps running at SIGTERM may
+                   finish within it, less 30 seconds to hand back what is left and say goodbye. */}}
+            {{- if gt (int $r.terminationGracePeriodSeconds) 30 }}
+            - name: LAUNCHWAY_SHUTDOWN_GRACE
+              value: {{ printf "%ds" (sub (int $r.terminationGracePeriodSeconds) 30) | quote }}
+            {{- end }}
+            {{- if include "launchway.shared.stationsScaled" $r | trim }}
+            # Each Station marks its own pod busy or idle (pod-deletion-cost), so that scaling in removes idle pods first.
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: LAUNCHWAY_POD_DELETION_COST
+              value: "true"
             {{- end }}
             {{- with .env }}
             {{- toYaml . | nindent 12 }}
@@ -969,4 +1027,54 @@ spec:
   behavior:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+{{- end }}
+
+{{/* Queue-driven scaling of the Stations with an event-driven autoscaler's ScaledObject (keda.sh/v1alpha1;
+     the autoscaler itself is not part of this chart). It reads the depth of the holding pattern and the
+     steps being worked, for one Station pool, from Prometheus, and sets the Deployment's replicas.
+     Takes: root, k (runner.queueScaling.keda), name (the Deployment), component, concurrency. */}}
+{{- define "launchway.shared.scaledObject" -}}
+{{- $root := .root -}}
+{{- $k := .k -}}
+{{- $prom := $k.prometheus | default dict -}}
+{{- if not $prom.serverAddress -}}
+{{- fail "runner.queueScaling.keda.prometheus.serverAddress is required: the address of the Prometheus that scrapes the servers' metrics, such as http://prometheus.monitoring.svc:9090" -}}
+{{- end -}}
+{{- if lt (int $k.maxReplicas) (int $k.minReplicas) -}}
+{{- fail "runner.queueScaling.keda.maxReplicas must be at least minReplicas" -}}
+{{- end -}}
+{{- $pool := $k.pool | default "default" -}}
+{{- $query := $prom.query | default (printf "(sum(launchway_queue_depth{pool=%q}) or vector(0)) + (sum(launchway_leases_active{pool=%q}) or vector(0))" $pool $pool) -}}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ .name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list $root .component) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ .name }}
+  minReplicaCount: {{ $k.minReplicas }}
+  maxReplicaCount: {{ $k.maxReplicas }}
+  pollingInterval: {{ $k.pollingInterval }}
+  cooldownPeriod: {{ $k.cooldownPeriod }}
+  {{- with $k.behavior }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        {{- toYaml . | nindent 8 }}
+  {{- end }}
+  triggers:
+    - type: prometheus
+      {{- with $prom.authenticationRef }}
+      authenticationRef:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      metadata:
+        serverAddress: {{ $prom.serverAddress | quote }}
+        query: {{ $query | quote }}
+        # Steps (waiting plus running) one Station takes: its concurrency unless set.
+        threshold: {{ $k.threshold | default .concurrency | toString | quote }}
+        ignoreNullValues: "true"
 {{- end }}

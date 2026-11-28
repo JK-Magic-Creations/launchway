@@ -638,6 +638,8 @@ func cmdRunner(args []string) error {
 		defer hs.Close()
 	}
 	startRunnerMetrics(ctx, o)
+	r.ShutdownGrace = shutdownGrace()
+	startPodCost(ctx, r, slog.Default())
 	err = r.Run(ctx)
 	if ident != nil && ident.Ephemeral {
 		// The server revoked it as it left; the next start enrols anew.
