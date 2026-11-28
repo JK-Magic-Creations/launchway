@@ -627,7 +627,7 @@ several Organizations are turned on, not in a migration.
 An empty migration that holds a number for a branch that has not merged is a trap. A database
 started by any image that contains it records the number as applied. When the real migration later
 takes the number, a database that recorded the empty one never runs it, because a migration is never
-slipped in behind a recorded version. That is what happened with 28 and 57: the build deployed as
+slipped in behind a recorded version. That is what happened with 28 and 57: the build launched as
 candidate 5 (commit 8de9d372, schema 62) recorded both empty, in sandbox, dev and production, and the
 newer build refused to start with "schema 57 (connection to an outside Git host): missing tables
 outside_flights, outside_comments ...".
