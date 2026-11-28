@@ -185,6 +185,9 @@ func (s *Server) workMergeCheck(ctx context.Context, repoID string, p pulls.Pull
 	if !isAgentUser(p.Author) && !isAgentUser(actor) {
 		return nil
 	}
+	if !s.liveContext(ctx) { // the agents and their autonomy policy are the installation's own until stage S4
+		return pulls.Refuse("agents do not work in this Organization yet, so a change of an agent cannot be judged")
+	}
 	repo, err := s.Forge.RepoByID(ctx, repoID)
 	if err != nil {
 		return err
