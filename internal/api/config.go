@@ -134,7 +134,7 @@ func (s *Server) listConfig(w http.ResponseWriter, r *http.Request) {
 	if k == nil {
 		return
 	}
-	objs, err := st.List(k, r.URL.Query().Get("deleted") != "")
+	objs, err := st.List(s.baseScope(r), k, r.URL.Query().Get("deleted") != "")
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -156,7 +156,7 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 	if k == nil {
 		return
 	}
-	o, err := st.Get(k, r.PathValue("obj"))
+	o, err := st.Get(s.baseScope(r), k, r.PathValue("obj"))
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -263,7 +263,7 @@ func (s *Server) putConfig1(w http.ResponseWriter, r *http.Request, create bool)
 		return
 	}
 	setAudit(r, k.Name+"/"+name, "")
-	res, err := st.Apply(identityFrom(r).User, []settings.Change{{Kind: k, Name: name, Action: engine.ConfigUpdate, Unit: b.Unit, Spec: b.Spec,
+	res, err := st.Apply(s.baseScope(r), identityFrom(r).User, []settings.Change{{Kind: k, Name: name, Action: engine.ConfigUpdate, Unit: b.Unit, Spec: b.Spec,
 		IfVersion: v, ManagedBy: mgr, Comment: b.Comment, TakeOwnership: b.TakeOwnership}})
 	if err != nil {
 		s.configFail(w, err)
@@ -326,7 +326,7 @@ func (s *Server) lifecycle(w http.ResponseWriter, r *http.Request, action string
 		return
 	}
 	setAudit(r, k.Name+"/"+name, "")
-	res, err := st.Apply(identityFrom(r).User, []settings.Change{{Kind: k, Name: name, Action: action, IfVersion: v, ManagedBy: mgr, Comment: b.Comment, Force: b.ForceInUse, TakeOwnership: b.TakeOwnership}})
+	res, err := st.Apply(s.baseScope(r), identityFrom(r).User, []settings.Change{{Kind: k, Name: name, Action: action, IfVersion: v, ManagedBy: mgr, Comment: b.Comment, Force: b.ForceInUse, TakeOwnership: b.TakeOwnership}})
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -409,7 +409,7 @@ func (s *Server) validateConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := st.DryRun(cs); err != nil {
+	if err := st.DryRun(s.baseScope(r), cs); err != nil {
 		var ie *settings.InvalidError
 		if errors.As(err, &ie) {
 			writeJSON(w, http.StatusOK, map[string]any{"valid": false, "problems": ie.Problems})
@@ -448,7 +448,7 @@ func (s *Server) applyConfig(w http.ResponseWriter, r *http.Request) {
 		names = append(names, c.Kind.Name+"/"+c.Name)
 	}
 	setAudit(r, strings.Join(names, ","), "")
-	res, err := st.Apply(identityFrom(r).User, cs)
+	res, err := st.Apply(s.baseScope(r), identityFrom(r).User, cs)
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -495,7 +495,7 @@ func (s *Server) configHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Before, _ = strconv.ParseInt(q.Get("before"), 10, 64)
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
-	h, err := st.History(f)
+	h, err := st.History(s.baseScope(r), f)
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -509,7 +509,7 @@ func (s *Server) exportConfig(w http.ResponseWriter, r *http.Request) {
 	if st == nil {
 		return
 	}
-	objs, err := st.List(nil, false)
+	objs, err := st.List(s.baseScope(r), nil, false)
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -574,7 +574,7 @@ func (s *Server) configImports(w http.ResponseWriter, r *http.Request) {
 	if st == nil {
 		return
 	}
-	list, err := st.Imports()
+	list, err := st.Imports(s.baseScope(r))
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -589,7 +589,7 @@ func (s *Server) effectiveConfig(w http.ResponseWriter, r *http.Request) {
 	if st == nil {
 		return
 	}
-	ef, err := st.EffectiveFor(r.PathValue("project"))
+	ef, err := st.EffectiveFor(s.baseScope(r), r.PathValue("project"))
 	if err != nil {
 		s.configFail(w, err)
 		return

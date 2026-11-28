@@ -47,7 +47,7 @@ func (s *Service) Status() Status {
 	st := Status{Server: s.server, Revision: s.rev, Problem: s.lastErr, Safe: s.safe}
 	s.mu.Unlock()
 	if s.Available() {
-		st.Stored, _ = s.eng.ConfigRevision()
+		st.Stored, _ = s.eng.ConfigRevision(s.eng.LiveScope())
 		st.Servers = s.serverStates()
 	}
 	return st
@@ -126,7 +126,7 @@ func (s *Service) pruneHistory() {
 	s.mu.Lock()
 	s.lastPrune = time.Now()
 	s.mu.Unlock()
-	if n, err := s.eng.PruneConfigHistory(time.Now().Add(-d).UnixMilli()); err != nil {
+	if n, err := s.eng.PruneConfigHistory(s.eng.LiveScope(), time.Now().Add(-d).UnixMilli()); err != nil {
 		s.log.Warn("could not remove old configuration history", "err", err)
 	} else if n > 0 {
 		s.log.Info("removed configuration history older than the retention setting", "changes", n, "retain", cur.History.Retain)

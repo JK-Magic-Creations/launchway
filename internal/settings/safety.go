@@ -107,7 +107,7 @@ func (s *Service) fallback() (*composed, string) {
 // with the reason logged and kept for the status. The file's own settings
 // are imported first, once.
 func (s *Service) StartConfig() (*config.Config, error) {
-	rev, objs, err := s.eng.ConfigSnapshot()
+	rev, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 	if err != nil {
 		return nil, err
 	}
@@ -140,12 +140,12 @@ func (s *Service) SafeMode() *Safe {
 // host who cannot use the API. It does not check the result against the
 // running configuration: it is the way out of one that cannot be used.
 func RestoreRevision(eng *engine.Engine, rev int64, actor string) (newRev int64, changes int, err error) {
-	want, err := eng.ConfigAtRevision(rev)
+	want, err := eng.ConfigAtRevision(eng.LiveScope(), rev)
 	if err != nil {
 		return 0, 0, err
 	}
 	for attempt := 0; attempt < 10; attempt++ {
-		cur, objs, err := eng.ConfigSnapshot()
+		cur, objs, err := eng.ConfigSnapshot(eng.LiveScope())
 		if err != nil {
 			return 0, 0, err
 		}
@@ -178,7 +178,7 @@ func RestoreRevision(eng *engine.Engine, rev int64, actor string) (newRev int64,
 		if len(writes) == 0 {
 			return cur, 0, nil
 		}
-		next, recorded, err := eng.WriteConfig(cur, actor, writes, nil)
+		next, recorded, err := eng.WriteConfig(eng.LiveScope(), cur, actor, writes, nil)
 		if errors.Is(err, engine.ErrConfigMoved) {
 			continue
 		}

@@ -187,7 +187,7 @@ func (s *Server) unitCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	spec, _ := json.Marshal(settings.Unit{DisplayName: in.DisplayName, Description: in.Description})
-	res, err := st.Apply(identityFrom(r).User, []settings.Change{{Kind: unitKind(), Name: in.Name, Action: engine.ConfigUpdate, Spec: spec, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "made with a name"}})
+	res, err := st.Apply(s.Engine.LiveScope(), identityFrom(r).User, []settings.Change{{Kind: unitKind(), Name: in.Name, Action: engine.ConfigUpdate, Spec: spec, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "made with a name"}})
 	if err != nil {
 		s.configFail(w, err)
 		return
@@ -277,7 +277,7 @@ func (s *Server) squadronSharing(st *settings.Service, unit string) ([]personRol
 		if !k.Levels || k.Name == "project" {
 			continue
 		}
-		objs, err := st.List(k, false)
+		objs, err := st.List(s.Engine.LiveScope(), k, false)
 		if err != nil {
 			continue
 		}
@@ -536,7 +536,7 @@ func (s *Server) unitAddProject(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(spec)
 	setAudit(r, "project/"+name, "in Project "+unit)
-	res, err := st.Apply(identityFrom(r).User, []settings.Change{{Kind: projectKind(), Name: name, Action: engine.ConfigUpdate, Unit: unit, Spec: raw, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "added to the Project " + unit}})
+	res, err := st.Apply(s.Engine.LiveScope(), identityFrom(r).User, []settings.Change{{Kind: projectKind(), Name: name, Action: engine.ConfigUpdate, Unit: unit, Spec: raw, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "added to the Project " + unit}})
 	if err != nil {
 		var ie *settings.InvalidError
 		if strings.Contains(err.Error(), "version") || strings.Contains(err.Error(), "exists") {

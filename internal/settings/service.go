@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/source"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // OriginBootstrap is the origin of the one-time import of the file a server
@@ -162,7 +163,7 @@ func (s *Service) ImportBootstrap() (*ImportResult, error) {
 		}
 	}
 	for attempt := 0; attempt < 10; attempt++ {
-		prior, err := s.eng.ConfigImportByOrigin(OriginBootstrap)
+		prior, err := s.eng.ConfigImportByOrigin(s.eng.LiveScope(), OriginBootstrap)
 		if err != nil {
 			return nil, err
 		}
@@ -170,7 +171,7 @@ func (s *Service) ImportBootstrap() (*ImportResult, error) {
 			res.Import = prior
 			return res, nil
 		}
-		rev, objs, err := s.eng.ConfigSnapshot()
+		rev, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 		if err != nil {
 			return nil, err
 		}
@@ -207,7 +208,7 @@ func (s *Service) ImportBootstrap() (*ImportResult, error) {
 		}
 		sum, _ := json.Marshal(map[string]any{"file": s.boot.File(), "keys": res.Ignored, "counts": counts, "objects": names})
 		imp := &engine.ConfigImport{Origin: OriginBootstrap, Digest: digest, Summary: sum}
-		_, _, err = s.eng.WriteConfig(rev, "launchway (import of "+displayFile(s.boot.File())+")", writes, imp)
+		_, _, err = s.eng.WriteConfig(s.eng.LiveScope(), rev, "launchway (import of "+displayFile(s.boot.File())+")", writes, imp)
 		if errors.Is(err, engine.ErrConfigMoved) {
 			continue
 		}
@@ -341,14 +342,14 @@ func (s *Service) Refresh() error {
 }
 
 func (s *Service) reloadLocked(first bool) error {
-	rev, err := s.eng.ConfigRevision()
+	rev, err := s.eng.ConfigRevision(s.eng.LiveScope())
 	if err != nil {
 		return err
 	}
 	if !first && rev == s.rev && s.lastErr == "" {
 		return nil
 	}
-	rev, objs, err := s.eng.ConfigSnapshot()
+	rev, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 	if err != nil {
 		return err
 	}
@@ -591,21 +592,21 @@ func containsString(list []string, s string) bool {
 // Apply makes changes, all or none, after checking the whole configuration
 // they would make, and puts it into effect on this server before returning
 // (other servers follow within seconds). actor is who asked.
-func (s *Service) Apply(actor string, changes []Change) ([]Result, error) {
-	return s.apply1(actor, changes, nil, false)
+func (s *Service) Apply(sc store.Scope, actor string, changes []Change) ([]Result, error) {
+	return s.apply1(sc, actor, changes, nil, false)
 }
 
 // DryRun checks changes as Apply would, and stores nothing.
-func (s *Service) DryRun(changes []Change) error {
-	_, err := s.apply1("", changes, nil, true)
+func (s *Service) DryRun(sc store.Scope, changes []Change) error {
+	_, err := s.apply1(sc, "", changes, nil, true)
 	return err
 }
 
-func (s *Service) apply1(actor string, changes []Change, imp *engine.ConfigImport, dry bool) ([]Result, error) {
+func (s *Service) apply1(sc store.Scope, actor string, changes []Change, imp *engine.ConfigImport, dry bool) ([]Result, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	writes, puts, forced, err := s.prepareAll(changes)
+	writes, puts, forced, err := s.prepareAll(sc, changes)
 	if err != nil {
 		return nil, err
 	}
@@ -614,7 +615,7 @@ func (s *Service) apply1(actor string, changes []Change, imp *engine.ConfigImpor
 		defer s.writeMu.Unlock()
 	}
 	for attempt := 0; attempt < 10; attempt++ {
-		rev, objs, err := s.eng.ConfigSnapshot()
+		rev, objs, err := s.eng.ConfigSnapshot(sc)
 		if err != nil {
 			return nil, err
 		}
@@ -625,15 +626,23 @@ func (s *Service) apply1(actor string, changes []Change, imp *engine.ConfigImpor
 		if dry {
 			return nil, nil
 		}
-		stored, recorded, err := s.eng.WriteConfig(rev, actor, writes, imp)
+		stored, recorded, err := s.eng.WriteConfig(sc, rev, actor, writes, imp)
 		if errors.Is(err, engine.ErrConfigMoved) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
+		if sc != s.eng.LiveScope() {
+			// Another Organization's configuration is stored and nothing more: the running server is the default Organization's.
+			_, now, err := s.eng.ConfigSnapshot(sc)
+			if err != nil {
+				return nil, err
+			}
+			return resultsOf(writes, now, recorded, forced, took), nil
+		}
 		applyErr := s.Refresh()
-		_, now, err := s.eng.ConfigSnapshot()
+		_, now, err := s.eng.ConfigSnapshot(sc)
 		if err != nil {
 			return nil, err
 		}
@@ -653,7 +662,7 @@ func (s *Service) apply1(actor string, changes []Change, imp *engine.ConfigImpor
 
 // prepareAll checks each change on its own, and refuses deleting what active
 // runs use unless forced.
-func (s *Service) prepareAll(changes []Change) (writes []engine.ConfigWrite, puts []engine.ConfigObject, forced map[string][]string, err error) {
+func (s *Service) prepareAll(sc store.Scope, changes []Change) (writes []engine.ConfigWrite, puts []engine.ConfigObject, forced map[string][]string, err error) {
 	writes = make([]engine.ConfigWrite, 0, len(changes))
 	forced = map[string][]string{}
 	for _, c := range changes {
@@ -661,7 +670,9 @@ func (s *Service) prepareAll(changes []Change) (writes []engine.ConfigWrite, put
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if c.Action == engine.ConfigDelete {
+		// The runs are the installation's until stage S2: what they use is the default Organization's, and another
+		// Organization's delete is not held up by them (and learns nothing of them).
+		if c.Action == engine.ConfigDelete && sc == s.eng.LiveScope() {
 			use, err := s.eng.ConfigInUse(c.Kind.Name, c.Name)
 			if err != nil {
 				return nil, nil, nil, err

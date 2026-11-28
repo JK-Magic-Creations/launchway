@@ -172,12 +172,20 @@ type NewBase struct {
 
 var handleRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)
 
+// labelRe is one label of a domain name.
+var labelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+
 // reserved are labels no Base may take: they name things of the service.
 var reserved = map[string]bool{
 	"default": true, "www": true, "api": true, "app": true, "admin": true, "vendor": true, "console": true, "status": true,
 	"git": true, "ssh": true, "registry": true, "docs": true, "help": true, "support": true, "billing": true, "mail": true,
 	"static": true, "assets": true, "cdn": true, "demo": true, "sandbox": true, "signup": true, "login": true, "auth": true,
 	"launchway": true, "internal": true, "system": true, "root": true, "operator": true, "metrics": true, "health": true,
+	"mcp": true, "hooks": true, "webhook": true, "webhooks": true, "oauth": true, "sso": true, "idp": true, "dashboard": true, "portal": true,
+	"runner": true, "runners": true, "station": true, "stations": true, "blog": true, "about": true, "pricing": true, "security": true,
+	"privacy": true, "terms": true, "legal": true, "abuse": true, "postmaster": true, "hostmaster": true, "webmaster": true, "noreply": true,
+	"smtp": true, "imap": true, "ftp": true, "ns1": true, "ns2": true, "grafana": true, "prometheus": true, "ci": true, "build": true,
+	"test": true, "staging": true, "dev": true, "prod": true, "production": true, "old": true, "new": true, "beta": true, "ops": true, "bases": true,
 }
 
 // ReservedHandles lists the labels no Base may take.

@@ -197,6 +197,8 @@ var doors = map[string][]string{
 	// The router's doors (host name, path): no caller until Stage 8.
 	"ScopeForHost":   {},
 	"ScopeForHandle": {},
+	// The router: the Organization a request is for, from the address it came to (stage S8). Only the middleware.
+	"ScopeForRequest": {"internal/api/base_routing.go"},
 	// A background job acting in a named Base, and the loop over all of them.
 	"ServiceScope": {},
 	"ForEachBase":  {},

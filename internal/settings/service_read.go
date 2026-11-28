@@ -8,15 +8,16 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/config"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // List returns the objects of a kind (every kind if k is nil), deleted
 // ones only if asked.
-func (s *Service) List(k *Kind, deleted bool) ([]engine.ConfigObject, error) {
+func (s *Service) List(sc store.Scope, k *Kind, deleted bool) ([]engine.ConfigObject, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	_, objs, err := s.eng.ConfigSnapshot()
+	_, objs, err := s.eng.ConfigSnapshot(sc)
 	if err != nil {
 		return nil, err
 	}
@@ -40,11 +41,11 @@ func (s *Service) List(k *Kind, deleted bool) ([]engine.ConfigObject, error) {
 }
 
 // Get returns one object, deleted or not.
-func (s *Service) Get(k *Kind, name string) (*engine.ConfigObject, error) {
+func (s *Service) Get(sc store.Scope, k *Kind, name string) (*engine.ConfigObject, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	_, objs, err := s.eng.ConfigSnapshot()
+	_, objs, err := s.eng.ConfigSnapshot(sc)
 	if err != nil {
 		return nil, err
 	}
@@ -71,11 +72,11 @@ type HistoryEntry struct {
 }
 
 // History returns changes, newest first, with their differences.
-func (s *Service) History(f engine.ConfigHistoryFilter) ([]HistoryEntry, error) {
+func (s *Service) History(sc store.Scope, f engine.ConfigHistoryFilter) ([]HistoryEntry, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	cs, err := s.eng.ConfigHistory(f)
+	cs, err := s.eng.ConfigHistory(sc, f)
 	if err != nil {
 		return nil, err
 	}
@@ -91,11 +92,11 @@ func (s *Service) History(f engine.ConfigHistoryFilter) ([]HistoryEntry, error) 
 }
 
 // Imports lists the imports.
-func (s *Service) Imports() ([]engine.ConfigImport, error) {
+func (s *Service) Imports(sc store.Scope) ([]engine.ConfigImport, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	return s.eng.ConfigImports()
+	return s.eng.ConfigImports(sc)
 }
 
 // Levels returns the layout in effect.
@@ -105,7 +106,7 @@ func (s *Service) Levels() (*Layout, error) {
 	}
 	_, lay, _ := s.Current()
 	if lay == nil {
-		_, objs, err := s.eng.ConfigSnapshot()
+		_, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 		if err != nil {
 			return nil, err
 		}
@@ -144,11 +145,11 @@ type EffectiveSetting struct {
 }
 
 // EffectiveFor works out what applies to a project.
-func (s *Service) EffectiveFor(project string) (*Effective, error) {
+func (s *Service) EffectiveFor(sc store.Scope, project string) (*Effective, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	_, objs, err := s.eng.ConfigSnapshot()
+	_, objs, err := s.eng.ConfigSnapshot(sc)
 	if err != nil {
 		return nil, err
 	}
