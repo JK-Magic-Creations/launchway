@@ -36,7 +36,7 @@ export function MoreMenu({ label, entries, text }: { label: string; entries: Mor
         {text ? <>{text}<span aria-hidden="true"> ▾</span></> : <span aria-hidden="true">⋮</span>}
       </button>
       {open && (
-        <div className="lk-menu-list" role="menu" id={id} aria-label={label} ref={list} onKeyDown={keys}>
+        <div className="lk-menu-list" role="menu" tabIndex={-1} id={id} aria-label={label} ref={list} onKeyDown={keys}>
           {entries.map((e) => e.href !== undefined
             ? <a key={e.id} role="menuitem" href={e.href} onClick={(ev) => { setOpen(false); onLink(ev); }}>{e.label}</a>
             : <button key={e.id} type="button" role="menuitem" aria-disabled={e.disabled || undefined} onClick={() => { if (e.disabled) return; close(); e.onChoose(); }}>{e.label}</button>)}
