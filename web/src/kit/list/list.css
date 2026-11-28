@@ -41,12 +41,7 @@
 .lk-pages .btn[aria-current="page"] { border-color: var(--signal); color: var(--signal-ink); background: var(--signal-wash); }
 .lk-gap { padding: 0 2px; }
 
-.lk-menu { position: relative; display: inline-block; }
-.lk-more { min-width: 32px; min-height: 32px; }
-.lk-menu-list { position: absolute; z-index: 20; right: 0; top: calc(100% + 4px); min-width: 200px; background: var(--sheet); border: 1px solid var(--line-2); border-radius: var(--r2); box-shadow: var(--lift); padding: 4px; display: flex; flex-direction: column; }
-.lk-menu-list > a, .lk-menu-list > button { display: block; text-align: left; background: none; border: 0; padding: 8px 12px; border-radius: var(--r1); font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; min-height: 36px; text-decoration: none; }
-.lk-menu-list > a:hover, .lk-menu-list > button:hover, .lk-menu-list > a:focus-visible, .lk-menu-list > button:focus-visible { background: var(--signal-wash); color: var(--signal-ink); }
-.lk-menu-list > [aria-disabled="true"] { color: var(--ink-3); cursor: default; }
+.lk-row .wk-menu .btn { min-width: 32px; min-height: 32px; }
 
 @media (max-width: 900px) {
   .lk-head { display: none; }

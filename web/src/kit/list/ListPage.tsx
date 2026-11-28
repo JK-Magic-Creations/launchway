@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Tabs } from "../Tabs";
 import { PageHead, EmptyState } from "../layout";
 import { Icon } from "../Icon";
-import { MoreMenu, type MoreEntry } from "./MoreMenu";
+import { ActionMenu, type MenuEntry } from "../ActionMenu";
 import { pageNumbers } from "./view";
 import "./list.css";
 
@@ -13,9 +13,9 @@ import "./list.css";
 
 /** The title row: an optional trail above, the title, one line of description, ONE primary action at the right and the
  * secondary actions in a menu behind "More actions". */
-export function ListHeader({ eyebrow, title, description, primary, more }: { eyebrow?: ReactNode; title: ReactNode; description?: ReactNode; primary?: ReactNode; more?: MoreEntry[] }) {
+export function ListHeader({ eyebrow, title, description, primary, more }: { eyebrow?: ReactNode; title: ReactNode; description?: ReactNode; primary?: ReactNode; more?: MenuEntry[] }) {
   const actions = (primary || (more && more.length > 0))
-    ? <>{more && more.length > 0 && <MoreMenu label="More actions" text="More" entries={more} />}{primary}</>
+    ? <>{more && more.length > 0 && <ActionMenu label="More" ariaLabel="More actions" entries={more} />}{primary}</>
     : undefined;
   return <PageHead eyebrow={eyebrow} title={title} sentence={description} actions={actions} />;
 }

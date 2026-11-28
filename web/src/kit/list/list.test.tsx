@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ListBody, ListRows, ListToolbar, MoreMenu, Pager, paginate, pageNumbers, useListView } from "./index";
+import { ListBody, ListRows, ListToolbar, ListHeader, Pager, paginate, pageNumbers, useListView } from "./index";
 
 afterEach(cleanup);
 beforeEach(() => history.replaceState(null, "", "/things"));
@@ -147,26 +147,14 @@ describe("the rows", () => {
   });
 });
 
-describe("the more menu", () => {
-  it("draws nothing without entries", () => {
-    const { container } = render(<MoreMenu label="More" entries={[]} />);
-    expect(container.firstChild).toBeNull();
-  });
-  it("opens on the first entry, moves with the arrows and closes on Escape back to its button", () => {
-    const a = vi.fn();
-    render(<MoreMenu label="More for x" entries={[{ id: "a", label: "Do a", onChoose: a }, { id: "b", label: "Open b", href: "/b" }]} />);
-    const btn = screen.getByRole("button", { name: "More for x" });
-    fireEvent.click(btn);
-    const items = screen.getAllByRole("menuitem");
-    expect(items[0]).toHaveFocus();
-    fireEvent.keyDown(items[0], { key: "ArrowDown" });
-    expect(items[1]).toHaveFocus();
-    expect(items[1]).toHaveAttribute("href", "/b");
-    fireEvent.keyDown(items[1], { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(btn).toHaveFocus();
-    fireEvent.click(btn);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Do a" }));
-    expect(a).toHaveBeenCalled();
+describe("the header", () => {
+  it("has one primary action and the others behind More actions, or no menu when there are none", () => {
+    const { rerender } = render(<ListHeader title="Things" description="All of them." primary={<button type="button">New thing</button>} more={[{ id: "i", label: "Import", onChoose: () => {} }]} />);
+    expect(screen.getByRole("heading", { name: "Things" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New thing" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Import" })).toBeTruthy();
+    rerender(<ListHeader title="Things" primary={<button type="button">New thing</button>} more={[]} />);
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
   });
 });
