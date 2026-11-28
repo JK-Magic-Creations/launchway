@@ -204,7 +204,7 @@ var Tables = []Table{
 	{Name: "repo_packs", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "repo_generation", Class: Pending, Stage: "S3", Why: "repo_id"},
 	{Name: "repo_maintenance", Class: Pending, Stage: "S3", Why: "repo_id"},
-	{Name: "repo_mirrors", Class: Pending, Stage: "S3", Why: "repo_id"},
+	{Name: "repo_mirrors", Class: Scoped},
 	{Name: "repo_pull_settings", Class: Scoped},
 	{Name: "repo_webhooks", Class: Scoped},
 	{Name: "repo_hook_deliveries", Class: Scoped},

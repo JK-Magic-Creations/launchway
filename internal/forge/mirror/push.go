@@ -46,6 +46,9 @@ func (s *Service) SetPush(ctx context.Context, repoPath string, in Spec, by stri
 	if n >= maxPushMirrors {
 		return m, fmt.Errorf("%w: a repository may have at most %d push mirrors", forge.ErrQuota, maxPushMirrors)
 	}
+	if err := s.credentialAllowed(ctx, m.Credential); err != nil {
+		return m, err
+	}
 	m.RepoID, m.CreatedBy = r.ID, by
 	m, err = s.insert(ctx, m)
 	if err != nil {
@@ -65,8 +68,7 @@ func (s *Service) Pushed(ctx context.Context, repoID string) {
 
 func (s *Service) markDirty(ctx context.Context, repoID string) {
 	now := ms(s.now())
-	_, err := s.db.Exec(context.WithoutCancel(ctx), `UPDATE repo_mirrors SET dirty_since = CASE WHEN dirty_since = 0 THEN ? ELSE dirty_since END, next_at = CASE WHEN failures = 0 THEN ? ELSE next_at END
-		WHERE repo_id = ? AND direction = 'push' AND enabled = 1`, now, now, repoID)
+	err := s.rows.MarkMirrorsDirty(s.scope(ctx), repoID, now)
 	if err != nil {
 		s.o.Log.Warn("noting that a repository changed for its push mirrors", "repository", repoID, "err", err)
 	}
@@ -85,8 +87,7 @@ func (s *Service) finishPush(ctx context.Context, m Mirror, started time.Time, g
 				dirty = ms(again.DirtySince)
 			}
 		}
-		_, uerr := s.db.Exec(ctx, `UPDATE repo_mirrors SET state = ?, last_try_at = ?, last_ok_at = ?, last_error = '', failures = 0, next_at = ?, ref_count = ?,
-			synced_gen = ?, dirty_since = ? WHERE id = ?`, StateOK, ms(started), ms(now), ms(next), refs, gen, dirty, m.ID)
+		uerr := s.rows.MirrorPushDone(s.scope(ctx), m.ID, StateOK, ms(started), ms(now), ms(next), refs, gen, dirty)
 		if uerr != nil {
 			s.o.Log.Warn("recording a push mirror's success", "mirror", m.ID, "err", uerr)
 		}
@@ -98,10 +99,8 @@ func (s *Service) finishPush(ctx context.Context, m Mirror, started time.Time, g
 		}
 		return
 	}
-	msg := s.clean(m, err.Error())
-	_, uerr := s.db.Exec(ctx, `UPDATE repo_mirrors SET state = ?, last_try_at = ?, last_error = ?, failures = failures + 1, next_at = ?,
-		dirty_since = CASE WHEN dirty_since = 0 THEN ? ELSE dirty_since END WHERE id = ?`,
-		StateError, ms(started), msg, ms(now.Add(backoff(m.Failures+1))), ms(now), m.ID)
+	msg := s.clean(ctx, m, err.Error())
+	uerr := s.rows.MirrorPushFailed(s.scope(ctx), m.ID, StateError, ms(started), msg, ms(now.Add(backoff(m.Failures+1))), ms(now))
 	if uerr != nil {
 		s.o.Log.Warn("recording a push mirror's failure", "mirror", m.ID, "err", uerr)
 	}
@@ -114,7 +113,7 @@ func (s *Service) runPush(ctx context.Context, m Mirror) (int64, int, error) {
 	if err := s.o.Guard.Check(ctx, m.URL); err != nil {
 		return 0, 0, err
 	}
-	r, err := s.remoteFor(m)
+	r, err := s.remoteFor(ctx, m)
 	if err != nil {
 		return 0, 0, err
 	}

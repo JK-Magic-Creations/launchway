@@ -34,7 +34,10 @@ type remote struct {
 }
 
 // remoteFor builds the environment for talking to a mirror's address.
-func (s *Service) remoteFor(m Mirror) (remote, error) {
+func (s *Service) remoteFor(ctx context.Context, m Mirror) (remote, error) {
+	if err := s.credentialAllowed(ctx, m.Credential); err != nil {
+		return remote{}, err
+	}
 	kv := [][2]string{
 		// An address that redirects somewhere else is not followed: the
 		// egress guard approved this address, not wherever it points.
@@ -151,7 +154,7 @@ func (s *Service) runPull(ctx context.Context, m Mirror) (int, error) {
 	if err := s.o.Guard.Check(ctx, m.URL); err != nil {
 		return 0, err
 	}
-	r, err := s.remoteFor(m)
+	r, err := s.remoteFor(ctx, m)
 	if err != nil {
 		return 0, err
 	}

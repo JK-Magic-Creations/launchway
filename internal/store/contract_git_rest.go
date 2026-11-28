@@ -77,7 +77,7 @@ var contractGitRestAll = []rebuild{
 }
 
 // contractGitRestTables are the tables ContractGitRestKeys rebuilds: the ones whose statements name base_id.
-var contractGitRestTables = pick(contractGitRestAll, "imported_issues", "imported_comments", "repo_languages", "repo_contributors", "owner_fork_settings")
+var contractGitRestTables = pick(contractGitRestAll, "imported_issues", "imported_comments", "repo_languages", "repo_contributors", "owner_fork_settings", "repo_mirrors")
 
 func pick(all []rebuild, names ...string) []rebuild {
 	var out []rebuild

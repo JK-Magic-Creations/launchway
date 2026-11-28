@@ -60,22 +60,6 @@ func ApprovalsWaiting(q Queryer) (n, oldestMS int64, err error) {
 	return n, oldestMS, rows.Err()
 }
 
-// MirrorLagMS is the longest time (milliseconds) an enabled mirror has gone since its last success; 0 when none has succeeded yet.
-func MirrorLagMS(q Queryer, nowMS int64) (int64, error) {
-	rows, err := q.Query(`SELECT COALESCE(MAX(? - last_ok_at), 0) FROM repo_mirrors WHERE enabled = 1 AND last_ok_at > 0`, nowMS)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	var n int64
-	if rows.Next() {
-		if err = rows.Scan(&n); err != nil {
-			return 0, err
-		}
-	}
-	return n, rows.Err()
-}
-
 // BusyStationsByPool counts the Stations that hold at least one step lease, by pool. A Station that
 // holds several leases is counted once.
 func BusyStationsByPool(q Queryer) ([]PoolCount, error) {

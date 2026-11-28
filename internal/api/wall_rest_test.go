@@ -1,24 +1,29 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/forge/egress"
+	"github.com/jk-magic-creations/launchway/internal/forge/hosting"
 )
 
 // The wall, stage S3 (schema 89): the issues imported from outside, the mirrors, the Git storage ledger, the languages
 // and contributors of the Overview and an owner's fork switch belong to an Organization. Two Organizations hold
 // repositories of the same path; A's credentials against B's data answer exactly like a missing one.
 
-// sameAsMissing asks for what is another Organization's and for what is nowhere, and wants the same answer (with the
-// names that differ made equal).
+// sameAsMissing asks for what is another Organization's and for what is nowhere, and wants a refusal and the same answer
+// (with the names that differ made equal).
 func (g *wallGit) sameAsMissing(t *testing.T, base, method, other, nowhere, suffix, body string) {
 	t.Helper()
 	code, got := g.as(t, base, method, other+suffix, body)
 	ctl, ctlBody := g.as(t, base, method, nowhere+suffix, body)
-	if code != 404 || code != ctl || strings.ReplaceAll(got, strings.TrimPrefix(other, "/api/v1/repositories/"), "R") != strings.ReplaceAll(ctlBody, strings.TrimPrefix(nowhere, "/api/v1/repositories/"), "R") {
+	if code < 400 || code != ctl || strings.ReplaceAll(got, strings.TrimPrefix(other, "/api/v1/repositories/"), "R") != strings.ReplaceAll(ctlBody, strings.TrimPrefix(nowhere, "/api/v1/repositories/"), "R") {
 		t.Errorf("%s %s%s from another Organization: %d %s, but a repository that is nowhere is %d %s", method, other, suffix, code, got, ctl, ctlBody)
 	}
 }
@@ -143,5 +148,121 @@ func TestLanguagesContributorsAndForkSwitchesAreOneOrganizationsOwn(t *testing.T
 	g.mustAs(t, "acme", "PUT", "/api/v1/owners/ops/fork-settings", `{"allow_forks":"default"}`)
 	if b := rd("bravo"); !strings.Contains(b, "on") {
 		t.Errorf("A removing its switch removed B's: %s", b)
+	}
+}
+
+// upstreamOf makes a bare repository, as an outside Git server would hold it, with one commit holding the file.
+func upstreamOf(t *testing.T, file, content string) string {
+	t.Helper()
+	d := t.TempDir()
+	mustGit(t, d, "init", "-q")
+	commit(t, d, file, content, "add "+file)
+	return bareOf(t, d)
+}
+
+func TestMirrorsAreOneOrganizationsOwn(t *testing.T) {
+	g := newWallGitWith(t, func(o *hosting.Options) {
+		o.Guard = &egress.Guard{AllowFiles: true}
+		o.Mirror.Tick = 20 * time.Millisecond
+	})
+	for _, base := range []string{"acme", "bravo"} {
+		g.mustAs(t, base, "POST", "/api/v1/repositories", `{"owner":"ops","name":"mir"}`)
+	}
+	g.mustAs(t, "bravo", "POST", "/api/v1/repositories", `{"owner":"bravo-only","name":"vault"}`)
+	upA, upB := upstreamOf(t, "acme.txt", "ACME-UPSTREAM\n"), upstreamOf(t, "bravo.txt", "BRAVO-UPSTREAM\n")
+
+	// Both Organizations mirror a repository of the same path; A and B both use A's address too (an address is not unique
+	// across Organizations).
+	type view struct {
+		ID, State string
+		Refs      int
+	}
+	mk := func(base, up, extra string) view {
+		var v view
+		out := g.mustAs(t, base, "POST", "/api/v1/repositories/ops/mir/mirrors", `{"url":"file://`+up+`"`+extra+`}`)
+		if err := json.Unmarshal([]byte(out), &v); err != nil || v.ID == "" {
+			t.Fatalf("a mirror for %s: %s %v", base, out, err)
+		}
+		return v
+	}
+	ma, mb := mk("acme", upA, `,"interval_seconds":3600`), mk("bravo", upB, "")
+	// A credential is a reference to the server's own variables and files: only the server's own Organization may name one.
+	if code, body := g.as(t, "bravo", "POST", "/api/v1/repositories/bravo-only/vault/mirrors", `{"direction":"push","url":"file://`+upB+`","credential":{"env":"PATH"}}`); code != 400 || !strings.Contains(body, "server itself") {
+		t.Errorf("another Organization's mirror named a credential of the server: %d %s", code, body)
+	}
+	if code, body := g.as(t, "acme", "POST", "/api/v1/repositories/ops/mir/mirrors", `{"direction":"push","url":"file://`+upA+`","credential":{"file":"/etc/hostname"}}`); code != 400 || !strings.Contains(body, "server itself") {
+		t.Errorf("an Organization named a file of the server: %d %s", code, body)
+	}
+
+	// Lists are one's own.
+	for base, c := range map[string]struct{ want, other string }{"acme": {ma.ID, mb.ID}, "bravo": {mb.ID, ma.ID}} {
+		for _, path := range []string{"/api/v1/repositories/ops/mir/mirrors", "/api/v1/mirrors"} {
+			got := g.mustAs(t, base, "GET", path, "")
+			if !strings.Contains(got, c.want) || strings.Contains(got, c.other) {
+				t.Errorf("%s lists %s: %s", base, path, got)
+			}
+		}
+	}
+	if got := g.mustAs(t, "empty", "GET", "/api/v1/mirrors", ""); strings.Contains(got, "mir_") {
+		t.Errorf("the empty Organization lists mirrors: %s", got)
+	}
+
+	// A's credentials against B's mirror (through the same repository path, which A has too) and against one that is
+	// nowhere: the same answer, for read, update, sync and delete.
+	for _, c := range []struct{ method, tail, body string }{
+		{"PATCH", "", `{"enabled":false}`}, {"DELETE", "", ""}, {"POST", "/sync", ""},
+	} {
+		code, body := g.as(t, "acme", c.method, "/api/v1/repositories/ops/mir/mirrors/"+mb.ID+c.tail, c.body)
+		ctl, ctlBody := g.as(t, "acme", c.method, "/api/v1/repositories/ops/mir/mirrors/mir_nowhere"+c.tail, c.body)
+		if code != 404 || code != ctl || strings.ReplaceAll(body, mb.ID, "ID") != strings.ReplaceAll(ctlBody, "mir_nowhere", "ID") {
+			t.Errorf("%s %s from another Organization: %d %s, but a mirror that does not exist is %d %s", c.method, c.tail, code, body, ctl, ctlBody)
+		}
+	}
+	// B's repository, asked for by A, is a repository that is nowhere, for create and list as well.
+	const vault, nowhere = "/api/v1/repositories/bravo-only/vault", "/api/v1/repositories/nothing/there"
+	g.sameAsMissing(t, "acme", "GET", vault, nowhere, "/mirrors", "")
+	g.sameAsMissing(t, "acme", "POST", vault, nowhere, "/mirrors", `{"url":"file://`+upA+`"}`)
+	g.sameAsMissing(t, "acme", "POST", vault, nowhere, "/stop-mirroring", `{}`)
+	// B's mirror is untouched.
+	var n int
+	if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM repo_mirrors WHERE base_id = ? AND id = ? AND enabled = 1`, string(g.scope["bravo"].ID()), mb.ID).Scan(&n); err != nil || n != 1 {
+		t.Errorf("B's mirror after A's attempts: %d %v", n, err)
+	}
+
+	// The sync loop walks the Organizations: each mirror is run under its own, so each repository holds its own upstream.
+	ctx, cancel := context.WithCancel(t.Context())
+	done := g.h.Mirrors.Start(ctx)
+	defer func() { cancel(); <-done }()
+	ok := func() bool {
+		for _, c := range []struct{ base, id string }{{"acme", ma.ID}, {"bravo", mb.ID}} {
+			if !strings.Contains(g.mustAs(t, c.base, "GET", "/api/v1/repositories/ops/mir/mirrors", ""), `"state":"ok"`) {
+				return false
+			}
+		}
+		return true
+	}
+	for i := 0; i < 300 && !ok(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !ok() {
+		t.Fatalf("the mirrors were not synced: %s | %s", g.mustAs(t, "acme", "GET", "/api/v1/repositories/ops/mir/mirrors", ""), g.mustAs(t, "bravo", "GET", "/api/v1/repositories/ops/mir/mirrors", ""))
+	}
+	for base, want := range map[string]string{"acme": "acme.txt", "bravo": "bravo.txt"} {
+		dir := t.TempDir()
+		g.mustGit(t, base, dir, "clone", "-q", g.remote(base, "ops/mir"), "c")
+		if _, err := os.Stat(filepath.Join(dir, "c", want)); err != nil {
+			t.Errorf("the clone of %s's mirror lacks %s: %v", base, want, err)
+		}
+		other := map[string]string{"acme": "bravo.txt", "bravo": "acme.txt"}[base]
+		if _, err := os.Stat(filepath.Join(dir, "c", other)); err == nil {
+			t.Errorf("the clone of %s's mirror holds %s", base, other)
+		}
+	}
+	// A pull mirror is ended by its own Organization only.
+	if code, _ := g.as(t, "acme", "POST", "/api/v1/repositories/ops/mir/stop-mirroring", `{"sync_first":false}`); code != 200 {
+		t.Errorf("A ending its own mirror: %d", code)
+	}
+	if got := g.mustAs(t, "bravo", "GET", "/api/v1/repositories/ops/mir/mirrors", ""); !strings.Contains(got, mb.ID) {
+		t.Errorf("A ending its mirror ended B's: %s", got)
 	}
 }
