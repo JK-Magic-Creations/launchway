@@ -188,6 +188,8 @@ Generated from the route table. "yes" means a person with that role on the Repos
 | `GET /api/v1/images` | signed-in | yes | yes | yes |  |
 | `GET /api/v1/environments` | signed-in | yes | yes | yes |  |
 | `GET /api/v1/deployments` | signed-in | yes | yes | yes |  |
+| `GET /api/v1/pipelines` | signed-in | yes | yes | yes |  |
+| `GET /api/v1/runs/{id}/log-search` | run-viewer | yes | yes | yes |  |
 | `GET /api/v1/launch-lines` | signed-in | yes | yes | yes |  |
 | `GET /api/v1/settings/approvals` | signed-in | yes | yes | yes |  |
 | `GET /api/v1/runs/{id}/deployments/{dep}/controls` | run-viewer | yes | yes | yes |  |

@@ -40,6 +40,8 @@ var mcpPermissionTable = map[string]mcpRow{
 	"dashboard":              {map[string]any{"action": "get"}, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
 	"get_project":            {map[string]any{"project": "pay-api"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
 	"list_runs":              {map[string]any{"project": "pay-api"}, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
+	"list_pipelines":         {map[string]any{"repository": "pay-api"}, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
+	"search_run_logs":        {map[string]any{"run_id": "{pay}", "query": "x"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
 	"get_run":                {map[string]any{"run_id": "{pay}"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
 	"wait_for_run":           {map[string]any{"run_id": "{pay}", "until": "waiting", "timeout_seconds": 5}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
 	"get_step_log":           {map[string]any{"run_id": "{pay}", "step": "after"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},

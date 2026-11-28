@@ -41,11 +41,12 @@ const (
 var clientUsage = themed(`Usage:
   launchway login --server URL              store an API token for the server (read from
                   [--allow-http]            LAUNCHWAY_TOKEN, or typed or piped in)
-  launchway runs start <Repository> [--ref R] [-i name=value ...] [--wait] [--timeout D] [--json]
+  launchway runs start <Repository> [--ref R] [--pipeline KEY] [-i name=value ...] [--wait] [--timeout D] [--json]
+  launchway runs pipelines [--project P] [--repository R] [--limit N] [--cursor C] [--json]   each pipeline with its newest {run}
   launchway runs list [--flight F] [--status S] [--branch B] [--tag T] [--actor A] [--commit PREFIX]
                       [--pipeline-file F] [--from DATE] [--to DATE] [--lane NAME] [--limit N] [--json]
   launchway runs show <run-id> [--json]
-  launchway runs logs <run-id> [step] [--step S] [--service NAME] [--follow]   --service: a service container's output
+  launchway runs logs <run-id> [step] [--step S] [--service NAME] [--follow] [--grep TEXT [--json]]   --service: a service container's output
   launchway runs cancel <run-id>
   launchway runs form|answer ...            the start form for the answers so far; answer an input step (see runs form --help)
   launchway approvals list|approve|reject          see launchway approvals
@@ -394,6 +395,8 @@ func cmdRuns(args []string) error {
 			return cl.answer(args[1:])
 		case "list":
 			return cl.list(args[1:])
+		case "pipelines":
+			return cl.pipelines(args[1:])
 		case "show":
 			return cl.show(args[1:])
 		case "logs":
@@ -448,6 +451,7 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 func (cl *client) start(args []string) error {
 	fs := flag.NewFlagSet("runs start", flag.ContinueOnError)
 	ref := fs.String("ref", "", "the branch or tag to run; default the Repository's default branch")
+	pipelineKey := fs.String("pipeline", "", "the pipeline's key, not the file name: nightly for .launchway/pipelines/nightly.yaml (default: the repository's default pipeline)")
 	var inputs multi
 	fs.Var(&inputs, "i", "an input value, name=value; give it once for each input (a list: name=a,b,c)")
 	wait := fs.Bool("wait", false, "wait for the run to finish, and exit with its outcome")
@@ -472,6 +476,9 @@ func (cl *client) start(args []string) error {
 		vals[k] = v
 	}
 	body := map[string]any{"ref": *ref}
+	if *pipelineKey != "" {
+		body["pipeline_file"] = *pipelineKey
+	}
 	if len(vals) > 0 {
 		body["inputs"] = vals
 	}
@@ -705,6 +712,8 @@ func (cl *client) logs(args []string) error {
 	step := fs.String("step", "", "only this step")
 	follow := fs.Bool("follow", false, "keep printing new lines until the Flight finishes")
 	service := fs.String("service", "", "print this service container's output instead of the steps'")
+	grep := fs.String("grep", "", "only the lines of every step that contain this text (ignoring case): step:line: text")
+	asJSON := fs.Bool("json", false, "with --grep, print the matches as JSON lines")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -717,6 +726,9 @@ func (cl *client) logs(args []string) error {
 		return usageErr("say which run: launchway runs logs <run-id> [step] [--step S] [--service NAME] [--follow]")
 	}
 	id := pos[0]
+	if *grep != "" {
+		return cl.grepLogs(id, *grep, *asJSON)
+	}
 	type progress struct {
 		attempt, after int
 		header         bool

@@ -32,15 +32,15 @@ describe.each(["light", "dark"])("moving and organizing Repositories, %s theme",
     await clean("organize page");
   }, 20000);
 
-  it("the pipelines list with its selection toolbar and the Unfiled callout", async () => {
+  it("the repositories list with its selection toolbar and the Unfiled callout", async () => {
     installServer();
-    history.replaceState(null, "", "/pipelines");
+    history.replaceState(null, "", "/projects");
     const { container } = render(<App />);
     await waitFor(() => screen.getByRole("main"), { timeout: 8000 });
     await screen.findByRole("toolbar", { name: /Selected/ }, { timeout: 8000 });
     await screen.findByText(/in no (Project|unit)/i);
     await waitFor(() => { if (container.querySelector(".loading")) throw new Error("loading"); }, { timeout: 8000 }).catch(() => {});
-    await clean("pipelines list");
+    await clean("repositories list");
   }, 20000);
 
   it("the move dialog: choosing, then the preview with a blocked Repository", async () => {

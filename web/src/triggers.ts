@@ -132,15 +132,15 @@ const enc = encodeURIComponent;
 function wire(v: InputValue): string | boolean | string[] { return v; }
 
 export const triggersApi = {
-  inputs: (project: string, ref: string) => call<InputsInfo>("GET", `/api/v1/projects/${enc(project)}/inputs?ref=${enc(ref)}`),
-  startRun: (project: string, ref: string, inputs: Record<string, InputValue>, libraries?: LibraryOverrides) => {
-    const body: Record<string, unknown> = { ref, inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, wire(v)])) };
+  inputs: (project: string, ref: string, file = "") => call<InputsInfo>("GET", `/api/v1/projects/${enc(project)}/inputs?ref=${enc(ref)}${file ? `&pipeline_file=${enc(file)}` : ""}`),
+  startRun: (project: string, ref: string, inputs: Record<string, InputValue>, libraries?: LibraryOverrides, file = "") => {
+    const body: Record<string, unknown> = { ref, ...(file ? { pipeline_file: file } : {}), inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, wire(v)])) };
     if (libraries && Object.keys(libraries).length) body.libraries = libraries;
     return call<RunSummary>("POST", `/api/v1/projects/${enc(project)}/runs`, body);
   },
   /** Works out the form for the answers so far; field, search and cursor fetch more options of one field. */
-  resolve: (project: string, ref: string, inputs: Record<string, InputValue>, more?: { field: string; search?: string; cursor?: string }) =>
-    call<FormState>("POST", `/api/v1/projects/${enc(project)}/inputs/resolve`, { ref, inputs, ...more }),
+  resolve: (project: string, ref: string, inputs: Record<string, InputValue>, more?: { field: string; search?: string; cursor?: string }, file = "") =>
+    call<FormState>("POST", `/api/v1/projects/${enc(project)}/inputs/resolve`, { ref, ...(file ? { pipeline_file: file } : {}), inputs, ...more }),
   schedules: (project: string, background = false) => call<SchedulesView>("GET", `/api/v1/projects/${enc(project)}/schedules`, undefined, { background }),
   tokens: () => call<Token[]>("GET", "/api/v1/tokens"),
   tokenLimits: () => call<TokenLimits>("GET", "/api/v1/tokens/limits"),

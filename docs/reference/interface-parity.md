@@ -248,6 +248,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/v1/owners/{owner}/hooks/{id}/deliveries/{delivery}/redeliver` | `redeliver_webhook` | `repos hooks redeliver` | `planned: launchway_webhook` | equal |
 | `POST /api/v1/owners/{owner}/hooks/{id}/test` | `test_webhook` | `repos hooks test` | `planned: launchway_webhook` | equal |
 | `GET /api/v1/people/{name}` | `get_person_profile` | `account profile` | — | equal |
+| `GET /api/v1/pipelines` | `list_pipelines` | `runs pipelines` | — | equal |
 | `GET /api/v1/policies` | `list_config (kind policies)` | `policy list` | `launchway_policy` | equal |
 | `GET /api/v1/project-candidates` | `list_project_candidates` | `squadrons candidates` | — | equal |
 | `GET /api/v1/projects` | `list_projects` | `projects list` | — | equal |
@@ -572,6 +573,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/runs/{id}/images` | `list_images` | — | — | gap: launchway has no images command yet |
 | `GET /api/v1/runs/{id}/inspection` | `get_run_inspection` | `findings inspect` | `not needed by terraform` | equal |
 | `PUT /api/v1/runs/{id}/keep` | `keep_run` | `history keep` | `not needed by terraform` | equal |
+| `GET /api/v1/runs/{id}/log-search` | `search_run_logs` | `runs logs` | — | equal |
 | `GET /api/v1/runs/{id}/pipeline-file` | `get_run` | — | — | gap: the pipeline text a run used is shown in the UI; get_run has the steps, the CLI has no command for the text |
 | `GET /api/v1/runs/{id}/policy` | — | `policy run` | — | gap: no MCP tool shows a run's policy decisions yet |
 | `POST /api/v1/runs/{id}/queue` | `queue_run` | `runs queue` | `not needed by terraform` | equal |

@@ -11,13 +11,13 @@ import { VariablesPanel } from "./Variables";
 import { BtnPrimary, DivActions, PSub } from "../kit/bits";
 
 // StartDialog asks which branch or tag to run, and the pipeline's inputs, then starts the run.
-export function StartDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+export function StartDialog({ project, onClose, file = "" }: { project: Project; onClose: () => void; file?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [pick, setPick] = useState<Ref | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [overrides, setOverrides] = useState<LibraryOverrides>({});
-  const inputs = useStartInputs(project.name, pick?.name ?? "");
+  const inputs = useStartInputs(project.name, pick?.name ?? "", file);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
 
@@ -26,7 +26,7 @@ export function StartDialog({ project, onClose }: { project: Project; onClose: (
     if (!inputs.checkAll()) return;
     setBusy(true); setError(null); inputs.setServerErrors(undefined);
     try {
-      const run = await triggersApi.startRun(project.name, pick.name, inputs.wire(), Object.keys(overrides).length ? overrides : undefined);
+      const run = await triggersApi.startRun(project.name, pick.name, inputs.wire(), Object.keys(overrides).length ? overrides : undefined, file);
       dialog.current?.close();
       onClose();
       navigate(`/runs/${run.id}`);
@@ -39,7 +39,7 @@ export function StartDialog({ project, onClose }: { project: Project; onClose: (
   return (
     <dialog ref={dialog} className="dialog" onClose={onClose} aria-labelledby="start-title">
       <form method="dialog" onSubmit={(e) => { e.preventDefault(); start(); }}>
-        <h2 id="start-title">Start a run of {project.name}</h2>
+        <h2 id="start-title">Start a run of {project.name}{file ? ` / ${file}` : ""}</h2>
         <PSub>Branches and tags are read from the repository now. The pipeline file at the chosen commit is what runs{project.pipeline ? ", or, if it has none, the pipeline configured on the server" : ""}.</PSub>
         <RefPicker project={project.name} defaultBranch={project.default_branch} chosen={pick?.name ?? ""} onChoose={setPick} />
         {pick && (

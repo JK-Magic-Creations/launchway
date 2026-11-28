@@ -54,7 +54,6 @@ export function RunHeader({ run, now, done, live, density, onDensity, select, wa
   const libraries = run.graph.libraries ?? [];
   const overridden = libraries.filter((l) => l.override);
   const all = density === "everything";
-  const ended = run.step_list.filter((s) => s.status === "succeeded" || s.status === "skipped").length;
   const badge = run.cancel_requested && !done ? <StatusPill status={run.status} label="Canceling" />
     : run.lane?.state === "waiting" && !done ? <StatusPill status="waiting" label="Waiting for lane" />
     : waitingStep ? <StatusPill status="waiting" label={terms().say("Waiting for {clearance}")} />
@@ -65,7 +64,7 @@ export function RunHeader({ run, now, done, live, density, onDensity, select, wa
     <>
       <header className="phead run-phead">
         <div className="t">
-          <div className="eyebrow"><EntityLink kind="project" name={run.project} /> · {terms().say("{run}")} #{run.number}</div>
+          <div className="eyebrow"><EntityLink kind="project" name={run.project} /> · {run.pipeline || "pipeline"} · {terms().say("{Run}")} #{run.number}</div>
           <h1>{run.message || run.pipeline}</h1>
           <div className="row wrap run-badges">
             {badge}
@@ -73,6 +72,11 @@ export function RunHeader({ run, now, done, live, density, onDensity, select, wa
             {run.draft && <span className="badge-draft" title="Pipeline text from the editor, not from Git">Draft</span>}
             {overridden.length > 0 && <span className="badge-override" title="Started with another version of a library than the pipeline names">Library override</span>}
             <span className={"live live-sm " + (live ? "live-on" : "")}><span className="dot" />{live ? "live" : "…"}</span>
+          </div>
+          <div className="run-meta" aria-label="Where this Flight came from">
+            {refLabel(run) && <span className="meta" title={run.ref}><BranchIcon />{refLabel(run)}</span>}
+            {run.sha && <span className="meta mono" title={run.sha}><CommitIcon />{shortSha(run.sha)}{run.message ? <span className="faint"> “{run.message}”</span> : null}</span>}
+            <span className="meta">{starterLabel(run)}, {ago(run.created_at, now)}</span>
           </div>
           <p className="sentence" aria-live="polite">{runSentence(run, now)}{run.status === "failed" && <> <LearnLink to={EXPLAIN.stopped} /></>}</p>
           <RunEstimateLine run={run} now={now} />
@@ -86,12 +90,7 @@ export function RunHeader({ run, now, done, live, density, onDensity, select, wa
           {actions}
         </div>
       </header>
-      <Band cells={[
-        { key: "status", label: "Status", value: run.status === "succeeded" ? "Passed" : run.status === "failed" ? "Failed" : run.status === "canceled" ? "Canceled" : run.status === "queued" ? "Queued" : "Running", foot: ago(run.created_at, now), loud: run.status === "failed" ? "bad" : undefined },
-        { key: "took", label: "Took", value: run.started_at > 0 ? elapsed(run.started_at, run.finished_at, now) : "–", foot: run.started_at > 0 ? (done ? "finished" : "so far") : "not started" },
-        { key: "steps", label: "Steps", value: <>{ended}<small> of {run.step_list.length}</small></>, foot: "passed or skipped" },
-        { key: "tests", label: "Tests", value: run.tests ? (failing(run.tests) > 0 ? `${failing(run.tests)} failed` : run.tests.total) : "–", foot: run.tests ? `${run.tests.total} in all` : "none reported", loud: run.tests && failing(run.tests) > 0 ? "bad" : undefined },
-      ]} />
+
       {all && (
         <section className="sheet pad run-details" aria-label="Run details">
           <h2 className="h-sm">Run details</h2>
@@ -138,5 +137,21 @@ export function RunHeader({ run, now, done, live, density, onDensity, select, wa
       )}
       {!all && <p className="faint small density-note"><Icon name="eye" size="s" /> {terms().say("The summary hides the {run}'s fields, the dependency graph and each step's settings. Choose Everything to see them.")}</p>}
     </>
+  );
+}
+
+/** The numbers that matter, under the graph: where the Flight stands, how long it took, its steps, tests and findings. */
+export function RunStats({ run, now, done, holding }: { run: RunDetail; now: number; done: boolean; holding?: boolean }) {
+  const ended = run.step_list.filter((s) => s.status === "succeeded" || s.status === "skipped").length;
+  const t = run.tests;
+  const f = run.findings;
+  return (
+    <Band cells={[
+      { key: "status", label: "Status", value: holding ? "Holding" : run.status === "succeeded" ? "Passed" : run.status === "failed" ? "Failed" : run.status === "canceled" ? "Canceled" : run.status === "queued" ? "Queued" : "Running", foot: holding ? terms().say("at {clearance}") : ago(run.created_at, now), loud: run.status === "failed" ? "bad" : undefined },
+      { key: "took", label: "Took", value: run.started_at > 0 ? elapsed(run.started_at, run.finished_at, now) : "–", foot: run.started_at > 0 ? (done ? "finished" : "so far") : "not started" },
+      { key: "steps", label: "Steps", value: <>{ended}<small> of {run.step_list.length}</small></>, foot: "passed or skipped" },
+      { key: "tests", label: "Tests", value: t ? (failing(t) > 0 ? `${failing(t)} failed` : t.total.toLocaleString()) : "–", foot: t ? `${t.passed.toLocaleString()} passed${t.flaky ? `, ${t.flaky} flaky` : ""}` : "none reported", loud: t && failing(t) > 0 ? "bad" : undefined },
+      { key: "security", label: "Security", value: f ? (f.critical + f.high > 0 ? `${f.critical + f.high} high` : "0 high") : "–", foot: f ? `${f.medium} medium` : "none reported", loud: f && f.critical + f.high > 0 ? "bad" : undefined },
+    ]} />
   );
 }

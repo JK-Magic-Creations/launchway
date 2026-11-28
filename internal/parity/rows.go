@@ -129,6 +129,8 @@ var rows = []Row{
 	{Route: "GET /api/v1/rollbacks/review", MCP: "list_rollback_reviews", CLI: "deployments review list", Status: Equal},
 	{Route: "POST /api/v1/runs/{id}/review", MCP: "review_rollback", CLI: "deployments review", Status: Equal},
 	{Route: "GET /api/v1/deployments", MCP: "get_deployments", CLI: "", Terraform: "", Status: Gap, Reason: "launchway has no deployments command yet"},
+	{Route: "GET /api/v1/pipelines", MCP: "list_pipelines", CLI: "runs pipelines", Terraform: "", Status: Equal, Reason: ""},
+	{Route: "GET /api/v1/runs/{id}/log-search", MCP: "search_run_logs", CLI: "runs logs", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/launch-lines", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "a read model for the Home page, worked out from a run's steps and deployments, which list_runs, get_run and get_deployments already give in full"},
 	{Route: "GET /api/v1/settings/approvals", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "a read of one installation setting (approvals.allow_self), which get_config and the installation configuration kind give in full; the page needs it as a signed-in person, not an administrator"},
 	{Route: "GET /api/v1/runs/{id}/deployments/{dep}/controls", MCP: "get_deployments", CLI: "", Terraform: "", Status: Gap, Reason: "launchway has no rollout commands yet"},

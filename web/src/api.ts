@@ -941,9 +941,9 @@ export const api = {
   info: () => call<{ version: string; auth_mode: "none" | "oidc" | "local"; actor?: string }>("GET", "/api/v1/info"),
   me: () => call<Me>("GET", "/api/v1/me"),
   logout: () => call<void>("POST", "/auth/logout"),
-  runs: (q: { project?: string; status?: string; lane?: string; limit?: number } = {}, background = false) => {
+  runs: (q: { project?: string; status?: string; lane?: string; limit?: number; branch?: string; tag?: string; actor?: string; pipeline_file?: string; from?: string; to?: string } = {}, background = false) => {
     const p = new URLSearchParams();
-    for (const k of ["project", "status", "lane"] as const) if (q[k]) p.set(k, q[k]);
+    for (const k of ["project", "status", "lane", "branch", "tag", "actor", "pipeline_file", "from", "to"] as const) if (q[k]) p.set(k, q[k]);
     if (q.limit) p.set("limit", String(q.limit));
     return call<RunSummary[]>("GET", "/api/v1/runs?" + p.toString(), undefined, { background });
   },

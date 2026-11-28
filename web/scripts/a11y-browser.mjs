@@ -18,7 +18,7 @@ const seen = new Set();
 
 const PAGES = [
   ["Home", "/"], ["Runs", "/activity"], ["A failed run", `/runs/${runs.RUN_FAILED}`], ["A finished run", `/runs/${runs.RUN_OK}`],
-  ["A run waiting", `/runs/${runs.RUN_WAITING}`], ["Decisions", "/activity/approvals"], ["Pipelines", "/pipelines"], ["Code", "/projects"],
+  ["A run waiting", `/runs/${runs.RUN_WAITING}`], ["Decisions", "/activity/approvals"], ["Pipelines", "/pipelines"], ["A project's pipelines", "/units/shop/pipelines"], ["A pipeline", "/projects/shop-api/pipelines/_default"], ["The applications of a pipeline", "/projects/shop-api/pipelines/_default?tab=apps"], ["The ways to run a pipeline", "/projects/shop-api/pipelines/_default?tab=ways"], ["Code", "/projects"],
   ["A repository", "/projects/shop-api"], ["A pipeline", "/projects/shop-api/pipeline"], ["Deployments", "/deployments"],
   ["Applications", "/deployments/applications"], ["Environments", "/deployments/environments"], ["Images", "/depot"],
   ["Library", "/library"], ["Settings", "/settings"], ["Runners", "/settings/runners"], ["Connections to Git hosts", "/settings/connections"], ["Code host of a project", "/projects/shop-api/outside"], ["People and access", "/settings/access"],
