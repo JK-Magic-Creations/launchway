@@ -1,10 +1,13 @@
 import { useCallback } from "react";
 import type { Me } from "../../api";
 import type { WidgetScope } from "../../api/dashboard";
+import type { Topic } from "../../homeLive";
 import { useLoad, type Loaded } from "../../guided/useLoad";
 import { organizeApi, type HomeAnswer } from "../../organizeApi";
 
 // What the widgets read. Every list is already filtered by what the person may see; a scope only narrows it further.
+
+const HOME_TOPICS: Topic[] = ["run", "clearance", "launch"];
 
 const recent = new Map<string, { at: number; p: Promise<HomeAnswer> }>();
 
@@ -22,7 +25,7 @@ function homeOnce(view: "mine" | "all", background: boolean): Promise<HomeAnswer
 export function useHomeAnswer(scope: WidgetScope): Loaded<HomeAnswer> {
   const view = scope === "mine" ? "mine" : "all";
   const fn = useCallback((bg: boolean) => homeOnce(view, bg), [view]);
-  return useLoad<HomeAnswer>(fn, 10000);
+  return useLoad<HomeAnswer>(fn, 10000, HOME_TOPICS);
 }
 
 /** Whether a project is one of the person's own places: they are a member of it at any role, a viewer included. An administrator's are all of them. */
@@ -37,3 +40,14 @@ export function byScope<T>(scope: WidgetScope, me: Me, list: T[], project: (t: T
 
 /** Forgets the shared answers, so the next read asks the server (after the person changed something). */
 export function forgetHome(): void { recent.clear(); }
+
+/** What a person narrowed a shipped widget to (its settings view, filter_project and filter_branch), and how they want it drawn. */
+export function customization(item: { settings?: Record<string, unknown> }): { view: string; project: string; branch: string } {
+  const t = (k: string) => (typeof item.settings?.[k] === "string" ? (item.settings[k] as string) : "");
+  return { view: t("view"), project: t("filter_project"), branch: t("filter_branch") };
+}
+
+/** Keeps the rows that match the filters of the person's customization. */
+export function narrow<T>(c: { project: string; branch: string }, list: T[], project: (t: T) => string, branch?: (t: T) => string | undefined): T[] {
+  return list.filter((t) => (!c.project || project(t) === c.project) && (!c.branch || !branch || branch(t) === c.branch));
+}

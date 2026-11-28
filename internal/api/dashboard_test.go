@@ -145,3 +145,29 @@ func TestOldHomePanelsBecomeWidgetsOnce(t *testing.T) {
 		t.Errorf("a reset brought the notes back: %s", r.body)
 	}
 }
+
+// A shipped widget is customized, not forked: how it is drawn and what it is narrowed to are settings of the layout item.
+func TestShippedWidgetsTakeAViewAndFilters(t *testing.T) {
+	ok, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "failed", Size: "s", Settings: map[string]any{"view": "number", "filter_project": "web", "filter_branch": "main", "other": "x"}}}})
+	if bad != "" {
+		t.Fatal(bad)
+	}
+	got := ok.Widgets[0].Settings
+	if got["view"] != "number" || got["filter_project"] != "web" || got["filter_branch"] != "main" || got["other"] != nil {
+		t.Errorf("settings kept: %v", got)
+	}
+	for name, set := range map[string]map[string]any{
+		"a view it cannot take":     {"view": "chart"},
+		"a filter that is code":     {"filter_project": "x'; DROP TABLE runs"},
+		"a filter that is not text": {"filter_project": 5},
+	} {
+		if _, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "failed", Size: "s", Settings: set}}}); bad == "" {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// A widget that declares no filters does not keep one.
+	l, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "setup", Size: "s", Settings: map[string]any{"filter_project": "web", "view": "number"}}}})
+	if bad != "" || l.Widgets[0].Settings != nil {
+		t.Errorf("setup: %v %q", l.Widgets[0].Settings, bad)
+	}
+}

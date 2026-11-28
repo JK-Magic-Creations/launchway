@@ -1,6 +1,10 @@
 package engine
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
+)
 
 // The Home dashboards: a person's own arrangement of widgets and the default of each role, kept as JSON documents. The
 // widget catalog and the check of a document are the api's; the engine only keeps what it is handed.
@@ -27,4 +31,15 @@ func (e *Engine) DashboardDelete(kind, owner string) error {
 		return nil
 	}
 	return e.ident().DashboardDelete(e.scope0(), kind, owner)
+}
+
+// DashboardRow is a stored document of the dashboards with its owner key, who kept it and when.
+type DashboardRow = store.DashboardRow
+
+// DashboardList returns the documents of a kind whose owner key begins with prefix, at most limit.
+func (e *Engine) DashboardList(kind, prefix string, limit int) ([]DashboardRow, error) {
+	if !e.knows(schemaDashboards) {
+		return nil, nil
+	}
+	return e.ident().DashboardList(e.scope0(), kind, prefix, limit)
 }
