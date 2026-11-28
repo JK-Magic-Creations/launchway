@@ -1,4 +1,5 @@
-import { RepoTabs } from "../components/RepoTabs";
+import { RepoFrame } from "./repo/common";
+import { Status, type State } from "../kit/Status";
 import { useCallback, useEffect, useState } from "react";
 import { oneOf, useUrlState } from "../urlState";
 import { ago } from "../format";
@@ -7,7 +8,7 @@ import { Empty, ErrorBox, Link, Mono } from "../components/ui";
 import { Button, PageHead, Sheet } from "../kit/layout";
 import { Chip } from "../kit/Status";
 import { Markdown } from "../markdown";
-import { pullsApi, type BranchComparison, type Pull } from "../pullsApi";
+import { pullsApi, type BranchComparison, type Pull, type PullChecks } from "../pullsApi";
 import "../styles/pulls.css";
 import { BtnPrimary, DivFaintSmall, DivPage, LabelField, PSub, SpanFaintSmall } from "../kit/bits";
 
@@ -21,10 +22,10 @@ export function stateChip(p: Pull) {
 
 const FILTERS: { id: string; label: string; query: (me: string) => Record<string, string> }[] = [
   { id: "open", label: "Open", query: () => ({ state: "open" }) },
-  { id: "mine", label: "Mine", query: () => ({ state: "open", author: "@me" }) },
-  { id: "review", label: "Review requested", query: () => ({ state: "open", reviewer: "@me" }) },
   { id: "merged", label: "Merged", query: () => ({ state: "merged" }) },
   { id: "closed", label: "Closed", query: () => ({ state: "closed" }) },
+  { id: "review", label: "Waiting on me", query: () => ({ state: "open", reviewer: "@me" }) },
+  { id: "mine", label: "Mine", query: () => ({ state: "open", author: "@me" }) },
 ];
 
 /** The pull requests of a hosted repository, with filters. */
@@ -39,10 +40,8 @@ export function PullRequestsPage({ path }: { path: string }) {
   }, [path, filter, label]);
   useEffect(load, [load]);
   return (
-    <DivPage>
-      <PageHead title={`Pull requests of ${path}`} sentence="Changes on their way from one branch to another: review them, see what they need, merge them."
-        actions={<Button kind="pri" onClick={() => navigate(pullHref(path, "new"))}>New pull request</Button>} />
-      <RepoTabs path={path} on="pulls" />
+    <RepoFrame path={path} tab="pulls" title="Pull requests" sentence="Changes on their way from one branch to another: review them, see what they need, merge them."
+      actions={<Button kind="pri" onClick={() => navigate(pullHref(path, "new"))}>New pull request</Button>}>
       <div className="seg" role="group" aria-label="Filter pull requests">
         {FILTERS.map((f) => (
           <button key={f.id} type="button" className={"btn btn-sm" + (filter === f.id ? " btn-on" : "")} aria-pressed={filter === f.id} onClick={() => setFilter(f.id, "push")}>{f.label}</button>
@@ -60,12 +59,13 @@ export function PullRequestsPage({ path }: { path: string }) {
             </div>
             <div className="faint small pr-row-side">
               {p.state === "open" && (p.mergeability.state === "conflicts" ? <Chip tone="bad">Conflicts</Chip> : p.mergeability.state === "clean" ? <Chip tone="ok">Merges cleanly</Chip> : <Chip>Checking</Chip>)}
+              {p.state === "open" && <PullChecksLine path={path} n={p.number} />}
               {p.requested_reviewers.length > 0 && <div>Review asked of {p.requested_reviewers.join(", ")}</div>}
             </div>
           </div>
         ))}
       </Sheet>
-    </DivPage>
+    </RepoFrame>
   );
 }
 
@@ -141,4 +141,15 @@ export function NewPullRequestPage({ path, branches }: { path: string; branches?
       )}
     </DivPage>
   );
+}
+
+/** What the checks of a pull request say, in one line: how its Flights stand and what they found that is new. */
+function PullChecksLine({ path, n }: { path: string; n: number }) {
+  const [c, setC] = useState<PullChecks | null>(null);
+  useEffect(() => { let live = true; pullsApi.checks(path, n).then((r) => live && setC(r)).catch(() => undefined); return () => { live = false; }; }, [path, n]);
+  if (!c || c.checks.length === 0) return null;
+  const failed = c.checks.filter((x) => (x.tests?.totals.failed ?? 0) + (x.tests?.totals.errored ?? 0) > 0).length;
+  const state: State = failed ? "bad" : "ok";
+  const found = c.checks.reduce((a, x) => a + (x.findings?.new_total ?? 0), 0);
+  return <div><Status state={state} /> {c.checks.length} {c.checks.length === 1 ? "check" : "checks"}{failed ? `, ${failed} with failing tests` : ""}{found ? `, ${found} new ${found === 1 ? "finding" : "findings"}` : ""}</div>;
 }

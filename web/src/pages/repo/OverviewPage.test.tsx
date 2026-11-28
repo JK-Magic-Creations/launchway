@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OverviewPage } from "./OverviewPage";
 
@@ -23,8 +23,12 @@ describe("the front page of a repository", () => {
     serve("readme");
     render(<main><OverviewPage path="acme/shop" /></main>);
     expect(await screen.findByRole("heading", { name: "Shop" })).toBeTruthy();
-    expect(screen.getByLabelText("Facts about the repository").textContent).toMatch(/Default branch main.*Start the shop.*3 branches.*1 tag/);
-    expect((screen.getByLabelText("Clone address") as HTMLInputElement).value).toContain("acme/shop.git");
+    const about = (await screen.findByRole("heading", { name: "About" })).closest("section")!;
+    await waitFor(() => expect(about.textContent).toMatch(/Default branch.*main.*Start the shop.*3 branches.*1 tag/));
+    // The page is a grid of widgets, each a titled section.
+    for (const w of ["readme", "about", "flight", "security", "tests", "pulls", "launches", "releases", "activity", "deps", "contributors"]) expect(document.querySelector(`[data-widget="${w}"]`), w).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+    expect((await screen.findByLabelText("Clone address") as HTMLInputElement).value).toContain("acme/shop.git");
   });
   it("says there is no README and where to put one", async () => {
     serve("none");
@@ -35,6 +39,6 @@ describe("the front page of a repository", () => {
     serve("empty");
     render(<main><OverviewPage path="acme/shop" /></main>);
     expect(await screen.findByText("This repository is empty")).toBeTruthy();
-    expect(screen.getByLabelText("Facts about the repository").textContent).toContain("no commits yet");
+    expect(screen.getByRole("heading", { name: "shop" })).toBeTruthy();
   });
 });

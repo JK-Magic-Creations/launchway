@@ -5,12 +5,20 @@ import { announce } from "../../kit/announce";
 import { ago } from "../../format";
 import { forgeApi, type HostedRepo } from "../../forgeApi";
 import { ErrorBox, Link } from "../../components/ui";
-import { PageHead } from "../../kit/layout";
 import { codeHref, type RefInfo, browseApi } from "../../browseApi";
 import { onLink } from "../../router";
 import { RepoTabs, type RepoTabId } from "../../components/RepoTabs";
 import { ActionPicture, type ActionIcon } from "./icons";
+import { useMe, canOperate } from "../../auth";
+import { StartDialog } from "../../components/StartRun";
+import { Dialog } from "../../kit/Dialog";
+import { useCrumbLabel } from "../../nav/crumbs";
+import { repoListApi, rowFavorite } from "../../repoListApi";
+import { recordVisit, rowStatus } from "../../repoListLogic";
+import { CloneBox } from "../Repositories";
+import { useLinked, useProject } from "./linked";
 import "../../styles/code.css";
+import "../../styles/repolist.css";
 import { BtnSm, SpanFaintSmall, SpanMono } from "../../kit/bits";
 
 /** useQuery is the address's query, re-read when the address changes. */
@@ -90,14 +98,61 @@ export function IconAction({ icon, label, href, download, onClick }: { icon: Act
 
 export type RepoTab = RepoTabId;
 
-/** The frame every page of a repository's code has: its name, the tabs, and what to say about it. */
+/** The head every page of one repository has: its name and health, the Project it is filed in, its default branch and
+ * host, and what a person does with it at once: follow it, run its pipeline, clone it. */
+export function RepoHeader({ path }: { path: string }) {
+  const me = useMe();
+  const linked = useLinked(path);
+  const project = useProject(linked.project);
+  const [starting, setStarting] = useState(false);
+  const [cloning, setCloning] = useState(false);
+  const { repo } = useRepo(path);
+  useCrumbLabel(path);
+  useEffect(() => { recordVisit(linked.project || path); }, [linked.project, path]);
+  const row = linked.row;
+  const st = row ? rowStatus(row) : null;
+  const star = async () => {
+    if (!row) return;
+    const on = !row.starred;
+    linked.setStarred(on);
+    try { await repoListApi.star(rowFavorite(row), on); } catch { linked.setStarred(!on); }
+  };
+  const name = path.split("/").slice(1).join("/");
+  return (
+    <header className="phead repo-head">
+      <div className="t">
+        <div className="eyebrow"><Link href="/repositories">Repositories</Link> › {path.split("/")[0]}</div>
+        <h1>{name} {st && <span className={`vchip ${st.state === "idle" ? "" : st.state}`}>{st.word}</span>}</h1>
+        <p className="sentence repo-facts">
+          {row?.project ? <Link href={`/units/${encodeURIComponent(row.project)}`} className="rl-tag home">{row.project_name || row.project}</Link> : <span className="rl-tag">unassigned</span>}
+          <span>default branch <SpanMono>{repo?.default_branch ?? row?.default_branch ?? "main"}</SpanMono></span>
+          <span>host {row?.host ?? "Launchway"}</span>
+          {repo && <span>{repo.visibility}{repo.mirror ? ", a mirror" : ""}{repo.archived ? ", archived" : ""}</span>}
+        </p>
+      </div>
+      <div className="acts">
+        {row && <button type="button" className="btn" aria-pressed={row.starred} onClick={star}>{row.starred ? "★ Starred" : "☆ Star"}</button>}
+        {project && canOperate(me, project.name) && <button type="button" className="btn btn-primary" onClick={() => setStarting(true)}>Run pipeline</button>}
+        {repo && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setCloning(true)}>Clone</button>}
+      </div>
+      {starting && project && <StartDialog project={project} onClose={() => setStarting(false)} />}
+      {cloning && repo && <Dialog label="Clone this repository" onClose={() => setCloning(false)}><CloneBox repo={repo} /><div className="dialog-actions"><button type="button" className="btn" onClick={() => setCloning(false)}>Close</button></div></Dialog>}
+    </header>
+  );
+}
+
+/** The frame every page of a repository has: its head, the tabs, and the page's own title and sentence. */
 export function RepoFrame({ path, tab, title, sentence, actions, error, children }: {
   path: string; tab: RepoTab; title: ReactNode; sentence?: ReactNode; actions?: ReactNode; error?: unknown; children: ReactNode;
 }) {
   return (
     <div className="page code-page">
-      <PageHead eyebrow={path} title={title} sentence={sentence} actions={actions} />
+      <RepoHeader path={path} />
       <RepoTabs path={path} on={tab} />
+      <div className="repo-sub">
+        <div><h2 className="h-md">{title}</h2>{sentence && <p className="sentence">{sentence}</p>}</div>
+        {actions && <div className="acts">{actions}</div>}
+      </div>
       <ErrorBox error={error} />
       <ErrorBoundary name="This part of the repository page" resetKey={path + tab}>{children}</ErrorBoundary>
     </div>

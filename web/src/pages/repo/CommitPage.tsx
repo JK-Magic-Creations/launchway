@@ -6,7 +6,9 @@ import { Status, stateOf } from "../../kit/Status";
 import type { FileChange } from "../../pullsApi";
 import { ChangedFiles } from "./ChangedFiles";
 import { CopyButton, RepoFrame, when } from "./common";
-import type { RunStatus } from "../../api";
+import { useLinked, useProjectRuns } from "./linked";
+import type { RunStatus, RunSummary } from "../../api";
+import { terms } from "../../terms";
 import { DivLoading, SpanFaint, SpanFaintSmall, SpanMono } from "../../kit/bits";
 
 /** One commit: its message, who made it, its parents, the runs started for it and the files it changed. */
@@ -25,6 +27,8 @@ export function CommitPage({ path, sha }: { path: string; sha: string }) {
     }).catch((e) => alive && setError(e));
     return () => { alive = false; };
   }, [path, sha]);
+  const linked = useLinked(path);
+  const summaries = useProjectRuns(linked.project, 30000).data;
   const [subject, ...rest] = (c?.message ?? "").split("\n");
   const body = rest.join("\n").trim();
   return (
@@ -45,11 +49,11 @@ export function CommitPage({ path, sha }: { path: string; sha: string }) {
         </section>
       )}
       {c && (
-        <section className="card" aria-label="Runs for this commit">
-          <h2 className="h-sm">Runs for this commit</h2>
-          {runs.length === 0 ? <p className="faint small">No run was started for this commit.</p> : (
+        <section className="card" aria-label={terms().say("{Runs} for this commit")}>
+          <h2 className="h-sm">{terms().say("{Runs} for this commit")}</h2>
+          {runs.length === 0 ? <p className="faint small">{terms().say("No {run} was started for this commit.")}</p> : (
             <ul className="rowlist">
-              {runs.map((r) => <li key={r.id}><Status state={stateOf(r.status as RunStatus)} /> <Link href={`/runs/${r.id}`}>{r.project} #{r.number}</Link> <SpanFaintSmall>{r.pipeline}, {r.status}</SpanFaintSmall></li>)}
+              {runs.map((r) => <li key={r.id}><Status state={stateOf(r.status as RunStatus)} /> <Link href={`/runs/${r.id}`}>{r.project} #{r.number}</Link> <SpanFaintSmall>{r.pipeline}, {r.status}</SpanFaintSmall><Findings run={summaries?.find((x) => x.id === r.id)} /></li>)}
             </ul>
           )}
         </section>
@@ -63,4 +67,11 @@ export function CommitPage({ path, sha }: { path: string; sha: string }) {
       {!c && !error && <DivLoading>Loading…</DivLoading>}
     </RepoFrame>
   );
+}
+
+/** What the security checks of a Flight found, as a line with the way to the details. */
+function Findings({ run }: { run?: RunSummary }) {
+  const c = run?.findings;
+  if (!run || !c) return null;
+  return <> <Link href={`/runs/${run.id}?tab=security`}>{c.total === 0 ? "no findings" : `${c.total} ${c.total === 1 ? "finding" : "findings"}${c.critical + c.high ? `, ${c.critical + c.high} serious` : ""}`}</Link></>;
 }
