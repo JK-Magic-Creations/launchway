@@ -37,6 +37,7 @@ package pipeline
 
 import (
 	"bufio"
+	"fmt"
 	"go/ast"
 	goparser "go/parser"
 	"go/token"
@@ -818,6 +819,41 @@ func TestReferencePipelineExamples(t *testing.T) {
 			if len(ps) > 0 {
 				t.Errorf("%s: the template example that starts on line %d has problems (lines are the example's own):\n%v", pipelineReference, ex.line, ps)
 			}
+		}
+	}
+}
+
+// The docs say what the code does: an approval waits 24 hours by default,
+// and a form expression is at most MaxExpressionLen characters; nothing says
+// there is no expression language at all.
+func TestReferenceMatchesCodeOnTimeoutAndExpressions(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/reference/pipeline.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := int(DefaultApprovalTimeout.Hours()); h != 24 {
+		t.Fatalf("DefaultApprovalTimeout is %d hours; update this test and the docs together", h)
+	}
+	if strings.Contains(string(doc), "72 hours") {
+		t.Error("docs/reference/pipeline.md still says 72 hours; an approval's default timeout is 24")
+	}
+	if !strings.Contains(string(doc), "24 hours by default") {
+		t.Error("the Lane section should say an approval's timeout is 24 hours by default")
+	}
+	exp, err := os.ReadFile("../../docs/reference/expressions.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(exp), fmt.Sprintf("%d in a form field", MaxExpressionLen)) {
+		t.Errorf("expressions.md must state the form field limit of %d", MaxExpressionLen)
+	}
+	guide, err := os.ReadFile("guide/reference.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"pipeline.md": string(doc), "guide/reference.md": string(guide)} {
+		if strings.Contains(text, "There is no expression language") {
+			t.Errorf("%s says there is no expression language, but inputs take CEL and expr", name)
 		}
 	}
 }

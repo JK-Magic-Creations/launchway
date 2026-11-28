@@ -361,7 +361,7 @@ func TestParseProblemsWithUses(t *testing.T) {
 		{"uses without library", "pipeline: a\nlibraries:\n  lib: {repo: r, version: v1}\nsteps:\n  s: { uses: t }\n", "write uses: library/template"},
 		{"with without uses", "pipeline: a\nsteps:\n  s: { image: x, run: y, with: {a: b} }\n", "with passes values to a template, so it goes with uses"},
 		{"param outside a template", "pipeline: a\nsteps:\n  s: { image: { param: x }, run: y }\n", "{ param: … } is for templates"},
-		{"if outside a template", "pipeline: a\nsteps:\n  s: { image: x, run: y, if: { param: x } }\n", `unknown key "if"`},
+		{"if outside a template", "pipeline: a\nsteps:\n  s: { image: x, run: y, if: { param: x } }\n", `if is a key of templates only`},
 		{"bad version", "pipeline: a\nlibraries:\n  lib: {repo: r, version: --upload-pack=x}\nsteps:\n  s: { uses: lib/t }\n", "the version is a tag, a branch or a full commit id"},
 		{"bad library name", "pipeline: a\nlibraries:\n  Lib_1: {repo: r, version: v1}\nsteps:\n  s: { uses: Lib_1/t }\n", "is not a valid library name"},
 		{"missing version", "pipeline: a\nlibraries:\n  lib: {repo: r}\nsteps:\n  s: { uses: lib/t }\n", "say which version"},

@@ -95,7 +95,7 @@ func TestParseProblems(t *testing.T) {
 		{"bad name", "pipeline: My_App\nsteps:\n  a: {image: x, run: y}\n", "not a valid name"},
 		{"no steps", "pipeline: a\n", "at least one step"},
 		{"unknown top key", "pipeline: a\nstagez: {}\nsteps:\n  a: {image: x, run: y}\n", `unknown key "stagez"`},
-		{"unknown step key", "pipeline: a\nsteps:\n  a: {image: x, run: y, script: z}\n", `unknown key "script"`},
+		{"unknown step key", "pipeline: a\nsteps:\n  a: {image: x, run: y, scriptt: z}\n", `unknown key "scriptt"`},
 		{"not yet", "pipeline: a\nsteps:\n  a: {image: x, run: y, matrix: {}}\n", `there is no key called "matrix" here`},
 		{"uses with run", "pipeline: a\nlibraries:\n  lib: {repo: r, version: v1}\nsteps:\n  a: {image: x, run: y, uses: lib/t}\n", "takes no image"},
 		{"missing image", "pipeline: a\nsteps:\n  a: {run: y}\n", "say what to run in"},
@@ -497,6 +497,83 @@ func TestPullRequestsAndSupersede(t *testing.T) {
 		}
 		if ps, ok := err.(Problems); ok && ps[0].Line == 0 {
 			t.Errorf("%s: no line: %v", name, ps)
+		}
+	}
+}
+
+// A whole-number field names itself in its error.
+func TestWholeNumberErrorNamesTheField(t *testing.T) {
+	cases := []struct{ field, src, want string }{
+		{"max_parallel", "pipeline: a\nsteps:\n  s:\n    image: alpine\n    run: x\n    for_each: { v: [a, b] }\n    max_parallel: two\n", "max_parallel is a whole number"},
+		{"retry.times", "pipeline: a\nsteps:\n  s: { image: alpine, run: x, retry: { times: many } }\n", "times is a whole number"},
+	}
+	for _, c := range cases {
+		_, err := Parse([]byte(c.src))
+		if err == nil {
+			t.Fatalf("%s: no error", c.field)
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: want %q in %v", c.field, c.want, err)
+		}
+		if strings.Contains(err.Error(), "extra attempts") {
+			t.Errorf("%s: the message still talks about retry: %v", c.field, err)
+		}
+	}
+}
+
+// A YAML alias or merge key is still rejected, and now the message says why,
+// once.
+func TestAnchorsAreRejectedWithAnExplanation(t *testing.T) {
+	const hint = "anchors and aliases are not supported in a pipeline file's own keys; use defaults: or a template"
+	for name, c := range map[string]struct{ src, want string }{
+		"alias":     {"pipeline: a\nsteps:\n  a: &base { image: alpine, run: x }\n  b: *base\n", hint},
+		"merge key": {"pipeline: a\nsteps:\n  a: &base { image: alpine, run: x }\n  b:\n    <<: *base\n", "the merge key << is not supported here; use defaults: or a template"},
+		"retry":     {"pipeline: a\nx: &t 2\nsteps:\n  a: { image: alpine, run: x, retry: *t }\n", hint},
+	} {
+		_, err := Parse([]byte(c.src))
+		if err == nil {
+			t.Fatalf("%s: an anchor was accepted", name)
+		}
+		if n := strings.Count(err.Error(), c.want); n != 1 {
+			t.Errorf("%s: the explanation appears %d times: %v", name, n, err)
+		}
+	}
+}
+
+// A borrowed key is hinted only at the level where the advice is true.
+func TestBorrowedKeyHintsStayAtTheirLevel(t *testing.T) {
+	for name, src := range map[string]string{
+		"jobs inside when": "pipeline: a\nsteps:\n  a: { image: alpine, run: x, when: { jobs: x } }\n",
+		"if at the top":    "pipeline: a\nif: x\nsteps:\n  a: { image: alpine, run: x }\n",
+		"script in when":   "pipeline: a\nsteps:\n  a: { image: alpine, run: x, when: { script: x } }\n",
+		"jobs in a step":   "pipeline: a\nsteps:\n  a: { image: alpine, run: x, jobs: x }\n",
+		"requires at top":  "pipeline: a\nrequires: x\nsteps:\n  a: { image: alpine, run: x }\n",
+	} {
+		_, err := Parse([]byte(src))
+		if err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+		if strings.Contains(err.Error(), "there is no key called") {
+			t.Errorf("%s: a hint was given at the wrong level: %v", name, err)
+		}
+	}
+}
+
+// Words other tools use for the same idea get a pointer to the key here.
+func TestOtherToolsKeysGetAPointer(t *testing.T) {
+	cases := []struct{ key, src, want string }{
+		{"jobs", "pipeline: a\njobs: {}\nsteps:\n  a: { image: alpine, run: x }\n", "written as steps"},
+		{"if", "pipeline: a\nsteps:\n  a: { image: alpine, run: x, if: x }\n", "write when:"},
+		{"requires", "pipeline: a\nsteps:\n  a: { image: alpine, run: x }\n  b: { image: alpine, run: x, requires: a }\n", "needs: [other-step]"},
+		{"script", "pipeline: a\nsteps:\n  a: { image: alpine, script: x }\n", "written as run:"},
+		{"variables", "pipeline: a\nsteps:\n  a: { image: alpine, run: x, variables: {} }\n", "defaults: { env"},
+		{"allow_failure", "pipeline: a\nsteps:\n  a: { image: alpine, run: x, allow_failure: true }\n", "on_failure: continue"},
+		{"continue-on-error", "pipeline: a\nsteps:\n  a: { image: alpine, run: x, continue-on-error: true }\n", "on_failure: continue"},
+	}
+	for _, c := range cases {
+		_, err := Parse([]byte(c.src))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.key, err)
 		}
 	}
 }

@@ -95,10 +95,28 @@ type parser struct {
 	withInputs []withInputRef
 }
 
+// anchorHint is added to a problem found at a YAML alias (*name): the file is
+// rejected there anyway, and this says why.
+const anchorHint = "anchors and aliases are not supported in a pipeline file's own keys; use defaults: or a template"
+
+// hintedAt reports whether a problem at this node already carries the anchor
+// hint, so that one alias causing two problems says it once.
+func (ps *parser) hintedAt(n *yaml.Node) bool {
+	for _, p := range ps.problems {
+		if p.Line == n.Line && p.Column == n.Column && strings.Contains(p.Message, anchorHint) {
+			return true
+		}
+	}
+	return false
+}
+
 func (ps *parser) add(n *yaml.Node, at, format string, args ...any) {
 	p := Problem{Path: at, Message: fmt.Sprintf(format, args...)}
 	if n != nil {
 		p.Line, p.Column = n.Line, n.Column
+		if n.Kind == yaml.AliasNode && !ps.hintedAt(n) {
+			p.Message += "; " + anchorHint
+		}
 	}
 	ps.problems = append(ps.problems, p)
 }
@@ -239,7 +257,11 @@ func (ps *parser) eachKey(m *yaml.Node, at string, known []string, fn func(k, v 
 		}
 		seen[k.Value] = true
 		if !contains(known, k.Value) {
-			if hint, ok := renamed[k.Value]; ok && at == "" || ok && strings.HasPrefix(at, "steps.") {
+			if k.Tag == "!!merge" {
+				ps.add(k, where, "the merge key << is not supported here; use defaults: or a template")
+			} else if hint, ok := borrowedHint(k.Value, at); ok {
+				ps.add(k, where, "there is no key called %q here: %s", k.Value, hint)
+			} else if hint, ok := renamed[k.Value]; ok && at == "" || ok && strings.HasPrefix(at, "steps.") {
 				ps.add(k, where, "there is no key called %q here: %s", k.Value, hint)
 			} else if hint, ok := notYet[k.Value]; ok {
 				ps.add(k, where, "%q is not supported yet (%s)", k.Value, hint)
@@ -673,12 +695,15 @@ func (ps *parser) parseSecrets(n *yaml.Node, at string) map[string]SecretRef {
 			ps.add(k, where, "in a template, names starting with %s are the template's parameters", ParamEnvPrefix)
 		}
 		var ref SecretRef
+		keyReported := false // secretText already said what is wrong with the key
 		ps.eachKey(v, where, secretKeys, func(k2, v2 *yaml.Node) {
 			switch k2.Value {
 			case "store":
 				ref.Store = ps.secretText(v2, where+".store")
 			case "key":
+				before := len(ps.problems)
 				ref.Key = ps.secretText(v2, where+".key")
+				keyReported = len(ps.problems) > before
 			case "field":
 				ref.Field = ps.secretText(v2, where+".field")
 			}
@@ -687,7 +712,7 @@ func (ps *parser) parseSecrets(n *yaml.Node, at string) map[string]SecretRef {
 			if !ValidStoreName(ref.Store) {
 				ps.add(v, where+".store", "name the store, in lower case, for example: store: vault")
 			}
-			if strings.TrimSpace(ref.Key) == "" {
+			if strings.TrimSpace(ref.Key) == "" && !keyReported {
 				ps.add(v, where+".key", "a key is required")
 			}
 		}
@@ -724,7 +749,15 @@ func (ps *parser) bool(n *yaml.Node, at string) bool {
 func (ps *parser) int(n *yaml.Node, at string) int {
 	v, err := strconv.Atoi(ps.scalar(n, at))
 	if err != nil {
-		ps.add(n, at, "retry is a number of extra attempts, such as retry: 2, or a mapping such as retry: { times: 3, wait: 10s }")
+		name := at
+		if i := strings.LastIndex(name, "."); i >= 0 {
+			name = name[i+1:]
+		}
+		if name == "retry" {
+			ps.add(n, at, "retry is a number of extra attempts, such as retry: 2, or a mapping such as retry: { times: 3, wait: 10s }")
+		} else {
+			ps.add(n, at, "%s is a whole number, such as 2", name)
+		}
 	}
 	return v
 }

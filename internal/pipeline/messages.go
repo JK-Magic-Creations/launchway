@@ -31,6 +31,34 @@ var renamed = map[string]string{
 	"env":     "settings for every step go under defaults, as defaults: { env: { TZ: UTC } }; a step's own env is written in the step",
 }
 
+// borrowed are the words other tools use for ideas that have a key here. Each
+// hint is given only at the level where its advice is true: the top of the
+// file, or a step itself (steps.<name>), not deeper.
+var borrowed = map[string]struct {
+	hint      string
+	top, step bool
+}{
+	"jobs":              {"the work is written as steps: a mapping of step names to what each runs", true, false},
+	"if":                {"a step runs only when its condition holds: write when: { branch: main }. if is a key of templates only", false, true},
+	"requires":          {"the steps that must finish first are written as needs: [other-step]", false, true},
+	"script":            {"the script a step runs is written as run:", false, true},
+	"variables":         {"settings for every step go under defaults, as defaults: { env: { TZ: UTC } }", true, true},
+	"allow_failure":     {"to let the Flight go on when a step fails, write on_failure: continue", false, true},
+	"continue-on-error": {"to let the Flight go on when a step fails, write on_failure: continue", false, true},
+}
+
+func borrowedHint(key, at string) (string, bool) {
+	b, ok := borrowed[key]
+	if !ok {
+		return "", false
+	}
+	isStep := strings.HasPrefix(at, "steps.") && !strings.Contains(at[len("steps."):], ".")
+	if (at == "" && b.top) || (isStep && b.step) {
+		return b.hint, true
+	}
+	return "", false
+}
+
 // nearest returns the known key that a mistyped one is most likely meant to
 // be: within two edits, and not so short that anything is close.
 func nearest(key string, known []string) string {
