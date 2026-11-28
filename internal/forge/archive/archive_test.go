@@ -10,12 +10,9 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/forge/archive"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
-
-type txDB struct{ *engine.Database }
-
-func (d txDB) BeginTx(ctx context.Context) (archive.Tx, error) { return d.Begin(ctx) }
 
 func newStore(t *testing.T) *archive.Store {
 	t.Helper()
@@ -24,7 +21,17 @@ func newStore(t *testing.T) *archive.Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { e.Close() })
-	return archive.New(txDB{e.Database()})
+	// The repositories the tests import into exist in the Organization (an import for one that does not is refused).
+	f, sc := e.ForgeRows(), e.LiveScope()
+	if err := f.CreateConnection(sc, store.ConnectionRow{ID: "con1", Name: "launchway", Kind: "launchway", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"repo1", "repo2"} {
+		if err := f.CreateRepository(sc, store.RepositoryRow{ID: id, ConnectionID: "con1", Home: "acme", Name: id, Path: "acme/" + id, DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return archive.New(e.Database())
 }
 
 func doc(n int) archive.Document {

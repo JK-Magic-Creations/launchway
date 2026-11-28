@@ -75,7 +75,7 @@ var allowedImports = map[string][]string{
 	"internal/findings/jsonscan":                           {},
 	"internal/forge":                                       {},
 	"internal/fleet":                                       {"internal/engine", "internal/pipeline"},
-	"internal/forge/archive":                               {"internal/forge"},
+	"internal/forge/archive":                               {"internal/forge", "internal/store"}, // the archive's statements, which the wall keeps in internal/store
 	"internal/forge/egress":                                {},
 	"internal/forge/files":                                 {"internal/forge", "internal/forge/signing", "internal/forge/storage", "internal/gitexec"},
 	"internal/forge/forgetest":                             {"internal/forge"},

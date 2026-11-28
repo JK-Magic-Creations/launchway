@@ -28,7 +28,7 @@ func (e *Env) GitRestKeysAreComposite() (bool, error) {
 }
 
 // contractGitRestTables are the tables ContractGitRestKeys rebuilds.
-var contractGitRestTables = []rebuild{
+var contractGitRestAll = []rebuild{
 	{name: "repo_mirrors", key: "id", columns: []string{
 		"id            TEXT    NOT NULL", "repo_id       TEXT    NOT NULL", "direction     TEXT    NOT NULL", "url           TEXT    NOT NULL",
 		"username      TEXT    NOT NULL DEFAULT ''", "cred_env      TEXT    NOT NULL DEFAULT ''", "cred_file     TEXT    NOT NULL DEFAULT ''",
@@ -74,4 +74,19 @@ var contractGitRestTables = []rebuild{
 		"data         TEXT    NOT NULL DEFAULT '{}'", "requested_at {{BIG}} NOT NULL DEFAULT 0", "computed_at  {{BIG}} NOT NULL DEFAULT 0"}},
 	{name: "owner_fork_settings", key: "owner", columns: []string{
 		"owner       TEXT    NOT NULL", "allow_forks INTEGER NOT NULL", "updated_by  TEXT    NOT NULL DEFAULT ''", "updated_at  {{BIG}} NOT NULL DEFAULT 0"}},
+}
+
+// contractGitRestTables are the tables ContractGitRestKeys rebuilds: the ones whose statements name base_id.
+var contractGitRestTables = pick(contractGitRestAll, "imported_issues", "imported_comments")
+
+func pick(all []rebuild, names ...string) []rebuild {
+	var out []rebuild
+	for _, t := range all {
+		for _, n := range names {
+			if t.name == n {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
 }

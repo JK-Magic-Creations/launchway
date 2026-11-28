@@ -101,6 +101,8 @@ func baseAware(pattern string) bool {
 		return true // the rules of a repository (schema 87)
 	case strings.HasPrefix(path, "/api/v1/repositories/{owner}/{name}/hooks"), strings.HasPrefix(path, "/api/v1/owners/{owner}/hooks"):
 		return true // webhooks and their deliveries (schema 87)
+	case strings.HasPrefix(path, "/api/v1/repositories/{owner}/{name}/archive/issues"):
+		return true // the issues imported from outside and their comments (schema 89)
 	case pullRouteIsScoped(path):
 		return true // pull requests, their conversation, merge queue and settings (schema 88)
 	}
