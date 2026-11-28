@@ -66,7 +66,7 @@ var allowedForIntegration = []string{
 	"cmd/launchway/repos_import.go", "cmd/launchway/repos_mirror.go", "cmd/launchway/repos_test.go",
 	"internal/api/forge_import_e2e_test.go", "internal/api/mcp_access_test.go", "internal/api/mcp_import.go",
 	"internal/forge/mirror/import.go", "internal/forge/mirror/import_test.go", "internal/forge/mirror/source.go",
-	"web/src/pages/ImportRepositories.tsx", "web/src/pages/guide/ImportStep.tsx", "internal/api/guide_state.go", "web/src/pages/SetupGuide.test.tsx", "web/src/pages/ImportRepositories.test.tsx", "web/src/pages/Repository.tsx",
+	"web/src/pages/ImportRepositories.tsx", "web/src/pages/guide/ImportStep.tsx", "internal/api/guide_state.go", "web/src/pages/SetupGuide.test.tsx", "web/src/pages/ImportRepositories.test.tsx", "web/src/pages/MirrorsTab.tsx",
 	"docs/reference/cli.md",
 	// Outside Git hosts: a connection is of a kind the person picks, so the provider for each kind,
 	// its strict fake, the registry entries, the pages' labels and setup steps, and the guide name it
