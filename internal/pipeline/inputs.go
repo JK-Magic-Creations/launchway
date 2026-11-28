@@ -228,7 +228,11 @@ func (in *Input) Canon(raw string) (string, string) {
 
 // checkPattern says why text does not match the input's pattern, or nothing.
 func (in *Input) checkPattern(raw string) string {
-	if in.pattern == nil || in.pattern.MatchString(raw) {
+	re := in.pattern
+	if re == nil && in.Pattern != "" {
+		re, _ = regexp.Compile(in.Pattern) // an input read from JSON keeps its pattern as text
+	}
+	if re == nil || re.MatchString(raw) {
 		return ""
 	}
 	if in.Message != "" {

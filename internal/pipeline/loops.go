@@ -337,7 +337,7 @@ func (ps *parser) parseLoopSettings(s *Step, at string, keys map[string]*yaml.No
 		}
 	}
 	if s.WaitsForPerson() {
-		ps.add(keys["for_each"], at+".for_each", "an approval or input step cannot be repeated")
+		ps.add(keys["for_each"], at+".for_each", "an approval cannot be repeated")
 	}
 	ps.parseLoopExtras(s, at, nodes)
 	for _, r := range s.eachRefs {

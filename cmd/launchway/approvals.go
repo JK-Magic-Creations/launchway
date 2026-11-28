@@ -40,6 +40,7 @@ type approvalView struct {
 	Project             string `json:"project"`
 	RunNumber           int    `json:"run_number"`
 	StepID              string `json:"step_id"`
+	Kind                string `json:"kind"`
 	Message             string `json:"message"`
 	StartedBy           string `json:"started_by"`
 	WaitingSince        int64  `json:"waiting_since"`
@@ -101,6 +102,9 @@ func (cl *client) approvalsList(args []string) error {
 	for _, a := range list {
 		fmt.Fprintf(cl.out, "%s #%d  %s  run %s\n  %s\n  started by %s, waiting since %s, expires %s\n", a.Project, a.RunNumber, a.StepID, a.RunID,
 			a.Message, nonEmptyText(a.StartedBy, "someone"), stamp(a.WaitingSince), stamp(a.Deadline))
+		if a.Kind == "input" {
+			fmt.Fprintf(cl.out, "  asks for answers: launchway runs answer %s %s -i name=value\n", a.RunID, a.StepID)
+		}
 		if a.ApprovalsNeeded > 1 {
 			names := make([]string, len(a.Approvals))
 			for i, p := range a.Approvals {

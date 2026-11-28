@@ -55,6 +55,10 @@ var mcpPermissionTable = map[string]mcpRow{
 	"list_images":            {map[string]any{"run_id": "{pay}"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
 	"get_deployments":        {map[string]any{"project": "pay-api"}, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
 	"list_approvals":         {nil, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
+	"get_form":               {map[string]any{"project": "pay-api"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
+	"resolve_form":           {map[string]any{"project": "pay-api"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
+	"validate_form":          {map[string]any{"project": "pay-api"}, false, [5]string{mNotFound, mOK, mOK, mNotFound, mOK}},
+	"list_waiting_inputs":    {nil, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
 	"list_notifications":     {nil, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
 	"validate_pipeline":      {map[string]any{"text": "pipeline: x\nsteps:\n  a: {image: alpine, run: true}\n"}, false, [5]string{mRefused, mOK, mOK, mOK, mOK}},
 	"import_pipeline":        {map[string]any{"files": []any{map[string]any{"path": ".ci.yml", "content": "x"}}}, false, [5]string{mRefused, mOK, mOK, mOK, mOK}},
@@ -67,6 +71,8 @@ var mcpPermissionTable = map[string]mcpRow{
 	// Resuming a run that is still going is refused after the check.
 	"retry_run":       {map[string]any{"run_id": "{pay}"}, true, [5]string{mUnlisted, mUnlisted, mAllowed, mNotFound, mAllowed}},
 	"decide_approval": {map[string]any{"run_id": "{pay}", "step": "gate", "decision": "reject"}, true, [5]string{mUnlisted, mUnlisted, mOK, mNotFound, mOK}},
+	// The step of {pay} is an approval, so answering it is refused after the check.
+	"answer_input": {map[string]any{"run_id": "{pay}", "step": "gate", "inputs": map[string]any{"x": "y"}}, true, [5]string{mUnlisted, mUnlisted, mAllowed, mNotFound, mAllowed}},
 	// {pay} has no deployment dep_x: 404 after the permission check, as
 	// on the API (see permissionTable).
 	// {pay} has no verify step: not found after the permission check, as
