@@ -30,6 +30,7 @@ func addStepResourceTools(srv *mcp.Server, c *mcpCall) {
 	addGraphTools(srv, c)      // the software graph (mcp_graph.go)
 	addInsightsTools(srv, c)   // Insights (mcp_insights.go)
 	addWorkTools(srv, c)       // work tracking (mcp_work.go)
+	addHistoryTools(srv, c)    // run history and the audit chain (mcp_history.go)
 	addRunUsageTool(srv, c)    // what a Sortie's steps used (mcp_run_usage.go)
 	addTool(srv, c, &mcp.Tool{Name: "get_step_resources", Annotations: readOnly("Get step resources"),
 		Description: "The installation's default CPU and memory for each kind of step (what a step gets when it writes no resources), and its limits: the most a step may ask for and the memory one parallel job is assumed to need. An empty value is not set."},

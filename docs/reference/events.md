@@ -276,6 +276,8 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `run.cancel` | `POST /api/v1/runs/{id}/cancel` |
 | `run.resume` | `POST /api/v1/runs/{id}/resume` |
 | `run.rerun` | `POST /api/v1/runs/{id}/rerun`: re-running from a step |
+| `run.keep` | `PUT /api/v1/runs/{id}/keep` (also `launchway history keep`); the detail says whether the Sortie is kept for good |
+| `history.policy.set` | `PUT /api/v1/history/policy` (also `launchway history policy set`); the detail lists what changed: run days, archive, audit days, pruning |
 | `run_trigger.create` | `POST /api/v1/projects/{name}/run-triggers`: a Flight now starts a run when another Flight's run or launch ends |
 | `run_trigger.delete` | `DELETE /api/v1/projects/{name}/run-triggers/{trigger}`: a trigger on another Flight's results was removed |
 | `run_trigger.from_graph` | `POST /api/v1/projects/{name}/run-triggers/graph`: result triggers made from what the software graph says the Flight depends on; the detail says how many |

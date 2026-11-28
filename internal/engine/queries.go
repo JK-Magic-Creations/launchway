@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"slices"
 	"strings"
 
@@ -407,8 +408,13 @@ type RunFilter struct {
 	// Branch, if set, lists only the runs on this branch.
 	Branch string
 	// Lane, if set, lists only runs in the lane of this name (schema 24).
-	Lane  string
-	Limit int
+	Lane string
+	// Actor, Tag and PipelineFile list only the runs of that person or service account, tag and pipeline file (the
+	// default file is "default"). Commit lists the runs whose commit begins with it. From and To bound the time a run
+	// was created, in Unix milliseconds: [From, To).
+	Actor, Tag, PipelineFile, Commit string
+	From, To                         int64
+	Limit                            int
 	// OnlyProjects, if not nil, limits the list to runs of these projects;
 	// an empty, non-nil list matches nothing.
 	OnlyProjects []string
@@ -441,6 +447,33 @@ func (e *Engine) ListRuns(f RunFilter) ([]*RunSummary, error) {
 	if f.Branch != "" {
 		where = append(where, "branch = ?")
 		args = append(args, f.Branch)
+	}
+	for _, c := range []struct {
+		cond string
+		val  any
+		set  bool
+	}{
+		{"actor = ?", f.Actor, f.Actor != ""},
+		{"tag = ?", f.Tag, f.Tag != ""},
+		{"created_at >= ?", f.From, f.From > 0},
+		{"created_at < ?", f.To, f.To > 0},
+	} {
+		if c.set {
+			where, args = append(where, c.cond), append(args, c.val)
+		}
+	}
+	if f.Commit != "" {
+		lo, hi := store.CommitRange(f.Commit)
+		where = append(where, "sha >= ? AND sha < ? AND sha LIKE ? ESCAPE '\\'")
+		args = append(args, lo, hi, escapeLike(lo)+"%")
+	}
+	if f.PipelineFile != "" && e.knows(schemaPipelineFiles) {
+		file := f.PipelineFile
+		if file == "default" {
+			file = ""
+		}
+		where = append(where, "pipeline_file = ?")
+		args = append(args, file)
 	}
 	if f.Lane != "" && e.knows(schemaFlow) {
 		where = append(where, "lane_name = ?")
@@ -938,4 +971,9 @@ func (e *Engine) poolOrVerifyHint(st *RunState, steps []StepView) (string, error
 		return hint, err
 	}
 	return e.verifyHint(st)
+}
+
+// escapeLike makes s safe to put in a LIKE pattern that uses \ as its escape character.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }

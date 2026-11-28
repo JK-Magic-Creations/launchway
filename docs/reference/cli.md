@@ -29,6 +29,8 @@ launchway health-sources | models             what verify and ai steps may name
 launchway runners  list|join-token|revoke-token|revoke|rotate  runners, and join tokens to enrol them
 launchway step-resources get|set-limits|set-default  the default CPU and memory of steps, and their limits
 launchway caches   list|delete|policy         build caches: what is kept, deleting, how much is kept
+launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
+launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
 launchway doctor   [database|git|ssh|encryption|registry]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
@@ -1033,6 +1035,36 @@ launchway caches policy clear PROJECT [--json]
 | `policy clear` | Removes a Flight's own policy, so the installation's applies again |
 
 The same operations are the routes under [Build caches](http-api.md#build-caches) in the HTTP API, and the MCP tools `list_caches`, `delete_cache`, `get_cache_policy` and `set_cache_policy`.
+
+## launchway history
+
+Shows and changes how long finished Sorties are kept, reads the archive of pruned Sorties, keeps a Sortie for good and searches logs across Sorties. Reading needs the viewer role on the Flight, keeping the operator role, and the policy is an administrator's (`history.policy.set`; keeping is `run.keep`). See [History, archive and audit](../guide/history.md).
+
+```text
+launchway history archive list [--flight F] [--status S] [--branch B] [--tag T] [--actor A] [--commit PREFIX] [--pipeline-file F] [--from DATE] [--to DATE] [--limit N] [--json]
+launchway history archive show RUN [--json]
+launchway history archive logs RUN STEP [--attempt N] [--grep TEXT] [--limit N]
+launchway history archive fetch RUN [--raw] [--out FILE]
+launchway history search-logs TEXT [--flight F] [--branch B] [--days N] [--max-runs N] [--max-matches N]
+launchway history keep RUN [--off]
+launchway history preview [--json]
+launchway history policy get [--json]
+launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N] [--pruning on|off]
+launchway history policy set --flight F --run-days N
+```
+
+`runs list` takes the same filters as `archive list` (`--flight`, `--status`, `--branch`, `--tag`, `--actor`, `--commit`, `--pipeline-file`, `--from`, `--to`). The MCP tools are `search_runs`, `get_archived_run`, `keep_run`, `search_logs`, `get_history_policy`, `set_history_policy` and `preview_history_prune`.
+
+## launchway audit
+
+Exports the Logbook and checks its hash chain. Both are an administrator's.
+
+```text
+launchway audit export [--from DATE] [--to DATE] [--out FILE]
+launchway audit verify [--json]
+```
+
+`export` streams NDJSON, oldest first, each entry with its hash and the hash before it. `verify` exits with an error and names the first entry that does not follow from the one before it; the MCP tool is `verify_audit`.
 
 ## launchway Depot {#launchway-registry}
 

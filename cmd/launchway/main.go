@@ -91,6 +91,8 @@ Usage:
   launchway insights [--flight F|--squadron S]    {run} success, duration, holding pattern time, slowest and flakiest steps, tests, delivery measures
   launchway tests    flaky|timings|split <Flight>   flaky tests, typical durations, and a balanced split of tests for N shards
   launchway caches   list|delete|policy         build caches: what is kept, deleting, how much is kept
+  launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
+  launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
   launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
   launchway toggles list|get|create|set|rules|history|revert|keys|safeguards|plan|apply  feature toggles: roll a feature out to a share of users without a deployment
   launchway events   list|show|replay            what reached the server and what was decided about it; start one again
@@ -154,6 +156,8 @@ var commands = map[string]func([]string) error{
 	"config":           cmdConfig,
 	"run-limits":       cmdRunLimits,
 	"caches":           cmdCaches,
+	"history":          cmdHistory,
+	"audit":            cmdAudit,
 	"events":           cmdEvents,
 	"event-sources":    cmdEventSources,
 	"run-triggers":     cmdRunTriggers,
