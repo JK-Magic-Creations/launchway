@@ -44,7 +44,8 @@ type syncingArgo struct {
 	apps  []string
 	mu    sync.Mutex
 	bad   string
-	syncs map[string]int // sync requests completed, by application
+	syncs map[string]int    // sync requests completed, by application
+	live  map[string]string // the file each application last applied, as the cluster now runs it
 }
 
 func newSyncingArgo(t *testing.T, bare string, apps ...string) *syncingArgo {
@@ -69,7 +70,14 @@ func newSyncingArgo(t *testing.T, bare string, apps ...string) *syncingArgo {
 		{Group: "argoproj.io", Version: "v1alpha1", Resource: "rollouts"}:     "RolloutList",
 		{Group: "argoproj.io", Version: "v1alpha1", Resource: "analysisruns"}: "AnalysisRunList",
 	}, objs...)
-	return &syncingArgo{dyn: dyn, bare: bare, apps: apps, syncs: map[string]int{}}
+	return &syncingArgo{dyn: dyn, bare: bare, apps: apps, syncs: map[string]int{}, live: map[string]string{}}
+}
+
+// running is the file an application last applied: what the cluster runs now.
+func (a *syncingArgo) running(app string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.live[app]
 }
 
 func (a *syncingArgo) syncCount(app string) int {
@@ -105,6 +113,9 @@ func (a *syncingArgo) run(ctx context.Context) {
 			content, _ := exec.Command("git", "-C", a.bare, "show", rev+":apps/"+name+"/base.yaml").Output()
 			health := "Healthy"
 			a.mu.Lock()
+			if asked {
+				a.live[name] = string(content)
+			}
 			if a.bad != "" && strings.Contains(string(content), a.bad) {
 				health = "Degraded"
 			}
@@ -185,13 +196,18 @@ func TestServicePlanDeliversEndToEnd(t *testing.T) {
 	}
 	eng.SetDefaultBranch(func(string) string { return "main" })
 
-	// The service the health check calls: healthy until the test says not.
-	var healthy atomic.Bool
-	healthy.Store(true)
+	// The service the health check calls. It is up before the plan starts
+	// (the server listens when it is made) and, like a real service, is well
+	// or not according to the version the cluster runs, not to when the test
+	// last looked: a call that comes late, or twice, from an earlier Flight
+	// gets the answer of the version then running, never a flag the test
+	// flipped between Flights. The version that must fail is 1.0.2 in dev.
+	var cluster atomic.Pointer[syncingArgo]
 	var calls atomic.Int64
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.URL.Path != "/healthz" || !healthy.Load() {
+		a := cluster.Load()
+		if r.URL.Path != "/healthz" || a == nil || strings.Contains(a.running("app-dev"), "launchway/app:1.0.2") {
 			http.Error(w, "not well", http.StatusServiceUnavailable)
 			return
 		}
@@ -221,6 +237,7 @@ func TestServicePlanDeliversEndToEnd(t *testing.T) {
 	seed := "# the app\nimage: launchway/app:seed # pinned by Launchway\n"
 	bare := newRepo(t, dir, "gitops", map[string]string{"apps/app-dev/base.yaml": seed, "apps/app-prod/base.yaml": seed})
 	argo := newSyncingArgo(t, bare, "app-dev", "app-prod")
+	cluster.Store(argo)
 	actx, acancel := context.WithCancel(context.Background())
 	adone := make(chan struct{})
 	go func() { defer close(adone); argo.run(actx) }()
@@ -317,9 +334,8 @@ func TestServicePlanDeliversEndToEnd(t *testing.T) {
 		}
 	}
 
-	// A version whose health check fails is put back in dev, and prod is
-	// never asked about.
-	healthy.Store(false)
+	// A version whose health check fails (the service answers 503 once the
+	// cluster runs 1.0.2) is put back in dev, and prod is never asked about.
 	devAfterFirst := file("dev")
 	id = startAppRun(t, e)
 	run = e.wait(t, id, 5*time.Minute)
