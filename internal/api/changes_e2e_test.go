@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
@@ -253,5 +254,76 @@ func TestIncidentsOverHTTP(t *testing.T) {
 	}
 	if code, _ := post(otto, "/api/v1/incidents/inc_draft/confirm", ``); code != 409 {
 		t.Fatalf("confirmed twice: %d", code)
+	}
+}
+
+// The calendar and the freezes over HTTP: only an administrator adds or lifts a freeze; a person sees the changes of the
+// Repositories they may read; and a freeze is lifted for one change only by an administrator, with a reason.
+func TestChangeCalendarAndFreezesOverHTTP(t *testing.T) {
+	e := setupAuth(t, envOpts{environments: []engine.Environment{{Name: "production", Target: "lab", Projects: []string{"*"}}}})
+	ada, otto, vic := e.signIn(t, "ada"), e.signIn(t, "otto"), e.signIn(t, "vic")
+	cs, sc, u := e.api.Engine.Changes(), e.api.Engine.InventoryScope(), e.srv.URL
+	now := time.Now()
+	for _, c := range []store.Change{
+		{ID: "chg_pay", Repository: "pay-api", Environment: "production", Version: "1.2.0", State: store.ChangeScheduled, Source: store.ChangeSourceLaunch, CreatedAt: now.Add(-time.Hour).UnixMilli(),
+			RunID: "run_x", StepID: "deploy"},
+		{ID: "chg_web", Repository: "web", Environment: "production", Version: "9.0.0", State: store.ChangeClosedSuccess, Source: store.ChangeSourceLaunch, CreatedAt: now.Add(-2 * time.Hour).UnixMilli()},
+	} {
+		if _, err := cs.Insert(sc, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := func(d time.Time) string { return d.UTC().Format("2006-01-02") }
+	body := `{"environment":"production","starts_at":"` + day(now.AddDate(0, 0, -1)) + `","ends_at":"` + day(now.AddDate(0, 0, 2)) + `","reason":"Holiday freeze"}`
+	if r := otto.do("POST", u+"/api/v1/change-freezes", body); r.status != 403 {
+		t.Fatalf("an operator added a freeze: %d", r.status)
+	}
+	for name, bad := range map[string]string{"no reason": `{"starts_at":"2026-12-20","ends_at":"2026-12-21","reason":""}`, "not a date": `{"starts_at":"soon","ends_at":"2026-12-21","reason":"x"}`,
+		"ends first": `{"starts_at":"2026-12-21","ends_at":"2026-12-20","reason":"x"}`, "no such Environment": `{"environment":"moon","starts_at":"2026-12-20","ends_at":"2026-12-21","reason":"x"}`} {
+		if r := ada.do("POST", u+"/api/v1/change-freezes", bad); r.status != 400 && r.status != 404 {
+			t.Fatalf("%s: %d %s", name, r.status, r.body)
+		}
+	}
+	r := ada.do("POST", u+"/api/v1/change-freezes", body)
+	var fz store.Freeze
+	if err := json.Unmarshal(r.body, &fz); err != nil || r.status != 201 || fz.ID == "" || fz.Reason != "Holiday freeze" {
+		t.Fatalf("freeze: %d %s", r.status, r.body)
+	}
+	if r := vic.do("GET", u+"/api/v1/change-freezes", ""); r.status != 200 || !strings.Contains(string(r.body), fz.ID) {
+		t.Fatalf("freezes: %d %s", r.status, r.body)
+	}
+	// The calendar: everyone sees the Environments and the freeze; each sees the changes of the Repositories they may read.
+	cal := func(b *browser, q string) (int, string) {
+		r := b.do("GET", u+"/api/v1/change-calendar"+q, "")
+		return r.status, string(r.body)
+	}
+	if code, body := cal(ada, ""); code != 200 || !strings.Contains(body, "chg_pay") || !strings.Contains(body, "chg_web") || !strings.Contains(body, "Holiday freeze") || !strings.Contains(body, `"name":"production"`) {
+		t.Fatalf("calendar: %d %s", code, body)
+	}
+	if code, body := cal(vic, ""); code != 200 || !strings.Contains(body, "chg_pay") || strings.Contains(body, "chg_web") || !strings.Contains(body, "a freeze on production") {
+		t.Fatalf("a viewer's calendar: %d %s", code, body)
+	}
+	if code, _ := cal(ada, "?from=2026-12-31&to=2026-12-01"); code != 400 {
+		t.Fatalf("a calendar that ends before it starts: %d", code)
+	}
+	if code, _ := cal(ada, "?from=nonsense"); code != 400 {
+		t.Fatalf("a calendar from nonsense: %d", code)
+	}
+	// A freeze is lifted for one change only by an administrator.
+	if r := otto.do("POST", u+"/api/v1/changes/chg_pay/emergency", `{"reason":"Payments are down"}`); r.status != 403 || !strings.Contains(string(r.body), "freeze") {
+		t.Fatalf("an operator lifted a freeze: %d %s", r.status, r.body)
+	}
+	if r := ada.do("POST", u+"/api/v1/changes/chg_pay/emergency", `{"reason":"Payments are down"}`); r.status != 200 || !strings.Contains(string(r.body), "emergency") {
+		t.Fatalf("an administrator's emergency: %d %s", r.status, r.body)
+	}
+	// Lifting the freeze.
+	if r := otto.do("DELETE", u+"/api/v1/change-freezes/"+fz.ID, ""); r.status != 403 {
+		t.Fatalf("an operator lifted a freeze: %d", r.status)
+	}
+	if r := ada.do("DELETE", u+"/api/v1/change-freezes/"+fz.ID, ""); r.status != 200 {
+		t.Fatalf("lifting: %d %s", r.status, r.body)
+	}
+	if r := ada.do("DELETE", u+"/api/v1/change-freezes/"+fz.ID, ""); r.status != 404 {
+		t.Fatalf("lifting twice: %d", r.status)
 	}
 }

@@ -1136,6 +1136,10 @@ launchway change overdue
 launchway change policy show [--json]
 launchway change policy set --file FILE
 launchway change templates [--json]
+launchway change calendar [--from DATE] [--to DATE] [--environment E] [--project P] [--json]
+launchway change freezes list [--json]
+launchway change freezes add --from DATE --to DATE --reason TEXT [--environment E]
+launchway change freezes remove ID
 ```
 
 A Clearance is not given by the person who made the change. An emergency change needs a reason and is reviewed afterwards by someone else. `change policy set` takes the policy as JSON; every rule's condition is CEL and is checked before it is saved.

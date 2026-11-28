@@ -23,6 +23,10 @@ const changeUsage = `Usage:
   launchway change policy show [--json]              the risk rules, thresholds and who clears
   launchway change policy set --file FILE            replace the policy (JSON; every rule's condition is CEL)
   launchway change templates [--json]                the standard changes, as last read from Git
+  launchway change calendar [--from DATE] [--to DATE] [--environment E] [--project P] [--json]   changes by day, with the windows and the freezes
+  launchway change freezes list [--json]             the freezes that have not ended
+  launchway change freezes add --from DATE --to DATE --reason TEXT [--environment E]   hold Launches (administrators)
+  launchway change freezes remove ID                 lift a freeze: the Launches it held go on
 
 A change is the record a Launch to a protected Environment makes: what was launched, why, who made it, the evidence and how it went.
 `
@@ -85,6 +89,10 @@ func (cl *client) change(args []string) error {
 		return cl.changePolicy(rest)
 	case "templates":
 		return cl.changeTemplates(rest)
+	case "calendar":
+		return cl.changeCalendar(rest)
+	case "freezes":
+		return cl.changeFreezes(rest)
 	}
 	return usageErr("unknown command change %s\n\n%s", args[0], changeUsage)
 }
@@ -340,4 +348,132 @@ func (cl *client) changeTemplates(args []string) error {
 			fmt.Fprintf(cl.out, "%s (%s): %s\n", t.Name, t.Version, t.When)
 		}
 	})
+}
+
+func (cl *client) changeCalendar(args []string) error {
+	fs := flag.NewFlagSet("change calendar", flag.ContinueOnError)
+	from := fs.String("from", "", "the start: a date such as 2026-12-01 (default a week ago)")
+	to := fs.String("to", "", "the end (default 30 days ahead)")
+	env := fs.String("environment", "", "only this Environment")
+	project := fs.String("project", "", "only this Project's changes")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	q := url.Values{}
+	for k, v := range map[string]string{"from": *from, "to": *to, "environment": *env, "project": *project} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	path := "/api/v1/change-calendar"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var raw json.RawMessage
+	if err := cl.call("GET", path, nil, &raw); err != nil {
+		return err
+	}
+	var v struct {
+		Environments []struct {
+			Name   string `json:"name"`
+			Tier   string `json:"tier"`
+			Change string `json:"change"`
+			Window *struct {
+				Words string `json:"words"`
+			} `json:"window"`
+			Hold *struct {
+				Why string `json:"why"`
+			} `json:"hold"`
+		} `json:"environments"`
+		Freezes []struct {
+			ID, Environment, Reason string
+			StartsAt                int64 `json:"starts_at"`
+			EndsAt                  int64 `json:"ends_at"`
+		} `json:"freezes"`
+		Changes []changeRow `json:"changes"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	return cl.print(raw, *asJSON, func() {
+		for _, e := range v.Environments {
+			line := fmt.Sprintf("%s (%s, change %s)", e.Name, e.Tier, e.Change)
+			if e.Window != nil {
+				line += ": " + e.Window.Words
+			}
+			if e.Hold != nil {
+				line += "; held now: " + e.Hold.Why
+			}
+			fmt.Fprintln(cl.out, line)
+		}
+		for _, f := range v.Freezes {
+			fmt.Fprintf(cl.out, "freeze %s %s to %s on %s: %s\n", f.ID, changeTime(f.StartsAt), changeTime(f.EndsAt), nonEmptyText(f.Environment, "every Environment"), f.Reason)
+		}
+		for _, c := range v.Changes {
+			fmt.Fprintf(cl.out, "%s  %s  %-18s %s %s %s\n", changeTime(c.CreatedAt), c.ID, strings.ReplaceAll(c.State, "_", " "), c.Repository, c.Version, changeWhere(c))
+		}
+	})
+}
+
+func (cl *client) changeFreezes(args []string) error {
+	if len(args) == 0 {
+		return usageErr("usage: launchway change freezes list|add|remove\n\n%s", changeUsage)
+	}
+	switch args[0] {
+	case "list":
+		fs := flag.NewFlagSet("change freezes list", flag.ContinueOnError)
+		asJSON := fs.Bool("json", false, "print JSON")
+		if _, err := parseArgs(fs, args[1:]); err != nil {
+			return err
+		}
+		var raw json.RawMessage
+		if err := cl.call("GET", "/api/v1/change-freezes", nil, &raw); err != nil {
+			return err
+		}
+		var list []struct {
+			ID          string `json:"id"`
+			Environment string `json:"environment"`
+			Reason      string `json:"reason"`
+			StartsAt    int64  `json:"starts_at"`
+			EndsAt      int64  `json:"ends_at"`
+		}
+		_ = json.Unmarshal(raw, &list)
+		return cl.print(raw, *asJSON, func() {
+			if len(list) == 0 {
+				fmt.Fprintln(cl.out, "no freezes")
+			}
+			for _, f := range list {
+				fmt.Fprintf(cl.out, "%s  %s to %s  %s: %s\n", f.ID, changeTime(f.StartsAt), changeTime(f.EndsAt), nonEmptyText(f.Environment, "every Environment"), f.Reason)
+			}
+		})
+	case "add":
+		fs := flag.NewFlagSet("change freezes add", flag.ContinueOnError)
+		from := fs.String("from", "", "when it starts: a date such as 2026-12-20, or a time")
+		to := fs.String("to", "", "when it ends")
+		reason := fs.String("reason", "", "why")
+		env := fs.String("environment", "", "the Environment it holds (default every one)")
+		if _, err := parseArgs(fs, args[1:]); err != nil {
+			return err
+		}
+		if *from == "" || *to == "" || strings.TrimSpace(*reason) == "" {
+			return usageErr("usage: launchway change freezes add --from DATE --to DATE --reason TEXT [--environment E]")
+		}
+		var f struct {
+			ID string `json:"id"`
+		}
+		if err := cl.call("POST", "/api/v1/change-freezes", map[string]string{"starts_at": *from, "ends_at": *to, "reason": *reason, "environment": *env}, &f); err != nil {
+			return err
+		}
+		fmt.Fprintf(cl.out, "%s: Launches are held from %s to %s\n", f.ID, *from, *to)
+		return nil
+	case "remove":
+		if len(args) != 2 {
+			return usageErr("usage: launchway change freezes remove ID")
+		}
+		if err := cl.call("DELETE", "/api/v1/change-freezes/"+url.PathEscape(args[1]), nil, nil); err != nil {
+			return err
+		}
+		fmt.Fprintf(cl.out, "%s lifted; the Launches it held go on\n", args[1])
+		return nil
+	}
+	return usageErr("unknown command change freezes %s\n\n%s", args[0], changeUsage)
 }

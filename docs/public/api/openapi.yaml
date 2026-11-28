@@ -2720,6 +2720,110 @@ paths:
                 - cache-policy
             x-launchway-access: admin
             x-launchway-audit: cache_policy.set
+    /api/v1/change-calendar:
+        get:
+            description: 'Changes by day with the Environments'' windows and freezes: from and to (dates; default the last week and the next 30 days, at most 400 days), environment and project narrow it. It holds each Environment with its tier, change setting, window and whether a Launch could go there now (hold), the freezes that overlap, and the changes made in the span or still going on, of Repositories the caller may read.'
+            operationId: get_api_v1_change_calendar
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Changes by day with the Environments'' windows and freezes: from and to (dates; default the last week and the next 30 days, at most 400 days), environment and project narrow it.'
+            tags:
+                - change-calendar
+            x-launchway-access: signed-in
+    /api/v1/change-freezes:
+        get:
+            description: The freezes that have not ended.
+            operationId: get_api_v1_change_freezes
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The freezes that have not ended.
+            tags:
+                - change-freezes
+            x-launchway-access: signed-in
+        post:
+            description: '{"environment" (empty: every one), "starts_at", "ends_at", "reason"} (dates or times): Launches to the Environment wait while it lasts.'
+            operationId: post_api_v1_change_freezes
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"environment" (empty: every one), "starts_at", "ends_at", "reason"} (dates or times): Launches to the Environment wait while it lasts.'
+            tags:
+                - change-freezes
+            x-launchway-access: admin
+            x-launchway-audit: change.freeze.add
+    /api/v1/change-freezes/{id}:
+        delete:
+            description: Lifts a freeze; the Launches it held go on at once.
+            operationId: delete_api_v1_change_freezes_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Lifts a freeze; the Launches it held go on at once.
+            tags:
+                - change-freezes
+            x-launchway-access: admin
+            x-launchway-audit: change.freeze.delete
     /api/v1/change-policy:
         get:
             description: 'The Organization''s change policy: its risk rules (each a name, a weight and a CEL condition), the thresholds (30 and 60 by default), who may give a Clearance, the board, and the names a condition may use, with the defaults filled in.'

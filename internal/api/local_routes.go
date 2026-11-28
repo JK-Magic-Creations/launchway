@@ -14,6 +14,7 @@ func (s *Server) routes() []route {
 	all = append(all, s.inventoryRoutes()...)   // Projects as application services and their components (inventory.go)
 	all = append(all, s.changeRoutes()...)      // change records (changes.go)
 	all = append(all, s.incidentRoutes()...)    // incidents (incidents.go)
+	all = append(all, s.calendarRoutes()...)    // the change calendar and freezes (change_calendar.go)
 	return all
 }
 

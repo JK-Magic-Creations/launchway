@@ -120,23 +120,23 @@ func changeContext(ch store.Change, env Environment, pci bool, number int) chang
 // decideChange scores a new change, finds its type and says what it needs: nothing (the Launch goes on), or a Clearance
 // from the people the policy names, or the board for a high risk. A change that waits is written when the command commits,
 // and the step waits with deploy.waiting_change.
-func (c *cmd) decideChange(id string, ch *store.Change, env Environment, pci bool) (*store.Change, changeGateWord) {
-	hold := func(err error) (*store.Change, changeGateWord) {
+func (c *cmd) decideChange(id string, ch *store.Change, env Environment, pci bool, hold *ChangeHold) (*store.Change, changeGateWord) {
+	held := func(err error) (*store.Change, changeGateWord) {
 		c.e.log.Warn("the change gate could not judge the change; the Launch is held back", "change", ch.ID, "err", err)
 		c.failStep(id, "the change could not be judged just now (its policy or standard changes could not be read), so the Launch is held back; try again in a moment")
 		return nil, changeStop
 	}
 	pol, err := c.e.changePolicy()
 	if err != nil {
-		return hold(err)
+		return held(err)
 	}
 	templates, err := c.e.changeTemplates()
 	if err != nil {
-		return hold(err)
+		return held(err)
 	}
 	people, err := c.e.Changes().People(c.e.scope0())
 	if err != nil {
-		return hold(err)
+		return held(err)
 	}
 	ctx := context.Background()
 	vars := change.Vars(changeContext(*ch, env, pci, c.st.Number))
@@ -149,10 +149,20 @@ func (c *cmd) decideChange(id string, ch *store.Change, env Environment, pci boo
 	if name, ok := change.Match(ctx, templates, c.st.Project, vars); ok {
 		ch.Type, ch.Template = store.ChangeTypeStandard, name
 	}
+	conflicts, err := c.openConflicts(ch, env)
+	if err != nil {
+		return held(err)
+	}
 	need := changeNeed(ch, pol, pci, people)
 	switch need.stage {
 	case "":
 		ch.State, ch.Receipt = store.ChangeImplementing, true
+		if len(conflicts) > 0 {
+			c.flagConflicts(ch, conflicts)
+		}
+		if hold != nil && ch.Type != store.ChangeTypeEmergency {
+			return c.holdChange(id, ch, env, hold, false)
+		}
 		return ch, changeProceed
 	case store.ApprovalStageCAB:
 		ch.State = store.ChangeAwaitingCAB
@@ -160,6 +170,9 @@ func (c *cmd) decideChange(id string, ch *store.Change, env Environment, pci boo
 		ch.State = store.ChangeAwaitingClearance
 	}
 	ch.Needed, ch.Receipt = need.count, false
+	if len(conflicts) > 0 {
+		c.flagConflicts(ch, conflicts)
+	}
 	if need.warning != "" {
 		ch.RiskReasons = append(ch.RiskReasons, store.RiskFact{Rule: "No board named", Why: need.warning})
 	}
@@ -477,8 +490,8 @@ func (e *Engine) DeclareEmergency(id, actor, reason string) (store.Change, error
 	now := e.now().UnixMilli()
 	var runID, stepID string
 	ch, err := e.Changes().Update(e.scope0(), id, now, func(x *store.Change) error {
-		if x.State != store.ChangeAwaitingClearance && x.State != store.ChangeAwaitingCAB {
-			return fmt.Errorf("%w: change %s is %s: only a change waiting for a Clearance can be made an emergency", ErrConflict, id, strings.ReplaceAll(x.State, "_", " "))
+		if x.State != store.ChangeAwaitingClearance && x.State != store.ChangeAwaitingCAB && x.State != store.ChangeScheduled {
+			return fmt.Errorf("%w: change %s is %s: only a change that waits (for a Clearance, a window or a freeze) can be made an emergency", ErrConflict, id, strings.ReplaceAll(x.State, "_", " "))
 		}
 		x.Type, x.State, x.EmergencyReason, x.Receipt = store.ChangeTypeEmergency, store.ChangeImplementing, reason, false
 		runID, stepID = x.RunID, x.StepID
@@ -555,4 +568,39 @@ func (e *Engine) OverdueReviews() ([]store.Change, error) {
 	}
 	before := e.now().UnixMilli() - int64(pol.ReviewWithinHours)*60*60*1000
 	return e.Changes().OverdueReviews(e.scope0(), before)
+}
+
+// openConflicts lists the other changes still going on to the same service in the same Environment.
+func (c *cmd) openConflicts(ch *store.Change, env Environment) ([]store.Change, error) {
+	open, err := c.e.Changes().List(c.e.scope0(), store.ChangeFilter{Environment: env.Name, Open: true, Limit: 50})
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Change
+	for _, o := range open {
+		if o.Source == store.ChangeSourceLaunch && o.Service == ch.Service && o.Repository == ch.Repository && o.ID != ch.ID && o.RunID != ch.RunID {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// flagConflicts says on the new change, and on each one it conflicts with, that another is open to the same service here. It
+// is a warning: it names the other change and who started it, and blocks nothing.
+func (c *cmd) flagConflicts(ch *store.Change, others []store.Change) {
+	e, now := c.e, c.now
+	for _, o := range others {
+		ch.RiskReasons = append(ch.RiskReasons, store.RiskFact{Rule: "Another change is open here",
+			Why: fmt.Sprintf("%s: %s, started by %s", o.ID, o.Summary, nonEmpty(o.Starter, "someone"))})
+	}
+	mine, theirs := ch.ID, make([]string, 0, len(others))
+	for _, o := range others {
+		theirs = append(theirs, o.ID)
+	}
+	c.after(func() {
+		for _, id := range theirs {
+			e.changeEvent(id, now, "conflict", "", "change "+mine+" to the same service in the same Environment is open too")
+		}
+		e.changeEvent(mine, now, "conflict", "", "open to the same service in the same Environment: "+strings.Join(theirs, ", "))
+	})
 }

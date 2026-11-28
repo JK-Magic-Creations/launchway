@@ -296,6 +296,8 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `change.emergency` | `POST /api/v1/changes/{id}/emergency`: a change was made an emergency, with its reason |
 | `change.review` | `POST /api/v1/changes/{id}/review`: an emergency change was reviewed |
 | `change.policy.set` | `PUT /api/v1/change-policy`: the Organization's change policy was replaced |
+| `change.freeze.add` | `POST /api/v1/change-freezes`: a freeze was added |
+| `change.freeze.delete` | `DELETE /api/v1/change-freezes/{id}`: a freeze was lifted |
 | `incident.declare` | `POST /api/v1/incidents`: an incident was declared |
 | `incident.confirm` | `POST /api/v1/incidents/{id}/confirm`: a draft incident was made real |
 | `incident.link` | `POST /api/v1/incidents/{id}/link`: a change was confirmed as the cause of an incident |

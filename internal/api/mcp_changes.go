@@ -233,3 +233,57 @@ func addIncidentRecordTools(srv *mcp.Server, c *mcpCall) {
 			return c.invTool(ctx, "roll_back_incident", http.MethodPost, apiPath("/api/v1/incidents/%s/rollback", in.ID), nil)
 		})
 }
+
+type calendarIn struct {
+	From        string `json:"from,omitempty" jsonschema:"the start: a date such as 2026-12-01 (default a week ago)"`
+	To          string `json:"to,omitempty" jsonschema:"the end: a date such as 2026-12-31 (default 30 days ahead)"`
+	Environment string `json:"environment,omitempty" jsonschema:"only this Environment"`
+	Project     string `json:"project,omitempty" jsonschema:"only this Project's changes"`
+}
+
+type addFreezeIn struct {
+	Environment string `json:"environment,omitempty" jsonschema:"the Environment it holds; left out, every one"`
+	StartsAt    string `json:"starts_at" jsonschema:"when it starts: a date such as 2026-12-20 or a time such as 2026-12-20T00:00:00Z"`
+	EndsAt      string `json:"ends_at" jsonschema:"when it ends"`
+	Reason      string `json:"reason" jsonschema:"why, such as the holidays; it is shown to everyone whose Launch waits"`
+}
+
+type freezeIDIn struct {
+	ID string `json:"id" jsonschema:"the freeze's id (frz_...)"`
+}
+
+func addChangeCalendarTools(srv *mcp.Server, c *mcpCall) {
+	addTool(srv, c, &mcp.Tool{Name: "get_change_calendar", Annotations: readOnly("Get the change calendar"),
+		Description: "Changes by Environment and day, scheduled and past, with each Environment's tier, change setting and window, whether a Launch could go there now, and the freezes that overlap. A change of a Repository the caller may not read is not shown."},
+		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in calendarIn) (squadronOut, error) {
+			q := url.Values{}
+			for k, v := range map[string]string{"from": in.From, "to": in.To, "environment": in.Environment, "project": in.Project} {
+				if v != "" {
+					q.Set(k, v)
+				}
+			}
+			path := "/api/v1/change-calendar"
+			if len(q) > 0 {
+				path += "?" + q.Encode()
+			}
+			return c.invTool(ctx, "get_change_calendar", http.MethodGet, path, nil)
+		})
+	addTool(srv, c, &mcp.Tool{Name: "list_change_freezes", Annotations: readOnly("List the freezes"),
+		Description: "The freezes that have not ended: spans of time in which Launches to an Environment (or to every one) wait, with the reason."},
+		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ struct{}) (squadronOut, error) {
+			return c.invTool(ctx, "list_change_freezes", http.MethodGet, "/api/v1/change-freezes", nil)
+		})
+	if !c.mayAdminister {
+		return
+	}
+	addTool(srv, c, &mcp.Tool{Name: "add_change_freeze", Annotations: changes("Add a freeze", false, false),
+		Description: "Administrators only. Hold Launches to an Environment (or every one) for a span of time. A Launch that is held waits and goes on when the freeze ends; only an emergency, declared with a reason by an administrator, goes through. Audited."},
+		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in addFreezeIn) (squadronOut, error) {
+			return c.invTool(ctx, "add_change_freeze", http.MethodPost, "/api/v1/change-freezes", in)
+		})
+	addTool(srv, c, &mcp.Tool{Name: "delete_change_freeze", Annotations: changes("Lift a freeze", true, true),
+		Description: "Administrators only. Lift a freeze: the Launches it held go on at once. Audited."},
+		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in freezeIDIn) (squadronOut, error) {
+			return c.invTool(ctx, "delete_change_freeze", http.MethodDelete, apiPath("/api/v1/change-freezes/%s", in.ID), nil)
+		})
+}

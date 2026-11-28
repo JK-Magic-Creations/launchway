@@ -48,7 +48,7 @@ func (c *cmd) changeGate(id string, def *pipeline.Step, env Environment, u unit,
 		return nil, changeProceed
 	}
 	st := c.st
-	hold := func(why string, err error) (*store.Change, changeGateWord) {
+	held := func(why string, err error) (*store.Change, changeGateWord) {
 		c.e.log.Warn("the change gate could not read what it needs; the Launch is held back", "project", st.Project, "why", why, "err", err)
 		c.failStep(id, why+" could not be read just now, so the Launch is held back; try again in a moment")
 		return nil, changeStop
@@ -57,37 +57,51 @@ func (c *cmd) changeGate(id string, def *pipeline.Step, env Environment, u unit,
 	if c.e.knows(schemaInventory) {
 		var err error
 		if project, comp, err = c.e.wall.inventory.FlightProject(c.e.scope0(), st.Project); err != nil {
-			return hold("the Project of the Repository", err)
+			return held("the Project of the Repository", err)
 		}
 	}
 	pci, err := c.e.projectPCI(project)
 	if err != nil {
-		return hold("the Project's change rules", err)
+		return held("the Project's change rules", err)
 	}
 	mode := env.changeMode(pci)
+	hold, err := c.e.launchHold(env, time.UnixMilli(c.now))
+	if err != nil {
+		return held("the calendar of windows and freezes", err)
+	}
 	if mode == change.ModeNone {
-		return nil, changeProceed
+		if hold == nil {
+			return nil, changeProceed
+		}
+		mode = change.ModeRecord // a Launch that waits needs a record to wait in
 	}
 	sc, cs := c.e.scope0(), c.e.Changes()
 	chID := changeID(st.ID, id)
 	rec, err := cs.Get(sc, chID)
 	switch {
 	case err == nil:
-		return c.changeResumed(id, rec)
+		return c.changeResumed(id, rec, env, hold)
 	case !errors.Is(err, store.ErrNotFound):
-		return hold("the change record", err)
+		return held("the change record", err)
 	}
 	ch, err := c.newChange(chID, id, env, u, version, mode, project, comp)
 	if err != nil {
-		return hold("what the change record needs", err)
+		return held("what the change record needs", err)
 	}
-	return c.decideChange(id, ch, env, pci)
+	return c.decideChange(id, ch, env, pci, hold)
 }
 
-// changeResumed handles a Launch whose record already exists: the command is tried again, or a Clearance came.
-func (c *cmd) changeResumed(id string, rec store.Change) (*store.Change, changeGateWord) {
+// changeResumed handles a Launch whose record already exists: the command is tried again, a Clearance came, or a hold is over.
+// A cleared change still meets its window and its freeze; an emergency does not.
+func (c *cmd) changeResumed(id string, rec store.Change, env Environment, hold *ChangeHold) (*store.Change, changeGateWord) {
 	switch rec.State {
 	case store.ChangeImplementing, store.ChangeScheduled, store.ChangeWatching:
+		if hold != nil && rec.Type != store.ChangeTypeEmergency && rec.State != store.ChangeWatching {
+			if rec.State == store.ChangeScheduled && c.st.Steps[id].WaitKind == WaitChange {
+				return &rec, changeStop // already waiting for it
+			}
+			return c.holdChange(id, &rec, env, hold, true)
+		}
 		return &rec, changeProceed
 	case store.ChangeCancelled, store.ChangeClosedFailed, store.ChangeClosedRolledBack, store.ChangeClosedSuccess:
 		c.failStep(id, fmt.Sprintf("the change %s is %s, so this Launch does not go ahead; start a new Flight", rec.ID, strings.ReplaceAll(rec.State, "_", " ")))

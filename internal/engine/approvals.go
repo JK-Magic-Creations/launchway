@@ -53,6 +53,7 @@ func (c *cmd) markVerifyByPerson(stepID string, def *pipeline.Step, approve bool
 // the same run_seq. The loser retries, finds the step no longer waiting, and
 // stops.
 func (e *Engine) expireWaits() {
+	e.openHolds() // Launches held by a window or a freeze whose hold is over
 	now := e.now().UnixMilli()
 	q, args := `SELECT run_id, step_id FROM steps WHERE status = ? AND deadline <= ?`, []any{StepWaitingS, now}
 	switch {

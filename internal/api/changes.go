@@ -213,6 +213,12 @@ func (s *Server) changeEmergency(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if c.State == store.ChangeScheduled {
+		if hold, err := s.Engine.ChangeHold(c); err == nil && hold != nil && hold.Kind == engine.HoldFreeze && !s.mayManage(r) {
+			writeErr(w, http.StatusForbidden, "A freeze is lifted for one change only by an administrator, with a reason: "+hold.Why+".")
+			return
+		}
+	}
 	out, err := s.Engine.DeclareEmergency(c.ID, identityFrom(r).User, in.Reason)
 	if err != nil {
 		s.fail(w, err)

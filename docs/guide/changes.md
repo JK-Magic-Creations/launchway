@@ -150,3 +150,27 @@ The record follows the Launch to its end and says how it went.
 **The change failure rate.** The share of a Project's changes, over the last 90 days, whose Launch ended failed or rolled back or has an incident tied to it. It is on the Project's page and in `GET /api/v1/units/{name}/inventory`. A Project that records nothing shows no rate rather than a good one.
 
 A fault found after the Launch, such as an incident tied to it or a breach found by a watch, marks the change `caused_incident` and counts as a failure. See [Incidents](incidents.md).
+
+## Windows, freezes and the calendar {#windows}
+
+An Environment's `window` says when Launches to it are allowed (see [What an Environment says](#environment)). A **freeze** is a span of time in which Launches to an Environment, or to every one, wait.
+
+| | What happens to a Launch |
+|---|---|
+| Outside the window, `outside: wait` (the default) | its change is **scheduled**, the Flight waits holding no lock, and the Launch goes on when the window opens |
+| Outside the window, `outside: refuse` | the Launch is refused at once, saying when the window opens |
+| In a freeze | the Launch waits, with the freeze's reason, and goes on when the freeze ends or is lifted |
+| A change that waited for a Clearance | still meets the window and the freeze after the Clearance |
+
+A Launch that waits is recorded even where the Environment would not have asked for a record, so that you can see it wait. **Emergency.** `launchway change emergency ID --reason TEXT` takes a held Launch through its window. Through a freeze only an administrator may, because a freeze is the Organization's decision; the reason is recorded and the change is reviewed afterwards like any emergency.
+
+```text
+launchway change freezes add --from 2026-12-20 --to 2027-01-03 --reason "Holiday freeze" --environment production
+launchway change freezes list
+launchway change freezes remove frz_3f2a91c7d4e0b5a6
+launchway change calendar --environment production
+```
+
+**Conflicts.** When a change is made while another change to the same service in the same Environment is still going on, both records say so (`Another change is open here`, and an entry on each timeline). It is a warning: it names the other change and who started it, and blocks nothing.
+
+**The calendar.** `GET /api/v1/change-calendar` and `launchway change calendar` list the changes by day, scheduled and past, with each Environment's window, whether a Launch could go there now, and the freezes. Narrow it by Environment or Project; a person sees the changes of the Repositories they may read.

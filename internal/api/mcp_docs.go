@@ -70,6 +70,7 @@ func addDocs(srv *mcp.Server, c *mcpCall) {
 	addInventoryTools(srv, c)    // Projects as application services and their components (mcp_inventory.go)
 	addChangeRecordTools(srv, c) // change records (mcp_changes.go)
 	addIncidentRecordTools(srv, c)
+	addChangeCalendarTools(srv, c)
 	addAccountTools(srv, c)
 	addRecentTool(srv, c)
 	text := func(uri, mime, body string) mcp.ResourceHandler {
