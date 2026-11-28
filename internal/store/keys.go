@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"sync"
-
 )
 
 // DEKRecord is a data key as stored: wrapped by a key-encryption key.

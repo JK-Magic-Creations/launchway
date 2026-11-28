@@ -3,6 +3,7 @@ package sealing
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -178,18 +179,31 @@ func (s *Service) Migrate(ctx context.Context, reseal bool) (Result, error) {
 func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 	var res Result
 	for _, c := range Registry {
-		cursor := ""
+		c = s.forSchema(ctx, c)
+		cursor, cursorBase := "", ""
 		for {
-			type row struct{ key, val string }
+			type row struct{ base, key, val string }
 			where := ""
 			if c.Where != "" {
 				where = " AND (" + c.Where + ")"
 			}
 			var rows []row
-			err := eachRow(ctx, s.db, fmt.Sprintf(`SELECT %s, %s FROM %s WHERE %s > ?%s ORDER BY %s LIMIT %d`,
-				c.Key, c.Column, c.Table, c.Key, where, c.Key, batch), []any{cursor}, func(rs *sql.Rows) error {
+			// A table of Organizations is walked by (Organization, key): the same key may be in several.
+			q, args := fmt.Sprintf(`SELECT %s, %s FROM %s WHERE %s > ?%s ORDER BY %s LIMIT %d`, c.Key, c.Column, c.Table, c.Key, where, c.Key, batch), []any{cursor}
+			if c.BaseCol != "" {
+				q = fmt.Sprintf(`SELECT %s, %s, %s FROM %s WHERE (%s, %s) > (?, ?)%s ORDER BY %s, %s LIMIT %d`,
+					c.BaseCol, c.Key, c.Column, c.Table, c.BaseCol, c.Key, where, c.BaseCol, c.Key, batch)
+				args = []any{cursorBase, cursor}
+			}
+			err := eachRow(ctx, s.db, q, args, func(rs *sql.Rows) error {
 				var r row
-				if err := rs.Scan(&r.key, &r.val); err != nil {
+				var err error
+				if c.BaseCol != "" {
+					err = rs.Scan(&r.base, &r.key, &r.val)
+				} else {
+					err = rs.Scan(&r.key, &r.val)
+				}
+				if err != nil {
 					return err
 				}
 				rows = append(rows, r)
@@ -202,8 +216,8 @@ func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 				return res, err
 			}
 			for _, r := range rows {
-				cursor = r.key
-				if err := s.sealRow(ctx, c, r.key, r.val, reseal, &res); err != nil {
+				cursor, cursorBase = r.key, r.base
+				if err := s.sealRow(ctx, c, r.base, r.key, r.val, reseal, &res); err != nil {
 					return res, err
 				}
 			}
@@ -223,7 +237,8 @@ func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 	return res, nil
 }
 
-func (s *Service) sealRow(ctx context.Context, c Column, key, val string, reseal bool, res *Result) error {
+func (s *Service) sealRow(ctx context.Context, c Column, base, key, val string, reseal bool, res *Result) error {
+	org := orgOf(base)
 	if val == "" {
 		return nil
 	}
@@ -237,11 +252,11 @@ func (s *Service) sealRow(ctx context.Context, c Column, key, val string, reseal
 		if err != nil {
 			return nil
 		}
-		newest, err := s.kr.NewestVersion(ctx, c.Purpose, "")
+		newest, err := s.kr.NewestVersion(ctx, c.Purpose, org)
 		if err != nil || v >= newest {
 			return err
 		}
-		if plain, err = s.keys.Open(ctx, c.binding(key), val); err != nil {
+		if plain, err = s.keys.Open(ctx, c.bindingIn(org, key), val); err != nil {
 			res.Failed++
 			res.Failures = append(res.Failures, fmt.Sprintf("%s.%s %q: %v", c.Table, c.Column, key, err))
 			return nil
@@ -254,12 +269,16 @@ func (s *Service) sealRow(ctx context.Context, c Column, key, val string, reseal
 			return nil
 		}
 	}
-	sealed, err := s.keys.Seal(ctx, c.binding(key), plain)
+	sealed, err := s.keys.Seal(ctx, c.bindingIn(org, key), plain)
 	keyring.Zero(plain)
 	if err != nil {
 		return err
 	}
-	r, err := s.kdb.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = ? WHERE %s = ? AND %s = ?`, c.Table, c.Column, c.Key, c.Column), sealed, key, val)
+	upd, args := fmt.Sprintf(`UPDATE %s SET %s = ? WHERE %s = ? AND %s = ?`, c.Table, c.Column, c.Key, c.Column), []any{sealed, key, val}
+	if c.BaseCol != "" {
+		upd, args = upd+" AND "+c.BaseCol+" = ?", append(args, base)
+	}
+	r, err := s.kdb.Exec(ctx, upd, args...)
 	if err != nil {
 		return err
 	}
@@ -334,4 +353,17 @@ func (s *Service) scrubEnd(ctx context.Context) {
 	if !s.db.Postgres() {
 		_, _ = s.kdb.Exec(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	}
+}
+
+// forSchema drops the Organization column of a registered column when the database is older than the schema that
+// added it (such a database has one Organization, the default one).
+func (s *Service) forSchema(ctx context.Context, c Column) Column {
+	if c.BaseCol == "" {
+		return c
+	}
+	var x string
+	if err := s.db.QueryRow(ctx, "SELECT "+c.BaseCol+" FROM "+c.Table+" WHERE 1 = 0").Scan(&x); err != nil && !errors.Is(err, sql.ErrNoRows) && !isMissingTable(err) {
+		c.BaseCol = ""
+	}
+	return c
 }

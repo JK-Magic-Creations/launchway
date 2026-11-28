@@ -66,15 +66,20 @@ func (s *Service) VerifyAll(ctx context.Context) (Drill, error) {
 		return d, keyring.ErrNoRootKey
 	}
 	for _, c := range Registry {
+		c = s.forSchema(ctx, c)
 		where := ""
 		if c.Where != "" {
 			where = " AND (" + c.Where + ")"
 		}
-		type row struct{ k, v string }
+		type row struct{ b, k, v string }
 		var rows []row
-		err := eachRow(ctx, s.db, "SELECT "+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where, []any{keyring.Prefix + "%"}, func(rs *sql.Rows) error {
+		baseSel := "'' AS b, "
+		if c.BaseCol != "" {
+			baseSel = c.BaseCol + " AS b, "
+		}
+		err := eachRow(ctx, s.db, "SELECT "+baseSel+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where, []any{keyring.Prefix + "%"}, func(rs *sql.Rows) error {
 			var r row
-			if err := rs.Scan(&r.k, &r.v); err != nil {
+			if err := rs.Scan(&r.b, &r.k, &r.v); err != nil {
 				return err
 			}
 			rows = append(rows, r)
@@ -87,7 +92,7 @@ func (s *Service) VerifyAll(ctx context.Context) (Drill, error) {
 			return d, err
 		}
 		for _, r := range rows {
-			plain, err := s.keys.Open(ctx, c.binding(r.k), r.v)
+			plain, err := s.keys.Open(ctx, c.bindingIn(orgOf(r.b), r.k), r.v)
 			keyring.Zero(plain)
 			if err != nil {
 				d.Failed++

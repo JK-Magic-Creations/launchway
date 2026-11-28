@@ -257,7 +257,7 @@ func (s *Service) SharedValueContext(ctx context.Context, key, proposed string) 
 	if err := s.db.QueryRow(ctx, `SELECT value FROM meta WHERE key = ?`, row).Scan(&v); err != nil {
 		return "", err
 	}
-	plain, err := s.openStored(ctx, metaColumn, row, v)
+	plain, err := s.openStored(ctx, metaColumn, "", row, v)
 	return string(plain), err
 }
 
@@ -272,7 +272,7 @@ func (s *Service) ReadShared(ctx context.Context, key string) (string, bool, err
 	if err != nil {
 		return "", false, err
 	}
-	plain, err := s.openStored(ctx, metaColumn, row, v)
+	plain, err := s.openStored(ctx, metaColumn, "", row, v)
 	return string(plain), err == nil, err
 }
 
@@ -283,9 +283,9 @@ func metaBinding(row string) keyring.Binding {
 // openStored opens a stored value: sealed ones through the keyring; one in
 // the clear only from before encryption was turned on (read through the
 // column's legacy decoder), and never once everything has been sealed.
-func (s *Service) openStored(ctx context.Context, c Column, row, stored string) ([]byte, error) {
+func (s *Service) openStored(ctx context.Context, c Column, org, row, stored string) ([]byte, error) {
 	if keyring.IsSealed(stored) {
-		return s.keys.Open(ctx, c.binding(row), stored)
+		return s.keys.Open(ctx, c.bindingIn(org, row), stored)
 	}
 	if s.Encrypted() && s.complete(ctx) {
 		return nil, fmt.Errorf("%s.%s of %q is stored in the clear in an installation whose secrets are all sealed: refusing to use it (something wrote it without the root key)", c.Table, c.Column, row)

@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"errors"
-
 )
 
 // The keys of a database below schema 80: encryption_deks has no base_id, there are no Organization keys, and the one
