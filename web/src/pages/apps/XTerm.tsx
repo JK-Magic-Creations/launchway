@@ -22,6 +22,8 @@ export default function XTerm({ readOnly, label, onData, onResize, onReady }: {
     const el = box.current;
     if (!el) return;
     const term = new Terminal({
+      // A program in the pod may write a link (OSC 8). Nothing it writes is ever followed: no link handler acts, and no link add-on is loaded.
+      linkHandler: { activate: () => undefined, allowNonHttpProtocols: false },
       cursorBlink: !readOnly, disableStdin: readOnly, scrollback: 3000, fontSize: 14, screenReaderMode: true,
       fontFamily: css("--mono", "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"),
       theme: { background: css("--sheet", "#111418"), foreground: css("--text", "#e8eaed") },

@@ -72,7 +72,7 @@ describe("the terminal in a pod", () => {
     await act(async () => { FakeSource.last.emit("end", { state: "done", error: "" }); });
     expect(await screen.findByText("Ended")).toBeInTheDocument();
     unmount();
-    expect(accessApi.close).toHaveBeenCalledWith("s1");
+    await waitFor(() => expect(accessApi.close).toHaveBeenCalledWith("s1"));
   });
   it("shows a watch-only terminal as such and sends nothing typed", async () => {
     const user = userEvent.setup();
@@ -93,5 +93,31 @@ describe("the terminal in a pod", () => {
     await user.click(screen.getByRole("button", { name: "Open the terminal" }));
     expect(await screen.findByText(/access.shell is off for you/)).toBeInTheDocument();
     expect(screen.queryByTestId("xterm")).toBeNull();
+  });
+});
+
+describe("what a program in the pod can make the terminal do", () => {
+  it("never follows a link it writes (OSC 8)", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
+    window.matchMedia = window.matchMedia ?? (globalThis as never as { matchMedia: typeof window.matchMedia }).matchMedia;
+    const real = await vi.importActual<{ default: React.ComponentType<{ readOnly: boolean; label: string; onData: () => void; onResize: () => void; onReady: (h: { write: (d: string) => void }) => void }> }>("./XTerm");
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    let h: { write: (d: string) => void } | null = null;
+    const X = real.default;
+    render(<X readOnly={false} label="t" onData={() => undefined} onResize={() => undefined} onReady={(x) => { h = x; }} />);
+    h!.write("\x1b]8;;https://evil.example/\x1b\\click\x1b]8;;\x1b\\\r\n");
+    await new Promise((r) => setTimeout(r, 50));
+    document.querySelectorAll<HTMLElement>(".xterm *").forEach((el) => el.click());
+    expect(opened).not.toHaveBeenCalled();
+    opened.mockRestore();
+  });
+  it("sends no read_only for a debug container", async () => {
+    const user = userEvent.setup();
+    open(access({ debug: true }));
+    await user.click(screen.getByLabelText(/A debug container/));
+    await user.type(screen.getByLabelText("Debug image"), "tools@sha256:abc");
+    await user.click(screen.getByRole("button", { name: "Open the terminal" }));
+    await waitFor(() => expect(accessApi.open).toHaveBeenCalled());
+    expect(vi.mocked(accessApi.open).mock.calls[0][2].read_only).toBeUndefined();
   });
 });

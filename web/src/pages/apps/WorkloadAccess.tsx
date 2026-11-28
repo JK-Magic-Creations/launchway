@@ -37,7 +37,7 @@ export function WorkloadAccessPage() {
                 {g.grants.map((x, i) => (
                   <tr key={i}>
                     <th scope="row">{x.group ? `Group ${x.group}` : `Person ${x.user}`}</th>
-                    <td className="mono">{x.environments.join(", ")}{x.production_exact.length > 0 && <div className="faint small">named exactly (reach production): {x.production_exact.join(", ")}</div>}</td>
+                    <td className="mono">{x.environments.join(", ")}{x.production_exact.length > 0 && <div className="faint small">named exactly (only these can reach a production environment): {x.production_exact.join(", ")}</div>}</td>
                     <td>{x.permissions.map((p) => PERMISSION_WORD[p] ?? p).join(", ")}{x.read_only && <> <Chip>terminal to watch only</Chip></>}</td>
                     <td className="mono">{x.projects?.length ? x.projects.join(", ") : <span className="faint">all</span>}</td>
                   </tr>

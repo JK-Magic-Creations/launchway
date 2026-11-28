@@ -86,7 +86,7 @@ export function ResourcesTab({ ctx }: { ctx: AppCtx }) {
                   <div className="cell ap-actions">
                     <Button sm disabled={!a?.view} title={a?.view ? undefined : whyNot(a, "access.view")} onClick={() => ctx.readLogs("pod:" + n.name)}>Logs</Button>
                     <Button sm disabled={!a?.view} title={a?.view ? undefined : whyNot(a, "access.view")} onClick={() => setDialog({ kind: "describe", pod: n })}>Describe</Button>
-                    <Button sm icon="terminal" disabled={!a?.shell} title={a?.shell ? undefined : whyNot(a, "access.shell")} onClick={() => setDialog({ kind: "terminal", pod: n })}>Terminal</Button>
+                    <Button sm icon="terminal" disabled={!a?.shell && !a?.debug} title={a?.shell || a?.debug ? undefined : whyNot(a, "access.shell")} onClick={() => setDialog({ kind: "terminal", pod: n })}>Terminal</Button>
                     <Button sm disabled={!a?.forward} title={a?.forward ? undefined : whyNot(a, "access.forward")} onClick={() => setDialog({ kind: "forward", pod: n })}>Port-forward</Button>
                   </div>
                 </li>

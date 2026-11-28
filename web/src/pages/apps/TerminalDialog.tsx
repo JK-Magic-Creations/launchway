@@ -25,7 +25,7 @@ export default function TerminalDialog({ run, dep, pod, access, environment, onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [session, setSession] = useState<SessionOut | null>(null);
-  const readOnly = !!access.shell_read_only || watch;
+  const readOnly = mode === "shell" && (!!access.shell_read_only || watch);
   const needReason = access.reason_needed;
   const open = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,7 +33,7 @@ export default function TerminalDialog({ run, dep, pod, access, environment, onC
     try {
       const out = await accessApi.open(run, dep, {
         kind: mode === "debug" ? "debug" : "exec", pod: pod.name, container: container || undefined, tty: true, cols: 80, rows: 24,
-        reason: reason.trim() || undefined, read_only: readOnly || undefined, image: mode === "debug" ? image.trim() : undefined,
+        reason: reason.trim() || undefined, read_only: mode === "shell" ? readOnly || undefined : undefined, image: mode === "debug" ? image.trim() : undefined,
       });
       setSession(out);
     } catch (err) { setError(err); setBusy(false); }
@@ -50,12 +50,12 @@ export default function TerminalDialog({ run, dep, pod, access, environment, onC
           {access.debug && (
             <fieldset className="field"><legend>What to open</legend>
               <label><input type="radio" name="mode" checked={mode === "shell"} onChange={() => setMode("shell")} /> A shell in the container</label>{" "}
-              <label><input type="radio" name="mode" checked={mode === "debug"} onChange={() => setMode("debug")} /> A debug container next to it (for an image with no shell)</label>
+              <label><input type="radio" name="mode" checked={mode === "debug"} onChange={() => { setMode("debug"); setWatch(false); }} /> A debug container next to it (for an image with no shell)</label>
             </fieldset>
           )}
           {mode === "debug" && <label className="field"><span>Debug image</span><input value={image} required onChange={(e) => setImage(e.target.value)} placeholder="registry.example.com/tools@sha256:…" /></label>}
           {needReason && <label className="field"><span>Why do you need it?</span><input value={reason} required onChange={(e) => setReason(e.target.value)} placeholder="for example: checking the stuck queue in incident 4821" /></label>}
-          {access.shell_read_only
+          {mode === "shell" && access.shell_read_only
             ? <p className="faint small">Your grant lets you watch only: you will see the terminal and cannot type in it.</p>
             : mode === "shell" && <label><input type="checkbox" checked={watch} onChange={(e) => setWatch(e.target.checked)} /> Watch only: send nothing I type</label>}
           <p className="faint small" role="note">
@@ -82,9 +82,11 @@ export function Session({ session, readOnly, idle, pod }: { session: SessionOut;
   const [why, setWhy] = useState("");
   const now = useNow(1000, true);
   const sid = session.id;
+  const closing = useRef<number | undefined>(undefined);
 
   const show = useCallback((bytes: Uint8Array | string) => { if (term.current) term.current.write(bytes); else if (typeof bytes !== "string") pending.current.push(bytes); }, []);
   useEffect(() => {
+    window.clearTimeout(closing.current); // a re-run of this effect (StrictMode) is not a person leaving
     const es = new EventSource(accessApi.streamUrl(sid));
     es.onopen = () => setState("live");
     es.addEventListener("frame", (e) => {
@@ -102,7 +104,7 @@ export function Session({ session, readOnly, idle, pod }: { session: SessionOut;
     es.onerror = () => { if (!closed.current) { es.close(); closed.current = true; setState("ended"); setWhy("The connection to the server was lost."); } };
     return () => {
       closed.current = true; es.close();
-      void accessApi.close(sid).catch(() => undefined); // leaving ends the session
+      closing.current = window.setTimeout(() => { void accessApi.close(sid).catch(() => undefined); }, 250); // leaving ends the session
     };
   }, [sid, show]);
 
