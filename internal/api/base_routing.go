@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
@@ -13,10 +14,17 @@ import (
 
 // baseRouting resolves the request's Organization and carries it in the request's context. An address that names no
 // active Organization gets one answer, whatever the reason (unknown, suspended, reserved, malformed, the bare domain):
-// the same status, headers and body as a path that does not exist.
-func (s *Server) baseRouting(next http.Handler) http.Handler {
-	if s.Router == nil || !s.Engine.Bases().Multi() {
+// the same status, headers and body for all of them.
+//
+// other is what an Organization other than the server's own is served by: the same routes without the container
+// registry and the Git address aliases, which are not Organization-scoped yet.
+func (s *Server) baseRouting(next, other http.Handler) http.Handler {
+	if !s.Engine.Bases().Multi() {
 		return next
+	}
+	if s.Router == nil {
+		// Several Organizations are on and nothing says which one a request is for: answer none of them.
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sc, path, err := s.Router.ScopeForRequest(r.Context(), r.Host, r.URL.Path)
@@ -30,6 +38,10 @@ func (s *Server) baseRouting(next http.Handler) http.Handler {
 			r = r2
 		} else {
 			r = r.WithContext(store.WithScope(r.Context(), sc))
+		}
+		if sc != s.Engine.LiveScope() {
+			other.ServeHTTP(w, r)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -45,4 +57,38 @@ func (s *Server) baseScope(r *http.Request) store.Scope {
 		return store.Scope{}
 	}
 	return s.Engine.LiveScope()
+}
+
+// baseAware says whether a route reads and writes only through the Organization's scope: the configuration and
+// variable routes (stage S4), and the few that touch no Organization's data. Every other route still acts on the
+// installation's one set of tables (the run engine, Git hosting and the rest move in their stages), so a request
+// for an Organization other than the server's own gets the not-found answer there instead of the default
+// Organization's data. A route joins this list in the change that moves what it reads.
+func baseAware(pattern string) bool {
+	_, path, _ := strings.Cut(pattern, " ")
+	switch {
+	case path == "/healthz", path == "/readyz", path == "/api/v1/info", path == "/mcp":
+		return true
+	case path == "/api/v1/config" || strings.HasPrefix(path, "/api/v1/config/"):
+		return true
+	case path == "/api/v1/variables" || strings.HasPrefix(path, "/api/v1/variables/"), path == "/api/v1/projects/{name}/variables":
+		return true
+	}
+	return false
+}
+
+// baseGate refuses, with the uniform not-found answer, a request for another Organization on a route that is not
+// yet Organization-scoped. It covers the tools of the MCP endpoint too, which call the routes in process with the
+// request's context.
+func (s *Server) baseGate(pattern string, h http.Handler) http.Handler {
+	if baseAware(pattern) {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sc, ok := store.ScopeFrom(r.Context()); ok && sc != s.Engine.LiveScope() {
+			writeErr(w, http.StatusNotFound, "not found")
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }

@@ -40,13 +40,23 @@ func (e *Engine) CreateLimitedToken(t APIToken, hash string) error {
 // LookupToken finds a token by the hash of its value, limited or not, with
 // its owner's groups as of their latest sign-in.
 func (e *Engine) LookupToken(hash string) (*APIToken, []string, error) {
-	return e.ident().TokenByHash(e.scope0(), hash, limitedPrefix+hash, narrowPrefix+hash)
+	return e.LookupTokenIn(e.scope0(), hash)
+}
+
+// LookupTokenIn is LookupToken inside one Organization: a token of another Organization is not found.
+func (e *Engine) LookupTokenIn(sc store.Scope, hash string) (*APIToken, []string, error) {
+	return e.ident().TokenByHash(sc, hash, limitedPrefix+hash, narrowPrefix+hash)
 }
 
 // TouchTokenFrom records that a token was used at now from an address,
 // unless that was already recorded since notBefore from the same address.
 func (e *Engine) TouchTokenFrom(id string, now, notBefore int64, addr string) error {
-	return e.ident().TouchToken(e.scope0(), id, now, notBefore, addr)
+	return e.TouchTokenFromIn(e.scope0(), id, now, notBefore, addr)
+}
+
+// TouchTokenFromIn is TouchTokenFrom inside one Organization.
+func (e *Engine) TouchTokenFromIn(sc store.Scope, id string, now, notBefore int64, addr string) error {
+	return e.ident().TouchToken(sc, id, now, notBefore, addr)
 }
 
 // TokenList lists a person's tokens, or with user "" everyone's, newest
@@ -97,7 +107,12 @@ func (e *Engine) ServiceAccounts() ([]ServiceAccount, error) {
 
 // ServiceAccount finds a service account by name.
 func (e *Engine) ServiceAccount(name string) (*ServiceAccount, error) {
-	return e.ident().ServiceAccount(e.scope0(), name)
+	return e.ServiceAccountIn(e.scope0(), name)
+}
+
+// ServiceAccountIn is ServiceAccount inside one Organization.
+func (e *Engine) ServiceAccountIn(sc store.Scope, name string) (*ServiceAccount, error) {
+	return e.ident().ServiceAccount(sc, name)
 }
 
 // SetServiceAccount changes a service account's role or switches it off or on.

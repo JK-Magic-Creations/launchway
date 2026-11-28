@@ -129,7 +129,12 @@ func (s *Server) draftRefusal(project string) string {
 // identify works out who a request is from: nil if nobody valid. With
 // touch, using a session or token is recorded (at most once a minute).
 func (s *Server) identify(r *http.Request, touch bool) (*identity, error) {
+	sc := s.baseScope(r)
+	live := sc == s.Engine.LiveScope()
 	if s.Auth == nil {
+		if !live {
+			return nil, nil // with sign-in off everybody is an administrator: not of an Organization that is not the server's own
+		}
 		// An agent's token still names the agent, so its limits hold even
 		// where people need no sign-in.
 		if tok, ok := apiToken(r.Header.Get("Authorization")); ok && strings.HasPrefix(tok, work.TokenPrefix) {
@@ -142,6 +147,9 @@ func (s *Server) identify(r *http.Request, touch bool) (*identity, error) {
 		// A request that names a token is judged by the token alone.
 		tok, ok := apiToken(h)
 		if ok && strings.HasPrefix(tok, work.TokenPrefix) {
+			if !live {
+				return nil, nil // agents are not yet Organization-scoped (stage S4 follow-up): refused, not guessed
+			}
 			return s.agentIdentity(r, tok, touch)
 		}
 		if !ok || !strings.HasPrefix(tok, tokenPrefix) {
@@ -155,7 +163,7 @@ func (s *Server) identify(r *http.Request, touch bool) (*identity, error) {
 		return nil, nil
 	}
 	hash := auth.Hash(c.Value)
-	sess, err := s.Engine.SessionByHash(hash)
+	sess, err := s.Engine.SessionByHashIn(sc, hash)
 	if errors.Is(err, engine.ErrNotFound) {
 		return nil, nil
 	}
@@ -164,13 +172,13 @@ func (s *Server) identify(r *http.Request, touch bool) (*identity, error) {
 	}
 	ms := now.UnixMilli()
 	if ms >= sess.ExpiresAt || ms-sess.LastSeen >= s.Auth.IdleTimeout.Milliseconds() {
-		if _, err := s.Engine.EndSession(hash); err != nil {
+		if _, err := s.Engine.EndSessionIn(sc, hash); err != nil {
 			s.Log.Warn("ending an expired session", "err", err)
 		}
 		return nil, nil
 	}
 	if touch && r.Header.Get(backgroundHeader) == "" {
-		if err := s.Engine.TouchSession(hash, ms, now.Add(-touchEvery).UnixMilli()); err != nil {
+		if err := s.Engine.TouchSessionIn(sc, hash, ms, now.Add(-touchEvery).UnixMilli()); err != nil {
 			s.Log.Warn("recording that a session was used", "err", err)
 		}
 	}
@@ -184,6 +192,9 @@ func (s *Server) identify(r *http.Request, touch bool) (*identity, error) {
 // its token or session.
 func (s *Server) requestIdentity(r *http.Request) (*identity, error) {
 	if id, ok := r.Context().Value(mcpIdentityKey).(*identity); ok && id != nil {
+		if s.baseScope(r) != s.Engine.LiveScope() {
+			return nil, nil // the provider's sign-in is the installation's own, not an Organization's
+		}
 		return id, nil
 	}
 	return s.identify(r, true)
@@ -638,11 +649,15 @@ func shortSHA(sha string) string { return sha[:min(len(sha), 8)] }
 // revoked or expired (counted as a failed attempt), with touch recording
 // that it was used.
 func (s *Server) tokenIdentity(r *http.Request, tok string, touch bool) (*identity, error) {
+	sc := s.baseScope(r)
 	if strings.HasPrefix(tok, work.TokenPrefix) {
+		if sc != s.Engine.LiveScope() {
+			return nil, nil
+		}
 		return s.agentIdentity(r, tok, touch)
 	}
 	now := s.Now()
-	t, groups, err := s.Engine.LookupToken(auth.Hash(tok))
+	t, groups, err := s.Engine.LookupTokenIn(sc, auth.Hash(tok))
 	if errors.Is(err, engine.ErrNotFound) {
 		s.tokenDenied(r, touch, "", "", "an unknown or revoked token")
 		return nil, nil
@@ -666,7 +681,7 @@ func (s *Server) tokenIdentity(r *http.Request, tok string, touch bool) (*identi
 		return nil, tokenRefusal("the token %s may only be used from %s; this request came from %s", t.Name, strings.Join(t.SourceRanges, ", "), addr)
 	}
 	if touch {
-		if err := s.Engine.TouchTokenFrom(t.ID, now.UnixMilli(), now.Add(-touchEvery).UnixMilli(), addr); err != nil {
+		if err := s.Engine.TouchTokenFromIn(sc, t.ID, now.UnixMilli(), now.Add(-touchEvery).UnixMilli(), addr); err != nil {
 			s.Log.Warn("recording that a token was used", "err", err)
 		}
 	}
@@ -674,7 +689,7 @@ func (s *Server) tokenIdentity(r *http.Request, tok string, touch bool) (*identi
 		repos: t.Repositories, repoAccess: t.RepoAccess}
 	if strings.HasPrefix(t.User, engine.ServicePrincipalPrefix) {
 		// A service account's token works only while the account exists and is on.
-		acct, err := s.Engine.ServiceAccount(strings.TrimPrefix(t.User, engine.ServicePrincipalPrefix))
+		acct, err := s.Engine.ServiceAccountIn(sc, strings.TrimPrefix(t.User, engine.ServicePrincipalPrefix))
 		if errors.Is(err, engine.ErrNotFound) || (err == nil && acct.Disabled) {
 			s.tokenDenied(r, touch, t.User, t.Name, "the service account of the token "+t.Name+" is deleted or switched off")
 			return nil, nil
