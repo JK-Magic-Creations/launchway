@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -141,7 +142,7 @@ func (k *Keys) DEKs(ctx context.Context) ([]DEKRecord, error) {
 		return k.legacyDEKs()
 	}
 	var out []DEKRecord
-	err := k.reg.ForEachBase(ctx, func(sc Scope) error {
+	err := k.reg.eachBase(ctx, true, func(sc Scope) error {
 		return k.env.Do(sc, false, func(q *Q) error {
 			rows, err := q.Query(`SELECT purpose, org, version, kek_version, created_at FROM encryption_deks WHERE base_id = ? ORDER BY purpose, org, version`, q.Base())
 			if err != nil {
@@ -255,6 +256,22 @@ func (k *Keys) PutBaseKEK(ctx context.Context, r BaseKEKRecord) error {
 	if err != nil {
 		return err
 	}
+	// The first key-encryption key is made only for an active Organization: one that was suspended (to be shredded) or
+	// is gone gets none, so that a shred is not quietly undone by the next write. A later version (a rotation) of an
+	// Organization that has keys is fine whatever its status.
+	if st, err := k.reg.status(ctx, sc.id); err != nil {
+		return err
+	} else if st != "active" {
+		var n int
+		if err := k.env.Do(sc, false, func(q *Q) error {
+			return q.QueryRow(`SELECT count(*) FROM encryption_base_keks WHERE base_id = ?`, q.Base()).Scan(&n)
+		}); err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("%w: no key can be made for an Organization that is not active", ErrConflict)
+		}
+	}
 	return k.env.Do(sc, true, func(q *Q) error {
 		_, err := q.Exec(`INSERT INTO encryption_base_keks(base_id, version, holder, wrapped, created_at) VALUES(?,?,?,?,?)
 			ON CONFLICT(base_id, version) DO NOTHING`, q.Base(), int64(r.Version), r.Holder, r.Wrapped, r.CreatedAt)
@@ -284,6 +301,21 @@ func (k *Keys) SetBaseKEKWrap(ctx context.Context, org string, version uint32, h
 	return n > 0, err
 }
 
+// DeleteBaseKEK removes one of an Organization's key-encryption keys.
+func (k *Keys) DeleteBaseKEK(ctx context.Context, org string, version uint32) error {
+	if k.legacy() {
+		return errNoOrganizationKeys
+	}
+	sc, err := k.scope(ctx, org)
+	if err != nil {
+		return err
+	}
+	return k.env.Do(sc, true, func(q *Q) error {
+		_, err := q.Exec(`DELETE FROM encryption_base_keks WHERE base_id = ? AND version = ?`, q.Base(), int64(version))
+		return err
+	})
+}
+
 // RetireBaseKEK marks a key-encryption key retired.
 func (k *Keys) RetireBaseKEK(ctx context.Context, org string, version uint32, at int64) error {
 	if k.legacy() {
@@ -305,7 +337,7 @@ func (k *Keys) BasesWithKeys(ctx context.Context) ([]string, error) {
 		return nil, nil
 	}
 	var out []string
-	err := k.reg.ForEachBase(ctx, func(sc Scope) error {
+	err := k.reg.eachBase(ctx, true, func(sc Scope) error {
 		if sc.id == DefaultBaseID {
 			return nil
 		}
@@ -334,6 +366,11 @@ func (k *Keys) ShredBase(ctx context.Context, org string) (deks, keks int, err e
 	sc, err := k.scope(ctx, org)
 	if err != nil {
 		return 0, 0, err
+	}
+	if st, err := k.reg.status(ctx, sc.id); err != nil {
+		return 0, 0, err
+	} else if st != "suspended" {
+		return 0, 0, fmt.Errorf("%w: suspend the Organization before shredding its keys", ErrConflict)
 	}
 	err = k.env.Do(sc, true, func(q *Q) error {
 		r, err := q.Exec(`DELETE FROM encryption_deks WHERE base_id = ?`, q.Base())

@@ -164,3 +164,8 @@ func (d testDB) ShredBase(ctx context.Context, org string) (deks, keks int, err 
 	n, _ = r.RowsAffected()
 	return deks, int(n), err
 }
+
+func (d testDB) DeleteBaseKEK(ctx context.Context, org string, version uint32) error {
+	_, err := d.ExecContext(ctx, `DELETE FROM encryption_base_keks WHERE org = ? AND version = ?`, org, int64(version))
+	return err
+}

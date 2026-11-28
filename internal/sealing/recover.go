@@ -103,7 +103,7 @@ func Recover(ctx context.Context, o Options, confirm bool) (RecoverReport, error
 	}
 	var vs []string
 	for _, orp := range r.Orphans {
-		if err := keyring.DiscardOrphan(ctx, s.kdb, s.db.KeyStore(), orp.Version); err != nil {
+		if err := keyring.DiscardOrphan(ctx, s.kdb, s.db.KeyStore(), orp.Org, orp.Version); err != nil {
 			return r, err
 		}
 		vs = append(vs, fmt.Sprint(orp.Version))

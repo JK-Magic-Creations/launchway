@@ -17,7 +17,7 @@ type KeyStore interface {
 	NewestDEK(ctx context.Context, org, purpose string) (uint32, bool, error)
 	// PutDEK stores a data key; if that version exists already, the stored one stands.
 	PutDEK(ctx context.Context, r DEKRecord) error
-	// DEKs lists every data key of every Organization (never their values): the operator's view.
+	// DEKs lists every data key of every Organization, whatever its status (never their values): the operator's view.
 	DEKs(ctx context.Context) ([]DEKRecord, error)
 	// RewrapDEK replaces the wrapping of a data key, if it still has the key-encryption key r names.
 	RewrapDEK(ctx context.Context, r DEKRecord, kek uint32, wrapped string) (bool, error)
@@ -34,10 +34,16 @@ type KeyStore interface {
 	SetBaseKEKWrap(ctx context.Context, org string, version uint32, holder, wrapped, old string) (bool, error)
 	// RetireBaseKEK marks a key-encryption key retired.
 	RetireBaseKEK(ctx context.Context, org string, version uint32, at int64) error
-	// BasesWithKeys lists the Organizations (other than the default one) that have key-encryption keys.
+	// BasesWithKeys lists the Organizations (other than the default one) that have key-encryption keys, whatever their status.
 	BasesWithKeys(ctx context.Context) ([]string, error)
-	// ShredBase destroys an Organization's key-encryption keys and data keys: what was sealed under them can never be
-	// opened again, in the database or in any backup of it (which holds only wrapped keys).
+	// DeleteBaseKEK removes one of an Organization's key-encryption keys (the discard of an orphan).
+	DeleteBaseKEK(ctx context.Context, org string, version uint32) error
+	// ShredBase deletes an Organization's key-encryption keys and data keys from the database; the Organization must
+	// be suspended. It defeats reading what was sealed for it from the database as it is now, and from any copy of the
+	// database made after the shred. It does NOT defeat a copy made before the shred used together with the root key:
+	// the Organization's key-encryption key is wrapped only by the root key, which the operator holds. True
+	// crypto-shredding needs part of the Organization's key to be held outside the database (a key the customer holds)
+	// and is not built yet.
 	ShredBase(ctx context.Context, org string) (deks, keks int, err error)
 }
 

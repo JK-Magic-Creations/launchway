@@ -62,8 +62,9 @@ func (s *Service) RotateBase(ctx context.Context, org string) (keyring.Rotation,
 	return s.kr.RotateBaseKEK(ctx, org)
 }
 
-// ShredBase destroys an Organization's keys: what was sealed for it can never be opened again, in the database or in
-// any backup of it. The caller deletes the Organization's rows.
+// ShredBase deletes an Organization's keys from the database (the Organization must be suspended): what was sealed for it
+// can no longer be opened from the database as it is, or from a copy made after the shred. A copy made before it,
+// opened with the same root key, still can be: see keyring.Keyring.ShredBase. The caller deletes the Organization's rows.
 func (s *Service) ShredBase(ctx context.Context, org string) (deks, keks int, err error) {
 	if !s.Encrypted() {
 		return 0, 0, keyring.ErrNoRootKey
@@ -100,44 +101,35 @@ func (s *Service) VerifyAll(ctx context.Context) (Drill, error) {
 		if c.Where != "" {
 			where = " AND (" + c.Where + ")"
 		}
-		type row struct{ b, k, v string }
-		var rows []row
-		baseSel := "'' AS b, "
-		if c.BaseCol != "" {
-			baseSel = c.BaseCol + " AS b, "
-		}
-		read := func() error {
-			rows = nil
-			return eachRow(ctx, s.db, "SELECT "+baseSel+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where, []any{keyring.Prefix + "%"}, func(rs *sql.Rows) error {
+		err := s.eachBase(ctx, c, func(base string, db, _ keyring.DB) error {
+			type row struct{ k, v string }
+			var rows []row
+			cond, cargs := c.inBase(base)
+			err := eachRow(ctx, db, "SELECT "+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where+cond, append([]any{keyring.Prefix + "%"}, cargs...), func(rs *sql.Rows) error {
 				var r row
-				if err := rs.Scan(&r.b, &r.k, &r.v); err != nil {
+				if err := rs.Scan(&r.k, &r.v); err != nil {
 					return err
 				}
 				rows = append(rows, r)
 				return nil
 			})
-		}
-		err := read()
-		if err != nil && c.BaseCol != "" && isMissingColumn(err) {
-			// A database older than the schema that added the Organization column: one Organization, the default one.
-			c.BaseCol, baseSel = "", "'' AS b, "
-			err = read()
-		}
-		if err != nil {
-			if isMissingTable(err) {
-				continue
-			}
-			return d, err
-		}
-		for _, r := range rows {
-			plain, err := s.keys.Open(ctx, c.bindingIn(orgOf(r.b), r.k), r.v)
-			keyring.Zero(plain)
 			if err != nil {
-				d.Failed++
-				d.Errors = append(d.Errors, c.Table+"."+c.Column+" "+r.k+": "+err.Error())
-				continue
+				return err
 			}
-			d.Opened++
+			for _, r := range rows {
+				plain, err := s.keys.Open(ctx, c.bindingIn(orgOf(base), r.k), r.v)
+				keyring.Zero(plain)
+				if err != nil {
+					d.Failed++
+					d.Errors = append(d.Errors, c.Table+"."+c.Column+" "+r.k+": "+err.Error())
+					continue
+				}
+				d.Opened++
+			}
+			return nil
+		})
+		if err != nil && !isMissingTable(err) {
+			return d, err
 		}
 	}
 	return d, nil

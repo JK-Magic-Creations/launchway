@@ -41,6 +41,33 @@ func (c Column) bindingIn(org, row string) keyring.Binding {
 	return keyring.Binding{Purpose: c.Purpose, Org: org, Table: c.Table, Column: c.Column, Row: row}
 }
 
+// inBase is the condition and argument that confine a query on the column's table to one Organization's rows ("" for
+// a table that is not an Organization's: no condition).
+func (c Column) inBase(base string) (string, []any) {
+	if base == "" || c.BaseCol == "" {
+		return "", nil
+	}
+	return " AND " + c.BaseCol + " = ?", []any{base}
+}
+
+// eachBase runs fn for the column once, or for a column of an Organization table once for each Organization (whatever its
+// status), with handles that see only that Organization's rows. A database from before Organizations has one.
+func (s *Service) eachBase(ctx context.Context, c Column, fn func(base string, db, kdb keyring.DB) error) error {
+	if c.BaseCol == "" {
+		return fn("", s.db, s.kdb)
+	}
+	ids, err := s.db.BaseIDs(ctx)
+	if err != nil {
+		return fn("", s.db, s.kdb)
+	}
+	for _, id := range ids {
+		if err := s.db.InBase(ctx, id, func(q keyring.DB) error { return fn(id, q, lockedQ{q, s.db.WriteLock}) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // defaultBase is the id of the default Organization (store.DefaultBaseID); this package imports no store.
 const defaultBase = "bs_default"
 

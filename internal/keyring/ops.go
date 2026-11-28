@@ -167,8 +167,11 @@ func (k *Keyring) RotateBaseKEK(ctx context.Context, org string) (Rotation, erro
 	return res, nil
 }
 
-// ShredBase destroys an Organization's keys. What was sealed for it (its secrets, its state files) can no longer be
-// opened by anyone, backups of the database included, because they hold only wrapped keys. The Organization's rows
+// ShredBase deletes an Organization's keys from the database (it must be suspended). What was sealed for it can then no
+// longer be opened from the database as it is now, nor from a copy of the database made after the shred. It cannot be
+// undone from the database, but it is NOT proof against a copy made before the shred together with the root key: the
+// Organization's key-encryption key is wrapped only by the root key, which the operator holds. Defeating that needs a
+// part of the key held outside the database (a key the customer holds), which is not built. The Organization's rows
 // are deleted by the caller. The default Organization's keys are the installation's and are not shredded here.
 func (k *Keyring) ShredBase(ctx context.Context, org string) (deks, keks int, err error) {
 	if org == "" {

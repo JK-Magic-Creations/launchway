@@ -19,6 +19,11 @@ type DB interface {
 	keyring.DB
 	// KeyStore is where the data keys and the Organizations' key-encryption keys are kept.
 	KeyStore() keyring.KeyStore
+	// BaseIDs lists every Organization, whatever its status; an error means a database from before Organizations.
+	BaseIDs(ctx context.Context) ([]string, error)
+	// InBase runs fn with a handle whose statements see only one Organization's rows (on PostgreSQL, as the application's
+	// role, in a transaction that sets the Organization for the wall's row-level security).
+	InBase(ctx context.Context, base string, fn func(keyring.DB) error) error
 	// WriteLock serializes this process's writers on SQLite (a no-op on PostgreSQL).
 	WriteLock() func()
 	Postgres() bool
@@ -27,6 +32,17 @@ type DB interface {
 // locked takes the write lock around every statement that may write, so the
 // keyring and the migration queue with the engine's other writers on SQLite.
 type locked struct{ DB }
+
+// lockedQ is locked for the handle InBase gives.
+type lockedQ struct {
+	keyring.DB
+	lock func() func()
+}
+
+func (l lockedQ) Exec(ctx context.Context, q string, a ...any) (sql.Result, error) {
+	defer l.lock()()
+	return l.DB.Exec(ctx, q, a...)
+}
 
 func (l locked) Exec(ctx context.Context, q string, a ...any) (sql.Result, error) {
 	defer l.WriteLock()()

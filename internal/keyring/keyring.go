@@ -118,6 +118,7 @@ type Keyring struct {
 	latest   map[[2]string]latest
 	baseKEKs map[baseKEKID][]byte // the Organizations' key-encryption keys, unwrapped, as they are used
 	curBase  map[string]uint32    // the newest version of each Organization's key-encryption key this process knows
+	orgSeen  map[string]time.Time // when an Organization's key was last read from the database
 	rewrapNd bool                 // a key was opened only with a previous holder
 }
 
@@ -125,6 +126,31 @@ type Keyring struct {
 // saw as newest before asking the database again, so a rotation made on
 // another server is picked up without a restart.
 const latestTTL = 10 * time.Second
+
+// orgKeyTTL is how long a server keeps using an Organization's keys that it read from the database before reading them
+// again. A key that was shredded or rotated on another server is therefore gone from this one within this time.
+const orgKeyTTL = 30 * time.Second
+
+// fresh reports whether an Organization's key read under name is still within orgKeyTTL (the default Organization's
+// keys do not expire: they are the installation's), and forgets it if not.
+func (k *Keyring) fresh(org, name string) bool {
+	if org == "" {
+		return true
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	at, ok := k.orgSeen[name]
+	return ok && k.now().Sub(at) <= orgKeyTTL
+}
+
+func (k *Keyring) saw(org, name string) {
+	if org == "" {
+		return
+	}
+	k.mu.Lock()
+	k.orgSeen[name] = k.now()
+	k.mu.Unlock()
+}
 
 func (k *Keyring) emit(ctx context.Context, e Event) {
 	if k.audit != nil {
@@ -153,7 +179,7 @@ func Open(ctx context.Context, db DB, holder Holder, o Options) (*Keyring, error
 	}
 	k := &Keyring{db: db, keys: o.Keys, primary: holder, previous: o.Previous, audit: o.Audit, now: o.Now,
 		keks: map[uint32][]byte{}, deks: map[dekID][]byte{}, latest: map[[2]string]latest{},
-		baseKEKs: map[baseKEKID][]byte{}, curBase: map[string]uint32{}}
+		baseKEKs: map[baseKEKID][]byte{}, curBase: map[string]uint32{}, orgSeen: map[string]time.Time{}}
 	if k.now == nil {
 		k.now = time.Now
 	}
@@ -363,7 +389,7 @@ func (k *Keyring) dek(ctx context.Context, purpose, org string, version uint32) 
 	k.mu.Lock()
 	key, ok := k.deks[id]
 	k.mu.Unlock()
-	if ok {
+	if ok && k.fresh(org, fmt.Sprintf("dek/%s/%s/%d", purpose, org, version)) {
 		return key, nil
 	}
 	rec, found, err := k.keys.DEK(ctx, org, purpose, version)
@@ -393,6 +419,7 @@ func (k *Keyring) dek(ctx context.Context, purpose, org string, version uint32) 
 	k.mu.Lock()
 	k.deks[id] = key
 	k.mu.Unlock()
+	k.saw(org, fmt.Sprintf("dek/%s/%s/%d", purpose, org, version))
 	return key, nil
 }
 
@@ -509,7 +536,7 @@ func (k *Keyring) baseKEKByVersion(ctx context.Context, org string, version uint
 	k.mu.Lock()
 	key, ok := k.baseKEKs[id]
 	k.mu.Unlock()
-	if ok {
+	if ok && k.fresh(org, fmt.Sprintf("kek/%s/%d", org, version)) {
 		return key, nil
 	}
 	rows, err := k.keys.BaseKEKs(ctx, org)
@@ -528,6 +555,7 @@ func (k *Keyring) baseKEKByVersion(ctx context.Context, org string, version uint
 		k.baseKEKs[id] = key
 		k.rewrapNd = k.rewrapNd || viaPrevious
 		k.mu.Unlock()
+		k.saw(org, fmt.Sprintf("kek/%s/%d", org, version))
 		return key, nil
 	}
 	return nil, fmt.Errorf("the key-encryption key of this Organization (version %d) is not in the database: it was destroyed, or this is not the database the value came from", version)

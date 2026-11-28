@@ -65,3 +65,6 @@ func (s keyStore) BasesWithKeys(ctx context.Context) ([]string, error) { return 
 func (s keyStore) ShredBase(ctx context.Context, org string) (int, int, error) {
 	return s.k.ShredBase(ctx, org)
 }
+func (s keyStore) DeleteBaseKEK(ctx context.Context, org string, version uint32) error {
+	return s.k.DeleteBaseKEK(ctx, org, version)
+}

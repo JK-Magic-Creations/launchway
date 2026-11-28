@@ -120,13 +120,19 @@ func (r *Registry) ServiceScope(_ context.Context, id BaseID) (Scope, error) {
 // ForEachBase runs fn once for each active Base, each with its own scope. One
 // Base's failure does not stop the others; the errors come back joined.
 func (r *Registry) ForEachBase(ctx context.Context, fn func(Scope) error) error {
+	return r.eachBase(ctx, false, fn)
+}
+
+// eachBase is ForEachBase, with the Bases that are not active too when all is set: the jobs that must see every row
+// there is (key operations, sealing) do not skip a suspended Base, whose keys and secrets still exist.
+func (r *Registry) eachBase(ctx context.Context, all bool, fn func(Scope) error) error {
 	bases, err := r.List(ctx)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, b := range bases {
-		if b.Status != "active" {
+		if !all && b.Status != "active" {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -138,6 +144,18 @@ func (r *Registry) ForEachBase(ctx context.Context, fn func(Scope) error) error 
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// status returns a Base's status, ErrNotFound if there is no such Base.
+func (r *Registry) status(_ context.Context, id BaseID) (string, error) {
+	var st string
+	if err := r.env.DB.QueryRow(`SELECT status FROM bases WHERE id = ?`, string(id)).Scan(&st); err != nil {
+		if isNoRows(err) {
+			return "", fmt.Errorf("%w: base", ErrNotFound)
+		}
+		return "", err
+	}
+	return st, nil
 }
 
 // List returns every Base, oldest first. It is the operator's view (there is

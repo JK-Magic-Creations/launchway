@@ -75,3 +75,22 @@ func (i *Inspected) KeyStore() keyring.KeyStore {
 	env := &store.Env{DB: dbxConn{i.d}, PG: i.d.pg}
 	return keyStore{store.NewKeys(env, store.NewRegistry(env, false))}
 }
+
+// BaseIDs lists the Organizations, as far as this database has them.
+func (i *Inspected) BaseIDs(ctx context.Context) ([]string, error) {
+	env := &store.Env{DB: dbxConn{i.d}, PG: i.d.pg}
+	bs, err := store.NewRegistry(env, false).List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, string(b.ID))
+	}
+	return out, nil
+}
+
+// InBase is the database itself: the doctor reads as the owner and says what it finds.
+func (i *Inspected) InBase(_ context.Context, _ string, fn func(keyring.DB) error) error {
+	return fn(i)
+}

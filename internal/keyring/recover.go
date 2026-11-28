@@ -9,6 +9,8 @@ import (
 
 // Orphan is a key-encryption key the configured root key cannot open.
 type Orphan struct {
+	// Org is the Organization whose key it is ("" for the installation's own).
+	Org       string `json:"organization,omitempty"`
 	Version   uint32 `json:"version"`
 	Holder    string `json:"wrapped_by"`
 	CreatedAt int64  `json:"created_at"`
@@ -53,12 +55,45 @@ func FindOrphans(ctx context.Context, db DB, keys KeyStore, primary Holder, prev
 		o.DataKeys = n
 		out = append(out, o)
 	}
+	// Every Organization's key-encryption keys too, whatever the Organization's status.
+	bases, err := keys.BasesWithKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, org := range bases {
+		brows, err := keys.BaseKEKs(ctx, org)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range brows {
+			if r.Retired != 0 {
+				continue
+			}
+			var wrong *ErrWrongKey
+			if _, _, err := k.unwrapWith(ctx, r.Holder, r.Wrapped, k.baseKEKAAD(org, r.Version), "an Organization's key"); err == nil {
+				continue
+			} else if !errors.As(err, &wrong) {
+				return nil, err
+			}
+			n, err := keys.CountDEKsUnder(ctx, org, r.Version)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Orphan{Org: org, Version: r.Version, Holder: r.Holder, CreatedAt: r.CreatedAt, DataKeys: n})
+		}
+	}
 	return out, nil
 }
 
 // DiscardOrphan removes a key-encryption key and the data keys wrapped by it.
 // The caller has proved that nothing is sealed under them.
-func DiscardOrphan(ctx context.Context, db DB, keys KeyStore, version uint32) error {
+func DiscardOrphan(ctx context.Context, db DB, keys KeyStore, org string, version uint32) error {
+	if org != "" {
+		if err := keys.DeleteDEKsUnder(ctx, org, version); err != nil {
+			return err
+		}
+		return keys.DeleteBaseKEK(ctx, org, version)
+	}
 	if err := keys.DeleteDEKsUnder(ctx, "", version); err != nil {
 		return err
 	}
