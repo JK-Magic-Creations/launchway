@@ -65,9 +65,9 @@ func (s *Server) pullsPushed(ctx context.Context, c gitCaller, repo forge.Reposi
 // its number, in the projects that watch the repository.
 type pullRuns struct{ s *Server }
 
-func (p pullRuns) RunsOf(_ context.Context, _, repoPath string, number int) ([]pulls.RunInfo, error) {
+func (p pullRuns) RunsOf(ctx context.Context, _, repoPath string, number int) ([]pulls.RunInfo, error) {
 	s := p.s
-	if s.Projects == nil || s.Engine == nil {
+	if s.Projects == nil || s.Engine == nil || !s.liveContext(ctx) { // the runs are the installation's own until stage S2
 		return nil, nil
 	}
 	var out []pulls.RunInfo

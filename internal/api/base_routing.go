@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -100,6 +101,8 @@ func baseAware(pattern string) bool {
 		return true // the rules of a repository (schema 87)
 	case strings.HasPrefix(path, "/api/v1/repositories/{owner}/{name}/hooks"), strings.HasPrefix(path, "/api/v1/owners/{owner}/hooks"):
 		return true // webhooks and their deliveries (schema 87)
+	case pullRouteIsScoped(path):
+		return true // pull requests, their conversation, merge queue and settings (schema 88)
 	}
 	return false
 }
@@ -109,6 +112,14 @@ func baseAware(pattern string) bool {
 // items) are only touched for it.
 func (s *Server) liveRequest(r *http.Request) bool {
 	return s.baseScope(r) == s.Engine.LiveScope()
+}
+
+// liveContext is liveRequest for work that has only a context (what the pull request service tells the rest of the
+// system): the work of the Organization the server runs on. The projects, the work items, the notification rules and the
+// runs are the installation's own until their stages move (S2, S4, S6), so what a pull request of another Organization
+// would do to them is not done.
+func (s *Server) liveContext(ctx context.Context) bool {
+	return s.Engine.ScopeOf(ctx) == s.Engine.LiveScope()
 }
 
 // baseGate refuses, with the uniform not-found answer, a request for another Organization on a route that is not
@@ -141,4 +152,27 @@ func (s *Server) policyOf(id *identity) *auth.Policy {
 	}
 	p, _ := auth.NewPolicy(nil)
 	return p
+}
+
+// pullRouteIsScoped says whether a pull request route reads and writes only through the Organization's scope: the pull
+// requests themselves, their comments, reviews, review requests, viewed marks, merge queue, the pull request settings
+// and the lists of what waits on a person. What stays out of the list reads the run engine (the checks of a pull
+// request, stage S2) or the work items (stage S4): those answer not-found for another Organization until they move.
+func pullRouteIsScoped(path string) bool {
+	const repo = "/api/v1/repositories/{owner}/{name}"
+	switch path {
+	case repo + "/pulls", repo + "/pulls/{number}", repo + "/pulls/from-fork", repo + "/pull-settings", repo + "/merge-rules", "/api/v1/pulls/inbox", repo + "/compare":
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, repo+"/pulls/{number}/")
+	if !ok {
+		return false
+	}
+	switch rest {
+	case "merge", "revert", "files", "patch", "commits", "conversation", "comments", "comments/{id}", "comments/{id}/apply", "suggestions/apply",
+		"reviews", "reviews/{id}/dismiss", "review-requests", "review-requests/{reviewer}", "queue", "update-branch", "viewed",
+		"maintainer-edits", "approve-run", "conflicts", "conflicts/resolve", "owners":
+		return true
+	}
+	return false
 }
