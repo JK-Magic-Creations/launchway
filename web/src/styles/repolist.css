@@ -25,7 +25,6 @@
 .rs-nav a.on { background: var(--signal-wash); color: var(--ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--signal); }
 .rs-body { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 @media (max-width: 800px) { .rs-layout { grid-template-columns: 1fr; } .rs-nav ul { display: flex; flex-wrap: wrap; gap: 4px; position: static; } }
-.rl-trail a { text-decoration: underline; }
 .repo-head .rl-assign { font-size: 12.5px; margin-right: 6px; }
 .tab-n { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: .92em; }
 .repo-sub:not(:has(> :not(.acts:empty))) { display: none; }

@@ -23,7 +23,7 @@ const Base = createContext("");
 function W({ id, title, size, count, href, children }: { id: string; title: string; size?: "m" | "l" | "readme"; count?: number | string; href?: string; children: ReactNode }) {
   const base = useContext(Base);
   return (
-    <section className={`ov-card${size ? " " + size : ""}`} data-widget={id} aria-labelledby={"w-" + id}>
+    <section className={`card ov-card${size ? " " + size : ""}`} data-widget={id} aria-labelledby={"w-" + id}>
       <div className="ov-h">
         <h2 id={"w-" + id}>{title}{count !== undefined && <span className="ov-n">{count}</span>}</h2>
         {href && <Link href={href.startsWith("/") ? href : `${base}/${href}`} className="ov-more">View all</Link>}
@@ -32,7 +32,7 @@ function W({ id, title, size, count, href, children }: { id: string; title: stri
     </section>
   );
 }
-const Empty = ({ children }: { children: ReactNode }) => <p className="ov-empty">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) => <p className="faint">{children}</p>;
 
 /** The front page of a repository, as cards: what it is, how it is doing, and what needs a person. The README is wide on
  * the left beside About, the latest Flight, Security and Tests; then pull requests, Launches and Releases; then Activity,
@@ -66,7 +66,7 @@ export function OverviewPage({ path }: { path: string }) {
           {readme && root ? <Readme repo={path} commit={root.commit} entry={readme} dir="" refName={branch} />
             : root ? <EmptyState title="No README">Add a file called README.md at the top of the repository and it is shown here. <a href={codeHref(path)}>Browse the files</a>.</EmptyState>
             : empty ? <EmptyState title="This repository is empty">Push a first commit to it, then a README.md is shown here.</EmptyState>
-            : <p className="ov-empty">Loading…</p>}
+            : <p className="faint">Loading…</p>}
         </W>
         <About path={path} branch={branch} />
         {piped && <LatestFlight project={linked.project} branch={branch} />}
@@ -100,7 +100,7 @@ function About({ path, branch }: { path: string; branch: string }) {
     <W id="about" title="About">
       <dl className="ov-facts">
         <div><dt>Default branch</dt><dd><Mono>{branch}</Mono></dd></div>
-        {last && <div><dt>Last commit</dt><dd><a href={commitHref(path, last.sha)}>{last.subject}</a><span className="ov-muted"> {last.author}, {when(last.committed_at)}</span></dd></div>}
+        {last && <div><dt>Last commit</dt><dd><a href={commitHref(path, last.sha)}>{last.subject}</a><span className="faint small"> {last.author}, {when(last.committed_at)}</span></dd></div>}
         {counts && <div><dt>Refs</dt><dd><a href={`/repositories/${path}/branches`}>{counts.branches} {counts.branches === 1 ? "branch" : "branches"}</a>, <a href={`/repositories/${path}/branches?kind=tags`}>{counts.tags} {counts.tags === 1 ? "tag" : "tags"}</a></dd></div>}
         {langs && langs.length > 0 && <div><dt>Languages</dt><dd className="ov-langs">{langs.slice(0, 4).map((l) => <span key={l.name}>{l.name} {l.share.toFixed(0)}%</span>)}</dd></div>}
       </dl>
@@ -127,10 +127,10 @@ function LatestFlight({ project, branch }: { project: string; branch: string }) 
     <W id="flight" title={terms().say("Latest {run}")} href="flights">
       {!s ? <Empty>Loading…</Empty> : !r ? <Empty>{terms().say("No {run} has run on")} {branch} yet.</Empty> : (
         <>
-          <div className="ov-row"><Status state={stateOf(r.status)} /><div className="ov-tx"><Link href={`/runs/${r.id}`}>#{r.number} {r.pipeline}</Link><div className="ov-muted">{r.status}, {r.actor || "someone"}, {ago(r.created_at)}</div></div></div>
+          <div className="ov-row"><Status state={stateOf(r.status)} /><div className="ov-tx"><Link href={`/runs/${r.id}`}>#{r.number} {r.pipeline}</Link><div className="faint small">{r.status}, {r.actor || "someone"}, {ago(r.created_at)}</div></div></div>
           <div className="ov-metrics">
-            <div><div className="ov-big">{s.rate === null ? "—" : `${Math.round(s.rate * 100)}%`}</div><div className="ov-muted">success rate ({s.finished})</div></div>
-            <div><div className="ov-big">{s.medianSeconds ? span(s.medianSeconds) : "—"}</div><div className="ov-muted">median time</div></div>
+            <div><div className="ov-big">{s.rate === null ? "—" : `${Math.round(s.rate * 100)}%`}</div><div className="faint small">success rate ({s.finished})</div></div>
+            <div><div className="ov-big">{s.medianSeconds ? span(s.medianSeconds) : "—"}</div><div className="faint small">median time</div></div>
           </div>
         </>
       )}
@@ -170,7 +170,7 @@ function Tests({ project }: { project: string }) {
   return (
     <W id="tests" title="Tests and coverage" href="tests">
       {!o ? <Empty>Loading…</Empty> : o.runs === 0 ? <Empty>No test report yet.</Empty> : (
-        <div className="ov-metrics"><div><div className="ov-big">{o.pass}</div><div className="ov-muted">tests pass</div></div><div><div className="ov-big">{o.cov}</div><div className="ov-muted">line coverage</div></div></div>
+        <div className="ov-metrics"><div><div className="ov-big">{o.pass}</div><div className="faint small">tests pass</div></div><div><div className="ov-big">{o.cov}</div><div className="faint small">line coverage</div></div></div>
       )}
     </W>
   );
@@ -182,7 +182,7 @@ function OpenPulls({ path }: { path: string }) {
   return (
     <W id="pulls" title="Open pull requests" count={list?.length} href="pulls">
       {!list ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>No pull request is open.</Empty> : (
-        <ul className="ov-list">{list.slice(0, 5).map((p) => <li key={p.id} className="ov-row"><div className="ov-tx"><Link href={`/repositories/${path}/pulls/${p.number}`}>{p.title}</Link><div className="ov-muted">#{p.number} by {p.author}, {ago(Date.parse(p.updated_at))}</div></div></li>)}</ul>
+        <ul className="ov-list">{list.slice(0, 5).map((p) => <li key={p.id} className="ov-row"><div className="ov-tx"><Link href={`/repositories/${path}/pulls/${p.number}`}>{p.title}</Link><div className="faint small">#{p.number} by {p.author}, {ago(Date.parse(p.updated_at))}</div></div></li>)}</ul>
       )}
     </W>
   );
@@ -206,7 +206,7 @@ function Releases({ project }: { project: string }) {
   return (
     <W id="releases" title="Releases" href="releases">
       {!list ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>No release published yet.</Empty> : (
-        <ul className="ov-list">{list.slice(0, 3).map((r) => <li key={r.id}><Link href={releasesApi.pageUrl(r.project, r.version)}>{r.version}</Link> <span className="ov-muted">{r.published_at ? ago(r.published_at) : ""}</span></li>)}</ul>
+        <ul className="ov-list">{list.slice(0, 3).map((r) => <li key={r.id}><Link href={releasesApi.pageUrl(r.project, r.version)}>{r.version}</Link> <span className="faint small">{r.published_at ? ago(r.published_at) : ""}</span></li>)}</ul>
       )}
     </W>
   );
@@ -220,7 +220,7 @@ function Activity({ path }: { path: string }) {
   return (
     <W id="activity" title="Activity" size="m">
       {!list ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>Nothing has happened yet.</Empty> : (
-        <ul className="ov-list">{list.map((a) => <li key={a.id} className="ov-row"><div className="ov-tx">{a.actor || "Someone"} {WORD[a.kind] ?? a.kind} {a.title || a.ref || ""}<div className="ov-muted">{ago(a.at)}</div></div></li>)}</ul>
+        <ul className="ov-list">{list.map((a) => <li key={a.id} className="ov-row"><div className="ov-tx">{a.actor || "Someone"} {WORD[a.kind] ?? a.kind} {a.title || a.ref || ""}<div className="faint small">{ago(a.at)}</div></div></li>)}</ul>
       )}
     </W>
   );
@@ -262,7 +262,7 @@ function Contributors({ path }: { path: string }) {
         : waiting ? <Empty><span role="status">Counting the last 90 days{tries > 1 ? `, still working (${tries})` : ""}…</span></Empty>
         : c?.state === "failed" ? <><Empty>The contributors could not be counted.</Empty>{retry}</>
         : list.length === 0 ? <Empty>No commits in the last 90 days.</Empty> : (
-        <ul className="ov-list">{list.slice(0, 5).map((p) => <li key={p.email || p.name} className="ov-row">{p.name} <span className="ov-muted">{p.commits}</span></li>)}</ul>
+        <ul className="ov-list">{list.slice(0, 5).map((p) => <li key={p.email || p.name} className="ov-row">{p.name} <span className="faint small">{p.commits}</span></li>)}</ul>
       )}
     </W>
   );

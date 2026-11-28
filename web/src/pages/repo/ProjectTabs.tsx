@@ -206,10 +206,10 @@ function TestsPanel({ project }: { project: string }) {
       {t && withTests.length > 0 && (
         <>
           <div className="ov-grid">
-            <section className="ov-card"><div className="ov-h"><h2>Pass rate</h2></div><div className="ov-big">{rate}%</div><div className="ov-muted">{last!.passed} of {last!.total} in the last report</div></section>
-            <section className="ov-card"><div className="ov-h"><h2>Line coverage</h2></div><div className="ov-big">{cov.length ? `${cov[cov.length - 1].toFixed(0)}%` : "—"}</div><div className="ov-muted">{cov.length > 1 ? `${cov.length} reports: ${cov.map((x) => Math.round(x)).slice(-8).join(" → ")}` : "no coverage report"}</div></section>
-            <section className="ov-card"><div className="ov-h"><h2>Flaky tests</h2></div><div className="ov-big">{t.flaky.length}</div><div className="ov-muted">that passed on a retry</div></section>
-            <section className="ov-card"><div className="ov-h"><h2>Slowest suite</h2></div><div className="ov-big">{t.slowest[0] ? span((t.slowest[0].avg_ms ?? 0) / 1000) : "—"}</div><div className="ov-muted">{t.slowest[0]?.name ?? ""}</div></section>
+            <section className="card ov-card"><div className="ov-h"><h2>Pass rate</h2></div><div className="ov-big">{rate}%</div><div className="faint small">{last!.passed} of {last!.total} in the last report</div></section>
+            <section className="card ov-card"><div className="ov-h"><h2>Line coverage</h2></div><div className="ov-big">{cov.length ? `${cov[cov.length - 1].toFixed(0)}%` : "—"}</div><div className="faint small">{cov.length > 1 ? `${cov.length} reports: ${cov.map((x) => Math.round(x)).slice(-8).join(" → ")}` : "no coverage report"}</div></section>
+            <section className="card ov-card"><div className="ov-h"><h2>Flaky tests</h2></div><div className="ov-big">{t.flaky.length}</div><div className="faint small">that passed on a retry</div></section>
+            <section className="card ov-card"><div className="ov-h"><h2>Slowest suite</h2></div><div className="ov-big">{t.slowest[0] ? span((t.slowest[0].avg_ms ?? 0) / 1000) : "—"}</div><div className="faint small">{t.slowest[0]?.name ?? ""}</div></section>
           </div>
           <Sheet title="Flaky tests">
             {t.flaky.length === 0 ? <p className="sh-b faint">None.</p> : <ul className="rowlist">{t.flaky.slice(0, 8).map((x) => <li key={x.key}><div className="main"><div className="nm">{x.name}</div><div className="sb">{x.suite}</div></div><div className="cell faint small">{x.failures ?? 0} failures in {x.runs}</div></li>)}</ul>}
@@ -251,12 +251,12 @@ function InsightsPanel({ project, path }: { project: string; path: string }) {
       {!ins && !error && <div className="loading" role="status">Loading…</div>}
       {ins && (
         <div className="ov-grid">
-          <section className="ov-card"><div className="ov-h"><h2>Deployment frequency</h2></div><div className="ov-big">{d ? d.frequency_per_week.toFixed(1) : "—"}</div><div className="ov-muted">launches a week</div></section>
-          <section className="ov-card"><div className="ov-h"><h2>Lead time</h2></div><div className="ov-big">{d ? hours(d.lead_time_median_s) : "—"}</div><div className="ov-muted">commit to launch, median</div></section>
-          <section className="ov-card"><div className="ov-h"><h2>Change failure rate</h2></div><div className="ov-big">{d && d.launches ? `${Math.round(d.change_failure_rate * 100)}%` : "—"}</div><div className="ov-muted">of launches</div></section>
-          <section className="ov-card"><div className="ov-h"><h2>Time to restore</h2></div><div className="ov-big">{d ? hours(d.time_to_restore_median_s) : "—"}</div><div className="ov-muted">median</div></section>
-          <section className="ov-card"><div className="ov-h"><h2>{terms().say("{Run}")} success</h2></div><div className="ov-big">{ins.runs ? `${Math.round(ins.success_rate * 100)}%` : "—"}</div><div className="ov-muted">{ins.runs} Flights, median {span(ins.duration_p50_s)}</div></section>
-          <section className="ov-card"><div className="ov-h"><h2>Pull request cycle</h2></div><div className="ov-big">{cycle ? (cycle >= 48 ? `${(cycle / 24).toFixed(1)} days` : `${cycle.toFixed(1)} h`) : "—"}</div><div className="ov-muted">open to merged, median</div></section>
+          <section className="card ov-card"><div className="ov-h"><h2>Deployment frequency</h2></div><div className="ov-big">{d ? d.frequency_per_week.toFixed(1) : "—"}</div><div className="faint small">launches a week</div></section>
+          <section className="card ov-card"><div className="ov-h"><h2>Lead time</h2></div><div className="ov-big">{d ? hours(d.lead_time_median_s) : "—"}</div><div className="faint small">commit to launch, median</div></section>
+          <section className="card ov-card"><div className="ov-h"><h2>Change failure rate</h2></div><div className="ov-big">{d && d.launches ? `${Math.round(d.change_failure_rate * 100)}%` : "—"}</div><div className="faint small">of launches</div></section>
+          <section className="card ov-card"><div className="ov-h"><h2>Time to restore</h2></div><div className="ov-big">{d ? hours(d.time_to_restore_median_s) : "—"}</div><div className="faint small">median</div></section>
+          <section className="card ov-card"><div className="ov-h"><h2>{terms().say("{Run}")} success</h2></div><div className="ov-big">{ins.runs ? `${Math.round(ins.success_rate * 100)}%` : "—"}</div><div className="faint small">{ins.runs} Flights, median {span(ins.duration_p50_s)}</div></section>
+          <section className="card ov-card"><div className="ov-h"><h2>Pull request cycle</h2></div><div className="ov-big">{cycle ? (cycle >= 48 ? `${(cycle / 24).toFixed(1)} days` : `${cycle.toFixed(1)} h`) : "—"}</div><div className="faint small">open to merged, median</div></section>
         </div>
       )}
       {ins && !d && <p className="faint small">The delivery measures appear once a Flight of this repository launches to an environment.</p>}
@@ -281,7 +281,7 @@ export function SecurityTiles({ project }: { project: string }) {
   return (
     <div className="ov-grid" aria-label="Open findings by kind of check">
       {GROUPS.filter(([g]) => g !== "other" || counts.other > 0).map(([g, label]) => (
-        <section key={g} className="ov-card" data-tile={g}><div className="ov-h"><h2>{label}</h2></div><div className="ov-big">{open ? counts[g] : "…"}</div><div className="ov-muted">open</div></section>
+        <section key={g} className="card ov-card" data-tile={g}><div className="ov-h"><h2>{label}</h2></div><div className="ov-big">{open ? counts[g] : "…"}</div><div className="faint small">open</div></section>
       ))}
     </div>
   );

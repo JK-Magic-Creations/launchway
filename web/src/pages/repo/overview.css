@@ -2,17 +2,16 @@
  * dashboard's). Four columns, the README two wide and two tall beside the small cards; 2 on a tablet, 1 on a phone.
  * Cards are as tall as their content; only the README stretches to the cards beside it. */
 .ov-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; grid-auto-flow: row dense; }
-.ov-card { container: ov / inline-size; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r2); padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.ov-card.m { grid-column: span 2; }
-.ov-card.readme { grid-column: span 2; grid-row: span 2; align-self: stretch; }
-.ov-card.readme .ov-b { max-height: 34rem; overflow: auto; }
+.card.ov-card { padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.card.ov-card.m { grid-column: span 2; }
+.card.ov-card.readme { grid-column: span 2; grid-row: span 2; align-self: stretch; }
+.card.ov-card.readme .ov-b { max-height: 34rem; overflow: auto; }
 .ov-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .ov-h h2 { margin: 0; font: 650 14px var(--font); display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
 .ov-n { background: var(--sheet-3); border-radius: 10px; padding: 0 8px; font: 600 12px var(--font); color: var(--ink-2); }
 .ov-more { margin-left: auto; font-weight: 600; font-size: 13px; }
 .ov-b { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ov-muted, .ov-facts dt { color: var(--ink-3); font-size: 12.5px; }
-.ov-empty { color: var(--ink-3); margin: 0; font-size: 13.5px; }
+.ov-facts dt { color: var(--ink-3); font-size: 12.5px; } .ov-b p.faint { margin: 0; }
 .ov-big { font: 650 24px var(--display); font-variant-numeric: tabular-nums; }
 .ov-list { list-style: none; margin: 0; padding: 0; }
 .ov-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--line); } .ov-row:first-child { border-top: 0; }
@@ -23,5 +22,5 @@
 .ov-facts dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
 .ov-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--signal); background: var(--signal-wash); border-radius: var(--r2); }
 .ov-cta p { margin: 0; flex: 1 1 16rem; }
-@media (max-width: 1100px) { .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov-card.readme { grid-row: auto; grid-column: 1 / -1; } }
-@media (max-width: 640px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } .ov-card { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .card.ov-card.readme { grid-row: auto; grid-column: 1 / -1; } }
+@media (max-width: 640px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } .card.ov-card, .card.ov-card.m { grid-column: 1 / -1; } }
