@@ -43,6 +43,7 @@ var permissionTable = map[string]matrixRow{
 	"POST /api/runner/v1/logs":                   {"POST", "/api/runner/v1/logs", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/finish":                 {"POST", "/api/runner/v1/finish", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/runs":                   {"POST", "/api/runner/v1/runs", "{}", [6]int{401, 401, 401, 401, 401, 401}},
+	"POST /api/runner/v1/warm":                   {"POST", "/api/runner/v1/warm", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/leave":                  {"POST", "/api/runner/v1/leave", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/deploy/lease":           {"POST", "/api/runner/v1/deploy/lease", "{}", [6]int{401, 401, 401, 401, 401, 401}},
 	"POST /api/runner/v1/deploy/watch":           {"POST", "/api/runner/v1/deploy/watch", "{}", [6]int{401, 401, 401, 401, 401, 401}},
@@ -617,6 +618,9 @@ var permissionTable = map[string]matrixRow{
 	"DELETE /api/v1/outside-hosts/{name}":           {"DELETE", "/api/v1/outside-hosts/gh", "", [6]int{401, 403, 403, 403, 403, 404}},
 	"POST /api/v1/outside-hosts/{name}/test":        {"POST", "/api/v1/outside-hosts/gh/test", `{}`, [6]int{401, 403, 403, 403, 403, 404}},
 	"GET /api/v1/outside-hosts/{name}/repositories": {"GET", "/api/v1/outside-hosts/gh/repositories", "", [6]int{401, 403, 403, 403, 403, 404}},
+	"GET /api/v1/event-source-kinds":                {"GET", "/api/v1/event-source-kinds", "", [6]int{401, 200, 200, 200, 200, 200}},
+	"GET /api/v1/outside-hosts/{name}/webhooks":     {"GET", "/api/v1/outside-hosts/gh/webhooks", "", [6]int{401, 403, 403, 403, 403, 404}},
+	"POST /api/v1/projects/{name}/outside/webhook":  {"POST", "/api/v1/projects/pay-api/outside/webhook", `{}`, [6]int{401, 403, 403, 403, 403, 404}},
 	"GET /api/v1/projects/{name}/outside":           {"GET", "/api/v1/projects/pay-api/outside", "", [6]int{401, 404, 404, 404, 404, 404}},
 	"PUT /api/v1/projects/{name}/outside":           {"PUT", "/api/v1/projects/pay-api/outside", `{}`, [6]int{401, 403, 403, 403, 403, 404}},
 	"DELETE /api/v1/projects/{name}/outside":        {"DELETE", "/api/v1/projects/pay-api/outside", "", [6]int{401, 403, 403, 403, 403, 404}},
@@ -769,7 +773,7 @@ func TestEveryRouteIsInThePermissionTable(t *testing.T) {
 			t.Errorf("route %q is not in the permission table in access_test.go; add a row saying who may call it", rt.pattern)
 		}
 		if strings.HasPrefix(rt.pattern, "POST ") || strings.HasPrefix(rt.pattern, "DELETE ") {
-			if rt.audit == "" && rt.access != public && rt.access != runnerOnly && rt.pattern != "POST /api/v1/validate" && rt.pattern != "POST /api/v1/import/pipeline" && rt.pattern != "POST /api/v1/config/validate" && !strings.HasPrefix(rt.pattern, "POST /api/v1/config/check/") && !strings.HasSuffix(rt.pattern, "/git-upload-pack") {
+			if rt.audit == "" && rt.access != public && rt.access != runnerOnly && rt.pattern != "POST /api/v1/validate" && rt.pattern != "POST /api/v1/import/pipeline" && rt.pattern != "POST /api/v1/config/validate" && !strings.HasPrefix(rt.pattern, "POST /api/v1/config/check/") && !strings.HasSuffix(rt.pattern, "/git-upload-pack") && !strings.HasSuffix(rt.pattern, "/inputs/resolve") && !strings.HasSuffix(rt.pattern, "/inputs/validate") {
 				t.Errorf("route %q changes something but records nothing in the audit trail", rt.pattern)
 			}
 		}
@@ -856,6 +860,9 @@ func TestPermissionMatrix(t *testing.T) {
 	b := newBrowser(t)
 	if got := b.statusOf("POST", e.srv.URL+"/api/runner/v1/runs", `{"ids":[]}`, bearer("runner-secret")...); got != 200 {
 		t.Errorf("runner API with the runner token: %d", got)
+	}
+	if got := b.statusOf("POST", e.srv.URL+"/api/runner/v1/warm", `{"runner":{"id":"r"},"limit":5}`, bearer("runner-secret")...); got != 200 {
+		t.Errorf("the warm images call with the runner token: %d", got)
 	}
 	if got := b.statusOf("GET", e.srv.URL+"/api/v1/runs", "", "Authorization", "Bearer runner-secret"); got != 401 {
 		t.Errorf("UI API with the runner token: %d", got)

@@ -100,6 +100,10 @@ var (
 	EventEnv = NewEnv("body", "headers", "source").withText("source")
 	// ResultEnv is the context of a trigger on a run or a launch: the run, what it shared, and the launch.
 	ResultEnv = NewEnv("run", "outputs", "launch")
+	// FormEnv is the context of a run form: the answers given so far (every input is a name in it, null while
+	// unanswered), the person asking, and the run's event. A field is shown when a CEL decision over it is true,
+	// and an option list or a default is made by expr over it.
+	FormEnv = NewEnv("inputs", "me", "run")
 )
 
 // Names lists the names the context has.

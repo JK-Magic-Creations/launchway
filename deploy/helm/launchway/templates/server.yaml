@@ -56,7 +56,8 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ $sa }}
-      automountServiceAccountToken: false
+      # Only the Station pool autoscaler needs the token (runner.stationScaling), to change replica counts.
+      automountServiceAccountToken: {{ .Values.runner.stationScaling.enabled | default false }}
       enableServiceLinks: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

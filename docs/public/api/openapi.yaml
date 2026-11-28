@@ -957,6 +957,31 @@ paths:
             tags:
                 - runner
             x-launchway-access: runner
+    /api/runner/v1/warm:
+        post:
+            description: 'The images worth keeping ready on a Station that has warm.images on: {"images": [{"ref", "why"}]}, those that waiting steps need (why: queued or upcoming) and its pool''s most used (popular), at most the limit it sends. See [Fast start](../guide/fast-start.md).'
+            operationId: post_api_runner_v1_warm
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security:
+                - runnerToken: []
+            summary: 'The images worth keeping ready on a Station that has warm.images on: {"images": [{"ref", "why"}]}, those that waiting steps need (why: queued or upcoming) and its pool''s most used (popular), at most the limit it sends.'
+            tags:
+                - runner
+            x-launchway-access: runner
     /api/runner/v2/join:
         post:
             description: 'A Station enrols with a join token: {"join_token", "public_key", "proof", "hostname", "facts"}. Answers its runner_id, pool, kind and labels. The join token is checked in the handler; refusals are audited as runner.refused.'
@@ -2996,6 +3021,29 @@ paths:
             tags:
                 - environments
             x-launchway-access: signed-in
+    /api/v1/event-source-kinds:
+        get:
+            description: 'What can feed an event source besides a signed call: each kind with its summary and its settings (name, help, required, secret, default). Reads no connection.'
+            operationId: get_api_v1_event_source_kinds
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'What can feed an event source besides a signed call: each kind with its summary and its settings (name, help, required, secret, default).'
+            tags:
+                - event-source-kinds
+            x-launchway-access: signed-in
     /api/v1/events:
         get:
             description: 'The event log: what the server received (pushes, pull requests, schedule firings, webhook calls, runs started by hand, other Flights'' results), newest first, limited to the Flights the caller may read. Each event has its id, project, at, source, verified, summary, payload as kept (credential-looking values removed), and decisions: for each trigger judged, the decision (started, held, waiting, filtered, superseded, skipped, duplicate, refused or error), the reason in words and the run_number it started. Filters: project, source, decision, verified (yes or no), ref, since and before (Unix milliseconds or RFC 3339), limit (100 by default, at most 500). See [Events](../guide/events.md).'
@@ -4926,6 +4974,37 @@ paths:
             tags:
                 - outside-hosts
             x-launchway-access: public
+    /api/v1/outside-hosts/{name}/webhooks:
+        get:
+            description: 'The webhooks Launchway made on the connection''s repositories: state (active, waiting, polling, orphan), mode (webhook or polling), reason when polled, events, and the times it was made, first proved and last re-keyed. Never a secret.'
+            operationId: get_api_v1_outside_hosts_name_webhooks
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The webhooks Launchway made on the connection''s repositories: state (active, waiting, polling, orphan), mode (webhook or polling), reason when polled, events, and the times it was made, first proved and last re-keyed.'
+            tags:
+                - outside-hosts
+            x-launchway-access: admin
     /api/v1/owners/{owner}/activity:
         get:
             description: The same feed over every repository of the owner that the caller may read; a repository the caller cannot read adds nothing and is not named. Same parameters.
@@ -6233,6 +6312,101 @@ paths:
             tags:
                 - projects
             x-launchway-access: project-viewer
+    /api/v1/projects/{name}/inputs/resolve:
+        post:
+            description: 'Works the start form out for the answers so far (inputs): which fields are shown, what each holds, its options (field, search, cursor and limit page one field), problems, what is missing and what will run. Nothing is stored.'
+            operationId: post_api_v1_projects_name_inputs_resolve
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Works the start form out for the answers so far (inputs): which fields are shown, what each holds, its options (field, search, cursor and limit page one field), problems, what is missing and what will run.'
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/inputs/schema:
+        get:
+            description: A JSON Schema of the values of the start form at ?ref= (and ?pipeline_file=).
+            operationId: get_api_v1_projects_name_inputs_schema
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: A JSON Schema of the values of the start form at ?ref= (and ?pipeline_file=).
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+    /api/v1/projects/{name}/inputs/validate:
+        post:
+            description: 'Checks answers as a start would, without starting: valid, the problems by input name and the values that would be used.'
+            operationId: post_api_v1_projects_name_inputs_validate
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Checks answers as a start would, without starting: valid, the problems by input name and the values that would be used.'
+            tags:
+                - projects
+            x-launchway-access: project-viewer
     /api/v1/projects/{name}/lanes:
         get:
             description: 'The Flight''s [lanes](pipeline.md#lane) that have a Sortie going or runs waiting: for each, its name, key and label, the Sortie that holds it (holder) and the Sorties waiting, in the order they start (waiting, each with its position). A Sortie''s own place is its lane block in the Sortie JSON: name, key, label, state (holding, waiting, replaced or skipped), position, and behind (the run it waits behind, or that replaced it). GET /api/v1/runs?lane=NAME lists only runs in that lane. A waiting run is canceled with the Sortie''s cancel route.'
@@ -6359,6 +6533,39 @@ paths:
                 - projects
             x-launchway-access: admin
             x-launchway-audit: project.outside_attach
+    /api/v1/projects/{name}/outside/webhook:
+        post:
+            description: '{"rekey"}: make the Flight''s webhook on its outside host again, or with rekey change its secret now. Answers the webhook''s status.'
+            operationId: post_api_v1_projects_name_outside_webhook
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"rekey"}: make the Flight''s webhook on its outside host again, or with rekey change its secret now.'
+            tags:
+                - projects
+            x-launchway-access: admin
+            x-launchway-audit: project.outside_webhook
     /api/v1/projects/{name}/pipeline:
         get:
             description: 'The pipeline file at the tip of ?ref= (default: the default branch).'
@@ -15078,7 +15285,7 @@ paths:
             x-launchway-audit: runner.join_token.revoke
     /api/v1/runner-pools:
         get:
-            description: 'The Ramps (runner_pools in the configuration, and the default pool): name, kind, Flights, events and whether the pool requires identity.'
+            description: 'The Ramps (runner_pools in the configuration, and the default pool): name, kind, Flights, events and whether the pool requires identity. When the [built-in Station pool autoscaler](../guide/scaling-stations.md) looks after a pool, a scaling object holds its target, replicas now and wanted, waiting steps, busy Stations, the reason and whether this server is the one that changes the count.'
             operationId: get_api_v1_runner_pools
             responses:
                 "200":
@@ -16504,6 +16711,44 @@ paths:
                 - runs
             x-launchway-access: run-operator
             x-launchway-audit: rollback.review
+    /api/v1/runs/{id}/steps/{step}/answer:
+        post:
+            description: 'Answers an input step that waits (inputs: field to value). Checked as a Sortie''s inputs are; only the people the step names may answer.'
+            operationId: post_api_v1_runs_id_steps_step_answer
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: step
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Answers an input step that waits (inputs: field to value).'
+            tags:
+                - runs
+            x-launchway-access: run-operator
+            x-launchway-audit: input.answer
     /api/v1/runs/{id}/steps/{step}/approve:
         post:
             description: Approves a waiting approval step.
@@ -16613,6 +16858,43 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             summary: The explanations models gave of a failed step.
+            tags:
+                - runs
+            x-launchway-access: run-viewer
+    /api/v1/runs/{id}/steps/{step}/inputs/resolve:
+        post:
+            description: 'resolve for an input step that waits: its fields, options and problems for the answers so far.'
+            operationId: post_api_v1_runs_id_steps_step_inputs_resolve
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: step
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'resolve for an input step that waits: its fields, options and problems for the answers so far.'
             tags:
                 - runs
             x-launchway-access: run-viewer

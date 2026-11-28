@@ -52,18 +52,18 @@ func addHistoryTools(srv *mcp.Server, c *mcpCall) {
 }
 
 type searchRunsIn struct {
-	Project         string `json:"project,omitempty"`
-	Status          string `json:"status,omitempty"`
-	Branch          string `json:"branch,omitempty"`
-	Tag             string `json:"tag,omitempty"`
-	Actor           string `json:"actor,omitempty"`
+	Project         string `json:"project,omitempty" jsonschema:"the Flight's name, as list_projects gives it"`
+	Status          string `json:"status,omitempty" jsonschema:"running, succeeded, failed or canceled"`
+	Branch          string `json:"branch,omitempty" jsonschema:"only Sorties on this branch"`
+	Tag             string `json:"tag,omitempty" jsonschema:"only Sorties of this tag"`
+	Actor           string `json:"actor,omitempty" jsonschema:"only Sorties started by this person or service account"`
 	Commit          string `json:"commit,omitempty" jsonschema:"the start of a commit hash"`
 	PipelineFile    string `json:"pipeline_file,omitempty" jsonschema:"a pipeline file's key; default for the default one"`
 	From            string `json:"from,omitempty" jsonschema:"runs created on or after this date (2026-11-01 or RFC 3339)"`
 	To              string `json:"to,omitempty" jsonschema:"runs created on or before this date"`
-	IncludeArchived bool   `json:"include_archived,omitempty"`
-	Limit           int    `json:"limit,omitempty"`
-	Cursor          string `json:"cursor,omitempty"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"also list Sorties that were pruned and kept as a bundle"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"at most this many; default 20"`
+	Cursor          string `json:"cursor,omitempty" jsonschema:"pass next_cursor of the last page for the next"`
 }
 
 type archivedBrief struct {
@@ -122,11 +122,11 @@ func searchRuns(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in sear
 }
 
 type archivedRunIn struct {
-	RunID   string `json:"run_id"`
+	RunID   string `json:"run_id" jsonschema:"the archived Sortie's ID (run_...)"`
 	Step    string `json:"step,omitempty" jsonschema:"read this step's log lines"`
-	Attempt int    `json:"attempt,omitempty"`
+	Attempt int    `json:"attempt,omitempty" jsonschema:"the attempt of the step; default the last"`
 	Grep    string `json:"grep,omitempty" jsonschema:"only lines that contain this, ignoring case"`
-	Limit   int    `json:"limit,omitempty"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"at most this many log lines; default 500"`
 }
 
 type archivedRunOut struct {
@@ -179,7 +179,7 @@ func getArchivedRun(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in 
 }
 
 type keepRunIn struct {
-	RunID string `json:"run_id"`
+	RunID string `json:"run_id" jsonschema:"the Sortie's ID (run_...)"`
 	Kept  *bool  `json:"kept,omitempty" jsonschema:"false stops keeping the Sortie; default true"`
 }
 
@@ -191,11 +191,11 @@ func keepRun(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in keepRun
 
 type searchLogsIn struct {
 	Query      string `json:"query" jsonschema:"text to find, 2 to 200 characters"`
-	Project    string `json:"project,omitempty"`
-	Branch     string `json:"branch,omitempty"`
+	Project    string `json:"project,omitempty" jsonschema:"only this Flight's Sorties"`
+	Branch     string `json:"branch,omitempty" jsonschema:"only Sorties on this branch"`
 	Days       int    `json:"days,omitempty" jsonschema:"how far back; default 7, at most 30"`
-	MaxRuns    int    `json:"max_runs,omitempty"`
-	MaxMatches int    `json:"max_matches,omitempty"`
+	MaxRuns    int    `json:"max_runs,omitempty" jsonschema:"how many of the newest Sorties to search; default 50, at most 200"`
+	MaxMatches int    `json:"max_matches,omitempty" jsonschema:"stop after this many lines; default 200, at most 1000"`
 }
 
 type logHitOut struct {
@@ -260,9 +260,9 @@ func getHistoryPolicy(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _
 
 type setHistoryPolicyIn struct {
 	Project   string  `json:"project,omitempty" jsonschema:"a Flight to keep its Sorties longer"`
-	RunDays   *int    `json:"run_days,omitempty"`
+	RunDays   *int    `json:"run_days,omitempty" jsonschema:"days a finished Sortie is kept (7 to 3650); 0 is the default 90"`
 	Archive   *string `json:"archive,omitempty" jsonschema:"auto, on or off"`
-	AuditDays *int    `json:"audit_days,omitempty"`
+	AuditDays *int    `json:"audit_days,omitempty" jsonschema:"days audit entries are kept (30 to 3650); 0 is the default 400"`
 	Pruning   *bool   `json:"pruning,omitempty" jsonschema:"true turns removal on (an upgraded installation starts with it off until you have read preview_history_prune)"`
 }
 

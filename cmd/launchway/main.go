@@ -360,7 +360,7 @@ func cmdServer(args []string) error {
 			stop()
 		}
 	}()
-	mgr.Start(ctx)
+	startSources(ctx, cfg, mgr, srv)
 	mgr.WatchPolicySources(ctx)
 	startNotifications(ctx, eng, srv, eff, log)
 	if store.Available() {
@@ -615,7 +615,7 @@ func cmdRunner(args []string) error {
 	if o.Deploy != nil {
 		return runDeployRunner(ctx, o, client, id, secretStores)
 	}
-	ex, err := executor.ByName(o.Executor, executor.Options{Kubernetes: o.Kubernetes, RunnerID: id, DataDir: o.Data, AllowUnsandboxed: o.AllowUnsandboxedSteps})
+	ex, err := executor.ByName(o.Executor, executor.Options{Kubernetes: o.Kubernetes, RunnerID: id, DataDir: o.Data, AllowUnsandboxed: o.AllowUnsandboxedSteps, Warm: o.Warm})
 	if err != nil {
 		return err
 	}
@@ -642,6 +642,8 @@ func cmdRunner(args []string) error {
 		defer hs.Close()
 	}
 	startRunnerMetrics(ctx, o)
+	r.ShutdownGrace = shutdownGrace()
+	startPodCost(ctx, r, slog.Default())
 	err = r.Run(ctx)
 	if ident != nil && ident.Ephemeral {
 		// The server revoked it as it left; the next start enrols anew.

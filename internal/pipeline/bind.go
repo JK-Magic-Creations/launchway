@@ -112,6 +112,8 @@ func Bind(p *Pipeline, values map[string]string, o BindOptions) (*Pipeline, erro
 		}
 		out.Steps[i] = &c
 	}
+	// A lookup step makes an option list for a form; a Sortie never runs it.
+	out.Steps = slices.DeleteFunc(out.Steps, func(s *Step) bool { return s.IsLookup() })
 	lookup := func(l LoopList) ([]string, bool, string) {
 		if l.Input == "" {
 			return l.Values, true, ""
@@ -261,6 +263,7 @@ func canonList(v string) string {
 
 // checkInputs checks everything about inputs that needs the whole file.
 func (ps *parser) checkInputs(p *Pipeline) {
+	ps.checkLookups(p)
 	ps.checkInputTests(p)
 	ps.checkScheduleInputs(p)
 	ps.checkWebhookInputs(p)

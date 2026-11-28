@@ -88,3 +88,70 @@ nothing. The page for the Flight (codebase) in the web interface has the same bu
   purpose.
 - A source can start only what a person who may operate the Flight could start, and only the pipeline at its `ref`.
 - Delete a source and calls to its address are answered not found at once; its events stay.
+
+## Feed a source from a broker, a stream, a bucket or the clock
+
+A source does not have to wait for a call. An **adapter** connects out from the server to somewhere that holds messages
+and offers each one to the source, which judges it exactly as it judges a call: schema, filter, dedupe key, mapping,
+window, then the trigger. Nothing listens for an adapter, so it needs no open port; it only needs to reach the address
+you give it. Making such a source is for administrators, because the server opens the connection.
+
+```sh
+launchway event-sources kinds                    # every kind, with its settings
+launchway event-sources create payments --name orders --kind sqs \
+  --setting queue_url=https://sqs.us-east-1.amazonaws.com/123456789012/orders --setting region=us-east-1 \
+  --secret access_key=AKIA... --secret secret_key=... \
+  --map order='body.id' --filter 'body.status == "paid"'
+```
+
+| Kind | What feeds the source | Notes |
+| --- | --- | --- |
+| `webhook` | A signed call to the source's address | The default; described above |
+| `cron` | Times from a cron expression, or the opening and closing of a window | `mode=window` offers `window.open` and `window.close`; the message ID is the time, so two servers agree |
+| `sqs` | A cloud message service with the SQS API (the AWS service or a compatible one) | Deleted after delivery; hidden meanwhile by the visibility timeout |
+| `s3` | New objects in an S3-compatible bucket, found by listing | The message is the object's bucket, key, ETag and size |
+| `mqtt` | An MQTT 3.1.1 topic filter, QoS 1, persistent session | Acknowledged to the broker only after delivery |
+| `nats` | A NATS JetStream stream through a durable pull consumer | |
+| `kafka` | A Kafka topic as a member of a consumer group | Offsets are committed only after delivery |
+| `amqp` | A message broker of the AMQP 0-9-1 family such as RabbitMQ | |
+| `redis-stream` | A Redis stream as a member of a consumer group | |
+
+Adapters connect only where the server's egress control allows: a public address is allowed, an internal one (the
+network around the server, the cloud's metadata address) only if `forge.adapter_allow` lists it, and the check is made
+again at the moment of each connection. Credentials are never sent without TLS unless the source says
+`--setting allow_insecure=true`. A refusal by the service is shown as its status code only, never its words. On a hosted
+installation no adapter runs on the server and making one is refused: a customer's systems are reached from a
+Detachment.
+
+Credentials are given as `--secret`; they are sealed under the root key, never shown again and never in a list, a log or
+an event. Settings are shown. The body of a message that is not JSON arrives as `{"text": "..."}`; its origin's own
+fields (topic, subject, key, routing key) are in `headers`, together with `adapter` and `message_id`.
+
+### What is guaranteed
+
+Delivery is **at least once**. A message is acknowledged to its origin only after the event model has recorded its
+decision; if the server stops or the decision cannot be recorded, the origin offers the message again. The adapter
+remembers each message's ID for the same time as a dedupe key, so an offered-again message that was already judged is
+counted as a duplicate and not run twice. **Back-pressure** is the source's rate limit: over it, the rest of a batch
+stays at the origin and the poll size halves until the source catches up. A connection that fails is opened again with
+a growing wait, and the source's last error and counts (received, delivered, duplicates, failed, last message) are in
+`launchway event-sources list` and in the list tool and API. A message that cannot be delivered ends the batch: what came before it is acknowledged, it and the rest are given back,
+and the connection is opened again, so an origin that acknowledges by position (Kafka) never skips a message. After
+five failed tries a message is given up on: it is recorded in the event log with the reason and acknowledged, so one bad
+message cannot hold a source. MQTT has no message ID, so a redelivered message can repeat; write a dedupe key over the
+body if repeats matter. An S3 source lists at most every 30 seconds. Order is whatever the origin keeps (marked in the kind's
+description); no global order is promised.
+
+Adapters run in the server process today and connect outward only. A Detachment that hosts them near what they read is
+the intended home, and the loop that runs an adapter needs nothing from the server but the function that delivers a message.
+
+### Add an adapter
+
+An adapter is a Go type with two methods, `Schema` (its kind, summary and settings, each marked required or secret) and
+`Open` (connect, and return a consumer), registered with `eventsrc.Register` in `internal/eventsrc`. The consumer polls
+for up to a batch of messages, acknowledges the ones delivered, reports its health and closes. Give each message a
+stable `ID` (an offset, a key and version, a message ID) and a `Token` for acknowledging it. An adapter that needs a
+client library goes in `internal/eventsrc/brokers`, which the server imports for its effect: delete that import to build
+without every library there. Only libraries under the allowed licenses (`make license-check`) may be added. Test an
+adapter against a fake of its service in process; a test against a real service is written, skipped without the
+environment variable that names one (see `brokers_test.go`).

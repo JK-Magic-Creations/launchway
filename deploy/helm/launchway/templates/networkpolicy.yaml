@@ -96,6 +96,19 @@ spec:
               {{- include "launchway.componentSelectorLabels" (list . "server") | nindent 14 }}
       ports:
         - { protocol: TCP, port: {{ $port }} }
+    {{- if .Values.runner.stationScaling.enabled }}
+    # The Kubernetes API, for the Station pool autoscaler (runner.stationScaling).
+    - ports:
+        {{- range $np.runner.kubernetesAPI.ports }}
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
+      {{- with $np.runner.kubernetesAPI.cidrs }}
+      to:
+        {{- range . }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      {{- end }}
+    {{- end }}
     {{- if include "launchway.bundledDB" . | trim }}
     - to:
         - podSelector:

@@ -1,0 +1,23 @@
+# The recommended scaling for a Kubernetes install: the servers scale on CPU with a HorizontalPodAutoscaler
+# (needs the cluster's metrics API), and the Stations scale with the work waiting for them, with the
+# server's built-in pool autoscaler (needs nothing else). Nothing here is on unless you use this file.
+#
+#   helm install launchway deploy/helm/launchway -n launchway -f deploy/helm/launchway/examples/scaling.yaml
+#
+# See docs/guide/scaling-stations.md. To scale the Stations with an event-driven autoscaler and your own
+# Prometheus instead, turn runner.stationScaling off and runner.queueScaling.keda on.
+externalURL: https://launchway.example.com
+
+server:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+
+runner:
+  # A Station that scales in finishes or hands back its steps first: let it take its time.
+  terminationGracePeriodSeconds: 600
+  stationScaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 40

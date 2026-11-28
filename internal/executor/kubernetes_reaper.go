@@ -96,6 +96,7 @@ func (k *Kubernetes) Cleanup(ctx context.Context, lookup RunLookup) error {
 			return err
 		}
 	}
+	k.reapWarmLeaks(ctx)
 	sel := fmt.Sprintf("%s=launchway,%s", labelManaged, labelRun)
 	list, err := k.client.CoreV1().Pods(k.o.Namespace).List(ctx, metav1.ListOptions{LabelSelector: sel})
 	if err != nil || len(list.Items) == 0 {

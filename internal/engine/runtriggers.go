@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
@@ -351,7 +352,7 @@ type rawResult struct {
 
 // rawResults reads the events of runs and deployments that ended.
 func (e *Engine) rawResults(seq int64, limit int) ([]rawResult, error) {
-	rows, err := e.db.Query(`SELECT seq, run_id, type, data FROM events WHERE seq > ? AND type IN (?, ?) ORDER BY seq LIMIT ?`, seq, string(RunFinished), string(DeployClosed), limit)
+	rows, err := e.db.Query(`SELECT seq, run_id, type, data FROM events WHERE seq > ? AND type IN (?, ?) AND run_id NOT IN (SELECT id FROM runs WHERE event = ?) ORDER BY seq LIMIT ?`, seq, string(RunFinished), string(DeployClosed), pipeline.EventLookup, limit)
 	if err != nil {
 		return nil, err
 	}

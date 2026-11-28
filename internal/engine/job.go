@@ -18,6 +18,7 @@ func (c *cmd) job(stepID, leaseID string) *Job {
 	stepContainer, sizing := c.stepContainer(def)
 	runServices, runScoped := pipeline.ServicesOfRun(st.Pipeline)
 	c.keepSizing(stepID, s.Attempt, sizing)
+	c.e.noteImageUse(st.Runner, st.Project, st.Trigger.Event, def.Image)
 	return &Job{
 		Sizing:         sizing,
 		ScopedServices: def.ServicesSet, Services: def.Services,
@@ -30,7 +31,7 @@ func (c *cmd) job(stepID, leaseID string) *Job {
 		// advance fails a draft's step that asks for secrets it may not
 		// read before it is queued; stepSecrets is a second guard, so that
 		// a runner is never asked to look a secret up for one.
-		StepID: stepID, Attempt: s.Attempt, Image: def.Image, Script: def.Run, Env: env, Secrets: c.stepSecrets(def),
+		Urgent: st.Pipeline.Urgent(def), StepID: stepID, Attempt: s.Attempt, Image: def.Image, Script: def.Run, Env: env, Secrets: c.stepSecrets(def),
 		Timeout: def.Timeout, Source: st.Source, SHA: st.Trigger.SHA, Event: st.Trigger.Event, Workspace: st.Workspace, Library: def.Library,
 		Reports: c.jobReports(def), ImageBuild: c.imageJobFor(def), Cache: c.jobCache(def), Custom: def.Custom,
 	}

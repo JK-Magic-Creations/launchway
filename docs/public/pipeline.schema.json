@@ -227,6 +227,7 @@
           "prompt": {},
           "provenance": {},
           "push": {},
+          "reads": {},
           "replace": {},
           "reports": {
             "description": "Files the step writes that Launchway reads: tests, coverage, findings, sbom.",

@@ -49,6 +49,10 @@ type RunnerPool struct {
 	// the pool's own token (for a deploy pool): only enrolled runners may
 	// serve it.
 	RequireIdentity bool
+	// ReleaseFirst, for a build pool, gives steps on the release lane (deploys, rollouts, what follows an
+	// approval) a Station before build steps, except builds that have waited longer than
+	// queues.release_first_max_wait (docs/guide/fast-start.md). Off by default.
+	ReleaseFirst bool
 	// Targets, for a deploy pool, are what it serves.
 	Targets []string
 }
@@ -105,6 +109,17 @@ func (e *Engine) buildPoolsConfigured() bool {
 func (e *Engine) Pool(name string) (RunnerPool, bool) {
 	p, ok := e.live().pools[name]
 	return p, ok
+}
+
+// PoolsFor lists the build pools that serve manual Sorties of a Flight, by name: the ones its steps may run on.
+func (e *Engine) PoolsFor(project string) []RunnerPool {
+	var out []RunnerPool
+	for _, p := range e.Pools() {
+		if e.poolServes(p, project, "manual") == "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Pools lists the pools, by name.

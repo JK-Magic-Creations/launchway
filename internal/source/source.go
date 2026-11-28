@@ -170,6 +170,8 @@ type Manager struct {
 	hosted forgeLink
 	// pullNotes is what the outside host said about pull requests (outside.go), under forgeMu.
 	pullNotes map[prKey]PullRequestInfo
+	// adaptersOff stops event sources fed by adapters from running on this server (adapters.go).
+	adaptersOff atomic.Bool
 	// hostedPtr reads this installation's own repositories from its storage (hosted.go).
 	hostedPtr atomic.Pointer[hostedHolder]
 	// outsidePtr reads repositories kept on outside Git hosts through their connections (outside.go).

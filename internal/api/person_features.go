@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/jk-magic-creations/launchway/internal/forge/egress"
 	"github.com/jk-magic-creations/launchway/internal/forge/hosts"
 	"github.com/jk-magic-creations/launchway/internal/forge/signing"
 	"github.com/jk-magic-creations/launchway/internal/mail"
@@ -19,4 +20,9 @@ type personFeatures struct {
 	// Hosts is the connections to outside Git hosts (internal/forge/hosts); nil: off. It lives here so that
 	// the Server's own file stays within its size limit.
 	Hosts *hosts.Service
+	// AdapterGuard is the egress control of event sources fed by adapters (forge.adapter_allow); nil refuses them all.
+	AdapterGuard *egress.Guard
+	// AdaptersOff is set on a hosted installation (several Bases): customers' systems are reached from a Detachment, so no
+	// adapter runs on the server.
+	AdaptersOff bool
 }

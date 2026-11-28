@@ -49,6 +49,8 @@ var schemaMarkers = []schemaMarker{
 	schemaMarkersRegistry,
 	schemaMarkersToggles,
 	schemaMarkersEvents,
+	schemaMarkersOutsideHooks,
+	schemaMarkersSourceAdapters,
 	schemaMarkersReview,
 	schemaMarkersDebrief,
 	schemaMarkersStandings,

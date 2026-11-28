@@ -1,0 +1,33 @@
+package azuredevops
+
+import (
+	"testing"
+
+	"github.com/jk-magic-creations/launchway/internal/forge"
+	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
+)
+
+func TestHookAdmin(t *testing.T) {
+	f := newFixture(t)
+	forgetest.RunHooks(t, forgetest.HookHarness{Admin: f.p, Repo: f.repo,
+		Count: func() int { return len(f.h.Subs()) },
+		Secret: func(url string) string {
+			for _, s := range f.h.Subs() {
+				if s.URL == url {
+					return s.Password
+				}
+			}
+			return ""
+		},
+		Pings: func() int { return -1 },
+	})
+	f.noViolations(t)
+}
+
+func TestHookAdminAnswersARefusal(t *testing.T) {
+	f := newFixture(t)
+	f.h.RefuseHooks()
+	if _, err := f.p.CreateHook(t.Context(), f.repo, forge.HookSpec{URL: "https://x.example.com/h", Secret: "abcdefghijklmnop", Events: forge.HookEvents}); err == nil {
+		t.Fatal("a host that refuses hook administration must give an error")
+	}
+}

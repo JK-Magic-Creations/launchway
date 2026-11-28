@@ -153,6 +153,8 @@ type StepView struct {
 	ApprovalsNeeded     int                 `json:"approvals_needed,omitempty"`
 	ApprovalsNeededFrom string              `json:"approvals_needed_from,omitempty"`
 	Approvers           *pipeline.Approvers `json:"approvers,omitempty"`
+	// Ask is what an input step asks, from its definition.
+	Ask *pipeline.InputStep `json:"ask,omitempty"`
 	// Workspace and RunnerSelector are set for a step with a runner and a
 	// workspace of its own (schema 27); WaitingFor says what a queued one
 	// waits for when no runner seen lately may take it.
@@ -754,7 +756,7 @@ func (e *Engine) GetRun(id string) (*RunDetail, error) {
 			v.Secrets = def.Secrets
 			v.Container = st.Pipeline.ContainerFor(def)
 			v.Kind, v.Message, v.Description = def.Kind, def.Message, def.Description
-			v.Group, v.Approvers = def.Group, def.Approvers
+			v.Group, v.Approvers, v.Ask = def.Group, def.Approvers, def.Ask
 			e.decorateOwnRunner(v, st, def)
 			e.decorateWait(v, st, def)
 			v.Environment, v.Deployment = def.Environment, def.Deployment

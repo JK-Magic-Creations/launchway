@@ -49,6 +49,10 @@ type ForgeConfig struct {
 	// is not listed, so that nobody who can set up a mirror can use the
 	// server to reach the network around it. Public addresses need no entry.
 	MirrorAllow []string `yaml:"mirror_allow"`
+	// AdapterAllow is MirrorAllow for event sources fed by an adapter (a message broker, a stream, a bucket): the
+	// internal hosts and networks they may connect to. It is a list of its own, so that allowing a Git host does not
+	// allow a broker, and the other way round. Public addresses need no entry.
+	AdapterAllow []string `yaml:"adapter_allow"`
 
 	// SSH is Git over SSH (off until Listen is set).
 	SSH ForgeSSHConfig `yaml:"ssh"`
@@ -147,6 +151,9 @@ func (f ForgeConfig) Check() error {
 	}
 	if _, err := egress.New(f.MirrorAllow); err != nil {
 		return fmt.Errorf("forge.mirror_allow: %w", err)
+	}
+	if _, err := egress.New(f.AdapterAllow); err != nil {
+		return fmt.Errorf("forge.adapter_allow: %w", err)
 	}
 	return f.SSH.Check()
 }

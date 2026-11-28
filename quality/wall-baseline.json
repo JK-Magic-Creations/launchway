@@ -90,7 +90,7 @@
     "internal/engine/testqueries18.go": 3,
     "internal/engine/tests.go": 8,
     "internal/engine/triggers.go": 12,
-    "internal/engine/verify.go": 13,
+    "internal/engine/verify.go": 12,
     "internal/fleet/store.go": 3,
     "internal/forge/archive/archive.go": 11,
     "internal/forge/mirror/model.go": 5,

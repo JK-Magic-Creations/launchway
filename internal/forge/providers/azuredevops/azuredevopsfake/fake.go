@@ -42,12 +42,15 @@ const (
 // Host is the fake.
 type Host struct {
 	*httptest.Server
-	mu         sync.Mutex
-	Violations []string
-	Requests   []string
-	Writes     int
-	org        string
-	prefix     string
+	mu          sync.Mutex
+	Violations  []string
+	subs        []Sub
+	nextSub     int
+	refuseHooks bool
+	Requests    []string
+	Writes      int
+	org         string
+	prefix      string
 	// Protect: the default branch has a minimum approval count, a build policy and a required reviewers policy.
 	Protect bool
 	// TagWithoutRef: the annotated tag call makes the tag object but not the ref (the reference does not say it makes the ref).

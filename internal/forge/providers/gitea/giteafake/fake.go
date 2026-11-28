@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/forge/hookfake"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,9 +36,11 @@ type Host struct {
 	*httptest.Server
 	mu         sync.Mutex
 	Violations []string
-	Requests   []string
-	Writes     int
-	Forgejo    bool
+	// Hooks is the repository's webhooks (see hooks.go).
+	Hooks    hookfake.List
+	Requests []string
+	Writes   int
+	Forgejo  bool
 	// Push: the account may push to the repository.
 	Push bool
 	// Protect: the default branch has a protection rule that disables direct pushes.
@@ -197,6 +200,9 @@ type routeFn func(r *http.Request, sub string, q url.Values, in map[string]any, 
 
 func (h *Host) route(r *http.Request, path string, q url.Values, in map[string]any, raw []byte) (int, any, string) {
 	m := r.Method
+	if code, out, bad, ok := h.hookRoute(m, path, in); ok {
+		return code, out, bad
+	}
 	switch {
 	case m == "GET" && path == "/api/v1/user":
 		return 200, h.user(), ""

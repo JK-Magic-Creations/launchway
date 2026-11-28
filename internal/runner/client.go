@@ -149,6 +149,18 @@ func (c *Client) Lease(ctx context.Context, info engine.RunnerInfo, wait time.Du
 	return &job, nil
 }
 
+// WarmImages asks the server which images are worth keeping ready on this Station: those that waiting steps need
+// and those its pool uses most (see docs/guide/fast-start.md). At most limit are listed.
+func (c *Client) WarmImages(ctx context.Context, info engine.RunnerInfo, limit int) ([]engine.WarmImage, error) {
+	var out struct {
+		Images []engine.WarmImage `json:"images"`
+	}
+	if _, err := c.call(ctx, "warm", map[string]any{"runner": info, "limit": limit}, &out); err != nil {
+		return nil, err
+	}
+	return out.Images, nil
+}
+
 type cancelReply struct {
 	Cancel bool `json:"cancel"`
 }

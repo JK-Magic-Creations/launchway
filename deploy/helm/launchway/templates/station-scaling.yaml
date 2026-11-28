@@ -1,0 +1,47 @@
+{{- if .Values.runner.stationScaling.enabled }}
+{{- /* The server's own Station pool autoscaler may read and change the replica count of the named
+       workloads, through the scale subresource, and nothing else. */ -}}
+{{- $pools := include "launchway.stationScalingPools" . | fromJsonArray }}
+{{- $fullname := include "launchway.fullname" . }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-station-scaling
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list . "server") | nindent 4 }}
+rules:
+  {{- $deployments := list }}
+  {{- $statefulsets := list }}
+  {{- range $pools }}
+  {{- if eq .kind "Deployment" }}{{ $deployments = append $deployments .target }}{{ else }}{{ $statefulsets = append $statefulsets .target }}{{ end }}
+  {{- end }}
+  {{- if $deployments }}
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: {{ $deployments | uniq | sortAlpha | toJson }}
+    verbs: ["get", "update"]
+  {{- end }}
+  {{- if $statefulsets }}
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    resourceNames: {{ $statefulsets | uniq | sortAlpha | toJson }}
+    verbs: ["get", "update"]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-station-scaling
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list . "server") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-station-scaling
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "launchway.serverServiceAccount" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

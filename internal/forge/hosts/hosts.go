@@ -57,6 +57,10 @@ type Service struct {
 	now       func() time.Time
 	// denied remembers repositories whose host refused a commit status (see fallback.go).
 	denied sync.Map
+	// hookSeal seals the secrets of the webhooks made on the hosts (see hooks.go).
+	hookSeal engstore.HookSealer
+	// Jitter is the longest random wait before a scheduled call to a host (0: none; New sets a few hundred milliseconds).
+	Jitter time.Duration
 }
 
 // New makes the service. The guard is the installation's egress allow-list
@@ -66,7 +70,7 @@ func New(db store.DB, fl FlightStore, g *egress.Guard) *Service {
 	if g == nil {
 		g, _ = egress.New(nil)
 	}
-	return &Service{st: store.New(db), fl: fl, guard: g, now: time.Now}
+	return &Service{st: store.New(db), fl: fl, guard: g, now: time.Now, Jitter: 400 * time.Millisecond}
 }
 
 // SetClock replaces the clock; for tests.
@@ -299,17 +303,32 @@ func (s *Service) Attach(ctx context.Context, project, connection, repoPath stri
 	if err := s.fl.PutOutsideFlight(project, c.ID, repo.Path); err != nil {
 		return Flight{}, err
 	}
+	// The webhook is made now, with the connection's own credential. Whatever the host answers is its status; the
+	// attachment stands either way, polling being the fallback.
+	if _, err := s.EnsureHook(ctx, connection, repo.Path); err != nil {
+		return Flight{}, err
+	}
 	return s.Flight(ctx, project)
 }
 
 // Detach removes the attachment; the project goes back to its Git address alone.
 func (s *Service) Detach(ctx context.Context, project string) error {
+	prev, had, err := s.fl.OutsideFlightOf(project)
+	if err != nil {
+		return err
+	}
 	ok, err := s.fl.DeleteOutsideFlight(project)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return fmt.Errorf("%w: %w: project %s is not attached to an outside repository", forge.ErrNotFound, ErrNotAttached, project)
+	}
+	if had {
+		// The hook goes with the last Flight that used the repository; a failure leaves it as an orphan to retry.
+		if left, err := s.fl.OutsideFlightsOfRepository(prev.ConnectionID, prev.Repository); err == nil && len(left) == 0 {
+			return s.RemoveHook(ctx, prev.ConnectionID, prev.Repository)
+		}
 	}
 	return nil
 }
@@ -381,6 +400,8 @@ type FlightView struct {
 	// none on record). The page shows both so the setup can be checked.
 	WebhookURL   string `json:"webhook_url,omitempty"`
 	LastDelivery int64  `json:"last_delivery_at,omitempty"`
+	// Webhook is the webhook Launchway made on the host for the repository: whether it works, or why the Flight is polled.
+	Webhook *HookStatus `json:"webhook,omitempty"`
 	// Kind is the connection's host kind.
 	Kind string `json:"kind,omitempty"`
 	// Additions is what the host adds beyond the built-in forge, shown "from" the host.
@@ -410,6 +431,9 @@ func (s *Service) View(ctx context.Context, project string) (FlightView, error) 
 		if at, ok, err := s.fl.OutsideLastDelivery(c.ID); err == nil && ok {
 			v.LastDelivery = at
 		}
+	}
+	if hs, err := s.HookOfFlight(ctx, project); err == nil {
+		v.Webhook = &hs
 	}
 	if base := strings.TrimSuffix(s.PublicURL, "/"); base != "" {
 		v.WebhookURL = base + "/api/v1/outside-hosts/" + url.PathEscape(f.Connection) + "/webhook"

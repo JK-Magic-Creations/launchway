@@ -102,6 +102,15 @@ The chart ships these on by default; check that you have not switched one off.
   approvals by someone else, and pinned library versions. Start each in `report` mode, then
   `enforce`.
 
+### Shared nodes and warm images
+
+- [ ] **If several customers' steps share a node, do not turn on `warm.images` or `warm.pods` unless the node
+  admits each customer's images only with their own credentials.** A node keeps every image it has pulled, and
+  Kubernetes lets a pod use an image that is already on the node without checking its pull secret. Fast start
+  lists only images of work a Station may take, but the image stays on the node afterwards for the next pod. On
+  hosted or multi-customer nodes either enable the `AlwaysPullImages` admission controller (the cost is a check with the Depot
+  at every start), or give each customer nodes of their own. See [Fast start](../guide/fast-start.md#shared-nodes).
+
 ### People and records
 
 - [ ] **Give each automation its own narrow credential.** A service account per automation, a token

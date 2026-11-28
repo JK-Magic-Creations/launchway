@@ -7,9 +7,9 @@
     "internal/engine/artifacts.go": 1211,
     "internal/engine/control.go": 1028,
     "internal/engine/db.go": 1517,
-    "internal/engine/engine.go": 2074,
+    "internal/engine/engine.go": 2031,
     "internal/engine/testqueries.go": 1226,
-    "internal/engine/verify.go": 1408,
+    "internal/engine/verify.go": 1404,
     "web/src/api.ts": 1564
   },
   "functions": {

@@ -19,6 +19,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/auth"
+	"github.com/jk-magic-creations/launchway/internal/eventsrc"
 	"io"
 	"net/http"
 	"net/url"
@@ -42,6 +44,7 @@ func (s *Server) eventSourceRoutes() []route {
 		{"DELETE /api/v1/projects/{name}/event-sources/{source}", projectOperate, "event_source.delete", s.deleteEventSource},
 		{"POST /api/v1/projects/{name}/event-sources/{source}/test", projectOperate, "event_source.test", s.testEventSource},
 		{"POST /api/v1/projects/{name}/sources/{source}", public, "", s.callEventSource},
+		{"GET /api/v1/event-source-kinds", signedIn, "", s.listEventSourceKinds},
 	}
 }
 
@@ -49,10 +52,121 @@ func (s *Server) eventSourceRoutes() []route {
 type sourceView struct {
 	engine.EventSource
 	URL string `json:"url"`
+	// Kind is "webhook" (a signed call to URL) or the adapter that feeds the source (docs/guide/event-sources.md).
+	Kind string `json:"kind"`
+	// Settings are the adapter's settings, never its credentials; Health is what its adapter last reported.
+	Settings map[string]string `json:"settings,omitempty"`
+	Health   *adapterHealth    `json:"health,omitempty"`
+}
+
+// adapterHealth is what a source's adapter last reported.
+type adapterHealth struct {
+	State       string `json:"state"`
+	LastError   string `json:"last_error,omitempty"`
+	LastMessage int64  `json:"last_message_at,omitempty"`
+	Received    int64  `json:"received"`
+	Delivered   int64  `json:"delivered"`
+	Duplicates  int64  `json:"duplicates"`
+	Failed      int64  `json:"failed"`
+	UpdatedAt   int64  `json:"updated_at"`
 }
 
 func (s *Server) viewOf(r *http.Request, src engine.EventSource) sourceView {
-	return sourceView{src, s.baseURL(r) + "/api/v1/projects/" + url.PathEscape(src.Project) + "/sources/" + url.PathEscape(src.Name)}
+	v := sourceView{EventSource: src, Kind: "webhook", URL: s.baseURL(r) + "/api/v1/projects/" + url.PathEscape(src.Project) + "/sources/" + url.PathEscape(src.Name)}
+	if a, ok, err := s.Engine.EventSourceAdapterOf(src.Project, src.Name); err == nil && ok && a.Kind != "" {
+		v.Kind, v.Settings = a.Kind, a.Settings
+		if v.Kind != "webhook" {
+			if h, ok, err := s.Engine.EventSourceHealthOf(src.ID); err == nil && ok {
+				v.Health = &adapterHealth{h.State, h.LastError, h.LastMessage, h.Received, h.Delivered, h.Duplicates, h.Failed, h.UpdatedAt}
+			}
+		}
+	}
+	return v
+}
+
+func (s *Server) listEventSourceKinds(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"kinds": eventsrc.Schemas()})
+}
+
+// adapterBox seals the credentials of adapters through the server's secret store.
+type adapterBox struct{ s *Server }
+
+func (b adapterBox) Seal(ctx context.Context, row string, plain []byte) (string, error) {
+	svc, err := b.s.secretStore()
+	if err != nil {
+		return "", err
+	}
+	return svc.EventSourceConfigs().Seal(ctx, row, plain)
+}
+
+func (b adapterBox) Open(ctx context.Context, row, stored string) ([]byte, error) {
+	svc, err := b.s.secretStore()
+	if err != nil {
+		return nil, err
+	}
+	return svc.EventSourceConfigs().Open(ctx, row, stored)
+}
+
+// StartEventAdapters runs the sources fed by adapters until ctx ends. Every connection an adapter makes goes through
+// the egress guard; with none set (or on a hosted installation) none runs.
+func (s *Server) StartEventAdapters(ctx context.Context) {
+	if s.Projects == nil || s.AdaptersOff || s.AdapterGuard == nil {
+		return
+	}
+	eventsrc.DialControl = s.AdapterGuard.Control
+	s.Projects.StartAdapters(ctx, adapterBox{s})
+}
+
+// adapterChoice reads the kind, settings and credentials of a request and checks them. kind "" means the request does
+// not touch the adapter. Only an administrator may point a source at a queue, a stream or a bucket: the server opens
+// that connection, and where it goes is a decision about the installation's network.
+func (s *Server) adapterChoice(w http.ResponseWriter, r *http.Request, in eventSourceIn, cur string) (kind string, ok bool) {
+	if in.Kind == nil && in.Settings == nil && in.Secrets == nil {
+		return "", true
+	}
+	kind = cur
+	if in.Kind != nil {
+		kind = *in.Kind
+	}
+	admin := s.authorize(identityFrom(r), auth.Administer, "")
+	if kind == "" || kind == "webhook" {
+		if cur != "" && cur != "webhook" && !admin {
+			writeErr(w, http.StatusForbidden, "only an administrator may change a source that a broker, a stream or a bucket feeds")
+			return "", false
+		}
+		if in.Settings != nil || in.Secrets != nil {
+			writeErr(w, http.StatusBadRequest, "a webhook source has no settings or credentials; give a kind (see launchway event-sources kinds)")
+			return "", false
+		}
+		return "webhook", true
+	}
+	if s.AdaptersOff {
+		writeErr(w, http.StatusForbidden, "this installation does not run adapters: a customer's systems are reached by a Detachment, not by the server")
+		return "", false
+	}
+	if !admin {
+		writeErr(w, http.StatusForbidden, "only an administrator may feed a source from a broker, a stream or a bucket: the server opens that connection")
+		return "", false
+	}
+	cfg := eventsrc.Config{Settings: in.Settings, Secrets: in.Secrets}
+	if cfg.Settings == nil && cfg.Secrets == nil {
+		return kind, true // only the kind changed: the settings it keeps were checked when they were set
+	}
+	if err := eventsrc.Validate(kind, cfg); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return "", false
+	}
+	if s.AdapterGuard == nil {
+		writeErr(w, http.StatusBadRequest, "adapters are not set up on this server")
+		return "", false
+	}
+	for _, a := range eventsrc.Addresses(kind, cfg) {
+		if err := s.AdapterGuard.Check(r.Context(), a); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error()+" (the server's forge.adapter_allow lists the internal hosts adapters may reach)")
+			return "", false
+		}
+	}
+	return kind, true
 }
 
 func (s *Server) listEventSources(w http.ResponseWriter, r *http.Request) {
@@ -82,6 +196,10 @@ type eventSourceIn struct {
 	RatePerMinute *int              `json:"rate_per_minute"`
 	Enabled       *bool             `json:"enabled"`
 	RotateSecret  bool              `json:"rotate_secret"`
+	// Kind, Settings and Secrets feed the source from an adapter instead of a call to its address (event-source-kinds).
+	Kind     *string           `json:"kind"`
+	Settings map[string]string `json:"settings"`
+	Secrets  map[string]string `json:"secrets"`
 }
 
 func (in eventSourceIn) apply(x *engine.EventSource) {
@@ -152,6 +270,14 @@ func (s *Server) createEventSource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	kind, ok := s.adapterChoice(w, r, in, "")
+	if !ok {
+		return
+	}
+	if kind != "" && kind != "webhook" && !svc.EventSourceConfigs().Enabled() {
+		writeNoRootKey(w, "Event sources fed by an adapter")
+		return
+	}
 	secret, err := newSourceSecret()
 	if err != nil {
 		s.fail(w, err)
@@ -161,6 +287,13 @@ func (s *Server) createEventSource(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if kind != "" && kind != "webhook" {
+		if err := s.Engine.SetEventSourceAdapter(r.Context(), made.Project, made.Name, kind, in.Settings, in.Secrets, adapterBox{s}); err != nil {
+			_ = s.Engine.DeleteEventSource(made.Project, made.Name)
+			s.fail(w, err)
+			return
+		}
 	}
 	setAudit(r, made.Name, "event source "+made.Name+" of "+made.Project+"; the secret was shown once")
 	writeJSON(w, http.StatusCreated, map[string]any{"source": s.viewOf(r, *made), "secret": secret,
@@ -184,6 +317,14 @@ func (s *Server) changeEventSource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	curKind := ""
+	if a, ok, _ := s.Engine.EventSourceAdapterOf(project, name); ok {
+		curKind = a.Kind
+	}
+	kind, ok := s.adapterChoice(w, r, in, curKind)
+	if !ok {
+		return
+	}
 	var secret string
 	var seal engine.SecretSealer
 	if in.RotateSecret {
@@ -205,6 +346,18 @@ func (s *Server) changeEventSource(w http.ResponseWriter, r *http.Request) {
 	if err := s.Engine.ChangeEventSource(r.Context(), *x, secret, seal); err != nil {
 		s.fail(w, err)
 		return
+	}
+	if kind != "" {
+		settings := in.Settings
+		if settings == nil {
+			if a, ok, _ := s.Engine.EventSourceAdapterOf(project, name); ok {
+				settings = a.Settings
+			}
+		}
+		if err := s.Engine.SetEventSourceAdapter(r.Context(), project, name, kind, settings, in.Secrets, adapterBox{s}); err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 	detail := "settings changed"
 	if in.RotateSecret {
@@ -313,6 +466,11 @@ func (s *Server) callEventSource(w http.ResponseWriter, r *http.Request) {
 	if s.Projects != nil && engine.ValidEventSourceName(name) {
 		if x, sl, err := s.Engine.EventSourceNamed(project, name); err == nil && x.Enabled {
 			src, sealed = x, sl
+		}
+	}
+	if src != nil {
+		if a, ok, _ := s.Engine.EventSourceAdapterOf(project, name); ok && a.Kind != "" && a.Kind != "webhook" {
+			src = nil // fed by an adapter: nothing is accepted at its address
 		}
 	}
 	if src == nil {
@@ -455,6 +613,9 @@ func addEventSourceTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "list_event_sources", Annotations: readOnly("List event sources"),
 		Description: "A Flight's incoming webhook sources: each one's address, what it maps from the body to the pipeline's inputs, its filter, dedupe key and window. The signing secret is never shown. Making a source is done on the console or in the web interface, because its secret is shown once."},
 		mcpCallTimeout, listEventSources)
+	addTool(srv, c, &mcp.Tool{Name: "list_event_source_kinds", Annotations: readOnly("List the kinds of event source and their settings"),
+		Description: "What can feed an event source besides a signed call: for each kind (nats, kafka, amqp, redis-stream, mqtt, sqs, s3, cron, webhook), its summary and settings with which are required and which are credentials (never shown after they are set). Making such a source is for administrators, with the console or the API."},
+		mcpCallTimeout, listEventSourceKinds)
 	if !c.mayOperate {
 		return
 	}
@@ -493,4 +654,10 @@ func deleteEventSource(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, 
 		return okOut{}, err
 	}
 	return okOut{OK: true, Summary: "Deleted the event source " + in.Source + "."}, nil
+}
+
+func listEventSourceKinds(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ getStepResourcesIn) (map[string]any, error) {
+	var out map[string]any
+	err := c.apiJSON(ctx, "list_event_source_kinds", http.MethodGet, "/api/v1/event-source-kinds", nil, &out)
+	return out, err
 }

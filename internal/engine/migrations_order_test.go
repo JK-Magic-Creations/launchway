@@ -89,6 +89,8 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 		schemaPipelineFiles,
 		schemaPushPipelines,
 		schemaExpressions,
+		schemaOutsideHooks,
+		schemaSourceAdapters,
 		schemaHistory,
 		schemaAuditChain}
 	for i := 1; i < len(order); i++ {

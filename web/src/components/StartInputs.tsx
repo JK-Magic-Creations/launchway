@@ -1,8 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBox } from "./ui";
 import { InputsForm } from "./InputsForm";
-import { checkValue, initialValue, triggersApi, type InputsInfo, type InputValue } from "../triggers";
+import { checkValue, initialValue, triggersApi, type FormState, type InputsInfo, type InputValue } from "../triggers";
 import { DivLoading } from "../kit/bits";
+
+// A call for one field's options leaves the others without; they keep what they had.
+function mergeForm(old: FormState | null, f: FormState): FormState {
+  if (!old) return f;
+  return { ...f, fields: f.fields.map((x) => (x.options ? x : { ...x, options: old.fields.find((o) => o.name === x.name)?.options })) };
+}
 
 export interface StartInputsState {
   info: InputsInfo | null;
@@ -19,6 +25,9 @@ export interface StartInputsState {
   checkAll: () => boolean;
   /** The values to send. */
   wire: () => Record<string, InputValue>;
+  /** What the server worked out for the answers so far (shown fields, options, problems, what will run). */
+  form: FormState | null;
+  search: (name: string, text: string) => void;
 }
 
 // useStartInputs reads the inputs of the pipeline at a ref, as the run
@@ -42,7 +51,7 @@ export function useStartInputs(project: string, ref: string): StartInputsState {
         const next: Record<string, InputValue> = {};
         for (const input of i.inputs) {
           const keep = old[input.name];
-          next[input.name] = keep !== undefined && typeof keep === typeof initialValue(input) && Array.isArray(keep) === (input.type === "list")
+          next[input.name] = keep !== undefined && typeof keep === typeof initialValue(input) && Array.isArray(keep) === (input.type === "list" || !!input.multiple)
             ? keep : initialValue(input);
         }
         return next;
@@ -52,7 +61,29 @@ export function useStartInputs(project: string, ref: string): StartInputsState {
   }, [project, ref]);
 
   const ready = !!info && !info.problems?.length;
+  const [form, setForm] = useState<FormState | null>(null);
+  const seq = useRef(0);
+  const more = useRef<{ field: string; search: string } | null>(null);
+  const wired = useMemo(() => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => x !== "") : v])), [values]);
+  // After every change (after a short pause) the server works the form out again; an answer that
+  // arrives after a newer question is ignored, and a list still being prepared is asked for again.
+  useEffect(() => {
+    if (!ready || !ref) return;
+    const mine = ++seq.current;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = () => {
+      triggersApi.resolve(project, ref, wired, more.current ?? undefined).then((f) => {
+        if (mine !== seq.current) return;
+        setForm((old) => mergeForm(old, f));
+        if (f.fields.some((x) => x.options?.status === "preparing")) timer = setTimeout(ask, 2000);
+      }).catch(() => undefined);
+    };
+    timer = setTimeout(ask, 250);
+    return () => clearTimeout(timer);
+  }, [project, ref, ready, wired]);
   return {
+    form,
+    search: (name, text) => { more.current = { field: name, search: text }; seq.current++; triggersApi.resolve(project, ref, wired, more.current).then((f) => setForm((old) => mergeForm(old, f))).catch(() => undefined); },
     info, loadErr, values, touched, serverErrors, ready,
     set: (name, v) => {
       setValues((old) => ({ ...old, [name]: v }));
@@ -91,5 +122,5 @@ export function StartInputs({ state }: { state: StartInputsState }) {
     );
   }
   return <InputsForm inputs={info.inputs} values={state.values} onChange={state.set} errors={state.serverErrors}
-    touched={state.touched} onTouch={state.touch} />;
+    touched={state.touched} onTouch={state.touch} form={state.form} onSearch={state.search} />;
 }
