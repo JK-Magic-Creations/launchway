@@ -29,7 +29,7 @@ type dashboardOut struct {
 
 func addDashboardTool(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "dashboard", Annotations: changes("Home dashboard", true, false),
-		Description: "The widgets on the {Home} page. action get (default) reads this person's arrangement and the default of a role; widgets lists the catalog (each widget's sizes, scopes and data source); set replaces this person's arrangement and reset goes back to the role's default; get_role, set_role and reset_role read and change a role's default and need an administrator (audited). shared, share and unshare read, set and remove the layout a Project's lead shares with it; use adopts it (a copy) or follows it (kept in sync until you arrange your own) and unfollow stops following. custom_list, custom_create, custom_update, custom_delete and custom_data manage widgets made from a definition (a query, an Insights measure or a lookup step) and read what one shows."},
+		Description: "The widgets on the {Home} page. action get (default) reads this person's arrangement and the default of a role; widgets lists the catalog (each widget's question, sizes, scopes and levels); set replaces this person's arrangement and reset goes back to the role's default; get_role, set_role and reset_role read and change a role's default and need an administrator (audited). shared, share and unshare read, set and remove the layout a Project's lead shares with it; use adopts it (a copy) or follows it (kept in sync until you arrange your own) and unfollow stops following. custom_list, custom_create, custom_update, custom_delete and custom_data manage widgets made from a definition (a query, an Insights measure or a lookup step) and read what one shows."},
 		mcpCallTimeout, dashboard)
 }
 

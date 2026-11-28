@@ -19,7 +19,7 @@ func TestEveryRoleDefaultIsAValidDashboard(t *testing.T) {
 
 func TestTheCatalogHasNoNullLists(t *testing.T) {
 	for _, d := range DashboardCatalog {
-		if d.Scopes == nil || d.Sizes == nil || d.Settings == nil || d.View == "" || d.Title == "" || d.Summary == "" {
+		if d.Scopes == nil || d.Sizes == nil || d.Settings == nil || d.Title == "" || d.Summary == "" {
 			t.Errorf("%s: a null list or an empty field", d.ID)
 		}
 	}
@@ -29,8 +29,8 @@ func TestCheckDashboardRefusesWhatTheCatalogDoesNot(t *testing.T) {
 	cases := map[string]DashboardLayout{
 		"unknown widget": {Widgets: []DashboardItem{{ID: "nope", Size: "s"}}},
 		"twice":          {Widgets: []DashboardItem{{ID: "needs", Size: "m"}, {ID: "needs", Size: "m"}}},
-		"bad size":       {Widgets: []DashboardItem{{ID: "clearances", Size: "l"}}},
-		"bad scope":      {Widgets: []DashboardItem{{ID: "failed", Size: "s", Scope: "bogus"}}},
+		"bad size":       {Widgets: []DashboardItem{{ID: "setup", Size: "l"}}},
+		"bad scope":      {Widgets: []DashboardItem{{ID: "finished", Size: "m", Scope: "bogus"}}},
 	}
 	for name, l := range cases {
 		if _, bad := checkDashboard(l); bad == "" {
@@ -78,7 +78,7 @@ func TestDashboardRoundTripAndRoleDefaults(t *testing.T) {
 	if r := otto.do("GET", base+"/api/v1/me/dashboard?role=developer", ""); !strings.Contains(string(r.body), `"size":"l"`) {
 		t.Errorf("the role default did not reach a person: %s", r.body)
 	}
-	if r := ada.do("GET", base+"/api/v1/dashboard/widgets", ""); r.status != 200 || !strings.Contains(string(r.body), `"view":"line-of-changes"`) {
+	if r := ada.do("GET", base+"/api/v1/dashboard/widgets", ""); r.status != 200 || !strings.Contains(string(r.body), `"id":"finished"`) || strings.Contains(string(r.body), `"id":"changes"`) || strings.Contains(string(r.body), `"id":"failed"`) {
 		t.Errorf("catalog: %d %s", r.status, r.body)
 	}
 }
@@ -148,7 +148,7 @@ func TestOldHomePanelsBecomeWidgetsOnce(t *testing.T) {
 
 // A shipped widget is customized, not forked: how it is drawn and what it is narrowed to are settings of the layout item.
 func TestShippedWidgetsTakeAViewAndFilters(t *testing.T) {
-	ok, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "failed", Size: "s", Settings: map[string]any{"view": "number", "filter_project": "web", "filter_branch": "main", "other": "x"}}}})
+	ok, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "finished", Size: "m", Settings: map[string]any{"view": "number", "filter_project": "web", "filter_branch": "main", "other": "x"}}}})
 	if bad != "" {
 		t.Fatal(bad)
 	}
@@ -161,7 +161,7 @@ func TestShippedWidgetsTakeAViewAndFilters(t *testing.T) {
 		"a filter that is code":     {"filter_project": "x'; DROP TABLE runs"},
 		"a filter that is not text": {"filter_project": 5},
 	} {
-		if _, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "failed", Size: "s", Settings: set}}}); bad == "" {
+		if _, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "finished", Size: "m", Settings: set}}}); bad == "" {
 			t.Errorf("%s: accepted", name)
 		}
 	}
