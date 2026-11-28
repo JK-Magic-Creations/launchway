@@ -16,9 +16,9 @@ Milestone 8 gives delivery one model for everything: a plan, a mover that shifts
 
 ## What you will be able to do
 
-- You describe a service in a few plain questions and get a plan with a picture. It is rehearsed in a safe Airfield, and written to Git for review.
+- You describe a service in a few plain questions and get a plan with a picture. It is rehearsed in a safe environment, and written to Git for review.
 - A release reaches 5 percent of users, then 25, and each step shows the traffic you intended next to the traffic that actually arrived.
-- Thirty minutes after a release has reached everyone, error rates climb. Launchway sees it, returns to the last stable state, and the Logbook says who and what decided.
+- Thirty minutes after a release has reached everyone, error rates climb. Launchway sees it, returns to the last stable state, and the audit log says who and what decided.
 - You switch on a Switch, errors rise, and Launchway switches it back off and tells you which toggle it was.
 - You open one page and see every Argo CD application, its parent and children, and a sentence saying why one of them cannot sync.
 - A rollout command that cannot work is never offered as a button.
@@ -38,7 +38,7 @@ flowchart TD
   Control["Controls<br/>pause, go, stop"] -.-> Shift
 ```
 
-*One journey for every kind of deployment. Only the shifter changes: a traffic split, a load balancer pool, a Holding pattern reader or a function alias.*
+*One journey for every kind of deployment. Only the shifter changes: a traffic split, a load balancer pool, a queue reader or a function alias.*
 
 **Builds on:** [Milestone 3: Delivery depth](milestone-3.md). **Leads to:** [Milestone 10: Databases](milestone-10.md), [Milestone 11: Kubernetes and VMs](milestone-11.md), [Milestone 13: Work, releases and health](milestone-13.md).
 
@@ -67,7 +67,7 @@ First phase. A plan, a shifter, a proof, controls and a stable state, the same f
 
 Describe how a release rolls out as a plan kept in Git: the steps, how much at each, what to check and how careful to be. You will be able to read a plan as a picture, review it like code, and reuse a standard plan from your organization.
 
-**Depends on:** Rollout control inside a Sortie.
+**Depends on:** Rollout control inside a Flight.
 
 [Area page](zero-downtime.md)
 
@@ -75,7 +75,7 @@ Describe how a release rolls out as a plan kept in Git: the steps, how much at e
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The part of a plan that moves traffic or work to the new version: a traffic split, a load balancer pool, a Holding pattern reader or a function alias. One interface lets every kind of workload take the same journey and show the same controls.
+The part of a plan that moves traffic or work to the new version: a traffic split, a load balancer pool, a queue reader or a function alias. One interface lets every kind of workload take the same journey and show the same controls.
 
 **Depends on:** Delivery plans.
 
@@ -103,7 +103,7 @@ Questions put to a metrics or log store pass through a guarded layer that limits
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-For each Airfield Launchway records the version, settings, secret versions, toggles and routes that were known to work. The last good state is always one click, or one automatic decision, away.
+For each environment Launchway records the version, settings, secret versions, toggles and routes that were known to work. The last good state is always one click, or one automatic decision, away.
 
 **Depends on:** Delivery plans.
 
@@ -113,7 +113,7 @@ For each Airfield Launchway records the version, settings, secret versions, togg
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Go, go all the way, pause, resume, stop and go back, try again, skip a step, set the amount by hand, restart and scale. Each button says in a sentence what it will do and who may press it, and each press is recorded in the Logbook.
+Go, go all the way, pause, resume, stop and go back, try again, skip a step, set the amount by hand, restart and scale. Each button says in a sentence what it will do and who may press it, and each press is recorded in the audit log.
 
 **Depends on:** Delivery plans.
 
@@ -123,7 +123,7 @@ Go, go all the way, pause, resume, stop and go back, try again, skip a step, set
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every protection starts on and your team can tune or turn it off per Flight and Airfield; only a level above can require one. You stay in charge, and Launchway says plainly when a safeguard has been relaxed.
+Every protection starts on and your team can tune or turn it off per Repository and environment; only a level above can require one. You stay in charge, and Launchway says plainly when a safeguard has been relaxed.
 
 **Depends on:** Variables at levels.
 
@@ -143,7 +143,7 @@ Launchway reads your application and tells you what stands in the way of a safe 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Launch to a cluster, a host group, an image-based fleet or a function passes through the same states, shown with the same words. Requested, Preflight, waiting for Clearance, Holding for the lock, Airborne (applying, then shifting), Overwatch, and then Mission complete, Failed, Scrubbed or Returned to base. Image-based hosts add a staged state between applying and shifting, because activation is a reboot. A machine that is offline during a Launch is shown as waiting for that host rather than silently missed.
+A Launch to a cluster, a host group, an image-based fleet or a function passes through the same states, shown with the same words. Requested, checks, waiting for Clearance, queued for the lock, running (applying, then shifting), post-launch watch, and then succeeded, Failed, canceled or rolled back. Image-based hosts add a staged state between applying and shifting, because activation is a reboot. A machine that is offline during a Launch is shown as waiting for that host rather than silently missed.
 
 **Depends on:** Delivery plans
 
@@ -163,7 +163,7 @@ Every Launch records whether it kept its promise: the fewest healthy copies agai
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each service in an Airfield has a floor of healthy, serving copies that no Launch may go below, set as a Standing order and on by default for protected Airfields. Every strategy plans its batches from the floor; Preflight refuses a plan that would break it and says why (for example two copies with a floor of two cannot roll one at a time without a surge). The floor is also written as the platform's own disruption limit where one exists, so node maintenance keeps it too.
+Each service in an environment has a floor of healthy, serving copies that no Launch may go below, set as a policy and on by default for protected environments. Every strategy plans its batches from the floor; checks refuses a plan that would break it and says why (for example two copies with a floor of two cannot roll one at a time without a surge). The floor is also written as the platform's own disruption limit where one exists, so node maintenance keeps it too.
 
 **Depends on:** Delivery plans; Safeguards on by default
 
@@ -177,9 +177,9 @@ First phase. Complete coverage of Argo Rollouts, created, seen and controlled fr
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Pathfinder and blue-green, with all the step types, several analyses at once and experiments, created and shown in Launchway. Today Launchway reads a rollout; this makes it create and edit the files in Git, with every field accounted for.
+Canary and blue-green, with all the step types, several analyses at once and experiments, created and shown in Launchway. Today Launchway reads a rollout; this makes it create and edit the files in Git, with every field accounted for.
 
-**Depends on:** Rollout control inside a Sortie.
+**Depends on:** Rollout control inside a Flight.
 
 [Area page](zero-downtime.md)
 
@@ -207,7 +207,7 @@ One panel shows the line of steps, where traffic really goes next to where it is
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Try a rollout in a short-lived Airfield with a traffic generator and injected faults before it reaches production. Rehearsal is a feature of the product, not only of its tests.
+Try a rollout in a short-lived environment with a traffic generator and injected faults before it reaches production. Rehearsal is a feature of the product, not only of its tests.
 
 **Depends on:** An assistant for creating a rollout.
 
@@ -227,7 +227,7 @@ Choose an earlier version and return to it, with what that will change spelled o
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Pathfinder plan can stop between two steps for a person's Go, with the step's evidence on the card, holding no Station while Overwatch keeps watching. Weights stay where they are and the server keeps the Launch's state; any Station that serves the target continues after the Go. A fail while the card waits returns to base at once. The card shows the step's verdict, charts, per-subset verdicts, exposure and the next step. It is answered by a Controller who did not start the Launch; on expiry the plan returns to base by default.
+A canary plan can stop between two steps for a person's approval, with the step's evidence on the card, holding no runner while post-launch watch keeps watching. Weights stay where they are and the server keeps the Launch's state; any runner that serves the target continues after the approval. A fail while the card waits rolls back at once. The card shows the step's verdict, charts, per-subset verdicts, exposure and the next step. It is answered by an approver who did not start the Launch; on expiry the plan rolls back by default.
 
 **Depends on:** Every rollout strategy
 
@@ -251,7 +251,7 @@ First phase. The release is not finished when the last step is; the watch carrie
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-An emergency button that returns to the last stable state even after a rollout has succeeded. Available now: the control returns to the last stable state after a rollout has succeeded, with the same consequence text and Logbook entry as every other control.
+An emergency button that returns to the last stable state even after a rollout has succeeded. Available now: the control returns to the last stable state after a rollout has succeeded, with the same consequence text and audit log entry as every other control.
 
 **Depends on:** The stable state.
 
@@ -301,9 +301,9 @@ Deployments, toggles, configuration and secrets on a single timeline, so what ch
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Commander can return a target to an earlier release from its launch Station while Launchway is unreachable; the return is recorded and reviewed when the server is back. Each launch Station keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per Station to named Commanders in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The Station writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges Standing orders after the fact (a violation is a finding), and opens a Clearance afterwards on a protected Airfield.
+An owner can return a target to an earlier release from its launch runner while Launchway is unreachable; the return is recorded and reviewed when the server is back. Each launch runner keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per runner to named Commanders in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The runner writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges policies after the fact (a violation is a finding), and opens a Clearance afterwards on a protected environment.
 
-**Depends on:** Launch from the Depot when the code host is down; Return to base that nothing can block
+**Depends on:** Launch from the artifacts when the code host is down; roll back that nothing can block
 
 [Area page](zero-downtime.md)
 
@@ -315,7 +315,7 @@ Second phase. Everything that can change behavior without a new build is version
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A toggle marked as a Master switch has a safe value, and turning it to that value is never held for an approval. On the main branch. Switching a toggle back automatically when errors rise after a change is still to come: today the change is shown as recent and a person reverts it.
+A toggle marked as a kill switch has a safe value, and turning it to that value is never held for an approval. On the main branch. Switching a toggle back automatically when errors rise after a change is still to come: today the change is shown as recent and a person reverts it.
 
 **Depends on:** The watch; a toggle service in the model.
 
@@ -335,7 +335,7 @@ A change to configuration or to a secret’s version is rolled out by a plan and
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Find configuration that differs between what is declared and what runs, and between Airfields. Drift is a finding with its cause, not an alarm without context.
+Find configuration that differs between what is declared and what runs, and between environments. Drift is a finding with its cause, not an alarm without context.
 
 **Depends on:** Configuration and secrets as rollouts.
 
@@ -389,7 +389,7 @@ Roll a new host image across a fleet in batches with a watch and a return. The i
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Roll out a new version of a worker that reads a Holding pattern, by moving which copies read which part, and prove it with lag. A seeded backlog tests that the new version keeps up.
+Roll out a new version of a worker that reads a queue, by moving which copies read which part, and prove it with lag. A seeded backlog tests that the new version keeps up.
 
 **Depends on:** Hosts and pools.
 
@@ -429,7 +429,7 @@ Expand-then-contract steps for data, with a check that the old and new versions 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-After a reboot into a new image, a small check on the host decides within a set time whether the host is healthy, and boots the previous image if it is not, even when the host cannot reach Launchway. The host tool does not do this on its own. The guard runs the checks the fleet names, reports its verdict when it can, and its return is written to the record as a Return to base made by the host.
+After a reboot into a new image, a small check on the host decides within a set time whether the host is healthy, and boots the previous image if it is not, even when the host cannot reach Launchway. The host tool does not do this on its own. The guard runs the checks the fleet names, reports its verdict when it can, and its return is written to the record as a roll back made by the host.
 
 **Depends on:** A host agent that pulls its work; Image-based hosts.
 
@@ -439,7 +439,7 @@ After a reboot into a new image, a small check on the host decides within a set 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A fleet states when its hosts may download a new image and when they may reboot, and a Launch stages early and reboots only inside the window. A Hold stops reboots as it stops any Launch. Return to base is never held by a window: going back is always allowed, and the page says the host will reboot now.
+A fleet states when its hosts may download a new image and when they may reboot, and a Launch stages early and reboots only inside the window. A Hold stops reboots as it stops any Launch. Roll back is never held by a window: going back is always allowed, and the page says the host will reboot now.
 
 **Depends on:** Fleets of bootable-image hosts.
 
@@ -469,7 +469,7 @@ Any proof, from a health check to a metrics comparison, can run between batches 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A host that was offline during a Launch is listed as behind, and when it returns it takes the release its Airfield wants now, after the same checks, never a release that was since returned. A Launch to a fleet states how long it waits for absent hosts. After that it completes with the absent hosts named. A host that comes back after a Return to base takes the returned release.
+A host that was offline during a Launch is listed as behind, and when it returns it takes the release its environment wants now, after the same checks, never a release that was since returned. A Launch to a fleet states how long it waits for absent hosts. After that it completes with the absent hosts named. A host that comes back after a roll back takes the returned release.
 
 **Depends on:** A host agent that pulls its work.
 
@@ -479,7 +479,7 @@ A host that was offline during a Launch is listed as behind, and when it returns
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A group of cloud machines that the cloud scales is a fleet whose hosts come from the cloud, launched step by step by Launchway with the cloud's own health gates left on underneath. Launchway drives each step, records it and returns it; the cloud's replacement of unhealthy machines keeps working. New machines started by scaling take the release the Airfield wants.
+A group of cloud machines that the cloud scales is a fleet whose hosts come from the cloud, launched step by step by Launchway with the cloud's own health gates left on underneath. Launchway drives each step, records it and returns it; the cloud's replacement of unhealthy machines keeps working. New machines started by scaling take the release the environment wants.
 
 **Depends on:** Hosts added from an inventory source; Hosts and pools.
 
@@ -503,7 +503,7 @@ All applications from root to leaf, with a problem rolled up so a parent that lo
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-For each application: which change made it what it is, which run wrote that change, which version runs where and who owns it. It also lists the same service in other Airfields side by side.
+For each application: which change made it what it is, which run wrote that change, which version runs where and who owns it. It also lists the same service in other environments side by side.
 
 **Depends on:** See every application and its tree.
 
@@ -533,7 +533,7 @@ Open any resource to see its events, manifest, desired against live, and logs in
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Sync with a preview, refresh, stop a stuck sync, run a resource action, and pause automatic sync during an incident with a banner and a reminder. A button appears only if it will work, and each press is recorded. These work on every controller application, launched by Launchway or not, each with a sentence stating its consequence before it runs, and under Launchway's roles: Observer sees the tree, the operator role syncs, refreshes and runs actions (with a reason on a protected Airfield), a Commander changes the controller's configuration. The controller's own interface can be left off, so access is granted in one place and recorded in one Logbook.
+Sync with a preview, refresh, stop a stuck sync, run a resource action, and pause automatic sync during an incident with a banner and a reminder. A button appears only if it will work, and each press is recorded. These work on every controller application, launched by Launchway or not, each with a sentence stating its consequence before it runs, and under Launchway's roles: Viewer sees the tree, the operator role syncs, refreshes and runs actions (with a reason on a protected environment), an owner changes the controller's configuration. The controller's own interface can be left off, so access is granted in one place and recorded in one audit log.
 
 **Depends on:** See every application and its tree
 
@@ -543,7 +543,7 @@ Sync with a preview, refresh, stop a stuck sync, run a resource action, and paus
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An assistant writes an Application, an ApplicationSet or a Flight into Git and opens a pull request, showing what will be created. Nothing is changed with a click against the cluster.
+An assistant writes an Application, an ApplicationSet or a Repository into Git and opens a pull request, showing what will be created. Nothing is changed with a click against the cluster.
 
 **Depends on:** Pull requests on the built-in host.
 
@@ -553,7 +553,7 @@ An assistant writes an Application, an ApplicationSet or a Flight into Git and o
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Discover the applications you already have and map them to Flights and Airfields without changing them. Discovery is opt-in and read-only.
+Discover the applications you already have and map them to Repositories and environments without changing them. Discovery is opt-in and read-only.
 
 **Depends on:** See every application and its tree.
 
@@ -563,7 +563,7 @@ Discover the applications you already have and map them to Flights and Airfields
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A joined timeline of a sync and its rollout, and a matrix of what version runs in each Airfield. Notification rules and Argo CD’s own notices appear in the same place.
+A joined timeline of a sync and its rollout, and a matrix of what version runs in each environment. Notification rules and Argo CD’s own notices appear in the same place.
 
 **Depends on:** Every rollout strategy.
 
@@ -601,7 +601,7 @@ Write and test custom health checks for resources without editing configuration 
 
 ### Prove it: chaos, performance and temporary capacity {#g-prove-it-chaos-performance-and-temporary-capacity}
 
-First phase for the first Station, later for more tools. Each is a plan or a proof, so they add no new concepts.
+First phase for the first runner, later for more tools. Each is a plan or a proof, so they add no new concepts.
 
 #### Chaos experiments as plans {#chaos-experiments-as-plans}
 
@@ -619,7 +619,7 @@ A controlled, authorized experiment that injects a fault, checks that steady sta
 
 Experiments are off until switched on, allowed only where declared, bounded in what they can reach, and cleared by someone other than the starter. Production may require a lock from a level above.
 
-**Depends on:** Drills as plans.
+**Depends on:** Chaos tests as plans.
 
 [Area page](zero-downtime.md)
 
@@ -627,9 +627,9 @@ Experiments are off until switched on, allowed only where declared, bounded in w
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Scheduled game days, rehearsals with a fault, and a scorecard of what the system survived. Findings such as “never survived losing a replica” join the findings list. A survival claim's last proof is a fact Standing orders read, so a production Launch can require every claim proved within a set number of days; a Return to base is never held by it.
+Scheduled game days, rehearsals with a fault, and a scorecard of what the system survived. Findings such as “never survived losing a replica” join the findings list. A survival claim's last proof is a fact policies read, so a production Launch can require every claim proved within a set number of days; a roll back is never held by it.
 
-**Depends on:** Drills as plans
+**Depends on:** Chaos tests as plans
 
 [Area page](zero-downtime.md)
 
@@ -637,7 +637,7 @@ Scheduled game days, rehearsals with a fault, and a scorecard of what the system
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Run a load test from the repository as a step and get a report with percentiles, throughput, errors and the saturation of the system under test. A built-in constant-rate Station needs no install; popular open-source load tools run as separate containers.
+Run a load test from the repository as a step and get a report with percentiles, throughput, errors and the saturation of the system under test. A built-in constant-rate runner needs no install; popular open-source load tools run as separate containers.
 
 **Depends on:** Proofs.
 
@@ -667,7 +667,7 @@ Raise a namespace’s quota or a workload’s size for the length of a test, the
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Require a passing performance result before a promotion to production, advisory until a level makes it required. Tests run only against Airfields declared for performance or not production.
+Require a passing performance result before a promotion to production, advisory until a level makes it required. Tests run only against environments declared for performance or not production.
 
 **Depends on:** Baselines and regression detection.
 
@@ -677,7 +677,7 @@ Require a passing performance result before a promotion to production, advisory 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Run a fault-injection engine a team already uses as a Drill step whose result feeds the same proofs and scorecard. The same authorization, limits and restore rules apply as for built-in faults.
+Run a fault-injection engine a team already uses as a chaos test step whose result feeds the same proofs and scorecard. The same authorization, limits and restore rules apply as for built-in faults.
 
 **Depends on:** Chaos authorization and safety.
 
@@ -687,7 +687,7 @@ Run a fault-injection engine a team already uses as a Drill step whose result fe
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Percentiles, throughput, errors and saturation from a performance proof appear in the Debrief and the release report, beside the last release's. Not enough data is said plainly and never passes.
+Percentiles, throughput, errors and saturation from a performance proof appear in the test report and the release report, beside the last release's. Not enough data is said plainly and never passes.
 
 **Depends on:** Performance tests as proofs
 
@@ -695,7 +695,7 @@ Percentiles, throughput, errors and saturation from a performance proof appear i
 
 ### Serverless, one kind of target {#g-serverless-one-kind-of-target}
 
-Later phase. Functions and managed container services, on your own cluster or on a public cloud, launched with one model: a version by digest, traffic moved by weights, Overwatch, and Return to base by moving the weights back. Milestone 3 keeps the cloud connection and the description that lands as a function; Milestone 11 keeps the scaling view.
+Later phase. Functions and managed container services, on your own cluster or on a public cloud, launched with one model: a version by digest, traffic moved by weights, post-launch watch, and roll back by moving the weights back. Milestone 3 keeps the cloud connection and the description that lands as a function; Milestone 11 keeps the scaling view.
 
 #### Serverless and managed container services {#serverless-and-managed-container-services}
 
@@ -711,7 +711,7 @@ Shift traffic between function versions and managed services using aliases and r
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Functions, container services and managed instance groups as deploy targets. Rollouts, health checks and Returns to base follow the same model as on Kubernetes. Functions and container services are launched by this group; managed instance groups are launched as fleets (see Cloud instance groups as fleets).
+Functions, container services and managed instance groups as deploy targets. Rollouts, health checks and rolls back follow the same model as on Kubernetes. Functions and container services are launched by this group; managed instance groups are launched as fleets (see Cloud instance groups as fleets).
 
 **Depends on:** Cloud targets: AWS, Google Cloud and Azure.
 
@@ -731,7 +731,7 @@ Knative revisions as a shifter with per-revision proofs, and eventing shown on t
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launch edge functions like other serverless targets: a bundle by digest, a new version per Launch, weights or one region at a time, a preview address, and a return to the previous version. The record keeps the bundle digest and the platform's version identifier. Overwatch starts judging only after the active version has been read back from a sample of regions. Bundle size and time limits are probed and checked at Preflight. Data kept at the edge is outside the version and the Launch says so.
+Launch edge functions like other serverless targets: a bundle by digest, a new version per Launch, weights or one region at a time, a preview address, and a return to the previous version. The record keeps the bundle digest and the platform's version identifier. Post-launch watch starts judging only after the active version has been read back from a sample of regions. Bundle size and time limits are probed and checked at checks. Data kept at the edge is outside the version and the Launch says so.
 
 **Depends on:** A new version for every serverless Launch; Platform limits probed before a serverless Launch
 
@@ -751,7 +751,7 @@ Each Launch creates an immutable version of the function or service from a diges
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Going back on a serverless target moves all traffic to the previous version in one change of weights: seconds, no build, no download. The previous version is kept until the stable state moves on. Return to base is never held by Clearance, a Hold or a window, and the record says who or what moved the weights.
+Going back on a serverless target moves all traffic to the previous version in one change of weights: seconds, no build, no download. The previous version is kept until the stable state moves on. Roll back is never held by Clearance, a Hold or a window, and the record says who or what moved the weights.
 
 **Depends on:** A new version for every serverless Launch; The stable state.
 
@@ -781,7 +781,7 @@ On a target that scales to zero, each step of a Launch is judged after a set num
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launchway keeps the stable version and the one before it from being removed by the platform's own cleanup, and removes older versions by a rule you can see. A version that a Return to base would need is never removed. Cleanup is written to the record.
+Launchway keeps the stable version and the one before it from being removed by the platform's own cleanup, and removes older versions by a rule you can see. A version that a roll back would need is never removed. Cleanup is written to the record.
 
 **Depends on:** A new version for every serverless Launch.
 
@@ -792,8 +792,8 @@ Launchway keeps the stable version and the one before it from being removed by t
 This milestone is done when all of these are true.
 
 - The same plan runs a progressive rollout on Kubernetes, with every Argo Rollouts strategy covered and shown.
-- A seeded bad release is stopped and returned within the time the plan states, and a seeded good one is promoted, in the rehearsal Airfield and in the automated tests.
-- After the last step, the watch returns to the last stable state when signals worsen, and a Return to base after a success works from the interface, the API, the agent endpoint and the command line.
+- A seeded bad release is stopped and returned within the time the plan states, and a seeded good one is promoted, in the rehearsal environment and in the automated tests.
+- After the last step, the watch returns to the last stable state when signals worsen, and a roll back after a success works from the interface, the API, the agent endpoint and the command line.
 - A toggle that causes errors is switched back automatically, and a configuration or secret change can be rolled and returned by a plan.
 - Every Argo CD application and its tree are visible, with a plain-language diagnosis for the common failures.
 - No control is offered that cannot work, and every control says what it will do and who may press it.

@@ -10,13 +10,13 @@ Developers use Launchway from the editor they already have, and companies connec
 
 ## What it is, and who it is for
 
-Milestone 14 keeps Launchway out of the developer's way and out of your private business. Editor plug-ins and a one-step setup for agent tools put runs, findings and approvals where the developer already is. An optional development Airfield in the browser is available for those who want one. Everything specific to one company connects through extension points that run outside the product, with their own credentials, budgets and permissions.
+Milestone 14 keeps Launchway out of the developer's way and out of your private business. Editor plug-ins and a one-step setup for agent tools put runs, findings and approvals where the developer already is. An optional development environment in the browser is available for those who want one. Everything specific to one company connects through extension points that run outside the product, with their own credentials, budgets and permissions.
 
 **Who it is for.** Developers who live in an editor, and teams with systems of their own that should connect to delivery.
 
 ## What you will be able to do
 
-- A developer starts a Sortie, reads a failure and approves a change without leaving the editor.
+- A developer starts a Flight, reads a failure and approves a change without leaving the editor.
 - One command configures the agent tool you use, with read-only access by default.
 - A team connects its own alerting or house systems through an extension point, and Launchway needs no code change.
 
@@ -79,7 +79,7 @@ Your systems connect; the product stays general.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Site-specific systems connect through documented, versioned extension points that run outside the product, so one company's special cases never live in it. A check in the build keeps company-specific names out of the product. There are five Hardpoints: events out, the API and agent endpoint in, workers that claim work, providers Launchway calls for a capability, and panels in pages. Each has its own scoped credential, a Logbook entry for every use, a rate limit and an off switch, and nothing third-party ever runs inside the server.
+Site-specific systems connect through documented, versioned extension points that run outside the product, so one company's special cases never live in it. A check in the build keeps company-specific names out of the product. There are five Hardpoints: events out, the API and agent endpoint in, workers that claim work, providers Launchway calls for a capability, and panels in pages. Each has its own scoped credential, an audit log entry for every use, a rate limit and an off switch, and nothing third-party ever runs inside the server.
 
 [Area page](developer-experience.md)
 
@@ -103,7 +103,7 @@ Identities, events and notifications are the first extension points; richer card
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An outside program takes typed work from Launchway the way a Station takes a step, with its own identity, a lease and a result it must report. Stations already work this way. The same lease, heartbeat and refusal rules let an agent, a Detachment or a team's own system do a job without any code inside the server, and every claim and result is on the record.
+An outside program takes typed work from Launchway the way a runner takes a step, with its own identity, a lease and a result it must report. Runners already work this way. The same lease, heartbeat and refusal rules let an agent, a site agent or a team's own system do a job without any code inside the server, and every claim and result is on the record.
 
 **Depends on:** Published extension points.
 
@@ -113,7 +113,7 @@ An outside program takes typed work from Launchway the way a Station takes a ste
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A capability can be served by an outside program that speaks a small published protocol, held to the same conformance tests as the built-in provider. The provider runs where its owner runs it, Launchway calls it with a narrow credential the capability's page shows, and a provider that stops answering is reported on that page. Today the outside providers are fixed kinds: Git hosts, secret stores, Depots and health sources.
+A capability can be served by an outside program that speaks a small published protocol, held to the same conformance tests as the built-in provider. The provider runs where its owner runs it, Launchway calls it with a narrow credential the capability's page shows, and a provider that stops answering is reported on that page. Today the outside providers are fixed kinds: Git hosts, secret stores, artifacts and health sources.
 
 **Depends on:** Published extension points. One provider in charge for each capability.
 
@@ -137,7 +137,7 @@ An installable phone app built from the same interface, for notices, Clearances 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An installable phone app built from the same interface: notices, the Tower, decision cards with Go and No-go, and Return to base and Abort. Same permissions and record as the web; a Clearance from the phone may ask for a fresh second factor where a level requires it.
+An installable phone app built from the same interface: notices, the home, decision cards with Approve and Reject, and roll back and emergency rollback. Same permissions and record as the web; a Clearance from the phone may ask for a fresh second factor where a level requires it.
 
 **Depends on:** Decision cards that read on a phone; Light, dark and phone widths.
 

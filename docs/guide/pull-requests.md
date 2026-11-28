@@ -34,14 +34,14 @@ git push -o pr.create -o pr.title="Add the retry button" -o pr.target=main origi
 
 `pr.create` opens a pull request from the pushed branch into `pr.target` (the default branch if left out), titled
 `pr.title` (the branch name, spelled out, if left out). It needs a person's credential, not a deploy key or a
-run's, and is recorded in the Logbook as `pull.create` with the source `git push`. The pull request is made
+run's, and is recorded in the audit log as `pull.create` with the source `git push`. The pull request is made
 after git has finished, so if it cannot be (there is nothing to merge, say), the push still stands and the audit
 trail says why. The default branch, a deleted branch and a branch that already has an open pull request print
 nothing.
 
 The head of every pull request is also a ref of the repository, `refs/pull/N/head`, so it can be fetched
 (`launchway pr checkout N`, or `git fetch origin refs/pull/N/head`) and survives the branch being deleted
-or rewritten. Each time the head or the Base moves, a **revision** is recorded, with whether it was a
+or rewritten. Each time the head or the Organization moves, a **revision** is recorded, with whether it was a
 force-push; the earlier heads are kept as `refs/pull/N/rev/K`. Nobody can push to `refs/pull/`: the server
 keeps those refs itself.
 
@@ -116,8 +116,8 @@ A repository says who owns which files in `.launchway/owners`, a plain text file
   of the changed files, or **one owner per file, by turns**, or **one owner per file with the fewest open requests**.
   Groups are always asked as groups. A draft gets nobody until it is marked ready.
 
-Groups here are the groups the server already knows (the sign-in provider's, and the local ones); a Squadron holds
-Flights (codebase), not people, so a Squadron cannot be asked to review yet.
+Groups here are the groups the server already knows (the sign-in provider's, and the local ones); a Project holds
+Repositories, not people, so a Project cannot be asked to review yet.
 
 Descriptions and comments are stored exactly as written. Clients render them as Markdown without raw HTML,
 with the same sanitizer the rest of the product uses.
@@ -125,7 +125,7 @@ with the same sanitizer the rest of the product uses.
 ## Checks and rules
 
 A pipeline whose `on:` has `pull_request: {}` runs for a pull request of a hosted repository: when it is
-opened, when new commits arrive, and when it is reopened. The Sortie (run) carries the pull request number and the
+opened, when new commits arrive, and when it is reopened. The Flight (run) carries the pull request number and the
 target branch, and its result is shown on the pull request: a check named after the pipeline (`ci`) and one
 per step (`ci/test`).
 
@@ -143,7 +143,7 @@ A **protected branch** can carry merge rules. They are set per branch or pattern
 | Dismiss stale approvals | New commits dismiss earlier approvals on pull requests into this branch (also set repository-wide) |
 | Checks by path | A check that is required only when a changed file matches (`docs/,*.md=docs`). A pipeline that its own path filter kept from running never blocks |
 | Merge queue | Merges into the branch go through the merge queue (below) |
-| Administrator bypass | An administrator may merge past the rules, saying why; the reason and what was waived are recorded on the pull request and in the Logbook |
+| Administrator bypass | An administrator may merge past the rules, saying why; the reason and what was waived are recorded on the pull request and in the audit log |
 
 Every rule is checked by the server when a pull request is merged or added to the merge queue, whichever way it is asked for:
 the web page, the API, the CLI, MCP, auto-merge and the merge queue all get the same answer.
@@ -177,12 +177,12 @@ the HTTP API (`PUT /api/v1/repositories/{owner}/{name}/protected-tags`) or the `
 | Pattern | The tags covered: `v*`, `release-*`; `*` matches anything but a slash |
 | Who may make one | An administrator of the repository (the default) or anyone who may push |
 | Who may move or delete one | Nobody (the default) or an administrator |
-| Flights | Flights whose own credential may make a matching tag; they can never move or delete one |
+| Repositories | Repositories whose own credential may make a matching tag; they can never move or delete one |
 
 The rules hold on every way in: Git over HTTPS, Git over SSH, the tag routes of the API and the tag that **Cut a
 release** makes when it publishes. A refusal says why, in the same words on every door, for example: "the tag v1.2.0
 is protected (pattern v*) and cannot be deleted: no one may, until an administrator changes the rule; make a new tag
-instead". Each change of the rules is in the Logbook as `repository.protect_tags`. A repository with no rule
+instead". Each change of the rules is in the audit log as `repository.protect_tags`. A repository with no rule
 behaves as before.
 
 ## The merge queue
@@ -195,7 +195,7 @@ the branch as it will be, not as it was when the pull request was last green.
 2. The merge queue takes one entry at a time, in the order they arrived (an administrator can give one priority). For the
    entry at the front it brings the branch up to date with the target (a merge commit, which is a push, so the
    branch's own checks run on exactly what will land), waits for the required checks of that head, and merges it
-   with the method it asked for. The page shows its place and links the Sortie (run) testing it.
+   with the method it asked for. The page shows its place and links the Flight (run) testing it.
 3. An entry that fails a required check, conflicts with the branch after the ones ahead of it merged, loses a
    required approval, or gets new commits (a force-push included) while it waits is **taken out with the reason**,
    the person who added it to the merge queue is told (Needs you, and the channels below), and the next entry goes on.
@@ -241,7 +241,7 @@ changes asked on your own pull request, your own taken out of a merge queue.
 ## Events
 
 Every change is a `pull_request` webhook event (and reviews are `pull_request_review`); see
-[Webhooks and events](webhooks.md). Each change made by a request is in the Logbook
+[Webhooks and events](webhooks.md). Each change made by a request is in the audit log
 (`pull.create`, `pull.update`, `pull.merge`, `pull.review`, ...). Notifications are left as events: whatever
 listens decides who is told.
 
@@ -251,7 +251,7 @@ Plainly, these do not exist today:
 
 - **Forks.** A pull request's source is a branch of the same repository. There is no way to ask for a
   change from a copy of the repository.
-- **Owners that are Squadrons.** Owners and reviewers are people and groups; a Squadron holds Flights, not people.
+- **Owners that are Projects.** Owners and reviewers are people and groups; a Project holds Repositories, not people.
 - **A pending review kept between visits**, comments on a whole file rather than a line, hiding whitespace in the diff,
   a file tree for very large pull requests, and the changes since *your* last review (the changes since a chosen
   revision are there).

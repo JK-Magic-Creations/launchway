@@ -33,14 +33,14 @@ the database, and nothing an administrator manages day to day.
 | `server.trust_proxy`, `server.drain_delay` | How it sits behind a proxy or load balancer |
 | `auth.mode`, `auth.local`, `auth.oidc`, `auth.idle_timeout`, `auth.session_lifetime`, `auth.allow_anonymous` | Sign-in must work before anyone can change anything |
 | `auth.admins` | The first administrators, and the way back in if the role bindings lock everyone out |
-| `runner` (the built-in Station (runner) and its secret stores, the AI secret stores) | Process settings of the machine the server runs on |
+| `runner` (the built-in runner and its secret stores, the AI secret stores) | Process settings of the machine the server runs on |
 | `reports.origin` | The address the server is reached at |
 | `encryption` | Where the root key for encryption at rest is held: it must be known before the database is opened, and is never kept in the database whose secrets it protects |
 
 Everything else lives in the database: `projects`, `libraries`, `environments`, `runner_pools`,
 `runner_admin`, `auth.access` (role bindings), `auth.tokens`, `policy`, `verification`, `ai.models`,
 `approvals`, `drafts`, `pull_requests`, `queues`, `automation`, `schedules`, `loops`, `tests`, `findings`, `reports` (except
-`origin`), `artifacts` (limits, retention and where Cargo (artifacts) are kept) and `mcp`. The sections below
+`origin`), `artifacts` (limits, retention and where artifacts are kept) and `mcp`. The sections below
 that describe them document the **keys of the import format**: the keys a first start imports, that
 `launchway config export` writes and `launchway config import` reads. A server that starts with a
 database that already holds configuration ignores them, says so for each key, and names the import.
@@ -57,14 +57,14 @@ See [Configuration and levels](../guide/configuration.md) and [Configuration obj
   file paths under [`runner`](runner-config.md).
 - **Secrets are never in the file.** Client secrets, pool tokens and webhook secrets are read
   from an environment variable or a file the setting names; secret values a step needs stay in
-  the Stations' [secret stores](runner-config.md#secrets).
+  the runners' [secret stores](runner-config.md#secrets).
 - **Every server that shares a database** must have the same `environments`, `runner_pools` and
   `policy`.
 
 Mistakes in the settings below are reported when the file is read, before the server listens,
 unless the table says otherwise.
 
-## Command line and Airfield (environment) {#command-line-and-environment}
+## Command line and environment {#command-line-and-environment}
 
 | Flag or variable | Overrides | Description |
 |---|---|---|
@@ -72,8 +72,8 @@ unless the table says otherwise.
 | `--listen ADDR` | `listen` | The address to listen on |
 | `--data DIR` | `data` | The data directory |
 | `LAUNCHWAY_DATABASE` | `database` | The database: a SQLite file or a `postgres://` URL. Keeps a password out of the file |
-| `LAUNCHWAY_RUNNER_TOKEN` | the stored Station token | The token Stations present. Without it, the first server creates a random token, keeps it in the database so every server shares it, and writes it to `<data>/runner-token` |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | | Credentials of the S3 Cargo store. `AWS_ACCESS_KEY_ID_FILE` and `AWS_SECRET_ACCESS_KEY_FILE` name files instead |
+| `LAUNCHWAY_RUNNER_TOKEN` | the stored runner token | The token runners present. Without it, the first server creates a random token, keeps it in the database so every server shares it, and writes it to `<data>/runner-token` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | | Credentials of the S3 artifacts store. `AWS_ACCESS_KEY_ID_FILE` and `AWS_SECRET_ACCESS_KEY_FILE` name files instead |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | | Git settings for fetching and pushing, such as an `http.<url>.extraHeader` with a token |
 
 A flag wins over the file. The variables named by settings (`auth.oidc.client_secret_env`,
@@ -138,12 +138,12 @@ runner_pools:
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `listen` | address | `127.0.0.1:8080` | Where the server listens for the API, the web UI and Stations. With `auth.mode: none` it must be a loopback address unless `auth.allow_anonymous` is true |
-| `data` | directory | `launchway-data` | Holds the repository mirrors, the built-in Station's workspaces, the default SQLite database and the default Cargo store. Made absolute |
+| `listen` | address | `127.0.0.1:8080` | Where the server listens for the API, the web UI and runners. With `auth.mode: none` it must be a loopback address unless `auth.allow_anonymous` is true |
+| `data` | directory | `launchway-data` | Holds the repository mirrors, the built-in runner's workspaces, the default SQLite database and the default artifacts store. Made absolute |
 | `database` | path or URL | `<data>/launchway.db` | A SQLite file for one server, or a `postgres://` URL that several servers share. `LAUNCHWAY_DATABASE` overrides it |
 | `database_wait` | duration | `60s` | How long a starting server keeps trying a database that does not answer. Checked when the server starts |
-| `multi_base` | boolean | `false` | Turn on several Bases (customers) in one installation: the wall between them. With one Base, which is every installation today, nothing changes. In this release it only lets the console command `launchway bases` create a second Base and prove the separation; **the server refuses to start while it is on**, until the web and API paths know which Base a request is for. Turning it on rewrites the keys of the identity tables once and cannot be undone except from a backup; a build older than schema 52 will not start against the result. See [every table has an owner](../development/the-wall.md) |
-| `resilience.stall_budget` | duration | `120s` | How long a request waits for a database that is briefly gone (a failover, a restart) before it is answered `503` with `Retry-After`. Transient errors (connection refused or reset, a failover in progress, a read-only standby, serialization failures, deadlocks, too many connections) are retried inside this budget in the store layer; constraint, syntax and not-found errors never are. A statement cut off in the middle is repeated only if it is a read or its whole transaction was returned to base; a cut-off commit is reported, never repeated blindly |
+| `multi_base` | boolean | `false` | Turn on several Organizations (customers) in one installation: the wall between them. With one Organization, which is every installation today, nothing changes. In this release it only lets the console command `launchway bases` create a second Base and prove the separation; **the server refuses to start while it is on**, until the web and API paths know which Organization a request is for. Turning it on rewrites the keys of the identity tables once and cannot be undone except from a backup; a build older than schema 52 will not start against the result. See [every table has an owner](../development/the-wall.md) |
+| `resilience.stall_budget` | duration | `120s` | How long a request waits for a database that is briefly gone (a failover, a restart) before it is answered `503` with `Retry-After`. Transient errors (connection refused or reset, a failover in progress, a read-only standby, serialization failures, deadlocks, too many connections) are retried inside this budget in the store layer; constraint, syntax and not-found errors never are. A statement cut off in the middle is repeated only if it is a read or its whole transaction was rolled back; a cut-off commit is reported, never repeated blindly |
 | `audit.stdout` | boolean | `true` | Also write every audit entry as one JSON line to standard output ([the audit stream](events.md#audit-stream-on-standard-output)). The database record is kept either way. Set `false` to turn the stream off |
 | `user` | text | the operating system user, else `local` | Who every action is recorded as when sign-in is off (`auth.mode: none`) |
 
@@ -162,18 +162,18 @@ servers of the version before an upgrade can still read it; a key written here w
 | `observability.metrics.enabled` | boolean | `true` | Serve metrics in the text exposition format on a listener of their own. Never the address of the web UI and the API |
 | `observability.metrics.listen` | address | `127.0.0.1:9102` | Where the metrics listener binds. The chart binds the pod's address and lets only the pods its network policy names reach it |
 | `observability.metrics.token_env` | text | `LAUNCHWAY_METRICS_TOKEN` | The environment variable that holds a bearer token the scraper must send. Empty token: none required. The token is never kept in this file |
-| `observability.metrics.name_labels` | boolean | `false` | Record Flight names as a label of one extra metric, `launchway_flight_runs_finished_total`, limited to 300 series. Off by default so no name leaves the Insights pages |
+| `observability.metrics.name_labels` | boolean | `false` | Record Repository names as a label of one extra metric, `launchway_flight_runs_finished_total`, limited to 300 series. Off by default so no name leaves the Insights pages |
 | `observability.tracing.enabled` | boolean | `false` | Send traces over OTLP/HTTP (JSON encoding) to a collector. Off by default |
 | `observability.tracing.endpoint` | address | none | The collector's traces address, such as `https://collector.example.com:4318/v1/traces`. The request goes through `egress.allow` like every outbound request. Required when tracing is on |
 | `observability.tracing.headers_env` | text | none | The environment variable that holds extra request headers as `Name=value,Name2=value2` (an API key). The values are never kept in this file |
 | `observability.tracing.sample_ratio` | number | `1` | The share of traces kept, from 0 to 1 |
-| `observability.tracing.viewer_url_template` | text | none | An address with `{trace_id}` in it, such as `https://traces.example.com/trace/{trace_id}`. When set, the Sortie page links to the trace. Unset: the page shows the id with a copy button |
+| `observability.tracing.viewer_url_template` | text | none | An address with `{trace_id}` in it, such as `https://traces.example.com/trace/{trace_id}`. When set, the Flight page links to the trace. Unset: the page shows the id with a copy button |
 
-## Station scaling {#station-scaling}
+## Runner scaling {#station-scaling}
 
-The built-in Station pool autoscaler: off unless enabled. A bootstrap setting, read before the database. It needs the
+The built-in runner pool autoscaler: off unless enabled. A bootstrap setting, read before the database. It needs the
 server to run in the cluster whose Deployments or StatefulSets it scales, with a service account that may get and update
-their `scale` subresource. See [Scaling Stations](../guide/scaling-stations.md). The Helm chart writes this section only
+their `scale` subresource. See [Scaling runners](../guide/scaling-stations.md). The Helm chart writes this section only
 when `runner.stationScaling.enabled` is true.
 
 <!-- keys: server -->
@@ -183,13 +183,13 @@ when `runner.stationScaling.enabled` is true.
 | `station_scaling.enabled` | boolean | `false` | Run the autoscaler. Every server runs the loop and reports its status; one of them, chosen by a database lock, changes the replica counts |
 | `station_scaling.namespace` | text | the server's own namespace | The namespace of the workloads named in `pools` |
 | `station_scaling.interval` | duration | `15s` | How often every pool is looked at; at least `5s` |
-| `station_scaling.stable_window` | duration | `5m` | How long a pool must need fewer Stations before any are removed |
-| `station_scaling.pools[].name` | text | none | The Station pool; `default` is the pool of Stations that use the shared token |
+| `station_scaling.stable_window` | duration | `5m` | How long a pool must need fewer runners before any are removed |
+| `station_scaling.pools[].name` | text | none | The runner pool; `default` is the pool of runners that use the shared token |
 | `station_scaling.pools[].kind` | text | `Deployment` | `Deployment` or `StatefulSet` |
-| `station_scaling.pools[].target` | text | none | The name of the workload that runs the pool's Stations |
-| `station_scaling.pools[].min` | integer | `0` | Fewest Stations |
-| `station_scaling.pools[].max` | integer | none | Most Stations; at least 1 |
-| `station_scaling.pools[].concurrency` | integer | `1` | Steps one of the pool's Stations takes at once. The wanted Station count is the steps running and waiting divided by it, rounded up. The chart sets it from `runner.concurrency` |
+| `station_scaling.pools[].target` | text | none | The name of the workload that runs the pool's runners |
+| `station_scaling.pools[].min` | integer | `0` | Fewest runners |
+| `station_scaling.pools[].max` | integer | none | Most runners; at least 1 |
+| `station_scaling.pools[].concurrency` | integer | `1` | Steps one of the pool's runners takes at once. The wanted runner count is the steps running and waiting divided by it, rounded up. The chart sets it from `runner.concurrency` |
 
 ## Encryption
 
@@ -261,7 +261,7 @@ Required with `mode: oidc`: `issuer`, `client_id`, `redirect_url` and one of
 | `auth.oidc.username_claim` | text | `preferred_username`, then `email`, then `sub` | The claim that names a person. Choose one people cannot change themselves |
 | `auth.oidc.groups_claim` | text | `groups` | The claim, in the ID token or the userinfo response, that lists a person's groups |
 
-`auth.admins` names the first administrators: people or groups who are administrators of every Flight
+`auth.admins` names the first administrators: people or groups who are administrators of every Repository
 whatever the role bindings in the database say. It stays in the file so that a new installation has
 someone who can sign in and set the rest up, and so that bindings that lock everyone out can be
 repaired by editing a file.
@@ -269,8 +269,8 @@ repaired by editing a file.
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `auth.admins.users` | list of text | | Users, as `username_claim` gives them, who are administrators of every Flight |
-| `auth.admins.groups` | list of text | | Groups, as `groups_claim` gives them, whose members are administrators of every Flight |
+| `auth.admins.users` | list of text | | Users, as `username_claim` gives them, who are administrators of every Repository |
+| `auth.admins.groups` | list of text | | Groups, as `groups_claim` gives them, whose members are administrators of every Repository |
 
 ### Access bindings
 
@@ -287,38 +287,38 @@ the highest role wins.
 | `auth.access[].group` | text | | A group, as `groups_claim` gives it. One of `group` or `user` |
 | `auth.access[].user` | text | | A user, as `username_claim` gives it |
 | `auth.access[].role` | text | required | `viewer`, `operator` or `admin` |
-| `auth.access[].projects` | list of patterns | every Flight | The Flights it grants the role on |
-| `auth.access[].environments` | list of patterns | every Airfield | Limits what it grants on deployments (rollout commands, approvals that name a deployment) to these Airfields |
+| `auth.access[].projects` | list of patterns | every Repository | The Repositories it grants the role on |
+| `auth.access[].environments` | list of patterns | every environment | Limits what it grants on deployments (rollout commands, approvals that name a deployment) to these environments |
 
-## Flights {#projects}
+## Repositories {#projects}
 
-`projects` lists the repositories to watch. Flights can be added only here.
+`projects` lists the repositories to watch. Repositories can be added only here.
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `projects[].name` | name | required | `^[a-z0-9][a-z0-9-]{0,62}$`, unique |
-| `projects[].repo` | URL or path | required | What the servers and Stations clone: `https://...`, `ssh://...`, or a local path. Credentials go in the URL or in `GIT_CONFIG_*` variables |
-| `projects[].branch` | branch | `main` | The default branch: manual Sorties (runs) start from it, and schedules, webhooks and the pull-request setting are read from its pipeline |
+| `projects[].repo` | URL or path | required | What the servers and runners clone: `https://...`, `ssh://...`, or a local path. Credentials go in the URL or in `GIT_CONFIG_*` variables |
+| `projects[].branch` | branch | `main` | The default branch: manual Flights (runs) start from it, and schedules, webhooks and the pull-request setting are read from its pipeline |
 | `projects[].poll` | duration | `30s` | How often to look for pushes and pull requests. At least `5s` (shorter is raised to 5s). Checked when the server starts |
-| `projects[].drafts.allow` | text | the server's `drafts.allow` | Overrides [`drafts.allow`](#drafts-and-pull-requests) for this Flight |
-| `projects[].drafts.secrets` | boolean | the server's `drafts.secrets` | Overrides `drafts.secrets` for this Flight |
-| `projects[].pull_requests.secrets` | boolean | the server's `pull_requests.secrets` | Overrides `pull_requests.secrets` for this Flight |
-| `projects[].pull_requests.untrusted` | `restrict` or `allow` | the server's `pull_requests.untrusted` | Overrides `pull_requests.untrusted` for this Flight |
-| `projects[].queues.max_wait` | duration or `off` | the server's `queues.max_wait` | Overrides `queues.max_wait` for this Flight |
-| `projects[].queues.deploy_pickup_wait` | duration or `off` | the server's `queues.deploy_pickup_wait` | Overrides `queues.deploy_pickup_wait` for this Flight |
-| `projects[].queues.runs` | whole number | the server's `queues.runs` | Overrides `queues.runs` for this Flight |
-| `projects[].queues.pipeline_runs` | whole number | the server's `queues.pipeline_runs` | Overrides `queues.pipeline_runs` for this Flight |
-| `projects[].queues.pull_request_runs` | whole number | the server's `queues.pull_request_runs` | Overrides `queues.pull_request_runs` for this Flight |
-| `projects[].queues.push_runs` | whole number | the server's `queues.push_runs` | Overrides `queues.push_runs` for this Flight |
-| `projects[].queues.schedule_runs` | whole number | the server's `queues.schedule_runs` | Overrides `queues.schedule_runs` for this Flight |
-| `projects[].queues.manual_runs` | whole number | the server's `queues.manual_runs` | Overrides `queues.manual_runs` for this Flight |
-| `projects[].queues.automation_runs` | whole number | the server's `queues.automation_runs` | Overrides `queues.automation_runs` for this Flight |
-| `projects[].queues.supersede_pull_requests` | boolean | the server's `queues.supersede_pull_requests` | Overrides `queues.supersede_pull_requests` for this Flight |
+| `projects[].drafts.allow` | text | the server's `drafts.allow` | Overrides [`drafts.allow`](#drafts-and-pull-requests) for this Repository |
+| `projects[].drafts.secrets` | boolean | the server's `drafts.secrets` | Overrides `drafts.secrets` for this Repository |
+| `projects[].pull_requests.secrets` | boolean | the server's `pull_requests.secrets` | Overrides `pull_requests.secrets` for this Repository |
+| `projects[].pull_requests.untrusted` | `restrict` or `allow` | the server's `pull_requests.untrusted` | Overrides `pull_requests.untrusted` for this Repository |
+| `projects[].queues.max_wait` | duration or `off` | the server's `queues.max_wait` | Overrides `queues.max_wait` for this Repository |
+| `projects[].queues.deploy_pickup_wait` | duration or `off` | the server's `queues.deploy_pickup_wait` | Overrides `queues.deploy_pickup_wait` for this Repository |
+| `projects[].queues.runs` | whole number | the server's `queues.runs` | Overrides `queues.runs` for this Repository |
+| `projects[].queues.pipeline_runs` | whole number | the server's `queues.pipeline_runs` | Overrides `queues.pipeline_runs` for this Repository |
+| `projects[].queues.pull_request_runs` | whole number | the server's `queues.pull_request_runs` | Overrides `queues.pull_request_runs` for this Repository |
+| `projects[].queues.push_runs` | whole number | the server's `queues.push_runs` | Overrides `queues.push_runs` for this Repository |
+| `projects[].queues.schedule_runs` | whole number | the server's `queues.schedule_runs` | Overrides `queues.schedule_runs` for this Repository |
+| `projects[].queues.manual_runs` | whole number | the server's `queues.manual_runs` | Overrides `queues.manual_runs` for this Repository |
+| `projects[].queues.automation_runs` | whole number | the server's `queues.automation_runs` | Overrides `queues.automation_runs` for this Repository |
+| `projects[].queues.supersede_pull_requests` | boolean | the server's `queues.supersede_pull_requests` | Overrides `queues.supersede_pull_requests` for this Repository |
 | `projects[].queues.release_first_max_wait` | duration or `off` | none | Not used: only the top-level `queues.release_first_max_wait` applies |
 | `projects[].push.branch_prefix` | text | `launchway/` | Lets the pipeline editor save to the repository. Saves go to a new branch `<prefix><you>/<date-time>`. Letters, digits, `-`, `_`, `.` and `/`, at most 100 |
 | `projects[].push.allow_direct` | list of patterns | none | Branches that may be saved to directly |
-| `projects[].schedules.enabled` | boolean | the server's `schedules.enabled` | Turns this Flight's [schedules](pipeline.md#schedule) on or off |
+| `projects[].schedules.enabled` | boolean | the server's `schedules.enabled` | Turns this Repository's [schedules](pipeline.md#schedule) on or off |
 | `projects[].git_webhook.kind` | text | | The Git host's webhook, which makes the server poll at once: `github`, `gitea`, `forgejo` or `gitlab`. The host calls `POST /api/v1/projects/<name>/git-hook` |
 | `projects[].git_webhook.secret_env` | variable name | | The webhook's secret, from an environment variable. Exactly one of `secret_env` or `secret_file` |
 | `projects[].git_webhook.secret_file` | path | | Or from a file |
@@ -329,7 +329,7 @@ the highest role wins.
 
 ### A pipeline from a library
 
-A Flight may get its pipeline from a library template instead of a file in its repository. At a
+A Repository may get its pipeline from a library template instead of a file in its repository. At a
 commit that has its own `.launchway/pipeline.yaml`, that file wins.
 
 <!-- keys: server -->
@@ -344,13 +344,13 @@ commit that has its own `.launchway/pipeline.yaml`, that file wins.
 | `projects[].pipeline.on.push.tags` | list of patterns | none | |
 | `projects[].pipeline.on.pull_request` | empty mapping | none | Write `pull_request: {}` to run pull requests. It takes no settings |
 | `projects[].pipeline.supersede` | boolean | `false` | As a pipeline's [`supersede`](pipeline.md#top-level-keys) |
-| `projects[].pipeline.lane.name` | name | the Flight's name | The lane's name, as a pipeline's [`lane`](pipeline.md#lane): runs of the Flight take turns. Needs schema 24; not with `supersede` |
+| `projects[].pipeline.lane.name` | name | the Repository's name | The lane's name, as a pipeline's [`lane`](pipeline.md#lane): runs of the Repository take turns. Needs schema 24; not with `supersede` |
 | `projects[].pipeline.lane.per` | list | none | `ref`, `pull_request` or `input:<name>`: what splits the lane |
-| `projects[].pipeline.lane.when_busy` | `wait`, `cancel` or `skip` | `wait` | What a Sortie that arrives while the lane is held does |
+| `projects[].pipeline.lane.when_busy` | `wait`, `cancel` or `skip` | `wait` | What a Flight that arrives while the lane is held does |
 | `projects[].pipeline.lane.queue` | `newest` or `all` | `newest` | For `wait`: whether a newer waiting run replaces an older one |
 | `projects[].pipeline.true` | | | Not written by hand: tools that read YAML 1.1 (Helm among them) turn an unquoted `on` into `true`. It is read as `on`; having both is refused |
-| `projects[].default_pipeline.enabled` | boolean | `true` | `false`: the Flight runs no [flight plan](config-objects.md#a-flight-plan-for-every-repository). A repository file still runs |
-| `projects[].default_pipeline.with` | mapping | none | Other values for some parameters of the Flight plan's template; the rest stay as the Flight plan sets them. Ignored when the Flight has its own `pipeline` |
+| `projects[].default_pipeline.enabled` | boolean | `true` | `false`: the Repository runs no [pipeline template](config-objects.md#a-flight-plan-for-every-repository). A repository file still runs |
+| `projects[].default_pipeline.with` | mapping | none | Other values for some parameters of the pipeline template's template; the rest stay as the pipeline template sets them. Ignored when the Repository has its own `pipeline` |
 
 ## Libraries
 
@@ -361,29 +361,29 @@ read from. A pipeline names one of these by name; it can never give an address.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `libraries[].name` | name | required | `^[a-z][a-z0-9-]{0,39}$`, unique |
-| `libraries[].repo` | URL or path | required | Fetched with the same credentials as Flights |
+| `libraries[].repo` | URL or path | required | Fetched with the same credentials as Repositories |
 
-## Station {#runner}
+## Runner {#runner}
 
-The built-in Station runs steps inside the server process's machine. Its settings are the same as
-a separate Station's: see the [Station configuration reference](runner-config.md), where
+The built-in runner runs steps inside the server process's machine. Its settings are the same as
+a separate runner's: see the [runner configuration reference](runner-config.md), where
 `concurrency` is written here as `runner.concurrency`, `kubernetes.namespace` as
 `runner.kubernetes.namespace`, and so on.
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `runner.enabled` | boolean | `true` | Start the built-in Station. Set `false` when steps run on separate Stations |
-| `runner.concurrency` | whole number | `2` | Steps the built-in Station runs at once. See [Station settings](runner-config.md#runner-settings) |
-| `runner.ai` | boolean | `false` | Whether the built-in Station may call the AI models listed under [`ai`](#ai-models), for `ai` steps. See [Station settings](runner-config.md#runner-settings) |
+| `runner.enabled` | boolean | `true` | Start the built-in runner. Set `false` when steps run on separate runners |
+| `runner.concurrency` | whole number | `2` | Steps the built-in runner runs at once. See [runner settings](runner-config.md#runner-settings) |
+| `runner.ai` | boolean | `false` | Whether the built-in runner may call the AI models listed under [`ai`](#ai-models), for `ai` steps. See [runner settings](runner-config.md#runner-settings) |
 
 ## Approvals
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `approvals.emergency_rollback` | `allow` or `require_approval` | `allow` | What happens when someone rolls back a protected Airfield after a successful deployment: `allow` goes ahead without an approval first and an approver reviews it afterwards; `require_approval` puts an approval step first. An Airfield's own `emergency_rollback` overrides it. See [Return to base (rollback) after success](../guide/rollback-after-success.md) |
-| `approvals.allow_self` | boolean | `true` with `auth.mode: none`, else `false` | Lets the person who started a Sortie approve it, and promote or waive on a protected Airfield |
+| `approvals.emergency_rollback` | `allow` or `require_approval` | `allow` | What happens when someone rolls back a protected environment after a successful deployment: `allow` goes ahead without an approval first and an approver reviews it afterwards; `require_approval` puts an approval step first. An environment's own `emergency_rollback` overrides it. See [roll back (rollback) after success](../guide/rollback-after-success.md) |
+| `approvals.allow_self` | boolean | `true` with `auth.mode: none`, else `false` | Lets the person who started a Flight approve it, and promote or waive on a protected environment |
 
 ## Access to running workloads
 
@@ -397,8 +397,8 @@ use. Everything here is off until a grant turns it on. See
 | `workload_access.grants[].group` | text | | The group the grant is for; give exactly one of `group` or `user` |
 | `workload_access.grants[].user` | text | | The one person the grant is for |
 | `workload_access.grants[].permissions` | list | | Any of `access.view` (logs, events, describe), `access.forward` (a pod's port), `access.shell` (an interactive shell) and `access.debug` (a debug container) |
-| `workload_access.grants[].airfields` | list | | The Airfields it covers, as patterns such as `dev-*`. On a production Airfield (a protected one, or one whose name says prod) forward, shell and debug count only for a grant that names the Airfield exactly |
-| `workload_access.grants[].projects` | list | every Flight | Limits the grant to Flights matching these patterns |
+| `workload_access.grants[].airfields` | list | | The environments it covers, as patterns such as `dev-*`. On a production environment (a protected one, or one whose name says prod) forward, shell and debug count only for a grant that names the environment exactly |
+| `workload_access.grants[].projects` | list | every Repository | Limits the grant to Repositories matching these patterns |
 | `workload_access.grants[].read_only` | boolean | `false` | A shell this grant allows can be watched, not typed in |
 | `workload_access.record` | boolean | `true` | Keep the terminal stream of shells and debug containers in the blob store |
 | `workload_access.idle_timeout` | duration | `10m` | End a session nobody types in |
@@ -411,72 +411,72 @@ use. Everything here is off until a grant turns it on. See
 ## Drafts and pull requests
 
 [Draft runs](../glossary.md#draft-run) run pipeline text from the editor that is in no commit;
-pull-request runs run code anyone who can open a pull request wrote. Each Flight may override
+pull-request runs run code anyone who can open a pull request wrote. Each Repository may override
 these settings.
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `drafts.allow` | text | `operator` | The role needed on a Flight to start a draft run there: `admin`, `operator` or `none` (nobody) |
+| `drafts.allow` | text | `operator` | The role needed on a Repository to start a draft run there: `admin`, `operator` or `none` (nobody) |
 | `drafts.secrets` | boolean | `false` | Let steps of draft runs read secrets |
 | `pull_requests.secrets` | boolean | `false` | Let steps of pull-request runs read secrets, and image steps use pull credentials and build secrets |
-| `pull_requests.untrusted` | `restrict` or `allow` | `restrict` | What happens to a pull request from an [automation account](#automation-accounts): `restrict` runs it without secrets (even with `pull_requests.secrets: true`), deploy steps, saved caches or Depot (registry) pushes, using the pipeline of the default branch, until a maintainer approves it with *Run with secrets*; `allow` treats it like any other pull request. See [Pull-request trust](../guide/pull-request-trust.md) |
+| `pull_requests.untrusted` | `restrict` or `allow` | `restrict` | What happens to a pull request from an [automation account](#automation-accounts): `restrict` runs it without secrets (even with `pull_requests.secrets: true`), deploy steps, saved caches or artifacts (registry) pushes, using the pipeline of the default branch, until a maintainer approves it with *Run with secrets*; `allow` treats it like any other pull request. See [Pull-request trust](../guide/pull-request-trust.md) |
 
 ## Queues and limits
 
 How long a step waits for room. The guide [Queues and limits](../guide/queues.md) explains it. Each
-Flight may override these settings.
+Repository may override these settings.
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `queues.max_wait` | duration or `off` | `60m` | The longest a step waits for room (the step namespace's quota, a node with space) before it fails with the reason and what to change. `off` waits for ever |
-| `queues.deploy_pickup_wait` | duration or `off` | `15m` | The longest a Launch step (or its return to base) waits for a Station to take it before it fails saying that nobody did. The step's own time limit starts when a Station takes it, not before. `off` waits for ever |
-| `queues.runs` | whole number | `10` | How many Sorties of a Flight go at once. `0` means no limit. Pushes to protected branches and runs started by hand are never held by it |
-| `queues.pipeline_runs` | whole number | no limit | How many Sorties of one pipeline go at once |
-| `queues.pull_request_runs` | whole number | `4` | How many pull-request runs of a Flight go at once |
-| `queues.push_runs` | whole number | no limit | How many Sorties for pushes to branches that are not protected go at once |
-| `queues.schedule_runs` | whole number | no limit | How many Patrols (scheduled Sorties (runs)) go at once |
-| `queues.manual_runs` | whole number | no limit | How many Sorties started by hand, by a webhook or by a re-run go at once |
-| `queues.automation_runs` | whole number | `2` | How many Sorties started by [automation accounts](#automation-accounts) go at once: a burst of Maintenance (dependency updates) runs this many at a time |
+| `queues.deploy_pickup_wait` | duration or `off` | `15m` | The longest a Launch step (or its roll back) waits for a runner to take it before it fails saying that nobody did. The step's own time limit starts when a runner takes it, not before. `off` waits for ever |
+| `queues.runs` | whole number | `10` | How many Flights of a Repository go at once. `0` means no limit. Pushes to protected branches and runs started by hand are never held by it |
+| `queues.pipeline_runs` | whole number | no limit | How many Flights of one pipeline go at once |
+| `queues.pull_request_runs` | whole number | `4` | How many pull-request runs of a Repository go at once |
+| `queues.push_runs` | whole number | no limit | How many Flights for pushes to branches that are not protected go at once |
+| `queues.schedule_runs` | whole number | no limit | How many schedules (scheduled Flights (runs)) go at once |
+| `queues.manual_runs` | whole number | no limit | How many Flights started by hand, by a webhook or by a re-run go at once |
+| `queues.automation_runs` | whole number | `2` | How many Flights started by [automation accounts](#automation-accounts) go at once: a burst of dependency updates runs this many at a time |
 | `queues.supersede_pull_requests` | boolean | `true` | A new commit on a pull request cancels the older run of the same pull request, with the reason on the old run. A pipeline's `supersede: false` keeps every run of its own |
-| `queues.release_first_max_wait` | duration or `off` | `2m` | In a Ramp (ramp) that has `release_first: true`, a build step that has waited this long counts as urgent too, so builds cannot starve behind steps on the release lane. `off`: no cap. Set at the top level only. See [Fast start](/guide/fast-start) |
+| `queues.release_first_max_wait` | duration or `off` | `2m` | In a runner pool (ramp) that has `release_first: true`, a build step that has waited this long counts as urgent too, so builds cannot starve behind steps on the release lane. `off`: no cap. Set at the top level only. See [Fast start](/guide/fast-start) |
 
 ## Automation accounts
 
-Accounts that are bots: dependency updaters and release tools. Their Sorties are counted apart in the
+Accounts that are bots: dependency updaters and release tools. Their Flights are counted apart in the
 queue (`queues.automation_runs`).
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `automation.accounts` | list of patterns | `*[bot]`, `dependabot*`, `renovate*`, `github-actions*`, `release-please*`, `launchway-updater*` | Account names, matched without regard to case against the commit's author and the person who started the Sortie; `*` and `?` match. An empty list names none |
+| `automation.accounts` | list of patterns | `*[bot]`, `dependabot*`, `renovate*`, `github-actions*`, `release-please*`, `launchway-updater*` | Account names, matched without regard to case against the commit's author and the person who started the Flight; `*` and `?` match. An empty list names none |
 
 ## Tests
 
-Limits on what the server keeps of the Debriefs (test reports) steps declare. `0` means the default.
+Limits on what the server keeps of the test reports steps declare. `0` means the default.
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `tests.max_upload_mib` | whole number | `24` | MiB of report files accepted per step attempt; Stations (runners) are told and send no more. At most 1024 |
-| `tests.max_cases_per_run` | whole number | `50000` | Individual results one Sortie (run) keeps; beyond it, only the totals |
-| `tests.max_cases_per_project` | whole number | `1000000` | Individual results a Flight keeps over all its Sorties, the oldest runs' removed first. At least `max_cases_per_run` (checked when the server starts) |
-| `tests.max_age_days` | whole number | `180` | How long individual test results and a test's statistics (its typical duration, first and last appearance) are kept. Older results are removed whatever the count; each Sortie's totals stay. At most 3650 |
+| `tests.max_upload_mib` | whole number | `24` | MiB of report files accepted per step attempt; runners are told and send no more. At most 1024 |
+| `tests.max_cases_per_run` | whole number | `50000` | Individual results one Flight (run) keeps; beyond it, only the totals |
+| `tests.max_cases_per_project` | whole number | `1000000` | Individual results a Repository keeps over all its Flights, the oldest runs' removed first. At least `max_cases_per_run` (checked when the server starts) |
+| `tests.max_age_days` | whole number | `180` | How long individual test results and a test's statistics (its typical duration, first and last appearance) are kept. Older results are removed whatever the count; each Flight's totals stay. At most 3650 |
 
-## Maintenance lookups {#maintenance}
+## Dependency updates lookups {#maintenance}
 
-The server itself looks up newer versions at package registries (Maintenance) and advisories at the advisory service (the software graph). When the network refuses those connections or they time out, the server leaves that host alone for one hour and writes one log line saying which host and what it limits; this setting switches the lookups off altogether. With the chart, set it with `config.extraConfig.maintenance.lookups`.
+The server itself looks up newer versions at package registries (dependency updates) and advisories at the advisory service (the software graph). When the network refuses those connections or they time out, the server leaves that host alone for one hour and writes one log line saying which host and what it limits; this setting switches the lookups off altogether. With the chart, set it with `config.extraConfig.maintenance.lookups`.
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `maintenance.lookups` | `server` or `off` | `server` | `server`: the server makes the lookups (and pauses a host for an hour after a refused or timed-out connection). `off`: it makes none; Maintenance proposes nothing new and the graph shows no advisories. Moving the lookups to a Station is described in `docs/development/lookups-on-a-station.md` and is not built |
+| `maintenance.lookups` | `server` or `off` | `server` | `server`: the server makes the lookups (and pauses a host for an hour after a refused or timed-out connection). `off`: it makes none; dependency updates proposes nothing new and the graph shows no advisories. Moving the lookups to a runner is described in `docs/development/lookups-on-a-station.md` and is not built |
 
 ## Reports
 
 Limits on test attachments, coverage and hosted HTML reports, and where hosted reports are served
-from. `0` means the default. See [Debriefs](../guide/test-reports.md).
+from. `0` means the default. See [test reports](../guide/test-reports.md).
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
@@ -486,25 +486,25 @@ from. `0` means the default. See [Debriefs](../guide/test-reports.md).
 | `reports.max_html_files` | whole number | `5000` | Files of one hosted HTML report |
 | `reports.max_html_mib` | whole number | `256` | MiB of one hosted HTML report |
 | `reports.max_coverage_upload_mib` | whole number | `24` | MiB of coverage reports accepted per step attempt. At most 1024 |
-| `reports.max_coverage_files_per_run` | whole number | `20000` | Per-file coverage records one Sortie keeps; beyond it, only the totals |
-| `reports.max_coverage_files_per_project` | whole number | `2000000` | Per-file coverage records a Flight keeps, the oldest runs' removed first |
+| `reports.max_coverage_files_per_run` | whole number | `20000` | Per-file coverage records one Flight keeps; beyond it, only the totals |
+| `reports.max_coverage_files_per_project` | whole number | `2000000` | Per-file coverage records a Repository keeps, the oldest runs' removed first |
 | `reports.origin` | URL | none | A separate origin, such as `https://reports.example.com`, that alone serves hosted HTML reports, on its own host name pointing at the same servers. Without it, reports are served from Launchway's own origin, sandboxed |
-| `reports.brand_name` | text | none | A name for the header and cover of exported Debriefs (HTML and PDF), at most 60 characters. Without it they say Launchway |
-| `reports.brand_logo` | file path | none | A PNG or JPEG file of at most 256 KiB shown in exported Debriefs. The server reads it when it starts |
-| `reports.change_coverage_floor` | number | `80` | The share of a pull request's changed lines that should be covered by tests, from 0 to 100. It advises in the Debrief and the pull request summary; nothing fails |
+| `reports.brand_name` | text | none | A name for the header and cover of exported test reports (HTML and PDF), at most 60 characters. Without it they say Launchway |
+| `reports.brand_logo` | file path | none | A PNG or JPEG file of at most 256 KiB shown in exported test reports. The server reads it when it starts |
+| `reports.change_coverage_floor` | number | `80` | The share of a pull request's changed lines that should be covered by tests, from 0 to 100. It advises in the test report and the pull request summary; nothing fails |
 
 The other sizes are at most 1048576. Limits are checked when the server starts.
 
-## Cargo {#artifacts}
+## Artifacts {#artifacts}
 
 Where the files steps keep are stored, and limits on them. Several servers need one store they all
 share: the database (the default on PostgreSQL), `s3`, or a directory on a shared filesystem. See
-[Where Cargo are kept](../artifacts.md).
+[Where artifacts are kept](../artifacts.md).
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `artifacts.store` | text | `database` on PostgreSQL, `filesystem` on SQLite | `database`, `filesystem` or `s3`. An installation that kept Cargo on the filesystem before the database store existed keeps doing so until they are copied with `launchway blobs copy` |
+| `artifacts.store` | text | `database` on PostgreSQL, `filesystem` on SQLite | `database`, `filesystem` or `s3`. An installation that kept artifacts on the filesystem before the database store existed keeps doing so until they are copied with `launchway blobs copy` |
 | `artifacts.database.max_total_gib` | whole number | `100` | How much the database store may hold in all, uploads in progress included, in GiB. Only with the database store |
 | `artifacts.database.max_blob_mib` | whole number | `2048` | The largest single file the database store keeps, in MiB. Only with the database store |
 | `artifacts.dir` | directory | `<data>/artifacts` | The filesystem store's directory. Not with `s3` |
@@ -514,22 +514,22 @@ share: the database (the default on PostgreSQL), `s3`, or a directory on a share
 | `artifacts.s3.prefix` | text | none | Prepended to every object's name, such as `launchway/` |
 | `artifacts.s3.path_style` | boolean | `true` | Path-style requests, which MinIO, Ceph and AWS accept; `false` for virtual-hosted style |
 | `artifacts.s3.ca_file` | path | none | An extra CA bundle (PEM) for a private endpoint |
-| `artifacts.max_file_mib` | whole number | `1024` | The largest file a Cargo may hold, in MiB. At most 80000 |
+| `artifacts.max_file_mib` | whole number | `1024` | The largest file an artifacts may hold, in MiB. At most 80000 |
 | `artifacts.max_run_mib` | whole number | `4096` | How much one run may keep, in MiB. At least `max_file_mib` |
-| `artifacts.max_project_gib` | whole number | `50` | How much a Flight may keep over all its Sorties, in GiB. At least `max_run_mib` |
-| `artifacts.retain` | text | `30d` | How long Cargo are kept when the pipeline does not say: `30d`, `2w`, `12h`. From `1h` to `3650d` |
-| `artifacts.max_retain` | text | `90d` | The longest any Cargo is kept, whatever the pipeline says. At least `retain` |
+| `artifacts.max_project_gib` | whole number | `50` | How much a Repository may keep over all its Flights, in GiB. At least `max_run_mib` |
+| `artifacts.retain` | text | `30d` | How long artifacts are kept when the pipeline does not say: `30d`, `2w`, `12h`. From `1h` to `3650d` |
+| `artifacts.max_retain` | text | `90d` | The longest any artifacts is kept, whatever the pipeline says. At least `retain` |
 
 S3 credentials come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (or the `_FILE` variants),
 never from the file.
 
 ## Forge
 
-Launchway's own Git hosting: it keeps repositories in the database and the Cargo store and serves them
+Launchway's own Git hosting: it keeps repositories in the database and the artifacts store and serves them
 over HTTPS and, when `forge.ssh.listen` is set, SSH (see [Hosted repository storage](../development/forge-storage.md)). It needs `git` 2.38 or newer on
 the server (older git: hosting refuses to turn on and says so; `launchway doctor git` shows the version) and a blob store shared by every server. Turning it off stops the Git endpoints and keeps the
-data. These are Base settings, kept in the database: an administrator sets them under
-Configuration, Base settings, with `launchway config` or through the API (a file's `forge:` section
+data. These are Organization settings, kept in the database: an administrator sets them under
+Configuration, Organization settings, with `launchway config` or through the API (a file's `forge:` section
 is imported once, like the other settings that moved). Hosting is off until it is switched on, and a change
 takes effect when each server next restarts.
 
@@ -558,28 +558,28 @@ takes effect when each server next restarts.
 | `forge.ssh.idle_timeout` | text | `10m` | An SSH connection that moves no bytes is closed. At least `1m` |
 | `forge.ssh.max_duration` | text | `6h` | The longest any SSH connection lasts. At least `1m` |
 
-## Depot {#registry}
+## Artifacts {#registry}
 
-Launchway's built-in OCI registry: container images, Helm charts and other OCI Cargo, served under `/v2/`
-beside the API (see [the Depot guide](../guide/registry.md)). It keeps blobs in the Cargo store
+Launchway's built-in OCI registry: container images, Helm charts and other OCI artifacts, served under `/v2/`
+beside the API (see [the artifacts guide](../guide/registry.md)). It keeps blobs in the artifacts store
 (`artifacts.store`), so several servers need a store they all share, as Git hosting does. It is on by default
-wherever the server has a Cargo store **and sign-in**: with sign-in off the Depot answers `503`
-(`needs_sign_in`), because there is no anonymous Depot. These settings are read from the file when the
+wherever the server has an artifacts store **and sign-in**: with sign-in off the artifacts answers `503`
+(`needs_sign_in`), because there is no anonymous artifacts. These settings are read from the file when the
 server starts. Quotas, retention and immutable tags are not here: they are policies kept in the database, set
-per installation, Flight or repository (`launchway registry policy set`).
+per installation, Repository or repository (`launchway registry policy set`).
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `registry.enabled` | boolean | `true` | Turn the Depot off with `false`. Nothing is deleted |
-| `registry.public_url` | URL | `forge.public_url`, then the address a request came in on | The address clients push and pull at, without a path (`https://registry.example.com`); also the address pipelines' image steps use when they name no Depot |
-| `registry.fallback` | text | none | The Depot (a name your Stations' configuration lists, such as `harbor`) that the starter Flight plans push to when the Depot cannot serve here, which is when sign-in is off. Without it they do not push by default in that case, and the Sortie says why. A Depot named by the variable `registry` is used first |
+| `registry.enabled` | boolean | `true` | Turn the artifacts off with `false`. Nothing is deleted |
+| `registry.public_url` | URL | `forge.public_url`, then the address a request came in on | The address clients push and pull at, without a path (`https://registry.example.com`); also the address pipelines' image steps use when they name no artifacts |
+| `registry.fallback` | text | none | The artifacts (a name your runners' configuration lists, such as `harbor`) that the starter pipeline templates push to when the artifacts cannot serve here, which is when sign-in is off. Without it they do not push by default in that case, and the Flight says why. An artifacts named by the variable `registry` is used first |
 | `registry.allow_insecure_http` | boolean | `false` | Accept a password or token over plain HTTP from any address; otherwise only a loopback listener does |
 | `registry.max_blob_mib` | whole number | `10240` | The largest layer or blob accepted, in MiB |
 | `registry.max_manifest_kib` | whole number | `4096` | The largest manifest accepted, in KiB |
-| `registry.default_quota_gib` | whole number | `20` | What a Flight may store when no policy says otherwise, in GiB; `-1` for no quota. Each distinct blob is counted once |
+| `registry.default_quota_gib` | whole number | `20` | What a Repository may store when no policy says otherwise, in GiB; `-1` for no quota. Each distinct blob is counted once |
 | `registry.requests_per_minute` | whole number | `3000` | The most requests one caller makes in a minute; `-1` for no cap |
-| `registry.max_repositories_per_project` | whole number | `500` | The most repositories a Flight may have |
+| `registry.max_repositories_per_project` | whole number | `500` | The most repositories a Repository may have |
 | `registry.max_tags_per_repository` | whole number | `5000` | The most tags a repository may have |
 | `registry.gc_grace` | text | `1h` | How old an unreferenced blob must be before garbage collection removes it, so a push in progress is never collected. At least `1m` |
 | `registry.maintain_every` | text | `6h` | How often retention rules are applied and garbage is collected; `off` turns the schedule off (`launchway registry gc` still works). At least `1m` |
@@ -593,10 +593,10 @@ Limits on what the server keeps of security findings (SARIF) and SBOMs. `0` mean
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `findings.max_upload_mib` | whole number | `32` | MiB of SARIF files accepted per step attempt. At most 1024 |
-| `findings.max_per_run` | whole number | `20000` | Findings one Sortie keeps; beyond it, only the counts |
-| `findings.max_per_project` | whole number | `500000` | Findings a Flight keeps, the oldest runs' removed first. At least `max_per_run` |
-| `findings.max_components_per_run` | whole number | `20000` | SBOM components one Sortie keeps for searching |
-| `findings.max_components_per_project` | whole number | `1000000` | SBOM components a Flight keeps. At least `max_components_per_run` |
+| `findings.max_per_run` | whole number | `20000` | Findings one Flight keeps; beyond it, only the counts |
+| `findings.max_per_project` | whole number | `500000` | Findings a Repository keeps, the oldest runs' removed first. At least `max_per_run` |
+| `findings.max_components_per_run` | whole number | `20000` | SBOM components one Flight keeps for searching |
+| `findings.max_components_per_project` | whole number | `1000000` | SBOM components a Repository keeps. At least `max_components_per_run` |
 | `findings.max_sbom_mib` | whole number | `64` | MiB of a step's SBOM files read to summarize them. At most 1024 |
 
 ## Loops
@@ -611,9 +611,9 @@ Limits on what the server keeps of security findings (SARIF) and SBOMs. `0` mean
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `schedules.enabled` | boolean | `true` | `false` turns every Flight's schedules off (a Flight's own setting wins). While off, firings are recorded as skipped and are not caught up later |
+| `schedules.enabled` | boolean | `true` | `false` turns every Repository's schedules off (a Repository's own setting wins). While off, firings are recorded as skipped and are not caught up later |
 
-## Airfields {#environments}
+## Environments {#environments}
 
 `environments` lists where [launch (deploy) steps](pipeline.md#kind-deploy) may deploy. Without any, deploy
 steps are refused. Checked when the server starts.
@@ -622,54 +622,54 @@ steps are refused. Checked when the server starts.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `environments[].name` | name | required | Lower-case letters, digits and hyphens, at most 63, unique |
-| `environments[].target` | name | required | What launch Stations serve to reach it, in practice its cluster. Same rules as `name` |
-| `environments[].projects` | list of patterns | required | The Flights that may launch here, such as `web-*` |
-| `environments[].queue` | text | `newest` | `newest`: a Sortie waiting for the lock is skipped when a newer run of the same service starts waiting. `all`: they launch in turn |
+| `environments[].target` | name | required | What launch runners serve to reach it, in practice its cluster. Same rules as `name` |
+| `environments[].projects` | list of patterns | required | The Repositories that may launch here, such as `web-*` |
+| `environments[].queue` | text | `newest` | `newest`: a Flight waiting for the lock is skipped when a newer run of the same service starts waiting. `all`: they launch in turn |
 | `environments[].protected` | boolean | `false` | The person who started a run may not promote or retry its deployment here, nor waive its launch gate, unless `approvals.allow_self` lets them approve their own runs |
-| `environments[].reviewers.users` | list of names | none | With `reviewers.groups`: who may acknowledge an Abort (emergency Return to base (rollback)) of this Airfield; when neither is given, any operator of the Flight other than the person who asked for it (unless `approvals.allow_self` lets them) |
-| `environments[].reviewers.groups` | list of names | none | Groups whose members may acknowledge an Abort of this Airfield |
-| `environments[].emergency_rollback` | `allow` or `require_approval` | the installation's | Overrides `approvals.emergency_rollback` for this Airfield |
-| `environments[].write_back.repo` | `owner/name` | none | A GitOps repository hosted by this Launchway that the Airfield's launch steps write to with a credential of their own (nothing stored). Without `write_back` they use the deploy Station's configured credentials. See [GitOps write-back](../guide/gitops-write-back.md) |
-| `environments[].write_back.mode` | `direct` or `pull_request` | required with `write_back` | `direct`: the step pushes to the branch, and a pipeline writer rule of the repository admits its Flight for exactly the files it may write. `pull_request`: the step pushes a branch of its own and opens a pull request |
+| `environments[].reviewers.users` | list of names | none | With `reviewers.groups`: who may acknowledge an emergency rollback (emergency roll back (rollback)) of this environment; when neither is given, any operator of the Repository other than the person who asked for it (unless `approvals.allow_self` lets them) |
+| `environments[].reviewers.groups` | list of names | none | Groups whose members may acknowledge an emergency rollback of this environment |
+| `environments[].emergency_rollback` | `allow` or `require_approval` | the installation's | Overrides `approvals.emergency_rollback` for this environment |
+| `environments[].write_back.repo` | `owner/name` | none | A GitOps repository hosted by this Launchway that the environment's launch steps write to with a credential of their own (nothing stored). Without `write_back` they use the deploy runner's configured credentials. See [GitOps write-back](../guide/gitops-write-back.md) |
+| `environments[].write_back.mode` | `direct` or `pull_request` | required with `write_back` | `direct`: the step pushes to the branch, and a pipeline writer rule of the repository admits its Repository for exactly the files it may write. `pull_request`: the step pushes a branch of its own and opens a pull request |
 | `environments[].write_back.merge` | `auto` or `person` | `auto` | `pull_request` only: `auto` merges the pull request itself as soon as the repository's merge rules are met; `person` waits for a person to merge it |
 | `environments[].write_back.method` | `merge`, `squash` or `rebase` | the repository's default | `pull_request` only: how the pull request is merged |
 | `environments[].min_approvals` | whole number | `0` | With `protected: true`: the fewest distinct approvals an approval step that guards a deployment here needs, 1 to 5, whatever its pipeline's `approvers.count` says |
 
-## Ramps (Station (runner) pools) {#runner-pools}
+## Runner pools {#runner-pools}
 
-`runner_pools` gives Stations pools. A **launch** pool has targets, and its Stations take launch work
-for them, with the pool's own token or enrolled with a join token. A **build** pool serves Flights
-(and optionally only some events), and its Stations enrol with join tokens. The build pool named
-`default` is the pool of the shared Station token: without it listed, it serves every Flight that no
+`runner_pools` gives runners pools. A **launch** pool has targets, and its runners take launch work
+for them, with the pool's own token or enrolled with a join token. A **build** pool serves Repositories
+(and optionally only some events), and its runners enrol with join tokens. The build pool named
+`default` is the pool of the shared runner token: without it listed, it serves every Repository that no
 other build pool serves; list it to limit what it serves or to require identities. See
-[Stations on other machines and clusters](../guide/runner-identity.md). Checked when the server
+[runners on other machines and clusters](../guide/runner-identity.md). Checked when the server
 starts.
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `runner_pools[].name` | text | required | Unique |
-| `runner_pools[].kind` | text | `deploy` | `deploy` (serves targets) or `build` (serves Flights) |
-| `runner_pools[].token_env` | variable name | | A launch pool's token, from an environment variable. Exactly one of `token_env` or `token_file`, unless `require_identity` is set (then neither). At least 32 characters, different from every other pool's and from the shared Station token. A build pool has none: its Stations enrol with join tokens |
+| `runner_pools[].kind` | text | `deploy` | `deploy` (serves targets) or `build` (serves Repositories) |
+| `runner_pools[].token_env` | variable name | | A launch pool's token, from an environment variable. Exactly one of `token_env` or `token_file`, unless `require_identity` is set (then neither). At least 32 characters, different from every other pool's and from the shared runner token. A build pool has none: its runners enrol with join tokens |
 | `runner_pools[].token_file` | path | | Or from a file |
-| `runner_pools[].targets` | list | required for a launch pool | Targets its Stations may serve; each must be some Airfield's `target` |
-| `runner_pools[].projects` | list of patterns | required for a build pool (`["*"]` for all) | Flights a build pool's Stations take work for. The pool named `default` may leave it out |
+| `runner_pools[].targets` | list | required for a launch pool | Targets its runners may serve; each must be some environment's `target` |
+| `runner_pools[].projects` | list of patterns | required for a build pool (`["*"]` for all) | Repositories a build pool's runners take work for. The pool named `default` may leave it out |
 | `runner_pools[].events` | list | every event | A build pool: only runs started this way, such as `push` or `manual`, and not, say, pull requests |
-| `runner_pools[].require_identity` | boolean | `false` | Refuse shared tokens: only Stations enrolled with a join token for the pool serve it. For the pool named `default` (the build pool of the shared Station token), refuse the shared token; turn the built-in Station off first |
-| `runner_pools[].release_first` | boolean | `false` | For a build pool: give a step on the release lane (a Launch, a rollout, or a step that follows an approval) a Station before a build step, except builds that have waited longer than `queues.release_first_max_wait`. See [Fast start](/guide/fast-start) |
+| `runner_pools[].require_identity` | boolean | `false` | Refuse shared tokens: only runners enrolled with a join token for the pool serve it. For the pool named `default` (the build pool of the shared runner token), refuse the shared token; turn the built-in runner off first |
+| `runner_pools[].release_first` | boolean | `false` | For a build pool: give a step on the release lane (a Launch, a rollout, or a step that follows an approval) a runner before a build step, except builds that have waited longer than `queues.release_first_max_wait`. See [Fast start](/guide/fast-start) |
 
-## Station administration {#runner-administration}
+## Runner administration {#runner-administration}
 
 <!-- keys: server -->
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `runner_admin` | text | `admin` | The role needed on every Flight to manage Stations: make join tokens, and revoke and rotate Stations. `admin`, `operator` or `none` (managing Stations over the API and the web UI is off) |
+| `runner_admin` | text | `admin` | The role needed on every Repository to manage runners: make join tokens, and revoke and rotate runners. `admin`, `operator` or `none` (managing runners over the API and the web UI is off) |
 
 ## Verification
 
 `verification.sources` names the health sources that [verify steps](../guide/verification.md) may
-read. Every server lists the same ones. Where each is and its credentials are in the launch Stations'
-configuration (`health_sources`, see [Station configuration](runner-config.md#health-sources)).
+read. Every server lists the same ones. Where each is and its credentials are in the launch runners'
+configuration (`health_sources`, see [runner configuration](runner-config.md#health-sources)).
 Unset, verify steps are refused.
 
 <!-- keys: server -->
@@ -677,11 +677,11 @@ Unset, verify steps are refused.
 |---|---|---|---|
 | `verification.sources[].name` | name | required | What pipelines call the source |
 | `verification.sources[].type` | text | required | `prometheus`, `loki`, `clickhouse`, `elasticsearch`, `opensearch`, `postgres`, `http` or `check` |
-| `verification.sources[].projects` | list of patterns | none | The Flights that may use it |
+| `verification.sources[].projects` | list of patterns | none | The Repositories that may use it |
 
 ## AI models
 
-`ai` is the Depot of models that `ai` steps, verifications and **Explain** may use. Nothing is
+`ai` is the artifacts of models that `ai` steps, verifications and **Explain** may use. Nothing is
 sent to any model unless one is listed here. See [AI models](../guide/ai.md).
 
 <!-- keys: server -->
@@ -691,14 +691,14 @@ sent to any model unless one is listed here. See [AI models](../guide/ai.md).
 | `ai.models[].provider` | text | required | `anthropic` (the Messages API), or `openai` for any OpenAI-compatible chat completions server (Ollama, vLLM, LM Studio) |
 | `ai.models[].model` | text | required | The provider's model id, without spaces, such as `claude-sonnet-5-5` or `qwen3:8b` |
 | `ai.models[].endpoint` | URL | `https://api.anthropic.com` for `anthropic`; required for `openai` | The base URL, `http` or `https`, without a query or a user name |
-| `ai.models[].key.store` | name | | Where the API key is kept: a secret store of the Station that makes the call (and of `ai.secrets` on a server). A reference, never a value. Required for `api.anthropic.com`; a local server may need none |
+| `ai.models[].key.store` | name | | Where the API key is kept: a secret store of the runner that makes the call (and of `ai.secrets` on a server). A reference, never a value. Required for `api.anthropic.com`; a local server may need none |
 | `ai.models[].key.key` | text | | The key in the store |
 | `ai.models[].key.field` | text | | The field of the key |
-| `ai.models[].projects` | list of patterns | none | The Flights that may use the model. Empty means none |
+| `ai.models[].projects` | list of patterns | none | The Repositories that may use the model. Empty means none |
 | `ai.models[].max_tokens` | whole number | `4096` | Output cap per call, 1 to 128000 |
 | `ai.models[].max_input_bytes` | whole number | `262144` | Bytes of instructions and prompt per call, at most 8 MiB |
 | `ai.models[].calls_per_run` | whole number | `20` | Calls one run may make, 1 to 1000 |
-| `ai.models[].tokens_per_day` | whole number | `0` | Tokens (input and output) a Flight may use a day. `0` means no limit |
+| `ai.models[].tokens_per_day` | whole number | `0` | Tokens (input and output) a Repository may use a day. `0` means no limit |
 | `ai.models[].timeout` | duration | `2m` | One call, retries included, at most `15m` |
 | `ai.models[].effort` | text | the model's own | `anthropic` only: `low`, `medium`, `high`, `xhigh` or `max` |
 | `ai.models[].stream` | boolean | stream when a call may write over 16000 tokens | Whether calls stream their answer |
@@ -712,8 +712,8 @@ sent to any model unless one is listed here. See [AI models](../guide/ai.md).
 | `ai.models[].price.long_input_tokens` | whole number | `0` | Above this many input tokens in one call, the long prices apply to the whole call. `0` means no separate prices |
 | `ai.models[].price.long_input_per_mtok` | number | | The long-prompt input price |
 | `ai.models[].price.long_output_per_mtok` | number | | The long-prompt output price |
-| `ai.secrets.<name>.type` | text | required | The server's own secret stores, for the keys of models the server calls itself (only to explain a failed step); Stations read keys from their own. Same types and settings as [`secrets`](runner-config.md#secrets): `env`, `file` or `vault`. Without them the server explains only with models that need no key |
-| `ai.secrets.<name>.projects` | list of patterns | every Flight | As for Station secret stores |
+| `ai.secrets.<name>.type` | text | required | The server's own secret stores, for the keys of models the server calls itself (only to explain a failed step); runners read keys from their own. Same types and settings as [`secrets`](runner-config.md#secrets): `env`, `file` or `vault`. Without them the server explains only with models that need no key |
+| `ai.secrets.<name>.projects` | list of patterns | every Repository | As for runner secret stores |
 | `ai.secrets.<name>.keys` | list of patterns | every key | |
 | `ai.secrets.<name>.dir` | directory | required for `file` | |
 | `ai.secrets.<name>.address` | URL | required for `vault` | |
@@ -757,12 +757,12 @@ refused too, because through the API they would read any repository the server's
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `egress.allow_local` | boolean | `false` | Allows repository addresses that are paths on this server or `file:` addresses. Bootstrap file only, never through the API. `examples/local.yaml` (`make run`) sets it |
-| `egress.allow` | list | none | Internal hosts (`git.internal`, `*.corp.internal`), addresses and ranges (`10.0.0.0/8`) the server may reach, such as a self-hosted Git server. Kept in the database: an administrator sets it in the Base settings, and the wizards offer to add the host that was refused |
+| `egress.allow` | list | none | Internal hosts (`git.internal`, `*.corp.internal`), addresses and ranges (`10.0.0.0/8`) the server may reach, such as a self-hosted Git server. Kept in the database: an administrator sets it in the Organization settings, and the wizards offer to add the host that was refused |
 
 ## History
 
 How long the change history of the configuration kept in the database is kept. By default all of it
-is, for ever. Like the other settings that moved, it is set in the Base settings once the
+is, for ever. Like the other settings that moved, it is set in the Organization settings once the
 database holds them.
 
 <!-- keys: server -->
@@ -780,13 +780,13 @@ Unset, there are no policies.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `policy.policies` | list | none | Policies written in this file. Mistakes are reported with this file's line |
-| `policy.waivers.allow` | text | `admin` | The role needed on a Flight to waive one of its policies' rules (on the Airfield too, for a launch rule): `admin`, `operator` or `none` |
+| `policy.waivers.allow` | text | `admin` | The role needed on a Repository to waive one of its policies' rules (on the environment too, for a launch rule): `admin`, `operator` or `none` |
 | `policy.waivers.max_days` | whole number | `30` | The longest a waiver may last, in days, 1 to 365. Checked when the server starts |
 | `policy.sources[].name` | name | required | Lower-case letters, digits and hyphens; unique, and not `config` |
 | `policy.sources[].library` | name | required | One of [`libraries`](#libraries) |
 | `policy.sources[].version` | text | required | A tag or a full commit id. A branch is refused (the source then fails closed) |
 | `policy.sources[].path` | path | `policies` | The directory of `*.yaml` policy files in the library. No `..` |
-| `policy.sources[].projects` | list of patterns | every Flight | The Flights it may govern |
+| `policy.sources[].projects` | list of patterns | every Repository | The Repositories it may govern |
 | `policy.sources[].refresh` | duration | `1m` | How often servers look at the version again. From `10s` to `168h` |
 | `policy.sources[].stale_after` | duration | `1h` | How long a version loaded earlier is used while the repository cannot be reached. From `10s` to `168h` |
 
@@ -809,14 +809,14 @@ policy:
 
 ## What next
 
-- [Station configuration](runner-config.md): executors, secret stores, image builders and launch
+- [runner configuration](runner-config.md): executors, secret stores, image builders and launch
   targets.
 - [Helm values](helm-values.md): the same settings when Launchway runs on Kubernetes.
 - [Back up, restore and upgrade](../howto/backup-restore-upgrade.md).
 
 ## Mail
 
-E-mail sent to people (a review asked of them, a mention, an approval waiting, a credential about to expire). A setting of the Base; unset, no mail is sent and people still have their inbox. See [Notifications for people](../guide/notifications-for-people.md).
+E-mail sent to people (a review asked of them, a mention, an approval waiting, a credential about to expire). A setting of the Organization; unset, no mail is sent and people still have their inbox. See [Notifications for people](../guide/notifications-for-people.md).
 
 <!-- keys: server -->
 | Setting | Type | Default | What it does |
@@ -855,7 +855,7 @@ Who is told when an approval waits or something went wrong, and where. See [Noti
 | `notifications.channels[].secret.field` | text | | The field of the key |
 | `notifications.rules[].on` | list | required | The events: `approval.requested`, `run.failed`, `deployment.succeeded`, `deployment.failed`, `deployment.rolled_back`, `rollback.needs_review`, `step.waiting_long`, `release.published`, `release.promoted`, `release.returned`, `freeze.started` |
 | `notifications.rules[].to` | list | required | The names of the channels that get them |
-| `notifications.rules[].projects` | list of patterns | all | Only events of these Flights |
-| `notifications.rules[].environments` | list of patterns | all | Only events of these Airfields (deployments and Returns to base) |
+| `notifications.rules[].projects` | list of patterns | all | Only events of these Repositories |
+| `notifications.rules[].environments` | list of patterns | all | Only events of these environments (deployments and rolls back) |
 | `notifications.rules[].branches` | list of patterns | all | Only runs made from these branches |
 | `notifications.rules[].after` | duration | `1h` | For `step.waiting_long`: how long a step waits before it is reported, at least `1m` |

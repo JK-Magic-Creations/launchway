@@ -16,7 +16,7 @@ launchway repos fork-status you/shop                 # parent, forks, and how fa
 ```
 
 You need read access to the repository you fork, and the admin role on the path the fork will have
-(`owner/name`). An administrator of every Flight may fork anywhere; an installation that wants everyone to have
+(`owner/name`). An administrator of every Repository may fork anywhere; an installation that wants everyone to have
 a space of their own binds each person to `<their name>/*`. A token limited to repositories cannot fork: it is
 bound to the repositories it names, and a fork is a new one.
 
@@ -111,15 +111,15 @@ the target's commits.
 ### Pipelines of fork pull requests
 
 A pull request from a fork runs code nobody on the team has read. Its pipeline runs **restricted**, as
-described in [Pull-request trust](pull-request-trust.md): no secrets, no launches (so no lease on an Airfield), no
-saved caches, nothing pushed to the Depot, and the pipeline file of the **default branch**, not the one the pull
-request brings. The Station (runner) checks the pull request out from `refs/pull/N/head` in the target with the Sortie's
+described in [Pull-request trust](pull-request-trust.md): no secrets, no launches (so no lease on an environment), no
+saved caches, nothing pushed to the artifacts, and the pipeline file of the **default branch**, not the one the pull
+request brings. The runner checks the pull request out from `refs/pull/N/head` in the target with the Flight's
 read credential for the target; it has no credential for the fork and cannot see the fork's other branches.
 
 A **first-time contributor's** pull request does not run at all until a person with write access to the
 target approves it: `launchway pr approve-run N` (or the API or MCP tool). The approval is for the head as it
 is then; a new push waits again. An author who already has a pull request merged in the target needs no
-approval. Approving lets it run restricted; **Run with secrets** is a separate decision, made on the Sortie.
+approval. Approving lets it run restricted; **Run with secrets** is a separate decision, made on the Flight.
 
 ## Reference
 
@@ -128,6 +128,6 @@ approval. Approving lets it run restricted; **Run with secrets** is a separate d
   `GET` and `PUT /api/v1/owners/{owner}/fork-settings` (see the [HTTP API](../reference/http-api.md)).
 - MCP: `fork_repository`, `list_forks`, `get_fork_status`, `sync_fork`, `fork_settings`, `create_pull_request`
   (with `head` as `owner:branch`), `set_maintainer_edits`, `approve_pull_run`.
-- Logbook: `repository.fork`, `repository.sync`, `owner.fork_settings`, `pull.create`, `pull.maintainer_edits`,
+- Audit log: `repository.fork`, `repository.sync`, `owner.fork_settings`, `pull.create`, `pull.maintainer_edits`,
   `pull.approve_run`.
 - Not built yet: the Fork button and fork line in the web interface, and "from fork" on the pull request page.

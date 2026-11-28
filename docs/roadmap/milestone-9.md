@@ -125,7 +125,7 @@ Addresses, names, ports, protocols, counts and timings only, kept for a time you
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Radar shows requests, errors and latency from the edge to the workload for the stable and the new version separately, during a Launch and after it. Built from sources the team already has (metrics store, gateway, mesh, load balancer, edge provider), read through the guarded query layer. Where requests are not labeled by version, the view says so and proposes the label as a change. A step with no source is drawn dotted and given no number.
+Monitoring shows requests, errors and latency from the edge to the workload for the stable and the new version separately, during a Launch and after it. Built from sources the team already has (metrics store, gateway, mesh, load balancer, edge provider), read through the guarded query layer. Where requests are not labeled by version, the view says so and proposes the label as a change. A step with no source is drawn dotted and given no number.
 
 **Depends on:** The request path; Signal sources
 
@@ -233,7 +233,7 @@ Rate limiting, signs of abuse and stability signals in the same view as the traf
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Inject delays and errors on one connection, with a bound and an automatic stop. It shares its safety rules with Drills.
+Inject delays and errors on one connection, with a bound and an automatic stop. It shares its safety rules with chaos tests.
 
 **Depends on:** Chaos authorization and safety.
 
@@ -351,7 +351,7 @@ An assistant helps send only certain clients, headers or a mirror of traffic to 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Request metrics for each subset become proofs, so a Pathfinder for one group of clients is judged on that group. It uses the same proof verdicts as everywhere else. Subsets are sticky by default, each is compared with the same kind of clients on the stable version over the same minutes, and where requests cannot be told apart the proof says so and falls back to the whole-service comparison, never to a pass. A fail in any subset returns the whole Launch with the subset named, and the page shows exposure in one number.
+Request metrics for each subset become proofs, so a canary for one group of clients is judged on that group. It uses the same proof verdicts as everywhere else. Subsets are sticky by default, each is compared with the same kind of clients on the stable version over the same minutes, and where requests cannot be told apart the proof says so and falls back to the whole-service comparison, never to a pass. A fail in any subset returns the whole Launch with the subset named, and the page shows exposure in one number.
 
 **Depends on:** Route a subset of clients or requests
 

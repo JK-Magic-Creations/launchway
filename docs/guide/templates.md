@@ -57,12 +57,12 @@ history. A value that fails its pattern, a variable with no value and no default
 does not declare is refused (`400`), and a refused use leaves no repository behind.
 
 A template can carry a pipeline file (`.launchway/pipeline.yaml`), owners files and anything else a repository
-has, so a new repository arrives with a working path to production. It cannot carry an Airfield setup yet.
+has, so a new repository arrives with a working path to production. It cannot carry an environment setup yet.
 
 ## Reference
 
 - API: `GET /api/v1/repositories/{owner}/{name}/template`, `POST .../generate`
   (see the [HTTP API](../reference/http-api.md)).
 - MCP: `get_template`, `use_template`, `fork_settings` (with `template`).
-- Logbook: `repository.from_template`.
+- Audit log: `repository.from_template`.
 - Not built yet: the "Use this template" button in the web interface.

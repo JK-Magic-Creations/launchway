@@ -5,9 +5,9 @@ blocks, and this page says which to use for which job.
 
 | Building block | What it is | Limits |
 |---|---|---|
-| **API token** (a person's) | Made by a person in the browser ([Access](access.md)). Acts with that person's rights at the moment of use. | role, Flights, repositories, source addresses, expiry |
+| **API token** (a person's) | Made by a person in the browser ([Access](access.md)). Acts with that person's rights at the moment of use. | role, Repositories, repositories, source addresses, expiry |
 | **Service account's token** | The same token, but owned by a non-person account, made by an administrator. Survives people leaving. | the same, and never more than the account's role |
-| **Sortie credential** | Made by the server for one Sortie (run) and one repository. You never make or see it. | read-only, one repository, 30 minutes |
+| **Flight credential** | Made by the server for one Flight (run) and one repository. You never make or see it. | read-only, one repository, 30 minutes |
 | **Deploy key** | An SSH key for one repository ([Git over SSH](git-over-ssh.md)). | one repository, read-only unless write |
 
 Every token always expires (at most `auth.tokens.max_days`, 365 by default).
@@ -17,7 +17,7 @@ Every token always expires (at most `auth.tokens.max_days`, 365 by default).
 A token may name hosted repositories (`acme/shop`, or `acme/*` for every repository of one owner)
 and an access level, `read` or `write`. **Such a token can do nothing else**: it reaches those
 repositories over HTTPS Git and the repository API, lists only those, and is refused everywhere
-else (Flights, Sorties, the Depot (registry), the Logbook, tokens, people), whatever its owner may do.
+else (Repositories, Flights, the artifacts (registry), the audit log, tokens, people), whatever its owner may do.
 
 The rules, exactly:
 
@@ -25,7 +25,7 @@ The rules, exactly:
   rename, and stops covering it when it is deleted (a repository made again under the name is not
   covered). `acme/*` is every repository whose owner is exactly `acme`, now and later; it never
   reaches `acme-other/x`.
-- A repository limit cannot be combined with Flight patterns; make two tokens.
+- A repository limit cannot be combined with Repository patterns; make two tokens.
 - Most restrictive wins: on a listed repository the token has the **lowest** of: your role there,
   the token's role limit (if any), and its access level (`read` is viewer, `write` is operator).
   A repository token never has administrator rights over a repository.
@@ -35,7 +35,7 @@ The rules, exactly:
 
 `source_ranges` lists CIDR ranges (`203.0.113.0/24`, `2001:db8::/32`) or single addresses. A request
 from anywhere else is refused with `403` and a sentence naming the ranges, and the refusal is
-recorded in the Logbook under the token's name.
+recorded in the audit log under the token's name.
 
 The address is the one Launchway sees. Behind a proxy that is only meaningful if you tell Launchway
 which proxies to believe, with `server.trusted_proxies` (see [Access](access.md#behind-a-reverse-proxy)):
@@ -84,8 +84,8 @@ launchway service-accounts token ci-shop --name build --repo acme/shop --access 
 
 ## A pipeline on a repository hosted here
 
-When a Flight's repository address is one of this installation's own repositories, nothing needs
-configuring: no token, no environment variable on servers or Stations, no egress rule, no internal
+When a Repository's repository address is one of this installation's own repositories, nothing needs
+configuring: no token, no environment variable on servers or runners, no egress rule, no internal
 address.
 
 The rule: the address is the installation's own when it is, exactly, the address Launchway gives for
@@ -94,11 +94,11 @@ other Git hosts use), or the SSH address, each with or without `.git` or a trail
 and host compared without regard to case. A look-alike on another host is another repository.
 
 - **Servers** read the repository from their own storage: no network, no credential.
-- **Stations** are handed, when they lease a job, a read-only credential made for that repository and
+- **Runners** are handed, when they lease a job, a read-only credential made for that repository and
   that run (30 minutes), and clone through the server they already talk to, at
   `<the server address the Station uses>/git/owner/name.git`. No new address or egress rule is
-  needed on a Station that already reaches its server. The credential cannot push and cannot read
+  needed on a runner that already reaches its server. The credential cannot push and cannot read
   any other repository.
 
-Settings you already made (`GIT_CONFIG_*` environment variables on a Station) keep working: they are
-added to, not replaced. Shared libraries hosted here are treated the same way: servers read them from their own storage and a Station is handed a read-only credential for each, bound to that library and that run, so a pipeline that uses a hosted library needs nothing configured either.
+Settings you already made (`GIT_CONFIG_*` environment variables on a runner) keep working: they are
+added to, not replaced. Shared libraries hosted here are treated the same way: servers read them from their own storage and a runner is handed a read-only credential for each, bound to that library and that run, so a pipeline that uses a hosted library needs nothing configured either.

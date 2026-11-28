@@ -13,11 +13,11 @@ in any other language implements it directly. The current version is **1**.
 | Scalar inputs | `LAUNCHWAY_WITH_<NAME>` | string, number and boolean inputs as text |
 | Outputs | write the file named by `LAUNCHWAY_STEP_OUTPUTS` | one JSON object, `{"key":value,...}` |
 | Results | append to the file named by `LAUNCHWAY_STEP_RESULTS` | one JSON object per line |
-| Cargo (artifacts) | files in the directory `LAUNCHWAY_STEP_ARTIFACTS` | kept as the Cargo named `step` |
+| Artifacts | files in the directory `LAUNCHWAY_STEP_ARTIFACTS` | kept as the artifacts named `step` |
 | Reports | files in `LAUNCHWAY_STEP_REPORTS` | SARIF (`*.sarif`) and JUnit XML (`*.xml`) |
 | Secrets | `{"secret":"ENV_NAME"}` in the inputs | the value is in that environment variable |
 
-Also set: `LAUNCHWAY_STEP_CONTRACT` (the version the Station speaks), `LAUNCHWAY_STEP_NAME`,
+Also set: `LAUNCHWAY_STEP_CONTRACT` (the version the runner speaks), `LAUNCHWAY_STEP_NAME`,
 `LAUNCHWAY_STEP_DIR` (the step's code) and `LAUNCHWAY_WORKSPACE` (the checkout). The step starts in its own
 directory.
 
@@ -32,8 +32,8 @@ JSON), and the [manifest](step-manifest.md) says each one's type.
 |---|---|---|
 | `summary` | `markdown` | A summary on the step's page, shown through the product's sanitizing Markdown renderer |
 | `annotation` | `file`, `line`, `level` (`note`, `warning`, `error`), `message` | A note on a line of a file of the workspace |
-| `finding` | `rule`, `severity` (`critical`, `high`, `medium`, `low`), `file`, `line`, `message` | A finding in the Sortie's findings, as if a scanner had reported it |
-| `test` | `name`, `status` (`passed`, `failed`, `skipped`), `suite`, `duration_ms`, `message` | A test result, in the Sortie's tests |
+| `finding` | `rule`, `severity` (`critical`, `high`, `medium`, `low`), `file`, `line`, `message` | A finding in the Flight's findings, as if a scanner had reported it |
+| `test` | `name`, `status` (`passed`, `failed`, `skipped`), `suite`, `duration_ms`, `message` | A test result, in the Flight's tests |
 | `mask` | `value` | The value is hidden in everything Launchway records from then on |
 | `needs_person` | `message` | The question to put to a person; goes with exit code 65 |
 
@@ -55,8 +55,8 @@ did not, it fails with "the step broke the contract".
 
 ## The trust boundary
 
-Launchway reads **nothing** from what a step prints. Results, outputs and Cargo are read only from the
-files above, which the Station creates for this attempt and gives to the step alone. An ordinary log
+Launchway reads **nothing** from what a step prints. Results, outputs and artifacts are read only from the
+files above, which the runner creates for this attempt and gives to the step alone. An ordinary log
 line, even one that looks like a result, is only a log line. A program the step starts, such as a build tool, can reach the
 files only if the step lets it: the variables it inherits hold their paths. The kits give a way to start a
 tool without them (`lwstep.Environ()`, `launchway_step.environ()`, `environ()` and `lw_run_tool`), and the step
@@ -66,9 +66,9 @@ summary only through a sanitizing renderer.
 
 ## Versions
 
-A manifest names the contract version it was written for (`contract: 1`). A Station accepts every version
+A manifest names the contract version it was written for (`contract: 1`). A runner accepts every version
 from the oldest it supports to the one it speaks, and refuses a newer one, naming it. The inputs file
-repeats the version, so a kit can refuse a Station that is newer than it knows.
+repeats the version, so a kit can refuse a runner that is newer than it knows.
 `launchway step test` checks a step against the contract and tells what it found: an output that is not
 declared or of the wrong type, a result on the wrong channel, an exit code the contract reserves, and, when the
 step runs without a sandbox, files it changed that its manifest does not list under `permissions.write`.

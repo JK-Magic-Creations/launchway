@@ -11,10 +11,10 @@ or started when you did not expect it, the event log says why, in words.
 | `pull_request` | A pull request was opened or its head moved |
 | `schedule` | A schedule fired |
 | `webhook` | A webhook trigger was called |
-| `event_source` | An event source of the Flight (codebase) received a call (see [Event sources](event-sources.md)) |
-| `manual` | A person, a token or an agent started a Sortie (run), or re-ran one |
-| `run_result` | Another Flight's run ended (see [Triggers on results](result-triggers.md)) |
-| `launch_result` | Another Flight's launch ended (see [Triggers on results](result-triggers.md)) |
+| `event_source` | An event source of the Repository received a call (see [Event sources](event-sources.md)) |
+| `manual` | A person, a token or an agent started a Flight (run), or re-ran one |
+| `run_result` | Another Repository's run ended (see [Triggers on results](result-triggers.md)) |
+| `launch_result` | Another Repository's launch ended (see [Triggers on results](result-triggers.md)) |
 
 Each event records when it arrived, whether its sender was **verified** (a signed webhook is; a call with a wrong
 signature is recorded too, as not verified), a one-line summary, the ref and commit it was about, and a small
@@ -24,7 +24,7 @@ at 16 KiB. Do not put a secret in a payload on purpose: the removal is a safety 
 
 ## Decisions
 
-An event is judged against each trigger that could start a Sortie. Each judgment is a **decision** with a sentence
+An event is judged against each trigger that could start a Flight. Each judgment is a **decision** with a sentence
 saying why:
 
 | Decision | Meaning | Example reason |
@@ -40,12 +40,12 @@ saying why:
 | `error` | The pipeline or the request has problems | `the pipeline file has problems` |
 
 A start is written in the same transaction as the run it started, so an event that says `started` always has its
-run, and a Sortie started by anything has an event. An event that was refused or filtered is written on its own.
+run, and a Flight started by anything has an event. An event that was refused or filtered is written on its own.
 The guarantee for every event and trigger is **one start, or one recorded reason**, however many servers run.
 
 ## Reading the log
 
-The **Events** page under Activity lists events newest first with filters (source, decision, verified, Flight) and
+The **Events** page under Activity lists events newest first with filters (source, decision, verified, Repository) and
 opens one to show its payload, its decisions and the runs it started. From the command line:
 
 ```sh
@@ -53,15 +53,15 @@ launchway events list --project payments --decision filtered
 launchway events show evt_0f3a...
 ```
 
-You see the events of the Flights you may read. The same data is `GET /api/v1/events` and the MCP tool `list_events`.
-The newest 5000 events of each Flight are kept, and only the newest 200 that were not verified (anyone can send those).
+You see the events of the Repositories you may read. The same data is `GET /api/v1/events` and the MCP tool `list_events`.
+The newest 5000 events of each Repository are kept, and only the newest 200 that were not verified (anyone can send those).
 
 ## Replay
 
-An operator of a Flight can **replay** an event: the same run is started again, at the same commit and with the same
+An operator of a Repository can **replay** an event: the same run is started again, at the same commit and with the same
 inputs, as a new event that points back to the first. Replaying is for "start what that event should have started"
 after you fixed the cause. It is a manual start in every other way: the pipeline's lane and limits apply, and the
-Logbook records `event.replay` with your name and the event.
+Audit log records `event.replay` with your name and the event.
 
 An event whose sender was not verified cannot be replayed, and neither can one that has nothing to repeat. The page
 says which, and what to do instead.

@@ -2,7 +2,7 @@
 
 Prove a new version where real users are not, and only then let them reach it.
 
-The safe order for a Pathfinder (canary) or blue-green delivery is: start the new pods, call them through an address
+The safe order for a canary or blue-green delivery is: start the new pods, call them through an address
 real users do not use, and give the new version weight only after those calls passed. Launchway does this
 with keys it already has, and warns when a pipeline would do it the other way round.
 
@@ -47,13 +47,13 @@ steps:
 ```
 
 The rollout itself starts at 0% in the repository: its first steps are `setWeight: 0` and a `pause: {}` (or,
-for blue-green, `autoPromotionEnabled: false`), and its Pathfinder or preview Service exists. While it waits there,
+for blue-green, `autoPromotionEnabled: false`), and its canary or preview Service exists. While it waits there,
 the Launch page says **0% of real traffic; testing through** the Service. `until: paused` makes the launch
 step end at that pause; the verify step makes its calls; only the step that needs it promotes.
 
 The calls are the built-in health check: N calls at a rate (`every`), each with assertions on status
 (`status`), body (`body_contains`, `json`) and speed (`max_latency`), and the share that must pass
-(`success`). The launch Station (runner) makes them itself; no load tool is used. The Launch page's **Traffic and
+(`success`). The launch runner makes them itself; no load tool is used. The Launch page's **Traffic and
 tests** tab shows every call that failed with its status, latency and a short, redacted excerpt of what
 came back. For a heavier test, a rollout's analysis can run a Job (a push test), and its output is shown
 under the Job.

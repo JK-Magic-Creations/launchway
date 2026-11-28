@@ -2,9 +2,9 @@
 
 This page describes every `launchway` command, subcommand and flag, with defaults, environment variables, exit codes and an example of each. It is for anyone who runs Launchway from a terminal or a script.
 
-> **Verified** on 2026-11-19 against commit f717337: every command was run from a binary built with `make web build`, against a local server on `127.0.0.1` started from a configuration like `examples/local.yaml` and the `make demo` repositories, first without sign-in and then with OpenID Connect sign-in (a test provider) and real API tokens; the help texts and exit codes below are copied from those Sorties (runs). **Not verified:** the Kubernetes flags (`--k8s-*`), `--images-config`, `--secrets-config`, `--health-listen`, a launch Station (`runner --config` with a `deploy:` section) and `login` reading a token typed at a terminal.
+> **Verified** on 2026-11-19 against commit f717337: every command was run from a binary built with `make web build`, against a local server on `127.0.0.1` started from a configuration like `examples/local.yaml` and the `make demo` repositories, first without sign-in and then with OpenID Connect sign-in (a test provider) and real API tokens; the help texts and exit codes below are copied from those Flights (runs). **Not verified:** the Kubernetes flags (`--k8s-*`), `--images-config`, `--secrets-config`, `--health-listen`, a launch runner (`runner --config` with a `deploy:` section) and `login` reading a token typed at a terminal.
 
-One binary does everything: the server, Stations, local runs and the API client.
+One binary does everything: the server, runners, local runs and the API client.
 
 ```text
 launchway server   [--config launchway.yaml]   run the server, its web UI and a built-in runner
@@ -13,7 +13,7 @@ launchway runner   --server URL --join J      enrol a runner with a join token, 
 launchway runner   --server URL --token T     run a runner with the shared token (no identity)
 launchway run      [--file F] [--executor E]  run this directory's pipeline on this machine
 launchway validate [file] [--project P]       check a pipeline file, or every pipeline file
-launchway pipelines FLIGHT [--ref B]          the pipeline files of a Flight's repository, and their problems
+launchway pipelines REPOSITORY [--ref B]          the pipeline files of a Flight's repository, and their problems
 launchway graph    [file]                     print a pipeline's graph as JSON
 launchway login    --server URL               store an API token for a server
 launchway runs     start|list|show|logs|cancel|lanes|resume|rerun  start, follow and re-run runs on a server
@@ -48,16 +48,16 @@ launchway version
 
 ## squadrons
 
-Friendly aliases over the same routes the web pages use. A Squadron's permanent name is `unit` and a Flight's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Squadrons and Flights](../guide/squadrons-and-flights.md).
+Friendly aliases over the same routes the web pages use. A Project's permanent name is `unit` and a Repository's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Projects and Repositories](../guide/squadrons-and-flights.md).
 
 ```text
 launchway squadrons list [--json]
 launchway squadrons create NAME [--display-name TEXT] [--description TEXT]
 launchway squadrons show NAME [--json]
 launchway squadrons candidates [--query TEXT] [--connection NAME]
-launchway squadrons add-flight NAME (--repository PATH | --repo ADDRESS) [--name FLIGHT] [--branch B]
-launchway squadrons move FLIGHT... (--to SQUADRON | --unfile) [--preview] [--comment TEXT]
-launchway squadrons organize [--apply] [--group NAME=FLIGHT,FLIGHT ...] [--undo FILE]
+launchway squadrons add-flight NAME (--repository PATH | --repo ADDRESS) [--name REPOSITORY] [--branch B]
+launchway squadrons move REPOSITORY... (--to PROJECT | --unfile) [--preview] [--comment TEXT]
+launchway squadrons organize [--apply] [--group NAME=REPOSITORY,REPOSITORY ...] [--undo FILE]
 ```
 
 ## Flags
@@ -68,12 +68,12 @@ Flags are written `--name value`, `--name=value`, `-name value` or `-name=value`
 
 | Code | Meaning |
 |---|---|
-| `0` | Success. For `runs start --wait`, the Sortie succeeded. For `run`, the local run succeeded. |
-| `1` | The Sortie failed (`runs start --wait`, `run`); or an error such as a configuration file that is not valid, a pipeline file with problems (`validate`, `graph`, `run`), or a Station that cannot start. |
+| `0` | Success. For `runs start --wait`, the Flight succeeded. For `run`, the local run succeeded. |
+| `1` | The Flight failed (`runs start --wait`, `run`); or an error such as a configuration file that is not valid, a pipeline file with problems (`validate`, `graph`, `run`), or a runner that cannot start. |
 | `2` | The command was written wrongly: an unknown command or flag, a missing argument, or not signed in. |
 | `3` | `runs start --wait`: the run was canceled. |
 | `4` | `login`, `config` and the commands that take its verbs, `runs`, `policy`, `waivers`, `mcp`, `verifications`, `health-sources`, `models`, `runners`, `step-resources`, `caches`, `registry`, `repos`: the server refused the request (including input values that do not fit, each named) or could not be reached. |
-| `5` | `runs start --wait --timeout`: the time passed before the Sortie finished. The Sortie goes on. |
+| `5` | `runs start --wait --timeout`: the time passed before the Flight finished. The Flight goes on. |
 | `130` | `run`: interrupted twice with Ctrl-C. |
 
 ## Credentials
@@ -96,7 +96,7 @@ API tokens are made in the web UI, on the **API tokens** page, and start with `l
 
 ## launchway server
 
-Runs the server, its web UI and, unless the configuration turns it off, a built-in Station.
+Runs the server, its web UI and, unless the configuration turns it off, a built-in runner.
 
 ```text
 launchway server [--config FILE] [--listen ADDR] [--data DIR] [--ignore-database-config]
@@ -112,7 +112,7 @@ launchway server [--config FILE] [--listen ADDR] [--data DIR] [--ignore-database
 | Variable | Meaning |
 |---|---|
 | `LAUNCHWAY_DATABASE` | The database (SQLite path or `postgres://` URL), instead of `database:`. |
-| `LAUNCHWAY_RUNNER_TOKEN` | The Station token, instead of the one kept in the database. |
+| `LAUNCHWAY_RUNNER_TOKEN` | The runner token, instead of the one kept in the database. |
 
 On start it applies database migrations, then prints where it listens:
 
@@ -132,30 +132,30 @@ A server without sign-in refuses to listen on an address other than a loopback o
 launchway: refusing to listen on 0.0.0.0:8080 without sign-in.
 ```
 
-On `SIGINT` or `SIGTERM` it stops gracefully: `/readyz` answers `503` at once, it waits `server.drain_delay`, stops the built-in Station, and gives requests in flight up to 15 seconds. Steps in progress run again when a server starts. See [the server configuration](server-config.md).
+On `SIGINT` or `SIGTERM` it stops gracefully: `/readyz` answers `503` at once, it waits `server.drain_delay`, stops the built-in runner, and gives requests in progress up to 15 seconds. Steps in progress run again when a server starts. See [the server configuration](server-config.md).
 
 > [!WARNING]
-> Because a missing configuration file is not an error, a typo in `--config` starts a server with the defaults (no Flights (codebase), data in `./launchway-data`). Check the Flight count in the start-up message.
+> Because a missing configuration file is not an error, a typo in `--config` starts a server with the defaults (no Repositories, data in `./launchway-data`). Check the Repository count in the start-up message.
 
 ## launchway Station {#launchway-runner}
 
-Runs a Station on another machine. It connects out to the server; nothing connects to it.
+Runs a runner on another machine. It connects out to the server; nothing connects to it.
 
 ```text
 launchway runner --server URL --join JOIN_TOKEN [flags]
 launchway runner --server URL --token TOKEN [flags]
 ```
 
-With `--join`, the Station enrols once: it makes a key that never leaves it (`<data>/identity/key`), registers the public half, and gets a Station ID from the server. From then on it starts with neither `--join` nor `--token`, using its identity; the join token is used up. With `--token` it uses the shared Station token (or a deploy pool's token) and has no identity of its own. See [Stations on other machines and clusters](../guide/runner-identity.md).
+With `--join`, the runner enrols once: it makes a key that never leaves it (`<data>/identity/key`), registers the public half, and gets a runner ID from the server. From then on it starts with neither `--join` nor `--token`, using its identity; the join token is used up. With `--token` it uses the shared runner token (or a deploy pool's token) and has no identity of its own. See [runners on other machines and clusters](../guide/runner-identity.md).
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--server` | `LAUNCHWAY_SERVER`, then `server:` in `--config` | The server URL. Required. |
-| `--token` | `LAUNCHWAY_RUNNER_TOKEN` | The shared Station token, or a Ramp's token. Never read from the file. Give this or `--join`, not both; neither is needed once the Station is enrolled. |
-| `--join` | `LAUNCHWAY_JOIN` | A join token, to enrol this Station once and give it an identity of its own. Never read from the file. |
-| `--labels` | `labels:` in the file | Labels this Station has, separated by commas, such as `arm64,gpu`. |
-| `--config` | none | A YAML file of Station settings: the same keys as `runner:` in the server configuration, plus `server`, `name` and `data`. Unknown keys are refused. With a `deploy:` section the Station is a launch Station. |
-| `--name` | `name:` in the file, else the host name | The Station's name. Its ID is `runner-<name>`. |
+| `--token` | `LAUNCHWAY_RUNNER_TOKEN` | The shared runner token, or a runner pool's token. Never read from the file. Give this or `--join`, not both; neither is needed once the runner is enrolled. |
+| `--join` | `LAUNCHWAY_JOIN` | A join token, to enrol this runner once and give it an identity of its own. Never read from the file. |
+| `--labels` | `labels:` in the file | Labels this runner has, separated by commas, such as `arm64,gpu`. |
+| `--config` | none | A YAML file of runner settings: the same keys as `runner:` in the server configuration, plus `server`, `name` and `data`. Unknown keys are refused. With a `deploy:` section the runner is a launch runner. |
+| `--name` | `name:` in the file, else the host name | The runner's name. Its ID is `runner-<name>`. |
 | `--data` | `data:` in the file, else `launchway-runner` | The directory for workspaces. |
 | `--concurrency` | `concurrency:` in the file, else `2` | Steps to run at once. |
 | `--executor` | `executor:` in the file, else `auto` | `auto`, `container`, `podman`, `docker`, `host` or `kubernetes`. `auto` uses Podman or Docker if installed, otherwise the host. |
@@ -165,7 +165,7 @@ With `--join`, the Station enrols once: it makes a key that never leaves it (`<d
 | `--secrets-config` | none | A YAML file of secret stores, the same as `runner.secrets` in the server configuration. Replaces `secrets:` from `--config`. |
 | `--health-listen` | none | An address, such as `:8081`, to serve `/healthz` (the process is up), `/livez` (the loop that takes work polled within five minutes) and `/readyz` (the server answered within the last two minutes) on. |
 
-A flag wins over the Airfield (environment), which wins over the file, which wins over the default.
+A flag wins over the environment, which wins over the file, which wins over the default.
 
 ```sh
 export LAUNCHWAY_RUNNER_TOKEN="$(cat runner-token)"
@@ -178,7 +178,7 @@ INFO runner started name=build-2 executor="container (podman)" concurrency=4 ser
 
 Without a server it exits with `1`: `launchway: a server URL (--server, LAUNCHWAY_SERVER or server: in --config) is required`. Without a join token or a token, and not yet enrolled, it exits with `1` too: `launchway: a join token (--join or LAUNCHWAY_JOIN) to enrol this runner, or a shared token (--token or LAUNCHWAY_RUNNER_TOKEN), is required`. Giving both is refused.
 
-A wrong token does not stop the Station: it logs `could not reach the server; retrying err="lease: a valid runner token is required (HTTP 401)"` and tries again, waiting up to 30 seconds between tries. On `SIGINT` or `SIGTERM` it tells the server it is leaving and exits with `0`. See [Connect a Station](../howto/connect-runner.md) and [the Station configuration](runner-config.md).
+A wrong token does not stop the runner: it logs `could not reach the server; retrying err="lease: a valid runner token is required (HTTP 401)"` and tries again, waiting up to 30 seconds between tries. On `SIGINT` or `SIGTERM` it tells the server it is leaving and exits with `0`. See [Connect a runner](../howto/connect-runner.md) and [the runner configuration](runner-config.md).
 
 ## launchway run
 
@@ -195,11 +195,11 @@ launchway run [--file F] [--executor E] [-i name=value ...] [flags]
 | `-i` | none | An input value, `name=value`. Give it once for each input; the others take their defaults. |
 | `--secrets-config` | none | A YAML file of secret stores. An `env` store, which reads your own environment, is always added. |
 | `--library` | none | `NAME=DIRECTORY`: read the templates of the library the pipeline calls NAME from a directory (the root, which holds `templates/`), as `launchway validate --library` does; repeat for each library. The directory is committed to a repository of its own under a temporary directory, which is what the steps fetch the library's scripts from. The starters that ship with Launchway (`launchway/...`) need none. |
-| `--images-config` | none | A file with an `images:` section (builders and Depots (registries)), as in a Station's configuration. Required if a step builds an image. |
+| `--images-config` | none | A file with an `images:` section (builders and artifacts (registries)), as in a runner's configuration. Required if a step builds an image. |
 | `--allow-unsandboxed-steps` | off | Let the host executor run [custom steps](step-manifest.md) although it cannot enforce their sandbox (no network, a read-only workspace). Without it a custom step needs a container executor. `uses: ./steps/NAME` reads the steps of the current directory. |
 | `--k8s-context`, `--k8s-namespace`, `--k8s-unrestricted` | | As for `launchway runner`. |
 
-The run is recorded as Flight `local`, event `manual`, with the current Git branch and commit if the directory is a Git repository. Everything it keeps lives in a temporary directory that is removed at the end. `NO_COLOR` turns color off.
+The run is recorded as Repository `local`, event `manual`, with the current Git branch and commit if the directory is a Git repository. Everything it keeps lives in a temporary directory that is removed at the end. `NO_COLOR` turns color off.
 
 ```sh
 launchway run -i target=prod
@@ -219,7 +219,7 @@ show[os=alpine] │ LAUNCHWAY_INPUT_TARGET=prod
 Succeeded in 400ms
 ```
 
-It exits with `0` if the Sortie succeeded and `1` otherwise. The first Ctrl-C cancels the Sortie; a second exits at once with `130`. See [Environment variables](environment-variables.md#variables-a-step-receives) for what each step receives.
+It exits with `0` if the Flight succeeded and `1` otherwise. The first Ctrl-C cancels the Flight; a second exits at once with `130`. See [Environment variables](environment-variables.md#variables-a-step-receives) for what each step receives.
 
 ## launchway validate
 
@@ -231,14 +231,14 @@ launchway validate [FILE] [--project NAME] [--library NAME=DIRECTORY ...] [--res
 
 `FILE` defaults to every pipeline file of the work tree: `.launchway/pipeline.yaml` first, then each file in `.launchway/pipelines/` by name. With several files, each one is checked, every problem is printed, and the command exits with `1` if any file has one. Name a file to check only that one. By default steps that use library templates are not expanded: the command reads only the file, except that the [starters that ship with Launchway](../guide/starters.md) (`uses: launchway/go-service`) are always expanded and checked here, with no `--library`. To check them without a server, give each library's directory with `--library` (below); to check them against a server, use `--project`, the editor of a server, or [`POST /api/v1/validate?expand=1`](http-api.md#pipeline-editor).
 
-With `--library NAME=DIRECTORY`, once for each library the pipeline uses, the templates are expanded from those directories, with no server and no network. `NAME` is what the pipeline's `libraries:` section calls the library; `DIRECTORY` is the library's root, the directory that holds `templates/`. It is the same parse, binding and expansion a server runs when it checks a pipeline (a test compares the two on the example library), so the same problems come out, each with the file and line of the template it is in. Which libraries and Airfields a server allows, and its limits, are the server's to say: add `--project` against a server for that. `--resolved` prints the resolved pipeline (every step of every template, with its needs, containers and Airfield) as JSON, the graph `POST /api/v1/validate` returns; it needs `--library` for each library the pipeline uses. The library's own version is not looked at: the directory is what is read, so check out the tag you mean.
+With `--library NAME=DIRECTORY`, once for each library the pipeline uses, the templates are expanded from those directories, with no server and no network. `NAME` is what the pipeline's `libraries:` section calls the library; `DIRECTORY` is the library's root, the directory that holds `templates/`. It is the same parse, binding and expansion a server runs when it checks a pipeline (a test compares the two on the example library), so the same problems come out, each with the file and line of the template it is in. Which libraries and environments a server allows, and its limits, are the server's to say: add `--project` against a server for that. `--resolved` prints the resolved pipeline (every step of every template, with its needs, containers and environment) as JSON, the graph `POST /api/v1/validate` returns; it needs `--library` for each library the pipeline uses. The library's own version is not looked at: the directory is what is read, so check out the tag you mean.
 
 ```sh
 launchway validate .launchway/pipeline.yaml --library platform=../pipeline-library
 launchway validate .launchway/pipeline.yaml --library platform=../pipeline-library --resolved
 ```
 
-With `--project NAME` the server you are signed in to checks the file for that Flight as well, as its editor does: the libraries templates use, the limits the installation sets (such as `max_run_timeout`), and what the Flight must have for the pipeline to work. It warns, for example, that a pipeline that filters pull requests by their target branch (`on.pull_request.into`) will run none in a Flight with no forge connection. Warnings are printed to standard error and do not change the exit code; problems do.
+With `--project NAME` the server you are signed in to checks the file for that Repository as well, as its editor does: the libraries templates use, the limits the installation sets (such as `max_run_timeout`), and what the Repository must have for the pipeline to work. It warns, for example, that a pipeline that filters pull requests by their target branch (`on.pull_request.into`) will run none in a Repository with no forge connection. Warnings are printed to standard error and do not change the exit code; problems do.
 
 ```sh
 launchway validate
@@ -266,7 +266,7 @@ launchway init [--write] [--force] [--pipeline KEY]
 ```
 
 It looks at the top level for `go.mod`, `pyproject.toml` (or `requirements.txt`, `uv.lock`, `poetry.lock`, `pdm.lock`), `package.json`, `pom.xml`, `build.gradle`,
-`Chart.yaml`, a `Dockerfile` and an `index.html`, chooses a [flight plan](../guide/starters.md), and reads the version the repository's own
+`Chart.yaml`, a `Dockerfile` and an `index.html`, chooses a [pipeline template](../guide/starters.md), and reads the version the repository's own
 files name (`go.mod`, `.python-version`, `.nvmrc`, `pom.xml`). Without `--write` it only prints the file; with it, the file is saved as
 `.launchway/pipeline.yaml`. A repository that already has one is left alone unless `--force`. When nothing fits it says what it looked for
 and exits with `1`.
@@ -275,10 +275,10 @@ With `--pipeline KEY` the file is one of [several pipelines](pipeline.md#several
 
 ## launchway pipelines
 
-Lists the pipeline files of a Flight's repository on the server, with the key of each and its problem if it has one.
+Lists the pipeline files of a Repository's repository on the server, with the key of each and its problem if it has one.
 
 ```text
-launchway pipelines FLIGHT [--ref BRANCH] [--json]
+launchway pipelines REPOSITORY [--ref BRANCH] [--json]
 ```
 
 `--ref` reads the files at the tip of a branch or tag (default: the default branch). `--json` prints the list as JSON. Each line shows a file's key, its path and its name; a file that cannot be used shows `PROBLEM:` and the reason. The same list is `GET /api/v1/projects/{name}/pipelines`.
@@ -332,7 +332,7 @@ stopped short says which limit it reached.
 | `launchway graph search TEXT [--kind K]` | find nodes by a part of a name |
 | `launchway graph show REF` | one node and the edges directly around it |
 | `launchway graph impact REF` | what is affected if it changes: the way to each thing, by owner, with the deployments |
-| `launchway graph where REF` | the Airfields and digests where a repository, package, commit or image runs |
+| `launchway graph where REF` | the environments and digests where a repository, package, commit or image runs |
 | `launchway graph contents REF` | what is in a deployment, image or component: images, packages and versions, commits |
 | `launchway graph path FROM TO` | how two nodes are connected |
 | `launchway graph order [-R OWNER/NAME]... [--upstream]` | the order repositories are built in; cycles with their path; overrides marked |
@@ -391,7 +391,7 @@ Starts and follows runs on a server. `launchway runs` alone prints a summary of 
 
 ### launchway runs start
 
-Starts a run of a Flight.
+Starts a run of a Repository.
 
 ```text
 launchway runs start PROJECT [--ref R] [-i name=value ...] [--wait] [--timeout D] [--json]
@@ -399,10 +399,10 @@ launchway runs start PROJECT [--ref R] [-i name=value ...] [--wait] [--timeout D
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--ref` | the Flight's default branch | The branch or tag to run. |
+| `--ref` | the Repository's default branch | The branch or tag to run. |
 | `-i` | none | An input value, `name=value`. Once for each input; a list input as `name=a,b,c`. The same name twice is refused. |
 | `--wait` | off | Wait for the run to finish, printing each step as its status changes, and exit with its outcome. |
-| `--timeout` | none | With `--wait`, stop waiting after this long, such as `10m`. The Sortie goes on. |
+| `--timeout` | none | With `--wait`, stop waiting after this long, such as `10m`. The Flight goes on. |
 | `--json` | off | Print the run as JSON. |
 
 ```sh
@@ -445,7 +445,7 @@ launchway runs list [--project P] [--status S] [--lane NAME] [--limit N] [--json
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project` | every Flight you may see | Only this Flight's runs. |
+| `--project` | every Repository you may see | Only this Repository's runs. |
 | `--status` | any | Only runs with this status: `queued`, `running`, `succeeded`, `failed` or `canceled`. |
 | `--lane` | any | Only runs in the [lane](pipeline.md#lane) of this name. |
 | `--limit` | `20` | At most this many (the server allows up to 500). |
@@ -461,21 +461,21 @@ run_06gzde1rb0s24hb652q0 demo-app         #3     failed     manual       main   
 run_06gzde0f5gjz0scwmhz0 demo-app         #2     failed     manual       main           2026-11-19 20:10:20
 ```
 
-The columns are the Sortie ID, Flight, number, status, event, branch or tag, and when it was created.
+The columns are the Flight ID, Repository, number, status, event, branch or tag, and when it was created.
 
 ### launchway runs show
 
-Shows a Sortie and its steps.
+Shows a Flight and its steps.
 
 ```text
 launchway runs show RUN_ID [--json]
 ```
 
-`--json` prints the whole run as the server returns it. Without it the steps are listed after the Sortie's **stages**: the steps
+`--json` prints the whole run as the server returns it. Without it the steps are listed after the Flight's **stages**: the steps
 of a stage do not wait for each other, so a stage with several runs them at the same time (`stage 2 (runs together): test
 (running), security-go (running)`).
 
-While a Sortie (run) goes on, a line under the stages gives the time left (`Estimate: about 6 min left; waiting for a decision: approve.`), and each step that has not finished says what it usually takes (`[usually about 2 min]`). A finished Sortie says `Took 8m 03s, 12% faster than usual.` See [Watching a Sortie live](../guide/watching-runs.md).
+While a Flight (run) goes on, a line under the stages gives the time left (`Estimate: about 6 min left; waiting for a decision: approve.`), and each step that has not finished says what it usually takes (`[usually about 2 min]`). A finished Flight says `Took 8m 03s, 12% faster than usual.` See [Watching a Flight live](../guide/watching-runs.md).
 
 ```sh
 launchway runs show run_06gzde02yts1v325jvp0
@@ -497,13 +497,13 @@ Steps:
 
 A step that ran also gets a line under it with what it reserved and what it really used, measured
 from its container: `reserved 4.0Gi memory, used 1.1Gi memory at most and 1.9 CPU at most`. Where a
-Station could not measure (the host executor has no container, or the container offers no cgroup)
+Runner could not measure (the host executor has no container, or the container offers no cgroup)
 the line says `use not measured` and why; a number is never guessed. A container is shared by the
-steps of a Sortie that use the same image, so two such steps running at once show the container's use.
+steps of a Flight that use the same image, so two such steps running at once show the container's use.
 
 ### launchway runs logs
 
-Prints a Sortie's logs, step by step in the pipeline's order, each step under a `── <step> (attempt N)` header.
+Prints a Flight's logs, step by step in the pipeline's order, each step under a `── <step> (attempt N)` header.
 
 ```text
 launchway runs logs RUN_ID [STEP] [--step S] [--service NAME] [--follow]
@@ -513,8 +513,8 @@ launchway runs logs RUN_ID [STEP] [--step S] [--service NAME] [--follow]
 |---|---|---|
 | `--step` | every step | Only this step, without the header. A step that does not exist exits with `4`. |
 | `--service` | off | Print this service container's output (the lines of the stream `service` whose text starts with the service's name) instead of the steps' own. |
-| `--follow` | off | Keep printing new lines until the Sortie finishes. |
-| `--follow` | off | Keep printing new lines until the Sortie finishes, asking every 400 ms. |
+| `--follow` | off | Keep printing new lines until the Flight finishes. |
+| `--follow` | off | Keep printing new lines until the Flight finishes, asking every 400 ms. |
 
 ```sh
 launchway runs logs run_06gzde1rb0s24hb652q0 --step smoke-test
@@ -543,17 +543,17 @@ launchway runs cancel run_06gzde34x0b6151zjapg
 Asked run run_06gzde34x0b6151zjapg to cancel.
 ```
 
-A Sortie that has finished exits with `4`: `launchway: the run has already finished`. A Sortie waiting for its [lane](pipeline.md#lane) is canceled like any other, and leaves the line.
+A Flight that has finished exits with `4`: `launchway: the run has already finished`. A Flight waiting for its [lane](pipeline.md#lane) is canceled like any other, and leaves the line.
 
 ### launchway runs resume
 
-Continues a failed or canceled run: the same Sortie goes on, running again its failed and canceled steps and keeping what succeeded.
+Continues a failed or canceled run: the same Flight goes on, running again its failed and canceled steps and keeping what succeeded.
 
 ```text
 launchway runs resume RUN_ID [--wait] [--timeout D] [--json]
 ```
 
-With `--wait` it follows the Sortie and exits as [`runs start`](#launchway-runs-start) does: `0` if it succeeded, `1` if it failed, `3` if it was canceled, `5` if `--timeout` passed first. A Sortie that is not failed or canceled, or that opened a deployment, is refused with `4`. The same operation is `POST /api/v1/runs/{id}/resume`.
+With `--wait` it follows the Flight and exits as [`runs start`](#launchway-runs-start) does: `0` if it succeeded, `1` if it failed, `3` if it was canceled, `5` if `--timeout` passed first. A Flight that is not failed or canceled, or that opened a deployment, is refused with `4`. The same operation is `POST /api/v1/runs/{id}/resume`.
 
 ### launchway runs rerun
 
@@ -567,7 +567,7 @@ launchway runs rerun RUN_ID [--from STEP]... [--failed] [--plan] [--wait] [--tim
 |---|---|
 | `--from` | A step to start from; give it once for each step. The steps after any of them run again |
 | `--failed` | The smallest set of steps that covers every failed and canceled step |
-| `--plan` | Print what would run and what would be reused, or why it cannot be done (exit `4`), and make no Sortie |
+| `--plan` | Print what would run and what would be reused, or why it cannot be done (exit `4`), and make no Flight |
 | `--wait`, `--timeout` | As for `runs start`, with the same exit codes |
 | `--json` | Print JSON |
 
@@ -584,7 +584,7 @@ The same operation is `POST /api/v1/runs/{id}/rerun`, and the MCP tool `retry_ru
 
 ### launchway runs lanes
 
-Lists a Flight's [lanes](pipeline.md#lane) that have a Sortie going or runs waiting.
+Lists a Repository's [lanes](pipeline.md#lane) that have a Flight going or runs waiting.
 
 ```text
 launchway runs lanes PROJECT [--json]
@@ -596,11 +596,11 @@ release/ref main: held by run #41 (running)
   2. run #43 waits
 ```
 
-`launchway runs show` prints a Sortie's own place in its lane (`lane release/ref main: waiting, number 1 in line, behind run #41`). The same data is `GET /api/v1/projects/{name}/lanes` in the [HTTP API](http-api.md) and the MCP tool `list_lanes`.
+`launchway runs show` prints a Flight's own place in its lane (`lane release/ref main: waiting, number 1 in line, behind run #41`). The same data is `GET /api/v1/projects/{name}/lanes` in the [HTTP API](http-api.md) and the MCP tool `list_lanes`.
 
 ### launchway runs queue
 
-Lists the Sorties held back by [limits on concurrent Sorties](../guide/queues.md), in the order they will go, with why each waits; or moves one.
+Lists the Flights held back by [limits on concurrent Flights](../guide/queues.md), in the order they will go, with why each waits; or moves one.
 
 ```text
 launchway runs queue [PROJECT] [--json]
@@ -621,20 +621,20 @@ The same is `POST /api/v1/runs/{id}/trust` and the MCP tool `trust_run`.
 
 ## launchway insights
 
-The numbers of the Insights pages, for the Flights you may read.
+The numbers of the Insights pages, for the Repositories you may read.
 
 | Command | What it does |
 |---|---|
-| `launchway insights [--flight NAME \| --squadron NAME] [--from T] [--to T] [--branch B] [--bucket hour\|day\|week\|month] [--json]` | Sortie success rate and duration (median and 95th percentile), time in the holding pattern, the slowest and flakiest steps, test totals and the delivery measures. Without `--flight` and `--squadron`, every Flight you may read |
+| `launchway insights [--flight NAME \| --squadron NAME] [--from T] [--to T] [--branch B] [--bucket hour\|day\|week\|month] [--json]` | Flight success rate and duration (median and 95th percentile), time in the queue, the slowest and flakiest steps, test totals and the delivery measures. Without `--flight` and `--squadron`, every Repository you may read |
 | `launchway insights ... --csv FILE` | Write the series as a CSV file |
 
 ## launchway debrief and launchway tests
 
-The report of a Sortie's tests, and what the history of a Flight's tests says. See [The Debrief](../guide/debrief.md).
+The report of a Flight's tests, and what the history of a Repository's tests says. See [The test report](../guide/debrief.md).
 
 | Command | What it does |
 |---|---|
-| `launchway debrief show <run-id> [--json]` | The Debrief: summary, change against the default branch, failures with expected against actual, flaky and quarantined tests, coverage |
+| `launchway debrief show <run-id> [--json]` | The test report: summary, change against the default branch, failures with expected against actual, flaky and quarantined tests, coverage |
 | `launchway debrief summary <run-id>` | The short Markdown form for a pull request comment |
 | `launchway debrief export <run-id> --format html\|pdf\|json\|junit [--out FILE]` | A self-contained report; `--out -` writes to standard output |
 | `launchway tests flaky <project> [--limit N] [--json]` | Flaky tests with score, branches and first seen, and a quarantine entry to copy |
@@ -643,7 +643,7 @@ The report of a Sortie's tests, and what the history of a Flight's tests says. S
 
 ## launchway policy
 
-Shows the policies in force and a Sortie's policy decisions. See [Policy rules](policy-rules.md). `launchway policy` alone prints a summary and exits with `2`.
+Shows the policies in force and a Flight's policy decisions. See [Policy rules](policy-rules.md). `launchway policy` alone prints a summary and exits with `2`.
 
 ### launchway policy list
 
@@ -651,7 +651,7 @@ Shows the policies in force and a Sortie's policy decisions. See [Policy rules](
 launchway policy list [--json]
 ```
 
-Lists each policy source, its policies with their mode, rules and scope, and the most recent verdicts of Sorties you may see.
+Lists each policy source, its policies with their mode, rules and scope, and the most recent verdicts of Flights you may see.
 
 ```text
 Source config (the server's configuration), version sha256:f374978e187f
@@ -670,7 +670,7 @@ A source whose policies cannot be loaded shows `FAILING CLOSED:` and the reason.
 launchway policy run RUN_ID [--json]
 ```
 
-Prints each decision of the Sortie, policy by policy and rule by rule: what was found, what a failing rule needs, and any waiver that passed it.
+Prints each decision of the Flight, policy by policy and rule by rule: what was found, what a failing rule needs, and any waiver that passed it.
 
 ```text
 2026-11-19 20:10:30  run start: WARN
@@ -693,7 +693,7 @@ launchway waivers list [--project P] [--active] [--json]
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project` | every Flight you may see | Only this Flight's waivers. |
+| `--project` | every Repository you may see | Only this Repository's waivers. |
 | `--active` | off | Only waivers in force. |
 | `--json` | off | Print JSON. |
 
@@ -713,8 +713,8 @@ launchway waivers grant PROJECT --policy P --rule R --reason "..." --expires D [
 | `--rule` | required | The rule of the policy. |
 | `--reason` | required | Why. It is recorded and shown wherever the verdict is. |
 | `--expires` | required | How long it lasts, such as `72h`. Rounded up to whole hours; at most `policy.waivers.max_days`. |
-| `--run` | none | Only for this Sortie. |
-| `--environment` | none | Only for this Airfield (deploy rules). |
+| `--run` | none | Only for this Flight. |
+| `--environment` | none | Only for this environment (deploy rules). |
 | `--finding` | none | Only for this finding's fingerprint (the `findings` rule). |
 | `--json` | off | Print the waiver as JSON. |
 
@@ -744,7 +744,7 @@ Revoked wvr_06gzde4tsd2z3aje3wh0  revoked  demo-shape/step_images for demo-app, 
 
 ## launchway blobs
 
-Shows and moves where Cargo (artifacts) are kept. It works on the database and the stores directly, not through the server, so it reads the same `--config` as the server (and `LAUNCHWAY_DATABASE`). See [Where Cargo are kept](../artifacts.md).
+Shows and moves where artifacts are kept. It works on the database and the stores directly, not through the server, so it reads the same `--config` as the server (and `LAUNCHWAY_DATABASE`). See [Where artifacts are kept](../artifacts.md).
 
 ### launchway blobs status
 
@@ -752,7 +752,7 @@ Shows and moves where Cargo (artifacts) are kept. It works on the database and t
 launchway blobs status [--config launchway.yaml]
 ```
 
-Says which stores the database records Cargo in, and how much each holds.
+Says which stores the database records artifacts in, and how much each holds.
 
 ### launchway blobs copy
 
@@ -760,7 +760,7 @@ Says which stores the database records Cargo in, and how much each holds.
 launchway blobs copy --from STORE --to STORE [--config launchway.yaml] [--from-dir DIR] [--to-dir DIR] [--s3 s3.yaml] [--delete-source] [--dry-run] [--json]
 ```
 
-Copies every stored Cargo file not yet recorded in the target store from the source store to the target, checking each file's SHA-256 as it is read and again after it is written, and records it there. Servers may keep running. It is safe to stop and run again: it carries on where it was, and picks up what servers still on the old store kept meanwhile.
+Copies every stored artifacts file not yet recorded in the target store from the source store to the target, checking each file's SHA-256 as it is read and again after it is written, and records it there. Servers may keep running. It is safe to stop and run again: it carries on where it was, and picks up what servers still on the old store kept meanwhile.
 
 | Flag | Meaning |
 |---|---|
@@ -803,11 +803,11 @@ launchway verifications show RUN_ID [--json]
 launchway verifications mark RUN_ID STEP passed|failed --reason TEXT
 ```
 
-`list` shows recent verifications (default `--limit 20`). `show` prints a Sortie's verifications interval by interval: the verdict, each metric and log query's outcome and reason, the top log clusters, and a model's explanation (marked as untrusted text) if one was asked. `mark` marks a running or paused verification passed or failed; `--reason` is required and is kept in the Logbook (`verification.override`). On a protected Airfield the person who started the run may not mark it passed.
+`list` shows recent verifications (default `--limit 20`). `show` prints a Flight's verifications interval by interval: the verdict, each metric and log query's outcome and reason, the top log clusters, and a model's explanation (marked as untrusted text) if one was asked. `mark` marks a running or paused verification passed or failed; `--reason` is required and is kept in the audit log (`verification.override`). On a protected environment the person who started the run may not mark it passed.
 
 ## launchway deployments
 
-Rolls a service back after its deployment succeeded, and reviews Aborts (emergency Returns to base (rollbacks)). It uses the stored credentials, like `runs`. The server decides what is possible and who may, and its sentences are printed as they are. See [Return to base (rollback) after success](../guide/rollback-after-success.md).
+Rolls a service back after its deployment succeeded, and reviews Aborts (emergency rolls back (rollbacks)). It uses the stored credentials, like `runs`. The server decides what is possible and who may, and its sentences are printed as they are. See [roll back (rollback) after success](../guide/rollback-after-success.md).
 
 ```text
 launchway deployments options  --env E [--project P] [--service S] [--json]
@@ -816,13 +816,13 @@ launchway deployments review list [--json]
 launchway deployments review RUN_ID --comment TEXT
 ```
 
-`options` says what the service can be returned to base to: the earlier successful deployments, newest first, each with what it would revert and the consequence, or why nothing can be done and what would help. `rollback` prints the same, then asks for the Return to base; the previous successful deployment is the default, and `--to` takes a deployment ID or a version. `--reason` is required and recorded. `--queue` waits behind a deployment that holds the Airfield's lock; without it the command is refused, naming that run. `--dry-run` only prints what it would do. `--project` may be left out when one service is deployed to the Airfield. `review list` shows Aborts of protected Airfields that no approver has acknowledged, and whether you may; `review RUN_ID --comment TEXT` acknowledges one (`--comment` is required).
+`options` says what the service can be rolled back to: the earlier successful deployments, newest first, each with what it would revert and the consequence, or why nothing can be done and what would help. `rollback` prints the same, then asks for the roll back; the previous successful deployment is the default, and `--to` takes a deployment ID or a version. `--reason` is required and recorded. `--queue` waits behind a deployment that holds the environment's lock; without it the command is refused, naming that run. `--dry-run` only prints what it would do. `--project` may be left out when one service is deployed to the environment. `review list` shows Aborts of protected environments that no approver has acknowledged, and whether you may; `review RUN_ID --comment TEXT` acknowledges one (`--comment` is required).
 
 The same operations are the MCP tools `get_rollback_options`, `rollback_deployment`, `list_rollback_reviews` and `review_rollback`, and the routes in the [HTTP API](http-api.md).
 
 ## launchway release
 
-Releases and release management: making a release, its notes and files, publishing, promoting it through the Airfields, returning to base, checklists, freezes, formations and the report. It uses the stored credentials, like `runs`. The server decides what is possible and who may, and its sentences are printed as they are. See [Making a release](../guide/releases.md), [Promoting a release](../guide/promoting-releases.md), [Release checklists, windows and freezes](../guide/release-checklists.md) and [Measuring delivery](../guide/measuring-delivery.md).
+Releases and release management: making a release, its notes and files, publishing, promoting it through the environments, rolling back, checklists, freezes, formations and the report. It uses the stored credentials, like `runs`. The server decides what is possible and who may, and its sentences are printed as they are. See [Making a release](../guide/releases.md), [Promoting a release](../guide/promoting-releases.md), [Release checklists, windows and freezes](../guide/release-checklists.md) and [Measuring delivery](../guide/measuring-delivery.md).
 
 ```text
 launchway release list [--project P] [--state draft|candidate|published|yanked] [--json]
@@ -859,20 +859,20 @@ launchway release formation list | show NAME | create NAME PROJECT@VERSION ... [
 
 A published release never changes; `yank` withdraws one with a recorded reason. `--override` is for administrators and only for a window, a soak time or a freeze. The same operations are MCP tools (`list_releases`, `get_release`, `propose_next_release_version`, `create_release`, `publish_release`, `promote_release`, `return_to_base`, `get_release_matrix` and the rest: see the [interface parity](interface-parity.md) table) and routes of the [HTTP API](http-api.md#releases).
 ## launchway rollout
-Looks into a delivery and steers it. It uses the stored credentials. The server decides who may; the tree and manifests need the viewer role, logs and controls the operator role on the Airfield (environment). See [watching and steering a Launch](../guide/watching-and-steering-a-launch.md).
+Looks into a delivery and steers it. It uses the stored credentials. The server decides who may; the tree and manifests need the viewer role, logs and controls the operator role on the environment. See [watching and steering a Launch](../guide/watching-and-steering-a-launch.md).
 launchway rollout status   RUN DEPLOYMENT [--json]
 launchway rollout tree     RUN DEPLOYMENT [--json]
 launchway rollout manifest RUN DEPLOYMENT OBJECT
-launchway rollout logs     RUN DEPLOYMENT (--pod P | --replica-set R | --role stable|Pathfinder (canary)|preview|active | --job J) [--container C] [--previous] [--tail N] [--follow]
+launchway rollout logs     RUN DEPLOYMENT (--pod P | --replica-set R | --role stable|Canary|preview|active | --job J) [--container C] [--previous] [--tail N] [--follow]
 launchway rollout pause|resume|restart RUN DEPLOYMENT --reason TEXT [--object KIND/NS/NAME]
 launchway rollout scale    RUN DEPLOYMENT --replicas N --reason TEXT [--object KIND/NS/NAME]
 launchway rollout promote|promote-full|abort|retry RUN DEPLOYMENT --reason TEXT
-`status` prints the strategy, its steps with the current one marked, the wanted and actual share of real traffic, and which controls are possible now (and why not for the rest); `tree` adds every object with its health, role, replicas and what changed. `logs --follow` reads the live stream; secrets are masked before a line leaves the launch Station (runner). `--reason` is required for every control and is kept in the Logbook; `promote-full` needs one too. The same operations are the MCP tools `get_delivery`, `get_delivery_manifest`, `get_delivery_logs`, `control_delivery` and `control_rollout`.
+`status` prints the strategy, its steps with the current one marked, the wanted and actual share of real traffic, and which controls are possible now (and why not for the rest); `tree` adds every object with its health, role, replicas and what changed. `logs --follow` reads the live stream; secrets are masked before a line leaves the launch runner. `--reason` is required for every control and is kept in the audit log; `promote-full` needs one too. The same operations are the MCP tools `get_delivery`, `get_delivery_manifest`, `get_delivery_logs`, `control_delivery` and `control_rollout`.
 
 ## launchway pods, exec and port-forward
 
 Looks into the pods of a delivery, and opens a shell, a debug container or a port. It uses the stored
-credentials. Everything but logs, events and describe is off until an administrator grants it per Airfield
+credentials. Everything but logs, events and describe is off until an administrator grants it per environment
 (see [Access to running workloads](../guide/access-to-workloads.md)).
 
 ```text
@@ -893,11 +893,11 @@ launchway health-sources [--json]
 launchway models [--json]
 ```
 
-`health-sources` lists the health sources your Flights may name in verify steps, by name, type and Flights. `models` lists the AI models your Flights may name, with their limits and today's use. Neither shows where a source or model is or how it is reached, and nothing else if none is configured.
+`health-sources` lists the health sources your Repositories may name in verify steps, by name, type and Repositories. `models` lists the AI models your Repositories may name, with their limits and today's use. Neither shows where a source or model is or how it is reached, and nothing else if none is configured.
 
 ## launchway Stations {#launchway-runners}
 
-Lists Stations and manages their enrolment. Making join tokens, revoking and rotating need the role `runner_admin` names (`admin` by default) on every Flight. See [Stations on other machines and clusters](../guide/runner-identity.md).
+Lists runners and manages their enrolment. Making join tokens, revoking and rotating need the role `runner_admin` names (`admin` by default) on every Repository. See [runners on other machines and clusters](../guide/runner-identity.md).
 
 ```text
 launchway runners list [--json]
@@ -909,15 +909,15 @@ launchway runners rotate RUNNER
 
 | Command | What it does |
 |---|---|
-| `list` | Each Station, whether it is online, offline or revoked, its pool, whether it is enrolled or uses a shared or pool token (no identity), its version and labels, and what it is running |
-| `join-token` | Makes a join token for a pool and prints it once, with the command to run on the Station's machine. `--uses` (default `1`) is how many Stations may enrol with it, `--ttl` (default `1h`, at most `168h`) how long it may be used, `--ephemeral` revokes each Station when it leaves. The pool defaults to `default` |
-| `revoke-token` | Stops a join token from enrolling Stations |
-| `revoke` | Revokes an enrolled Station at once on every server; the steps it held are queued again. `--reason` is for the Logbook |
-| `rotate` | Asks an enrolled Station to move to a new key the next time it gets an access token |
+| `list` | Each runner, whether it is online, offline or revoked, its pool, whether it is enrolled or uses a shared or pool token (no identity), its version and labels, and what it is running |
+| `join-token` | Makes a join token for a pool and prints it once, with the command to run on the runner's machine. `--uses` (default `1`) is how many runners may enrol with it, `--ttl` (default `1h`, at most `168h`) how long it may be used, `--ephemeral` revokes each runner when it leaves. The pool defaults to `default` |
+| `revoke-token` | Stops a join token from enrolling runners |
+| `revoke` | Revokes an enrolled runner at once on every server; the steps it held are queued again. `--reason` is for the audit log |
+| `rotate` | Asks an enrolled runner to move to a new key the next time it gets an access token |
 
 ## launchway config
 
-Reads and changes the [configuration objects](config-objects.md) kept in the database: Flights, libraries, Airfields, Ramps (Station (runner) pools), role bindings, policies, policy sources, health sources, AI models, secret stores, step resources, units, and the installation's settings. Every command is a call of the [HTTP API](http-api.md#configuration) and needs the admin role on every Flight; changes are recorded in the object's history and the Logbook.
+Reads and changes the [configuration objects](config-objects.md) kept in the database: Repositories, libraries, environments, runner pools, role bindings, policies, policy sources, health sources, AI models, secret stores, step resources, units, and the installation's settings. Every command is a call of the [HTTP API](http-api.md#configuration) and needs the admin role on every Repository; changes are recorded in the object's history and the audit log.
 
 ```text
 launchway config overview [--json]
@@ -956,7 +956,7 @@ The same operations are the MCP tools `list_config`, `get_config`, `put_config`,
 
 ## launchway step-resources
 
-Shows and changes the installation's [step resources](pipeline.md#resources): the default CPU and memory a step gets when it writes none, for each kind of step, and the most any step may ask for. Reading needs only sign-in. Changing needs the admin role on every Flight and is recorded in the Logbook (`step_resources.set_limits`, `step_resources.set_default`). The values live in the database, so a change applies to every server at once, to the next pod a Sortie starts.
+Shows and changes the installation's [step resources](pipeline.md#resources): the default CPU and memory a step gets when it writes none, for each kind of step, and the most any step may ask for. Reading needs only sign-in. Changing needs the admin role on every Repository and is recorded in the audit log (`step_resources.set_limits`, `step_resources.set_default`). The values live in the database, so a change applies to every server at once, to the next pod a Flight starts.
 
 ```text
 launchway step-resources get [--json]
@@ -974,7 +974,7 @@ Quantities are written as in a pipeline: `500m` or `2` for CPU, `512Mi` or `6Gi`
 
 ## launchway run-limits
 
-Shows and changes the installation's limits on pipelines: `max_run_timeout`, the longest top-level [`timeout`](pipeline.md#top-level-keys) a pipeline may ask for. Reading needs only sign-in. Changing needs the admin role on every Flight and is recorded in the Logbook (`run_limits.set`). The values live in the database, so a change applies to every server at once.
+Shows and changes the installation's limits on pipelines: `max_run_timeout`, the longest top-level [`timeout`](pipeline.md#top-level-keys) a pipeline may ask for. Reading needs only sign-in. Changing needs the admin role on every Repository and is recorded in the audit log (`run_limits.set`). The values live in the database, so a change applies to every server at once.
 
 ```text
 launchway run-limits get [--json]
@@ -984,7 +984,7 @@ launchway run-limits set --max-run-timeout D [--json]
 | Command | What it does |
 |---|---|
 | `get` | Prints the longest run timeout, or `not set` |
-| `set` | Changes it: a duration from `1m` to `720h`, such as `48h`; `--max-run-timeout ""` removes the limit. A pipeline whose timeout is longer is refused when a Sortie starts and by validation in the editor and the MCP tool |
+| `set` | Changes it: a duration from `1m` to `720h`, such as `48h`; `--max-run-timeout ""` removes the limit. A pipeline whose timeout is longer is refused when a Flight starts and by validation in the editor and the MCP tool |
 
 The same operations are `GET` and `PUT /api/v1/run-limits` in the [HTTP API](http-api.md#run-limits), and the MCP tools `get_run_limits` and `set_run_limits`.
 
@@ -1002,7 +1002,7 @@ launchway events replay EVENT
 
 ## launchway run-triggers
 
-Start a run of one Flight when another Flight's run or launch ends. See [Triggers on results](../guide/result-triggers.md).
+Start a run of one Repository when another Repository's run or launch ends. See [Triggers on results](../guide/result-triggers.md).
 
 ```text
 launchway run-triggers list PROJECT [--json]
@@ -1014,11 +1014,11 @@ launchway run-triggers allowed UPSTREAM [--json]
 launchway run-triggers revoke UPSTREAM DOWNSTREAM
 ```
 
-`graph` shows the Flights the [software graph](../guide/software-graph.md#start-dependents-after-a-push) says Flight depends on, in build order, whether each has allowed it and whether a trigger exists; with `--create` it makes a trigger named `graph-UPSTREAM` for each that has allowed it. `allow`, `allowed` and `revoke` are the upstream Flight's (its operators decide who may trigger on it); `create`, `list` and `delete` are the downstream Flight's. The same are the `run-triggers` and `run-trigger-allows` routes of the [HTTP API](http-api.md) and the MCP tools `list_run_triggers`, `create_run_trigger`, `delete_run_trigger`, `list_run_trigger_allows`, `allow_run_triggers` and `revoke_run_triggers`.
+`graph` shows the Repositories the [software graph](../guide/software-graph.md#start-dependents-after-a-push) says Repository depends on, in build order, whether each has allowed it and whether a trigger exists; with `--create` it makes a trigger named `graph-UPSTREAM` for each that has allowed it. `allow`, `allowed` and `revoke` are the upstream Repository's (its operators decide who may trigger on it); `create`, `list` and `delete` are the downstream Repository's. The same are the `run-triggers` and `run-trigger-allows` routes of the [HTTP API](http-api.md) and the MCP tools `list_run_triggers`, `create_run_trigger`, `delete_run_trigger`, `list_run_trigger_allows`, `allow_run_triggers` and `revoke_run_triggers`.
 
 ## launchway event-sources
 
-Incoming webhook sources of a Flight. See [Event sources](../guide/event-sources.md).
+Incoming webhook sources of a Repository. See [Event sources](../guide/event-sources.md).
 
 ```text
 launchway event-sources list PROJECT [--json]
@@ -1033,7 +1033,7 @@ launchway event-sources test PROJECT NAME --body FILE|-
 
 ## launchway caches
 
-Shows a Flight's build caches (the `cache:` key of a step), deletes entries, and shows and changes the policy that says how much is kept. Listing needs the rights to read the Flight, deleting those to operate it (it is recorded in the Logbook as `cache.delete`), and the policy is an administrator's (`cache_policy.set`, `cache_policy.set_project`, `cache_policy.clear_project`). The policy is in the database: an installation's default and, optionally, an override for one Flight.
+Shows a Repository's build caches (the `cache:` key of a step), deletes entries, and shows and changes the policy that says how much is kept. Listing needs the rights to read the Repository, deleting those to operate it (it is recorded in the audit log as `cache.delete`), and the policy is an administrator's (`cache_policy.set`, `cache_policy.set_project`, `cache_policy.clear_project`). The policy is in the database: an installation's default and, optionally, an override for one Repository.
 
 ```text
 launchway caches list PROJECT [--json]
@@ -1045,17 +1045,17 @@ launchway caches policy clear PROJECT [--json]
 
 | Command | What it does |
 |---|---|
-| `list` | Prints each entry (its ID, name, the start of its key, scope, platform, size, how often and when it was last restored, and the Sortie that wrote it) and the total against the Flight's quota |
-| `delete` | Ends one entry by `--id`, or every entry of a cache by `--name` (all scopes and keys). The next Sortie that wanted it starts without it and saves it again |
-| `policy get` | Prints the installation's policy, or the one that applies to a Flight |
-| `policy set` | Changes `enabled`, `max_project_gib` (default 10), `max_entry_gib` (default 2), `idle_days` (default 7) and `max_age_days` (default 7: how old an entry may be before a restore treats it as missing); a flag you leave out keeps its value. With a Flight, it sets that Flight's own policy |
-| `policy clear` | Removes a Flight's own policy, so the installation's applies again |
+| `list` | Prints each entry (its ID, name, the start of its key, scope, platform, size, how often and when it was last restored, and the Flight that wrote it) and the total against the Repository's quota |
+| `delete` | Ends one entry by `--id`, or every entry of a cache by `--name` (all scopes and keys). The next Flight that wanted it starts without it and saves it again |
+| `policy get` | Prints the installation's policy, or the one that applies to a Repository |
+| `policy set` | Changes `enabled`, `max_project_gib` (default 10), `max_entry_gib` (default 2), `idle_days` (default 7) and `max_age_days` (default 7: how old an entry may be before a restore treats it as missing); a flag you leave out keeps its value. With a Repository, it sets that Repository's own policy |
+| `policy clear` | Removes a Repository's own policy, so the installation's applies again |
 
 The same operations are the routes under [Build caches](http-api.md#build-caches) in the HTTP API, and the MCP tools `list_caches`, `delete_cache`, `get_cache_policy` and `set_cache_policy`.
 
 ## launchway history
 
-Shows and changes how long finished Sorties are kept, reads the archive of pruned Sorties, keeps a Sortie for good and searches logs across Sorties. Reading needs the viewer role on the Flight, keeping the operator role, and the policy is an administrator's (`history.policy.set`; keeping is `run.keep`). See [History, archive and audit](../guide/history.md).
+Shows and changes how long finished Flights are kept, reads the archive of pruned Flights, keeps a Flight for good and searches logs across Flights. Reading needs the viewer role on the Repository, keeping the operator role, and the policy is an administrator's (`history.policy.set`; keeping is `run.keep`). See [History, archive and audit](../guide/history.md).
 
 ```text
 launchway history archive list [--flight F] [--status S] [--branch B] [--tag T] [--actor A] [--commit PREFIX] [--pipeline-file F] [--from DATE] [--to DATE] [--limit N] [--json]
@@ -1074,7 +1074,7 @@ launchway history policy set --flight F --run-days N
 
 ## launchway audit
 
-Exports the Logbook and checks its hash chain. Both are an administrator's.
+Exports the audit log and checks its hash chain. Both are an administrator's.
 
 ```text
 launchway audit export [--from DATE] [--to DATE] [--out FILE]
@@ -1085,7 +1085,7 @@ launchway audit verify [--json]
 
 ## launchway Depot {#launchway-registry}
 
-Shows what the built-in OCI registry holds, deletes images, and shows and changes its quota, retention and immutable-tag policy. A repository is `PROJECT/NAME`, the Flight first. Reading needs the viewer role on the Flight; deleting, policy changes and retention runs the admin role of the Flight; garbage collection and the installation's policy an administrator's. Everything that changes something is recorded in the Logbook (`registry.image_delete`, `registry.tag_delete`, `registry.policy`, `registry.retention_run`, `registry.gc_run`). See [the Depot guide](../guide/registry.md).
+Shows what the built-in OCI registry holds, deletes images, and shows and changes its quota, retention and immutable-tag policy. A repository is `PROJECT/NAME`, the Repository first. Reading needs the viewer role on the Repository; deleting, policy changes and retention runs the admin role of the Repository; garbage collection and the installation's policy an administrator's. Everything that changes something is recorded in the audit log (`registry.image_delete`, `registry.tag_delete`, `registry.policy`, `registry.retention_run`, `registry.gc_run`). See [the artifacts guide](../guide/registry.md).
 
 ```text
 launchway registry status [--json]
@@ -1101,21 +1101,21 @@ launchway registry gc [--dry-run] [--last] [--json]
 
 | Command | What it does |
 |---|---|
-| `status` | The Depot's address, how to log in, its limits, how many repositories you may see, and what protects blobs at rest (Launchway does not encrypt them in this release) |
-| `list` | With a Flight, its repositories with images, tags and bytes, and usage against the quota; with a repository, its images: tags, digest, size, platforms, who pushed it (and which run), signature, SBOM and vulnerability summary, and the pull reference to copy |
+| `status` | The artifacts's address, how to log in, its limits, how many repositories you may see, and what protects blobs at rest (Launchway does not encrypt them in this release) |
+| `list` | With a Repository, its repositories with images, tags and bytes, and usage against the quota; with a repository, its images: tags, digest, size, platforms, who pushed it (and which run), signature, SBOM and vulnerability summary, and the pull reference to copy |
 | `tags` | The repository's tags and the digest each points at |
-| `inspect` | One image or Cargo, by tag or digest, with its manifest |
+| `inspect` | One image or artifacts, by tag or digest, with its manifest |
 | `delete` | Deletes an image by tag or digest, with its tags, signatures and SBOMs; `--tag` deletes only the tag. Refused for an immutable tag and for an image a deployment uses. The bytes go at the next collection |
 | `retention` | Previews what the retention rules would delete (nothing is deleted); `--run` deletes it |
 | `policy get` | The policy set at a level and the effective values after the levels are combined |
-| `policy set` | Replaces the policy at a level: the quota, the retention rule (keep the newest N tagged images, keep tags matching patterns, delete untagged images older than D days), the immutable tag patterns and which Flights' runs may pull. Without a Flight it is the installation's |
+| `policy set` | Replaces the policy at a level: the quota, the retention rule (keep the newest N tagged images, keep tags matching patterns, delete untagged images older than D days), the immutable tag patterns and which Repositories' runs may pull. Without a Repository it is the installation's |
 | `gc` | Collects garbage: blobs and uploads nothing refers to. `--dry-run` lists what would go; `--last` shows the last report |
 
-The same operations are the routes under [Built-in Depot](http-api.md#built-in-registry) in the HTTP API, and the MCP tools `registry_status`, `list_registry_images`, `inspect_registry_image`, `delete_registry_image`, `get_registry_policy`, `set_registry_policy`, `preview_registry_retention`, `run_registry_retention` and `registry_gc`. Pushing and pulling are done with the clients you already have (`docker`, `podman`, `skopeo`, `helm`), with an API token as the password.
+The same operations are the routes under [Built-in artifacts](http-api.md#built-in-registry) in the HTTP API, and the MCP tools `registry_status`, `list_registry_images`, `inspect_registry_image`, `delete_registry_image`, `get_registry_policy`, `set_registry_policy`, `preview_registry_retention`, `run_registry_retention` and `registry_gc`. Pushing and pulling are done with the clients you already have (`docker`, `podman`, `skopeo`, `helm`), with an API token as the password.
 
 ## launchway standards
 
-Shows and changes Standing orders: the checks every repository gets, with where each setting comes from. Reading needs the rights to read the Flight (or any Flight, for a level); changing a level needs to administer that level (an admin of the Flight at a Flight). The API refuses a value weaker than a lock above, with the sentence that names the lock.
+Shows and changes policies: the checks every repository gets, with where each setting comes from. Reading needs the rights to read the Repository (or any Repository, for a level); changing a level needs to administer that level (an admin of the Repository at a Repository). The API refuses a value weaker than a lock above, with the sentence that names the lock.
 
 ```text
 launchway standards show PROJECT [--json]
@@ -1128,15 +1128,15 @@ launchway standards profile [--json]
 
 | Command | What it does |
 |---|---|
-| `show` | For a Flight: each check, its state, where the state comes from, what a lock above holds, the gates, license lists, exemptions and notices. With `--level`, the settings that level has |
-| `set` | Changes a level's settings: `check.secrets=block`, `gate.fail_on=critical`, `gate.require_fix=false`, `gate.default_branch=block`, `gate.incomplete=fail`, `licenses.deny=GPL-3.0-only,AGPL-3.0`, `licenses.allow=...`, `off=true --reason "..."` (switches Standing orders off for the level; recorded in the Logbook). `--lock` and `--unlock` set and remove locks |
+| `show` | For a Repository: each check, its state, where the state comes from, what a lock above holds, the gates, license lists, exemptions and notices. With `--level`, the settings that level has |
+| `set` | Changes a level's settings: `check.secrets=block`, `gate.fail_on=critical`, `gate.require_fix=false`, `gate.default_branch=block`, `gate.incomplete=fail`, `licenses.deny=GPL-3.0-only,AGPL-3.0`, `licenses.allow=...`, `off=true --reason "..."` (switches policies off for the level; recorded in the audit log). `--lock` and `--unlock` set and remove locks |
 | `explain` | Why a setting has the value it has: every level that sets it, which one won, and any lock |
 | `coverage` | Which repositories of a level have which checks in effect, and their open findings |
 | `profile` | Every check with its tool, license and default |
 
 ## launchway findings
 
-What the checks found. `list` and `show` read the findings the default branch has had; `accept` and `reopen` need the operator role on the Flight; `inspect` shows a Sortie's Inspection.
+What the checks found. `list` and `show` read the findings the default branch has had; `accept` and `reopen` need the operator role on the Repository; `inspect` shows a Flight's security scan.
 
 ```text
 launchway findings list PROJECT [--status open|fixed|accepted|all] [--severity S,S] [--check ID] [--q TEXT] [--oldest] [--json]
@@ -1153,13 +1153,13 @@ launchway findings inspect RUN [--standing S] [--json]
 | `accept` | Records an accepted risk (or a false positive) with a reason of at least 10 characters and an end date within a year; it stops counting on that date |
 | `reopen` | Ends the decision in force |
 | `export` | The findings as JSON, CSV or SARIF 2.1.0 |
-| `inspect` | A Sortie's Inspection: the verdict, each check and whether it ran, and the findings as new, existing or accepted |
+| `inspect` | A Flight's security scan: the verdict, each check and whether it ran, and the findings as new, existing or accepted |
 
-The same operations are the routes under [Standing orders](http-api.md#standing-orders) in the HTTP API, and the MCP tools `get_standards_profile`, `get_standards`, `get_standards_settings`, `get_standards_coverage`, `list_findings`, `export_findings`, `get_run_inspection`, `accept_finding` and `reopen_finding`. The MCP tools read and accept; they do not change settings.
+The same operations are the routes under [policies](http-api.md#standing-orders) in the HTTP API, and the MCP tools `get_standards_profile`, `get_standards`, `get_standards_settings`, `get_standards_coverage`, `list_findings`, `export_findings`, `get_run_inspection`, `accept_finding` and `reopen_finding`. The MCP tools read and accept; they do not change settings.
 
 ## launchway variables
 
-Sets, shows, locks and unlocks variables at a level, and shows what is in effect for a Flight. The nearest setting wins: what is given when a Sortie starts, then the pipeline file's own `with:`, then the Flight, the Squadron, the Wing, the Base, then the template's own default; at the same level a variable set for the Airfield being deployed to beats the general one; and a lock set at a level beats everything below it. Setting needs an operator of the Flight, or an administrator of the Squadron, Wing or installation; locking needs the level's administrator. Each change is audited (`variable.set`, `variable.delete`, `variable.lock`, `variable.unlock`).
+Sets, shows, locks and unlocks variables at a level, and shows what is in effect for a Repository. The nearest setting wins: what is given when a Flight starts, then the pipeline file's own `with:`, then the Repository, the Project, the Group, the Organization, then the template's own default; at the same level a variable set for the environment being deployed to beats the general one; and a lock set at a level beats everything below it. Setting needs an operator of the Repository, or an administrator of the Project, Group or installation; locking needs the level's administrator. Each change is audited (`variable.set`, `variable.delete`, `variable.lock`, `variable.unlock`).
 
 ```text
 launchway variables list --installation|--organization|--unit U|--project P [--environment E] [--json]
@@ -1175,9 +1175,9 @@ The same operations are the routes under [Variables](http-api.md#variables) in t
 
 ## launchway toggles
 
-Switches (feature toggles): make them, change what they do in an Airfield, read their history, revert, and manage the keys
+Switches (feature toggles): make them, change what they do in an environment, read their history, revert, and manage the keys
 applications use. See the [guide](../guide/feature-toggles.md). Every change is audited (`toggle.*`) and goes through the
-Flight's safeguards: a reason, and in a protected Airfield another person's approval (the command says when a change
+Repository's safeguards: a reason, and in a protected environment another person's approval (the command says when a change
 waits, and who approves it).
 
 ```
@@ -1205,8 +1205,8 @@ launchway toggles apply   PROJECT -f FILE --reason R [--origin config:<commit>]
 launchway toggles segments list PROJECT | set PROJECT NAME -f FILE [--reason R] | delete PROJECT NAME --reason R
 ```
 
-`set --on` and `--off` keep the rules the Airfield already has; `--percent N` serves the value to N percent of
-keys (for a boolean, true) and the off value to the rest. `rules` replaces the Airfield's whole state from a YAML
+`set --on` and `--off` keep the rules the environment already has; `--percent N` serves the value to N percent of
+keys (for a boolean, true) and the off value to the rest. `rules` replaces the environment's whole state from a YAML
 file. `--at` makes the change at a time (RFC 3339) instead of now. A key made by `keys create` or `keys rotate` is
 printed once. `plan` changes nothing; `apply` never removes what the file leaves out. `deployments rollback`
 lists the toggle changes made since the version it restores, and `--revert-toggles` reverts them with it.
@@ -1255,15 +1255,15 @@ On PostgreSQL it also says whether WAL archiving is on and when the last segment
 launchway doctor encryption [--restore-drill] [--config launchway.yaml] [--json]
 ```
 
-Says whether the secrets this installation stores are encrypted at rest, reading only: which holder keeps the root key (never the key), the key versions and the age of the oldest, how many stored secrets are sealed and how many are still in the clear, the progress of sealing, any addresses that carry a password, and **whether a database dump alone could reveal a secret** (yes only when a root key is in use and nothing is left in the clear). It names what is not yet encrypted (Cargo, logs, caches, Git packs) and that disk or volume encryption cannot be seen from here. Exit status 1 when a dump alone could reveal a secret, so a script can gate on it. A database that is encrypted, with no key configured, or with a key that does not open it, is refused with the plain message the server gives. `--restore-drill` also opens every sealed secret with the configured key, reading only, and exits 1 if one does not open: run it against a restored copy to prove the dump and the key belong together. The plain `launchway doctor` prints the one-sentence state. See [Encryption at rest](../guide/encryption-at-rest.md).
+Says whether the secrets this installation stores are encrypted at rest, reading only: which holder keeps the root key (never the key), the key versions and the age of the oldest, how many stored secrets are sealed and how many are still in the clear, the progress of sealing, any addresses that carry a password, and **whether a database dump alone could reveal a secret** (yes only when a root key is in use and nothing is left in the clear). It names what is not yet encrypted (artifacts, logs, caches, Git packs) and that disk or volume encryption cannot be seen from here. Exit status 1 when a dump alone could reveal a secret, so a script can gate on it. A database that is encrypted, with no key configured, or with a key that does not open it, is refused with the plain message the server gives. `--restore-drill` also opens every sealed secret with the configured key, reading only, and exits 1 if one does not open: run it against a restored copy to prove the dump and the key belong together. The plain `launchway doctor` prints the one-sentence state. See [Encryption at rest](../guide/encryption-at-rest.md).
 
-### launchway doctor Depot {#launchway-doctor-registry}
+### launchway doctor artifacts {#launchway-doctor-registry}
 
 ```text
 launchway doctor registry [--config launchway.yaml] [--json]
 ```
 
-Says whether the built-in Depot would work as configured: whether it is on, which Cargo store holds its blobs, whether sign-in is on (it answers every request with `503` while it is off, because there is no anonymous Depot), whether an address is set, and, plainly, **that Launchway does not encrypt the Depot's blobs itself in this release**, so the volume, database or bucket that holds the Cargo store must be encrypted. Exit status 1 when something stops it working.
+Says whether the built-in artifacts would work as configured: whether it is on, which artifacts store holds its blobs, whether sign-in is on (it answers every request with `503` while it is off, because there is no anonymous artifacts), whether an address is set, and, plainly, **that Launchway does not encrypt the artifacts's blobs itself in this release**, so the volume, database or bucket that holds the artifacts store must be encrypted. Exit status 1 when something stops it working.
 
 ### launchway doctor network
 
@@ -1283,17 +1283,17 @@ launchway encryption rotate [--data] [--config launchway.yaml] [--json]
 launchway encryption rewrap [--config launchway.yaml]
 ```
 
-The root key for [encryption at rest](../guide/encryption-at-rest.md). `init`, `rotate` and `rewrap` run on a machine that has the root key (the same configuration file and Airfield as the server) and open the database directly, so they work while servers run; `status` asks a server and needs `launchway login` as an administrator.
+The root key for [encryption at rest](../guide/encryption-at-rest.md). `init`, `rotate` and `rewrap` run on a machine that has the root key (the same configuration file and environment as the server) and open the database directly, so they work while servers run; `status` asks a server and needs `launchway login` as an administrator.
 
 `init` makes a key file (32 random bytes in base64, mode `0600`; the default path is `encryption.key_file`, else `<data>/root.key`), or with `--passphrase` a keystore whose passphrase comes from `--passphrase-file` or is asked twice on the terminal. It never overwrites a file, never prints the key, and says what to do next: keep a copy somewhere other than the database's backups, and tell the servers where it is.
 
-`rotate` makes a new key-encryption key and re-wraps every data key under it; `--data` also makes new data keys and re-seals every stored value under them. Online: no restart, nothing blocked. `rewrap` replaces the root key: configure the new key as the root key and the old one as `encryption.previous_key_file`, run it, restart the servers with the new key alone. Both are recorded in the Logbook (`encryption.kek_rotated`, `encryption.dek_rotated`, `encryption.rewrap`).
+`rotate` makes a new key-encryption key and re-wraps every data key under it; `--data` also makes new data keys and re-seals every stored value under them. Online: no restart, nothing blocked. `rewrap` replaces the root key: configure the new key as the root key and the old one as `encryption.previous_key_file`, run it, restart the servers with the new key alone. Both are recorded in the audit log (`encryption.kek_rotated`, `encryption.dek_rotated`, `encryption.rewrap`).
 
 The same report as `status` is `GET /api/v1/encryption` in the [HTTP API](http-api.md) and the MCP tool `get_encryption_status`.
 
 ## launchway repos
 
-Lists, makes, changes and deletes the Git repositories this server hosts. Git hosting must be on (the Base setting `forge.hosting`, in Configuration under Base settings; off by default); otherwise every command answers `feature_off` and nothing is lost. A repository is `OWNER/NAME`, and who may do what comes from the same role bindings as a Flight's, matched on that path. Making one is an administrator's; changing or deleting one is its administrator's. Changes are recorded in the Logbook (`repository.create`, `repository.update`, `repository.delete`).
+Lists, makes, changes and deletes the Git repositories this server hosts. Git hosting must be on (the Organization setting `forge.hosting`, in Configuration under Organization settings; off by default); otherwise every command answers `feature_off` and nothing is lost. A repository is `OWNER/NAME`, and who may do what comes from the same role bindings as a Repository's, matched on that path. Making one is an administrator's; changing or deleting one is its administrator's. Changes are recorded in the audit log (`repository.create`, `repository.update`, `repository.delete`).
 
 ```text
 launchway repos list [--json]
@@ -1324,7 +1324,7 @@ launchway repos template use OWNER/NAME --name N [--owner O] [--var NAME=VALUE].
 
 ## launchway repos mirror
 
-Mirrors of hosted repositories (the server needs `forge.hosting`). A **pull mirror** keeps a hosted repository an exact copy of another server's repository: every branch, tag and note, deletions followed, on a schedule and on demand; meanwhile it takes no pushes. A **push mirror** copies every accepted update to another server. Setting one up needs the admin role on the repository, running one now the operator role; both are recorded in the Logbook (`mirror.create`, `mirror.sync`, `mirror.promote`).
+Mirrors of hosted repositories (the server needs `forge.hosting`). A **pull mirror** keeps a hosted repository an exact copy of another server's repository: every branch, tag and note, deletions followed, on a schedule and on demand; meanwhile it takes no pushes. A **push mirror** copies every accepted update to another server. Setting one up needs the admin role on the repository, running one now the operator role; both are recorded in the audit log (`mirror.create`, `mirror.sync`, `mirror.promote`).
 
 ```text
 launchway repos mirror status [OWNER/NAME] [--behind] [--json]
@@ -1338,7 +1338,7 @@ launchway repos mirror remove OWNER/NAME --id mir_...
 launchway repos mirror stop OWNER/NAME [--final-sync]
 ```
 
-`status` lists each mirror with its state (`ok`, `error`, `pending`, `paused`, `running`), its lag, the number of refs and the last error, with credentials removed; `--behind` lists only those that have fallen behind. `add --direction pull` needs a repository with no branches or tags of its own, because mirroring replaces them. `sync` runs the pull mirror (or the one named with `--id`) now and exits with `4` if the Sortie failed, printing why.
+`status` lists each mirror with its state (`ok`, `error`, `pending`, `paused`, `running`), its lag, the number of refs and the last error, with credentials removed; `--behind` lists only those that have fallen behind. `add --direction pull` needs a repository with no branches or tags of its own, because mirroring replaces them. `sync` runs the pull mirror (or the one named with `--id`) now and exits with `4` if the Flight failed, printing why.
 
 `add --direction push --publish-releases` (off by default) also makes each published Launchway release on the outside Git host the mirror copies to: same tag, title and notes, every file uploaded, with the mirror's own credential; `--outside-api` gives that host's API address when it cannot be derived from the mirror's address (a self-hosted host). `set` changes both on an existing push mirror. `status` then lists how each release stands there (`pending`, `published` with its address, or `failed` with the reason, credentials removed). See [Cut a release](../guide/cut-a-release.md).
 
@@ -1368,7 +1368,7 @@ security` prints the plain security checklist the installer ends with.
 
 ## launchway repos import, verify and connection
 
-Getting existing repositories into Launchway before anything is switched over. Everything here needs the admin role and is recorded in the Logbook.
+Getting existing repositories into Launchway before anything is switched over. Everything here needs the admin role and is recorded in the audit log.
 
 ```text
 launchway repos connection add NAME --kind gitea|forgejo|plain [--base-url URL] [--credential-env NAME | --credential-file PATH]
@@ -1557,7 +1557,7 @@ launchway f717337
 
 - [HTTP API](http-api.md): what the client commands call.
 - [Environment variables](environment-variables.md)
-- [Server configuration](server-config.md) and [Station configuration](runner-config.md)
+- [Server configuration](server-config.md) and [runner configuration](runner-config.md)
 
 ### launchway approvals
 
@@ -1569,9 +1569,9 @@ launchway approvals approve RUN_ID STEP [--comment TEXT]
 launchway approvals reject RUN_ID STEP [--comment TEXT]
 ```
 
-`list` prints the Sortie, step, question, who started it, when it has waited since and expires, and
+`list` prints the Flight, step, question, who started it, when it has waited since and expires, and
 "1 of 2 approved (ann)" for an approval that asks for several people. The server's refusals (you
-started the Sortie, it expired, it is not waiting, you may not decide it) are printed as they are, and
+started the Flight, it expired, it is not waiting, you may not decide it) are printed as they are, and
 the exit code is `4`. The same operations are `GET /api/v1/approvals` and
 `POST /api/v1/runs/{id}/steps/{step}/approve` and `/reject`, and the MCP tools `list_approvals` and
 `decide_approval`.
@@ -1595,7 +1595,7 @@ launchway steps get LIBRARY STEP [--version V] [--json]
 
 The [custom steps](step-manifest.md) of a library: what each takes and gives, with types, and what it may
 do (network hosts, secrets, writable paths). `get` is the step's page: an example, its tagged versions with
-what changed in each, the Flights that use it, and the update on offer for each, and whether the newer
+what changed in each, the Repositories that use it, and the update on offer for each, and whether the newer
 version asks for more permissions. The same data is `GET /api/v1/libraries/{library}/steps[/{step}]` and the
 MCP tools `list_steps` and `get_step`.
 
@@ -1608,7 +1608,7 @@ launchway step validate [DIR...] [--against GITREF]
 ```
 
 Writing a custom step needs no server. `new` scaffolds `steps/NAME` with a manifest, the kit for the
-language, code, a test and a README. `test` runs the step as a Station would: in its container, with no
+language, code, a test and a README. `test` runs the step as a runner would: in its container, with no
 network, a read-only workspace and only the secrets it names, when Podman or Docker is installed (else on
 this machine, which cannot enforce the sandbox, and it says so), then shows the outputs, summary and notes,
 and checks the step against the [step contract](step-contract.md); the exit code is 0 when it passed and
@@ -1624,8 +1624,8 @@ Every command calls one route of the [HTTP API](http-api.md#work-tracking) as th
 [tracking work](../guide/tracking-work.md), [boards and sprints](../guide/boards-and-sprints.md),
 [work and code](../guide/work-and-code.md) and [working with agents](../guide/working-with-agents.md).
 
-Where work lives is a **scope**: `--scope project:OWNER/NAME`, `unit:NAME` (a Squadron), `organization` (the Wing)
-or `installation` (the Base). `--repo OWNER/NAME` means `--scope project:OWNER/NAME`. Without either, the
+Where work lives is a **scope**: `--scope project:OWNER/NAME`, `unit:NAME` (a Project), `organization` (the Group)
+or `installation` (the Organization). `--repo OWNER/NAME` means `--scope project:OWNER/NAME`. Without either, the
 environment variable `LAUNCHWAY_WORK_SCOPE` is used. Every command takes `--json`. An item is named by its
 reference, such as `PAY-12`.
 
@@ -1650,7 +1650,7 @@ reference, such as `PAY-12`.
 | `launchway work settings show`, `settings set FILE` | How work is set up at the scope, and replacing it with a [JSON file](work-format.md#settings) |
 | `launchway work views list\|save\|delete` | Saved queries |
 | `launchway work inbox [--unread] [--read]`, `home` | What happened to work you follow, and what needs you |
-| `launchway work agents list\|show\|create\|update\|disable\|enable\|delete\|rotate-token\|actions\|reviews` | Registering and managing agents (`create` prints the token once; `disable` is the Master switch (kill switch)) |
+| `launchway work agents list\|show\|create\|update\|disable\|enable\|delete\|rotate-token\|actions\|reviews` | Registering and managing agents (`create` prints the token once; `disable` is the kill switch) |
 | `launchway work spend`, `autonomy clear-pause --reason TEXT`, `samples list\|complete` | What agents reported spending; letting autonomy resume; merges flagged for a look |
 | `launchway work agent me\|queue\|claim\|heartbeat\|hand-back\|request-review\|usage\|pull-review` | The calls an agent makes with its own token |
 | `launchway work import --format stories-json FILE [--preview] [--update]`, `--format archive --repository OWNER/NAME [--preview]` | The [imports](work-format.md) |

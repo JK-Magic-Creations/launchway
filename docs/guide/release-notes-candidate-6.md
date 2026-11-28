@@ -6,12 +6,12 @@ new, what behaves differently without anyone asking, how to upgrade and go back,
 
 ## What is new
 
-**Monitoring.** The server, each Station and the launch Station can serve their own metrics on a separate address
+**Monitoring.** The server, each runner and the launch runner can serve their own metrics on a separate address
 (never on the API port) in the text exposition format, with an optional bearer token. Trace export to a collector is
-available for the server and for Stations. The chart has monitor values and autoscaling for the server. New
+available for the server and for runners. The chart has monitor values and autoscaling for the server. New
 dashboards and alert rules ship in `deploy/dashboards`. Insights pages in the interface show the same numbers for an
-installation, a team and a Flight. The mail outbox (pending and failed messages, and messages sent, retried and
-given up) and the pulse of each Station loop (seconds since its last poll, actions running, actions given up after
+installation, a team and a Repository. The mail outbox (pending and failed messages, and messages sent, retried and
+given up) and the pulse of each runner loop (seconds since its last poll, actions running, actions given up after
 their time) are metrics too. Fork operations, conflict resolutions and the outcomes of custom steps are counted, by
 outcome only: no metric carries a name, an address or a person. The [metrics reference](../reference/metrics.md)
 lists every one.
@@ -32,7 +32,7 @@ default, a hosting setting) where an administrator can restore it or remove it f
 stop and repeat and never deletes a pack another repository (a fork or a parent) still names. A repository that is
 renamed or moved keeps its old address working for Git (with a notice) and for the API and the pages (a redirect).
 
-**Outside Git hosts.** A Flight can keep its code on a host Launchway does not own, through a connection: GitHub,
+**Outside Git hosts.** A Repository can keep its code on a host Launchway does not own, through a connection: GitHub,
 GitLab, Gitea or Forgejo, Bitbucket Cloud, Bitbucket Data Center, Azure DevOps, AWS CodeCommit, or any Git server
 over HTTPS. Each host has a declared set of capabilities; the [capability matrix](outside-host-matrix.md) is
 generated from them. "Cut a release" makes the tag and the release through the same group of calls for hosted and
@@ -45,8 +45,8 @@ with sessions, a public profile, teams, an address on a deployment, and decision
 
 **Several pipelines in one repository.** A repository may hold more pipelines: each file in `.launchway/pipelines/`
 is one pipeline, with its own `on:` triggers, and a file with no `on:` runs only by hand. A push or a pull request
-starts one Sortie of each pipeline that matches it, at most 50 Sorties for one change, and a supersede replaces only the
-older Sorties of the same pipeline file. The pipeline page and the editor get a file picker, Sorties record their
+starts one Flight of each pipeline that matches it, at most 50 Flights for one change, and a supersede replaces only the
+older Flights of the same pipeline file. The pipeline page and the editor get a file picker, Flights record their
 `pipeline_file`, and `launchway validate`, `launchway init --pipeline` and `launchway pipelines` work with the
 files. Result triggers and event sources still start only the default pipeline. See
 [Several pipelines in one repository](../reference/pipeline.md#several-pipelines-in-one-repository).
@@ -59,18 +59,18 @@ files. Result triggers and event sources still start only the default pipeline. 
   resolving conflicts makes are signed by the installation's key when verified commits are on.
 - A fork sync does not move a branch whose rule takes only verified commits; it says so and nothing changes.
 - A deleted repository is no longer removed at once: it waits in the trash.
-- A Station that does not speak the custom-step contract is not given a custom step.
-- The Station's `/livez` fails when a loop that takes work has not polled for five minutes (introduced before this
+- A runner that does not speak the custom-step contract is not given a custom step.
+- The runner's `/livez` fails when a loop that takes work has not polled for five minutes (introduced before this
   candidate; the metrics above show the same age).
 
 ## New for operators
 
 - **Chart values:** `metrics` (enable, port, token), tracing endpoint values, server `autoscaling` (including
-  `extraMetrics` and `behavior`), and monitor values. The Station chart opens a `metrics` port when metrics are on.
+  `extraMetrics` and `behavior`), and monitor values. The runner chart opens a `metrics` port when metrics are on.
 - **Configuration:** the `observability` section (metrics address and token, tracing endpoint, headers and sample
   ratio, `name_labels`) and a hosting setting for the trash retention.
 - **Commands:** `launchway step`, `launchway steps`, `launchway account`, `launchway repos host ...`,
-  `launchway repos fork-settings`, `pr checks`, `pr approve-run`. A Station takes `--metrics-listen` and
+  `launchway repos fork-settings`, `pr checks`, `pr approve-run`. A runner takes `--metrics-listen` and
   `--allow-unsandboxed-steps`.
 - **Paths without sign-in:** the metrics address (its own listener, optional bearer token), an outside host's
   webhook address for each connection (checked by the secret of the connection; a delivery without it is refused),
@@ -93,22 +93,22 @@ Six migrations are applied, in this order, each only adding tables or columns:
 (Schemas 58 to 62 came with the previous build.) Take a database backup first, as for any upgrade. The migrations
 are additive: an older build of the server starts against the upgraded database and ignores what it does not know,
 but it will not run a pipeline that uses a custom step, show forks or trash, or keep a deleted repository: those
-need the new build. To go back, return the image and chart; nothing needs undoing in the database. Stations should
-be upgraded with the server, because a Station of the previous build is not given custom steps.
+need the new build. To go back, return the image and chart; nothing needs undoing in the database. Runners should
+be upgraded with the server, because a runner of the previous build is not given custom steps.
 
-A launch step's time limit now starts when a launch Station takes it, not when it was put in the Holding pattern, and a step nobody takes
+A launch step's time limit now starts when a launch runner takes it, not when it was put in the queue, and a step nobody takes
 fails after `queues.deploy_pickup_wait` (15 minutes by default) with a plain reason. All servers of an installation
 should be upgraded together. A rolling update runs old and new servers side by side for a short time; while a server
 of the previous release is still connected (PostgreSQL), the new server gives launch actions no short pickup
 deadline, so the older server cannot expire a step that was taken and is running. The time limit is then enforced by
-the Station until the update ends.
+the runner until the update ends.
 
 ## What to watch after the upgrade
 
 - The metrics listener starts only when enabled; if its address cannot be bound the server runs without it and logs
   a warning.
-- `launchway_station_last_poll_age_seconds` growing past a minute on a Station that should be busy.
-- The trash list after the first deletions, and the `repository.purge` lines of the Logbook once a retention ends.
+- `launchway_station_last_poll_age_seconds` growing past a minute on a runner that should be busy.
+- The trash list after the first deletions, and the `repository.purge` lines of the audit log once a retention ends.
 - A connection to an outside host: run its test and read the three states (has it, lacks it, not checked).
 - Several pipelines need every server upgraded (schema 70) and, with PostgreSQL, their own database role; see
   [High availability](high-availability.md#several-pipelines-in-one-repository). Until then a push starts only the

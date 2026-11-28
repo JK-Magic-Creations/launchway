@@ -6,35 +6,35 @@ key and setting see the [reference](../reference/index.md).
 
 | Page | What it covers |
 |---|---|
-| [Run forms](run-forms.md) | Inputs as a form: lookups of tags, images and Airfields, conditions, code behind a field, questions in the middle of a Sortie, and the API an agent fills them with |
-| [Pipelines](pipelines.md) | Steps, containers and services, outputs, superseding older Sorties (runs), run inputs, loops, cleanup steps |
+| [Run forms](run-forms.md) | Inputs as a form: lookups of tags, images and environments, conditions, code behind a field, questions in the middle of a Flight, and the API an agent fills them with |
+| [Pipelines](pipelines.md) | Steps, containers and services, outputs, superseding older Flights (runs), run inputs, loops, cleanup steps |
 | [Triggers](triggers.md) | Pull requests, schedules, webhooks |
 | [Editing pipelines](editor.md) | The web editor, draft runs of unsaved text, saving to Git |
-| [Starters](starters.md) | Flight plans and step templates that ship with Launchway, pipelines with no file, the gallery |
+| [Starters](starters.md) | Pipeline templates and step templates that ship with Launchway, pipelines with no file, the gallery |
 | [Move your pipelines over](move-your-pipelines.md) | Import hosted workflow files, stage-based files, Groovy pipelines and more; findings; run old and new side by side |
 | [Shared libraries](libraries.md) | Templates and scripts in Git, versions, parameters, overrides |
 | [Approvals and re-runs](approvals-and-reruns.md) | Approval steps, re-running from a step, what each step was given |
-| [Debriefs (test reports)](test-reports.md) | 13 formats, attachments, coverage, hosted HTML reports, flaky tests, history |
-| [Cargo (artifacts)](artifacts.md) | Files steps keep and fetch, storage, limits |
+| [test reports](test-reports.md) | 13 formats, attachments, coverage, hosted HTML reports, flaky tests, history |
+| [artifacts](artifacts.md) | Files steps keep and fetch, storage, limits |
 | [Variables at levels](variables.md) | A variable set at a level, overridden by a nearer one, locked from above, and how a pipeline takes it |
-| [The built-in Depot (registry)](registry.md) | Images and Helm charts stored in Launchway: who may push and pull, run credentials, quotas, retention, collection |
-| [Switches (feature toggles)](feature-toggles.md) | Toggles per Airfield (environment) with rules and percentages, safeguards, history and revert, SDK keys, the toggles file |
+| [The built-in artifacts (registry)](registry.md) | Images and Helm charts stored in Launchway: who may push and pull, run credentials, quotas, retention, collection |
+| [Switches (feature toggles)](feature-toggles.md) | Toggles per environment with rules and percentages, safeguards, history and revert, SDK keys, the toggles file |
 | [Toggle SDKs](toggles-sdks.md) | Reading toggles from Go and TypeScript, offline use, OpenFeature |
 | [Build caches](build-caches.md) | Keeping dependencies between runs, keys, who can read and write what, limits |
-| [Where Cargo are kept](../artifacts.md) | The database, filesystem and S3 stores, measurements, moving between them |
+| [Where artifacts are kept](../artifacts.md) | The database, filesystem and S3 stores, measurements, moving between them |
 | [Security findings and SBOMs](security-findings.md) | SARIF findings, new and fixed, SBOMs, component search |
 | [Container images](images.md) | BuildKit builds, scans, push rules, signing, provenance |
-| [Deployments](deployments.md) | GitOps with Argo CD, rollouts, promote, abort, retry, Return to base (rollback) |
+| [Deployments](deployments.md) | GitOps with Argo CD, rollouts, promote, abort, retry, roll back (rollback) |
 | [Policies](policies.md) | Rules, modes, waivers, policies from Git |
 | [GitOps write-back](gitops-write-back.md) | Several pipelines writing one repository, a tag with its digest, and writing to a repository Launchway hosts: direct or by pull request |
-| [Access to running workloads](access-to-workloads.md) | Logs, events and describe of a delivery's pods, a pod's port, a shell or a debug container: off until granted per Airfield, stricter on production, recorded and in the Logbook |
-| [Making a release](releases.md) | Versions, notes, Cargo and image digests, publishing and tags, immutability, public downloads, release branches, pipelines |
-| [Keep your code on another host](outside-host.md) | Connect a Git host Launchway does not host: choose a repository, run Sorties on it, report back, cut releases there, and the permissions to grant |
+| [Access to running workloads](access-to-workloads.md) | Logs, events and describe of a delivery's pods, a pod's port, a shell or a debug container: off until granted per environment, stricter on production, recorded and in the audit log |
+| [Making a release](releases.md) | Versions, notes, artifacts and image digests, publishing and tags, immutability, public downloads, release branches, pipelines |
+| [Keep your code on another host](outside-host.md) | Connect a Git host Launchway does not host: choose a repository, run Flights on it, report back, cut releases there, and the permissions to grant |
 | [Webhooks on outside hosts](outside-host-webhooks.md) | How Launchway makes, proves, re-keys and removes the webhook on each repository itself, what the status says, and what the token needs |
 | [What each outside host can do](outside-host-matrix.md) | The generated table of which features each host kind provides natively, by emulation or not at all, with the reasons and workarounds |
 | [Cut a release](cut-a-release.md) | One button: the version, the tag, the notes, the files, and a QR code to install the app on a phone |
-| [Promoting a release](promoting-releases.md) | The matrix, promotion with the exact digest, Return to base, Formations |
-| [Release checklists, windows and freezes](release-checklists.md) | What a release must pass for an Airfield, overrides, change windows, freezes, the calendar, who may do what |
+| [Promoting a release](promoting-releases.md) | The matrix, promotion with the exact digest, roll back, release groups |
+| [Release checklists, windows and freezes](release-checklists.md) | What a release must pass for an environment, overrides, change windows, freezes, the calendar, who may do what |
 | [Measuring delivery](measuring-delivery.md) | The release report: frequency, lead time, change failure rate, time to restore |
 | [Verifying a deployment](verification.md) | Metrics and logs after a deploy, health sources, how the verdict is decided |
 | [Notifications](notifications.md) | Telling people an approval waits or something went wrong: channels, rules, the delivery log |
@@ -57,11 +57,11 @@ key and setting see the [reference](../reference/index.md).
 | [Working with agents](working-with-agents.md) | Assigning work to agents, registering them, the loop, what the server enforces, autonomy, independent review, budgets |
 | [Webhooks and events](webhooks.md) | Repository and owner webhooks, signed deliveries, the delivery log, redelivery, turning off, pipelines on push |
 | [Secrets](secrets.md) | Secret references, stores, masking |
-| [Upgrading](upgrading.md) | From the release before: the root key, sealing, sign-in, values to check, returning to base |
+| [Upgrading](upgrading.md) | From the release before: the root key, sealing, sign-in, values to check, rolling back |
 | [Encryption at rest](encryption-at-rest.md) | The root key, what is sealed, backing the key up, rotating and replacing it |
-| [The words Launchway uses](words.md) | Base, Wing, Squadron, Wingman, Logbook and the rest, in plain terms, and how to change them |
-| [Sign-in and access](access.md) | OpenID Connect, roles, sessions, API tokens, audit trail |
-| [Stations (runners) on other machines](runner-identity.md) | Pools, join tokens, Station identities, the Station's own limits |
+| [The words Launchway uses](words.md) | Organization, Group, Project, assistant, audit log and the rest, in plain terms, and how to change them |
+| [Sign-in and access](access.md) | OpenID Connect, roles, sessions, API tokens, audit log |
+| [runners on other machines](runner-identity.md) | Pools, join tokens, runner identities, the runner's own limits |
 | [Agents (MCP)](agents.md) | The MCP endpoint, tools, rights, limits |
 | [Accessibility](accessibility.md) | What is tested for keyboard, screen reader and contrast use, and the known gaps |
 | [Running several servers](high-availability.md) | One database, several servers, Kubernetes |

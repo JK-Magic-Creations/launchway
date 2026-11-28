@@ -6,11 +6,11 @@
 
 <p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available · 3 in progress · 74 planned · 78 capabilities</p>
 
-Sign up and go, or keep your files on your own machines; hosted, hosted with your own machines, or self-hosted, with easy moves between them, and a wall around every customer’s Base.
+Sign up and go, or keep your files on your own machines; hosted, hosted with your own machines, or self-hosted, with easy moves between them, and a wall around every customer’s Organization.
 
 ## What it is, and who it is for
 
-Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Flight. Three ways to run it share one product: fully hosted, hosted with your own machines doing the work and holding the files, or self-hosted, and a team can move between them one Flight or one Base at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
+Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Three ways to run it share one product: fully hosted, hosted with your own machines doing the work and holding the files, or self-hosted, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
 
 **Who it is for.** Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.
 
@@ -18,10 +18,10 @@ Milestone 7 lets you use Launchway without running it, and shows people the way 
 
 - Two friends at two houses sign up, protect their accounts with a passkey, and have a first green build in minutes, with no network set-up on either side.
 - A team that does not want its files on anyone else’s server chooses to keep them on its own machines, and both people reach them through Launchway over an encrypted relay that cannot read them.
-- A team that started fully hosted moves one Flight to its own hardware with a preview first, and keeps working during the move.
-- A Base nearing the hosted size limit gets plain notices and a guided move, and is never locked out of its own data.
+- A team that started fully hosted moves one Repository to its own hardware with a preview first, and keeps working during the move.
+- An Organization nearing the hosted size limit gets plain notices and a guided move, and is never locked out of its own data.
 - A regulated team enables encryption keys with rotation and a retention rule.
-- An auditor exports a tamper-evident audit trail to the security tools.
+- An auditor exports a tamper-evident audit log to the security tools.
 - A visitor explores the public demo with realistic data.
 
 ## How it fits together
@@ -30,8 +30,8 @@ Milestone 7 lets you use Launchway without running it, and shows people the way 
 flowchart TD
   User["Your team"] --> Org["Your organization<br/>isolated"]
   Org --> Engine["Hosted engine"]
-  Engine --> Sand["Sandboxed hosted Stations"]
-  Engine <-->|outbound only| Own["Stations on your machines"]
+  Engine --> Sand["Sandboxed hosted runners"]
+  Engine <-->|outbound only| Own["Runners on your machines"]
   Engine --> Audit["Audit, retention, encryption"]
   Audit --> Siem["Your security tools"]
 ```
@@ -86,7 +86,7 @@ A free tier, and pay-for-use billing from the start, with no extras for basics. 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Choose where your data lives. Region choices are shown at sign-up and recorded. A Base is pinned to its region at creation; its rows, stored files, logs, backups and standby copies stay there, each region being a whole installation of its own. The region is written into every evidence pack and export. Moving region is a guided, recorded move. With a Detachment, builds, secrets, logs and Cargo stay on the customer's side as well.
+Choose where your data lives. Region choices are shown at sign-up and recorded. An Organization is pinned to its region at creation; its rows, stored files, logs, backups and standby copies stay there, each region being a whole installation of its own. The region is written into every evidence pack and export. Moving region is a guided, recorded move. With a site agent, builds, secrets, logs and artifacts stay on the customer's side as well.
 
 **Depends on:** Hosted service
 
@@ -96,9 +96,9 @@ Choose where your data lives. Region choices are shown at sign-up and recorded. 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Stations on your own servers or clusters connect out to the hosted engine, so code and secrets never leave your network. Only outbound connections are needed, and the same Station command works from a laptop. Builds are placed across a team’s machines as described in Milestone 2.
+Runners on your own servers or clusters connect out to the hosted engine, so code and secrets never leave your network. Only outbound connections are needed, and the same runner command works from a laptop. Builds are placed across a team’s machines as described in Milestone 2.
 
-**Depends on:** Station identity and pools.
+**Depends on:** Runner identity and pools.
 
 [Area page](hosted-service.md)
 
@@ -106,7 +106,7 @@ Stations on your own servers or clusters connect out to the hosted engine, so co
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each step in its own isolated machine, with no route to anything but the internet and firm quotas; the same profile available to any self-hosted server. Layers of isolation back each other up, and a Master switch exists at the network.
+Each step in its own isolated machine, with no route to anything but the internet and firm quotas; the same profile available to any self-hosted server. Layers of isolation back each other up, and a kill switch exists at the network.
 
 **Depends on:** Hosted service.
 
@@ -126,7 +126,7 @@ Everything is portable, so capacity can be added on any provider as demand justi
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A safe instance on the internet with realistic data anyone can explore, read-only at first. A local demo already runs from the quick start. Try it with your own Station follows once Wing isolation exists.
+A safe instance on the internet with realistic data anyone can explore, read-only at first. A local demo already runs from the quick start. Try it with your own runner follows once Group isolation exists.
 
 **Depends on:** Organizations.
 
@@ -136,7 +136,7 @@ A safe instance on the internet with realistic data anyone can explore, read-onl
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Several Wings on one installation, isolated from each other, with the level names you choose. Isolation is tested.
+Several Groups on one installation, isolated from each other, with the level names you choose. Isolation is tested.
 
 [Area page](hosted-service.md)
 
@@ -144,7 +144,7 @@ Several Wings on one installation, isolated from each other, with the level name
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Tell each server which parts of Launchway to run, so the web interface and API, the engine, the Git host, the Depot and the schedulers each grow on their own signal. Today every server runs every role. A role is a setting of the same program and version, never a separate program, and the default stays all roles. Servers that run only some roles still share one database and one record and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.
+Tell each server which parts of Launchway to run, so the web interface and API, the engine, the Git host, the artifacts and the schedulers each grow on their own signal. Today every server runs every role. A role is a setting of the same program and version, never a separate program, and the default stays all roles. Servers that run only some roles still share one database and one record and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.
 
 **Depends on:** Launchway's own footprint, measured.
 
@@ -158,7 +158,7 @@ The first customers are start-ups, freelancers and small teams, so the front doo
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-One front door where anyone signs up with an email address or an existing account, proves the address, protects the account, names their Base and lands in a guided first Flight. The aim is a first green build in minutes. The same sentence is shown whether or not an address is already known, so the form reveals nothing about who has an account.
+One front door where anyone signs up with an email address or an existing account, proves the address, protects the account, names their Base and lands in a guided first Repository. The aim is a first green build in minutes. The same sentence is shown whether or not an address is already known, so the form reveals nothing about who has an account.
 
 [Area page](hosted-service.md)
 
@@ -194,7 +194,7 @@ Rate limits, a small puzzle the browser solves and friction for throwaway addres
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Pick a starter, create or import a repository, push or edit in the browser, see a green build, and invite a teammate with one link. Everything is optional later: your own secrets manager, Depot, Stations and identity provider are offered with a wizard, never required.
+Pick a starter, create or import a repository, push or edit in the browser, see a green build, and invite a teammate with one link. Everything is optional later: your own secrets manager, artifacts, runners and identity provider are offered with a wizard, never required.
 
 **Depends on:** A built-in starter library for each language.
 
@@ -212,7 +212,7 @@ The service is protected from its customers’ code and content, and customers a
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Export a whole Base in an open format, then delete it: after a grace period its keys are destroyed, which makes every copy, including backups, unreadable, and a certificate says so. The export imports into a self-hosted installation, so leaving is a move, not a loss.
+Export a whole Organization in an open format, then delete it: after a grace period its keys are destroyed, which makes every copy, including backups, unreadable, and a certificate says so. The export imports into a self-hosted installation, so leaving is a move, not a loss.
 
 [Area page](hosted-service.md)
 
@@ -220,7 +220,7 @@ Export a whole Base in an open format, then delete it: after a grace period its 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each Base is a first-level name under one domain, with one wildcard record and one certificate, so nobody buys a second domain and DNS stays simple. Access to a Base is still limited to its own people.
+Each Organization is a first-level name under one domain, with one wildcard record and one certificate, so nobody buys a second domain and DNS stays simple. Access to an Organization is still limited to its own people.
 
 [Area page](hosted-service.md)
 
@@ -232,9 +232,9 @@ One product, three places to keep your work. Choose at sign-up, change your mind
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The default: repositories, pipelines, Stations, secrets, Depot and reports all on the hosted service, with nothing to install. The honest trade is stated at sign-up: the service stores your code and secrets, in your own Base, encrypted, walled off and never readable by the vendor console.
+The default: repositories, pipelines, runners, secrets, artifacts and reports all on the hosted service, with nothing to install. The honest trade is stated at sign-up: the service stores your code and secrets, in your own Organization, encrypted, walled off and never readable by the vendor console.
 
-**Depends on:** Every customer has its own Base.
+**Depends on:** Every customer has its own Organization.
 
 [Area page](hosted-service.md)
 
@@ -250,9 +250,9 @@ Reach Git over SSH on the hosted service and in the mode where a relay meets you
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The hosted screens and coordination, with builds, secrets and deployments on your side. A Flight can move here one at a time. The Detachment only calls out, so no port is opened and no tunnel is needed.
+The hosted screens and coordination, with builds, secrets and deployments on your side. A Repository can move here one at a time. The site agent only calls out, so no port is opened and no tunnel is needed.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -262,7 +262,7 @@ The hosted screens and coordination, with builds, secrets and deployments on you
 
 Two people, two houses, no hosted copies: each runs one command, and both reach the files through Launchway over an end-to-end encrypted session that the relay carries but cannot read. The hosted side keeps only accounts, who is on the team, which machines are online and opaque identifiers, never a file name, commit or log. No address, tunnel or certificate is set up at either end.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -300,7 +300,7 @@ Everything on your own machines, installed with the guided installer, with the s
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Move one Flight or a whole Base, in either direction, from a button or one command, after a preview that lists what will move and what you must decide. A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a Return to base window before the source is deleted. The record moves whole with its hash chain checked; Cargo and images by digest, caches not at all; Stations are never moved and are enrolled again with new join tokens; connections and Hardpoint credentials are re-granted; the switch waits for no airborne Launch; Return to base runs at the source until the switch and at the destination after.
+Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide. A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and Hardpoint credentials are re-granted; the switch waits for no airborne Launch; roll back runs at the source until the switch and at the destination after.
 
 **Depends on:** Leave completely
 
@@ -324,7 +324,7 @@ Hosting is for teams that fit; the ones that outgrow it are helped on, never loc
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each hosted Base has a ceiling. As it approaches, Launchway says what is growing, offers cleanup and offers the guided move, and at the ceiling only the growing kind of data stops. Reading, cloning, downloading, exporting and moving always keep working, builds on your own Stations keep running, and data is never deleted for being over a ceiling. The limits themselves are not decided yet.
+Each hosted Organization has a ceiling. As it approaches, Launchway says what is growing, offers cleanup and offers the guided move, and at the ceiling only the growing kind of data stops. Reading, cloning, downloading, exporting and moving always keep working, builds on your own runners keep running, and data is never deleted for being over a ceiling. The limits themselves are not decided yet.
 
 **Depends on:** Guided moves between the three.
 
@@ -334,7 +334,7 @@ Each hosted Base has a ceiling. As it approaches, Launchway says what is growing
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every hosted Base can be exported completely, at any time, in an open and documented format with a verifier. The export, the move and deletion are tested on every release, including the round trip back.
+Every hosted Organization can be exported completely, at any time, in an open and documented format with a verifier. The export, the move and deletion are tested on every release, including the round trip back.
 
 [Area page](hosted-service.md)
 
@@ -346,7 +346,7 @@ The hosted service is for your work, not for storing arbitrary files, and it is 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-No repository, Cargo, image, page, report or file on the hosted service can be reached without signing in as a member of that Base. There are no public Flight pages, no hosted sites and no direct download addresses. Share links are absent at first.
+No repository, artifacts, image, page, report or file on the hosted service can be reached without signing in as a member of that Organization. There are no public Repository pages, no hosted sites and no direct download addresses. Share links are absent at first.
 
 [Area page](hosted-service.md)
 
@@ -354,7 +354,7 @@ No repository, Cargo, image, page, report or file on the hosted service can be r
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The service holds repositories, build results and Depot images that pipelines produce, and nothing else: there is no upload-a-file feature. Per-file, per-push and total quotas, short retention for build results and upload rate limits keep even that small and bounded.
+The service holds repositories, build results and artifacts images that pipelines produce, and nothing else: there is no upload-a-file feature. Per-file, per-push and total quotas, short retention for build results and upload rate limits keep even that small and bounded.
 
 [Area page](hosted-service.md)
 
@@ -378,7 +378,7 @@ A published way to report abuse, a process to act on it, suspension with an appe
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Whatever outsiders store is kept on capacity separate from anything the operator runs for itself, with its own keys per Base. Where that capacity is rented is a decision still to be made and announced.
+Whatever outsiders store is kept on capacity separate from anything the operator runs for itself, with its own keys per Organization. Where that capacity is rented is a decision still to be made and announced.
 
 [Area page](hosted-service.md)
 
@@ -390,7 +390,7 @@ Outsiders are let in a step at a time, and a step opens only when every check fo
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A handful of people the operator knows use the hosted service under a short plain agreement, with their own Stations. No customer code runs on the service at this stage.
+A handful of people the operator knows use the hosted service under a short plain agreement, with their own runners. No customer code runs on the service at this stage.
 
 **Depends on:** Proven by tests that gate every release.
 
@@ -400,7 +400,7 @@ A handful of people the operator knows use the hosted service under a short plai
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The first public opening offers only the mode where files stay on your machines. Fully hosted is shown as coming, never as a choice that fails. It needs no customer storage, no content scanning and no Station isolation, so it can open first. An independent penetration test is required before it does.
+The first public opening offers only the mode where files stay on your machines. Fully hosted is shown as coming, never as a choice that fails. It needs no customer storage, no content scanning and no runner isolation, so it can open first. An independent penetration test is required before it does.
 
 **Depends on:** Files on your own machines, through a sealed relay.
 
@@ -410,7 +410,7 @@ The first public opening offers only the mode where files stay on your machines.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Public sign-up with hosted storage, your own Stations and takedown tools, on capacity rented for the purpose. It requires the wall between Bases, the abuse process, the size ceilings and a second independent test.
+Public sign-up with hosted storage, your own runners and takedown tools, on capacity rented for the purpose. It requires the wall between Organizations, the abuse process, the size ceilings and a second independent test.
 
 **Depends on:** Never a place to park files.
 
@@ -420,9 +420,9 @@ Public sign-up with hosted storage, your own Stations and takedown tools, on cap
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Public sign-up with sandboxed Stations run by the service. It requires the Station isolation suite, a test that tries to escape, and abuse limits on compute.
+Public sign-up with sandboxed runners run by the service. It requires the runner isolation suite, a test that tries to escape, and abuse limits on compute.
 
-**Depends on:** Sandboxed hosted Stations.
+**Depends on:** Sandboxed hosted runners.
 
 [Area page](hosted-service.md)
 
@@ -434,7 +434,7 @@ A free plan with every feature, and no surprises on the bill.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The free plan turns every feature on. A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in a Base, private repositories and their size, other storage, hosted Station minutes, the Base's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Base is walled off on every plan; verified domains and the dedicated shape change no feature.
+The free plan turns every feature on. A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in an Organization, private repositories and their size, other storage, hosted runner minutes, the Organization's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Organization is walled off on every plan; verified domains and the dedicated shape change no feature.
 
 **Depends on:** Hosted service
 
@@ -442,15 +442,15 @@ The free plan turns every feature on. A plan changes limits, never features, and
 
 ### A hosted service that never holds your network or secrets {#g-a-hosted-service-that-never-holds-your-network-or-secrets}
 
-Before the first outside customer. The hosted side coordinates; a small program on your side, the Detachment, does the work.
+Before the first outside customer. The hosted side coordinates; a small program on your side, the site agent, does the work.
 
 #### The Detachment {#the-detachment}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-One small program on your side starts your Stations, looks things up in your secret store and reads your clusters, metrics, logs and DNS. It only calls out; nothing is opened into your network. It holds your secrets, reaches your systems and sees your traffic, so the hosted side never does.
+One small program on your side starts your runners, looks things up in your secret store and reads your clusters, metrics, logs and DNS. It only calls out; nothing is opened into your network. It holds your secrets, reaches your systems and sees your traffic, so the hosted side never does.
 
-**Depends on:** Stations on your machines.
+**Depends on:** Runners on your machines.
 
 [Area page](hosted-service.md)
 
@@ -460,7 +460,7 @@ One small program on your side starts your Stations, looks things up in your sec
 
 A published table says what stays with you, what crosses and what the hosted side may see, such as names, states, counts and timings. Secrets, traffic, logs and code never cross by default.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -468,9 +468,9 @@ A published table says what stays with you, what crosses and what the hosted sid
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The pages you read are drawn in your browser from data fetched live from your Detachment over an encrypted channel. Even the operator of the hosted service cannot see your traffic.
+The pages you read are drawn in your browser from data fetched live from your site agent over an encrypted channel. Even the operator of the hosted service cannot see your traffic.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -478,9 +478,9 @@ The pages you read are drawn in your browser from data fetched live from your De
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Build logs, Debriefs, Cargo and an audit trail you own are kept on your side by default; storing them hosted is a per-Wing choice with a key you hold. The hosted service keeps a separate record of what it did.
+Build logs, test reports, artifacts and an audit log you own are kept on your side by default; storing them hosted is a per-Wing choice with a key you hold. The hosted service keeps a separate record of what it did.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -490,7 +490,7 @@ Build logs, Debriefs, Cargo and an audit trail you own are kept on your side by 
 
 You grant access to your systems from none upward, each step showing what it adds. Monitoring data is a permission, never a raw pass-through.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -498,9 +498,9 @@ You grant access to your systems from none upward, each step showing what it add
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Signed updates with a pin, a window and a Return to base; your Detachment checks the signature and your policy before accepting. The hosted side cannot make it run new code.
+Signed updates with a pin, a window and a roll back; your site agent checks the signature and your policy before accepting. The hosted side cannot make it run new code.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -508,9 +508,9 @@ Signed updates with a pin, a window and a Return to base; your Detachment checks
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Your Detachment keeps working for what it can, then catches up. Your Sorties are not hostage to an outage.
+Your site agent keeps working for what it can, then catches up. Your Flights are not hostage to an outage.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -518,7 +518,7 @@ Your Detachment keeps working for what it can, then catches up. Your Sorties are
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Ways to check the boundary: the wire format is closed, a Pathfinder test shows nothing leaks, and you can inspect what the Detachment sends. Staff cannot read anything stored hosted without your approved, time-limited session.
+Ways to check the boundary: the wire format is closed, a canary test shows nothing leaks, and you can inspect what the site agent sends. Staff cannot read anything stored hosted without your approved, time-limited session.
 
 **Depends on:** The boundary, data kind by data kind.
 
@@ -528,9 +528,9 @@ Ways to check the boundary: the wire format is closed, a Pathfinder test shows n
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The same Detachment serves a self-hosted installation, so moving between them is a configuration change. Leaving is complete: export, move, destroy the hosted copy with a recorded key destruction.
+The same site agent serves a self-hosted installation, so moving between them is a configuration change. Leaving is complete: export, move, destroy the hosted copy with a recorded key destruction.
 
-**Depends on:** The Detachment.
+**Depends on:** The site agent.
 
 [Area page](hosted-service.md)
 
@@ -538,9 +538,9 @@ The same Detachment serves a self-hosted installation, so moving between them is
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An offline bundle and a customer-run relay for networks with no outside access. It later includes the interface served by your own Detachment. The relay is the same program in a relay role at the network's edge: it fetches and verifies signed releases, daily advisory updates, Maintenance data and allowed images, and serves them inside on one address or writes a transfer file for a carried disk. Every import is an event. Findings and the System page show the age of advisory data, and a Standing order can warn or hold Launches when it is older than a set limit.
+An offline bundle and a customer-run relay for networks with no outside access. It later includes the interface served by your own site agent. The relay is the same program in a relay role at the network's edge: it fetches and verifies signed releases, daily advisory updates, dependency updates data and allowed images, and serves them inside on one address or writes a transfer file for a carried disk. Every import is an event. Findings and the System page show the age of advisory data, and a policy can warn or hold Launches when it is older than a set limit.
 
-**Depends on:** The Detachment
+**Depends on:** The site agent
 
 [Area page](hosted-service.md)
 
@@ -562,7 +562,7 @@ A visitor gets sample repositories, a simulated cluster and metrics, a rollout, 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The demonstration runs apart from everything else, runs no code a visitor brings, and has a Master switch. A visitor never gets sight of the operator’s own network.
+The demonstration runs apart from everything else, runs no code a visitor brings, and has a kill switch. A visitor never gets sight of the operator’s own network.
 
 **Depends on:** A public demo.
 
@@ -572,7 +572,7 @@ The demonstration runs apart from everything else, runs no code a visitor brings
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Sign-up is quick, with limits and cost guards against misuse. A visitor can connect their own Detachment later.
+Sign-up is quick, with limits and cost guards against misuse. A visitor can connect their own site agent later.
 
 **Depends on:** A public demo.
 
@@ -604,7 +604,7 @@ Small teams without an identity provider still get secure sign-in with authentic
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-LDAP and Active Directory groups mapped to roles at each level, leavers removed automatically, and a view of who can do what, and why. Roles are custom and permissions are clear. A custom role is a named set of actions from the server's own route table, granted at any level and per Airfield, never above the granter's rights, never silently widened by an upgrade, on every plan with no cap.
+LDAP and Active Directory groups mapped to roles at each level, leavers removed automatically, and a view of who can do what, and why. Roles are custom and permissions are clear. A custom role is a named set of actions from the server's own route table, granted at any level and per environment, never above the granter's rights, never silently widened by an upgrade, on every plan with no cap.
 
 [Area page](security-trust.md)
 
@@ -621,9 +621,9 @@ SAML sign-in and automatic user provisioning for larger companies. Works beside 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An audit trail nobody can quietly edit, streamed to your security tools. Entries are chained so a gap shows. This is the same chain as Tamper-evident audit trail in Milestone 12: one chain per Base over the one record, built once, with its head exportable. Streaming uses the events-out extension point: signed, numbered deliveries in the open standard event format, with retries and a delivery log.
+An audit log nobody can quietly edit, streamed to your security tools. Entries are chained so a gap shows. This is the same chain as Tamper-evident audit log in Milestone 12: one chain per Organization over the one record, built once, with its head exportable. Streaming uses the events-out extension point: signed, numbered deliveries in the open standard event format, with retries and a delivery log.
 
-**Depends on:** Tamper-evident audit trail; One record behind every view.
+**Depends on:** Tamper-evident audit log; One record behind every view.
 
 [Area page](security-trust.md)
 
@@ -631,14 +631,14 @@ An audit trail nobody can quietly edit, streamed to your security tools. Entries
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Choose how long data is kept, prove deletion, and encrypt logs and Cargo with rotating keys; encrypted by default when hosted. A hold overrides cleanup. Encryption at rest with a key held outside the database is being built now (see Milestone 12).
+Choose how long data is kept, prove deletion, and encrypt logs and artifacts with rotating keys; encrypted by default when hosted. A hold overrides cleanup. Encryption at rest with a key held outside the database is being built now (see Milestone 12).
 
 
 #### A compliance pack for PCI DSS and HIPAA {#a-compliance-pack-for-pci-dss-and-hipaa}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Policy templates and an evidence report that maps controls to requirements. It supports your compliance work and is not a certification. Controls are listed with evidence drawn from evidence packs, the Logbook and the separation-of-duties report; every page says Evidence support, not a certification or attestation.
+Policy templates and an evidence report that maps controls to requirements. It supports your compliance work and is not a certification. Controls are listed with evidence drawn from evidence packs, the audit log and the separation-of-duties report; every page says Evidence support, not a certification or attestation.
 
 **Depends on:** An evidence pack for every release
 
@@ -648,7 +648,7 @@ Policy templates and an evidence report that maps controls to requirements. It s
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every service, Station and person proves identity on every call. No shared secrets between components.
+Every service, runner and person proves identity on every call. No shared secrets between components.
 
 
 #### Public and internal paths kept apart {#public-and-internal-paths-kept-apart}
@@ -679,7 +679,7 @@ One signed document per release shows what was built, tested, scanned, judged, c
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Commander reads the Logbook of their own level and below, without being an administrator of the Base. Sign-ins, tokens, monitoring queries and vendor actions need a second, higher permission.
+An owner reads the audit log of their own level and below, without being an administrator of the Organization. Sign-ins, tokens, monitoring queries and vendor actions need a second, higher permission.
 
 **Depends on:** Directory groups and custom roles
 
@@ -689,7 +689,7 @@ A Commander reads the Logbook of their own level and below, without being an adm
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Opening evidence, reading the Logbook, resolving a secret reference and every monitoring query are recorded. Reads are recorded by reference, never with the value read.
+Opening evidence, reading the audit log, resolving a secret reference and every monitoring query are recorded. Reads are recorded by reference, never with the value read.
 
 [Area page](policy-and-governance.md)
 
@@ -697,9 +697,9 @@ Opening evidence, reading the Logbook, resolving a secret reference and every mo
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An Observer with the evidence permission reads and exports evidence for a scope until the grant ends. No new role; every page opened and every export is in the Logbook of the scope.
+A viewer with the evidence permission reads and exports evidence for a scope until the grant ends. No new role; every page opened and every export is in the audit log of the scope.
 
-**Depends on:** The Logbook at every level
+**Depends on:** The audit log at every level
 
 [Area page](policy-and-governance.md)
 
@@ -707,7 +707,7 @@ An Observer with the evidence permission reads and exports evidence for a scope 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every setting change is kept with what each field was before and after, for every kind of setting. Secrets appear only as version references; the difference is part of the event the setting-change point judged; changes from files link to their commit; the Logbook shows it and the export carries before and after; put back makes a new judged change.
+Every setting change is kept with what each field was before and after, for every kind of setting. Secrets appear only as version references; the difference is part of the event the setting-change point judged; changes from files link to their commit; the audit log shows it and the export carries before and after; put back makes a new judged change.
 
 **Depends on:** Audit lines for every sensitive action
 
@@ -715,13 +715,13 @@ Every setting change is kept with what each field was before and after, for ever
 
 ### Your own Base, and what the service sees {#g-your-own-base-and-what-the-service-sees}
 
-On the hosted product every customer has its own complete Base. The service operator sees the service, never your work, and you choose what to send when you need help.
+On the hosted product every customer has its own complete Organization. The service operator sees the service, never your work, and you choose what to send when you need help.
 
 #### Every customer has its own Base {#every-customer-has-its-own-base}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A customer’s top level is its own complete, private Base, and the highest thing that customer can see or name. Stage 1 is on the main branch: Bases, accounts and memberships exist, every table is registered with its owner, and a switch for several Bases is off and refused for now. Missing: turning on a second Base, which needs the later stages.
+A customer’s top level is its own complete, private Organization, and the highest thing that customer can see or name. Stage 1 is on the main branch: Organizations, accounts and memberships exist, every table is registered with its owner, and a switch for several Organizations is off and refused for now. Missing: turning on a second Organization, which needs the later stages.
 
 [Area page](hosted-service.md)
 
@@ -729,7 +729,7 @@ A customer’s top level is its own complete, private Base, and the highest thin
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The service operator’s own Base is a separate Base that no customer or demonstration visitor can see, list, search or guess. Nothing flows down from it: shared starters and libraries are published by the product, public by nature.
+The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess. Nothing flows down from it: shared starters and libraries are published by the product, public by nature.
 
 [Area page](hosted-service.md)
 
@@ -737,7 +737,7 @@ The service operator’s own Base is a separate Base that no customer or demonst
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-No interface, search, graph, Ramp, cache, Depot path, webhook or metric crosses a Base, and “not found” looks the same as “not allowed”. Only the identity tables are walled so far, and tests guard that no new table is added without an owner. Missing: the rest of the data, which is registered as pending its stage.
+No interface, search, graph, runner pool, cache, artifacts path, webhook or metric crosses an Organization, and “not found” looks the same as “not allowed”. Only the identity tables are walled so far, and tests guard that no new table is added without an owner. Missing: the rest of the data, which is registered as pending its stage.
 
 [Area page](hosted-service.md)
 
@@ -745,7 +745,7 @@ No interface, search, graph, Ramp, cache, Depot path, webhook or metric crosses 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A suite tries every list, search, lookup, count, error, export and agent tool from one Base against another’s data. No outside customer is admitted until it passes.
+A suite tries every list, search, lookup, count, error, export and agent tool from one Organization against another’s data. No outside customer is admitted until it passes.
 
 [Area page](hosted-service.md)
 
@@ -753,7 +753,7 @@ A suite tries every list, search, lookup, count, error, export and agent tool fr
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The service operator sees how many Bases exist, plans, usage trends, resource use and the health of the hosted side, and never repositories, Flight recorders, secrets, findings or traffic. It can suspend a Base, change a plan or publish a service notice.
+The service operator sees how many Organizations exist, plans, usage trends, resource use and the health of the hosted side, and never repositories, logs, secrets, findings or traffic. It can suspend an Organization, change a plan or publish a service notice.
 
 [Area page](hosted-service.md)
 
@@ -769,7 +769,7 @@ Vendor access is a different identity entered on purpose, with strong authentica
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every vendor action that touches your Base appears in your Base’s own Logbook, with who, why and when. You can see what was done to your Base without asking.
+Every vendor action that touches your Organization appears in your Organization’s own audit log, with who, why and when. You can see what was done to your Organization without asking.
 
 [Area page](hosted-service.md)
 
@@ -777,7 +777,7 @@ Every vendor action that touches your Base appears in your Base’s own Logbook,
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Open a ticket with a category and severity from your Base, or by email if the product is unreachable. The service operator lists tickets across Bases with their status and response clocks.
+Open a ticket with a category and severity from your Organization, or by email if the product is unreachable. The service operator lists tickets across Organizations with their status and response clocks.
 
 [Area page](hosted-service.md)
 
@@ -817,7 +817,7 @@ Every release runs in a development installation first, and only builds that pas
 
 This milestone is done when all of these are true.
 
-- Wings cannot see each other, proven by a test.
+- Groups cannot see each other, proven by a test.
 - A step in a sandbox cannot reach anything but the internet.
 - Usage is metered and shown before it is billed.
 - Audit entries are chained, each holding the hash of the one before it; a check names the first entry that breaks the chain, and the trail exports as NDJSON. Not built: anchoring the chain outside the installation.

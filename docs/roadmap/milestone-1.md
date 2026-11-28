@@ -18,7 +18,7 @@ Milestone 1 makes Launchway a complete home for day-to-day engineering. Code can
 
 - You push a branch and open a change. The page shows the pipeline running, the tests and findings as they arrive, and a plain sentence saying what stops it from merging.
 - A teammate suggests a one-line fix in review and you apply it with one click; the checks run again by themselves.
-- You keep your code on another host. Launchway runs the pipeline and writes the result back to the pull request, and a failing Sortie blocks the merge there too.
+- You keep your code on another host. Launchway runs the pipeline and writes the result back to the pull request, and a failing Flight blocks the merge there too.
 - You re-run a failed run from the third step, and the first two steps use what they produced last time.
 - A new colleague opens Home and is told, in order, what to set up next.
 
@@ -29,8 +29,8 @@ flowchart TD
   Dev["Developer"] -->|push| Host["Git hosting<br/>built in or connected"]
   Host --> PR["Change for review"]
   PR -->|starts| Run["Pipeline run"]
-  Run --> Stations["Stations"]
-  Stations -->|results| Run
+  Run --> runners["Runners"]
+  runners -->|results| Run
   Run -->|status and evidence| PR
   Rules["Branch rules and policy"] --> PR
   Reviewer["Reviewer"] -->|approve| PR
@@ -71,7 +71,7 @@ Launchway stores your repositories and serves them, so one product and a databas
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Launchway stores your repositories and serves them over HTTPS and SSH, with storage designed so that no acknowledged push is ever lost. A push, over HTTPS or SSH, is acknowledged only once it is durable, and any server in a group can serve any repository because servers keep nothing that matters on their own disks. This is the Base every other hosting item stands on. Today repositories are served over HTTPS and SSH, and a push starts a Sortie.
+Launchway stores your repositories and serves them over HTTPS and SSH, with storage designed so that no acknowledged push is ever lost. A push, over HTTPS or SSH, is acknowledged only once it is durable, and any server in a group can serve any repository because servers keep nothing that matters on their own disks. This is the Organization every other hosting item stands on. Today repositories are served over HTTPS and SSH, and a push starts a Flight.
 
 **Depends on:** A database; the shared blob store that already exists.
 
@@ -169,7 +169,7 @@ Verify signatures on commits and tags, manage signing keys, and let a rule requi
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Scheduled housekeeping, an integrity check, a size report and a health note on the Tower. Problems appear in the same attention list as everything else instead of being found when a push is slow. Maintenance runs as separate programs, not inside the server.
+Scheduled housekeeping, an integrity check, a size report and a health note on the home. Problems appear in the same attention list as everything else instead of being found when a push is slow. Dependency updates runs as separate programs, not inside the server.
 
 **Depends on:** Built-in Git hosting.
 
@@ -179,7 +179,7 @@ Scheduled housekeeping, an integrity check, a size report and a health note on t
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A deleted repository goes to a trash and can come back within a set time. Delete is reversible for a period you choose, and both the delete and the restore are in the Logbook. The guide documents the trash as working: a deleted repository keeps its refs, packs, pull requests, keys and rules until its day comes.
+A deleted repository goes to a trash and can come back within a set time. Delete is reversible for a period you choose, and both the delete and the restore are in the audit log. The guide documents the trash as working: a deleted repository keeps its refs, packs, pull requests, keys and rules until its day comes.
 
 **Depends on:** Built-in Git hosting.
 
@@ -189,7 +189,7 @@ A deleted repository goes to a trash and can come back within a set time. Delete
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Pull a repository from another host on a schedule, or push every change to another host as a safety copy. Status, last error and lag show on the Tower and raise an alert, so a stale mirror is noticed. A pull mirror lets teams move over at their own pace. Today both directions work, and a stale mirror is flagged.
+Pull a repository from another host on a schedule, or push every change to another host as a safety copy. Status, last error and lag show on the home and raise an alert, so a stale mirror is noticed. A pull mirror lets teams move over at their own pace. Today both directions work, and a stale mirror is flagged.
 
 **Depends on:** Built-in Git hosting.
 
@@ -227,7 +227,7 @@ List, rename, delete and restore branches, set the default, and delete merged br
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Store large binary files outside the normal history, with locks and quotas. Quotas and usage are shown next to the repository. The Station image includes the tooling, so builds fetch large files without extra setup. Large files travel by the common Git large-file protocol, so existing clients work unchanged, and are kept by SHA-256 in the same blob store as the Depot, so a file stored twice costs once. Files matching the repository's lockable patterns are read-only until locked; a push that changes a file someone else has locked is refused with who holds it, and a pull request that changes a locked file shows the lock and cannot merge until it is released or the holder approves. Quotas and usage are shown next to the repository and come from the one quota model shared with the Depot, Cargo and logs. Cleanup is the Depot's mark and sweep: an object no ref, release or fork still points to goes after a grace period, with a preview. The Station image includes the tooling and fetches only the large files a step's paths need.
+Store large binary files outside the normal history, with locks and quotas. Quotas and usage are shown next to the repository. The runner image includes the tooling, so builds fetch large files without extra setup. Large files travel by the common Git large-file protocol, so existing clients work unchanged, and are kept by SHA-256 in the same blob store as the artifacts, so a file stored twice costs once. Files matching the repository's lockable patterns are read-only until locked; a push that changes a file someone else has locked is refused with who holds it, and a pull request that changes a locked file shows the lock and cannot merge until it is released or the holder approves. Quotas and usage are shown next to the repository and come from the one quota model shared with the artifacts, artifacts and logs. Cleanup is the artifacts's mark and sweep: an object no ref, release or fork still points to goes after a grace period, with a preview. The runner image includes the tooling and fetches only the large files a step's paths need.
 
 **Depends on:** Built-in Git hosting; Repository quotas and size limits
 
@@ -237,7 +237,7 @@ Store large binary files outside the normal history, with locks and quotas. Quot
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Fork a repository to propose changes from your own copy, and start new repositories from templates. A template can carry a pipeline and an Airfield setup, so a new repository arrives with a working path to production. Fork runs follow the rule that untrusted code never sees secrets. Built: forks with their parent, root and fork point, visibility never wider than the parent, sync, pull requests from a fork, maintainer edits, and restricted Sorties for fork pull requests with first-time contributors held for a person, over the API, the agent endpoint and the command line. Not built: the Fork button and fork line in the web interface, and template repositories that carry a pipeline and an Airfield setup.
+Fork a repository to propose changes from your own copy, and start new repositories from templates. A template can carry a pipeline and an environment setup, so a new repository arrives with a working path to production. Fork runs follow the rule that untrusted code never sees secrets. Built: forks with their parent, root and fork point, visibility never wider than the parent, sync, pull requests from a fork, maintainer edits, and restricted Flights for fork pull requests with first-time contributors held for a person, over the API, the agent endpoint and the command line. Not built: the Fork button and fork line in the web interface, and template repositories that carry a pipeline and an environment setup.
 
 **Depends on:** Pull requests on the built-in host.
 
@@ -247,7 +247,7 @@ Fork a repository to propose changes from your own copy, and start new repositor
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Limits on repository size, large-file storage and per-organization usage, shared with Cargo and log quotas. One quota model for everything that takes space, with warnings before a limit is reached.
+Limits on repository size, large-file storage and per-organization usage, shared with artifacts and log quotas. One quota model for everything that takes space, with warnings before a limit is reached.
 
 **Depends on:** Built-in Git hosting.
 
@@ -277,7 +277,7 @@ Send repository events to chat tools and any web address, with a delivery log, r
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-An inbox, watching and muting, and email for mentions, reviews and failures, including replying by email. One inbox with read and done marks; e-mail with encryption required, a retry queue and a rate limit; per-person choices per kind, watch levels per repository and Flight, quiet hours and a daily digest; mail that carries only names and links for repositories that are not public; mute links that need no sign-in. Not built: replying by e-mail.
+An inbox, watching and muting, and email for mentions, reviews and failures, including replying by email. One inbox with read and done marks; e-mail with encryption required, a retry queue and a rate limit; per-person choices per kind, watch levels per repository and Repository, quiet hours and a daily digest; mail that carries only names and links for repositories that are not public; mute links that need no sign-in. Not built: replying by e-mail.
 
 **Depends on:** Built-in Git hosting.
 
@@ -287,7 +287,7 @@ An inbox, watching and muting, and email for mentions, reviews and failures, inc
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A push to a hosted repository that brings a new secret is refused with the file, the line and how to remove it, over HTTPS and SSH alike. It uses the secret check of the repository's Standing orders, at the same place a push is already checked for branch rules and verified commits. Only new secrets are refused; a person with the right role can let one through with a reason, recorded in the Logbook. Off, advice or block, like every other check.
+A push to a hosted repository that brings a new secret is refused with the file, the line and how to remove it, over HTTPS and SSH alike. It uses the secret check of the repository's policies, at the same place a push is already checked for branch rules and verified commits. Only new secrets are refused; a person with the right role can let one through with a reason, recorded in the audit log. Off, advice or block, like every other check.
 
 **Depends on:** Built-in Git hosting; Vulnerability, secret, dependency and license checks.
 
@@ -295,13 +295,13 @@ A push to a hosted repository that brings a new secret is refused with the file,
 
 ### Review and merge changes {#g-review-and-merge-changes}
 
-Pull requests that show the Sortie, the tests and the policy verdict on one page.
+Pull requests that show the Flight, the tests and the policy verdict on one page.
 
 #### Pull requests on the built-in host {#pull-requests-on-the-built-in-host}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Open, review, discuss and merge changes inside Launchway, with branch rules that block a merge until required checks pass. Works in the web interface, the HTTP API, MCP and the launchway pr command. The page shows the latest Sortie's launch line, the required checks and the plain reason a change cannot merge yet. A push prints the address to open one, and git push -o pr.create opens it. Not built yet: pull requests from forks, and tests, coverage change, findings, policy verdict, preview Airfield and deployment on the same page.
+Open, review, discuss and merge changes inside Launchway, with branch rules that block a merge until required checks pass. Works in the web interface, the HTTP API, MCP and the launchway pr command. The page shows the latest Flight's delivery path, the required checks and the plain reason a change cannot merge yet. A push prints the address to open one, and git push -o pr.create opens it. Not built yet: pull requests from forks, and tests, coverage change, findings, policy verdict, preview environment and deployment on the same page.
 
 **Depends on:** Built-in Git hosting.
 
@@ -331,7 +331,7 @@ Required approvals, stale-approval dismissal, blocked merges, linear history, pr
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Name who must review changes to which paths, using people or groups. Owners can be the group that owns the deployment Airfield, so the people who run a service review the changes to it.
+Name who must review changes to which paths, using people or groups. Owners can be the group that owns the deployment environment, so the people who run a service review the changes to it.
 
 **Depends on:** Review with inline comments and suggestions.
 
@@ -351,7 +351,7 @@ Merge commit, squash and rebase, chosen per repository, and merge automatically 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Queue approved changes and test the real merged result with the real pipeline before it lands. The Holding pattern is visible on each change, so people see where they stand and why a change was held back.
+Queue approved changes and test the real merged result with the real pipeline before it lands. The queue is visible on each change, so people see where they stand and why a change was held back.
 
 **Depends on:** Merge styles and auto-merge.
 
@@ -391,7 +391,7 @@ Templates that pre-fill the description of a pull request or work item, and issu
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Report each Sortie back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected one. Each run is reported back to the pull request as a status that can block a merge, on built-in and connected hosts. Built-in pull requests already show the latest Sortie and the required checks.
+Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected one. Each run is reported back to the pull request as a status that can block a merge, on built-in and connected hosts. Built-in pull requests already show the latest Flight and the required checks.
 
 **Depends on:** Every Git host, equally.
 
@@ -400,7 +400,7 @@ Report each Sortie back to the pull request as a status and block a merge that d
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A branch rule can require a result that an outside system reports on the pull request, beside the results of Sorties. The outside system reports through a Hardpoint with a scoped token that may only post results for named checks; the rule names the check, and the plain reason a change cannot merge names it too. A result that never arrives holds the merge with a sentence, never silently.
+A branch rule can require a result that an outside system reports on the pull request, beside the results of Flights. The outside system reports through a Hardpoint with a scoped token that may only post results for named checks; the rule names the check, and the plain reason a change cannot merge names it too. A result that never arrives holds the merge with a sentence, never silently.
 
 **Depends on:** Branch rules and protected tags; Published extension points.
 
@@ -414,7 +414,7 @@ Track work, decisions and releases next to the code.
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Track work next to the code, with labels, milestones, assignees and links between items, and link every change to the reason for it. An item also traces to commits, runs and deployments, so the question which Airfield a request reached has a one-click answer.
+Track work next to the code, with labels, milestones, assignees and links between items, and link every change to the reason for it. An item also traces to commits, runs and deployments, so the question which environment a request reached has a one-click answer.
 
 **Depends on:** Built-in Git hosting.
 
@@ -424,7 +424,7 @@ Track work next to the code, with labels, milestones, assignees and links betwee
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Colored and exclusive labels, milestones with progress, and templates and forms for new items. Labels and milestones are shared across Flights at the levels you choose.
+Colored and exclusive labels, milestones with progress, and templates and forms for new items. Labels and milestones are shared across Repositories at the levels you choose.
 
 **Depends on:** Issues and work items.
 
@@ -474,7 +474,7 @@ Bring issues in from other trackers, or keep them in sync in both directions whi
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Estimates, timers and due dates, off until a Flight turns them on. Estimates and start and due dates are on the main branch. Missing: timers.
+Estimates, timers and due dates, off until a Repository turns them on. Estimates and start and due dates are on the main branch. Missing: timers.
 
 **Depends on:** Issues and work items.
 
@@ -494,7 +494,7 @@ Items visible only to chosen people, and branches started from an item that carr
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A wiki that is itself a Git repository, with history, linked live to pipelines and deployments. Pages can show current status. A vault of notes can stay in step with it (see the Obsidian sync). The wiki is a repository beside the code with the code's permissions; a repository's own documents folder is shown the same way, with a table of contents. Live blocks (an Airfield's version, the last Sortie of a pipeline, a Launch, a Switch's state, open work) are typed and picked from lists, and each is drawn with the reader's permissions. Wiki edits are commits; a level can require a pull request for chosen pages. Code search covers wiki pages and documents, and the catalog of services reads each service's overview page.
+A wiki that is itself a Git repository, with history, linked live to pipelines and deployments. Pages can show current status. A vault of notes can stay in step with it (see the Obsidian sync). The wiki is a repository beside the code with the code's permissions; a repository's own documents folder is shown the same way, with a table of contents. Live blocks (an environment's version, the last Flight of a pipeline, a Launch, a Switch's state, open work) are typed and picked from lists, and each is drawn with the reader's permissions. Wiki edits are commits; a level can require a pull request for chosen pages. Code search covers wiki pages and documents, and the catalog of services reads each service's overview page.
 
 **Depends on:** Built-in Git hosting
 
@@ -504,7 +504,7 @@ A wiki that is itself a Git repository, with history, linked live to pipelines a
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Publish a static site from a branch of a repository, built by a pipeline. The site is served by Launchway with its own address and the same access rules as the repository. A publish step stores the built site in the Depot as one item by digest; a branch serves the digest its latest Sortie published, so switching to a new version, or back to the one before, is one atomic change of a pointer, recorded like a Launch. Each pull request gets the site at its own preview address, reusing the preview Airfield and removed when the pull request closes. Your own domain is offered with certificates obtained and renewed automatically. Retention keeps every digest a branch or an open pull request serves.
+Publish a static site from a branch of a repository, built by a pipeline. The site is served by Launchway with its own address and the same access rules as the repository. A publish step stores the built site in the artifacts as one item by digest; a branch serves the digest its latest Flight published, so switching to a new version, or back to the one before, is one atomic change of a pointer, recorded like a Launch. Each pull request gets the site at its own preview address, reusing the preview environment and removed when the pull request closes. Your own domain is offered with certificates obtained and renewed automatically. Retention keeps every digest a branch or an open pull request serves.
 
 **Depends on:** Built-in Git hosting; A built-in OCI registry; A preview address for every pull request
 
@@ -528,7 +528,7 @@ Accounts, organizations, tokens and administration for the built-in host.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Teams with their own permissions on repositories, and invitations for people from outside. One permission model covers code, work items, pipelines and Airfields, so there is no second set of users to maintain.
+Teams with their own permissions on repositories, and invitations for people from outside. One permission model covers code, work items, pipelines and environments, so there is no second set of users to maintain.
 
 **Depends on:** Built-in Git hosting.
 
@@ -538,7 +538,7 @@ Teams with their own permissions on repositories, and invitations for people fro
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Personal and service tokens limited to chosen repositories and actions. Tokens use the same audit trail and limits as sign-in sessions. Service accounts are for tools, not people.
+Personal and service tokens limited to chosen repositories and actions. Tokens use the same audit log and limits as sign-in sessions. Service accounts are for tools, not people.
 
 **Depends on:** Built-in Git hosting.
 
@@ -556,7 +556,7 @@ Your keys, and your tokens with their scopes and expiry, together on one page, w
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A token that works on one repository only, with the actions it may take, and a list of source addresses it may be used from. A stolen token then opens one repository, from the places you named, and nothing else. Today a token can be limited to a role and to Flights.
+A token that works on one repository only, with the actions it may take, and a list of source addresses it may be used from. A stolen token then opens one repository, from the places you named, and nothing else. Today a token can be limited to a role and to Repositories.
 
 [Area page](git-hosting.md)
 
@@ -604,7 +604,7 @@ A translated interface, light and dark, and custom themes. Accessibility checks 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Commander, Controller, Pilot and Observer become four stored roles, so a team can give the right to start Sorties without the right to approve them, or the reverse. Today the server stores admin, operator and viewer, and the words page maps Commander to admin and both Controller and Pilot to operator. On upgrade, admin becomes owner and operator becomes both developer and approver, so nobody gains or loses a right. Environment-limited bindings, tokens and agents keep their rules: never more than their maker. Custom roles and directory groups build on the same four.
+Owner, approver, developer and viewer become four stored roles, so a team can give the right to start Flights without the right to approve them, or the reverse. Today the server stores admin, operator and viewer, and the words page maps owner to admin and both approver and developer to operator. On upgrade, admin becomes owner and operator becomes both developer and approver, so nobody gains or loses a right. Environment-limited bindings, tokens and agents keep their rules: never more than their maker. Custom roles and directory groups build on the same four.
 
 [Area page](git-hosting.md)
 
@@ -644,7 +644,7 @@ Discussions, snippets, notifications, activity feeds and the rest of a hosted Gi
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A guide and a checklist for retiring a self-hosted Git server in favor of Launchway. Covers moving, redirects, users, hooks, integrations, backups and a Return to base plan, with each step verified by the acceptance suite.
+A guide and a checklist for retiring a self-hosted Git server in favor of Launchway. Covers moving, redirects, users, hooks, integrations, backups and a roll back plan, with each step verified by the acceptance suite.
 
 **Depends on:** An acceptance suite for hosting.
 
@@ -665,7 +665,7 @@ Launchway works with the host you already use. Hosting is optional.
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-First-class connections to every major Git host, including GitHub, AWS CodeCommit and self-managed ones, with each one's limits stated plainly in the docs and the wizards. Each host passes the same conformance suite as the built-in one. A host that has not yet passed is labelled so until it does. The first host, GitHub (the public service and self-managed installs), is built as a connection: choose a repository, run Sorties on it, commit statuses and one updated pull request comment, tags and releases made on the host, file changes by commit or pull request, and a host that says plainly what it cannot do. It passes the suite against a strict fake of the host; the run against the live service is pending, so it is labelled experimental. The other hosts follow on the same contract.
+First-class connections to every major Git host, including GitHub, AWS CodeCommit and self-managed ones, with each one's limits stated plainly in the docs and the wizards. Each host passes the same conformance suite as the built-in one. A host that has not yet passed is labelled so until it does. The first host, GitHub (the public service and self-managed installs), is built as a connection: choose a repository, run Flights on it, commit statuses and one updated pull request comment, tags and releases made on the host, file changes by commit or pull request, and a host that says plainly what it cannot do. It passes the suite against a strict fake of the host; the run against the live service is pending, so it is labelled experimental. The other hosts follow on the same contract.
 
 **Depends on:** A common provider model.
 
@@ -683,7 +683,7 @@ Hosts you run yourself, with their own addresses and certificates, are first-cla
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Hosts that cannot call Launchway are watched through polling or a bridge from their event service. The result is the same: a push starts a Sortie. Launchway posts status as a comment and an approval where the host has no status feature. The triggers page shows, per connected host, whether events arrive by webhook, by polling or by polling only, the median and slowest delay from push to Sortie over the last day, the last verified delivery, and a next step when polling has lasted over an hour; a long stretch of polling raises a notice.
+Hosts that cannot call Launchway are watched through polling or a bridge from their event service. The result is the same: a push starts a Flight. Launchway posts status as a comment and an approval where the host has no status feature. The triggers page shows, per connected host, whether events arrive by webhook, by polling or by polling only, the median and slowest delay from push to Flight over the last day, the last verified delivery, and a next step when polling has lasted over an hour; a long stretch of polling raises a notice.
 
 **Depends on:** Every Git host, equally
 
@@ -721,11 +721,11 @@ Read the common hosted workflow format and run the usual cases as they are, or c
 
 [Area page](pipelines.md)
 
-#### The code host a Flight uses, shown as served by {#the-code-host-a-flight-uses-shown-as-served-by}
+#### The code host a Repository uses, shown as served by {#the-code-host-a-repository-uses-shown-as-served-by}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each Flight's code page says which provider serves its code, the built-in host or a named connection, what that provider adds and what it cannot do. Exactly one provider is in charge of a Flight's code. A second place is allowed only in a named role: a push mirror kept alongside for one stated purpose, or an import that is migrating and ends. Pipelines say pull_request and push, never the name of a host. Moving from one provider to the other is a guided step with a dry run and counts one for one.
+Each Repository's code page says which provider serves its code, the built-in host or a named connection, what that provider adds and what it cannot do. Exactly one provider is in charge of a Repository's code. A second place is allowed only in a named role: a push mirror kept alongside for one stated purpose, or an import that is migrating and ends. Pipelines say pull_request and push, never the name of a host. Moving from one provider to the other is a guided step with a dry run and counts one for one.
 
 **Depends on:** One provider in charge for each capability; A common provider model.
 
@@ -755,7 +755,7 @@ Keep dependencies between runs so builds start warm, with rules for who may read
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Services with readiness checks and logs, a Station and workspace of their own per step, approval quorums, and loops that tolerate chosen members. This completes the control a complex pipeline needs without dropping into scripts. Readiness checks (a command, a TCP port or an HTTP path) are documented on Kubernetes and with the container executor. Still to come for services: a start order between services (after), a time limit for a service's whole life, each service's output kept as its own masked log shown as a tab beside the step's log, and readiness and stop events on the record.
+Services with readiness checks and logs, a runner and workspace of their own per step, approval quorums, and loops that tolerate chosen members. This completes the control a complex pipeline needs without dropping into scripts. Readiness checks (a command, a TCP port or an HTTP path) are documented on Kubernetes and with the container executor. Still to come for services: a start order between services (after), a time limit for a service's whole life, each service's output kept as its own masked log shown as a tab beside the step's log, and readiness and stop events on the record.
 
 [Area page](pipelines.md)
 
@@ -763,7 +763,7 @@ Services with readiness checks and logs, a Station and workspace of their own pe
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Run the same steps across versions, systems and architectures from one definition. Available today: for_each combinations with exclude, add, a cap, max_parallel and fail_fast, one log, cache and Debrief for each combination, a grid on the Sortie page, "3 of 4 passed" on the launch line, a pull request check that counts a matrix as one, and re-running one combination. Still to come: values read from an earlier step's output (see Fan-out over a list a step produced) or a file in the repository, and Stations with the right platform chosen automatically.
+Run the same steps across versions, systems and architectures from one definition. Available today: for_each combinations with exclude, add, a cap, max_parallel and fail_fast, one log, cache and test report for each combination, a grid on the Flight page, "3 of 4 passed" on the delivery path, a pull request check that counts a matrix as one, and re-running one combination. Still to come: values read from an earlier step's output (see Fan-out over a list a step produced) or a file in the repository, and runners with the right platform chosen automatically.
 
 [Area page](pipelines.md)
 
@@ -771,7 +771,7 @@ Run the same steps across versions, systems and architectures from one definitio
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each step proves its identity to a cloud with short-lived tokens, so no long-lived cloud keys are stored. The trust is set up in the cloud once, and the token carries the Flight, branch and Airfield. One issuer in Launchway serves this item, Workload identity and dynamic credentials, and the short-lived credential a Sortie uses to publish to the Depot; tokens follow OpenID Connect, live no longer than the step's lease, are never stored, and are recorded as issued, never as the token.
+Each step proves its identity to a cloud with short-lived tokens, so no long-lived cloud keys are stored. The trust is set up in the cloud once, and the token carries the Repository, branch and environment. One issuer in Launchway serves this item, Workload identity and dynamic credentials, and the short-lived credential a Flight uses to publish to the artifacts; tokens follow OpenID Connect, live no longer than the step's lease, are never stored, and are recorded as issued, never as the token.
 
 [Area page](pipelines.md)
 
@@ -779,7 +779,7 @@ Each step proves its identity to a cloud with short-lived tokens, so no long-liv
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Re-run just the failed steps of a Sortie, with earlier results reused. Re-running from a chosen step already works. Combined with caches, a flaky test costs minutes instead of a full run. The approvals-and-re-runs guide documents re-running from several steps and Re-run failed steps.
+Re-run just the failed steps of a Flight, with earlier results reused. Re-running from a chosen step already works. Combined with caches, a flaky test costs minutes instead of a full run. The approvals-and-re-runs guide documents re-running from several steps and Re-run failed steps.
 
 [Read the documentation](../guide/approvals-and-reruns.md) · [Area page](pipelines.md)
 
@@ -787,7 +787,7 @@ Re-run just the failed steps of a Sortie, with earlier results reused. Re-runnin
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each step can choose its own image, Station and working area. A step that needs a large machine or special hardware asks for it without moving the whole pipeline.
+Each step can choose its own image, runner and working area. A step that needs a large machine or special hardware asks for it without moving the whole pipeline.
 
 [Area page](pipelines.md)
 
@@ -795,7 +795,7 @@ Each step can choose its own image, Station and working area. A step that needs 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Steps that run together are drawn side by side on the Sortie page, so the shape of a pipeline is the shape you see. Steps are drawn from their dependencies, so a Sortie reads like the pipeline you wrote.
+Steps that run together are drawn side by side on the Flight page, so the shape of a pipeline is the shape you see. Steps are drawn from their dependencies, so a Flight reads like the pipeline you wrote.
 
 [Area page](pipelines.md)
 
@@ -803,7 +803,7 @@ Steps that run together are drawn side by side on the Sortie page, so the shape 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-The user a step runs as is known to the system inside the step, so tools that look up a user, such as secure shell, work. Applies to steps on Stations and on Kubernetes.
+The user a step runs as is known to the system inside the step, so tools that look up a user, such as secure shell, work. Applies to steps on runners and on Kubernetes.
 
 [Area page](pipelines.md)
 
@@ -811,7 +811,7 @@ The user a step runs as is known to the system inside the step, so tools that lo
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A full step namespace makes a step wait, with the reason, the Sorties that hold the room and its place in line, instead of failing the build. A step that cannot start because the namespace's quota is used up, or no node has space, stays queued with a plain reason and a stable code, is tried again after a growing pause, and fails only after a configurable longest wait (60 minutes by default). A step that asks for more than the whole quota fails at once with the numbers.
+A full step namespace makes a step wait, with the reason, the Flights that hold the room and its place in line, instead of failing the build. A step that cannot start because the namespace's quota is used up, or no node has space, stays queued with a plain reason and a stable code, is tried again after a growing pause, and fails only after a configurable longest wait (60 minutes by default). A step that asks for more than the whole quota fails at once with the numbers.
 
 **Depends on:** Nothing beyond what runs pipelines today.
 
@@ -821,7 +821,7 @@ A full step namespace makes a step wait, with the reason, the Sorties that hold 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Runs over a limit are held with a reason, in a visible order, and the main build is never held. Limits on concurrent Sorties of a Flight, a pipeline, each kind of run and automation accounts, with defaults that stop a burst of dependency pull requests from starving the main build. Held runs go by priority, an operator can move one to the front, hold it or release it, and a new commit on a pull request cancels the older run of that pull request.
+Runs over a limit are held with a reason, in a visible order, and the main build is never held. Limits on concurrent Flights of a Repository, a pipeline, each kind of run and automation accounts, with defaults that stop a burst of dependency pull requests from starving the main build. Held runs go by priority, an operator can move one to the front, hold it or release it, and a new commit on a pull request cancels the older run of that pull request.
 
 **Depends on:** Nothing beyond what runs pipelines today.
 
@@ -831,7 +831,7 @@ Runs over a limit are held with a reason, in a visible order, and the main build
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A documentation-only change builds the docs and skips the image and the deploy approvals. paths and paths_ignore on push and pull-request triggers and when: { changed } on a step, with precise glob rules, the previous head or the merge base to compare with, and a Sortie that always starts when the change cannot be told. A skipped step says why and counts as passed for required checks.
+A documentation-only change builds the docs and skips the image and the deploy approvals. paths and paths_ignore on push and pull-request triggers and when: { changed } on a step, with precise glob rules, the previous head or the merge base to compare with, and a Flight that always starts when the change cannot be told. A skipped step says why and counts as passed for required checks.
 
 **Depends on:** Nothing beyond what runs pipelines today.
 
@@ -841,7 +841,7 @@ A documentation-only change builds the docs and skips the image and the deploy a
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Pull requests from automation accounts and forks run without secrets, deploys or write caches until a maintainer approves. A run from an automation account or a fork takes its pipeline from the default branch, reads no secrets, deploys nothing, saves no cache and pushes nothing to a Depot; a maintainer can choose Run with secrets, which is recorded. The Sortie page says which mode it is in and why.
+Pull requests from automation accounts and forks run without secrets, deploys or write caches until a maintainer approves. A run from an automation account or a fork takes its pipeline from the default branch, reads no secrets, deploys nothing, saves no cache and pushes nothing to an artifacts; a maintainer can choose Run with secrets, which is recorded. The Flight page says which mode it is in and why.
 
 **Depends on:** Nothing beyond what runs pipelines today.
 
@@ -855,7 +855,7 @@ Write a pipeline from a starter, from detection, or from nothing at all, and hav
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Write a step once as a template and use it in many pipelines, with its inputs checked. Being built now. Templates declare what they need and what they offer, so a mistake is caught before a Sortie.
+Write a step once as a template and use it in many pipelines, with its inputs checked. Being built now. Templates declare what they need and what they offer, so a mistake is caught before a Flight.
 
 [Area page](pipelines.md)
 
@@ -913,7 +913,7 @@ Check a pipeline, with its templates and shared libraries expanded, on your own 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Rules that send a signed webhook or a chat message when a Sortie, a gate or a deployment changes, with a delivery log and retries. On the main branch: rules, signed webhook and chat channels, and a delivery log with retries. Email is separate and still planned.
+Rules that send a signed webhook or a chat message when a Flight, a gate or a deployment changes, with a delivery log and retries. On the main branch: rules, signed webhook and chat channels, and a delivery log with retries. Email is separate and still planned.
 
 [Area page](pipelines.md)
 
@@ -935,7 +935,7 @@ A single line that shows one change traveling from idea to running software, wit
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-One sentence about what needs you, rows with one recommended action each, and a checklist that disappears as you finish it. When nothing needs anyone it becomes a calm all-clear page with the board of changes in flight.
+One sentence about what needs you, rows with one recommended action each, and a checklist that disappears as you finish it. When nothing needs anyone it becomes a calm all-clear page with the board of changes in progress.
 
 [Area page](guided-interface.md)
 
@@ -971,7 +971,7 @@ Every detail the current interface shows is kept, and the new one adds to it. Ea
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A search box that finds pages and starts guided actions such as turn a toggle off or why did this fail. One search box, opened with the slash key, finds pages, Sorties and repositories and starts common actions. Missing: a guided action for every task.
+A search box that finds pages and starts guided actions such as turn a toggle off or why did this fail. One search box, opened with the slash key, finds pages, Flights and repositories and starts common actions. Missing: a guided action for every task.
 
 **Depends on:** The guided interface.
 
@@ -983,7 +983,7 @@ A search box that finds pages and starts guided actions such as turn a toggle of
 
 An approval is a card with what, who, risk, evidence and what happens next, readable in seconds. Reject needs a reason. A decision can be undone until it has acted. Later, the same card shows the fields a Clearance asks the approver to fill.
 
-**Depends on:** Approvals and protected Airfields.
+**Depends on:** Approvals and protected environments.
 
 [Area page](guided-interface.md)
 
@@ -991,7 +991,7 @@ An approval is a card with what, who, risk, evidence and what happens next, read
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A pipeline appears as stations on tracks, with parallel steps splitting and joining, live while it runs. Parallel steps are already drawn side by side on the Sortie page. The rest, stations on tracks with live motion, is still to come.
+A pipeline appears as stations on tracks, with parallel steps splitting and joining, live while it runs. Parallel steps are already drawn side by side on the Flight page. The rest, stations on tracks with live motion, is still to come.
 
 **Depends on:** The guided interface.
 
@@ -1045,14 +1045,14 @@ Every kind of setting managed as code, each new kind shipping with its resource,
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-High availability that covers the database and repository storage as well as the servers. Failover is rehearsed in tests with writes in flight. Today the application side rides through an outage; the database side is Milestone 10.
+High availability that covers the database and repository storage as well as the servers. Failover is rehearsed in tests with writes in progress. Today the application side rides through an outage; the database side is Milestone 10.
 
 
 #### Launchway builds and deploys itself {#launchway-builds-and-deploys-itself}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Launchway is built, tested, signed and rolled out by Launchway, in a group of servers, with rollouts and checks. Stations on virtual machines and customer machines update themselves too (see the Station update item). The pipeline and the runbook are written and checked; a first real run, with its Return to base, is still to come.
+Launchway is built, tested, signed and rolled out by Launchway, in a group of servers, with rollouts and checks. Runners on virtual machines and customer machines update themselves too (see the runner update item). The pipeline and the runbook are written and checked; a first real run, with its roll back, is still to come.
 
 [Read the documentation](../howto/self-deploy.md)
 
@@ -1060,14 +1060,14 @@ Launchway is built, tested, signed and rolled out by Launchway, in a group of se
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-No pile of objects to define before anything works. Six words cover everyday use: Flight, pipeline, step, run, Airfield and Station.
+No pile of objects to define before anything works. Six words cover everyday use: Repository, pipeline, step, run, environment and runner.
 
 
 #### Signed releases and installers {#signed-releases-and-installers}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Reproducible release builds with SBOMs, deb and rpm packages, an install script for Stations and a runner-only Helm chart, with signing and provenance in the release workflow. All of it has been exercised on a machine of its own. The release workflow has not yet run for real, so no release is published; until then, build from source.
+Reproducible release builds with SBOMs, deb and rpm packages, an install script for runners and a runner-only Helm chart, with signing and provenance in the release workflow. All of it has been exercised on a machine of its own. The release workflow has not yet run for real, so no release is published; until then, build from source.
 
 [Read the documentation](../security/verify-downloads.md)
 
@@ -1082,7 +1082,7 @@ Run Launchway's own checks locally in the same containers the pipeline uses, so 
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-An upgrade that cannot half-apply: the server learns which chart revision rendered it and warns when it is older than the binary expects, the encryption key is never generated on a shared database, and parent applications sync before their children. The first self-upgrade exposed ordering problems; they are fixed and guarded by tests, and the remaining gate work is in progress. The release gate also upgrades and returns to base through a real GitOps controller, not only a simulated one, and on a second network plugin, which the installing page lists as known gaps today.
+An upgrade that cannot half-apply: the server learns which chart revision rendered it and warns when it is older than the binary expects, the encryption key is never generated on a shared database, and parent applications sync before their children. The first self-upgrade exposed ordering problems; they are fixed and guarded by tests, and the remaining gate work is in progress. The release gate also upgrades and rolls back through a real GitOps controller, not only a simulated one, and on a second network plugin, which the installing page lists as known gaps today.
 
 [Area page](installing.md)
 
@@ -1122,7 +1122,7 @@ Audit entries also go to standard output as JSON lines with a request id, for an
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Servers are added and removed on requests in flight and time to answer, inside a floor and a ceiling, with at least two always running on Kubernetes. Today the chart has a server autoscaler on processor and memory, off by default, with room for other metrics, and a disruption budget that lets one server go at a time. This item turns autoscaling on by default in the recommended shape, adds a request-load metric the servers publish themselves, and sets the floor and ceiling from measured numbers. The Stations' and builds' half is in Builds never take room from the platform and Stations added and removed by the steps waiting.
+Servers are added and removed on requests in progress and time to answer, inside a floor and a ceiling, with at least two always running on Kubernetes. Today the chart has a server autoscaler on processor and memory, off by default, with room for other metrics, and a disruption budget that lets one server go at a time. This item turns autoscaling on by default in the recommended shape, adds a request-load metric the servers publish themselves, and sets the floor and ceiling from measured numbers. The runners' and builds' half is in Builds never take room from the platform and runners added and removed by the steps waiting.
 
 **Depends on:** Launchway's own footprint, measured.
 
@@ -1132,7 +1132,7 @@ Servers are added and removed on requests in flight and time to answer, inside a
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Real numbers for what Launchway itself uses: each server, the database and each Station, typical and peak, reserved against used, with trends and a forecast for a given load. Shown on the System page and available through the API, the command line and the agent endpoint, so a team can size an installation before it buys hardware and the floors and ceilings of autoscaling come from measurement, not guesses. Per-step and per-pipeline numbers are the Stations chapter's; this item covers the platform's own parts.
+Real numbers for what Launchway itself uses: each server, the database and each runner, typical and peak, reserved against used, with trends and a forecast for a given load. Shown on the System page and available through the API, the command line and the agent endpoint, so a team can size an installation before it buys hardware and the floors and ceilings of autoscaling come from measurement, not guesses. Per-step and per-pipeline numbers are the runners chapter's; this item covers the platform's own parts.
 
 [Area page](installing.md)
 
@@ -1140,7 +1140,7 @@ Real numbers for what Launchway itself uses: each server, the database and each 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every release publishes a description of the HTTP API in the open standard format for describing HTTP APIs, generated from the server's route table, so tools can read it, generate clients and check calls. Each route carries its access class, its Logbook action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route, and the API tests are checked against it so it matches what the server really does. Every server serves the description for its version, and a list of what changed since the last release is published beside it.
+Every release publishes a description of the HTTP API in the open standard format for describing HTTP APIs, generated from the server's route table, so tools can read it, generate clients and check calls. Each route carries its access class, its audit log action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route, and the API tests are checked against it so it matches what the server really does. Every server serves the description for its version, and a list of what changed since the last release is published beside it.
 
 **Depends on:** One capability, every interface.
 
@@ -1150,7 +1150,7 @@ Every release publishes a description of the HTTP API in the open standard forma
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The parity table gains a web column naming the screen and action, or wizard, for each operation, checked in a browser both ways. A control is shown working only when the server's actions list says the action is available; a wizard's final call must be the row's route; Return to base and Abort can never be a gap; web gaps may only shrink.
+The parity table gains a web column naming the screen and action, or wizard, for each operation, checked in a browser both ways. A control is shown working only when the server's actions list says the action is available; a wizard's final call must be the row's route; roll back and emergency rollback can never be a gap; web gaps may only shrink.
 
 **Depends on:** Fix actions with their consequence.
 
@@ -1180,7 +1180,7 @@ The chart starts a secure working installation from about ten lines or fewer: th
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-The chart creates the root key, the database password and the first administrator’s setup once, and keeps them across upgrades. Rehearsed on a throwaway cluster: the install hook Job made the root key once and left the Station token and the database password it found; installing again, and upgrading with unchanged values, kept them.
+The chart creates the root key, the database password and the first administrator’s setup once, and keeps them across upgrades. Rehearsed on a throwaway cluster: the install hook Job made the root key once and left the runner token and the database password it found; installing again, and upgrading with unchanged values, kept them.
 
 [Area page](installing.md)
 
@@ -1220,7 +1220,7 @@ On Kubernetes the installer shows the cluster it will change and asks by name, t
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-After first sign-in a wizard names your organization, sets sign-in, shows encryption status, backs up the root key, adds a Station and Git hosting, imports repositories and starts a first pipeline. On the main branch: the first-run guide in the web interface. A new sign-in provider is tested before sign-in is switched to it.
+After first sign-in a wizard names your organization, sets sign-in, shows encryption status, backs up the root key, adds a runner and Git hosting, imports repositories and starts a first pipeline. On the main branch: the first-run guide in the web interface. A new sign-in provider is tested before sign-in is switched to it.
 
 [Area page](installing.md)
 
@@ -1260,7 +1260,7 @@ On an existing cluster the installer checks storage, a way in, certificates, a n
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-One file with everything Launchway needs, for networks with no internet. The same walk-through, ending in the browser. The bundle holds the signed program and Station images for each architecture, the chart and installer, the optional small Kubernetes, the step images of the built-in steps and starters, the scanners with dated advisory data, Flight school, and a manifest, checksums, a bill of materials and a signature checked before anything installs. Images load into the built-in Depot. A release is not cut unless the bundle installs and runs a first Sortie on a cluster with outbound network denied.
+One file with everything Launchway needs, for networks with no internet. The same walk-through, ending in the browser. The bundle holds the signed program and runner images for each architecture, the chart and installer, the optional small Kubernetes, the step images of the built-in steps and starters, the scanners with dated advisory data, learn, and a manifest, checksums, a bill of materials and a signature checked before anything installs. Images load into the built-in artifacts. A release is not cut unless the bundle installs and runs a first Flight on a cluster with outbound network denied.
 
 [Area page](installing.md)
 
@@ -1268,7 +1268,7 @@ One file with everything Launchway needs, for networks with no internet. The sam
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Move a single server from its built-in database to PostgreSQL, and then to several servers on Kubernetes, with a check at every step and a way back until the end. The wizard copies the data, verifies every Flight, Sortie, setting and repository against the source, switches in one step and keeps the old server ready to take back over until you confirm. The root key moves with it and is never generated a second time. Today the way up is a backup and a restore by hand.
+Move a single server from its built-in database to PostgreSQL, and then to several servers on Kubernetes, with a check at every step and a way back until the end. The wizard copies the data, verifies every Repository, Flight, setting and repository against the source, switches in one step and keeps the old server ready to take back over until you confirm. The root key moves with it and is never generated a second time. Today the way up is a backup and a restore by hand.
 
 **Depends on:** One command, three targets.
 
@@ -1278,7 +1278,7 @@ Move a single server from its built-in database to PostgreSQL, and then to sever
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Before an upgrade, see the version you run, the signed release you will get, whether a Return to base stays safe, whether a recent backup exists, and what is still connected on an older version. The preview changes nothing. It reads the migrations the new release would apply and says whether any is breaking, counts older servers and Stations, runs the network checks, and names the one thing to do first when something is missing. The same preview is in the interface, the command line, the API and the agent endpoint.
+Before an upgrade, see the version you run, the signed release you will get, whether a roll back stays safe, whether a recent backup exists, and what is still connected on an older version. The preview changes nothing. It reads the migrations the new release would apply and says whether any is breaking, counts older servers and runners, runs the network checks, and names the one thing to do first when something is missing. The same preview is in the interface, the command line, the API and the agent endpoint.
 
 **Depends on:** The upgrade gate.
 
@@ -1288,7 +1288,7 @@ Before an upgrade, see the version you run, the signed release you will get, whe
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Back up the database and stored files on a Patrol to storage you name, and prove every backup by restoring it into a throwaway installation that can run and send nothing. Works on SQLite and PostgreSQL before the highly available mode exists. The drill checks the schema, opens every sealed secret with the root key kept apart, verifies the record's chain to its recorded head, finds every stored file the record refers to and resolves every Git ref; it measures time to restore and how much would be lost, records a verdict, and shows it on the System page. A missing or failed drill is shown as 'Not proven' and sends a notice. Clean-up of stored files waits until no backup in the window can refer to them.
+Back up the database and stored files on a schedule to storage you name, and prove every backup by restoring it into a throwaway installation that can run and send nothing. Works on SQLite and PostgreSQL before the highly available mode exists. The drill checks the schema, opens every sealed secret with the root key kept apart, verifies the record's chain to its recorded head, finds every stored file the record refers to and resolves every Git ref; it measures time to restore and how much would be lost, records a verdict, and shows it on the System page. A missing or failed drill is shown as 'Not proven' and sends a notice. Clean-up of stored files waits until no backup in the window can refer to them.
 
 **Depends on:** Configuration in the database; Rides through outages.
 
@@ -1296,13 +1296,13 @@ Back up the database and stored files on a Patrol to storage you name, and prove
 
 ### Organized, and yours to arrange {#g-organized-and-yours-to-arrange}
 
-Every list is a hierarchy you can search, and the Tower shows what needs a person.
+Every list is a hierarchy you can search, and the home shows what needs a person.
 
 #### Folders and search on every list {#folders-and-search-on-every-list}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Pipelines, repositories, Flights and runs sit in folders you can search, grouped by level. A long flat list gets cluttered; folders keep it findable.
+Pipelines, repositories, Repositories and runs sit in folders you can search, grouped by level. A long flat list gets cluttered; folders keep it findable.
 
 [Area page](guided-interface.md)
 
@@ -1342,7 +1342,7 @@ Add the panels you want to the home page, including one that remembers what you 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-As you move around the interface the address changes, so any page, filter and tab can be bookmarked and shared. This includes the history view of a pipeline and each tab of a Sortie. A test walks the main pages to hold the rule.
+As you move around the interface the address changes, so any page, filter and tab can be bookmarked and shared. This includes the history view of a pipeline and each tab of a Flight. A test walks the main pages to hold the rule.
 
 [Area page](guided-interface.md)
 
@@ -1350,7 +1350,7 @@ As you move around the interface the address changes, so any page, filter and ta
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Runs and logs stream as they happen, and each step shows a typical time and the time left, learned from earlier Sorties. A queued step is never drawn as running, and the list, the launch line and the Sortie page agree.
+Runs and logs stream as they happen, and each step shows a typical time and the time left, learned from earlier Flights. A queued step is never drawn as running, and the list, the delivery path and the Flight page agree.
 
 [Area page](guided-interface.md)
 
@@ -1358,7 +1358,7 @@ Runs and logs stream as they happen, and each step shows a typical time and the 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The Sortie list, the Sortie page and the checks on a pull request always show the same state, and a check never stays open after its run has ended. An empty page says why it is empty: for example, the build cache page says what was stored and where, or why nothing has been.
+The Flight list, the Flight page and the checks on a pull request always show the same state, and a check never stays open after its run has ended. An empty page says why it is empty: for example, the build cache page says what was stored and where, or why nothing has been.
 
 [Area page](guided-interface.md)
 
@@ -1380,13 +1380,13 @@ A person who starts a run on a one-person team can be allowed to approve it, wit
 
 ### Run forms that offer, not ask {#g-run-forms-that-offer-not-ask}
 
-Starting a Sortie means choosing from real values, seeing what will run before it runs, and meeting the same checks from every way in.
+Starting a Flight means choosing from real values, seeing what will run before it runs, and meeting the same checks from every way in.
 
 #### A run form that offers real values {#a-run-form-that-offers-real-values}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Starting a Sortie means picking from real branches, tags, Depot images and the Airfields you may launch to, instead of typing names and versions. A pipeline input can take its options from the Flight's own repository, from the Depot, or from the Airfields the person may act on, and every list is filtered by the asker's rights: an option you may not see is absent. Lists are searched as you type, paged, and show when they were fetched with a refresh button. A source that is slow or down fails only its own field, after a time limit. Today options are a fixed list and a version must be typed.
+Starting a Flight means picking from real branches, tags, artifacts images and the environments you may launch to, instead of typing names and versions. A pipeline input can take its options from the Repository's own repository, from the artifacts, or from the environments the person may act on, and every list is filtered by the asker's rights: an option you may not see is absent. Lists are searched as you type, paged, and show when they were fetched with a refresh button. A source that is slow or down fails only its own field, after a time limit. Today options are a fixed list and a version must be typed.
 
 **Depends on:** Pipelines as code.
 
@@ -1396,7 +1396,7 @@ Starting a Sortie means picking from real branches, tags, Depot images and the A
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every rule on an input has a sentence a person can act on, shown beside the field as they type and returned the same way by the server. A pattern carries its own message, and common patterns (semantic version, host name, email, identifier, commit) need no regular expression. Ranges, lengths, required-when, rules across fields, values that must still exist when the Sortie starts, and values that must be unique each name the field, the rule and the fix. A re-run is checked again with today's rules and says what changed.
+Every rule on an input has a sentence a person can act on, shown beside the field as they type and returned the same way by the server. A pattern carries its own message, and common patterns (semantic version, host name, email, identifier, commit) need no regular expression. Ranges, lengths, required-when, rules across fields, values that must still exist when the Flight starts, and values that must be unique each name the field, the rule and the fix. A re-run is checked again with today's rules and says what changed.
 
 **Depends on:** Pipelines as code.
 
@@ -1408,7 +1408,7 @@ This milestone is done when all of these are true.
 
 - A repository can be created, cloned, pushed to, reviewed and merged in Launchway, and a deliberate failure of a server during a push never loses an acknowledged push.
 - A written acceptance suite for hosting passes, including importing from another host.
-- A pull request on a connected host receives a status from Launchway and cannot be merged when the Sortie fails.
+- A pull request on a connected host receives a status from Launchway and cannot be merged when the Flight fails.
 - Every pipeline feature in the milestone has a reference page and a worked example.
 - Every setting introduced has a command, an API call, an agent tool and a Terraform resource, checked by a test.
 - A new user can complete setup from Home without editing a file.
@@ -1417,8 +1417,8 @@ This milestone is done when all of these are true.
 
 - Custom step languages, generated pipelines and the visual designer (Milestone 2).
 - Deep application and host delivery (Milestone 3).
-- The built-in Depot (Milestone 4).
-- Hosted service and sandboxed Stations (Milestone 7).
+- The built-in artifacts (Milestone 4).
+- Hosted service and sandboxed runners (Milestone 7).
 
 ---
 

@@ -1,6 +1,6 @@
-# The built-in Depot (registry) {#the-built-in-registry}
+# The built-in artifacts (registry) {#the-built-in-registry}
 
-A **Depot** is where finished images and charts are kept so that other machines can pull them. Launchway has
+A **artifacts** is where finished images and charts are kept so that other machines can pull them. Launchway has
 one built in, so a team that builds an image needs no second product to store it.
 
 ```mermaid
@@ -11,18 +11,18 @@ flowchart LR
   R --- S[("Artifact store<br/>+ database")]
 ```
 
-## One name, one Flight (codebase) {#one-name-one-project}
+## One name, one Repository {#one-name-one-project}
 
-Every repository starts with the Flight that owns it: `shop/api` belongs to the Flight `shop`. That one rule is how
-the Depot shares Launchway's permissions instead of adding new ones: a **viewer** of `shop` pulls, an **operator**
+Every repository starts with the Repository that owns it: `shop/api` belongs to the Repository `shop`. That one rule is how
+the artifacts shares Launchway's permissions instead of adding new ones: a **viewer** of `shop` pulls, an **operator**
 pushes, an **admin** deletes and sets the rules. Someone with no role on `shop` is told nothing about it, not even
 that it exists. There is no anonymous pull anywhere.
 
-## A Sortie's own credential {#a-runs-own-credential}
+## A Flight's own credential {#a-runs-own-credential}
 
 A step does not carry a stored password. When an image step starts, the server gives it an address and a
-credential **made for that run**: it can pull the Flight's images and push to the Flight's repositories, it never
-pushes for a pull request, and it stops working when the Sortie (run) ends.
+credential **made for that run**: it can pull the Repository's images and push to the Repository's repositories, it never
+pushes for a pull request, and it stops working when the Flight (run) ends.
 
 ```mermaid
 sequenceDiagram
@@ -38,15 +38,15 @@ sequenceDiagram
 
 ## What stays and what goes
 
-Layers are stored once per Wing and counted once against a Flight's quota. **Tags matching a pattern can
+Layers are stored once per Group and counted once against a Repository's quota. **Tags matching a pattern can
 be made immutable** (`v*`), so a release cannot be quietly replaced. **Retention** rules say which images may be
 deleted (keep the newest N, keep tags matching a pattern, delete untagged ones after D days) and you can **preview
-exactly what would go** before anything does. An image an Airfield (environment) runs is never deleted. **Garbage collection**
+exactly what would go** before anything does. An image an environment runs is never deleted. **Garbage collection**
 then removes the bytes nothing refers to, never from under a push in progress.
 
 ## One honest limit
 
-Launchway does not encrypt the Depot's blobs itself yet. Encrypt the disk, database or bucket that holds the
-Cargo (artifact) store; the guide says how and `launchway doctor registry` reminds you.
+Launchway does not encrypt the artifacts's blobs itself yet. Encrypt the disk, database or bucket that holds the
+Artifacts store; the guide says how and `launchway doctor registry` reminds you.
 
-Next: [the Depot guide](../../guide/registry.md), and [Variables](variables.md) for how a step gets its settings.
+Next: [the artifacts guide](../../guide/registry.md), and [Variables](variables.md) for how a step gets its settings.

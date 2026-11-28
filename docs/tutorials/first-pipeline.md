@@ -23,7 +23,7 @@ launchway --help
 
 ## 1 Let a starter write it
 
-Most repositories need no pipeline of their own writing. Launchway ships Flight plans for Go, Python, Node, Java,
+Most repositories need no pipeline of their own writing. Launchway ships pipeline templates for Go, Python, Node, Java,
 images, static sites and Helm charts (see [Starters](../guide/starters.md)). Make a tiny Go module:
 
 ```sh
@@ -58,9 +58,9 @@ steps:
 This is only printed. Save it with: launchway init --write
 ```
 
-The file is a few lines of your own: `uses:` names the Flight plan, and `with:` carries what was read from
+The file is a few lines of your own: `uses:` names the pipeline template, and `with:` carries what was read from
 `go.mod`. A file can be shorter still: `uses: launchway/go-service` alone is a whole pipeline, and where the
-Flight (codebase) has Airfields (environments) the same Flight plan delivers to them in order (see [Starters](../guide/starters.md#delivery)).
+Repository has environments the same pipeline template delivers to them in order (see [Starters](../guide/starters.md#delivery)).
 Any stage can be left out with `skip:`, extended with `extend:` or taken over with `replace:`. Save it, and see exactly what it does:
 
 ```sh
@@ -90,7 +90,7 @@ git add -A && git commit -m "Hello"
 launchway run
 ```
 
-The Debrief (test report) and the coverage profile are written where the **Tests** and **Coverage** tabs of a server read them. Every
+The test report and the coverage profile are written where the **Tests** and **Coverage** tabs of a server read them. Every
 input has a default and every default can be changed: a different test command is `with: { test_command: "make test" }`, two Go
 versions are `test_versions: ["1.23", "1.24"]` (a **matrix**: each version is a step of its own, `test[go=1.23]`), and an image
 that is built and pushed is `push: true` with an `image_repository`.
@@ -98,7 +98,7 @@ that is built and pushed is `push: true` with an `image_repository`.
 A repository with no file at all can get the same pipeline when its level of the server allows it; see
 [A repository with no pipeline file](../guide/starters.md#a-repository-with-no-pipeline-file).
 
-The rest of this page writes a pipeline by hand, which you do when no Flight plan fits.
+The rest of this page writes a pipeline by hand, which you do when no pipeline template fits.
 
 ## 2 Make a repository to write by hand
 
@@ -251,7 +251,7 @@ launchway server --config launchway.yaml
   1 project(s), data in /home/you/launchway-server/data, SQLite database /home/you/launchway-server/data/launchway.db
 ```
 
-Open **http://127.0.0.1:8080** and choose **Flights → hello**. There are no Sorties (runs) yet: when a
+Open **http://127.0.0.1:8080** and choose **Repositories → hello**. There are no Flights (runs) yet: when a
 server first sees a repository, it records the commits already there and runs none of them.
 
 In another terminal, make a commit:
@@ -262,8 +262,8 @@ echo "More text" >> README.md
 git commit -am "Second commit"
 ```
 
-Within a few seconds a Sortie starts. Open it: the steps are drawn as a graph, and choosing a step
-shows its log, live. *Recent pushes* on the Flight page says why the Sortie started (or why not).
+Within a few seconds a Flight starts. Open it: the steps are drawn as a graph, and choosing a step
+shows its log, live. *Recent pushes* on the Repository page says why the Flight started (or why not).
 
 > [!TIP]
 > A repository on a Git host works the same way: put its address in `repo:`, for example
@@ -272,7 +272,7 @@ shows its log, live. *Recent pushes* on the Flight page says why the Sortie star
 
 ## 7 Start a run by hand
 
-In the web UI, press **Start a Sortie** on the Flight page and choose `main`.
+In the web UI, press **Start a Flight** on the Repository page and choose `main`.
 
 Over the API, a server without sign-in needs the header that proves the request is not from
 another web site:
@@ -287,7 +287,7 @@ On a server with sign-in, use the command line instead: `launchway login --serve
 
 ## What you learned
 
-- A flight plan gives a repository a whole pipeline in a few lines (`launchway init`), and
+- A pipeline template gives a repository a whole pipeline in a few lines (`launchway init`), and
   `launchway validate --resolved` shows what it runs.
 - A pipeline is a file in the repository, checked with `launchway validate` and run locally with
   `launchway run`.
@@ -296,7 +296,7 @@ On a server with sign-in, use the command line instead: `launchway login --serve
 
 ## What next
 
-- [Starters](../guide/starters.md): every Flight plan and step template, and the gallery.
-- [Tests and reports](tests-and-reports.md): show test results on the Sortie.
+- [Starters](../guide/starters.md): every pipeline template and step template, and the gallery.
+- [Tests and reports](tests-and-reports.md): show test results on the Flight.
 - [Pipelines](../guide/pipelines.md): containers, services, inputs and loops.
 - [Pipeline reference](../reference/pipeline.md): every key.
