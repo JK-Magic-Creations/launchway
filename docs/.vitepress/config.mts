@@ -214,6 +214,7 @@ export default defineConfig({
           { text: 'Events', link: '/guide/events' },
           { text: 'Event sources', link: '/guide/event-sources' },
           { text: 'Triggers on results', link: '/guide/result-triggers' },
+          { text: 'Run forms', link: '/guide/run-forms' },
           { text: 'The home page', link: '/guide/home-page' },
           { text: 'Organizing and finding things', link: '/guide/organizing' },
           { text: 'Editing pipelines', link: '/guide/editor' },

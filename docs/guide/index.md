@@ -6,6 +6,7 @@ key and setting see the [reference](../reference/index.md).
 
 | Page | What it covers |
 |---|---|
+| [Run forms](run-forms.md) | Inputs as a form: lookups of tags, images and Airfields, conditions, code behind a field, questions in the middle of a Sortie, and the API an agent fills them with |
 | [Pipelines](pipelines.md) | Steps, containers and services, outputs, superseding older Sorties (runs), run inputs, loops, cleanup steps |
 | [Triggers](triggers.md) | Pull requests, schedules, webhooks |
 | [Editing pipelines](editor.md) | The web editor, draft runs of unsaved text, saving to Git |
