@@ -75,7 +75,7 @@ func TestASharedLayoutIsAdoptedOrFollowed(t *testing.T) {
 	if got := share(lena, "pay-api", `{"name":"Pay team","layout":{"widgets":[{"id":"nope","size":"m"}]}}`); got != 400 {
 		t.Errorf("an invalid layout: %d", got)
 	}
-	if got := share(lena, "pay-api", `{"name":"Pay team","layout":{"widgets":[{"id":"clearances","size":"s"},{"id":"failed","size":"m","scope":"team"}]}}`); got != 200 {
+	if got := share(lena, "pay-api", `{"name":"Pay team","layout":{"widgets":[{"id":"clearances","size":"s"},{"id":"finished","size":"m","scope":"team"}]}}`); got != 200 {
 		t.Fatalf("lena sharing: %d", got)
 	}
 
@@ -97,7 +97,7 @@ func TestASharedLayoutIsAdoptedOrFollowed(t *testing.T) {
 	if r := vic.do("POST", base+"/api/v1/me/dashboard/shared", `{"project":"pay-api","mode":"adopt"}`); r.status != 200 {
 		t.Fatalf("adopt: %d %s", r.status, r.body)
 	}
-	if a := getDash(t, vic, base); !a.Customized || a.Following != nil || widgetIDs(a.Layout) != "clearances,failed" {
+	if a := getDash(t, vic, base); !a.Customized || a.Following != nil || widgetIDs(a.Layout) != "clearances,finished" {
 		t.Errorf("after adopting: %+v", a)
 	}
 
@@ -105,7 +105,7 @@ func TestASharedLayoutIsAdoptedOrFollowed(t *testing.T) {
 	if r := otto.do("POST", base+"/api/v1/me/dashboard/shared", `{"project":"pay-api","mode":"follow"}`); r.status != 200 {
 		t.Fatalf("follow: %d %s", r.status, r.body)
 	}
-	if a := getDash(t, otto, base); a.Customized || a.Following == nil || a.Following.Project != "pay-api" || widgetIDs(a.Layout) != "clearances,failed" {
+	if a := getDash(t, otto, base); a.Customized || a.Following == nil || a.Following.Project != "pay-api" || widgetIDs(a.Layout) != "clearances,finished" {
 		t.Errorf("following: %+v", a)
 	}
 	if got := share(lena, "pay-api", `{"name":"Pay team","layout":{"widgets":[{"id":"queue","size":"s"}]}}`); got != 200 {
@@ -114,7 +114,7 @@ func TestASharedLayoutIsAdoptedOrFollowed(t *testing.T) {
 	if a := getDash(t, otto, base); widgetIDs(a.Layout) != "queue" || a.Following == nil {
 		t.Errorf("a follower did not get the change: %+v", a)
 	}
-	if a := getDash(t, vic, base); widgetIDs(a.Layout) != "clearances,failed" {
+	if a := getDash(t, vic, base); widgetIDs(a.Layout) != "clearances,finished" {
 		t.Errorf("an adopter's copy changed: %+v", a)
 	}
 	if r := otto.do("PUT", base+"/api/v1/me/dashboard", `{"widgets":[{"id":"needs","size":"m","scope":"mine"}]}`); r.status != 200 {

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { readSource } from "../../test/readSource";
-const css = readSource("src/pages/home/home.css");
-const dash = readSource("src/dash/dash.css");
+import { readSource } from "../test/readSource";
+const css = readSource("src/dash/dash.css");
+const dash = css;
 
 // jsdom does not lay anything out, so the rules that keep a card's header from overlapping are read as text.
 
-describe("the header of a Home card", () => {
+describe("the header of a widget card", () => {
   it("wraps instead of overlapping, and the scope select is never cut to a fixed width", () => {
     expect(css).toMatch(/\.wh \{[^}]*flex-wrap: wrap/);
     expect(css).not.toMatch(/\.wscope \{[^}]*max-width: 11em/);
@@ -22,7 +22,7 @@ describe("the header of a Home card", () => {
 
 describe("the card sizes the repository pages draw in .hgrid", () => {
   it("are still defined in the stylesheet the Overview page imports, with their tablet and phone overrides", () => {
-    expect(readSource("src/pages/repo/OverviewPage.tsx")).toMatch(/import "\.\.\/home\/home\.css"/);
+    expect(readSource("src/pages/repo/OverviewPage.tsx")).toMatch(/import "\.\.\/\.\.\/dash\/dash\.css"/);
     expect(css).toMatch(/\.w\.s \{ grid-column: span 1; \} \.w\.m \{ grid-column: span 2; \} \.w\.l \{ grid-column: span 4; \}/);
     expect(css).toMatch(/max-width: 1100px\) \{[^@]*\.w\.l \{ grid-column: span 2; \}/);
     expect(css).toMatch(/max-width: 640px\) \{[^@]*\.w\.s, \.w\.m, \.w\.l \{ grid-column: span 1; \}/);

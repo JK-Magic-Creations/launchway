@@ -15,7 +15,7 @@ import { findReadme, Readme } from "./Readme";
 import { RepoFrame, useRepo, when } from "./common";
 import { useLinked, useProjectRuns } from "./linked";
 import { flightStats, span } from "./stats";
-import "../home/home.css";
+import "../../dash/dash.css";
 
 /** One widget of the repository's front page, drawn like those of Home: a titled card with a View all link. */
 const Base = createContext("");

@@ -8,10 +8,13 @@ export type WidgetScope = "mine" | "team" | "all";
 export type WidgetView = "list" | "number" | "chart" | "table" | "line-of-changes" | "text" | "link";
 
 export interface WidgetDef {
-  id: string; title: string; description: string; view: WidgetView; sizes: WidgetSize[]; scopes: WidgetScope[];
-  source: string; settings: Record<string, unknown>; tall?: boolean; multiple?: boolean;
+  id: string; title: string; /** The one question the widget answers. */ description: string; sizes: WidgetSize[]; scopes: WidgetScope[];
+  /** How a custom widget is drawn; a shipped widget draws itself. */
+  view?: WidgetView;
+  settings: Record<string, unknown>; multiple?: boolean;
   /** Other views a shipped widget may be drawn in, and the filters a layout item may set (view, filter_project, filter_branch). */
   views?: WidgetView[]; filters?: string[];
+  levels?: string[]; who?: "administrator" | "runners"; hide_when_empty?: boolean;
   /** The definition of a custom widget; absent for a shipped one. */
   custom?: CustomWidget;
 }
@@ -54,13 +57,6 @@ export const dashboardApi = {
   customData: (id: string, background = false) => call<WidgetData>("GET", `/api/v1/dashboard/custom-widgets/${encodeURIComponent(id)}/data`, undefined, { background }),
   resetRole: (role: string) => call<{ layout: DashboardLayout }>("DELETE", `/api/v1/dashboards/roles/${encodeURIComponent(role)}`),
 };
-
-/** The text settings a widget declares (its settings schema's string properties), for the editor. */
-export interface SettingField { key: string; title: string; format: "line" | "textarea" | "address" | "project"; maxLength: number }
-export function settingFields(d: WidgetDef): SettingField[] {
-  const props = (d.settings?.properties ?? {}) as Record<string, { type?: string; title?: string; format?: SettingField["format"]; maxLength?: number }>;
-  return Object.entries(props).filter(([, p]) => p.type === "string").map(([key, p]) => ({ key, title: p.title ?? key, format: p.format ?? "line", maxLength: p.maxLength ?? 200 }));
-}
 
 /** The widget an item stands for: its id is the widget's, or the widget's and a suffix ("note-2"). */
 export const baseId = (id: string) => (isCustom(id) ? id : id.split("-")[0]);
