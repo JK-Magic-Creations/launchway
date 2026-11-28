@@ -7,6 +7,7 @@ export type StepStatus =
   | "succeeded" | "failed" | "skipped" | "canceled";
 
 import type { DeployAnalysis, DeployMetric, DeployMeasurement, StepCause, ServerAction, RerunPlan } from "./apiDeploy";
+import type { RunInput } from "./triggers";
 export type { DeployAnalysis, DeployMetric, DeployMeasurement, StepCause, ServerAction, RerunPlan };
 
 export interface StepBrief { id: string; status: StepStatus; /** A failed step: why, in a plain sentence. */ reason?: string }
@@ -272,7 +273,7 @@ export interface TestOverview {
 }
 
 /** What kind of step it is: a step that runs a script has none. */
-export type StepKind = "approval" | "deploy" | "rollback" | "rollout" | "image" | "verify" | "ai";
+export type StepKind = "input" | "approval" | "deploy" | "rollback" | "rollout" | "image" | "verify" | "ai";
 /** What a waiting deploy step waits for: its environment's lock, or what deploy runners observe; a verify step: a person (verify). */
 export type WaitKind = "lock" | "observe" | "verify";
 /** Why a step was skipped: condition, upstream, not_needed (a rollback with nothing to roll back) or superseded. */
@@ -477,6 +478,8 @@ export interface StepView {
   decided_by: string;
   decided_at: number;
   comment: string;
+  /** An input step (kind "input"): the fields it asks and what it does when nobody answers in time. */
+  ask?: { fields: RunInput[]; on_timeout?: "fail" | "default" };
   /** A waiting deploy or rollback step: what it waits for. Empty for an approval. */
   wait_kind?: WaitKind;
   /** A deploy step: the environment it deploys to. */
@@ -619,6 +622,8 @@ export interface Graph {
 }
 
 export interface RunDetail extends RunSummary {
+  /** The Flight is kept: pruning never removes it. */
+  kept?: boolean;
   source: { kind: string; url?: string; path?: string; libraries?: { name: string; url: string; commit: string }[] };
   graph: Graph;
   levels: string[][];
@@ -805,6 +810,9 @@ export interface Approval {
   pull_request?: number;
   waiting_since: number;
   deadline: number;
+  /** "input" for an input step waiting for answers (ask holds its fields); absent for an approval. */
+  kind?: "input";
+  ask?: { fields: RunInput[]; on_timeout?: "fail" | "default" };
 }
 
 // online: seen within the last two minutes. Runners not seen for a day are no longer listed.
