@@ -56,7 +56,7 @@ describe("navigation links", () => {
     const rule = tokensCss.split("\n").find((l) => l.includes(".entity-link,") && l.includes("text-decoration: underline"));
     expect(rule).toBeDefined();
     // Any nav, and the Help column's lists of places, are left out of the sentence rule.
-    expect(rule).toContain(":not(:is(nav, .do, .where) a)");
+    expect(rule).toContain(":not(:is(nav, .mainnav, .do, .where) a)");
   });
 });
 
