@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/metrics"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/work"
 )
 
@@ -26,6 +27,7 @@ type identity struct {
 	User    string
 	Groups  []string
 	Profile engine.Profile // display name and e-mail, when the provider gave them
+	base    store.Scope    // the Organization the identity was found in
 	Via     string         // "none" (sign-in is off), "session" or "token"
 	session string         // the session's hash, when Via is "session"
 	// A token may be limited to a role and to projects (see limit).
@@ -113,7 +115,7 @@ func (s *Server) authorize(id *identity, a auth.Action, project string) bool {
 	if id.limited() {
 		return s.limitedAllows(id, a, project)
 	}
-	return s.cur().Policy.Allows(id.User, id.Groups, a, project)
+	return s.policyOf(id).Allows(id.User, id.Groups, a, project)
 }
 
 // draftRefusal explains why someone may not start a draft run of a project.
@@ -129,6 +131,14 @@ func (s *Server) draftRefusal(project string) string {
 // identify works out who a request is from: nil if nobody valid. With
 // touch, using a session or token is recorded (at most once a minute).
 func (s *Server) identify(r *http.Request, touch bool) (*identity, error) {
+	id, err := s.identify1(r, touch)
+	if id != nil {
+		id.base = s.baseScope(r)
+	}
+	return id, err
+}
+
+func (s *Server) identify1(r *http.Request, touch bool) (*identity, error) {
 	sc := s.baseScope(r)
 	live := sc == s.Engine.LiveScope()
 	if s.Auth == nil {
@@ -209,7 +219,7 @@ func (s *Server) guard(rt route) http.Handler {
 	}
 	// A new installation has no administrator: nothing signed-in works until setup is done.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.refuseUntilSetup(w) {
+		if s.baseScope(r) != s.Engine.LiveScope() || !s.refuseUntilSetup(w) {
 			h.ServeHTTP(w, r)
 		}
 	})
@@ -474,7 +484,7 @@ func securityHeaders(next http.Handler) http.Handler {
 // visibleProjects returns the projects whose runs the caller may see, or
 // nil if they may see every project's.
 func (s *Server) visibleProjects(id *identity) ([]string, error) {
-	if s.Auth == nil || (!id.limited() && s.cur().Policy.RoleEverywhere(id.User, id.Groups) >= auth.Viewer) {
+	if s.Auth == nil || (!id.limited() && s.policyOf(id).RoleEverywhere(id.User, id.Groups) >= auth.Viewer) {
 		return nil, nil
 	}
 	known, err := s.knownProjects()
@@ -493,6 +503,7 @@ func (s *Server) visibleProjects(id *identity) ([]string, error) {
 // knownProjects lists the configured projects and every project that has
 // had a run.
 func (s *Server) knownProjects() ([]string, error) {
+	// Only the server's own Organization has Repositories that the run engine knows of (stage S2).
 	names, err := s.Engine.ProjectsWithRuns()
 	if err != nil {
 		return nil, err

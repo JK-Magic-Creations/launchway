@@ -73,7 +73,10 @@ type Server struct {
 	// RunnersRole is the role needed on every project to manage runners (join tokens, revoke, rotate: runner_admin); nil means admin, NoRole nobody.
 	RunnersRole *auth.Role
 	// Router says which Organization a request is for when several are on (nil, or with one Organization: always the default one).
-	Router         *store.Router
+	Router *store.Router
+	// BasePolicy gives the role bindings of an Organization other than the server's own; nil, or a nil answer, means nobody
+	// has any role there (the bootstrap file's bindings are the default Organization's).
+	BasePolicy     func(store.Scope) *auth.Policy
 	Settings       *settings.Service         // the configuration kept in the database (schema 23), under /api/v1/config; nil if none
 	Variables      *settings.VariableService // variables set at levels (schema 29)
 	Releases       ReleaseOptions            // see releases.go

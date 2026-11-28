@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
@@ -91,4 +92,20 @@ func (s *Server) baseGate(pattern string, h http.Handler) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// policyOf is the role policy an identity is judged by: the server's own for the Organization it runs, and for any other
+// the one BasePolicy gives for that Organization. Without BasePolicy, or with no policy for it, nobody has any role there:
+// the roles of the installation's bootstrap file are the default Organization's and are never applied to another's people.
+func (s *Server) policyOf(id *identity) *auth.Policy {
+	if id == nil || id.base == s.Engine.LiveScope() || !id.base.Valid() && !s.Engine.Bases().Multi() {
+		return s.cur().Policy
+	}
+	if s.BasePolicy != nil {
+		if p := s.BasePolicy(id.base); p != nil {
+			return p
+		}
+	}
+	p, _ := auth.NewPolicy(nil)
+	return p
 }

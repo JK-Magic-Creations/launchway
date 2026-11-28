@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 // nothing in it, is the control.
 
 type wallEnv struct {
+	api   *Server
 	eng   *engine.Engine
 	srv   *httptest.Server
 	scope map[string]store.Scope // acme, bravo, empty
@@ -73,6 +75,8 @@ func newWallEnv(t *testing.T) *wallEnv {
 		t.Fatal(err)
 	}
 	s.Auth = &Auth{Policy: pol, IdleTimeout: time.Hour, Lifetime: time.Hour}
+	s.BasePolicy = func(store.Scope) *auth.Policy { return pol } // the test gives every Organization the same bindings
+	e.api = s
 	e.srv = httptest.NewServer(s.Handler())
 	t.Cleanup(func() { e.srv.Close(); eng.Close() })
 	return e
@@ -481,5 +485,45 @@ func TestMCPToolsReadOnlyTheirOwnOrganization(t *testing.T) {
 	cs := e.mcp(t, "acme."+wallDomain, "acme")
 	if _, errText := call(t, cs, "list_runs", map[string]any{}); errText == "" {
 		t.Error("a run-engine tool answered for an Organization that is not the server's own")
+	}
+}
+
+// Fail closed: every route is either Organization-aware or answers the one not-found for an Organization that is not
+// the server's own, whatever its method, access class or authentication (webhooks, Git, streams, Stations, public pages).
+func TestEveryRouteIsScopedOrAnswersNotFoundForAnotherOrganization(t *testing.T) {
+	e := newWallEnv(t)
+	vars := regexp.MustCompile(`\{[^}]*\}`)
+	checked := 0
+	for _, rt := range e.api.routes() {
+		if baseAware(rt.pattern) {
+			continue
+		}
+		method, path, _ := strings.Cut(rt.pattern, " ")
+		if strings.HasPrefix(path, "/{owner}/") {
+			continue // the Git address aliases are not served for another Organization at all: the page that is there shows no data
+		}
+		path = vars.ReplaceAllString(path, "x")
+		for _, base := range []string{"", "acme"} {
+			code, body := e.do(t, "acme."+wallDomain, base, method, path, "")
+			if code != 404 || (method != "HEAD" && !strings.Contains(body, `"not found"`)) {
+				t.Errorf("%s as %q for another Organization: %d %s", rt.pattern, base, code, body)
+			}
+		}
+		checked++
+	}
+	if checked < 100 {
+		t.Errorf("only %d routes were checked", checked)
+	}
+}
+
+// With no policy for an Organization, nobody has a role there, whatever the installation's bindings say.
+func TestAnOrganizationWithoutAPolicyGivesNobodyARole(t *testing.T) {
+	e := newWallEnv(t)
+	e.api.BasePolicy = nil
+	for _, p := range []string{"/api/v1/config", "/api/v1/config/unit", "/api/v1/variables?level=installation"} {
+		code, body := e.as(t, "acme", "GET", p, "")
+		if code == 200 {
+			t.Errorf("%s answered for a person with no role: %s", p, body)
+		}
 	}
 }

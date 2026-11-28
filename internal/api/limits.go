@@ -68,7 +68,7 @@ func (s *Server) roleOn(id *identity, project string) auth.Role {
 		}
 		return auth.NoRole
 	}
-	return id.limit(s.cur().Policy.RoleOn(id.User, id.Groups, project), project)
+	return id.limit(s.policyOf(id).RoleOn(id.User, id.Groups, project), project)
 }
 
 // limitedAllows is Policy.Allows for a token with limits.
@@ -97,7 +97,7 @@ func (s *Server) limitedAllows(id *identity, a auth.Action, project string) bool
 	case auth.Administer:
 		// Admin of every project: a token limited to some projects never is.
 		return len(id.scope) == 0 && id.repoAccess == "" && (id.capRole == auth.NoRole || id.capRole >= auth.Admin) &&
-			max(id.floor, s.cur().Policy.RoleEverywhere(id.User, id.Groups)) >= auth.Admin
+			max(id.floor, s.policyOf(id).RoleEverywhere(id.User, id.Groups)) >= auth.Admin
 	}
 	return false
 }
