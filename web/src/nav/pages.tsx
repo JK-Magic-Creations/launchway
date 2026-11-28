@@ -15,7 +15,7 @@ const SshKeysPage = lz(() => import("../pages/SshKeys"), "SshKeysPage");
 const SigningKeysPage = lz(() => import("../pages/SigningKeys"), "SigningKeysPage");
 const InboxPage = lz(() => import("../pages/Notifications"), "InboxPage");
 const NotificationSettingsPage = lz(() => import("../pages/Notifications"), "NotificationSettingsPage");
-const RepositoriesPage = lz(() => import("../pages/Repositories"), "RepositoriesPage");
+const RepositoriesPage = lz(() => import("../pages/RepoList"), "RepoListPage");
 const OwnerPage = lz(() => import("../pages/Repositories"), "OwnerPage");
 const HomePage = lz(() => import("../pages/Home"), "HomePage");
 const ProjectsPage = lz(() => import("../pages/CodeList"), "CodeListPage");
@@ -111,6 +111,7 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/units": return <UnitListPage />;
     case "/units/new": return <AddSquadronPage />;
     case "/units/:name": return <SquadronViewPage key={p.name} name={p.name} />;
+    case "/units/:name/repositories": return <RepositoriesPage key={p.name} unit={p.name} />;
     case "/units/:name/projects/new": return <AddFlightPage key={p.name} unit={p.name} />;
     case "/projects/:name": return <ProjectPage key={p.name} name={p.name} />;
     case "/projects/:name/pipeline": return <PipelinePage key={p.name} name={p.name} />;
