@@ -102,6 +102,7 @@ export function ChangesCard({ data, onRecord }: { data: ProjectInventory; onReco
     <ListCard title="Changes" count={ch.length} empty="No change records are tied to this yet." action={onRecord && <Button sm onClick={onRecord}>Record a change</Button>}>
       {ch.slice(0, 8).map((c) => <li key={c.id}><span><b className="pj-mono">{c.external_id || c.id}</b> {c.summary}</span><span className="faint">{c.state || c.source}{c.approval_note ? ` · approval noted: ${c.approval_note} (not checked)` : ""} · {ago(c.created_at)}</span></li>)}
       <li><span>Change failure rate</span><span>{rate(data.change_failure)}</span></li>
+      <li><span><a href={`/changes/records?project=${encodeURIComponent(data.name)}`} onClick={onLink}>All changes</a> · <a href="/incidents" onClick={onLink}>Incidents</a></span><span className="faint">{data.restore?.available ? `time to restore ${Math.round(data.restore.median_minutes)} min (median)` : ""}</span></li>
     </ListCard>
   );
 }
@@ -112,8 +113,8 @@ export function IncidentsCard({ data, onRecord, onClose }: { data: ProjectInvent
     <ListCard title="Incidents" count={inc.length} empty="No incidents are tied to this." action={onRecord && <Button sm onClick={onRecord}>Record an incident</Button>}>
       {inc.slice(0, 8).map((i) => (
         <li key={i.id}>
-          <span>{i.severity && <Chip tone="warn">{i.severity}</Chip>} <b className="pj-mono">{i.external_id || i.id}</b> {i.title}{i.caused_by && <span className="faint"> · likely caused by {i.caused_by}</span>}</span>
-          <span>{i.state === "open" && onClose ? <Button sm onClick={() => onClose(i)}>Close</Button> : <Chip tone="ok">{i.state}</Chip>}</span>
+          <span>{i.severity && <Chip tone="warn">{i.severity}</Chip>} {i.draft && <Chip>draft</Chip>} <b className="pj-mono">{i.external_id || i.id}</b> {i.title}{i.caused_by && <span className="faint"> · likely caused by {i.caused_by}</span>}</span>
+          <span>{i.state !== "resolved" && onClose ? <Button sm onClick={() => onClose(i)}>Close</Button> : <Chip tone="ok">{i.state}</Chip>}</span>
         </li>
       ))}
     </ListCard>

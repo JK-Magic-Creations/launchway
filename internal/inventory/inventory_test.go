@@ -639,3 +639,23 @@ func TestARateLimitedCMDBIsWaitedOut(t *testing.T) {
 		t.Fatalf("it gives up after a few tries: %v", err)
 	}
 }
+
+// The change failure rate counts a Launch that ended failed or rolled back, and an incident tied to a change (by its id
+// or its number), each change once.
+func TestChangeFailureCountsLaunchResultsAndIncidentsOnce(t *testing.T) {
+	changes := []store.ChangeLink{
+		{ID: "chg_1", State: store.ChangeClosedSuccess},
+		{ID: "chg_2", ExternalID: "CHG2", State: store.ChangeClosedRolledBack},
+		{ID: "chg_3", State: store.ChangeClosedFailed},
+		{ID: "chg_4", ExternalID: "CHG4", State: store.ChangeClosedSuccess},
+		{ID: "chg_5", State: store.ChangeImplementing},
+	}
+	incidents := []store.Incident{{ID: "inc_1", CausedBy: "CHG2"}, {ID: "inc_2", CausedBy: "chg_4"}, {ID: "inc_3", CausedBy: "chg_nowhere"}}
+	r := ChangeFailure(changes, incidents)
+	if !r.Available || r.Changes != 5 || r.Caused != 3 || r.Rate != 0.6 {
+		t.Fatalf("%+v", r)
+	}
+	if r := ChangeFailure(nil, nil); r.Available {
+		t.Fatalf("no changes, and still a rate: %+v", r)
+	}
+}

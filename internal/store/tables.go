@@ -110,6 +110,16 @@ var Tables = []Table{
 	{Name: "inventory_changes", Class: Scoped},
 	{Name: "inventory_incidents", Class: Scoped},
 
+	// Base: change records (schema 83 on).
+	{Name: "changes", Class: Scoped},
+	{Name: "change_events", Class: Scoped},
+	{Name: "risk_policies", Class: Scoped},
+	{Name: "change_templates", Class: Scoped},
+	{Name: "change_approvals", Class: Scoped},
+	{Name: "change_freezes", Class: Scoped},
+	{Name: "incidents", Class: Scoped},
+	{Name: "incident_events", Class: Scoped},
+	{Name: "incident_changes", Class: Scoped},
 	// Base: application configuration (schema 81).
 	{Name: "appcfg_defs", Class: Scoped},
 	{Name: "appcfg_layers", Class: Scoped},

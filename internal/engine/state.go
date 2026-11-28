@@ -257,6 +257,7 @@ type StepEvidence struct {
 const (
 	WaitLock    = "lock"    // the environment's lock, held by another deployment
 	WaitObserve = "observe" // deploy runners to observe that it is done
+	WaitChange  = "change"  // the Clearance its change record needs (schema 81)
 )
 
 // DeployState is a deploy or rollback step's deployment, as its events
@@ -271,6 +272,7 @@ type DeployState struct {
 	Version     string
 	Previous    *DeployRef
 	Holder      *DeployRef // waiting for the lock: who holds it
+	Change      string     // waiting for a Clearance: the change record
 	OpenedAt    int64
 	// TakenAt is when a deploy runner last took the step (0: none has).
 	TakenAt int64

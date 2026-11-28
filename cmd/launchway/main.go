@@ -167,6 +167,8 @@ var commands = map[string]func([]string) error{
 	"history":          cmdHistory,
 	"audit":            cmdAudit,
 	"inventory":        cmdInventory,
+	"change":           cmdChange,
+	"incident":         cmdIncident,
 	"events":           cmdEvents,
 	"event-sources":    cmdEventSources,
 	"run-triggers":     cmdRunTriggers,

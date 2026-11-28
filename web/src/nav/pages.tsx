@@ -97,6 +97,7 @@ const SetupGuidePage = lz(() => import("../pages/SetupGuide"), "SetupGuidePage")
 const WorkRoutes = lazy(() => import("../work/WorkRoutes"));
 const AddSquadronPage = lz(() => import("../pages/squadrons/AddSquadron"), "AddSquadronPage");
 const SquadronViewPage = lz(() => import("../pages/squadrons/SquadronPage"), "SquadronViewPage");
+const ChangeRoute = lz(() => import("../pages/changes/Routes"), "ChangeRoute");
 const ProjectsListPage = lz(() => import("../pages/projects/ProjectsList"), "ProjectsListPage");
 const ProjectInventoryPage = lz(() => import("../pages/projects/ProjectPage"), "ProjectInventoryPage");
 const AppsRoute = lz(() => import("../pages/apps/Routes"), "AppsRoute");
@@ -116,6 +117,8 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/projects": return <ProjectsPage />;
     case "/projects/new": return <ChooseSquadronPage />;
     case "/units": return <ProjectsListPage />;
+    case "/units/business-applications": case "/changes": case "/changes/records": case "/incidents": case "/incidents/:id": return <ChangeRoute at={at.info.pattern} p={p} />;
+    case "/changes/:page": return p.page.startsWith("chg_") ? <ChangeRoute at={at.info.pattern} p={p} /> : <ComingPage path={path} />;
     case "/units/new": return <AddSquadronPage />;
     case "/units/:name": return <ProjectInventoryPage key={p.name} name={p.name} />;
     case "/units/:name/applications": case "/units/:name/applications/:repo/:service": case "/settings/access/workloads": return <AppsRoute at={at.info.pattern} p={p} />;
@@ -189,7 +192,7 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/projects/:name/pipelines/:key": return <PipelineDetailPage key={p.name + "/" + p.key} name={p.name} fileKey={p.key} />;
     case "/kit": return <KitPage />;
     case "/learn": case "/learn/:a": case "/learn/:a/:b": return <LearnPage path={path} />;
-    case "/code/:page": case "/depot/:page": case "/traffic": case "/traffic/:page": case "/changes": case "/changes/:page":
+    case "/code/:page": case "/depot/:page": case "/traffic": case "/traffic/:page":
     case "/deployments/hosts": case "/deployments/machine-images":
       return <ComingPage path={path.length > 1 ? path.replace(/\/+$/, "") : path} />;
     case "/settings": return <SettingsPage />;

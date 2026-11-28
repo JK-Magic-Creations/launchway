@@ -30,6 +30,8 @@ type Restore struct {
 	// ReviewRequired is Emergency as recorded when asked: the run is on the
 	// needs-review list until an approver acknowledges it.
 	ReviewRequired bool `json:"review_required,omitempty"`
+	// BreakGlass says an administrator asked for the rollback through a freeze (the reason above is then the reason for that).
+	BreakGlass bool `json:"break_glass,omitempty"`
 	// Stable is the extension point for the "stable state" concept (a
 	// deployment's version together with the toggles and configuration that
 	// ran with it). Nothing sets it yet: a rollback restores the version

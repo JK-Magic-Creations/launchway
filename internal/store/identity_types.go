@@ -12,6 +12,9 @@ import (
 type Profile struct {
 	Name  string // display name
 	Email string // only an address the provider has not said is unverified
+	// Verified says the provider vouched for the address (email_verified true). Only such an address names a person when a
+	// commit's author is looked for; a local account's address is never verified.
+	Verified bool
 }
 
 // Session is a signed-in browser.

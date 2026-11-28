@@ -25,12 +25,13 @@ export interface Component {
 export interface PendingLink { component: Component; project: string; why: "file" | "rule" }
 export interface LaunchCell { version?: string; since?: number; run?: string; allowed: boolean }
 export interface ChangeLink { id: string; external_id?: string; project: string; component_id?: string; summary?: string; state?: string; approval_note?: string; source: string; created_at: number; run_id?: string }
-export interface Incident { id: string; external_id?: string; title: string; severity?: string; state: string; project: string; component_id?: string; caused_by?: string; opened_at: number; closed_at?: number }
+export interface Incident { id: string; external_id?: string; title: string; severity?: string; state: string; project: string; component_id?: string; caused_by?: string; opened_at: number; closed_at?: number; draft?: boolean }
 export interface Delivery { launches: number; failures: number; frequency_per_week: number; lead_time_median_s: number; change_failure_rate: number; time_to_restore_median_s: number; unrestored: number }
+export interface Restore { incidents: number; mean_minutes: number; median_minutes: number; available: boolean }
 export interface ChangeFailure { changes: number; caused_incidents: number; rate: number; available: boolean }
 export interface ProjectInventory {
   name: string; display_name: string; service: Service; components: Component[]; counts: Record<string, number>; environments: string[];
-  launches: Record<string, Record<string, LaunchCell>>; flights: FlightRow[]; clearances: AttentionItem[]; changes: ChangeLink[]; incidents: Incident[];
+  launches: Record<string, Record<string, LaunchCell>>; flights: FlightRow[]; clearances: AttentionItem[]; changes: ChangeLink[]; incidents: Incident[]; restore?: Restore;
   change_failure: ChangeFailure; delivery: Delivery | null; metrics_days: number; connection: Connection; may_edit: boolean; may_manage: boolean; why?: string;
 }
 export interface Rule { id: string; kind: "cmdb" | "topic" | "name"; pattern: string; project: string; created_by?: string }

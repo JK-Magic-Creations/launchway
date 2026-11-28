@@ -536,3 +536,16 @@ accept:
 		t.Fatalf("bad accept: %v", err)
 	}
 }
+
+func TestEnvironmentChangeSettingsAreRead(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "launchway.yaml")
+	os.WriteFile(p, []byte("environments:\n  - name: prod\n    target: a\n    projects: [shop]\n    tier: production\n    change: required\n    window: { days: [mon, tue], from: '09:00', to: '16:00', zone: UTC, outside: refuse }\n"), 0o644)
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.EngineEnvironments()[0]
+	if e.Tier != "production" || e.Change != "required" || e.Window == nil || e.Window.Outside != "refuse" || len(e.Window.Days) != 2 {
+		t.Fatalf("%+v", e)
+	}
+}

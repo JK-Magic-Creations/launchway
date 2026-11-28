@@ -32,6 +32,8 @@ launchway caches   list|delete|policy         build caches: what is kept, deleti
 launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
 launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
 launchway inventory list|show|set|components|assign|rules|connection|sync|evidence ...  Squadrons as application services, their components, a CMDB, evidence packs
+launchway change   list|show|approve|reject|emergency|review|policy   the change records Launches to protected Environments make, and their Clearances
+launchway incident list|show|declare|confirm|link|mitigate|resolve|rollback   incidents, their likely cause, and a one-tap rollback
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
 launchway doctor   [database|git|ssh|encryption|registry]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
@@ -817,12 +819,12 @@ Rolls a service back after its deployment succeeded, and reviews Aborts (emergen
 
 ```text
 launchway deployments options  --env E [--project P] [--service S] [--json]
-launchway deployments rollback --env E [--project P] [--service S] [--to DEPLOYMENT|VERSION] --reason TEXT [--queue] [--dry-run]
+launchway deployments rollback --env E [--project P] [--service S] [--to DEPLOYMENT|VERSION] --reason TEXT [--queue] [--break-glass] [--dry-run]
 launchway deployments review list [--json]
 launchway deployments review RUN_ID --comment TEXT
 ```
 
-`options` says what the service can be rolled back to: the earlier successful deployments, newest first, each with what it would revert and the consequence, or why nothing can be done and what would help. `rollback` prints the same, then asks for the roll back; the previous successful deployment is the default, and `--to` takes a deployment ID or a version. `--reason` is required and recorded. `--queue` waits behind a deployment that holds the environment's lock; without it the command is refused, naming that run. `--dry-run` only prints what it would do. `--project` may be left out when one service is deployed to the environment. `review list` shows Aborts of protected environments that no approver has acknowledged, and whether you may; `review RUN_ID --comment TEXT` acknowledges one (`--comment` is required).
+`options` says what the service can be rolled back to: the earlier successful deployments, newest first, each with what it would revert and the consequence, or why nothing can be done and what would help. `rollback` prints the same, then asks for the roll back; the previous successful deployment is the default, and `--to` takes a deployment ID or a version. `--reason` is required and recorded. `--queue` waits behind a deployment that holds the environment's lock; without it the command is refused, naming that run. `--break-glass` (administrators) asks for it through a freeze. `--dry-run` only prints what it would do. `--project` may be left out when one service is deployed to the environment. `review list` shows Aborts of protected environments that no approver has acknowledged, and whether you may; `review RUN_ID --comment TEXT` acknowledges one (`--comment` is required).
 
 The same operations are the MCP tools `get_rollback_options`, `rollback_deployment`, `list_rollback_reviews` and `review_rollback`, and the routes in the [HTTP API](http-api.md).
 
@@ -1117,6 +1119,47 @@ launchway inventory evidence PROJECT [--from DATE] [--to DATE] [--format zip|ndj
 ```
 
 Credentials are read from a file or, for `-`, from standard input, never from an argument. `evidence` writes a zip with a manifest that holds a hash of every file; a period is at most 400 days.
+
+## launchway change
+
+The change record every Launch to an Environment that asks for one makes: what was launched, why, who made it, the evidence and how it went. See [Changes](../guide/changes.md). Reading needs a sign-in; a person sees the changes of Repositories they may read.
+
+```text
+launchway change list [--project P] [--repository R] [--environment E] [--state S] [--open] [--limit N] [--json]
+launchway change show ID [--json]
+launchway change approve ID [--comment TEXT]
+launchway change reject ID [--comment TEXT]
+launchway change cancel ID [--reason TEXT]
+launchway change emergency ID --reason TEXT   (administrators)
+launchway change review ID [--note TEXT]
+launchway change overdue
+launchway change policy show [--json]
+launchway change policy set --file FILE
+launchway change templates [--json]
+launchway change calendar [--from DATE] [--to DATE] [--environment E] [--project P] [--json]
+launchway change freezes list [--json]
+launchway change freezes add --from DATE --to DATE --reason TEXT [--environment E]
+launchway change freezes remove ID
+```
+
+A Clearance is not given by the person who made the change. An emergency change needs a reason and is reviewed afterwards by someone else. `change policy set` takes the policy as JSON; every rule's condition is CEL and is checked before it is saved.
+
+## launchway incident
+
+Incidents: what went wrong, and which change probably caused it. An incident is opened by a failed verification or a fault found after a Launch (a draft until a person confirms it or a second signal agrees), or declared by a person. See [Incidents](../guide/incidents.md). Reading needs a sign-in and sees the incidents of Repositories the person may read; the other commands need the operator role on the incident's Repository, or being the Project's owner or an administrator.
+
+```text
+launchway incident list [--project P] [--repository R] [--state S] [--open] [--drafts] [--limit N] [--json]
+launchway incident show ID [--json]
+launchway incident declare --title TEXT [--project P] [--repository R] [--environment E] [--severity P1|P2|P3|P4] [--detail TEXT]
+launchway incident confirm ID
+launchway incident link ID --change CHG
+launchway incident mitigate ID
+launchway incident resolve ID [--note TEXT]
+launchway incident rollback ID
+```
+
+`rollback` starts a rollback to the Launch before the change that caused the incident, when that change is what the Environment runs now. It is a rollback like any other and needs the operator role on the Environment; it is never started by itself.
 
 ## launchway Depot {#launchway-registry}
 

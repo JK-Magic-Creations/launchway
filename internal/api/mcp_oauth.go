@@ -100,7 +100,7 @@ func (s *Server) oauthIdentity(r *http.Request, raw string) (*identity, error) {
 		return nil, nil
 	}
 	groups := claims.Groups
-	profile := engine.Profile{Name: claims.Name, Email: claims.Email}
+	profile := engine.Profile{Name: claims.Name, Email: claims.Email, Verified: claims.EmailVerified}
 	if groups == nil {
 		g, p, err := s.Engine.LastSignIn(claims.Username)
 		switch {

@@ -2770,6 +2770,400 @@ paths:
                 - cache-policy
             x-launchway-access: admin
             x-launchway-audit: cache_policy.set
+    /api/v1/change-calendar:
+        get:
+            description: 'Changes by day with the Environments'' windows and freezes: from and to (dates; default the last week and the next 30 days, at most 400 days), environment and project narrow it. It holds each Environment with its tier, change setting, window and whether a Launch could go there now (hold), the freezes that overlap, and the changes made in the span or still going on, of Repositories the caller may read.'
+            operationId: get_api_v1_change_calendar
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Changes by day with the Environments'' windows and freezes: from and to (dates; default the last week and the next 30 days, at most 400 days), environment and project narrow it.'
+            tags:
+                - change-calendar
+            x-launchway-access: signed-in
+    /api/v1/change-freezes:
+        get:
+            description: The freezes that have not ended.
+            operationId: get_api_v1_change_freezes
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The freezes that have not ended.
+            tags:
+                - change-freezes
+            x-launchway-access: signed-in
+        post:
+            description: '{"environment" (empty: every one), "starts_at", "ends_at", "reason"} (dates or times): Launches to the Environment wait while it lasts.'
+            operationId: post_api_v1_change_freezes
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"environment" (empty: every one), "starts_at", "ends_at", "reason"} (dates or times): Launches to the Environment wait while it lasts.'
+            tags:
+                - change-freezes
+            x-launchway-access: admin
+            x-launchway-audit: change.freeze.add
+    /api/v1/change-freezes/{id}:
+        delete:
+            description: Lifts a freeze; the Launches it held go on at once.
+            operationId: delete_api_v1_change_freezes_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Lifts a freeze; the Launches it held go on at once.
+            tags:
+                - change-freezes
+            x-launchway-access: admin
+            x-launchway-audit: change.freeze.delete
+    /api/v1/change-policy:
+        get:
+            description: 'The Organization''s change policy: its risk rules (each a name, a weight and a CEL condition), the thresholds (30 and 60 by default), who may give a Clearance, the board, and the names a condition may use, with the defaults filled in.'
+            operationId: get_api_v1_change_policy
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The Organization''s change policy: its risk rules (each a name, a weight and a CEL condition), the thresholds (30 and 60 by default), who may give a Clearance, the board, and the names a condition may use, with the defaults filled in.'
+            tags:
+                - change-policy
+            x-launchway-access: signed-in
+        put:
+            description: Replaces the policy. Every condition is checked as CEL before it is saved; a weight is 0 to 100; medium_at is below high_at.
+            operationId: put_api_v1_change_policy
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Replaces the policy.
+            tags:
+                - change-policy
+            x-launchway-access: admin
+            x-launchway-audit: change.policy.set
+    /api/v1/change-templates:
+        get:
+            description: The standard changes (pre-approved kinds of change) as last read from Git.
+            operationId: get_api_v1_change_templates
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The standard changes (pre-approved kinds of change) as last read from Git.
+            tags:
+                - change-templates
+            x-launchway-access: signed-in
+    /api/v1/changes:
+        get:
+            description: Change records, newest first, each with its Project, Repository, Environment, version, type, state, risk and result. project, repository, environment, state, open=1, from and to (milliseconds) and limit narrow it. A caller sees the changes of Repositories they may read. See [Changes](../guide/changes.md).
+            operationId: get_api_v1_changes
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Change records, newest first, each with its Project, Repository, Environment, version, type, state, risk and result.
+            tags:
+                - changes
+            x-launchway-access: signed-in
+    /api/v1/changes/{id}:
+        get:
+            description: One change with its evidence, the reasons for its risk and its timeline. 404 for a change that is not there and for one the caller may not read.
+            operationId: get_api_v1_changes_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: One change with its evidence, the reasons for its risk and its timeline.
+            tags:
+                - changes
+            x-launchway-access: signed-in
+    /api/v1/changes/{id}/approve:
+        post:
+            description: 'Gives a Clearance on a change that waits for one ({"comment"} is optional). The caller needs the operator role on the change''s Repository in its Environment, must be one the policy names for the stage (the approvers, or the board for a high risk), and must not be the person who made the change: its starter or any commit author, matched by name or e-mail, unless the Organization has one person and the Project is not in card-data scope. A person decides once. The answer says how many Clearances it has and whether it is done; the last one lets the Launch go on.'
+            operationId: post_api_v1_changes_id_approve
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Gives a Clearance on a change that waits for one ({"comment"} is optional).
+            tags:
+                - changes
+            x-launchway-access: signed-in
+            x-launchway-audit: change.approve
+    /api/v1/changes/{id}/cancel:
+        post:
+            description: '{"reason"} withdraws a change that waits for a Clearance; its Launch ends.'
+            operationId: post_api_v1_changes_id_cancel
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"reason"} withdraws a change that waits for a Clearance; its Launch ends.'
+            tags:
+                - changes
+            x-launchway-access: signed-in
+            x-launchway-audit: change.cancel
+    /api/v1/changes/{id}/emergency:
+        post:
+            description: '{"reason"} (required) makes a change that waits (for a Clearance, a window or a freeze) an emergency: the Launch goes on at once and a review must follow. Only an administrator may (403 for anyone else); who declared it is recorded, and lifting a freeze is told through the change.break_glass notification event. 409 for a change that is not waiting.'
+            operationId: post_api_v1_changes_id_emergency
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"reason"} (required) makes a change that waits (for a Clearance, a window or a freeze) an emergency: the Launch goes on at once and a review must follow.'
+            tags:
+                - changes
+            x-launchway-access: signed-in
+            x-launchway-audit: change.emergency
+    /api/v1/changes/{id}/reject:
+        post:
+            description: Refuses the Clearance; the Launch ends and the change is cancelled with the result rejected. Same people as approve, and the author may refuse.
+            operationId: post_api_v1_changes_id_reject
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Refuses the Clearance; the Launch ends and the change is cancelled with the result rejected.
+            tags:
+                - changes
+            x-launchway-access: signed-in
+            x-launchway-audit: change.reject
+    /api/v1/changes/{id}/review:
+        post:
+            description: '{"note"} records the review an emergency change needs, by someone who did not make it. GET /api/v1/changes?overdue_review=1 lists the emergency changes nobody reviewed within the policy''s time.'
+            operationId: post_api_v1_changes_id_review
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"note"} records the review an emergency change needs, by someone who did not make it.'
+            tags:
+                - changes
+            x-launchway-access: signed-in
+            x-launchway-audit: change.review
     /api/v1/components:
         get:
             description: 'The Flights whose SBOMs list a component: ?name= (exact, ignoring case), ?version=.'
@@ -4704,6 +5098,250 @@ paths:
             tags:
                 - inbox
             x-launchway-access: signed-in
+    /api/v1/incidents:
+        get:
+            description: Incidents, newest first. project, repository, state (open, mitigated, resolved), open=1, drafts=1, from, to and limit narrow it. A caller sees the incidents of Repositories they may read. See [Incidents](../guide/incidents.md).
+            operationId: get_api_v1_incidents
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Incidents, newest first.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+        post:
+            description: '{"project" or "repository", "title", "severity" (P1 to P4, P3 by default), "environment", "detail"} declares an incident and looks for its likely cause at once. The operator role on the Repository, or the Project''s owner or an administrator.'
+            operationId: post_api_v1_incidents
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"project" or "repository", "title", "severity" (P1 to P4, P3 by default), "environment", "detail"} declares an incident and looks for its likely cause at once.'
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.declare
+    /api/v1/incidents/{id}:
+        get:
+            description: One incident with its timeline, the changes suggested or tied as its cause (each with a score), the time to restore once resolved, and under rollback what one tap of rolling back would do. 404 for an incident that is not there and for one the caller may not read.
+            operationId: get_api_v1_incidents_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: One incident with its timeline, the changes suggested or tied as its cause (each with a score), the time to restore once resolved, and under rollback what one tap of rolling back would do.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+    /api/v1/incidents/{id}/confirm:
+        post:
+            description: Makes a draft incident real.
+            operationId: post_api_v1_incidents_id_confirm
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Makes a draft incident real.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.confirm
+    /api/v1/incidents/{id}/link:
+        post:
+            description: '{"change"} confirms a change as the likely cause. It must be a Launch of the same Repository made before the incident opened; it counts as a failure.'
+            operationId: post_api_v1_incidents_id_link
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"change"} confirms a change as the likely cause.'
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.link
+    /api/v1/incidents/{id}/mitigate:
+        post:
+            description: Says the harm has stopped.
+            operationId: post_api_v1_incidents_id_mitigate
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Says the harm has stopped.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.mitigate
+    /api/v1/incidents/{id}/resolve:
+        post:
+            description: '{"note"} ends the incident; the time from its opening is its time to restore.'
+            operationId: post_api_v1_incidents_id_resolve
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"note"} ends the incident; the time from its opening is its time to restore.'
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.resolve
+    /api/v1/incidents/{id}/rollback:
+        post:
+            description: Starts a rollback to the Launch before the change that caused the incident, when that change is what its Environment runs now; answers the rollback's run. It needs the operator role on the Environment and goes through the same checks as POST /api/v1/projects/{name}/rollbacks. It is never started by itself.
+            operationId: post_api_v1_incidents_id_rollback
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Starts a rollback to the Launch before the change that caused the incident, when that change is what its Environment runs now; answers the rollback's run.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.rollback
     /api/v1/info:
         get:
             description: The server's version and schema, and whether sign-in is on.
@@ -10296,7 +10934,7 @@ paths:
             x-launchway-access: project-viewer
     /api/v1/projects/{name}/rollbacks:
         post:
-            description: 'Rolls a service back: {"environment", "service", "to", "reason", "queue"}. to is a deployment ID or a version (default the previous successful deployment); reason is required; queue waits behind a deployment that holds the environment''s lock. Answers 201 with the roll back run. Refused with the action''s own reason (409) when the action is not available. Needs the operator role on the environment too.'
+            description: 'Rolls a service back: {"environment", "service", "to", "reason", "queue"}. to is a deployment ID or a version (default the previous successful deployment); reason is required; break_glass (administrators only) asks for it through a freeze; queue waits behind a deployment that holds the environment''s lock. Answers 201 with the roll back run. Refused with the action''s own reason (409) when the action is not available. Needs the operator role on the environment too.'
             operationId: post_api_v1_projects_name_rollbacks
             parameters:
                 - in: path

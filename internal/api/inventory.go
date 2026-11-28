@@ -287,6 +287,9 @@ func (s *Server) unitInventory(w http.ResponseWriter, r *http.Request) {
 	if !s.mayEditProject(r, name) {
 		resp["why"] = editWhy
 	}
+	if rs, err := s.Engine.RestoreMeasures(name, days); err == nil {
+		resp["restore"] = rs // the time to restore of the Project's resolved incidents
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

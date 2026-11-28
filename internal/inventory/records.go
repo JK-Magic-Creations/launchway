@@ -104,23 +104,31 @@ type FailureRate struct {
 	Available bool    `json:"available"`
 }
 
-// ChangeFailure works the rate out from the linked changes and incidents.
+// ChangeFailure works the rate out from the changes and incidents: a change failed if its Launch ended failed or rolled
+// back, or an incident is tied to it (by its id or its number).
 func ChangeFailure(changes []store.ChangeLink, incidents []store.Incident) FailureRate {
-	ids := map[string]bool{}
+	byRef := map[string]string{}
 	for _, c := range changes {
-		ids[c.ID], ids[c.ExternalID] = true, true
-	}
-	delete(ids, "")
-	caused := map[string]bool{}
-	for _, n := range incidents {
-		if n.CausedBy != "" && ids[n.CausedBy] {
-			caused[n.CausedBy] = true
+		byRef[c.ID] = c.ID
+		if c.ExternalID != "" {
+			byRef[c.ExternalID] = c.ID
 		}
 	}
-	r := FailureRate{Changes: len(changes), Caused: len(caused)}
+	failed := map[string]bool{}
+	for _, c := range changes {
+		if c.State == store.ChangeClosedFailed || c.State == store.ChangeClosedRolledBack {
+			failed[c.ID] = true
+		}
+	}
+	for _, n := range incidents {
+		if id, ok := byRef[n.CausedBy]; ok && n.CausedBy != "" {
+			failed[id] = true
+		}
+	}
+	r := FailureRate{Changes: len(changes), Caused: len(failed)}
 	if len(changes) > 0 {
 		r.Available = true
-		r.Rate = float64(len(caused)) / float64(len(changes))
+		r.Rate = float64(len(failed)) / float64(len(changes))
 	}
 	return r
 }

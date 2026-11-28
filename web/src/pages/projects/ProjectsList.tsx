@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { ErrorBox } from "../../components/ui";
 import { useLoad } from "../../guided/useLoad";
 import { ago } from "../../format";
-import { Button, EmptyState, PageHead, Sheet } from "../../kit/layout";
+import { Button, EmptyState, LinkButton, PageHead, Sheet } from "../../kit/layout";
 import { Chip, type Tone } from "../../kit/Status";
 import { Tabs } from "../../kit/Tabs";
 import { onLink } from "../../router";
@@ -74,10 +74,12 @@ export function ProjectsListPage() {
   return (
     <div className="page pj-page">
       <PageHead eyebrow={t.say("{Units}")} title={t.say("{Units}")} sentence={sentence}
-        actions={data.may_manage ? <>
+        actions={<>
+          <LinkButton href="/units/business-applications">Business applications</LinkButton>
+          {data.may_manage ? <>
           <Button onClick={() => setDialog("connect")}>{cmdb ? "CMDB connection" : "Connect a CMDB"}</Button>
           <Button kind="pri" icon="plus" onClick={() => setDialog("new")}>{t.say("New {unit}")}</Button>
-        </> : undefined} />
+        </> : null}</>} />
       {cmdb && (
         <p className="sub" role="status">
           {data.connection.provider} is in charge of the inventory{data.connection.last_synced_at ? <>, last synced {ago(data.connection.last_synced_at)}</> : ", not synced yet"}

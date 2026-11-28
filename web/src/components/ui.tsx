@@ -95,6 +95,7 @@ export function stepLabel(s: {
     if (s.kind === "verify" || s.wait_kind === "verify") return "Waiting for a person";
     if (s.kind === "approval" || (!s.kind && !s.wait_kind)) return terms().say("Waiting for {clearance}");
     const env = s.environment;
+    if (s.wait_kind === "change") return env ? `Waiting for a ${terms().say("{clearance}")} to launch to ${env}` : terms().say("Waiting for {clearance}");
     if (s.wait_kind === "lock") return env ? `Waiting for ${env}'s lock` : terms().say("Waiting for the {environment}'s lock");
     const what = s.kind === "rollback" ? terms().say("{Rollback:doing}") : s.kind === "rollout" ? (env ? `Acting on the rollout in ${env}` : "Acting on the rollout") : env ? terms().say(`{Deploy:doing} to ${env}`) : "Deploying";
     return phase ? `${what}: ${phase}` : what;

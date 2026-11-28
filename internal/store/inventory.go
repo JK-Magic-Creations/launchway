@@ -562,3 +562,16 @@ func (i *Inventory) SortedProjects(sc Scope) ([]string, error) {
 	sort.Strings(out)
 	return out, err
 }
+
+// FlightProject says which Project a Repository launches for, and which component stands for it: the home Project of
+// the Repository's component, and "" if it sits under none. A Repository the inventory does not know answers "", "".
+func (i *Inventory) FlightProject(sc Scope, flight string) (project, componentID string, err error) {
+	err = i.env.Do(sc, false, func(q *Q) error {
+		e := q.QueryRow(`SELECT id, home_project FROM components WHERE base_id = ? AND kind = 'repository' AND ref = ?`, q.Base(), flight).Scan(&componentID, &project)
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil
+		}
+		return e
+	})
+	return project, componentID, err
+}

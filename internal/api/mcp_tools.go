@@ -18,12 +18,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/hub"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/source"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Bounds on what tools return.
@@ -1003,10 +1002,11 @@ type serviceOut struct {
 }
 
 type environmentOut struct {
-	Name         string       `json:"name"`
-	Protected    bool         `json:"protected,omitempty"`
-	MinApprovals int          `json:"min_approvals,omitempty" jsonschema:"the fewest distinct approvals an approval that guards a deployment here needs, whatever its pipeline asks for"`
-	Services     []serviceOut `json:"services"`
+	Name         string `json:"name"`
+	Protected    bool   `json:"protected,omitempty"`
+	MinApprovals int    `json:"min_approvals,omitempty" jsonschema:"the fewest distinct approvals an approval that guards a deployment here needs, whatever its pipeline asks for"`
+	environmentChange
+	Services []serviceOut `json:"services"`
 }
 
 type deploymentOut struct {
@@ -1047,7 +1047,7 @@ func getDeployments(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in 
 		if in.Environment != "" && e.Name != in.Environment {
 			continue
 		}
-		eo := environmentOut{Name: e.Name, Protected: e.Protected, MinApprovals: e.MinApprovals, Services: []serviceOut{}}
+		eo := environmentOut{Name: e.Name, Protected: e.Protected, MinApprovals: e.MinApprovals, environmentChange: environmentChange{e.Tier, e.Change}, Services: []serviceOut{}}
 		for _, u := range e.Services {
 			if (in.Project != "" && u.Project != in.Project) || (in.Service != "" && u.Service != in.Service) {
 				continue

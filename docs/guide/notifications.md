@@ -20,6 +20,7 @@ and a delivery log shows what was sent, what waits for a retry and what could no
 | `deployment.succeeded` | A deployment is done and nothing rolled it back |
 | `deployment.failed` | A deployment failed, or its roll back failed too (then the message says the environment needs a person) |
 | `deployment.rolled_back` | A failed deployment was rolled back and the environment is healthy again |
+| `change.break_glass` | An administrator lifted a freeze for one change (an emergency; see [Changes](changes.md#windows)); the message names who and why |
 | `rollback.needs_review` | An emergency rollback (emergency roll back (rollback)) was made and no approver has acknowledged it yet |
 
 ## Channels and rules

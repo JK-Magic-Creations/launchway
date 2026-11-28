@@ -97,6 +97,7 @@ and `deploy` holds the details. None of them holds a credential.
 | Type | Schema | Written when | Main fields in `data.deploy` |
 |---|---|---|---|
 | `deploy.waiting_lock` | 11 | a deploy step waits for its environment's lock | `environment`, `service`, `holder` (the deployment holding the lock: `deployment`, `run`, `number`, `step`, `version`) |
+| `deploy.waiting_change` | 84 | a deploy step waits for the Clearance its [change](../guide/changes.md) needs, holding no lock | `environment`, `service`, `change` (the change record's id), `needed` (how many Clearances) |
 | `deploy.opened` | 11 | a deploy step takes the lock and opens a deployment | `id` (`dep_...`), `environment`, `service`, `target`, `application`, `mode`, `version`, `previous`, `deadline` |
 | `deploy.action_done` | 11 | a launch runner finished an action: commit and sync, or revert | `action` (`apply` or `revert`), `outcome`, `facts` (`repo`, `branch`, `commit`, `changed`, `files`, `revert`, `reverted`, `sync`, `abort`) |
 | `deploy.observing` | 11 | the step waits for what launch runners observe | `until` (such as `healthy`), `commit`, `deadline` |
@@ -289,6 +290,20 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `inventory.sync` | `POST /api/v1/inventory/sync`: the inventory was refreshed and the CMDB read; the detail counts services, components and differences |
 | `inventory.import` | `POST /api/v1/inventory/import`: a Project was made from an application service in the CMDB |
 | `inventory.conflict.resolve` | `POST /api/v1/inventory/conflicts/{id}/resolve`: a difference from the CMDB was marked dealt with |
+| `change.approve` | `POST /api/v1/changes/{id}/approve`: a Clearance was given on a change |
+| `change.reject` | `POST /api/v1/changes/{id}/reject`: a Clearance was refused, and the Launch ended |
+| `change.cancel` | `POST /api/v1/changes/{id}/cancel`: a change that waited for a Clearance was withdrawn |
+| `change.emergency` | `POST /api/v1/changes/{id}/emergency`: a change was made an emergency, with its reason |
+| `change.review` | `POST /api/v1/changes/{id}/review`: an emergency change was reviewed |
+| `change.policy.set` | `PUT /api/v1/change-policy`: the Organization's change policy was replaced |
+| `change.freeze.add` | `POST /api/v1/change-freezes`: a freeze was added |
+| `change.freeze.delete` | `DELETE /api/v1/change-freezes/{id}`: a freeze was lifted |
+| `incident.declare` | `POST /api/v1/incidents`: an incident was declared |
+| `incident.confirm` | `POST /api/v1/incidents/{id}/confirm`: a draft incident was made real |
+| `incident.link` | `POST /api/v1/incidents/{id}/link`: a change was confirmed as the cause of an incident |
+| `incident.mitigate` | `POST /api/v1/incidents/{id}/mitigate`: an incident was mitigated |
+| `incident.resolve` | `POST /api/v1/incidents/{id}/resolve`: an incident was resolved |
+| `incident.rollback` | `POST /api/v1/incidents/{id}/rollback`: a rollback was started from an incident |
 | `inventory.change.add` | `POST /api/v1/units/{name}/changes`: a change record was tied to a Project |
 | `inventory.incident.add` | `POST /api/v1/units/{name}/incidents`: an incident was tied to a Project |
 | `inventory.incident.close` | `POST /api/v1/inventory/incidents/{id}/close`: an incident was closed |

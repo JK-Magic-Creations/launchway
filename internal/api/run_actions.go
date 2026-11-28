@@ -96,7 +96,7 @@ func (s *Server) decide(approve bool) http.HandlerFunc {
 			}
 		}
 		id := identityFrom(r)
-		d, err := s.Engine.DecideAs(r.PathValue("id"), r.PathValue("step"), approve, engine.Decider{Actor: id.User, Groups: id.Groups}, in.Comment)
+		d, err := s.Engine.DecideAs(r.PathValue("id"), r.PathValue("step"), approve, engine.Decider{Actor: id.User, Groups: id.Groups, Emails: emailsOf(id)}, in.Comment)
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -128,4 +128,12 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// emailsOf is the address a person is known by, for the checks that ask whether they wrote a change.
+func emailsOf(id *identity) []string {
+	if id == nil || id.Profile.Email == "" {
+		return nil
+	}
+	return []string{id.Profile.Email}
 }

@@ -14,6 +14,9 @@ func (s *Server) routes() []route {
 	all = append(all, s.appConfigRoutes()...)   // application configuration (appconfig.go)
 	all = append(all, s.openFeatureRoutes()...) // OFREP, flagd and the runner's delivery calls (openfeature.go)
 	all = append(all, s.inventoryRoutes()...)   // Projects as application services and their components (inventory.go)
+	all = append(all, s.changeRoutes()...)      // change records (changes.go)
+	all = append(all, s.incidentRoutes()...)    // incidents (incidents.go)
+	all = append(all, s.calendarRoutes()...)    // the change calendar and freezes (change_calendar.go)
 	return all
 }
 
