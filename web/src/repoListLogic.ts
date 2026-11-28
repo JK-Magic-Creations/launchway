@@ -2,6 +2,8 @@
 // Plain functions, so the rules are tested without drawing the page.
 
 import { rowName, type RepoRow } from "./repoListApi";
+import { stateOf, type State } from "./kit/Status";
+import type { RunStatus } from "./api";
 
 export type RowState = "ok" | "bad" | "warn" | "run" | "idle";
 
@@ -13,6 +15,27 @@ export function rowStatus(r: RepoRow): { state: RowState; word: string } {
   if (r.needs > 0 || r.last?.status === "waiting") return { state: "warn", word: "Waiting" };
   if (r.last?.status === "succeeded") return { state: "ok", word: "Healthy" };
   return { state: "idle", word: r.name ? "No Flights yet" : "Not connected" };
+}
+
+/** The state of a row in the shared status vocabulary (the disc and the chip the whole product uses), so its Status column says
+ * what a Flight, a step or a pipeline says. A repository nothing was ever run for is "Not started". */
+export function rowState(r: RepoRow): State {
+  if (r.error) return "warn";
+  if (r.running > 0 || r.last?.status === "running") return "run";
+  const last = r.last ? stateOf(r.last.status as RunStatus) : "idle";
+  if (last === "bad") return "bad";
+  if (r.needs > 0) return "wait";
+  return last;
+}
+
+/** The short name of a Git host: the built-in one is "Hosted here", well-known hosts are named, any other keeps its address
+ * without a leading "www.". */
+export function hostLabel(host: string): string {
+  const h = host.trim().toLowerCase();
+  if (!h) return "";
+  if (h === "launchway" || (typeof location !== "undefined" && (h === location.host.toLowerCase() || h === location.hostname.toLowerCase()))) return "Hosted here";
+  const known: Record<string, string> = { "github.com": "GitHub", "gitlab.com": "GitLab", "bitbucket.org": "Bitbucket", "codeberg.org": "Codeberg" };
+  return known[h.replace(/^www\./, "")] ?? h.replace(/^www\./, "");
 }
 
 export const failing = (r: RepoRow) => rowStatus(r).state === "bad";
@@ -51,7 +74,7 @@ export function applyFilters(rows: RepoRow[], f: Filters): RepoRow[] {
     if (f.tab === "home" && f.unit && (!inProject(r, f.unit) || isShared(r, f.unit))) return false;
     if (f.tab === "shared" && f.unit && !isShared(r, f.unit)) return false;
     if (f.project === "none" ? !!r.project : f.project && r.project !== f.project) return false;
-    if (f.host && r.host !== f.host) return false;
+    if (f.host && hostLabel(r.host) !== f.host) return false;
     if (f.language && r.language !== f.language) return false;
     if (q && !`${rowName(r)} ${r.path ?? ""} ${r.host} ${r.language ?? ""} ${r.project_name ?? ""}`.toLowerCase().includes(q)) return false;
     return true;

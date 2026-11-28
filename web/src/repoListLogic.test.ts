@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RepoRow } from "./repoListApi";
-import { applyFilters, distinct, rowStatus, type Filters } from "./repoListLogic";
+import { applyFilters, distinct, hostLabel, rowState, rowStatus, type Filters } from "./repoListLogic";
 
 const row = (o: Partial<RepoRow>): RepoRow => ({ host: "Launchway", history: [], running: 0, needs: 0, open_pulls: 0, updated_at: 0, mine: false, starred: false, ...o });
 const rows = [
@@ -46,5 +46,24 @@ describe("applyFilters", () => {
   });
   it("lists the values a filter offers once, in order", () => {
     expect(distinct(rows, (r) => r.language)).toEqual(["Go", "TypeScript"]);
+  });
+});
+
+describe("the shared status words and the host's short name", () => {
+  const base = { host: "x", history: [], running: 0, needs: 0, open_pulls: 0, updated_at: 0, mine: false, starred: false };
+  it("maps a row to the shared states", () => {
+    expect(rowState({ ...base })).toBe("idle");
+    expect(rowState({ ...base, last: { id: "1", number: 1, status: "succeeded", created_at: 1 } })).toBe("ok");
+    expect(rowState({ ...base, last: { id: "1", number: 1, status: "failed", created_at: 1 } })).toBe("bad");
+    expect(rowState({ ...base, needs: 1, last: { id: "1", number: 1, status: "succeeded", created_at: 1 } })).toBe("wait");
+    expect(rowState({ ...base, running: 1 })).toBe("run");
+    expect(rowState({ ...base, last: { id: "1", number: 1, status: "queued", created_at: 1 } })).toBe("hold");
+    expect(rowState({ ...base, error: "x" })).toBe("warn");
+  });
+  it("shortens the host: built-in, known and other", () => {
+    expect(hostLabel("Launchway")).toBe("Hosted here");
+    expect(hostLabel("github.com")).toBe("GitHub");
+    expect(hostLabel("www.git.example.com")).toBe("git.example.com");
+    expect(hostLabel("")).toBe("");
   });
 });
