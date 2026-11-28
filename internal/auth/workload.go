@@ -42,6 +42,7 @@ const (
 	DefaultForwardBytes  = 64 << 20
 	CeilingForwardBytes  = 1 << 30
 	DefaultForwardWindow = 30 * time.Minute
+	DefaultRecordingKeep = 90 * 24 * time.Hour
 )
 
 // WorkloadGrant gives permissions on Airfields to one group or one user.
@@ -63,6 +64,10 @@ type WorkloadLimits struct {
 	SessionsPerUser int
 	ForwardBytes    int64
 	ForwardWindow   time.Duration
+	// RecordingRetention is how long a recording is kept (default 90 days).
+	RecordingRetention time.Duration
+	// ForwardOrigin, when set (https://pods.example.com), is a separate origin that alone serves a pod's page in the browser.
+	ForwardOrigin string
 }
 
 // WorkloadPolicy is the grants and limits. A nil policy grants nothing.
@@ -97,7 +102,7 @@ func NewWorkloadPolicy(gs []WorkloadGrant, l WorkloadLimits) (*WorkloadPolicy, e
 			}
 		}
 	}
-	if l.Idle < 0 || l.Max < 0 || l.SessionsPerUser < 0 || l.ForwardBytes < 0 || l.ForwardWindow < 0 {
+	if l.RecordingRetention < 0 || l.Idle < 0 || l.Max < 0 || l.SessionsPerUser < 0 || l.ForwardBytes < 0 || l.ForwardWindow < 0 {
 		errs = append(errs, "workload_access: a limit may not be negative")
 	}
 	if l.Max > CeilingSessionMax {
@@ -126,6 +131,9 @@ func NewWorkloadPolicy(gs []WorkloadGrant, l WorkloadLimits) (*WorkloadPolicy, e
 		l.ForwardWindow = DefaultForwardWindow
 	}
 	l.ForwardWindow = min(l.ForwardWindow, l.Max)
+	if l.RecordingRetention == 0 {
+		l.RecordingRetention = DefaultRecordingKeep
+	}
 	return &WorkloadPolicy{grants: slices.Clone(gs), Limits: l}, nil
 }
 

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,5 +109,68 @@ func TestRecordingKeysAreFenced(t *testing.T) {
 	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 	if _, err := e.OpenAccessRecording(context.Background(), "artifacts/x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("read outside the recordings: %v", err)
+	}
+}
+
+// Two requests at once cannot both pass a person's limit.
+func TestSessionLimitHoldsUnderRace(t *testing.T) {
+	clk, addr := newClock(), testdb.New(t)
+	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok := 0
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := e.EnqueueInspect(InspectRequest{Target: inspectTarget(), Kind: InspectExec, Actor: "ada", Follow: true, SessionLimit: 1}); err == nil {
+				mu.Lock()
+				ok++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if ok != 1 {
+		t.Fatalf("%d sessions opened against a limit of 1", ok)
+	}
+}
+
+// What a person typed is dropped once the runner has taken it, and with the session's end.
+func TestTypedInputIsNotKept(t *testing.T) {
+	clk, addr := newClock(), testdb.New(t)
+	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	id := takenSession(t, e, "ada", 3)
+	for _, b := range []string{"secret-1", "secret-2"} {
+		if err := e.PushSessionInput(id, "ada", b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	frames, _, _ := e.TakeSessionInput(context.Background(), []string{"kind"}, id, 0, time.Second)
+	if len(frames) != 2 {
+		t.Fatalf("%+v", frames)
+	}
+	// The next poll says it has both: they are forgotten, and the numbering goes on.
+	_, _, _ = e.TakeSessionInput(context.Background(), []string{"kind"}, id, 2, 20*time.Millisecond)
+	if n, _ := e.SessionInputKept(id); n != 0 {
+		t.Fatalf("%d typed frames kept after delivery", n)
+	}
+	if err := e.PushSessionInput(id, "ada", "after"); err != nil {
+		t.Fatal(err)
+	}
+	if f, _, _ := e.TakeSessionInput(context.Background(), []string{"kind"}, id, 2, time.Second); len(f) != 1 || f[0].Seq != 3 || f[0].Body != "after" {
+		t.Fatalf("numbering broke: %+v", f)
+	}
+	e.SessionDone(id)
+	if n, _ := e.SessionInputKept(id); n != 0 {
+		t.Fatalf("%d kept after the end", n)
+	}
+}
+
+func TestStartAddressIsOneTime(t *testing.T) {
+	clk, addr := newClock(), testdb.New(t)
+	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	if !e.ClaimSessionStart("ins_a") || e.ClaimSessionStart("ins_a") || !e.ClaimSessionStart("ins_b") {
+		t.Fatal("the start of a session must be claimed once")
 	}
 }

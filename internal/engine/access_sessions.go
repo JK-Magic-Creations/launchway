@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -43,7 +44,17 @@ const (
 	RecordingPrefix = "access-recordings/"
 	// MaxRecordingBytes bounds a recording; later output is dropped and says so.
 	MaxRecordingBytes = 16 << 20
+	// SessionOutputCap bounds what a shell or debug session carries in all,
+	// and so what is kept in the database for it until it ends.
+	SessionOutputCap = MaxRecordingBytes
+	// recordingIndex is the chunk stream that lists the recordings kept.
+	recordingIndex = "access.recordings"
 )
+
+// sessionStreams are the chunk streams a session keeps beside its output:
+// what the person typed, the marker of its end, the browser's one-time
+// start, and who opened it (the sign-in the grant is checked against).
+var sessionStreams = []string{".in", ".end", ".start", ".auth"}
 
 // IsSessionKind says whether an inspect request is an interactive session.
 func IsSessionKind(k string) bool {
@@ -95,15 +106,17 @@ type SessionInfo struct {
 	RunID      string          `json:"run_id"`
 	Deployment string          `json:"deployment"`
 	Params     json.RawMessage `json:"params"`
-	State      string          `json:"state"`
-	Error      string          `json:"error,omitempty"`
-	StartedAt  int64           `json:"started_at"` // Unix ms
-	EndedAt    int64           `json:"ended_at,omitempty"`
+	// Result is what the runner reported when the session ended (JSON).
+	Result    json.RawMessage `json:"result,omitempty"`
+	State     string          `json:"state"`
+	Error     string          `json:"error,omitempty"`
+	StartedAt int64           `json:"started_at"` // Unix ms
+	EndedAt   int64           `json:"ended_at,omitempty"`
 }
 
 func sessionInfo(r store.AccessSessionRow) SessionInfo {
 	return SessionInfo{ID: r.ID, Kind: r.Kind, Actor: r.Actor, Project: r.Project, Airfield: r.Target, RunID: r.RunID, Deployment: r.Deployment,
-		Params: json.RawMessage(r.Params), State: r.State, Error: r.Error, StartedAt: r.CreatedAt, EndedAt: r.DoneAt}
+		Params: json.RawMessage(r.Params), Result: json.RawMessage(r.Result), State: r.State, Error: r.Error, StartedAt: r.CreatedAt, EndedAt: r.DoneAt}
 }
 
 // SessionOf returns one session.
@@ -172,10 +185,18 @@ func (e *Engine) PushSessionInput(id, actor, body string) error {
 // waiting up to wait for one. stop says to end the session.
 func (e *Engine) TakeSessionInput(ctx context.Context, targets []string, id string, after int64, wait time.Duration) (frames []InspectChunkRow, stop bool, err error) {
 	deadline := time.Now().Add(wait)
+	trimmed := false
 	for {
 		state, _, err := e.inspectRow(id, targets)
 		if err != nil {
 			return nil, true, err
+		}
+		if !trimmed && after > 0 && state == InspectTaken {
+			// What the runner has taken is not kept: typed input is held only until it is delivered.
+			unlock := e.writeLock()
+			store.ChunkTrim(accessDB{e.db}, id+".in", after)
+			unlock()
+			trimmed = true
 		}
 		if state != InspectTaken {
 			return nil, true, nil
@@ -288,5 +309,117 @@ func (e *Engine) OpenAccessRecording(ctx context.Context, key string) (io.ReadCl
 	if err != nil {
 		return nil, err
 	}
-	return store.Open(ctx, key, 0, -1)
+	r, err := store.Open(ctx, key, 0, -1)
+	if errors.Is(err, blobstore.ErrNotFound) {
+		return nil, fmt.Errorf("%w: that recording is no longer kept", ErrNotFound)
+	}
+	return r, err
+}
+
+// SessionDone clears what a finished session held of what its person typed.
+func (e *Engine) SessionDone(id string) {
+	unlock := e.writeLock()
+	defer unlock()
+	store.ChunkDelete(accessDB{e.db}, id+".in")
+}
+
+// SetSessionAuth remembers which sign-in a session was opened with, so that
+// the grant can be checked again while it runs.
+func (e *Engine) SetSessionAuth(id, signIn string) {
+	unlock := e.writeLock()
+	defer unlock()
+	_ = store.ChunkInsert(accessDB{e.db}, id+".auth", 1, signIn, e.now().UnixMilli())
+}
+
+// SessionAuth returns it ("" if none).
+func (e *Engine) SessionAuth(id string) string {
+	rows, err := store.ChunksAfter(accessDB{e.db}, id+".auth", 0, 1)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	return rows[0].Body
+}
+
+// ClaimSessionStart says whether this is the first use of a session's
+// one-time start address.
+func (e *Engine) ClaimSessionStart(id string) bool {
+	unlock := e.writeLock()
+	defer unlock()
+	return store.ChunkInsert(accessDB{e.db}, id+".start", 1, "", e.now().UnixMilli()) == nil
+}
+
+// KeepRecording lists a recording so that it can be found by the session's
+// id after the session's own row is gone, and pruned by age.
+func (e *Engine) KeepRecording(id, key string) error {
+	unlock := e.writeLock()
+	defer unlock()
+	n, err := store.ChunkNextSeq(accessDB{e.db}, recordingIndex)
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(map[string]string{"id": id, "key": key})
+	return store.ChunkInsert(accessDB{e.db}, recordingIndex, n, string(b), e.now().UnixMilli())
+}
+
+// RecordingOf finds a session's recording key.
+func (e *Engine) RecordingOf(id string) (string, error) {
+	c, ok, err := store.ChunkFind(accessDB{e.db}, recordingIndex, `"id":`+strconvQuote(id))
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("%w: a recording of session %s", ErrNotFound, id)
+	}
+	var v struct{ Key string }
+	_ = json.Unmarshal([]byte(c.Body), &v)
+	return v.Key, nil
+}
+
+func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// PruneRecordings deletes recordings kept more than retention ago and says
+// how many.
+func (e *Engine) PruneRecordings(ctx context.Context, retention time.Duration) (int, error) {
+	if retention <= 0 || e.arts.Store == nil {
+		return 0, nil
+	}
+	rows, err := store.ChunksBefore(accessDB{e.db}, recordingIndex, e.now().Add(-retention).UnixMilli(), 200)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		var v struct{ Key string }
+		if json.Unmarshal([]byte(r.Body), &v) == nil && len(v.Key) > len(RecordingPrefix) && v.Key[:len(RecordingPrefix)] == RecordingPrefix {
+			if err := e.arts.Store.Delete(ctx, v.Key); err != nil {
+				return n, err
+			}
+		}
+		unlock := e.writeLock()
+		store.ChunkDeleteSeq(accessDB{e.db}, recordingIndex, r.Seq)
+		unlock()
+		n++
+	}
+	return n, nil
+}
+
+// TrimSessionOutput forgets the output of a session up to seq, for a
+// session nobody records: what the person was shown is not kept.
+func (e *Engine) TrimSessionOutput(id string, seq int64) {
+	unlock := e.writeLock()
+	defer unlock()
+	store.ChunkTrim(accessDB{e.db}, id, seq)
+}
+
+// SessionInputKept counts the typed input still held for a session; it is
+// for tests of what is and is not kept.
+func (e *Engine) SessionInputKept(id string) (int, error) {
+	rows, err := store.ChunksAfter(accessDB{e.db}, id+".in", 0, 1000)
+	n := 0
+	for _, r := range rows {
+		if r.Body != "" {
+			n++
+		}
+	}
+	return n, err
 }

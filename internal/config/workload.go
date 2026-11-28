@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
@@ -24,6 +26,12 @@ type WorkloadAccessConfig struct {
 	SessionsPerUser int `yaml:"sessions_per_user"`
 	// ForwardBytes bounds what one port-forward carries (default 64 MiB).
 	ForwardBytes int64 `yaml:"forward_bytes"`
+	// RecordingRetentionDays is how long recordings are kept (default 90).
+	RecordingRetentionDays int `yaml:"recording_retention_days"`
+	// ForwardOrigin is a separate origin (https://pods.example.com) that
+	// alone serves a pod's page in the browser. Needed in production: a
+	// pod's page must not share an origin with Launchway.
+	ForwardOrigin string `yaml:"forward_origin"`
 }
 
 // WorkloadGrantConfig is one grant.
@@ -43,7 +51,17 @@ func (c *Config) WorkloadPolicy() (*auth.WorkloadPolicy, error) {
 	for _, g := range w.Grants {
 		gs = append(gs, auth.WorkloadGrant{Group: g.Group, User: g.User, Permissions: g.Permissions, Airfields: g.Airfields, Projects: g.Projects, ReadOnly: g.ReadOnly})
 	}
-	l := auth.WorkloadLimits{Record: w.Record == nil || *w.Record, SessionsPerUser: w.SessionsPerUser, ForwardBytes: w.ForwardBytes}
+	l := auth.WorkloadLimits{Record: w.Record == nil || *w.Record, SessionsPerUser: w.SessionsPerUser, ForwardBytes: w.ForwardBytes, RecordingRetention: time.Duration(w.RecordingRetentionDays) * 24 * time.Hour}
+	if w.RecordingRetentionDays < 0 {
+		return nil, fmt.Errorf("workload_access.recording_retention_days may not be negative")
+	}
+	if o := strings.TrimSpace(w.ForwardOrigin); o != "" {
+		u, err := url.Parse(o)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			return nil, fmt.Errorf("workload_access.forward_origin must be a scheme and host only, such as https://pods.example.com (got %q)", o)
+		}
+		l.ForwardOrigin = u.Scheme + "://" + u.Host
+	}
 	for _, d := range []struct {
 		name, text string
 		into       *time.Duration

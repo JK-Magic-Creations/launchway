@@ -19,15 +19,15 @@ type AccessDB interface {
 
 // AccessSessionRow is a session as stored.
 type AccessSessionRow struct {
-	ID, Kind, Actor, Project, Target, RunID, Deployment, Params, State, Error string
-	CreatedAt, DoneAt                                                         int64
+	ID, Kind, Actor, Project, Target, RunID, Deployment, Params, State, Error, Result string
+	CreatedAt, DoneAt                                                                 int64
 }
 
-const accessSessionCols = `id, kind, actor, project, target, run_id, deployment_id, params, state, error, created_at, done_at`
+const accessSessionCols = `id, kind, actor, project, target, run_id, deployment_id, params, state, error, result, created_at, done_at`
 
 func scanAccessSession(r Row) (AccessSessionRow, error) {
 	var s AccessSessionRow
-	err := r.Scan(&s.ID, &s.Kind, &s.Actor, &s.Project, &s.Target, &s.RunID, &s.Deployment, &s.Params, &s.State, &s.Error, &s.CreatedAt, &s.DoneAt)
+	err := r.Scan(&s.ID, &s.Kind, &s.Actor, &s.Project, &s.Target, &s.RunID, &s.Deployment, &s.Params, &s.State, &s.Error, &s.Result, &s.CreatedAt, &s.DoneAt)
 	return s, err
 }
 
@@ -119,4 +119,36 @@ func chunkRows(rows *sql.Rows, err error) ([]ChunkRow, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// ChunkDelete removes a whole chunk stream.
+func ChunkDelete(db AccessDB, key string) {
+	_, _ = db.Exec(`DELETE FROM inspect_chunks WHERE request_id = ?`, key)
+}
+
+// ChunkTrim forgets what a reader has taken: chunks before seq go, and the
+// body of the one at seq (kept so the next number does not repeat).
+func ChunkTrim(db AccessDB, key string, seq int64) {
+	_, _ = db.Exec(`DELETE FROM inspect_chunks WHERE request_id = ? AND seq < ?`, key, seq)
+	_, _ = db.Exec(`UPDATE inspect_chunks SET body = '' WHERE request_id = ? AND seq = ? AND body <> ''`, key, seq)
+}
+
+// ChunkFind reads the first chunk of a stream whose body contains text.
+func ChunkFind(db AccessDB, key, text string) (ChunkRow, bool, error) {
+	var c ChunkRow
+	err := db.QueryRow(`SELECT seq, created_at, body FROM inspect_chunks WHERE request_id = ? AND body LIKE ? ORDER BY seq LIMIT 1`, key, "%"+text+"%").Scan(&c.Seq, &c.At, &c.Body)
+	if err != nil {
+		return c, false, nil //nolint:nilerr // no row is not a failure: the caller says there is none
+	}
+	return c, true, nil
+}
+
+// ChunksBefore lists chunks of a stream made before at (Unix ms).
+func ChunksBefore(db AccessDB, key string, at int64, limit int) ([]ChunkRow, error) {
+	return chunkRows(db.Query(`SELECT seq, created_at, body FROM inspect_chunks WHERE request_id = ? AND created_at < ? ORDER BY seq LIMIT ?`, key, at, limit))
+}
+
+// ChunkDeleteSeq removes one chunk.
+func ChunkDeleteSeq(db AccessDB, key string, seq int64) {
+	_, _ = db.Exec(`DELETE FROM inspect_chunks WHERE request_id = ? AND seq = ?`, key, seq)
 }

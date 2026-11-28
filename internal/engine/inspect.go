@@ -164,9 +164,6 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 	if open >= MaxOpenInspects {
 		return "", fmt.Errorf("%w: this Airfield already has %d requests to look at deliveries waiting; try again in a moment", ErrConflict, open)
 	}
-	if err := e.checkSessionLimits(rq, now); err != nil {
-		return "", err
-	}
 	if rq.Follow {
 		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
 			return "", err
@@ -184,6 +181,9 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 	id := ids.New("ins")
 	unlock := e.writeLock()
 	defer unlock()
+	if err := e.checkSessionLimits(rq, now); err != nil { // inside the lock: two at once cannot both pass
+		return "", err
+	}
 	_, err := e.db.Exec(`INSERT INTO inspect_requests(id, target, run_id, deployment_id, project, kind, params, actor, state, follow, seen_at, created_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, rq.Target.Target, rq.Target.RunID, rq.Target.Deployment, rq.Target.Project, rq.Kind, string(rq.Params), rq.Actor, InspectPending, boolInt(rq.Follow), now, now)
 	if err != nil {
@@ -206,9 +206,12 @@ func (e *Engine) purgeInspectNow(now int64) {
 	cut := now - int64(24*time.Hour/time.Millisecond)
 	unlock := e.writeLock()
 	defer unlock()
-	_, _ = e.db.Exec(`DELETE FROM inspect_chunks WHERE request_id IN (SELECT id FROM inspect_requests WHERE created_at < ?)
-		OR request_id IN (SELECT id || '.in' FROM inspect_requests WHERE created_at < ?)
-		OR request_id IN (SELECT id || '.end' FROM inspect_requests WHERE created_at < ?)`, cut, cut, cut)
+	q, args := `DELETE FROM inspect_chunks WHERE request_id IN (SELECT id FROM inspect_requests WHERE created_at < ?)`, []any{cut}
+	for _, suffix := range sessionStreams { // what a session keeps beside its output
+		q += ` OR request_id IN (SELECT id || CAST(? AS TEXT) FROM inspect_requests WHERE created_at < ?)`
+		args = append(args, suffix, cut)
+	}
+	_, _ = e.db.Exec(q, args...)
 	_, _ = e.db.Exec(`DELETE FROM inspect_requests WHERE created_at < ?`, cut)
 	// A request nobody took, or whose runner went away, ends.
 	_, _ = e.db.Exec(`UPDATE inspect_requests SET state = 'canceled', error = 'no deploy runner answered', done_at = ? WHERE state = 'pending' AND created_at < ?`, now, now-int64(2*time.Minute/time.Millisecond))
