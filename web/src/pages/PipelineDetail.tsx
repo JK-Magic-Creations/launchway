@@ -109,14 +109,14 @@ export function PipelineDetailPage({ name, fileKey }: { name: string; fileKey: s
       </nav>
 
       <div className="pp-stats">
-        <div className="pp-stat"><h3>Success 30 days</h3><div className="big" style={{ color: rate === null ? undefined : rate >= 90 ? "var(--ok)" : "var(--bad)" }}>{rate === null ? "–" : `${rate}%`}</div></div>
-        <div className="pp-stat"><h3>Median duration</h3><div className="big">{durs.length ? duration(median(durs)!) : "–"}</div><div className="faint small">p95 {durs.length ? duration(percentile(durs, 0.95)!) : "–"}</div></div>
-        <div className="pp-stat"><h3>Flights 30 days</h3><div className="big">{since30.length}</div></div>
-        <div className="pp-stat"><h3>Slowest step</h3><div className="big">{slowest ? slowest[0] : "–"}</div><div className="faint small">{slowest ? `${duration(slowest[1])} median` : times === null ? "reading…" : "no data"}</div></div>
+        <div className="pp-stat"><h2>Success 30 days</h2><div className="big" style={{ color: rate === null ? undefined : rate >= 90 ? "var(--ok)" : "var(--bad)" }}>{rate === null ? "–" : `${rate}%`}</div></div>
+        <div className="pp-stat"><h2>Median duration</h2><div className="big">{durs.length ? duration(median(durs)!) : "–"}</div><div className="faint small">p95 {durs.length ? duration(percentile(durs, 0.95)!) : "–"}</div></div>
+        <div className="pp-stat"><h2>Flights 30 days</h2><div className="big">{since30.length}</div></div>
+        <div className="pp-stat"><h2>Slowest step</h2><div className="big">{slowest ? slowest[0] : "–"}</div><div className="faint small">{slowest ? `${duration(slowest[1])} median` : times === null ? "reading…" : "no data"}</div></div>
       </div>
 
       <Tabs label="This pipeline" on={tab} onChange={(t) => setTab(t as Tab, "push")} tabs={[
-        { id: "flights", label: `Flights ${runs.length}` }, { id: "apps", label: "Deployed applications" }, { id: "graph", label: "Graph" }, { id: "insights", label: "Insights" },
+        { id: "flights", label: `Flights ${runs.length}` }, { id: "apps", label: terms().say("{Deploy:did} applications") }, { id: "graph", label: "Graph" }, { id: "insights", label: "Insights" },
         { id: "ways", label: "Ways to run it" }, { id: "form", label: "Run form" }, { id: "settings", label: "Settings" }]} />
       <div role="tabpanel" aria-labelledby={`tab-${tab}`} style={{ marginTop: 12 }}>
         {tab === "flights" && <FlightsTab runs={runs} now={now} full={runs.length >= 500} />}

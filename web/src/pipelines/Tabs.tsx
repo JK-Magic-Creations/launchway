@@ -50,14 +50,14 @@ export function AppsTab({ repo, runIds, groupNames }: { repo: string; runIds: Se
   const gkey = (r: AppRow) => group === "project" ? groupNames(repo) : group === "cluster" ? r.cluster || "no cluster" : group === "version" ? r.unit.current?.version ?? "no version" : "";
   const groups = [...new Set(shown.map(gkey))].sort();
   return (
-    <section aria-label="Deployed applications">
+    <section aria-label={terms().say("{Deploy:did} applications")}>
       <p className="pp-note" style={{ marginTop: 0 }}>Every application this pipeline launches, and where each one stands now. The server keeps no list of applications for one pipeline, so this is worked out from the Launches its Flights made.</p>
       <ErrorBox error={envs.error} />
       <div className="pp-stats">
-        <div className="pp-stat"><h3>Applications</h3><div className="big">{rows.length}</div></div>
-        <div className="pp-stat"><h3>Healthy</h3><div className="big" style={{ color: "var(--ok)" }}>{n("healthy")}</div></div>
-        <div className="pp-stat"><h3>Launching now</h3><div className="big" style={{ color: "var(--signal)" }}>{n("launching")}</div></div>
-        <div className="pp-stat"><h3>Degraded or drifted</h3><div className="big" style={{ color: "var(--bad)" }}>{n("degraded") + n("drifted")}</div></div>
+        <div className="pp-stat"><h2>Applications</h2><div className="big">{rows.length}</div></div>
+        <div className="pp-stat"><h2>Healthy</h2><div className="big" style={{ color: "var(--ok)" }}>{n("healthy")}</div></div>
+        <div className="pp-stat"><h2>Launching now</h2><div className="big" style={{ color: "var(--signal)" }}>{n("launching")}</div></div>
+        <div className="pp-stat"><h2>Degraded or drifted</h2><div className="big" style={{ color: "var(--bad)" }}>{n("degraded") + n("drifted")}</div></div>
       </div>
       <div className="pp-bar">
         <input type="search" aria-label="Find an application" placeholder="Find an application" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -189,7 +189,7 @@ export function FormTab({ row, branch, onRun }: { row: PRow; branch: string; onR
   const fn = useCallback(() => triggersApi.inputs(row.repo, branch, row.key).catch(() => null as InputsInfo | null), [row.repo, row.key, branch]);
   const inputs = useLoad(fn);
   return (
-    <Sheet title="Run form" actions={<button type="button" className="btn btn-primary" onClick={onRun}>Open the run form</button>}>
+    <Sheet title="Run form" actions={<button type="button" className="btn btn-primary" onClick={onRun}>Open the form</button>}>
       <div className="sh-b">
         <p className="faint">The run form is made from the inputs in the file; the command line, API and MCP take the same inputs.</p>
         {inputs.data === null ? <p className="faint">The inputs are read at the branch you choose in the form.</p> : inputs.data.inputs.length === 0 ? <p>This pipeline takes no input.</p>

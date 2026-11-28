@@ -94,7 +94,7 @@ describe("one pipeline", () => {
     expect(screen.getByText("Success 30 days")).toBeTruthy();
     expect(screen.getByText("Median duration")).toBeTruthy();
   });
-  it.each([["apps", "Deployed applications"], ["graph", "Graph"], ["insights", "Duration trend"], ["ways", "By hand"], ["form", "Run form"], ["settings", "Concurrency"]])("the %s tab opens", async (tab, text) => {
+  it.each([["apps", "Launched applications"], ["graph", "Graph"], ["insights", "Duration trend"], ["ways", "By hand"], ["form", "Run form"], ["settings", "Concurrency"]])("the %s tab opens", async (tab, text) => {
     await open(`?tab=${tab}`);
     await screen.findByRole("link", { name: "Open the running Flight" });
     expect((await screen.findAllByText(new RegExp(text))).length).toBeGreaterThan(0);
