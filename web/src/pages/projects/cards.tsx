@@ -1,3 +1,4 @@
+import { DoraPanel } from "../../components/DoraPanel";
 import { useState, type ReactNode } from "react";
 import { ago } from "../../format";
 import { Button, Sheet } from "../../kit/layout";
@@ -5,8 +6,6 @@ import { Chip } from "../../kit/Status";
 import { onLink } from "../../router";
 import type { ChangeLink, Component, Delivery, ChangeFailure, Incident, ProjectInventory } from "../../projectsApi";
 import { terms } from "../../terms";
-
-const hours = (s: number) => (s <= 0 ? "n/a" : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`);
 
 /** What is launched where: a row for each component, a column for each environment. A cell a component may not launch to says so. */
 export function LaunchesCard({ data, onAllow }: { data: ProjectInventory; onAllow?: (c: Component) => void }) {
@@ -144,18 +143,11 @@ export function EvidenceCard({ project, href }: { project: string; href: (from: 
   );
 }
 
-export function MetricsCard({ d, days, cf }: { d: Delivery | null; days: number; cf: ChangeFailure }) {
+export function MetricsCard({ d, days, cf, prev }: { d: Delivery | null; days: number; cf: ChangeFailure; prev?: Delivery | null }) {
   return (
     <Sheet title="Delivery metrics">
-      {!d || d.launches === 0 ? <p className="sh-b faint">No Launches in the last {days} days.</p> : (
-        <dl className="pj-facts">
-          <dt>Launches a week</dt><dd>{d.frequency_per_week.toFixed(1)}</dd>
-          <dt>Lead time</dt><dd>{hours(d.lead_time_median_s)}</dd>
-          <dt>Change failure rate</dt><dd>{cf.available ? `${Math.round(cf.rate * 100)}% (linked changes)` : `${Math.round(d.change_failure_rate * 100)}% (Launches that failed)`}</dd>
-          <dt>Time to restore</dt><dd>{hours(d.time_to_restore_median_s)}</dd>
-        </dl>
-      )}
-      <p className="sh-b faint small">The last {days} days of this Project's repositories.</p>
+      <DoraPanel d={d} prev={prev} days={days} linkedFailureRate={cf.available ? cf.rate : undefined} />
+      <p className="sh-b faint small">The last {days} days of this Project's repositories{cf.available ? "; the failure rate counts linked changes" : ""}.</p>
     </Sheet>
   );
 }

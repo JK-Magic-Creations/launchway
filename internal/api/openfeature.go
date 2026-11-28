@@ -48,6 +48,9 @@ func (s *Server) openFeatureRoutes() []route {
 	}
 }
 
+// ofLimits are the rate limits of the OpenFeature routes: the failures of a client address and the requests of a key.
+var ofLimits togglestore.Limits
+
 // reader is what an authenticated key may read.
 type reader struct {
 	rs      *toggles.Ruleset
@@ -64,13 +67,13 @@ func (s *Server) ofKey(w http.ResponseWriter, r *http.Request, zone string) (*re
 		token = r.Header.Get("X-Launchway-Client-Id")
 	}
 	addr := s.clientAddr(r)
-	if s.ofLimits.TooManyFailures(addr) {
+	if ofLimits.TooManyFailures(addr) {
 		w.Header().Set("Retry-After", "60")
 		writeErr(w, http.StatusTooManyRequests, "too many keys that were not valid: wait a minute")
 		return nil, false
 	}
 	deny := func() (*reader, bool) {
-		s.ofLimits.Failed(addr)
+		ofLimits.Failed(addr)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="launchway-openfeature"`)
 		writeErr(w, http.StatusUnauthorized, "the key is missing or not valid")
 		return nil, false
@@ -117,7 +120,7 @@ func (s *Server) ofKey(w http.ResponseWriter, r *http.Request, zone string) (*re
 	default:
 		return deny()
 	}
-	if !s.ofLimits.Allow(rd.id, "ofrep", 600, 200) {
+	if !ofLimits.Allow(rd.id, "ofrep", 600, 200) {
 		w.Header().Set("Retry-After", "5")
 		writeErr(w, http.StatusTooManyRequests, "too many requests: evaluate in the application with flagd, or ask for every flag at once")
 		return nil, false

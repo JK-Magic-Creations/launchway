@@ -19,7 +19,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/ai"
 	"github.com/jk-magic-creations/launchway/internal/auth"
-	"github.com/jk-magic-creations/launchway/internal/configstore"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/hub"
 	"github.com/jk-magic-creations/launchway/internal/keyring"
@@ -82,8 +81,7 @@ type Server struct {
 	Variables      *settings.VariableService // variables set at levels (schema 29)
 	Releases       ReleaseOptions            // see releases.go
 	Toggles        *togglestore.Service      // feature toggles (schema 41); nil: off
-	Config         *configstore.Service      // application configuration (schema 80); nil: off
-	ofLimits       togglestore.Limits        // the rate limits of the OpenFeature routes
+	configParts                              // application configuration and the OpenFeature routes (appconfig.go)
 	Secrets        *secretsService           // seals the stored secrets under the root key (see secret_store.go); nil: made on first use, without a root key
 	sealerMu       sync.Mutex
 	sealer         *auth.Sealer     // seals the state of sign-ins in progress
@@ -900,6 +898,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, "streaming is not supported")
+		return
+	}
+	if r.URL.Query().Get("notices") == "1" {
+		s.noticeStream(w, r) // small change notices for Home (home_live.go)
 		return
 	}
 	id := identityFrom(r)

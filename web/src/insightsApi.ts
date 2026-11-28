@@ -12,6 +12,8 @@ export interface InsightDeliveryPoint { at: number; launches: number; failures: 
 export interface InsightDelivery {
   launches: number; failures: number; frequency_per_week: number; lead_time_median_s: number;
   change_failure_rate: number; time_to_restore_median_s: number; unrestored: number; series: InsightDeliveryPoint[];
+  /** Which Launches are counted: production (to protected environments), or all environments where there is none. */
+  scope?: "production" | "all environments";
 }
 export interface Insights {
   from: number; to: number; bucket_seconds: number; branch?: string;
@@ -21,13 +23,16 @@ export interface Insights {
   tests_total: number; tests_failed: number; tests_flaky: number; delivery?: InsightDelivery; truncated?: boolean;
 }
 export interface InsightsAnswer { scope: "flight" | "squadron" | "installation"; name: string; insights: Insights }
-export interface InsightsAsk { flight?: string; squadron?: string; days: number; branch?: string }
+/** `before` shifts the period back by that many days: the period before, to compare with. */
+export interface InsightsAsk { flight?: string; squadron?: string; days: number; before?: number; branch?: string }
 
 const query = (a: InsightsAsk, format?: string) => {
   const q = new URLSearchParams();
   if (a.flight) q.set("flight", a.flight);
   if (a.squadron) q.set("squadron", a.squadron);
-  q.set("from", new Date(Date.now() - a.days * 86400000).toISOString());
+  const back = a.before ?? 0;
+  q.set("from", new Date(Date.now() - (a.days + back) * 86400000).toISOString());
+  if (back) q.set("to", new Date(Date.now() - back * 86400000).toISOString());
   if (a.branch) q.set("branch", a.branch);
   if (format) q.set("format", format);
   return "?" + q.toString();

@@ -571,6 +571,13 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `layout.reset` | `DELETE /api/v1/layouts/{page}`: Removes a level's shared layout of a page (`?scope=`) |
 | `dashboard.role.set` | `PUT /api/v1/dashboards/roles/{role}`: Sets the default dashboard of a role, checked like a person's own |
 | `dashboard.role.reset` | `DELETE /api/v1/dashboards/roles/{role}`: Puts a role's default dashboard back to the built-in one |
+| `dashboard.project.share` | `PUT /api/v1/projects/{name}/dashboard`: Shares a layout of Home with a Project, so its members can adopt or follow it |
+| `dashboard.project.unshare` | `DELETE /api/v1/projects/{name}/dashboard`: Stops sharing a Project's layout of Home |
+| `dashboard.widget.create` | `POST /api/v1/dashboard/custom-widgets`: Makes a custom widget from a definition |
+| `dashboard.widget.update` | `PUT /api/v1/dashboard/custom-widgets/{id}`: Changes a custom widget's definition |
+| `dashboard.widget.delete` | `DELETE /api/v1/dashboard/custom-widgets/{id}`: Deletes a custom widget |
+| `prefs.dashboard.adopt` | `POST /api/v1/me/dashboard/shared`: Takes a Project's shared layout of Home, as a copy or followed |
+| `prefs.dashboard.unfollow` | `DELETE /api/v1/me/dashboard/shared`: Stops following a Project's shared layout of Home |
 | `prefs.dashboard.set` | `PUT /api/v1/me/dashboard`: Saves the caller's own arrangement of the Home widgets; it follows them across devices and never changes what others see |
 | `prefs.dashboard.reset` | `DELETE /api/v1/me/dashboard`: Takes the caller back to the default of their role |
 | `prefs.layout.set` | `PUT /api/v1/me/layouts/{page}`: Saves the caller's own arrangement of a page (Home widgets are kept by `prefs.dashboard.set`); it follows them across devices and never changes what others see |

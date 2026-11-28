@@ -25,6 +25,11 @@ import (
 // What applications and runners call (OFREP, flagd and the runner protocol) is
 // in openfeature.go.
 
+// configParts is what the Server holds for application configuration, kept apart from api.go.
+type configParts struct {
+	Config *configstore.Service // application configuration (schema 81); nil: off
+}
+
 func (s *Server) appConfigRoutes() []route {
 	const base = "/api/v1/projects/{name}/applications/{service}/config"
 	return []route{
