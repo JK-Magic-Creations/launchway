@@ -3,29 +3,18 @@ import type { Me } from "../../api";
 import type { WidgetScope } from "../../api/dashboard";
 import type { Topic } from "../../homeLive";
 import { useLoad, type Loaded } from "../../guided/useLoad";
-import { organizeApi, type HomeAnswer } from "../../organizeApi";
+import { forget, home } from "../../dash/api";
+import type { HomeAnswer } from "../../organizeApi";
 
 // What the widgets read. Every list is already filtered by what the person may see; a scope only narrows it further.
 
 const HOME_TOPICS: Topic[] = ["run", "clearance", "launch"];
 
-const recent = new Map<string, { at: number; p: Promise<HomeAnswer> }>();
-
-/** One read of the Home answer for several widgets: a second widget asking within three seconds shares the first's call. */
-function homeOnce(view: "mine" | "all", background: boolean): Promise<HomeAnswer> {
-  const hit = recent.get(view);
-  if (hit && Date.now() - hit.at < 3000) return hit.p;
-  const p = organizeApi.home(view, background);
-  recent.set(view, { at: Date.now(), p });
-  p.catch(() => recent.delete(view));
-  return p;
-}
-
 /** The server's Home answer for a scope: "mine" asks for the person's own work; "team" and "all" for everything they can see (team is narrowed by inTeam). */
 /** With enabled false nothing is asked (the page does not yet know which scope it wants). */
 export function useHomeAnswer(scope: WidgetScope, enabled = true): Loaded<HomeAnswer> {
   const view = scope === "mine" ? "mine" : "all";
-  const fn = useCallback((bg: boolean) => (enabled ? homeOnce(view, bg) : new Promise<HomeAnswer>(() => undefined)), [view, enabled]);
+  const fn = useCallback((bg: boolean) => (enabled ? home(view, bg) : new Promise<HomeAnswer>(() => undefined)), [view, enabled]);
   return useLoad<HomeAnswer>(fn, 10000, HOME_TOPICS);
 }
 
@@ -40,7 +29,7 @@ export function byScope<T>(scope: WidgetScope, me: Me, list: T[], project: (t: T
 }
 
 /** Forgets the shared answers, so the next read asks the server (after the person changed something). */
-export function forgetHome(): void { recent.clear(); }
+export const forgetHome = forget;
 
 /** What a person narrowed a shipped widget to (its settings view, filter_project and filter_branch), and how they want it drawn. */
 export function customization(item: { settings?: Record<string, unknown> }): { view: string; project: string; branch: string } {

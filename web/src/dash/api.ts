@@ -1,0 +1,24 @@
+import { organizeApi, type HomeAnswer } from "../organizeApi";
+
+// One read for several widgets: a second widget asking for the same thing within three seconds shares the first's call.
+// An action that changes something forgets them, so the next read asks the server; whoever else shows the same data
+// (the sentence under the title of Home) is told, and reads again.
+
+const recent = new Map<string, { at: number; p: Promise<unknown> }>();
+const told = new Set<() => void>();
+
+export function once<T>(key: string, ask: () => Promise<T>): Promise<T> {
+  const hit = recent.get(key);
+  if (hit && Date.now() - hit.at < 3000) return hit.p as Promise<T>;
+  const p = ask();
+  recent.set(key, { at: Date.now(), p });
+  p.catch(() => recent.delete(key));
+  return p;
+}
+
+export function forget(): void { recent.clear(); told.forEach((f) => f()); }
+/** Calls `f` whenever answers are forgotten. Returns the way to stop. */
+export function whenForgotten(f: () => void): () => void { told.add(f); return () => { told.delete(f); }; }
+
+/** The server's Home answer for a view: "mine" is the person's own work; "team" and "all" everything they can see. */
+export const home = (view: "mine" | "all", background: boolean): Promise<HomeAnswer> => once("home:" + view, () => organizeApi.home(view, background));

@@ -18,7 +18,7 @@ import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo
 import { flushSave, queueSave } from "./home/saver";
 import { homeSentence, onTheirWay, useNeeds } from "./home/needs";
 import { SettingsDialog } from "./home/SettingsDialog";
-import { Toasts } from "./home/toast";
+import { Toasts } from "../dash/toast";
 import { rendererOf } from "./home/widgets";
 import { leadProjects, ShareDialog, SharedBanner } from "./home/Shared";
 import "./home/home.css";

@@ -8,7 +8,7 @@ import { ErrorBox } from "../../components/ui";
 import { Dialog } from "../../kit/Dialog";
 import { Icon } from "../../kit/Icon";
 import { terms } from "../../terms";
-import { showToast } from "./toast";
+import { showToast } from "../../dash/toast";
 
 // The one-click actions on the cards of Home. Each is the call the Flight's or the Launch's own page makes, so the same
 // permission checks apply (the server refuses what it would refuse there); a button shows only to a person who has the

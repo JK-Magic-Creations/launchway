@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { me } from "../../test/fixtures";
 import { CancelFlight, RerunFailed } from "./CardActions";
-import { Toasts } from "./toast";
+import { Toasts } from "../../dash/toast";
 
 let calls: { method: string; path: string; body?: unknown }[] = [];
 beforeEach(() => {

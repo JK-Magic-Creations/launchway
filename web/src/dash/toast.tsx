@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { announce } from "../../kit/announce";
-import { onLink } from "../../router";
+import { announce } from "../kit/announce";
+import { onLink } from "../router";
 
 // A small message at the foot of Home after a one-click action: what happened, a link to it, and, where an undo is safe,
 // a button for it. It goes away by itself; the screen reader hears the same sentence.
