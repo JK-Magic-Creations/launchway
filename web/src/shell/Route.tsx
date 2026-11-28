@@ -17,7 +17,7 @@ export function Pulse({ state }: { state: PulseState }) {
   );
 }
 
-/** The bottom bar on a phone: Home, the runs, what waits for a decision, the deployments and the menu (the drawer). */
+/** The bottom bar on a phone: Home, the runs, what waits for a Clearance, the deployments and the menu (the drawer). */
 export function TabBar({ ctx, path, needs, onMenu }: { ctx: Ctx; path: string; needs: number; onMenu: () => void }) {
   const here = currentItem(path);
   const ids = ["home", "flights", "clearances", "launches"];

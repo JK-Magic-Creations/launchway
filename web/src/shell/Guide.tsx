@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useModels } from "../components/Explain";
 import { Icon } from "../kit/Icon";
 import { onLink } from "../router";
-import { isLearn, locate, section, visibleSections, type Ctx } from "../nav/model";
+import { isLearn, locate, section, type Ctx } from "../nav/model";
+import { visibleGroups } from "../nav/sidebar";
 import { comingFor } from "./comingData";
 import { terms } from "../terms";
 import { guideFor } from "./guideData";
@@ -52,8 +53,8 @@ export function Guide({ ctx, path, explainer, onClose, focusOnOpen }: { ctx: Ctx
         <>
           <div className="eyebrow rail-h">Where things are</div>
           <div className="where">
-            {visibleSections(ctx).filter((x) => x.id !== "home").map((x) => (
-              <a key={x.id} href={x.href} onClick={onLink}><Icon name={x.icon} size="s" /><span><b>{x.label}</b>{x.promise}</span></a>
+            {visibleGroups(ctx).flatMap((g) => g.items).filter((x) => x.id !== "home").map((x) => (
+              <a key={x.id} href={x.href} onClick={onLink}><Icon name={x.icon} size="s" /><span><b>{x.label}</b>{x.hint}</span></a>
             ))}
           </div>
         </>

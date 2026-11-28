@@ -6,8 +6,13 @@ import { breadcrumbs, tabOn, locate, NO_FACTS, pageTitle, redirectFor, sectionOf
 const facts = (over: Partial<Facts> = {}): Facts => ({ ...NO_FACTS, ...over });
 
 describe("sections", () => {
+  it("shows none of the retired area names as a label", () => {
+    const labels = SECTIONS.flatMap((s) => [s.label, ...s.tabs.map((t) => t.label)]);
+    for (const old of ["Code", "Registry", "Deploys", "Monitoring", "Waiting for a decision"]) expect(labels, old).not.toContain(old);
+    expect(section("activity").tabs.find((t) => t.id === "approvals")?.label).toBe("Clearances");
+  });
   it("has the eleven areas, in the order of a change's journey", () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(["Home", "Code", "Work", "Pipelines", "Artifacts", "Launches", "Monitoring", "Changes", "Activity", "Library", "Settings"]);
+    expect(SECTIONS.map((s) => s.label)).toEqual(["Home", "Repositories", "Work", "Pipelines", "Artifacts", "Launches", "Traffic", "Changes", "Activity", "Library", "Settings"]);
   });
   it("groups them: Home, then build, then run and watch, then elsewhere", () => {
     expect(SECTIONS.map((s) => s.group)).toEqual([0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
@@ -80,7 +85,7 @@ describe("breadcrumbs", () => {
   it("lets a page give its thing's real name", () => {
     expect(breadcrumbs("/runs/abcdef123456", "Run #12 of shop-api").at(-1)).toEqual({ label: "Run #12 of shop-api" });
   });
-  it("is just the section on the section's own page", () => { expect(breadcrumbs("/projects")).toEqual([{ label: "Code" }]); });
+  it("is just the section on the section's own page", () => { expect(breadcrumbs("/projects")).toEqual([{ label: "Repositories" }]); });
   it("names the template's library", () => {
     expect(breadcrumbs("/library/templates/platform/go-service").map((c) => c.label)).toEqual(["Library", "Templates", "platform", "go-service"]);
   });
@@ -91,14 +96,14 @@ describe("trails: area, thing, sub-thing, each level a link but the last", () =>
   it("gives every page of a repository the same first levels", () => {
     for (const sub of ["code", "commits", "branches", "tags", "settings", "graph", "mirrors", "pulls", "blame", "compare"]) {
       const t = trail("/repositories/acme/shop/" + sub);
-      expect(t.slice(0, 3), sub).toEqual([["Code", "/projects"], ["Repositories", "/repositories"], ["acme/shop", "/repositories/acme/shop/code"]]);
-      expect(t.length, sub).toBe(4);
-      expect(t[3][1], sub).toBeUndefined();
+      expect(t.slice(0, 2), sub).toEqual([["Repositories", "/repositories"], ["acme/shop", "/repositories/acme/shop/code"]]);
+      expect(t.length, sub).toBe(3);
+      expect(t[2][1], sub).toBeUndefined();
     }
   });
   it("puts a commit under Commits, and a pull request under Pull requests", () => {
-    expect(trail("/repositories/acme/shop/commit/abcdef1234")).toEqual([["Code", "/projects"], ["Repositories", "/repositories"], ["acme/shop", "/repositories/acme/shop/code"], ["Commits", "/repositories/acme/shop/commits"], ["abcdef12", undefined]]);
-    expect(trail("/repositories/acme/shop/pulls/7").map((c) => c[0])).toEqual(["Code", "Repositories", "acme/shop", "Pull requests", "#7"]);
+    expect(trail("/repositories/acme/shop/commit/abcdef1234")).toEqual([["Repositories", "/repositories"], ["acme/shop", "/repositories/acme/shop/code"], ["Commits", "/repositories/acme/shop/commits"], ["abcdef12", undefined]]);
+    expect(trail("/repositories/acme/shop/pulls/7").map((c) => c[0])).toEqual(["Repositories", "acme/shop", "Pull requests", "#7"]);
   });
   it("lists the repository's own address as a page of its own: settings", () => {
     expect(locate("/repositories/acme/shop/settings")?.info.title({ owner: "acme", name: "shop" })).toBe("Settings of acme/shop");

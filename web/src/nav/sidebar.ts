@@ -28,26 +28,26 @@ const under = (path: string, base: string) => path === base || path.startsWith(b
 export function sidebarGroups(): SideGroup[] {
   return [
     { id: "top", items: [
-      { id: "home", label: say("{Home}"), href: "/", icon: "home", on: (p) => p === "/" || p === "/inbox" },
+      { id: "home", label: say("{Home}"), href: "/", icon: "home", on: (p) => p === "/" || p === "/inbox", hint: "What needs you now, and what is on its way." },
       { id: "projects", label: say("{Units}"), href: "/units", icon: "folder", on: (p) => under(p, "/units"), hint: "Folders of pipelines, with their health." },
-      { id: "repositories", label: "Repositories", href: "/repositories", icon: "code", on: (_p, s) => s === "projects" },
+      { id: "repositories", label: "Repositories", href: "/repositories", icon: "code", on: (_p, s) => s === "projects", hint: say("The Git repositories Launchway reads, and their pipelines.") },
       { id: "pipelines", label: "Pipelines", href: "/pipelines", icon: "graph", on: (_p, s) => s === "pipelines", hint: "The steps that build, test and release your software." },
       { id: "flights", label: say("{Runs}"), href: "/activity", icon: "plane", on: (p) => p === "/activity" || under(p, "/runs"), hint: "Every run of a pipeline." },
-      { id: "clearances", label: say("{Clearances}"), href: "/activity/approvals", icon: "gate", on: (p) => under(p, "/activity/approvals") || under(p, "/settings/approvals"), hint: "Approvals that wait for a decision." },
+      { id: "clearances", label: say("{Clearances}"), href: "/activity/approvals", icon: "gate", on: (p) => under(p, "/activity/approvals") || under(p, "/settings/approvals"), hint: say("{Clearances} (approvals) that wait for a person.") },
       { id: "launches", label: say("{Deploys}"), href: "/deployments", icon: "deploy", on: (_p, s) => s === "deployments", hint: "What is running, and where." },
       { id: "artifacts", label: say("{Registry}"), href: "/depot", icon: "package", on: (_p, s) => s === "images", hint: "Images, charts and files your pipelines build." },
     ] },
     { id: "plan", title: "Plan and measure", items: [
-      { id: "work", label: "Work", href: "/work", icon: "list", on: (_p, s) => s === "work" },
-      { id: "insights", label: "Insights", href: "/activity/insights", icon: "activity", on: (p) => under(p, "/activity/insights") || /^\/(projects|units)\/[^/]+\/insights$/.test(p) },
+      { id: "work", label: "Work", href: "/work", icon: "list", on: (_p, s) => s === "work", hint: "Issues, boards, backlogs and sprints." },
+      { id: "insights", label: "Insights", href: "/activity/insights", icon: "activity", on: (p) => under(p, "/activity/insights") || /^\/(projects|units)\/[^/]+\/insights$/.test(p), hint: "How delivery is going: speed and stability." },
     ] },
     { id: "operate", title: "Operate", items: [
       { id: "activity", label: "Activity", href: "/activity/events", icon: "clock", on: (p) => under(p, "/activity/events"), hint: "Who did what." },
     ] },
     { id: "admin", title: "Admin", items: [
-      { id: "library", label: "Library", href: "/library", icon: "library", on: (_p, s) => s === "library" },
-      { id: "access", label: "Access", href: "/settings/access", icon: "users", on: (p) => under(p, "/settings/access") || under(p, "/settings/notifications") },
-      { id: "settings", label: "Settings", href: "/settings", icon: "settings", show: (c) => c.me.admin || c.me.runners, on: (p, s) => s === "settings" && !under(p, "/settings/access") && !under(p, "/settings/notifications") && !under(p, "/settings/approvals") && !under(p, "/repositories/import") },
+      { id: "library", label: "Library", href: "/library", icon: "library", on: (_p, s) => s === "library", hint: "Ready-made templates and steps for pipelines." },
+      { id: "access", label: "Access", href: "/settings/access", icon: "users", on: (p) => under(p, "/settings/access") || under(p, "/settings/notifications"), hint: "People, groups, tokens and keys." },
+      { id: "settings", label: "Settings", href: "/settings", icon: "settings", show: (c) => c.me.admin || c.me.runners, on: (p, s) => s === "settings" && !under(p, "/settings/access") && !under(p, "/settings/notifications") && !under(p, "/settings/approvals") && !under(p, "/repositories/import"), hint: say("{Runners}, rules, the words Launchway uses and the rest of the setup.") },
     ] },
   ];
 }
