@@ -1,7 +1,7 @@
 import { Icon } from "../kit/Icon";
 import { onLink } from "../router";
-import { visibleSections, type Ctx, type SectionId } from "../nav/model";
-import { SpanHidden } from "../kit/bits";
+import type { Ctx } from "../nav/model";
+import { currentItem, visibleGroups } from "../nav/sidebar";
 
 export type PulseState = "quiet" | "running" | "waiting" | "failing";
 
@@ -17,38 +17,22 @@ export function Pulse({ state }: { state: PulseState }) {
   );
 }
 
-/** Route is the top row: the ten areas in four groups, each with one line of help on hover and on focus. */
-export function Route({ ctx, on, needs }: { ctx: Ctx; on: SectionId | null; needs: number }) {
-  const list = visibleSections(ctx);
-  return (
-    <nav className="route" aria-label="Areas">
-      {list.map((s, i) => (
-        <span className="route-item" key={s.id}>
-          {i > 0 && s.group !== list[i - 1].group && <span className="sep" aria-hidden="true" />}
-          <a href={s.href} onClick={onLink} data-tip={s.promise} aria-describedby={`tip-${s.id}`} aria-current={on === s.id ? "page" : undefined}>
-            {s.label}
-            {s.id === "home" && needs > 0 && <span className="badge" aria-label={`${needs} ${needs === 1 ? "thing needs" : "things need"} you`}>{needs}</span>}
-          </a>
-          <SpanHidden id={`tip-${s.id}`}>{s.promise}</SpanHidden>
-        </span>
-      ))}
-    </nav>
-  );
-}
-
-/** The bottom bar on a phone: Home, Code, Deployments, Traffic, Changes and All areas. */
-export function TabBar({ ctx, on, needs, onAreas }: { ctx: Ctx; on: SectionId | null; needs: number; onAreas: () => void }) {
-  const ids: SectionId[] = ["home", "projects", "deployments", "traffic", "changes"];
-  const list = visibleSections(ctx).filter((s) => ids.includes(s.id));
+/** The bottom bar on a phone: Home, the runs, what waits for a decision, the deployments and the menu (the drawer). */
+export function TabBar({ ctx, path, needs, onMenu }: { ctx: Ctx; path: string; needs: number; onMenu: () => void }) {
+  const here = currentItem(path);
+  const ids = ["home", "flights", "clearances", "launches"];
+  const items = visibleGroups(ctx).flatMap((g) => g.items).filter((i) => ids.includes(i.id));
+  const waiting = ctx.facts.approvals;
   return (
     <nav className="tabbar" aria-label="Areas, bottom bar">
-      {list.map((s) => (
-        <a key={s.id} href={s.href} onClick={onLink} aria-current={on === s.id ? "page" : undefined}>
-          <Icon name={s.icon} />{s.label}
-          {s.id === "home" && needs > 0 && <span className="badge" aria-label={`${needs} need you`}>{needs}</span>}
+      {items.map((i) => (
+        <a key={i.id} href={i.href} onClick={onLink} aria-current={here === i.id ? "page" : undefined}>
+          <Icon name={i.icon} />{i.label}
+          {i.id === "home" && needs > 0 && <span className="badge" aria-label={`${needs} need you`}>{needs}</span>}
+          {i.id === "clearances" && waiting > 0 && <span className="badge warn" aria-label={`${waiting} waiting on you`}>{waiting}</span>}
         </a>
       ))}
-      <button type="button" onClick={onAreas}><Icon name="apps" />All areas</button>
+      <button type="button" onClick={onMenu} data-act="menu-bar"><Icon name="menu" />Menu</button>
     </nav>
   );
 }

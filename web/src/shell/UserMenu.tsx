@@ -3,7 +3,7 @@ import { api, type Me } from "../api";
 import { setShortcut, shortcutOn } from "./prefs";
 
 // UserMenu shows who is signed in, their groups, and a way to sign out.
-export function UserMenu({ me }: { me: Me }) {
+export function UserMenu({ me, role, side }: { me: Me; role?: string; side?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [shortcut, setShortcutState] = useState(shortcutOn);
@@ -25,9 +25,10 @@ export function UserMenu({ me }: { me: Me }) {
     return () => { document.removeEventListener("keydown", key); document.removeEventListener("mousedown", away); };
   }, []);
   return (
-    <details className="usermenu" ref={box}>
-      <summary aria-label={`Signed in as ${me.user}`}>
+    <details className={"usermenu" + (side ? " usermenu-side" : "")} ref={box}>
+      <summary aria-label={side ? undefined : `Signed in as ${me.user}`}>
         <span className="avatar" aria-hidden="true">{me.user.slice(0, 1).toUpperCase()}</span>
+        {side && <span className="lbl um-who"><b>{me.user}</b><small>{role}</small></span>}
       </summary>
       <div className="usermenu-body">
         <div className="usermenu-title">{me.user}</div>

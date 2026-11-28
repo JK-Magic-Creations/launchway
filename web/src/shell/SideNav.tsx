@@ -7,7 +7,7 @@ import { section, tabOn, visibleTabs, type Ctx, type SectionId } from "../nav/mo
 export function SideNav({ ctx, area, path }: { ctx: Ctx; area: SectionId | null; path: string }) {
   if (!area) return null;
   const s = section(area);
-  const tabs = visibleTabs(s, ctx);
+  const tabs = visibleTabs(s, ctx).filter((t) => !t.soon); // a page not built yet is not offered
   if (tabs.length < 2) return null;
   const on = tabOn(path);
   const waiting = ctx.facts.approvals;

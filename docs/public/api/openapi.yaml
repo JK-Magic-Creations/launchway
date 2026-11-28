@@ -3326,6 +3326,124 @@ paths:
                 - connections
             x-launchway-access: admin
             x-launchway-audit: connection.create
+    /api/v1/dashboard/widgets:
+        get:
+            description: 'Lists the widgets a Home dashboard holds: each one''s id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard.'
+            operationId: get_api_v1_dashboard_widgets
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Lists the widgets a Home dashboard holds: each one''s id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard.'
+            tags:
+                - dashboard
+            x-launchway-access: signed-in
+    /api/v1/dashboards/roles/{role}:
+        delete:
+            description: Puts a role's default back to the built-in one.
+            operationId: delete_api_v1_dashboards_roles_role
+            parameters:
+                - in: path
+                  name: role
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Puts a role's default back to the built-in one.
+            tags:
+                - dashboards
+            x-launchway-access: admin
+            x-launchway-audit: dashboard.role.reset
+        get:
+            description: The default dashboard of a role, and the built-in one it started from.
+            operationId: get_api_v1_dashboards_roles_role
+            parameters:
+                - in: path
+                  name: role
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The default dashboard of a role, and the built-in one it started from.
+            tags:
+                - dashboards
+            x-launchway-access: admin
+        put:
+            description: Sets the default dashboard of a role, checked like a person's own.
+            operationId: put_api_v1_dashboards_roles_role
+            parameters:
+                - in: path
+                  name: role
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Sets the default dashboard of a role, checked like a person's own.
+            tags:
+                - dashboards
+            x-launchway-access: admin
+            x-launchway-audit: dashboard.role.set
     /api/v1/deployments:
         get:
             description: 'Deployments, newest first: ?environment=, ?project=, ?service=, ?limit=.'
@@ -5264,6 +5382,79 @@ paths:
             tags:
                 - me
             x-launchway-access: signed-in
+    /api/v1/me/dashboard:
+        delete:
+            description: Takes the caller back to the default of their role.
+            operationId: delete_api_v1_me_dashboard
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Takes the caller back to the default of their role.
+            tags:
+                - me
+            x-launchway-access: signed-in
+            x-launchway-audit: prefs.dashboard.reset
+        get:
+            description: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator).'
+            operationId: get_api_v1_me_dashboard
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator).'
+            tags:
+                - me
+            x-launchway-access: signed-in
+        put:
+            description: Saves the caller's own arrangement, {"widgets":[{"id","size","scope"}]}; known widgets only, each once, at most 24, with a size and scope the widget supports.
+            operationId: put_api_v1_me_dashboard
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Saves the caller's own arrangement, {"widgets":[{"id","size","scope"}]}; known widgets only, each once, at most 24, with a size and scope the widget supports.
+            tags:
+                - me
+            x-launchway-access: signed-in
+            x-launchway-audit: prefs.dashboard.set
     /api/v1/me/favorites:
         post:
             description: 'Adds or removes a favorite for the caller: {"item":"project:<name>" or "repository:<path>","on":true}.'

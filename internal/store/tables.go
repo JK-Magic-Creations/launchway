@@ -67,6 +67,7 @@ var Tables = []Table{
 	{Name: "local_recovery_codes", Class: Scoped},
 	{Name: "memberships", Class: Scoped},
 	{Name: "service_accounts", Class: Scoped},
+	{Name: "dashboard_layouts", Class: Scoped},
 
 	// Base: the inventory of Projects (schemas 77 to 79).
 	{Name: "business_applications", Class: Scoped},

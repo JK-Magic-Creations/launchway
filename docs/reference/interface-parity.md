@@ -131,6 +131,10 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/v1/connections` | `add_connection` | `repos connection add` | — | equal |
 | `POST /api/v1/connections/token` | — | `repos connection add` | — | exempt: pasting a token into a browser form is a human convenience; scripts and agents give a credential reference (an environment variable or file) with the same connection add |
 | `DELETE /api/v1/connections/{name}` | `remove_connection` | `repos connection remove` | — | equal |
+| `GET /api/v1/dashboard/widgets` | `dashboard` | `dashboard` | — | equal |
+| `DELETE /api/v1/dashboards/roles/{role}` | `dashboard` | `dashboard` | — | equal |
+| `GET /api/v1/dashboards/roles/{role}` | `dashboard` | `dashboard` | — | equal |
+| `PUT /api/v1/dashboards/roles/{role}` | `dashboard` | `dashboard` | — | equal |
 | `GET /api/v1/deployments` | `get_deployments` | — | — | gap: launchway has no deployments command yet |
 | `GET /api/v1/encryption` | `get_encryption_status` | `encryption status` | — | exempt: a read-only report of the root key and sealing progress; nothing to configure, since the root key is a bootstrap setting held outside the database |
 | `GET /api/v1/encryption/root-key-copy` | — | — | — | exempt: whether a recovery copy of the root key was taken is shown in the browser guide; the audit trail records it for every interface |
@@ -207,6 +211,9 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/mail` | `get_mail_status` | `notices mail` | `the mail section of launchway_installation` | equal |
 | `POST /api/v1/mail/test` | `send_test_mail` | `notices mail-test` | `not needed by terraform` | equal |
 | `GET /api/v1/me` | — | — | — | exempt: the caller's own identity: the token is the credential for MCP and the CLI |
+| `DELETE /api/v1/me/dashboard` | `dashboard` | `dashboard` | — | equal |
+| `GET /api/v1/me/dashboard` | `dashboard` | `dashboard` | — | equal |
+| `PUT /api/v1/me/dashboard` | `dashboard` | `dashboard` | — | equal |
 | `POST /api/v1/me/favorites` | — | — | — | exempt: a person's own favorites; a token or agent has no pages |
 | `DELETE /api/v1/me/layouts` | — | — | — | exempt: a person's own arrangement of the pages they look at; a token or agent has no pages |
 | `DELETE /api/v1/me/layouts/{page}` | — | — | — | exempt: a person's own arrangement of the pages they look at; a token or agent has no pages |

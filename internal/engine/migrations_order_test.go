@@ -93,7 +93,7 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 		schemaSourceAdapters,
 		schemaHistory,
 		schemaAuditChain,
-		schemaStandIn76,
+		schemaDashboards,
 		schemaInventory,
 		schemaCMDBConnection,
 		schemaChangesIncidents}
