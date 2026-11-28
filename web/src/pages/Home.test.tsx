@@ -49,7 +49,7 @@ describe("Home as a grid of widgets", () => {
   it("draws the widgets of the person's layout, in order, with no Guide column and no old sections", async () => {
     render(<Home me={me({ admin: false })} />);
     expect(await screen.findByRole("heading", { level: 2, name: /Needs you/ })).toBeInTheDocument();
-    expect(titles()).toEqual(["Needs you", "Clearances waiting on me", "Failed Sorties"]);
+    expect(titles()).toEqual(["Needs you", "Clearances waiting on me", "Failed Flights"]);
     expect(screen.queryByText(/By category|Explore|Pick up where you left off/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Add a (Flight|Squadron)/ })).toBeNull();
   });
@@ -58,7 +58,7 @@ describe("Home as a grid of widgets", () => {
     const user = userEvent.setup();
     render(<Home me={me({ admin: false })} />);
     const needs = (await screen.findByRole("heading", { level: 2, name: /Needs you/ })).closest("section") as HTMLElement;
-    expect(await within(needs).findByText(/Sortie #7 of shop-api failed on main/)).toBeInTheDocument();
+    expect(await within(needs).findByText(/#7 of shop-api failed on main/)).toBeInTheDocument();
     await user.selectOptions(within(needs).getByRole("combobox", { name: /What Needs you shows/ }), "all");
     await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/home?view=all")).toBe(true));
     await waitFor(() => expect(saved().at(-1)?.body).toMatchObject({ widgets: [{ id: "needs", scope: "all" }, { id: "clearances" }, { id: "failed" }] }));
@@ -77,10 +77,10 @@ describe("Home as a grid of widgets", () => {
     const card = screen.getByRole("heading", { level: 2, name: /Needs you/ }).closest("section") as HTMLElement;
     card.focus();
     await user.keyboard("{ArrowRight}");
-    expect(titles()).toEqual(["Clearances waiting on me", "Needs you", "Failed Sorties"]);
+    expect(titles()).toEqual(["Clearances waiting on me", "Needs you", "Failed Flights"]);
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: /Needs you/ }).closest("section"));
 
-    await user.click(screen.getByRole("button", { name: "Remove Failed Sorties" }));
+    await user.click(screen.getByRole("button", { name: "Remove Failed Flights" }));
     expect(titles()).toEqual(["Clearances waiting on me", "Needs you"]);
 
     await user.click(screen.getByRole("button", { name: /Add widget/ }));
@@ -91,7 +91,7 @@ describe("Home as a grid of widgets", () => {
     await waitFor(() => expect(saved().at(-1)?.body).toMatchObject({ widgets: [{ id: "clearances" }, { id: "needs", size: "l" }, { id: "activity" }] }));
 
     await user.click(screen.getByRole("button", { name: "Reset to my role's default" }));
-    await waitFor(() => expect(titles()).toEqual(["Needs you", "Clearances waiting on me", "Failed Sorties"]));
+    await waitFor(() => expect(titles()).toEqual(["Needs you", "Clearances waiting on me", "Failed Flights"]));
     expect(calls.some((c) => c.method === "DELETE")).toBe(true);
   });
 
@@ -100,7 +100,7 @@ describe("Home as a grid of widgets", () => {
     render(<Home me={me({ admin: false })} />);
     await screen.findByRole("heading", { level: 2, name: /Needs you/ });
     await user.click(screen.getByRole("button", { name: /Customize/ }));
-    await user.click(screen.getByRole("button", { name: "Remove Failed Sorties" }));
+    await user.click(screen.getByRole("button", { name: "Remove Failed Flights" }));
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(saved().at(-1)?.body).toMatchObject({ widgets: [{ id: "needs" }, { id: "clearances" }] });
     expect(saved().filter((c) => c.path.includes("/dashboards/roles"))).toHaveLength(0);

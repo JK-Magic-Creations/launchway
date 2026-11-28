@@ -15,7 +15,7 @@ describe("the sidebar", () => {
   it("groups the areas in the order of a change's journey, and hides the pages that are not built", () => {
     nav();
     const names = screen.getAllByRole("link").map((a) => a.textContent?.replace(/\d+ waiting.*/, ""));
-    expect(names).toEqual(["Launchway", "Tower", "Squadrons", "Repositories", "Pipelines", "Sorties", "Clearances", "Launches", "Depot", "Work", "Insights", "Activity", "Library", "Access", "Settings", "Flight school"]);
+    expect(names).toEqual(["Launchway", "Home", "Projects", "Repositories", "Pipelines", "Flights", "Clearances", "Launches", "Artifacts", "Work", "Insights", "Activity", "Library", "Access", "Settings", "Learn"]);
     expect(screen.queryByRole("link", { name: /Radar|Changes|Traffic/ })).toBeNull();
     expect(screen.getByText("Plan and measure")).toBeInTheDocument();
   });
@@ -23,7 +23,7 @@ describe("the sidebar", () => {
     nav("/activity/approvals", { approvals: 2 });
     expect(screen.getByRole("link", { name: /Clearances/ })).toHaveAttribute("aria-current", "page");
     expect(screen.getByLabelText("2 waiting on you")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sorties" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Flights" })).not.toHaveAttribute("aria-current");
   });
   it("keeps every link named when folded to icons", () => {
     nav("/", {}, { collapsed: true });
@@ -32,14 +32,14 @@ describe("the sidebar", () => {
   });
   it("shows the person and the role at the bottom", () => {
     nav();
-    expect(screen.getByText("Commander")).toBeInTheDocument();
+    expect(screen.getByText("Owner")).toBeInTheDocument();
   });
 });
 
 describe("the phone's bottom bar", () => {
   it("has the main places and the menu", () => {
     render(<TabBar ctx={ctx()} path="/" needs={0} onMenu={() => {}} />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Tower", "Sorties", "Clearances", "Launches"]);
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Flights", "Clearances", "Launches"]);
     expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
   });
 });
@@ -47,7 +47,7 @@ describe("the phone's bottom bar", () => {
 describe("the left column", () => {
   it("shows an area's pages with the current one marked", () => {
     render(<SideNav ctx={ctx({ applications: 1 })} area="deployments" path="/deployments/applications/x" />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Airfields", "Releases", "Applications"]);
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Environments", "Releases", "Applications"]);
     expect(screen.getByRole("link", { name: "Applications" })).toHaveAttribute("aria-current", "page");
   });
   it("does not offer the pages that are not built yet", () => {
