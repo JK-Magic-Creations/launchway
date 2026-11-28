@@ -4,18 +4,20 @@ import { Icon, type IconName } from "./Icon";
 import { statusLabel } from "../components/ui";
 
 /** The states the design knows. A state is a shape, a colour and a word, never colour alone. */
-export type State = "ok" | "bad" | "warn" | "wait" | "run" | "hold" | "idle" | "skip";
+export type State = "ok" | "bad" | "warn" | "wait" | "run" | "hold" | "idle" | "skip" | "cancel";
 
-const WORD: Record<State, string> = {
-  ok: "Passed", bad: "Failed", warn: "Needs a look", wait: "Waiting for a person", run: "Running", hold: "Queued: waiting for a runner", idle: "Not started", skip: "Skipped",
-};
+/** The disc's word: the shared status vocabulary (statusLabel) for the states a Flight or a step has, so the disc and the text beside it agree. */
+const word = (s: State): string => ({
+  ok: statusLabel("succeeded"), bad: statusLabel("failed"), warn: "Needs a look", wait: `${statusLabel("waiting")} for a person`, run: statusLabel("running"),
+  hold: `${statusLabel("queued")}: waiting for a runner`, idle: "Not started", skip: statusLabel("skipped"), cancel: statusLabel("canceled"),
+})[s];
 const GLYPH: Partial<Record<State, IconName>> = { ok: "check", bad: "x", warn: "alert", wait: "pause", hold: "clock" };
 
 /** Status is the small disc: a check, a cross, pause bars, a spinning arc, a dashed ring or a plain ring. */
 export function Status({ state, size, label }: { state: State; size?: "l"; label?: string }) {
   const g = GLYPH[state];
   return (
-    <span className={["st", state === "hold" ? "idle hold" : state, size].filter(Boolean).join(" ")} role="img" aria-label={label ?? (state === "run" ? statusLabel("running") : WORD[state])}>
+    <span className={["st", state === "hold" ? "idle hold" : state, size].filter(Boolean).join(" ")} role="img" aria-label={label ?? word(state)}>
       {g && <Icon name={g} />}
     </span>
   );
@@ -30,7 +32,8 @@ export function stateOf(s: StepStatus | RunStatus): State {
     case "failed": return "bad";
     case "running": case "leased": return "run";
     case "waiting": return "wait";
-    case "skipped": case "canceled": return "skip";
+    case "skipped": return "skip";
+    case "canceled": return "cancel";
     default: return "idle";
   }
 }
@@ -59,5 +62,5 @@ export function Chip({ tone, icon, children }: { tone?: Tone; icon?: IconName; c
 export function StateChip({ state, children }: { state: State; children?: ReactNode }) {
   const tone: Tone | undefined = state === "ok" ? "ok" : state === "bad" ? "bad" : state === "wait" || state === "warn" ? "warn" : state === "run" ? "run" : undefined;
   const icon: IconName | undefined = GLYPH[state];
-  return <Chip tone={tone} icon={icon}>{children ?? WORD[state]}</Chip>;
+  return <Chip tone={tone} icon={icon}>{children ?? word(state)}</Chip>;
 }

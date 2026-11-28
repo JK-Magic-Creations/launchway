@@ -59,7 +59,7 @@ export function LaunchLine({ stations, big, compact, selected, onSelect, label }
   );
 }
 
-const WORDS: Record<State, string> = { ok: "passed", bad: "failed", warn: "needs a look", wait: "waiting for a person", run: "running", hold: "holding, waiting for a runner", idle: "not yet", skip: "skipped" };
+const WORDS: Record<State, string> = { ok: "passed", bad: "failed", warn: "needs a look", wait: "waiting for a person", run: "running", hold: "holding, waiting for a runner", idle: "not yet", cancel: "canceled", skip: "skipped" };
 
 function pin(state: State) {
   switch (state) {
