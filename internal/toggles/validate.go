@@ -178,7 +178,8 @@ func checkServe(t ValueType, s Serve) error {
 	return nil
 }
 
-func validAttr(a string) bool { return a != "" && len(a) <= 64 && !strings.ContainsAny(a, " \t\n") }
+// validAttr: no spaces, and no dot: flagd reads a dotted name as a path into nested values.
+func validAttr(a string) bool { return a != "" && len(a) <= 64 && !strings.ContainsAny(a, " \t\n.") }
 
 func checkClauses(cs []Clause) error {
 	if len(cs) > MaxClauses {

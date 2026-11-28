@@ -81,6 +81,7 @@ type Server struct {
 	Variables      *settings.VariableService // variables set at levels (schema 29)
 	Releases       ReleaseOptions            // see releases.go
 	Toggles        *togglestore.Service      // feature toggles (schema 41); nil: off
+	configParts                              // application configuration and the OpenFeature routes (appconfig.go)
 	Secrets        *secretsService           // seals the stored secrets under the root key (see secret_store.go); nil: made on first use, without a root key
 	sealerMu       sync.Mutex
 	sealer         *auth.Sealer     // seals the state of sign-ins in progress

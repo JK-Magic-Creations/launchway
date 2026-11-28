@@ -507,6 +507,7 @@ Kubernetes API with its own identity, and runs no other steps. Its token must be
 | `deploy.targets.<name>.applications[].projects` | list of patterns | required | Repositories a rule allows |
 | `deploy.targets.<name>.applications[].names` | list of patterns | required | Applications they may launch. At least one rule is required |
 | `deploy.targets.<name>.rollout_namespaces` | list | none | Namespaces whose Argo Rollouts rollouts deploy steps may watch |
+| `deploy.targets.<name>.config_namespaces` | list | none | Namespaces where the runner may write the ConfigMaps Launchway owns (application configuration) and roll the workloads that read them; none: it delivers no configuration. See [Configuration and feature toggles](../guide/configuration-and-toggles.md) |
 | `deploy.targets.<name>.refresh` | boolean | `true` | Ask Argo CD to look at the repository at once after a commit (the refresh annotation). Needs patch on the Application; without it, skipped with a note in the log |
 | `deploy.targets.<name>.inspect.read` | boolean | `false` | Let the runner show the live tree of a delivery's objects and their manifests (names and keys of Secrets only), in `rollout_namespaces`. The cluster rights come from the chart value `delivery.deployRunner.rbac.inspect.read` |
 | `deploy.targets.<name>.inspect.logs` | boolean | `false` | Let it read the logs of those pods, with secrets masked. Needs `inspect.read` |

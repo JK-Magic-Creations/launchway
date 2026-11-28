@@ -794,6 +794,27 @@ A toggle is a value an application reads at run time, so that a feature can be t
 | `POST /api/v1/projects/{name}/toggle-keys` | `project-operator` | `toggle.key_create` | Makes an SDK key: `{environment, kind (server or client), name, origins}`. Needs the admin role. The key's text is in `key`, shown once. |
 | `POST /api/v1/projects/{name}/toggle-keys/{id}/rotate` | `project-operator` | `toggle.key_rotate` | Makes a new key like the old one: `{overlap_hours}`; the old one works until then (default 24 h). Needs the admin role. |
 | `DELETE /api/v1/projects/{name}/toggle-keys/{id}` | `project-operator` | `toggle.key_revoke` | Ends a key at once. Needs the admin role. |
+| `GET /api/v1/projects/{name}/applications/{service}/config` | `project-viewer` | — | An application's settings (type, mode, rules, safe value) and, with `?environment=` (and `?zone=`), each one's value there with the rule that decided it; changes waiting for approval. |
+| `PUT /api/v1/projects/{name}/applications/{service}/config/settings/{setting}` | `project-operator` | `config.define` | Makes or changes a setting: `{type (string, number, bool, json, duration, secret), mode (static or live), description, rules, safe, reason}`. A secret holds a reference, never the secret. |
+| `DELETE /api/v1/projects/{name}/applications/{service}/config/settings/{setting}` | `project-operator` | `config.undefine` | Removes a setting and its values (`?reason=` required); refused while a protected environment has a value. |
+| `PUT /api/v1/projects/{name}/applications/{service}/config/values/{setting}` | `project-operator` | `config.set` | Sets or unsets a value: `{environment, zone, owner (application or repository), value, unset, reason}`. Checked against the rules. `202` and `waiting` when a protected environment holds an advance for approval. |
+| `POST /api/v1/projects/{name}/applications/{service}/config/retreat/{setting}` | `project-operator` | `config.retreat` | Takes a value back to its safe value, or the one before its last change: `{environment, zone, reason}`. Never held for approval; always recorded. |
+| `GET /api/v1/projects/{name}/applications/{service}/config/explain/{setting}` | `project-viewer` | — | Why a setting has its value in `?environment=` (and `?zone=`): the winning layer, the ones it shadowed, and the rule in one sentence. |
+| `GET /api/v1/projects/{name}/applications/{service}/config/compare` | `project-viewer` | — | What differs between `?from=` and `?to=` environments. |
+| `GET /api/v1/projects/{name}/applications/{service}/config/history` | `project-viewer` | — | Changes, newest first (`?setting=`, `?environment=`, `?limit=`): who, why, how, before and after, retreat, change record. |
+| `POST /api/v1/projects/{name}/applications/{service}/config/import` | `project-operator` | `config.import` | `{environment, zone, format (env or configmap), text, apply, live, reason}` plans an import, or with `apply` makes it. Names that look like secrets are never imported as values. |
+| `GET /api/v1/projects/{name}/applications/{service}/config/render` | `project-viewer` | — | The static settings as a file: `?environment=`, `?zone=`, `?format=` (env, properties, json, yaml); `{format, hash, body, step}` with a step template; `?raw=1` gives only the file. |
+| `GET /api/v1/projects/{name}/applications/{service}/config/delivery` | `project-viewer` | — | Where the static settings are delivered, the state of each delivery, whether it is behind, and the drift the runner found. |
+| `PUT /api/v1/projects/{name}/applications/{service}/config/delivery` | `project-operator` | `config.delivery_set` | Says how an environment receives them: `{environment, zone, spec: {runtime, kubernetes, host, serverless}}`. |
+| `GET /api/v1/projects/{name}/applications/{service}/config/keys` | `project-operator` | — | The application keys (`?environment=`): name, prefix, expiry, last use. Never a secret. |
+| `POST /api/v1/projects/{name}/applications/{service}/config/keys` | `project-operator` | `config.key_create` | Makes a key for OFREP and flagd: `{environment, name, kind (server, the default, or client)}`. A server key is refused a request with an `Origin` header; a client key sees only client-visible toggles. The key's text is in `key`, shown once; only its hash is kept. |
+| `POST /api/v1/projects/{name}/applications/{service}/config/keys/{id}/rotate` | `project-operator` | `config.key_rotate` | Makes a new key like the old one: `{overlap_hours}`; the old one works until then (default 24 h). |
+| `DELETE /api/v1/projects/{name}/applications/{service}/config/keys/{id}` | `project-operator` | `config.key_revoke` | Ends a key at once. |
+| `GET /api/v1/projects/{name}/config-changes` | `project-viewer` | — | The configuration changes of the Repository that wait for approval. |
+| `POST /api/v1/projects/{name}/config-changes/{id}/approve` | `project-operator` | `config.approve` | Approves a waiting change (not by the person who asked, with the operator role in that environment); with enough approvals it is made. |
+| `POST /api/v1/projects/{name}/config-changes/{id}/reject` | `project-operator` | `config.reject` | Turns a waiting change down: `{comment}`. |
+| `POST /api/v1/projects/{name}/config-changes/{id}/withdraw` | `project-operator` | `config.withdraw` | Takes back a change you asked for that still waits. |
+| `POST /api/v1/projects/{name}/config-changes/{id}/revert` | `project-operator` | `config.revert` | Goes back over an applied change: `{comment}` is the reason. A retreat: never held. |
 | `GET /api/v1/projects/{name}/toggle-file` | `project-viewer` | — | The Repository's own toggles and segments as a YAML file (`file`), conventionally `.launchway/toggles.yaml`. |
 | `POST /api/v1/projects/{name}/toggle-plan` | `project-viewer` | `toggle.plan` | How a file differs from the live state: `{file}`. `drift` lists `add`, `change` and `only_live`. Changes nothing. |
 | `POST /api/v1/projects/{name}/toggle-apply` | `project-operator` | `toggle.apply` | Makes the live state match the file: `{file, reason, origin}`. Each change goes through the safeguards; those that need approval wait (`waiting`). Never removes what the file leaves out. |
@@ -807,6 +828,12 @@ The routes for applications, which prove themselves with an SDK key (`Authorizat
 | `POST /api/sdk/v1/evaluate` | `public` | — | With a client or server key: `{context, toggles}` answers `{values: {key: {value, reason}}}`. A client key gets client-visible toggles only, never a rule, and only from the websites it names. |
 | `OPTIONS /api/sdk/v1/evaluate` | `public` | — | The preflight of a browser's request; carries no key. |
 | `POST /api/sdk/v1/telemetry` | `public` | — | With a server key: `{counts: [{toggle, value, reason, count}]}`, aggregated evaluation counts. No context. |
+| `GET /ofrep/v1/configuration` | `public` | — | What the OpenFeature Remote Evaluation Protocol server supports. |
+| `POST /ofrep/v1/evaluate/flags/{key}` | `public` | — | OFREP: one flag for `{context}` (`targetingKey` and attributes); `{key, value, reason, variant, metadata}`, or `404` `FLAG_NOT_FOUND`, `400` `TARGETING_KEY_MISSING`, `INVALID_CONTEXT` or `PARSE_ERROR`. A live setting is the flag `config.<name>`. Key: `Authorization: Bearer lwc_...` (an application key) or a toggle SDK key. |
+| `POST /ofrep/v1/evaluate/flags` | `public` | — | OFREP: every flag the key may see, in key order, with `ETag`; `304` for a matching `If-None-Match`. |
+| `OPTIONS /ofrep/v1/evaluate/flags` | `public` | — | The preflight of a browser's request; carries no key. |
+| `OPTIONS /ofrep/v1/evaluate/flags/{key}` | `public` | — | The preflight of a browser's request; carries no key. |
+| `GET /flagd/v1/flags` | `public` | — | The flags as flagd's flag definitions (`?zone=`), with `ETag`; for flagd's HTTP sync source and providers that read a flagd file. Same keys as OFREP. |
 
 ## Repositories (Git hosting)
 
@@ -1389,6 +1416,8 @@ In outline, a runner long-polls for work (`lease`), says the step started (`star
 | `POST /api/runner/v1/deploy/observe` | `runner` | — | A launch runner reports what it observes of them. |
 | `POST /api/runner/v1/deploy/commands` | `runner` | — | A launch runner waits for people's deployment commands. |
 | `POST /api/runner/v1/deploy/command-done` | `runner` | — | A launch runner reports how a command went. |
+| `POST /api/runner/v1/deploy/config-jobs` | `runner` | — | A deploy runner asks for application configuration to deliver to one of its targets, or, with none waiting, for a look at what a cluster holds (to find drift); `204` when there is none. |
+| `POST /api/runner/v1/deploy/config-done` | `runner` | — | A deploy runner reports a delivery (or a look) and what the cluster holds. |
 | `POST /api/runner/v1/deploy/verify/lease` | `runner` | — | A launch runner waits for a verification of its targets to run. |
 | `POST /api/runner/v1/deploy/pull-request` | `runner` | — | A launch runner opens, or asks about, the pull request of a deployment that writes back by pull request, with the launch credential the server gave it for that deployment. |
 | `POST /api/runner/v1/deploy/verify/interval` | `runner` | — | A launch runner reports one interval's readings of a verification; the answer says whether to go on. |
