@@ -1962,6 +1962,29 @@ func nonEmpty(s, fallback string) string {
 	return s
 }
 
+// sweepFacts says whether any step is queued, and which runners hold a lease (one statement).
+// When the database cannot be read it says yes and nothing is known of the runners.
+func (e *Engine) sweepFacts() (busy map[string]bool, queued bool) {
+	rows, err := e.db.Query(`SELECT DISTINCT l.runner FROM (SELECT 1 AS one) x LEFT JOIN leases l ON 1 = 1
+		WHERE EXISTS (SELECT 1 FROM steps WHERE status = 'queued')`)
+	if err != nil {
+		return nil, true
+	}
+	defer rows.Close()
+	busy = map[string]bool{}
+	for rows.Next() {
+		queued = true
+		var id sql.NullString
+		if rows.Scan(&id) == nil && id.Valid {
+			busy[id.String] = true
+		}
+	}
+	if rows.Err() != nil {
+		return nil, true
+	}
+	return busy, queued
+}
+
 // touchRunner records that a runner is alive and what it says it is.
 func (e *Engine) touchRunner(r RunnerInfo) {
 	if r.ID == "" {

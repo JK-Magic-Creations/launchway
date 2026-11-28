@@ -23,9 +23,6 @@ type wakeHint struct {
 // wakeHint describes the steps this command queued.
 func (c *cmd) wakeHint() *wakeHint {
 	h := &wakeHint{Holder: c.st.Runner, Project: c.st.Project, Event: c.st.Trigger.Event}
-	if sel := c.st.Pipeline.Runner; sel != nil {
-		h.Pool, h.Labels = sel.Pool, sel.Labels
-	}
 	for _, ev := range c.events {
 		if ev.Type != StepQueued {
 			continue
@@ -34,6 +31,10 @@ func (c *cmd) wakeHint() *wakeHint {
 		if def := c.st.Pipeline.Step(ev.Data.Step); def == nil || def.HasOwnRunner() || def.IsAI() {
 			h.Any = true
 		}
+	}
+	if sel := c.st.Pipeline.Runner; sel != nil && !h.Any {
+		// A step with a runner of its own is matched on its own selector, not the run's.
+		h.Pool, h.Labels = sel.Pool, sel.Labels
 	}
 	h.N = max(h.N, 1)
 	return h

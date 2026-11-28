@@ -75,7 +75,7 @@ func TestLeaseWakeIsNotLost(t *testing.T) {
 func TestWakeBeforeSleepIsKept(t *testing.T) {
 	e, _ := newEngine(t)
 	w := register(e, runner)
-	e.leases.wakeOnePerKind()
+	e.leases.wakeOnePerKind(nil)
 	select {
 	case <-w.ch:
 	default:
@@ -174,7 +174,7 @@ func TestSweepWakesOneOfEachKind(t *testing.T) {
 	x1, x2 := RunnerInfo{ID: "x1", Features: "a"}, RunnerInfo{ID: "x2", Features: "a"}
 	y := RunnerInfo{ID: "y", Features: "b"}
 	w1, w2, w3 := register(e, x1), register(e, x2), register(e, y)
-	e.leases.wakeOnePerKind()
+	e.leases.wakeOnePerKind(nil)
 	if got := wokenOf(e, w1, w2, w3); !got[0] || got[1] || !got[2] {
 		t.Fatalf("woken %v", got)
 	}

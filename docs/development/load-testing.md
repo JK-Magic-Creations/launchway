@@ -128,10 +128,10 @@ Machine: a laptop, SQLite, the server and the harness on the same cores, so read
 
 Before, every queued step woke every waiting Station, and each ran the lease queries again. After, a queued step wakes only as many Stations as there are new steps, only those that may take them (the holder of a held run, otherwise the longest-waiting Station of a kind that the pool, labels and accept rules allow); a woken Station that finds nothing passes the wake on three times at most; and a sweep every two seconds wakes one Station of each kind, which covers work queued on another server and holders that have gone.
 
-| Stations | Statements per step (before / after) | Server CPU, % of one core (before / after) | Start to first step p50 (before / after) | p95 (before / after) |
-|---|---|---|---|---|
-| 25 | 120 / 104 | 75 / 62 | 550 ms / 376 ms | 3382 ms / 3265 ms |
-| 50 | 172 / 79 | 181 / 83 | 767 ms / 324 ms | 1331 ms / 588 ms |
-| 200 | 398 / 85 | 403 / 98 | 1702 ms / 320 ms | 2972 ms / 620 ms |
+| Stations | Statements per step (before / after) | Server CPU, % of one core (before / after) | Start to first step p50 (before / after) | p95 (before / after) | p99 (before / after) |
+|---|---|---|---|---|---|
+| 25 | 120 / 108 | 75 / 85 | 550 ms / 486 ms | 3382 ms / 3364 ms | 3443 ms / 3416 ms |
+| 50 | 172 / 102 | 181 / 133 | 767 ms / 484 ms | 1331 ms / 893 ms | 1377 ms / 925 ms |
+| 200 | 398 / 108 | 403 / 156 | 1702 ms / 436 ms | 2972 ms / 884 ms | 3081 ms / 916 ms |
 
-The database cost of a step no longer grows with the number of Stations. At 25 Stations the p95 is the wait for a free Station (40 Sorties of five steps on 25 Stations), not the server. Single runs, not averages; the shape is what counts.
+The "after" column is the final version: the sweep prefers idle Stations and passes its wake on, wakes go to idle Stations first, and a wake lost with a disconnected client is passed on. The statements per step are flat (the sweep adds a constant few), and the CPU figures are noisier than the rest because the laptop was shared with other work during these runs. The database cost of a step does not grow with the number of Stations. At 25 Stations the p95 is the wait for a free Station (40 Sorties of five steps on 25 Stations), not the server. Single runs, not averages; the shape is what counts.

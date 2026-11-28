@@ -19,7 +19,7 @@ func (e *Engine) broadcast() {
 // deploy polls all look, and one waiting Station of each kind looks.
 func (e *Engine) notify() {
 	e.broadcast()
-	e.leases.wakeOnePerKind()
+	e.leases.wakeOnePerKind(nil)
 }
 
 // notifyQueued is notify for steps a command has just queued, which it can
@@ -33,7 +33,7 @@ func (e *Engine) notifyQueued(c *cmd) {
 // hint (an older server sent none) wakes one Station of each kind.
 func (e *Engine) wakeLeases(h *wakeHint) {
 	if h == nil {
-		e.leases.wakeOnePerKind()
+		e.leases.wakeOnePerKind(nil)
 		return
 	}
 	e.leases.wakeFor(e, *h, leaseHops)

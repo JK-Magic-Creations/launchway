@@ -3,7 +3,12 @@ package engine
 import (
 	"container/list"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -33,6 +38,11 @@ import (
 // wake on.
 const leaseHops = 3
 
+// leaseScan is how many waiters of a group are looked at to find an idle one.
+const leaseScan = 64
+
+// leaseTicket is what a wake carries: who may take the work (nil for a
+// sweep, which carries no hint) and how many more times to pass it on.
 type leaseTicket struct {
 	hint *wakeHint
 	hops int
@@ -54,11 +64,26 @@ type leaseWaiters struct {
 	groups   map[string]*list.List
 	byRunner map[string]map[*leaseWaiter]struct{}
 	n        int
-	sweeper  sync.Once
+	// busy is the runners known to hold a lease: the sweep reads it from the database, and a Station
+	// that was just given a step is added at once. It only orders the waiters (idle ones first); a
+	// stale entry costs a little time and never excludes a Station.
+	busy    map[string]bool
+	sweeper sync.Once
 }
 
+// leaseSignature names the group a waiter is in: Stations the lease query treats alike. It covers
+// everything a refusal depends on, and an accept: section however long it is.
 func leaseSignature(r RunnerInfo) string {
-	return fmt.Sprintf("%s|%s|%s|%v|%s|%s", runnerPoolName(r), r.Auth, r.Features, r.Labels, encodeAccept(r), r.Kind)
+	labels := slices.Clone(r.Labels)
+	slices.Sort(labels)
+	feats := strings.Fields(r.Features)
+	slices.Sort(feats)
+	acc, _ := json.Marshal(r.Accept)
+	if len(acc) > 64 {
+		sum := sha256.Sum256(acc)
+		acc = sum[:]
+	}
+	return fmt.Sprintf("%s|%s|%s|%v|%x|%s", runnerPoolName(r), r.Auth, strings.Join(feats, " "), labels, acc, r.Kind)
 }
 
 func (l *leaseWaiters) add(w *leaseWaiter) {
@@ -86,10 +111,16 @@ func (l *leaseWaiters) addLocked(w *leaseWaiter) {
 	l.n++
 }
 
-func (l *leaseWaiters) remove(w *leaseWaiter) {
+// remove takes a waiter out when its Lease call ends. If it had been woken and has not looked
+// (its client went away, say), the wake goes to another waiter, so that it is not lost.
+func (l *leaseWaiters) remove(e *Engine, w *leaseWaiter) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.removeLocked(w)
+	if w.woken {
+		w.woken = false
+		l.passOn(e, w, w.tk, 1)
+	}
 }
 
 func (l *leaseWaiters) removeLocked(w *leaseWaiter) {
@@ -120,23 +151,37 @@ func (l *leaseWaiters) signal(w *leaseWaiter, tk leaseTicket) {
 	}
 }
 
-// frontOf returns the longest-waiting waiter of a group that is not already woken.
-func frontOf(g *list.List) *leaseWaiter {
-	for el := g.Front(); el != nil; el = el.Next() {
-		if w := el.Value.(*leaseWaiter); !w.woken {
+// pick returns the waiter of a group to wake: the longest-waiting one that is not woken already
+// and is not known to be busy, else the longest-waiting one that is not woken; never skip.
+func (l *leaseWaiters) pick(g *list.List, skip *leaseWaiter) *leaseWaiter {
+	var first *leaseWaiter
+	i := 0
+	for el := g.Front(); el != nil && i < leaseScan; el, i = el.Next(), i+1 {
+		w := el.Value.(*leaseWaiter)
+		if w.woken || w == skip {
+			continue
+		}
+		if !l.busy[w.info.ID] {
 			return w
 		}
+		if first == nil {
+			first = w
+		}
 	}
-	return nil
+	return first
 }
 
-// wakeOnePerKind wakes the longest-waiting Station of each group.
-func (l *leaseWaiters) wakeOnePerKind() {
+// wakeOnePerKind wakes one Station of each group, idle ones first. busy, if not nil, replaces what
+// is known of which runners hold a lease.
+func (l *leaseWaiters) wakeOnePerKind(busy map[string]bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if busy != nil {
+		l.busy = busy
+	}
 	for _, g := range l.groups {
-		if w := frontOf(g); w != nil {
-			l.signal(w, leaseTicket{})
+		if w := l.pick(g, nil); w != nil {
+			l.signal(w, leaseTicket{nil, leaseHops})
 		}
 	}
 }
@@ -145,16 +190,17 @@ func (l *leaseWaiters) wakeOnePerKind() {
 func (l *leaseWaiters) wakeFor(e *Engine, h wakeHint, hops int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.wakeLocked(e, h, hops, h.N)
+	l.wakeLocked(e, h, hops, h.N, nil)
 }
 
-func (l *leaseWaiters) wakeLocked(e *Engine, h wakeHint, hops, n int) {
+func (l *leaseWaiters) wakeLocked(e *Engine, h wakeHint, hops, n int, skip *leaseWaiter) {
+	n = min(n, l.n)
 	if h.Holder != "" {
 		for w := range l.byRunner[h.Holder] {
 			if n == 0 {
 				break
 			}
-			if !w.woken {
+			if !w.woken && w != skip {
 				l.signal(w, leaseTicket{&h, hops})
 				n--
 			}
@@ -163,23 +209,51 @@ func (l *leaseWaiters) wakeLocked(e *Engine, h wakeHint, hops, n int) {
 			return // no other runner may take a held run's step while its holder is seen
 		}
 	}
+	// The groups whose Stations may take the steps, worked out once.
 	sel := h.selector()
+	var ok []*list.List
+	for _, g := range l.groups {
+		if e.refusesRun(g.Front().Value.(*leaseWaiter).info, h.Project, h.Event, sel) == "" {
+			ok = append(ok, g)
+		}
+	}
 	for ; n > 0; n-- {
 		var best *leaseWaiter
-		for _, g := range l.groups {
-			w := frontOf(g)
-			if w == nil || (best != nil && best.seq < w.seq) {
-				continue
+		for _, g := range ok {
+			if w := l.pick(g, skip); w != nil && (best == nil || l.better(w, best)) {
+				best = w
 			}
-			if e.refusesRun(w.info, h.Project, h.Event, sel) != "" {
-				continue
-			}
-			best = w
 		}
 		if best == nil {
 			return
 		}
 		l.signal(best, leaseTicket{&h, hops})
+	}
+}
+
+// better says whether waiter a should be woken before b: an idle one before a busy one, then the
+// longer-waiting.
+func (l *leaseWaiters) better(a, b *leaseWaiter) bool {
+	if ab, bb := l.busy[a.info.ID], l.busy[b.info.ID]; ab != bb {
+		return !ab
+	}
+	return a.seq < b.seq
+}
+
+// passOn gives a wake that found nothing to another waiter: by the hint if there is one, else to
+// the next of the same group (a sweep's wake). skip is the waiter that is passing it on.
+func (l *leaseWaiters) passOn(e *Engine, w *leaseWaiter, tk leaseTicket, atLeast int) {
+	hops := max(tk.hops, atLeast)
+	if hops <= 0 {
+		return
+	}
+	switch {
+	case tk.hint != nil:
+		l.wakeLocked(e, *tk.hint, hops-1, 1, w)
+	case l.groups[w.sig] != nil:
+		if x := l.pick(l.groups[w.sig], w); x != nil {
+			l.signal(x, leaseTicket{nil, hops - 1})
+		}
 	}
 }
 
@@ -207,9 +281,17 @@ func (l *leaseWaiters) foundNothing(e *Engine, w *leaseWaiter, tk leaseTicket, w
 	}
 	l.removeLocked(w)
 	l.addLocked(w)
-	if tk.hint != nil && tk.hops > 0 {
-		l.wakeLocked(e, *tk.hint, tk.hops-1, 1)
+	l.passOn(e, w, tk, 0)
+}
+
+// gotJob is called when a runner was given a step.
+func (l *leaseWaiters) gotJob(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.busy == nil {
+		l.busy = map[string]bool{}
 	}
+	l.busy[id] = true
 }
 
 // Lease hands the oldest queued step a runner may take to it, waiting up to
@@ -236,7 +318,7 @@ func (e *Engine) Lease(ctx context.Context, r RunnerInfo, wait time.Duration) (*
 	e.touchRunner(r)
 	w := &leaseWaiter{ch: make(chan struct{}, 1), info: r, sig: leaseSignature(r)}
 	e.leases.add(w) // before the first look, so that nothing queued from now on is missed
-	defer e.leases.remove(w)
+	defer e.leases.remove(e, w)
 	e.leases.sweeper.Do(func() { go e.sweepLeases() })
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -244,8 +326,12 @@ func (e *Engine) Lease(ctx context.Context, r RunnerInfo, wait time.Duration) (*
 	for {
 		tk := e.leases.settle(w)
 		job, err := e.tryLease(r)
-		if err != nil || job != nil {
-			return job, err
+		if err != nil {
+			return nil, err
+		}
+		if job != nil {
+			e.leases.gotJob(r.ID)
+			return job, nil
 		}
 		e.leases.foundNothing(e, w, tk, woken)
 		select {
@@ -261,12 +347,12 @@ func (e *Engine) Lease(ctx context.Context, r RunnerInfo, wait time.Duration) (*
 	}
 }
 
-// sweepLeases wakes the longest-waiting Station of each group every
-// recheckEvery, and when a retry that waits becomes due. It runs until the
-// engine stops.
+// sweepLeases wakes one Station of each group, idle ones first, about every recheckEvery (a little
+// earlier or later, so that servers do not sweep together) and when a retry that waits becomes
+// due. It does nothing while no step is queued. It runs until the engine stops.
 func (e *Engine) sweepLeases() {
 	for {
-		next := recheckEvery
+		next := recheckEvery*3/4 + rand.N(recheckEvery/2)
 		e.leases.mu.Lock()
 		waiting := e.leases.n > 0
 		e.leases.mu.Unlock()
@@ -282,6 +368,8 @@ func (e *Engine) sweepLeases() {
 			return
 		case <-t.C:
 		}
-		e.leases.wakeOnePerKind()
+		if busy, any := e.sweepFacts(); any {
+			e.leases.wakeOnePerKind(busy)
+		}
 	}
 }
