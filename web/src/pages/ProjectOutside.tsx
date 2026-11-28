@@ -5,7 +5,19 @@ import { CopyBlock } from "../components/ConfigForm";
 import { Empty, ErrorBox, Link } from "../components/ui";
 import { Loading, useLoad } from "../work/common";
 import { hostKind, useHostKinds, webhookSteps } from "../hostKinds";
-import { FEATURE_WORDS, outsideApi, type Connection, type FlightOutside, type OutsideRepository } from "../outsideApi";
+import { FEATURE_WORDS, outsideApi, type Connection, type FlightOutside, type HookStatus, type OutsideRepository } from "../outsideApi";
+import { Chip, type Tone } from "../kit/Status";
+import { useMe } from "../auth";
+import { clock } from "../format";
+import { announce } from "../kit/announce";
+
+const HOOK_TONE: Record<string, Tone> = { active: "ok", waiting: "run", polling: "warn", orphan: "bad" };
+const HOOK_WORD: Record<string, string> = { active: "Working", waiting: "Waiting for a first delivery", polling: "Polling instead", orphan: "Left on the host", none: "Not tried" };
+
+/** The status of the repository's webhook: how Launchway hears of changes now, and why not by webhook when it does not. */
+export function HookBadge({ h }: { h: HookStatus }) {
+  return <Chip tone={HOOK_TONE[h.state]}>{h.state === "active" ? "Webhook working" : h.state === "polling" ? "Polling" : HOOK_WORD[h.state] ?? h.state}</Chip>;
+}
 
 // The code host of a Flight: the outside repository it is attached to, the two report switches, the webhook to set
 // up on the host, when a delivery last arrived, and what the host cannot do, with what to do instead.
@@ -61,6 +73,32 @@ function Attach({ name, onDone }: { name: string; onDone: () => void }) {
   );
 }
 
+function HookStatusLine({ name, h, onChanged }: { name: string; h: HookStatus; onChanged: () => void }) {
+  const me = useMe();
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async (rekey: boolean) => {
+    setBusy(true); setError(null);
+    try { await outsideApi.setupHook(name, rekey); announce(rekey ? "The webhook's secret was changed." : "The webhook was made again."); onChanged(); } catch (e) { setError(e); } finally { setBusy(false); }
+  };
+  return (
+    <div role="status" aria-label="Webhook status">
+      <p><HookBadge h={h} /> {h.mode === "webhook" ? "Launchway hears of changes through the webhook and still polls slowly." : "Launchway polls this repository for changes."}
+        {h.reason ? <> <b>Why:</b> {h.reason}</> : null}</p>
+      <p className="faint small">
+        {h.verified_at ? `Last delivery proved itself ${clock(h.verified_at)}. ` : ""}{h.rekeyed_at ? `Secret changed ${clock(h.rekeyed_at)}. ` : ""}{h.checked_at ? `Checked ${clock(h.checked_at)}.` : ""}
+      </p>
+      <ErrorBox error={error} />
+      {me?.admin && (
+        <div className="cf-row">
+          <button type="button" className="btn" disabled={busy} onClick={() => go(false)}>{h.state === "polling" ? "Try to make the webhook" : "Make the webhook again"}</button>
+          <button type="button" className="btn" disabled={busy || h.state === "polling"} onClick={() => go(true)} title={h.state === "polling" ? "There is no webhook to re-key" : undefined}>Re-key (new secret)</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Attached({ name, f, onChanged }: { name: string; f: FlightOutside; onChanged: () => void }) {
   const [error, setError] = useState<unknown>(null);
   const [confirm, setConfirm] = useState(false);
@@ -89,6 +127,7 @@ function Attached({ name, f, onChanged }: { name: string; f: FlightOutside; onCh
         <ol>
           {webhookSteps(hk).map((t) => <li key={t}>{t}</li>)}
         </ol>
+        {f.webhook && <HookStatusLine name={name} h={f.webhook} onChanged={onChanged} />}
         <p role="status">{f.last_delivery_at ? <>Last delivery received {new Date(f.last_delivery_at).toLocaleString()}.</> : "No delivery yet; the Repository is polled."}</p>
       </section>
       <section aria-labelledby="lack-h">

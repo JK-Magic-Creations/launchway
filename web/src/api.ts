@@ -272,7 +272,7 @@ export interface TestOverview {
 }
 
 /** What kind of step it is: a step that runs a script has none. */
-export type StepKind = "approval" | "deploy" | "rollback" | "rollout" | "image" | "verify" | "ai";
+export type StepKind = "input" | "approval" | "deploy" | "rollback" | "rollout" | "image" | "verify" | "ai";
 /** What a waiting deploy step waits for: its environment's lock, or what deploy runners observe; a verify step: a person (verify). */
 export type WaitKind = "lock" | "observe" | "verify" | "change";
 /** Why a step was skipped: condition, upstream, not_needed (a rollback with nothing to roll back) or superseded. */

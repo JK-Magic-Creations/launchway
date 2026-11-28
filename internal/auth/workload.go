@@ -137,6 +137,17 @@ func NewWorkloadPolicy(gs []WorkloadGrant, l WorkloadLimits) (*WorkloadPolicy, e
 	return &WorkloadPolicy{grants: slices.Clone(gs), Limits: l}, nil
 }
 
+// Grants returns a copy of the grants, for an administrator's page.
+func (p *WorkloadPolicy) Grants() []WorkloadGrant {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.grants)
+}
+
+// IsPattern says whether an Airfield in a grant is a pattern: a pattern never reaches a production Airfield.
+func IsPattern(s string) bool { return isPattern(s) }
+
 // IsProduction says whether an Airfield is treated as production: one the
 // installation marks protected, or whose name says so.
 func IsProduction(airfield string, protected bool) bool {

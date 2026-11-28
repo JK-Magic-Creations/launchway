@@ -30,7 +30,7 @@ describe("sections", () => {
   it("hides what a person may not use", () => {
     const tabs = (m: ReturnType<typeof me>) => visibleTabs(section("settings"), { me: m, facts: facts() }).map((t) => t.id);
     expect(tabs(me({ admin: false, runners: false }))).toEqual(["overview", "access", "approvals", "variables", "standards"]);
-    expect(tabs(me())).toEqual(["overview", "runners", "connections", "access", "approvals", "rules", "variables", "standards", "words", "security", "audit", "config"]);
+    expect(tabs(me())).toEqual(["overview", "runners", "connections", "access", "approvals", "rules", "variables", "standards", "words", "security", "history", "config"]);
     // Importing repositories needs Git hosting on; without it the tab is not offered.
     expect(tabs(me({ hosting: true } as object))).toContain("import");
     expect(tabs(me({ hosting: false } as object))).not.toContain("import");
@@ -54,7 +54,7 @@ describe("where pages sit", () => {
       ["/library/templates/lib/t", "library"], ["/depot", "images"], ["/depot/components", "images"], ["/depot/charts", "images"],
       ["/pipelines", "pipelines"], ["/traffic", "traffic"], ["/traffic/protection", "traffic"], ["/changes", "changes"], ["/changes/freezes", "changes"],
       ["/deployments/hosts", "deployments"], ["/code/files", "projects"], ["/kit", "settings"],
-      ["/settings/runners", "settings"], ["/settings/access/keys", "settings"], ["/settings/rules", "settings"], ["/settings/audit", "settings"],
+      ["/settings/runners", "settings"], ["/settings/access/keys", "settings"], ["/settings/rules", "settings"], ["/settings/audit", "activity"], ["/activity/audit", "activity"], ["/activity/sources", "activity"], ["/activity/search", "activity"], ["/settings/history", "settings"], ["/archive/run_1", "activity"],
       ["/config", "settings"], ["/config/wizard/add-runner", "settings"], ["/config/projects/x", "settings"], ["/config/projects", "settings"], ["/config/projects/new", "settings"],
     ];
     for (const [p, s] of paths) expect(sectionOf(p), p).toBe(s);

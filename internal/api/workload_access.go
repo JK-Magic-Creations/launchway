@@ -454,6 +454,51 @@ func (s *Server) listSessionsH(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": list})
 }
 
+// GrantRow is one grant of workload_access, as an administrator reads it.
+type GrantRow struct {
+	Group       string   `json:"group,omitempty"`
+	User        string   `json:"user,omitempty"`
+	Permissions []string `json:"permissions"`
+	Airfields   []string `json:"environments"`
+	Projects    []string `json:"projects,omitempty"`
+	ReadOnly    bool     `json:"read_only,omitempty"`
+	// ProductionExact are the environments the grant names without a pattern: the only ones of them a production environment accepts.
+	ProductionExact []string `json:"production_exact"`
+}
+
+// grantsH lists the grants and limits the server was configured with. They are set in the server's configuration, not here.
+func (s *Server) grantsH(w http.ResponseWriter, r *http.Request) {
+	rows := []GrantRow{}
+	for _, g := range s.cur().Workload.Grants() {
+		row := GrantRow{Group: g.Group, User: g.User, Permissions: g.Permissions, Airfields: g.Airfields, Projects: g.Projects, ReadOnly: g.ReadOnly, ProductionExact: []string{}}
+		for _, a := range g.Airfields {
+			if !auth.IsPattern(a) {
+				row.ProductionExact = append(row.ProductionExact, a)
+			}
+		}
+		rows = append(rows, row)
+	}
+	lim := s.cur().Workload.LimitsOrDefault()
+	writeJSON(w, http.StatusOK, GrantsOut{Grants: rows, Limits: LimitsOut{IdleSeconds: int(lim.Idle / time.Second), MaxSeconds: int(lim.Max / time.Second), SessionsPerUser: lim.SessionsPerUser,
+		Record: lim.Record, RecordingRetentionDays: int(lim.RecordingRetention / (24 * time.Hour)), ForwardWindowSeconds: int(lim.ForwardWindow / time.Second)}})
+}
+
+// GrantsOut is the answer of the grants list.
+type GrantsOut struct {
+	Grants []GrantRow `json:"grants"`
+	Limits LimitsOut  `json:"limits"`
+}
+
+// LimitsOut are the limits a session is held to.
+type LimitsOut struct {
+	IdleSeconds            int  `json:"idle_seconds"`
+	MaxSeconds             int  `json:"max_seconds"`
+	SessionsPerUser        int  `json:"sessions_per_user"`
+	Record                 bool `json:"record"`
+	RecordingRetentionDays int  `json:"recording_retention_days"`
+	ForwardWindowSeconds   int  `json:"forward_window_seconds"`
+}
+
 // workloadRoutes are the routes of access to running workloads.
 func (s *Server) workloadRoutes() []route {
 	if _, started := recordingPruners.LoadOrStore(s, true); !started {
@@ -465,6 +510,7 @@ func (s *Server) workloadRoutes() []route {
 		{"GET " + d + "/inspect/describe", runRead, "deployment.describe", s.inspectDescribeH},
 		{"GET " + d + "/access", runRead, "", s.accessH},
 		{"POST " + d + "/access/sessions", runOperate, "access.session_open", s.openSessionH},
+		{"GET /api/v1/access/grants", administer, "", s.grantsH},
 		{"GET /api/v1/access/sessions", signedIn, "", s.listSessionsH},
 		{"GET /api/v1/access/sessions/{sid}/stream", signedIn, "", s.sessionStreamH},
 		{"POST /api/v1/access/sessions/{sid}/input", signedIn, "", s.sessionInputH},

@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
 import { api, type Approval, type Me, type Project, type RunDetail } from "../api";
 import { v2bApi, type ApprovalSettings } from "../api/v2b";
-import { useMe } from "../auth";
+import { canOperate, useMe } from "../auth";
+import { InputAnswerCard } from "../components/RunInput";
+import { oneOf, useUrlState } from "../urlState";
 import { EntityLink } from "../components/EntityLink";
 import { ErrorBox } from "../components/ui";
 import { ago, clock, duration, refLabel } from "../format";
@@ -25,11 +27,23 @@ export function DecisionsPage({ approvals }: { approvals: Approvals }) {
   const now = useNow(1000, !!approvals.list?.length);
   const settingsFn = useCallback(() => v2bApi.approvalSettings(), []);
   const settings = useLoad<ApprovalSettings>(settingsFn);
-  const list = approvals.list;
+  const all = approvals.list;
+  // "Waiting on me": the ones this person may decide or answer now.
+  const [show, setShow] = useUrlState("show", "all", oneOf("all", "me", "answers"));
+  const mine = (a: Approval) => (a.kind === "input" ? canOperate(me, a.project) : approvalRefusal(a, me, settings.data) === null);
+  const counts = all ? { me: all.filter(mine).length, answers: all.filter((a) => a.kind === "input").length } : { me: 0, answers: 0 };
+  const list = all && (show === "me" ? all.filter(mine) : show === "answers" ? all.filter((a) => a.kind === "input") : all);
   return (
     <DivPage>
       <PageHead eyebrow="Activity" title="Waiting for a decision"
         sentence={list === null ? "Loading." : list.length === 0 ? "Nothing is waiting for a person." : <><b>{list.length} {list.length === 1 ? "run is" : "runs are"} waiting.</b> Each card says what is asked and what you can see before you say {t.label("go")} or {t.label("no_go")}.</>} />
+      <div className="toolbar2">
+        <div className="pillbtns" role="group" aria-label="Which of them">
+          {([["all", "All", all?.length ?? 0], ["me", "Waiting on me", counts.me], ["answers", "Answers asked for", counts.answers]] as const).map(([k, l, n]) => (
+            <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k, "push")}>{l}{all ? ` (${n})` : ""}</button>
+          ))}
+        </div>
+      </div>
       <ErrorBox error={approvals.error} />
       {list === null && !approvals.error && <DivLoading>Loading…</DivLoading>}
       {list && list.length === 0 && (
@@ -39,7 +53,9 @@ export function DecisionsPage({ approvals }: { approvals: Approvals }) {
       )}
       {list && list.length > 0 && (
         <div className="cardlist">
-          {list.map((a) => <ApprovalCard key={a.run_id + "/" + a.step_id} a={a} me={me} project={inst.projects.find((p) => p.name === a.project)} settings={settings.data} now={now} />)}
+          {list.map((a) => a.kind === "input"
+            ? <InputAnswerCard key={a.run_id + "/" + a.step_id} run={{ id: a.run_id, project: a.project, number: a.run_number }} step={{ id: a.step_id, message: a.message, deadline: a.deadline, ask: a.ask }} now={now} />
+            : <ApprovalCard key={a.run_id + "/" + a.step_id} a={a} me={me} project={inst.projects.find((p) => p.name === a.project)} settings={settings.data} now={now} />)}
         </div>
       )}
     </DivPage>
