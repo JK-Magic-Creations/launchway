@@ -151,11 +151,11 @@ func TestCanaryEveryKindOfStoredDataHoldsNoSecret(t *testing.T) {
 	vs := settings.NewVariableService(settings.NewVariableStore(e), nil)
 	key := settings.VarKey{Level: settings.LevelInstallation, Name: "deploy_token"}
 	ref, _ := json.Marshal(map[string]string{"store": "vault", "key": "apps/shop", "field": "token"})
-	if _, err := vs.Set(ctx, "ada", settings.SetInput{VarKey: key, Type: settings.VarSecret, Value: ref}); err != nil {
+	if _, err := vs.Set(ctx, e.LiveScope(), "ada", settings.SetInput{VarKey: key, Type: settings.VarSecret, Value: ref}); err != nil {
 		t.Fatal(err)
 	}
 	text, _ := json.Marshal(cVarValue)
-	if _, err := vs.Set(ctx, "ada", settings.SetInput{VarKey: settings.VarKey{Level: settings.LevelInstallation, Name: "pasted"}, Type: settings.VarSecret, Value: text}); err == nil {
+	if _, err := vs.Set(ctx, e.LiveScope(), "ada", settings.SetInput{VarKey: settings.VarKey{Level: settings.LevelInstallation, Name: "pasted"}, Type: settings.VarSecret, Value: text}); err == nil {
 		t.Fatal("a secret given as text was accepted")
 	}
 

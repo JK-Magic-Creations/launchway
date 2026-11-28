@@ -16,11 +16,11 @@ func TestEngineOpensWithTheStoredArtifactStore(t *testing.T) {
 	addr := testdb.New(t)
 	clk := &clock{t: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
 	first := open(t, addr, clk)
-	rev, _, err := first.ConfigSnapshot()
+	rev, _, err := first.ConfigSnapshot(first.scope0())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := first.WriteConfig(rev, "ada", []ConfigWrite{{Kind: "installation", Name: "installation", Action: ConfigUpdate,
+	if _, _, err := first.WriteConfig(first.scope0(), rev, "ada", []ConfigWrite{{Kind: "installation", Name: "installation", Action: ConfigUpdate,
 		Spec: json.RawMessage(`{"artifacts":{"store":"filesystem"}}`), IfVersion: -1}}, nil); err != nil {
 		t.Fatal(err)
 	}

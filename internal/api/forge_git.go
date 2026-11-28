@@ -431,9 +431,9 @@ func (s *Server) register(mux *http.ServeMux, rt route) {
 	case isGitRoute(rt.pattern) && !strings.Contains(rt.pattern, " /git/"):
 		return
 	case isGitRoute(rt.pattern):
-		mux.Handle(rt.pattern, http.HandlerFunc(rt.handler)) // authenticates by itself: see gitHTTP
+		mux.Handle(rt.pattern, s.baseGate(rt.pattern, http.HandlerFunc(rt.handler))) // authenticates by itself: see gitHTTP
 	default:
-		mux.Handle(rt.pattern, s.guard(rt))
+		mux.Handle(rt.pattern, s.baseGate(rt.pattern, s.guard(rt)))
 	}
 }
 

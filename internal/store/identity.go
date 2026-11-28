@@ -26,14 +26,14 @@ type Identity struct {
 // NewIdentity returns the identity store of an environment.
 func NewIdentity(env *Env) *Identity { return &Identity{env: env} }
 
-func sealTOTP(b Sealer, name, secret string) (string, error) {
+func sealTOTP(b Sealer, sc Scope, name, secret string) (string, error) {
 	if secret == "" {
 		return "", nil
 	}
 	if b == nil || !b.Enabled() {
 		return "", ErrSealUnavailable
 	}
-	return b.SealRow(name, []byte(secret))
+	return b.SealRowIn(BindingOrg(sc), name, []byte(secret))
 }
 
 func newID(prefix string) string {
@@ -340,7 +340,7 @@ func insertLocalAccount(q *Q, a *LocalAccount, sealed string) error {
 // ErrConflict if the name is taken in this Base. The same name in another
 // Base is not a clash and is not noticed.
 func (i *Identity) CreateLocalAccount(sc Scope, a *LocalAccount, box Sealer) error {
-	sealed, err := sealTOTP(box, a.Username, a.TOTPSecret)
+	sealed, err := sealTOTP(box, sc, a.Username, a.TOTPSecret)
 	if err != nil {
 		return err
 	}
@@ -499,7 +499,7 @@ func (i *Identity) SetProfile(sc Scope, name, display, email string) error {
 // it, or, with an empty one, removes the second factor and the recovery codes
 // with it.
 func (i *Identity) SetTOTP(sc Scope, name, secret string, confirmed bool, box Sealer) error {
-	sealed, err := sealTOTP(box, name, secret)
+	sealed, err := sealTOTP(box, sc, name, secret)
 	if err != nil {
 		return err
 	}
@@ -765,7 +765,7 @@ var ErrSetupCode = errors.New("the setup code is not valid")
 // transaction with spending the setup code: if the code does not match the
 // unused, unexpired one, or an account already exists, nothing is created.
 func (i *Identity) CompleteSetup(sc Scope, codeHash string, a *LocalAccount, box Sealer, recoveryHashes []string, now int64) error {
-	sealed, err := sealTOTP(box, a.Username, a.TOTPSecret)
+	sealed, err := sealTOTP(box, sc, a.Username, a.TOTPSecret)
 	if err != nil {
 		return err
 	}

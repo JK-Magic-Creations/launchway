@@ -141,6 +141,8 @@ func b2i(b bool) int {
 type Sealer interface {
 	Enabled() bool
 	SealRow(row string, plain []byte) (string, error)
+	// SealRowIn seals for a row of an Organization; org is BindingOrg of its Scope.
+	SealRowIn(org, row string, plain []byte) (string, error)
 }
 
 // ErrSealUnavailable means a secret was to be stored and no root key is in use.

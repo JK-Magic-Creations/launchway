@@ -39,20 +39,33 @@ func (e *Engine) SignIn(user string, groups []string, profile Profile, sessionHa
 
 // SessionByHash looks a session up. It returns ErrNotFound if there is none.
 func (e *Engine) SessionByHash(hash string) (*Session, error) {
-	return e.ident().SessionByHash(e.scope0(), hash)
+	return e.SessionByHashIn(e.scope0(), hash)
+}
+
+// SessionByHashIn is SessionByHash inside one Organization: a session of another Organization is not found.
+func (e *Engine) SessionByHashIn(sc store.Scope, hash string) (*Session, error) {
+	return e.ident().SessionByHash(sc, hash)
 }
 
 // TouchSession records that a session was used at now, unless that was
 // already recorded since notBefore. Every server does the same, so the
 // condition keeps writes to about one per session per interval.
 func (e *Engine) TouchSession(hash string, now, notBefore int64) error {
-	return e.ident().TouchSession(e.scope0(), hash, now, notBefore)
+	return e.TouchSessionIn(e.scope0(), hash, now, notBefore)
+}
+
+// TouchSessionIn is TouchSession inside one Organization.
+func (e *Engine) TouchSessionIn(sc store.Scope, hash string, now, notBefore int64) error {
+	return e.ident().TouchSession(sc, hash, now, notBefore)
 }
 
 // EndSession deletes a session and returns whose it was ("" if there was
 // none).
-func (e *Engine) EndSession(hash string) (string, error) {
-	return e.ident().EndSession(e.scope0(), hash)
+func (e *Engine) EndSession(hash string) (string, error) { return e.EndSessionIn(e.scope0(), hash) }
+
+// EndSessionIn is EndSession inside one Organization.
+func (e *Engine) EndSessionIn(sc store.Scope, hash string) (string, error) {
+	return e.ident().EndSession(sc, hash)
 }
 
 // CreateToken stores a token under the hash of its value. A person's

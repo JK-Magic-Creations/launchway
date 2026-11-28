@@ -87,7 +87,7 @@ func PutHook(ctx context.Context, x CtxExecer, seal HookSealer, h HookRow, sec *
 			return err
 		}
 	}
-	keep := `secret_sealed`
+	keep := `outside_hooks.secret_sealed`
 	if sec != nil {
 		keep = `excluded.secret_sealed`
 	}

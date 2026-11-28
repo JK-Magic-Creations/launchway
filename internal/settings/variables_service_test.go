@@ -9,6 +9,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -17,7 +18,7 @@ func newVariableService(t *testing.T) *VariableService {
 	eng := openEngine(t, testdb.New(t))
 	lay := &Layout{Levels: DefaultLevels, Units: []UnitView{{Name: "pay", Projects: []string{"cart"}}, {Name: "ops"}},
 		ProjectUnit: map[string]string{"cart": "pay", "web": "", "ledger": "pay"}}
-	return NewVariableService(NewVariableStore(eng), func() (*Layout, error) { return lay, nil })
+	return NewVariableService(NewVariableStore(eng), func(store.Scope) (*Layout, error) { return lay, nil })
 }
 
 func setIn(level Level, scope, name, env string, typ VarType, val string) SetInput {
@@ -26,7 +27,7 @@ func setIn(level Level, scope, name, env string, typ VarType, val string) SetInp
 
 func mustSet(t *testing.T, s *VariableService, in SetInput) {
 	t.Helper()
-	if _, err := s.Set(context.Background(), "ada", in); err != nil {
+	if _, err := s.Set(context.Background(), s.Store.eng.LiveScope(), "ada", in); err != nil {
 		t.Fatalf("set %s: %v", in.VarKey, err)
 	}
 }
@@ -47,7 +48,7 @@ func TestSetAtTheBaseOverrideAtAProjectLockAndRefuse(t *testing.T) {
 	s := newVariableService(t)
 	mustSet(t, s, setIn(LevelInstallation, "", "replicas", "", VarNumber, "1"))
 	mustSet(t, s, setIn(LevelProject, "cart", "replicas", "", VarNumber, "2"))
-	v, err := s.View(ctx, LevelProject, "cart", "", nil)
+	v, err := s.View(ctx, s.Store.eng.LiveScope(), LevelProject, "cart", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,11 +57,11 @@ func TestSetAtTheBaseOverrideAtAProjectLockAndRefuse(t *testing.T) {
 		t.Fatalf("%+v", e)
 	}
 	// Lock it at the base: the project's value is kept but ignored, and listed.
-	lr, err := s.Lock(ctx, "ada", VarKey{Level: LevelInstallation, Name: "replicas"}, "fleet rule")
+	lr, err := s.Lock(ctx, s.Store.eng.LiveScope(), "ada", VarKey{Level: LevelInstallation, Name: "replicas"}, "fleet rule")
 	if err != nil || len(lr.Overrides) != 1 || lr.Overrides[0].Scope != "cart" {
 		t.Fatalf("%+v %v", lr, err)
 	}
-	v, _ = s.View(ctx, LevelProject, "cart", "", nil)
+	v, _ = s.View(ctx, s.Store.eng.LiveScope(), LevelProject, "cart", "", nil)
 	e = entryNamed(t, v, "replicas")
 	if e.Display != "1" || e.Locked == nil || e.CanOverride || !strings.Contains(e.Blocked, "locked by the organization (fleet rule). Only an administrator of every Repository can change it.") {
 		t.Fatalf("%+v", e)
@@ -69,19 +70,19 @@ func TestSetAtTheBaseOverrideAtAProjectLockAndRefuse(t *testing.T) {
 		t.Errorf("the project's value should show as ignored: %+v", e.Chain)
 	}
 	// A new override below the lock is refused with a message that names it.
-	_, err = s.Set(ctx, "bo", setIn(LevelProject, "cart", "replicas", "production", VarNumber, "5"))
+	_, err = s.Set(ctx, s.Store.eng.LiveScope(), "bo", setIn(LevelProject, "cart", "replicas", "production", VarNumber, "5"))
 	if !errors.Is(err, engine.ErrConflict) || !strings.Contains(err.Error(), "locked by the organization") {
 		t.Fatalf("%v", err)
 	}
-	_, err = s.Set(ctx, "bo", setIn(LevelUnit, "pay", "replicas", "", VarNumber, "5"))
+	_, err = s.Set(ctx, s.Store.eng.LiveScope(), "bo", setIn(LevelUnit, "pay", "replicas", "", VarNumber, "5"))
 	if !errors.Is(err, engine.ErrConflict) {
 		t.Fatalf("%v", err)
 	}
 	// Unlocking brings the project's value back.
-	if _, err := s.Unlock(ctx, "ada", VarKey{Level: LevelInstallation, Name: "replicas"}); err != nil {
+	if _, err := s.Unlock(ctx, s.Store.eng.LiveScope(), "ada", VarKey{Level: LevelInstallation, Name: "replicas"}); err != nil {
 		t.Fatal(err)
 	}
-	v, _ = s.View(ctx, LevelProject, "cart", "", nil)
+	v, _ = s.View(ctx, s.Store.eng.LiveScope(), LevelProject, "cart", "", nil)
 	if e = entryNamed(t, v, "replicas"); e.Display != "2" || e.Locked != nil {
 		t.Fatalf("%+v", e)
 	}
@@ -92,13 +93,13 @@ func TestVariablesNeverCrossUnitsOrProjects(t *testing.T) {
 	s := newVariableService(t)
 	mustSet(t, s, setIn(LevelUnit, "ops", "region", "", VarString, `"eu"`))
 	mustSet(t, s, setIn(LevelProject, "web", "region", "", VarString, `"us"`))
-	v, _ := s.View(ctx, LevelProject, "cart", "", nil)
+	v, _ := s.View(ctx, s.Store.eng.LiveScope(), LevelProject, "cart", "", nil)
 	if len(v.Variables) != 0 {
 		t.Fatalf("cart is in unit pay: %+v", v.Variables)
 	}
 	// A unit's own page shows its variables and what it inherits.
 	mustSet(t, s, setIn(LevelInstallation, "", "region", "", VarString, `"base"`))
-	uv, _ := s.View(ctx, LevelUnit, "ops", "", nil)
+	uv, _ := s.View(ctx, s.Store.eng.LiveScope(), LevelUnit, "ops", "", nil)
 	if e := entryNamed(t, uv, "region"); e.Display != "eu" || !e.SetHere || len(e.Chain) != 2 {
 		t.Fatalf("%+v", e)
 	}
@@ -108,12 +109,12 @@ func TestBindGivesAPipelineWhatIsInEffectAndTheRunRecordsIt(t *testing.T) {
 	ctx := context.Background()
 	s := newVariableService(t)
 	mustSet(t, s, setIn(LevelOrganization, "", "registry", "", VarString, `"harbor"`))
-	if _, err := s.Lock(ctx, "ada", VarKey{Level: LevelOrganization, Name: "registry"}, "audited"); err != nil {
+	if _, err := s.Lock(ctx, s.Store.eng.LiveScope(), "ada", VarKey{Level: LevelOrganization, Name: "registry"}, "audited"); err != nil {
 		t.Fatal(err)
 	}
 	mustSet(t, s, setIn(LevelProject, "cart", "replicas", "", VarNumber, "3"))
 	mustSet(t, s, setIn(LevelProject, "cart", "replicas", "production", VarNumber, "9"))
-	vars, err := s.Bind(ctx, "cart", "production")
+	vars, err := s.Bind(ctx, s.Store.eng.LiveScope(), "cart", "production")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,11 +141,11 @@ func TestBindGivesAPipelineWhatIsInEffectAndTheRunRecordsIt(t *testing.T) {
 func TestServiceChecksThatTheScopeExists(t *testing.T) {
 	s := newVariableService(t)
 	for _, in := range []SetInput{setIn(LevelProject, "nope", "a", "", VarString, `"x"`), setIn(LevelUnit, "nope", "a", "", VarString, `"x"`)} {
-		if _, err := s.Set(context.Background(), "ada", in); !errors.Is(err, engine.ErrNotFound) || !strings.Contains(err.Error(), "nope") {
+		if _, err := s.Set(context.Background(), s.Store.eng.LiveScope(), "ada", in); !errors.Is(err, engine.ErrNotFound) || !strings.Contains(err.Error(), "nope") {
 			t.Errorf("%v", err)
 		}
 	}
-	if _, err := s.View(context.Background(), LevelProject, "nope", "", nil); !errors.Is(err, engine.ErrNotFound) {
+	if _, err := s.View(context.Background(), s.Store.eng.LiveScope(), LevelProject, "nope", "", nil); !errors.Is(err, engine.ErrNotFound) {
 		t.Errorf("%v", err)
 	}
 }

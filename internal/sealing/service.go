@@ -17,6 +17,13 @@ import (
 // DB is the database as the engine offers it (engine.Database).
 type DB interface {
 	keyring.DB
+	// KeyStore is where the data keys and the Organizations' key-encryption keys are kept.
+	KeyStore() keyring.KeyStore
+	// BaseIDs lists every Organization, whatever its status; an error means a database from before Organizations.
+	BaseIDs(ctx context.Context) ([]string, error)
+	// InBase runs fn with a handle whose statements see only one Organization's rows (on PostgreSQL, as the application's
+	// role, in a transaction that sets the Organization for the wall's row-level security).
+	InBase(ctx context.Context, base string, fn func(keyring.DB) error) error
 	// WriteLock serializes this process's writers on SQLite (a no-op on PostgreSQL).
 	WriteLock() func()
 	Postgres() bool
@@ -25,6 +32,17 @@ type DB interface {
 // locked takes the write lock around every statement that may write, so the
 // keyring and the migration queue with the engine's other writers on SQLite.
 type locked struct{ DB }
+
+// lockedQ is locked for the handle InBase gives.
+type lockedQ struct {
+	keyring.DB
+	lock func() func()
+}
+
+func (l lockedQ) Exec(ctx context.Context, q string, a ...any) (sql.Result, error) {
+	defer l.lock()()
+	return l.DB.Exec(ctx, q, a...)
+}
 
 func (l locked) Exec(ctx context.Context, q string, a ...any) (sql.Result, error) {
 	defer l.WriteLock()()
@@ -128,7 +146,7 @@ func Start(ctx context.Context, o Options) (*Service, error) {
 		s.keys = keyring.Disabled{}
 		return s, nil
 	}
-	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Audit: o.Audit, Now: o.Now})
+	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Audit: o.Audit, Now: o.Now, Keys: o.DB.KeyStore()})
 	if err != nil {
 		return nil, s.wrongKeyHelp(ctx, o.Holder, o.Previous, err)
 	}
@@ -174,7 +192,7 @@ func Inspect(ctx context.Context, o Options) (*Service, error) {
 	case o.Holder == nil:
 		return nil, ErrDatabaseEncrypted
 	}
-	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Now: o.Now})
+	kr, err := keyring.Open(ctx, s.kdb, o.Holder, keyring.Options{Previous: o.Previous, Now: o.Now, Keys: o.DB.KeyStore()})
 	if err != nil {
 		return nil, s.wrongKeyHelp(ctx, o.Holder, o.Previous, err)
 	}
@@ -255,7 +273,7 @@ func (s *Service) SharedValueContext(ctx context.Context, key, proposed string) 
 	if err := s.db.QueryRow(ctx, `SELECT value FROM meta WHERE key = ?`, row).Scan(&v); err != nil {
 		return "", err
 	}
-	plain, err := s.openStored(ctx, metaColumn, row, v)
+	plain, err := s.openStored(ctx, metaColumn, "", row, v)
 	return string(plain), err
 }
 
@@ -270,7 +288,7 @@ func (s *Service) ReadShared(ctx context.Context, key string) (string, bool, err
 	if err != nil {
 		return "", false, err
 	}
-	plain, err := s.openStored(ctx, metaColumn, row, v)
+	plain, err := s.openStored(ctx, metaColumn, "", row, v)
 	return string(plain), err == nil, err
 }
 
@@ -281,9 +299,9 @@ func metaBinding(row string) keyring.Binding {
 // openStored opens a stored value: sealed ones through the keyring; one in
 // the clear only from before encryption was turned on (read through the
 // column's legacy decoder), and never once everything has been sealed.
-func (s *Service) openStored(ctx context.Context, c Column, row, stored string) ([]byte, error) {
+func (s *Service) openStored(ctx context.Context, c Column, org, row, stored string) ([]byte, error) {
 	if keyring.IsSealed(stored) {
-		return s.keys.Open(ctx, c.binding(row), stored)
+		return s.keys.Open(ctx, c.bindingIn(org, row), stored)
 	}
 	if s.Encrypted() && s.complete(ctx) {
 		return nil, fmt.Errorf("%s.%s of %q is stored in the clear in an installation whose secrets are all sealed: refusing to use it (something wrote it without the root key)", c.Table, c.Column, row)

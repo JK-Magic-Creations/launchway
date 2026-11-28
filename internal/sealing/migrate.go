@@ -178,39 +178,45 @@ func (s *Service) Migrate(ctx context.Context, reseal bool) (Result, error) {
 func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 	var res Result
 	for _, c := range Registry {
-		cursor := ""
-		for {
-			type row struct{ key, val string }
-			where := ""
-			if c.Where != "" {
-				where = " AND (" + c.Where + ")"
-			}
-			var rows []row
-			err := eachRow(ctx, s.db, fmt.Sprintf(`SELECT %s, %s FROM %s WHERE %s > ?%s ORDER BY %s LIMIT %d`,
-				c.Key, c.Column, c.Table, c.Key, where, c.Key, batch), []any{cursor}, func(rs *sql.Rows) error {
-				var r row
-				if err := rs.Scan(&r.key, &r.val); err != nil {
+		err := s.eachBase(ctx, c, func(base string, db, kdb keyring.DB) error {
+			cursor := ""
+			for {
+				type row struct{ key, val string }
+				where := ""
+				if c.Where != "" {
+					where = " AND (" + c.Where + ")"
+				}
+				cond, cargs := c.inBase(base)
+				var rows []row
+				q := fmt.Sprintf(`SELECT %s, %s FROM %s WHERE %s > ?%s%s ORDER BY %s LIMIT %d`, c.Key, c.Column, c.Table, c.Key, where, cond, c.Key, batch)
+				err := eachRow(ctx, db, q, append([]any{cursor}, cargs...), func(rs *sql.Rows) error {
+					var r row
+					if err := rs.Scan(&r.key, &r.val); err != nil {
+						return err
+					}
+					rows = append(rows, r)
+					return nil
+				})
+				if isMissingTable(err) {
+					return nil // a column of a later schema than this database's: nothing to seal in it yet
+				}
+				if err != nil {
 					return err
 				}
-				rows = append(rows, r)
-				return nil
-			})
-			if isMissingTable(err) {
-				break // a column of a later schema than this database's: nothing to seal in it yet
-			}
-			if err != nil {
-				return res, err
-			}
-			for _, r := range rows {
-				cursor = r.key
-				if err := s.sealRow(ctx, c, r.key, r.val, reseal, &res); err != nil {
-					return res, err
+				for _, r := range rows {
+					cursor = r.key
+					if err := s.sealRow(ctx, c, base, kdb, r.key, r.val, reseal, &res); err != nil {
+						return err
+					}
+				}
+				s.renew(ctx)
+				if len(rows) < batch {
+					return nil
 				}
 			}
-			s.renew(ctx)
-			if len(rows) < batch {
-				break
-			}
+		})
+		if err != nil {
+			return res, err
 		}
 	}
 	// The sealing keys of the previous releases have done their work once no
@@ -223,7 +229,8 @@ func (s *Service) pass(ctx context.Context, reseal bool) (Result, error) {
 	return res, nil
 }
 
-func (s *Service) sealRow(ctx context.Context, c Column, key, val string, reseal bool, res *Result) error {
+func (s *Service) sealRow(ctx context.Context, c Column, base string, kdb keyring.DB, key, val string, reseal bool, res *Result) error {
+	org := orgOf(base)
 	if val == "" {
 		return nil
 	}
@@ -237,11 +244,11 @@ func (s *Service) sealRow(ctx context.Context, c Column, key, val string, reseal
 		if err != nil {
 			return nil
 		}
-		newest, err := s.kr.NewestVersion(ctx, c.Purpose, "")
+		newest, err := s.kr.NewestVersion(ctx, c.Purpose, org)
 		if err != nil || v >= newest {
 			return err
 		}
-		if plain, err = s.keys.Open(ctx, c.binding(key), val); err != nil {
+		if plain, err = s.keys.Open(ctx, c.bindingIn(org, key), val); err != nil {
 			res.Failed++
 			res.Failures = append(res.Failures, fmt.Sprintf("%s.%s %q: %v", c.Table, c.Column, key, err))
 			return nil
@@ -254,12 +261,13 @@ func (s *Service) sealRow(ctx context.Context, c Column, key, val string, reseal
 			return nil
 		}
 	}
-	sealed, err := s.keys.Seal(ctx, c.binding(key), plain)
+	sealed, err := s.keys.Seal(ctx, c.bindingIn(org, key), plain)
 	keyring.Zero(plain)
 	if err != nil {
 		return err
 	}
-	r, err := s.kdb.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = ? WHERE %s = ? AND %s = ?`, c.Table, c.Column, c.Key, c.Column), sealed, key, val)
+	cond, cargs := c.inBase(base)
+	r, err := kdb.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = ? WHERE %s = ? AND %s = ?%s`, c.Table, c.Column, c.Key, c.Column, cond), append([]any{sealed, key, val}, cargs...)...)
 	if err != nil {
 		return err
 	}
@@ -301,12 +309,18 @@ func (s *Service) remaining(ctx context.Context) (int, error) {
 		if c.Where != "" {
 			where = " AND (" + c.Where + ")"
 		}
-		var k int
-		err := s.db.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s <> '' AND %s NOT LIKE ?%s`, c.Table, c.Column, c.Column, where), keyring.Prefix+"%").Scan(&k)
+		err := s.eachBase(ctx, c, func(base string, db, _ keyring.DB) error {
+			cond, cargs := c.inBase(base)
+			var k int
+			if err := db.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s <> '' AND %s NOT LIKE ?%s%s`, c.Table, c.Column, c.Column, where, cond), append([]any{keyring.Prefix + "%"}, cargs...)...).Scan(&k); err != nil {
+				return err
+			}
+			n += k
+			return nil
+		})
 		if err != nil && !isMissingTable(err) {
 			return 0, err
 		}
-		n += k
 	}
 	return n, nil
 }

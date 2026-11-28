@@ -9,6 +9,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/settings"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // testVariables is the variable service of a test server: pay-api and web are
@@ -16,7 +17,7 @@ import (
 func testVariables(eng *engine.Engine) *settings.VariableService {
 	lay := &settings.Layout{Levels: settings.DefaultLevels, Units: []settings.UnitView{{Name: "pay", Projects: []string{"pay-api"}}},
 		ProjectUnit: map[string]string{"pay-api": "pay", "web": "", "ledger": "pay"}}
-	return settings.NewVariableService(settings.NewVariableStore(eng), func() (*settings.Layout, error) { return lay, nil })
+	return settings.NewVariableService(settings.NewVariableStore(eng), func(store.Scope) (*settings.Layout, error) { return lay, nil })
 }
 
 // The whole story over HTTP: set at the base, override at a project, lock at the

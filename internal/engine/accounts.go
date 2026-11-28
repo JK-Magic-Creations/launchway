@@ -24,7 +24,9 @@ type LocalAccount = store.LocalAccount
 type SecretBox interface {
 	Enabled() bool
 	SealRow(row string, plain []byte) (string, error)
+	SealRowIn(org, row string, plain []byte) (string, error)
 	OpenRow(row, stored string) ([]byte, error)
+	OpenRowIn(org, row, stored string) ([]byte, error)
 }
 
 // SetTOTPBox gives the engine the box that seals local_accounts.totp_secret.
@@ -73,7 +75,7 @@ func (e *Engine) openTOTP(a *LocalAccount) error {
 		a.TOTPSecret = ""
 		return nil
 	}
-	plain, err := b.OpenRow(a.Username, a.TOTPSecret)
+	plain, err := b.OpenRowIn(store.BindingOrg(e.scope0()), a.Username, a.TOTPSecret)
 	if err != nil {
 		return fmt.Errorf("opening the second factor of %s: %w", a.Username, err)
 	}

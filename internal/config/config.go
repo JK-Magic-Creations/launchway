@@ -26,6 +26,15 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/source"
 )
 
+// BasesConfig routes requests to Organizations (stage S8 of the wall; docs/development/the-wall.md).
+type BasesConfig struct {
+	// Host is a wildcard domain such as *.example.com: the part that stands for the star is the label of the
+	// Organization a request is for ("acme.example.com" is the Organization acme).
+	Host string `yaml:"host"`
+	// PathPrefix serves each Organization under /b/<label>/, for an installation that has one host name.
+	PathPrefix bool `yaml:"path_prefix"`
+}
+
 // Config is the whole server configuration. One file describes an
 // installation completely.
 type Config struct {
@@ -38,7 +47,10 @@ type Config struct {
 	// DatabaseWait: how long a starting server tries an unanswering database; default 60s.
 	DatabaseWait string `yaml:"database_wait"`
 	// MultiBase turns on several Bases in one installation (the wall; docs/development/the-wall.md). Default off.
-	MultiBase  bool             `yaml:"multi_base"`
+	MultiBase bool `yaml:"multi_base"`
+	// Bases says how a request is told which Organization it is for when several are on: a wildcard
+	// domain, or the path form. Ignored with multi_base off.
+	Bases      BasesConfig      `yaml:"bases"`
 	Resilience ResilienceConfig `yaml:"resilience"` // riding through a brief database outage
 	Audit      AuditConfig      `yaml:"audit"`      // the audit stream on standard output
 	// Encryption says where the root key for encryption at rest is held (bootstrap: see encryption.go).

@@ -248,7 +248,7 @@ func (s *Server) grantRows(_ context.Context, project string, flights []string, 
 	if k == nil {
 		return nil
 	}
-	objs, err := s.Settings.List(k, false)
+	objs, err := s.Settings.List(s.Engine.LiveScope(), k, false)
 	if err != nil {
 		return err
 	}

@@ -57,7 +57,7 @@ func (s *Service) ConnectionToken(ctx context.Context, name string) (string, err
 	if err != nil {
 		return "", err
 	}
-	plain, err := s.openStored(ctx, metaColumn, row, v)
+	plain, err := s.openStored(ctx, metaColumn, "", row, v)
 	return string(plain), err
 }
 

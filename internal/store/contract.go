@@ -35,10 +35,19 @@ func (e *Env) ContractKeys(_ context.Context, minSchema int) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		var grants []string
+		if e.PG {
+			if grants, err = grantsOf(q, []string{"users", "sessions", "api_tokens", "local_accounts", "local_links", "local_recovery_codes"}); err != nil {
+				return err
+			}
+		}
 		for _, stmt := range contractSQL {
 			if _, err := q.Exec(Render(e.PG, stmt)); err != nil {
 				return fmt.Errorf("making the keys of the identity tables begin with base_id: %w\n%s", err, stmt)
 			}
+		}
+		if err := regrant(q, grants); err != nil {
+			return err
 		}
 		var cur string
 		_ = q.QueryRow(`SELECT value FROM meta WHERE key = 'schema_min'`).Scan(&cur)

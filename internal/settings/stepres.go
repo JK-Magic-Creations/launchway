@@ -161,7 +161,7 @@ func (s *Service) putStepResources(actor string, spec *StepResources, comment st
 	if err != nil {
 		return err
 	}
-	_, err = s.Apply(actor, []Change{{Kind: kindByName("step-resources"), Name: StepResourcesName, Action: engine.ConfigUpdate,
+	_, err = s.Apply(s.eng.LiveScope(), actor, []Change{{Kind: kindByName("step-resources"), Name: StepResourcesName, Action: engine.ConfigUpdate,
 		Spec: json.RawMessage(raw), IfVersion: -1, ManagedBy: engine.ManagedByAPI, Comment: comment}})
 	return err
 }

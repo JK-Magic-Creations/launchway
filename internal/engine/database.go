@@ -3,6 +3,9 @@ package engine
 import (
 	"context"
 	"database/sql"
+
+	"github.com/jk-magic-creations/launchway/internal/keyring"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Database is the engine's database as other packages (the forge's store)
@@ -17,6 +20,9 @@ type Database struct {
 
 // Database returns the engine's database.
 func (e *Engine) Database() *Database { return &Database{d: e.db, e: e} }
+
+// KeyStore is where the keyring keeps the data keys and the Organizations' key-encryption keys (internal/store).
+func (db *Database) KeyStore() keyring.KeyStore { return keyStore{db.e.wall.keys} }
 
 // SQL is the underlying handle, for stores that take a *sql.DB (the database
 // blob store).
@@ -86,3 +92,38 @@ func (t *Tx) Rollback() error { return t.t.Rollback() }
 // (a unique violation, a serialisation failure, a deadlock), so the work
 // should be retried against fresh state.
 func IsConflict(err error) bool { return isConflict(err) }
+
+// BaseIDs lists every Organization, whatever its status.
+func (db *Database) BaseIDs(ctx context.Context) ([]string, error) {
+	bs, err := db.e.wall.registry.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, string(b.ID))
+	}
+	return out, nil
+}
+
+// InBase runs fn with a handle whose statements see only one Organization's rows: on PostgreSQL one transaction that
+// sets app.base_id for itself (so that the wall's row-level security binds the application's role), and on SQLite the
+// database itself (the statements carry the Organization's predicate).
+func (db *Database) InBase(ctx context.Context, base string, fn func(keyring.DB) error) error {
+	if base == "" || !db.d.pg {
+		return fn(db)
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q, args := store.SetBaseStatement(base)
+	if _, err := tx.Exec(ctx, q, args...); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

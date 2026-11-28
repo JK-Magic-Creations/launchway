@@ -30,6 +30,18 @@ func (s *Service) Rotate(ctx context.Context, data bool) (Rotation, error) {
 	if out.Keys, err = s.kr.RotateKEK(ctx); err != nil {
 		return out, err
 	}
+	// Every Organization's own key-encryption key too.
+	bases, err := s.kr.KeyStore().BasesWithKeys(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, org := range bases {
+		r, err := s.kr.RotateBaseKEK(ctx, org)
+		if err != nil {
+			return out, err
+		}
+		out.Keys.Rewrapped += r.Rewrapped
+	}
 	if !data {
 		return out, nil
 	}
@@ -39,6 +51,25 @@ func (s *Service) Rotate(ctx context.Context, data bool) (Rotation, error) {
 	res, err := s.Migrate(ctx, true)
 	out.Resealed = res.Resealed
 	return out, err
+}
+
+// RotateBase makes the next key-encryption key of one Organization (org as in a keyring Binding: the Organization's id)
+// and re-wraps that Organization's data keys under it. No other Organization's keys and no value are touched.
+func (s *Service) RotateBase(ctx context.Context, org string) (keyring.Rotation, error) {
+	if !s.Encrypted() {
+		return keyring.Rotation{}, keyring.ErrNoRootKey
+	}
+	return s.kr.RotateBaseKEK(ctx, org)
+}
+
+// ShredBase deletes an Organization's keys from the database (the Organization must be suspended): what was sealed for it
+// can no longer be opened from the database as it is, or from a copy made after the shred. A copy made before it,
+// opened with the same root key, still can be: see keyring.Keyring.ShredBase. The caller deletes the Organization's rows.
+func (s *Service) ShredBase(ctx context.Context, org string) (deks, keks int, err error) {
+	if !s.Encrypted() {
+		return 0, 0, keyring.ErrNoRootKey
+	}
+	return s.kr.ShredBase(ctx, org)
 }
 
 // Rewrap makes the configured root key the one that wraps the key-encryption
@@ -70,31 +101,35 @@ func (s *Service) VerifyAll(ctx context.Context) (Drill, error) {
 		if c.Where != "" {
 			where = " AND (" + c.Where + ")"
 		}
-		type row struct{ k, v string }
-		var rows []row
-		err := eachRow(ctx, s.db, "SELECT "+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where, []any{keyring.Prefix + "%"}, func(rs *sql.Rows) error {
-			var r row
-			if err := rs.Scan(&r.k, &r.v); err != nil {
+		err := s.eachBase(ctx, c, func(base string, db, _ keyring.DB) error {
+			type row struct{ k, v string }
+			var rows []row
+			cond, cargs := c.inBase(base)
+			err := eachRow(ctx, db, "SELECT "+c.Key+", "+c.Column+" FROM "+c.Table+" WHERE "+c.Column+" LIKE ?"+where+cond, append([]any{keyring.Prefix + "%"}, cargs...), func(rs *sql.Rows) error {
+				var r row
+				if err := rs.Scan(&r.k, &r.v); err != nil {
+					return err
+				}
+				rows = append(rows, r)
+				return nil
+			})
+			if err != nil {
 				return err
 			}
-			rows = append(rows, r)
+			for _, r := range rows {
+				plain, err := s.keys.Open(ctx, c.bindingIn(orgOf(base), r.k), r.v)
+				keyring.Zero(plain)
+				if err != nil {
+					d.Failed++
+					d.Errors = append(d.Errors, c.Table+"."+c.Column+" "+r.k+": "+err.Error())
+					continue
+				}
+				d.Opened++
+			}
 			return nil
 		})
-		if err != nil {
-			if isMissingTable(err) {
-				continue
-			}
+		if err != nil && !isMissingTable(err) {
 			return d, err
-		}
-		for _, r := range rows {
-			plain, err := s.keys.Open(ctx, c.binding(r.k), r.v)
-			keyring.Zero(plain)
-			if err != nil {
-				d.Failed++
-				d.Errors = append(d.Errors, c.Table+"."+c.Column+" "+r.k+": "+err.Error())
-				continue
-			}
-			d.Opened++
 		}
 	}
 	return d, nil

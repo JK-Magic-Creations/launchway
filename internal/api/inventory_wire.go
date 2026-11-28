@@ -120,7 +120,7 @@ func (s *Server) makeUnit(_ context.Context, name, display string) error {
 		}
 	}
 	spec, _ := json.Marshal(settings.Unit{DisplayName: display})
-	_, err := st.Apply("inventory", []settings.Change{{Kind: unitKind(), Name: name, Action: engine.ConfigUpdate, Spec: spec, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "made from an application service in the CMDB"}})
+	_, err := st.Apply(s.Engine.LiveScope(), "inventory", []settings.Change{{Kind: unitKind(), Name: name, Action: engine.ConfigUpdate, Spec: spec, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "made from an application service in the CMDB"}})
 	return err
 }
 

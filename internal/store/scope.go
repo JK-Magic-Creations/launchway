@@ -49,9 +49,14 @@ type Base struct {
 
 // Registry knows the Bases and issues scopes.
 type Registry struct {
-	env   *Env
-	multi bool
+	env    *Env
+	multi  bool
+	suffix string // the wildcard domain's ".example.com": addresses under it belong to the Organization of their label
 }
+
+// SetDomainSuffix says which domain the Organizations' own addresses are under (the router sets it from bases.host), so
+// that an Organization cannot be given a host name under it that another's label would be.
+func (r *Registry) SetDomainSuffix(suffix string) { r.suffix = suffix }
 
 // NewRegistry returns the Registry; multi says whether the multi_base switch
 // is on (a second Base can be created, and host and handle resolve to it).
@@ -120,13 +125,19 @@ func (r *Registry) ServiceScope(_ context.Context, id BaseID) (Scope, error) {
 // ForEachBase runs fn once for each active Base, each with its own scope. One
 // Base's failure does not stop the others; the errors come back joined.
 func (r *Registry) ForEachBase(ctx context.Context, fn func(Scope) error) error {
+	return r.eachBase(ctx, false, fn)
+}
+
+// eachBase is ForEachBase, with the Bases that are not active too when all is set: the jobs that must see every row
+// there is (key operations, sealing) do not skip a suspended Base, whose keys and secrets still exist.
+func (r *Registry) eachBase(ctx context.Context, all bool, fn func(Scope) error) error {
 	bases, err := r.List(ctx)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, b := range bases {
-		if b.Status != "active" {
+		if !all && b.Status != "active" {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -138,6 +149,18 @@ func (r *Registry) ForEachBase(ctx context.Context, fn func(Scope) error) error 
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// status returns a Base's status, ErrNotFound if there is no such Base.
+func (r *Registry) status(_ context.Context, id BaseID) (string, error) {
+	var st string
+	if err := r.env.DB.QueryRow(`SELECT status FROM bases WHERE id = ?`, string(id)).Scan(&st); err != nil {
+		if isNoRows(err) {
+			return "", fmt.Errorf("%w: base", ErrNotFound)
+		}
+		return "", err
+	}
+	return st, nil
 }
 
 // List returns every Base, oldest first. It is the operator's view (there is
@@ -168,9 +191,36 @@ type NewBase struct {
 	Host      string // optional full host name
 	CreatedBy string
 	Now       int64
+	// AllowIDN allows a label or host name in punycode (xn--...), which can look like another's. Off unless asked for.
+	AllowIDN bool
+}
+
+// checkHost refuses a host name that is not a plain domain name, one that is in punycode unless allowed, and one under
+// the wildcard domain that is not the Organization's own label there (that address is another Organization's, or a
+// reserved one's, whatever the Organization asks for). One message for every reason.
+func (r *Registry) checkHost(handle, host string, idn bool) error {
+	if host == "" {
+		return nil
+	}
+	bad := fmt.Errorf("%w: that host name cannot be used for an Organization", ErrConflict)
+	if len(host) > 253 {
+		return bad
+	}
+	for _, l := range strings.Split(host, ".") {
+		if !labelRe.MatchString(l) || len(l) > 63 || (strings.HasPrefix(l, "xn--") && !idn) {
+			return bad
+		}
+	}
+	if r.suffix != "" && (strings.HasSuffix(host, r.suffix) || "."+host == r.suffix) && host != handle+r.suffix {
+		return bad
+	}
+	return nil
 }
 
 var handleRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)
+
+// labelRe is one label of a domain name.
+var labelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 // reserved are labels no Base may take: they name things of the service.
 var reserved = map[string]bool{
@@ -178,6 +228,11 @@ var reserved = map[string]bool{
 	"git": true, "ssh": true, "registry": true, "docs": true, "help": true, "support": true, "billing": true, "mail": true,
 	"static": true, "assets": true, "cdn": true, "demo": true, "sandbox": true, "signup": true, "login": true, "auth": true,
 	"launchway": true, "internal": true, "system": true, "root": true, "operator": true, "metrics": true, "health": true,
+	"mcp": true, "hooks": true, "webhook": true, "webhooks": true, "oauth": true, "sso": true, "idp": true, "dashboard": true, "portal": true,
+	"runner": true, "runners": true, "station": true, "stations": true, "blog": true, "about": true, "pricing": true, "security": true,
+	"privacy": true, "terms": true, "legal": true, "abuse": true, "postmaster": true, "hostmaster": true, "webmaster": true, "noreply": true,
+	"smtp": true, "imap": true, "ftp": true, "ns1": true, "ns2": true, "grafana": true, "prometheus": true, "ci": true, "build": true,
+	"test": true, "staging": true, "dev": true, "prod": true, "production": true, "old": true, "new": true, "beta": true, "ops": true, "bases": true,
 }
 
 // ReservedHandles lists the labels no Base may take.
@@ -201,6 +256,12 @@ func (r *Registry) CreateBase(_ context.Context, nb NewBase) (Base, error) {
 		return Base{}, fmt.Errorf("%w: that label cannot be used for an Organization", ErrConflict)
 	}
 	host := strings.ToLower(strings.TrimSpace(nb.Host))
+	if err := r.checkHost(handle, host, nb.AllowIDN); err != nil {
+		return Base{}, err
+	}
+	if strings.HasPrefix(handle, "xn--") && !nb.AllowIDN {
+		return Base{}, fmt.Errorf("%w: that label cannot be used for an Organization", ErrConflict)
+	}
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return Base{}, err
