@@ -33,6 +33,7 @@ import (
 
 // Server holds what the handlers need.
 type Server struct {
+	forms       formsState // run forms: option lookups
 	Engine      *engine.Engine
 	Projects    *source.Manager
 	Standards   *StandardsService // Standing orders (standards.go); nil: off
@@ -215,6 +216,11 @@ func (s *Server) mainRoutes() []route {
 		{"DELETE /api/v1/tokens/{id}", signedIn, "token.revoke", s.revokeToken},
 		{"GET /api/v1/audit", administer, "", s.auditLog},
 		{"GET /api/v1/projects/{name}/inputs", projectRead, "", s.projectInputs},
+		{"POST /api/v1/projects/{name}/inputs/resolve", projectRead, "", s.resolveInputs},
+		{"POST /api/v1/projects/{name}/inputs/validate", projectRead, "", s.validateInputs},
+		{"GET /api/v1/projects/{name}/inputs/schema", projectRead, "", s.inputsSchema},
+		{"POST /api/v1/runs/{id}/steps/{step}/inputs/resolve", runRead, "", s.resolveAnswer},
+		{"POST /api/v1/runs/{id}/steps/{step}/answer", runOperate, "input.answer", s.answerStep},
 		{"GET /api/v1/tokens/limits", signedIn, "", s.tokenLimits},
 		{"GET /api/v1/admin/tokens", administer, "", s.listAllTokens},
 		{"DELETE /api/v1/admin/tokens/{id}", administer, "token.revoke", s.revokeAnyToken},
@@ -693,6 +699,10 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 	setAudit(r, "", "ref "+in.Ref+pipelineDetail(in.PipelineFile)+overridesDetail(in.Libraries)+inputsDetail(given))
 	if ie != nil {
 		writeInputErrors(w, ie)
+		return
+	}
+	if errs := s.checkChoices(r.Context(), identityFrom(r), r.PathValue("name"), in.Ref, in.PipelineFile, given); errs != nil {
+		writeInputErrors(w, errs)
 		return
 	}
 	run, err := s.Projects.StartRunWith(r.Context(), source.StartRequest{Project: r.PathValue("name"), Ref: in.Ref, Pipeline: in.PipelineFile, Actor: identityFrom(r).User, Libraries: in.Libraries, Inputs: given})

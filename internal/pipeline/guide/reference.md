@@ -181,7 +181,7 @@ inputs:
 | `min`, `max` | A number's bounds |
 | `description` | One line |
 | `from` | The name of a variable set at a level (see below): the input takes its value when a run is given none, before `default` |
-| `options_from` | A choice's options, looked up: `{ source: git.tags, with: { semver: "true" } }`. Sources: `git.branches`, `git.tags`, `releases`, `depot.images`, `depot.tags`, `airfields`, `stations`, `previous`, `lookup` (your own `kind: lookup` step). A parameter that reads another answer is `{ expr: inputs.service }` |
+| `options_from` | A choice's options, looked up: `{ source: git.tags, with: { semver: "true" } }`. Sources: `git.branches`, `git.tags`, `depot.images`, `depot.tags`, `airfields`, `stations`, `lookup` (your own `kind: lookup` step). A parameter that reads another answer is `{ expr: inputs.service }` |
 | `label`, `placeholder` | What a form shows for the field, and grey text in it when empty |
 | `message` | What a form says when `pattern` does not match |
 | `min_length`, `max_length` | A string's length |

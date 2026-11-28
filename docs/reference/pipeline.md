@@ -372,12 +372,10 @@ A `choice` may look its options up instead of listing them, so nobody types a br
 |---|---|---|
 | `git.branches` | The repository's branches | `match`: a glob such as `release/*` |
 | `git.tags` | The repository's tags, newest first | `match`; `semver: "true"` keeps only versions and orders them as versions |
-| `releases` | The project's releases, newest first | none |
 | `depot.images` | The repositories in the Depot the person may read | `match` |
 | `depot.tags` | The tags of one Depot repository, newest first | `image` (required); `match`; `semver` |
 | `airfields` | The Airfields the person may launch to | none |
 | `stations` | The Station pools | none |
-| `previous` | The values earlier Sorties of this pipeline were started with, the latest first | `input`: another input's name; this input when not set |
 | `lookup` | The answer of a [lookup step](#kind-lookup), your own code | `step` (required): the step's name |
 
 Each option has a `value`, a `label` and a `description` that the form shows; only the value is recorded.

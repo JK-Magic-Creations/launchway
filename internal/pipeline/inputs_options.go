@@ -38,6 +38,9 @@ type Option struct {
 // out from the answers, who is asking (the source gives only what they may see),
 // and the answers themselves, for a lookup step that reads them.
 type SourceQuery struct {
+	// Scope is what the form is for (the project's name): a source reads its
+	// repository, its Depot repositories and its Airfields.
+	Scope  string
 	Source string
 	Params map[string]string
 	Asker  Asker
@@ -86,6 +89,11 @@ type Resolver struct {
 	Timeout time.Duration
 	Now     func() time.Time
 
+	*resolverState
+}
+
+// resolverState is what a resolver and its With copies share.
+type resolverState struct {
 	mu      sync.Mutex
 	cache   map[string]*cached
 	flights map[string]*flight
@@ -119,7 +127,19 @@ const (
 
 // NewResolver makes a resolver over sources.
 func NewResolver(sources map[string]SourceFunc) *Resolver {
-	return &Resolver{Sources: sources, cache: map[string]*cached{}, flights: map[string]*flight{}, broken: map[string]*breaker{}}
+	return &Resolver{Sources: sources, resolverState: &resolverState{cache: map[string]*cached{}, flights: map[string]*flight{}, broken: map[string]*breaker{}}}
+}
+
+// With returns a resolver that shares this one's cache and has one more
+// source, for the length of a call: a source that depends on the pipeline asked.
+func (r *Resolver) With(name string, src SourceFunc) *Resolver {
+	c := *r
+	c.Sources = make(map[string]SourceFunc, len(r.Sources)+1)
+	for k, v := range r.Sources {
+		c.Sources[k] = v
+	}
+	c.Sources[name] = src
+	return &c
 }
 
 func (r *Resolver) now() time.Time {
@@ -165,7 +185,7 @@ func (r *Resolver) full(ctx context.Context, in *Input, answers map[string]strin
 	if src == nil {
 		return nil, OptionList{Status: OptionsFailed, Options: []Option{}, Message: "this server cannot look up " + of.Source}
 	}
-	q := SourceQuery{Source: of.Source, Params: params, Asker: who, Input: in.Name, Inputs: answers}
+	q := SourceQuery{Scope: ScopeOf(ctx), Source: of.Source, Params: params, Asker: who, Input: in.Name, Inputs: answers}
 	key := cacheKey(q)
 	ttl := defaultTTL
 	if of.TTL > 0 {
@@ -240,7 +260,7 @@ func workOutParams(ctx context.Context, in *Input, typed map[string]any, who Ask
 // shared between people who may see different things.
 func cacheKey(q SourceQuery) string {
 	var b strings.Builder
-	b.WriteString(q.Source)
+	b.WriteString(q.Scope + "\x00" + q.Source)
 	b.WriteByte(0)
 	keys := make([]string, 0, len(q.Params))
 	for k := range q.Params {
@@ -255,7 +275,7 @@ func cacheKey(q SourceQuery) string {
 	groups := slices.Clone(q.Asker.Groups)
 	sort.Strings(groups)
 	b.WriteString("|" + strings.Join(groups, ","))
-	if q.Source == SourceLookup || q.Source == SourcePrevious {
+	if q.Source == SourceLookup {
 		// These read the answers, or are this input's own.
 		b.WriteString("|" + q.Input)
 		names := make([]string, 0, len(q.Inputs))
@@ -524,4 +544,17 @@ func (v version) compare(o version) int {
 // Contains reports whether the list has an option with the value.
 func Contains(list []Option, value string) bool {
 	return slices.ContainsFunc(list, func(o Option) bool { return o.Value == value })
+}
+
+type scopeKey struct{}
+
+// WithScope says what a form is for, so that sources look in the right place.
+func WithScope(ctx context.Context, scope string) context.Context {
+	return context.WithValue(ctx, scopeKey{}, scope)
+}
+
+// ScopeOf is what the context says a form is for.
+func ScopeOf(ctx context.Context) string {
+	s, _ := ctx.Value(scopeKey{}).(string)
+	return s
 }

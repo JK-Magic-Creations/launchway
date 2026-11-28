@@ -243,3 +243,111 @@ func quoteOne(v string) string {
 	}
 	return fmt.Sprintf("%q", clipText(v, 40))
 }
+
+// LenientValues are the answers a lookup step is given: each input's answer if
+// it fits, else its default, else nothing: a form asks before everything is
+// answered, so a missing or wrong answer is left out, never an error.
+func LenientValues(p *Pipeline, given map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, in := range p.Inputs {
+		if raw, ok := given[in.Name]; ok {
+			if c, msg := in.canonLoose(raw); msg == "" {
+				out[in.Name] = c
+			}
+		}
+	}
+	return out
+}
+
+// OptionalInputs are the inputs of p with nothing required and no condition, so
+// that a Sortie that only looks something up can start with the answers so far.
+func OptionalInputs(p *Pipeline) []*Input {
+	out := make([]*Input, len(p.Inputs))
+	for i, in := range p.Inputs {
+		c := *in
+		c.Required, c.When = false, ""
+		c.OptionsFrom, c.DefaultExpr = nil, ""
+		if c.Type == InputChoice {
+			c.Type, c.Options, c.Multiple = InputString, nil, false
+			c.Pattern, c.pattern = "", nil
+		}
+		out[i] = &c
+	}
+	return out
+}
+
+// ValuesSchema is a JSON Schema (draft 2020-12) of the values of a form: what an
+// agent or a client may send for the inputs. The checks that need a lookup (a
+// value is one of the options now) or the other answers (a condition) are not
+// in it; the server's validate answers those.
+func ValuesSchema(inputs []*Input) map[string]any {
+	props := map[string]any{}
+	var required []string
+	for _, in := range inputs {
+		p := map[string]any{}
+		if d := in.Description; d != "" {
+			p["description"] = d
+		}
+		if in.Label != "" {
+			p["title"] = in.Label
+		}
+		item := map[string]any{"type": "string"}
+		switch in.Type {
+		case InputBoolean:
+			p["type"] = "boolean"
+		case InputNumber:
+			p["type"] = "number"
+			if in.Min != nil {
+				p["minimum"] = *in.Min
+			}
+			if in.Max != nil {
+				p["maximum"] = *in.Max
+			}
+		case InputDate:
+			p["type"], p["format"] = "string", "date"
+		case InputDateTime:
+			p["type"], p["format"] = "string", "date-time"
+		case InputList, InputChoice:
+			if in.Type == InputChoice && !in.Multiple {
+				p["type"] = "string"
+				if len(in.Options) > 0 {
+					p["enum"] = in.Options
+				}
+				break
+			}
+			if len(in.Options) > 0 {
+				item["enum"] = in.Options
+			}
+			p["type"], p["items"] = "array", item
+			if in.MinItems != nil {
+				p["minItems"] = *in.MinItems
+			}
+			if in.MaxItems != nil {
+				p["maxItems"] = *in.MaxItems
+			}
+		default:
+			p["type"] = "string"
+			if in.Pattern != "" {
+				p["pattern"] = in.Pattern
+			}
+			if in.MinLength != nil {
+				p["minLength"] = *in.MinLength
+			}
+			if in.MaxLength != nil {
+				p["maxLength"] = *in.MaxLength
+			}
+		}
+		if in.Default != nil {
+			p["default"] = *in.Default
+		}
+		if in.Required && in.Default == nil && in.When == "" {
+			required = append(required, in.Name)
+		}
+		props[in.Name] = p
+	}
+	out := map[string]any{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		out["required"] = required
+	}
+	return out
+}

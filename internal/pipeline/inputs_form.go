@@ -30,12 +30,10 @@ import (
 const (
 	SourceGitBranches = "git.branches" // branches of the repository
 	SourceGitTags     = "git.tags"     // tags of the repository, newest first
-	SourceReleases    = "releases"     // releases of the project, newest first
 	SourceDepotImages = "depot.images" // repositories in the Depot
 	SourceDepotTags   = "depot.tags"   // tags of one repository in the Depot, newest first
 	SourceAirfields   = "airfields"    // Airfields the person may launch to
 	SourceStations    = "stations"     // Station pools
-	SourcePrevious    = "previous"     // values earlier Sorties of this pipeline were started with
 	SourceLookup      = "lookup"       // the answer of a lookup step: the person's own small code
 )
 
@@ -44,18 +42,16 @@ const (
 var sourceParams = map[string]map[string]bool{
 	SourceGitBranches: {"match": false},
 	SourceGitTags:     {"match": false, "semver": false},
-	SourceReleases:    {},
 	SourceDepotImages: {"match": false},
 	SourceDepotTags:   {"image": true, "match": false, "semver": false},
 	SourceAirfields:   {},
 	SourceStations:    {},
-	SourcePrevious:    {"input": false},
 	SourceLookup:      {"step": true},
 }
 
 // OptionSources lists the sources, in the order they are documented.
-var OptionSources = []string{SourceGitBranches, SourceGitTags, SourceReleases, SourceDepotImages, SourceDepotTags,
-	SourceAirfields, SourceStations, SourcePrevious, SourceLookup}
+var OptionSources = []string{SourceGitBranches, SourceGitTags, SourceDepotImages, SourceDepotTags,
+	SourceAirfields, SourceStations, SourceLookup}
 
 // Limits of forms.
 const (
