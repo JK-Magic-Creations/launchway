@@ -215,6 +215,11 @@ describe("agents", () => {
     expect(screen.queryByDisplayValue("lw_agent_ONLY_ONCE")).toBeNull();
     expect(document.body.textContent).not.toContain("lw_agent_ONLY_ONCE");
   });
+  it("treats absent spend rows as none instead of crashing", async () => {
+    serve({ ...get("/agents"), ["GET " + B + "/spend"]: { rows: null, note: "spend so far" }, "GET /api/v1/repositories": { items: [] } });
+    render(<Agents />);
+    expect(await screen.findByText("Nothing has been spent yet.")).toBeTruthy();
+  });
   it("lists state, queue, budget against use, and asks before switching an agent off", async () => {
     const user = userEvent.setup();
     const calls = serve({ ...get("/agents"), ...get("/spend"), ...get("/agents/docs-agent/actions"), "GET /api/v1/repositories": { items: [] }, ["PATCH " + B + "/agents/docs-agent"]: agent({ disabled: true }) });

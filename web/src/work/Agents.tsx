@@ -63,12 +63,12 @@ export default function Agents() {
       <Sheet title="Spend" pad>
         <PSub>{spend.data?.note ? spend.data.note[0].toUpperCase() + spend.data.note.slice(1) + "." : ""}</PSub>
         <ErrorPanel error={spend.error} onRetry={spend.reload} />
-        {spend.data && spend.data.rows.length === 0 && <p className="faint">Nothing has been spent yet.</p>}
-        {spend.data && spend.data.rows.length > 0 && (
+        {spend.data && !(spend.data.rows?.length) && <p className="faint">Nothing has been spent yet.</p>}
+        {spend.data && !!spend.data.rows?.length && (
           <div className="tablewrap"><table className="table wk-table">
             <caption className="visually-hidden">{terms().say(P.t2)}</caption>
             <thead><tr><ThCol>Name</ThCol><ThCol>Kind</ThCol><ThCol>Budget</ThCol><ThCol>Spent</ThCol><ThCol>Remaining</ThCol><ThCol>Tokens</ThCol></tr></thead>
-            <tbody>{spend.data.rows.map((r, i) => (
+            <tbody>{(spend.data.rows ?? []).map((r, i) => (
               <tr key={r.kind + r.name + i}>
                 <ThRow>{r.kind === "item" ? <Link href={itemHref(r.name)}>{r.name}</Link> : r.name}</ThRow>
                 <td>{r.kind}</td>

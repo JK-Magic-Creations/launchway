@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installServer } from "../test/mockApi";
+import { locate } from "../nav/model";
 import { StepPage } from "./CustomSteps";
 import { CustomStepPanel } from "./CustomStepPanel";
 
@@ -15,6 +16,13 @@ describe("custom steps", () => {
     expect(screen.getAllByText(/v2 is newer/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/may now reach evil.example.org/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/shop-api/).length).toBeGreaterThan(0);
+  });
+
+  it("links each project that uses the step to its project page, a real route", async () => {
+    render(<StepPage library="launchway" name="scan-secrets" />);
+    const link = await screen.findByRole("link", { name: "shop-api" });
+    expect(link.getAttribute("href")).toBe("/projects/shop-api");
+    expect(locate("/projects/shop-api")).not.toBeNull();
   });
 
   it("a run's record of a custom step shows its permissions, the summary through the renderer and the notes", () => {

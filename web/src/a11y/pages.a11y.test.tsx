@@ -31,6 +31,7 @@ describe.each(["light", "dark"])("every page, %s theme", (theme) => {
     // Let the lazy page and its first fetches settle.
     await waitFor(() => { if (container.querySelector(".loading")) throw new Error("loading"); }, { timeout: 8000 }).catch(() => {});
     await new Promise((r) => setTimeout(r, 150));
+    if (path !== "/nothing-here") expect(document.body.textContent, `${path} fell through to the not-found page`).not.toContain("This page does not exist");
     const found = await scan(document.body, { page: true });
     const fresh = found.filter((f) => { const k = `${path}|${f.rule}`; if (listed.has(k)) { seen.add(k); return false; } return true; });
     const text = fresh.map((f) => `${f.rule} (${f.impact}): ${f.help}\n    ${f.nodes.join("\n    ")}`).join("\n");

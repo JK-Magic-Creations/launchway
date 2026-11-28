@@ -374,6 +374,7 @@ export const PAGES: PageInfo[] = [
   settingsPage("standards", "{Standards}"),
   settingsPage("variables", "Variables"),
   settingsPage("words", "Words"),
+  settingsPage("security", "Security"),
   settingsPage("rules", "Rules"),
   plain("/settings/history", "settings", "history", "History and archive"),
 
