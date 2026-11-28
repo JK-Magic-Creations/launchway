@@ -1,10 +1,9 @@
-import { api } from "../../api";
 import { count } from "../../format";
 import { terms } from "../../terms";
 import { defineWidget } from "../contract";
-import { shared } from "../api";
+import { read } from "../api";
 
-interface Data { waiting: number; online: number; total: number }
+interface Data { waiting: number; online: number; total: number; may_see_runners: boolean }
 
 export default defineWidget<Data>({
   id: "queue",
@@ -15,10 +14,8 @@ export default defineWidget<Data>({
   who: "runners",
   live: ["run"],
   every: 15000,
-  load: async (_ctx, o) => {
-    const [runs, runners] = await Promise.all([shared("runs:50", () => api.runs({ limit: 50 }, o.background), o.background), shared("runners", () => api.runners(o.background), o.background)]);
-    return { waiting: runs.filter((r) => r.status === "queued").length, online: runners.filter((r) => r.online).length, total: runners.length };
-  },
+  // The waiting count follows the viewing; the Runners answering are the installation's and do not.
+  load: (ctx, o) => read<Data>("/api/v1/runners/summary", ctx, o.background),
   show: {
     kind: "number",
     value: (d) => ({

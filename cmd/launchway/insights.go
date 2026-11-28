@@ -13,12 +13,12 @@ import (
 func init() { commands["insights"] = cmdInsights }
 
 var insightsUsage = themed(`Usage:
-  launchway insights [--flight NAME | --squadron NAME] [--from T] [--to T] [--branch B]
+  launchway insights [--project NAME | --unit NAME] [--view team|all] [--from T] [--to T] [--branch B]
                      [--bucket hour|day|week|month] [--csv FILE] [--json]
 
 The same numbers as the Insights pages, for the {projects} you may read: run success rate and
 duration (median and 95th percentile), time spent in the queue, the slowest and flakiest steps, test totals,
-and the four delivery measures. With neither --flight nor --squadron it counts every {project}
+and the four delivery measures. With neither --project nor --unit it counts every {project}
 you may read. --csv FILE writes the series as a spreadsheet file.
 `)
 

@@ -12,7 +12,14 @@
       "levels": [
         "home"
       ],
-      "viewing": [],
+      "viewing": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "filters": [
+        "project"
+      ],
       "settings": {
         "type": "object",
         "properties": {}
@@ -95,7 +102,11 @@
         "application",
         "environment"
       ],
-      "viewing": [],
+      "viewing": [
+        "mine",
+        "team",
+        "all"
+      ],
       "filters": [
         "project"
       ],
@@ -238,7 +249,14 @@
       "levels": [
         "home"
       ],
-      "viewing": [],
+      "viewing": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "filters": [
+        "project"
+      ],
       "settings": {
         "type": "object",
         "properties": {}

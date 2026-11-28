@@ -166,6 +166,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/events` | `list_events` | `events list` | `not needed by terraform` | equal |
 | `GET /api/v1/events/{id}` | `get_event` | `events show` | `not needed by terraform` | equal |
 | `POST /api/v1/events/{id}/replay` | `replay_event` | `events replay` | `not needed by terraform` | equal |
+| `GET /api/v1/findings/summary` | — | — | — | exempt: a read model for the Security findings widget: the counts of the newest Flight of each Repository, narrowed by the dashboard's viewing; the findings themselves are on get_run |
 | `GET /api/v1/graph` | `graph_summary` | `graph summary` | — | equal |
 | `GET /api/v1/graph/contents` | `graph_contents` | `graph contents` | — | equal |
 | `GET /api/v1/graph/impact` | `graph_impact` | `graph impact` | — | equal |
@@ -592,6 +593,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/v1/runner-join-tokens/{id}/revoke` | — | `runners revoke-token` | — | gap: no MCP tool revokes join tokens yet |
 | `GET /api/v1/runner-pools` | `list_config (kind runner-pools)` | `runner-pools list` | `launchway_runner_pool` | equal |
 | `GET /api/v1/runners` | — | `runners list` | — | gap: no MCP tool lists runners yet |
+| `GET /api/v1/runners/summary` | — | — | — | exempt: a read model for the Queue and Runners widget: Flights waiting by the dashboard's viewing and Runners answering; list_runners and list_runs give them in full |
 | `POST /api/v1/runners/{id}/revoke` | — | `runners revoke` | — | gap: no MCP tool revokes runners yet |
 | `POST /api/v1/runners/{id}/rotate` | — | `runners rotate` | — | gap: no MCP tool rotates runner keys yet |
 | `GET /api/v1/runs` | `list_runs`, `search_runs` | `runs list` | — | equal |

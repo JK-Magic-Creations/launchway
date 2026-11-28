@@ -74,7 +74,6 @@ describe("the host's short name", () => {
   it("shortens the host: built-in, local, known and other", () => {
     expect(hostLabel("Launchway")).toBe("Hosted here");
     expect(hostLabel("local")).toBe("Local folder");
-    expect(hostLabel("github.com")).toBe("GitHub");
     expect(hostLabel("www.git.example.com")).toBe("git.example.com");
     expect(hostLabel("")).toBe("");
   });

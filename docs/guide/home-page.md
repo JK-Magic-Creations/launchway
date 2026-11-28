@@ -4,7 +4,7 @@ Home answers one question: what should I look at? It is a grid of **widgets**, a
 
 ## The widgets
 
-Each widget is one small file in the web source: a title, the one question it answers, the sizes it takes, the levels it is for, whether it has a scope switch, and how it reads and draws its rows. The page draws every widget from those files alone. The server's catalog is written from them (`internal/api/widgets.json`, kept equal by a test on each side) and served by `GET /api/v1/dashboard/widgets`, the CLI `launchway dashboard widgets` and the MCP tool `dashboard`, so the page, a script and an agent read the same catalog.
+Each widget is one small file in the web source: a title, the one question it answers, the sizes it takes, the levels it is for, whether it follows the page's viewing, and how it reads and draws its rows. The page draws every widget from those files alone. The server's catalog is written from them (`internal/api/widgets.json`, kept equal by a test on each side) and served by `GET /api/v1/dashboard/widgets`, the CLI `launchway dashboard widgets` and the MCP tool `dashboard`, so the page, a script and an agent read the same catalog.
 
 | Widget | What it shows |
 | --- | --- |
@@ -26,7 +26,7 @@ There used to be widgets for **Changes on their way** (the same thing as Flights
 
 On **Needs you**, **Snooze a day** and **Set aside** are personal: they change nothing for anyone else, an entry returns by itself if something newer replaces it, and **Show set aside** brings it back. Setting an entry aside is written to the Audit log as a personal preference.
 
-Where a widget has a scope switch, choose **Mine** (started by you, from your commits, or waiting on you), **My Projects** (the Repositories you are a member of, at any role) or **Everything I can see**. A scope only narrows a list: the server has already left out what you may not see, so no choice shows more than your permissions allow.
+The page has one choice, in the title row, that every widget follows (the delivery measures are the team's, so under **Mine** they count **My Projects** and say so); choose **Mine** (Flights and Launches you started or wrote, and Clearances that wait on you: ones you may approve), **My Projects** (the Repositories of the Projects a role binding names you on; a role that covers every Repository does not count, so an administrator's My Projects is their real memberships) or **Everything I can see**. Home starts at My Projects; a person in no Project is offered **Show everything I can see**. The choice and the period are kept for you. The server does the narrowing, in the query, and only narrows: no choice shows more than your permissions allow.
 
 ## Customize
 
@@ -43,7 +43,7 @@ The default depends on your role:
 
 Your role is read from what Launchway already knows (never from what happens to be in a queue): an administrator is an Administrator, a person in a group whose name says lead or manager is a Team lead, a person who may not run anything and is in a group whose name says approver is an Approver, and everyone else is a Developer.
 
-An administrator chooses **Arranging** in the Customize bar to change the default of a role the same way; a person who has not arranged their own Home sees the new default. The same is done with `launchway dashboard role set ROLE FILE`, `PUT /api/v1/dashboards/roles/{role}` and the MCP tool `dashboard` (action `set_role`). Every layout is checked before it is kept: known widgets only, each once, at most 24, with a size and a scope the widget supports. A saved layout also holds each widget's own settings (a note's text, a pinned address, and the choices below).
+An administrator chooses **Arranging** in the Customize bar to change the default of a role the same way; a person who has not arranged their own Home sees the new default. The same is done with `launchway dashboard role set ROLE FILE`, `PUT /api/v1/dashboards/roles/{role}` and the MCP tool `dashboard` (action `set_role`). Every layout is checked before it is kept: known widgets only, each once, at most 24, with a size the widget supports. A saved layout also holds each widget's own settings (a note's text, a pinned address, and the choices below).
 
 ## Live
 
@@ -76,7 +76,7 @@ Shipped widgets are customized, not copied: **Edit** on **Needs you**, **Flights
 
 ## The same widgets at every level
 
-Home is the widest level: everything you can see. A Project, an Application, one environment of an Application, a Repository and a Pipeline are narrower levels, and the same widgets work at each, showing more detail the narrower the level (the delivery metrics are the organization's on Home, a Project's on its page, and so on down to one environment's Launches). Each widget lists the levels it supports (`levels` in the catalog); `GET /api/v1/dashboard/widgets?scope=project` lists what a level can hold. A layout is kept for a person at each level: `GET`, `PUT` and `DELETE /api/v1/me/dashboard?scope=project&id=web`, `launchway dashboard show --scope project --id web`, and the MCP tool `dashboard` with `scope` and `scope_id`. An administrator sets the default of a role at a level with `PUT /api/v1/dashboards/roles/{role}?scope=project`. The Project's page uses its delivery metrics card today; the cards of the other levels join as their pages adopt the grid.
+Home is the widest level: everything you can see. A Project, an Application, one environment of an Application, a Repository and a Pipeline are narrower levels, and the same widgets work at each, showing more detail the narrower the level (the delivery metrics are the organization's on Home, a Project's on its page, and so on down to one environment's Launches). Each widget lists the levels it supports (`levels` in the catalog); `GET /api/v1/dashboard/widgets?level=project` lists what a level can hold. A layout is kept for a person at each level: `GET`, `PUT` and `DELETE /api/v1/me/dashboard?scope=project&id=web`, `launchway dashboard show --level project --id web`, and the MCP tool `dashboard` with `level` and `level_id`. An administrator sets the default of a role at a level with `PUT /api/v1/dashboards/roles/{role}?level=project`. The Project's page uses its delivery metrics card today; the cards of the other levels join as their pages adopt the grid.
 
 ## Needs you
 

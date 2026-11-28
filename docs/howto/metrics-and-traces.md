@@ -11,7 +11,7 @@ Launchway tells the outside how it is doing in three ways. None of them needs an
 Open **Activity**, then **Insights**, for every Repository you may read; a Repository's page has an **Insights** tab; a
 Project's page has an **Insights** button. Choose the period and, if you like, one branch. Each chart has a
 **Copy as image** button and a **Show the numbers as a table** link; **Download as CSV** saves the series.
-From the command line: `launchway insights --flight shop --from 2026-11-01 --csv shop.csv`. For an agent, the
+From the command line: `launchway insights --project shop --from 2026-11-01 --csv shop.csv`. For an agent, the
 `get_insights` tool; over HTTP, `GET /api/v1/insights`.
 
 ## Scrape the metrics

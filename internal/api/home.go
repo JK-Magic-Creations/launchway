@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -629,9 +630,24 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Recent = recentFinished(runs, in)
-	out.Counts = map[string]int{"needs": len(out.Needs), "running": len(out.Running), "retrying": len(res.Retrying), "projects": len(in.names), "dismissed": len(out.Dismissed)}
+	if b := r.URL.Query().Get("branch"); b != "" { // an item narrowed to one branch
+		out.Running = slices.DeleteFunc(out.Running, func(x homeRunning) bool { return x.Branch != b })
+		out.Recent = slices.DeleteFunc(out.Recent, func(x homeRecent) bool { return x.Branch != b })
+	}
+	out.Counts = map[string]int{"needs": len(out.Needs), "running": len(out.Running), "retrying": len(res.Retrying), "projects": shownRepos(in), "dismissed": len(out.Dismissed)}
 	s.hc().put(key, s.Now(), out)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// shownRepos counts the Repositories the viewing lets through (under My Projects none says the person is in no Project).
+func shownRepos(in homeInputs) int {
+	n := 0
+	for _, p := range in.names {
+		if in.keep(p) {
+			n++
+		}
+	}
+	return n
 }
 
 func filterNeedsBy(in []engine.AttentionItem, keep func(engine.AttentionItem) bool) []engine.AttentionItem {

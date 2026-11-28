@@ -1,7 +1,7 @@
-import { ApiError, call } from "../../api";
+import { ApiError } from "../../api";
 import type { InboxItem } from "../../guided/pullNeeds";
 import { defineWidget } from "../contract";
-import { shared } from "../api";
+import { read } from "../api";
 
 export default defineWidget<InboxItem[]>({
   id: "prs",
@@ -9,9 +9,10 @@ export default defineWidget<InboxItem[]>({
   question: "Which pull requests need attention?",
   sizes: ["m", "l"],
   levels: ["home"],
+  controls: { viewing: true, filters: ["repository"] },
   every: 30000,
   // With pull requests switched off the server answers 404: nothing waits. Any other failure is a failure, not an empty list.
-  load: (_ctx, o) => shared("pulls:inbox", () => call<{ items: InboxItem[] }>("GET", "/api/v1/pulls/inbox", undefined, { background: o.background }), o.background)
+  load: (ctx, o) => read<{ items: InboxItem[] }>("/api/v1/pulls/inbox", ctx, o.background)
     .then((r) => r.items ?? [], (e) => { if (e instanceof ApiError && e.status === 404) return []; throw e; }),
   show: {
     kind: "list",

@@ -2,10 +2,10 @@
 // add). Plain functions, tested without a browser. The server checks every layout again before it keeps it.
 
 import type { Me } from "../../api";
-import type { DashboardItem, DashboardLayout, WidgetSize } from "../../api/dashboard";
+import type { DashboardLayout, WidgetSize } from "../../api/dashboard";
 
 /** What a layout needs to know of a widget to add it: the registry's definition, or a custom one. */
-export interface Addable { id: string; sizes: WidgetSize[]; multiple?: boolean; controls?: { viewing?: boolean } }
+export interface Addable { id: string; sizes: WidgetSize[]; multiple?: boolean }
 
 export const ROLES = ["developer", "team-lead", "approver", "administrator"] as const;
 export type RoleId = (typeof ROLES)[number];
@@ -44,20 +44,16 @@ export function resize(l: DashboardLayout, id: string, size: WidgetSize): Dashbo
   return { widgets: l.widgets.map((w) => (w.id === id ? { ...w, size } : w)) };
 }
 
-export function setScope(l: DashboardLayout, id: string, scope: DashboardItem["scope"]): DashboardLayout {
-  return { widgets: l.widgets.map((w) => (w.id === id ? { ...w, scope } : w)) };
-}
-
 export function remove(l: DashboardLayout, id: string): DashboardLayout {
   return { widgets: l.widgets.filter((w) => w.id !== id) };
 }
 
-/** A widget added at the end, in its first size and, where it has a scope switch, the first scope it supports. */
+/** A widget added at the end, in its second size where it has one. */
 export function add(l: DashboardLayout, d: Addable, max: number): DashboardLayout {
   if ((l.widgets.some((w) => w.id === d.id) && !d.multiple) || l.widgets.length >= max) return l;
   let id = d.id;
   for (let n = 2; l.widgets.some((w) => w.id === id); n++) id = `${d.id}-${n}`;
-  return { widgets: [...l.widgets, { id, size: d.sizes[d.sizes.length > 1 ? 1 : 0], ...(d.controls?.viewing ? { scope: "mine" as const } : {}) }] };
+  return { widgets: [...l.widgets, { id, size: d.sizes[d.sizes.length > 1 ? 1 : 0] }] };
 }
 
 /** The widgets of the catalog that are not on the layout yet. */

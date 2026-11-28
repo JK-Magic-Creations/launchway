@@ -633,7 +633,7 @@ The numbers of the Insights pages, for the Repositories you may read.
 
 | Command | What it does |
 |---|---|
-| `launchway insights [--flight NAME \| --squadron NAME] [--from T] [--to T] [--branch B] [--bucket hour\|day\|week\|month] [--json]` | Flight success rate and duration (median and 95th percentile), time in the queue, the slowest and flakiest steps, test totals and the delivery measures. Without `--flight` and `--squadron`, every Repository you may read |
+| `launchway insights [--project NAME \| --unit NAME] [--view team\|all] [--from T] [--to T] [--branch B] [--bucket hour\|day\|week\|month] [--json]` | Flight success rate and duration (median and 95th percentile), time in the queue, the slowest and flakiest steps, test totals and the delivery measures. Without `--project` and `--unit`, every Repository you may read |
 | `launchway insights ... --csv FILE` | Write the series as a CSV file |
 
 ## launchway debrief and launchway tests

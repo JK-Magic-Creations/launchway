@@ -34,11 +34,12 @@ describe("the catalog the server embeds", () => {
   });
 
   it("maps the controls the way the server reads them", () => {
-    const by = Object.fromEntries((JSON.parse(catalogOf(registry.values())) as { widgets: { id: string; scopes: string[]; filters?: string[]; views?: string[]; multiple?: boolean; who?: string; hide_when_empty?: boolean }[] }).widgets.map((w) => [w.id, w]));
-    expect(by.needs.scopes).toEqual(["mine", "team", "all"]);
+    const by = Object.fromEntries((JSON.parse(catalogOf(registry.values())) as { widgets: { id: string; viewing: string[]; filters?: string[]; views?: string[]; multiple?: boolean; who?: string; hide_when_empty?: boolean }[] }).widgets.map((w) => [w.id, w]));
+    expect(by.needs.viewing).toEqual(["mine", "team", "all"]);
     expect(by.needs.filters).toEqual(["project"]); // a Repository is kept under the machine key
     expect(by.needs.views).toEqual(["list", "number"]);
-    expect(by.clearances.scopes).toEqual([]);
+    expect(by.clearances.viewing).toEqual(["mine", "team", "all"]); // it follows the page too
+    expect(by.note.viewing).toEqual([]);
     expect(by.note.multiple).toBe(true);
     expect(by.setup).toMatchObject({ who: "administrator", hide_when_empty: true });
     expect(by.queue.who).toBe("runners");

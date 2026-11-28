@@ -70,7 +70,7 @@ export function useApprovals(): Approvals {
 
   const load = useCallback(() => {
     // Kept up to date on every page, by the page itself: not activity.
-    api.approvals(true).then((l) => { setList(l); setError(null); }).catch(setError);
+    api.approvals("", true).then((l) => { setList(l); setError(null); }).catch(setError);
   }, []);
   useEffect(() => {
     load();

@@ -1,11 +1,9 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
-import type { WidgetScope } from "../api/dashboard";
 import { ago, duration } from "../format";
 import { useLivePoll } from "../homeLive";
 import { Status } from "../kit/Status";
 import { navigate, onLink } from "../router";
 import { terms } from "../terms";
-import { scopeWords } from "./legacy";
 import type { Action, AnyWidget, Context, Said, Size } from "./contract";
 import { forget } from "./api";
 import { Confirm, reasonOff, RowActions } from "./RowActions";
@@ -25,7 +23,7 @@ function useWidget(def: AnyWidget, ctx: Context, settings: Record<string, unknow
   const seq = useRef(0);
   const now = useRef({ ctx, settings });
   useEffect(() => { now.current = { ctx, settings }; });
-  const key = [def.id, ctx.level, ctx.viewing, ctx.period, ctx.repository, ctx.branch, JSON.stringify(settings)].join("|");
+  const key = [def.id, ctx.level, ctx.viewing, ctx.period, ctx.project, ctx.repository, ctx.application, ctx.environment, ctx.pipeline, ctx.branch, JSON.stringify(settings)].join("|");
   const run = useCallback((background: boolean) => {
     const n = ++seq.current;
     def.load(now.current.ctx, { background, settings: now.current.settings }).then(
@@ -57,11 +55,9 @@ function why(e: unknown): string {
   return m ? m[0].toUpperCase() + m.slice(1) : "";
 }
 
-interface ScopeSwitch { value: WidgetScope; options: WidgetScope[]; onChange(s: WidgetScope): void }
-
 /** The frame of every widget: header (title, count, View all), loading, empty, error with Try again, rows with one action and
  * a "more" menu, the cap with "Show N more", confirmation, and live reload. A widget declares data and rows; this draws them. */
-export function Shell({ def, id, size, settings = {}, ctx, scope, onEmpty }: { def: AnyWidget; id: string; size: Size; settings?: Record<string, unknown>; ctx: Context; scope?: ScopeSwitch; onEmpty?(empty: boolean): void }) {
+export function Shell({ def, id, size, settings = {}, ctx, onEmpty }: { def: AnyWidget; id: string; size: Size; settings?: Record<string, unknown>; ctx: Context; onEmpty?(empty: boolean): void }) {
   // A widget with a title setting (a note, a pinned view) is titled by what the person wrote.
   const own = def.settings?.title && typeof settings.title === "string" ? settings.title.trim() : "";
   const title = own || terms().say(def.title);
@@ -107,6 +103,7 @@ export function Shell({ def, id, size, settings = {}, ctx, scope, onEmpty }: { d
   };
 
   const href = def.viewAll?.(ctx);
+  const note = def.note?.(ctx);
   const asNumber = s.ok && n !== null && settings.view === "number" ? def.controls?.asNumber : undefined;
   const Dialog = pending?.dialog;
   const skel = <div className="wskel" style={{ height: CAP[size] * 52 }} />;
@@ -132,11 +129,7 @@ export function Shell({ def, id, size, settings = {}, ctx, scope, onEmpty }: { d
     <>
       <div className="wh">
         <h2 id={"w-" + id} tabIndex={-1} ref={head}>{title}{n !== null && <>{" "}<span className="wn">{n}</span></>}</h2>
-        {scope && (
-          <select className="wscope" aria-label={`What ${title} shows`} value={scope.value} onChange={(e) => scope.onChange(e.target.value as WidgetScope)}>
-            {scope.options.map((o) => <option key={o} value={o}>{scopeWords()[o]}</option>)}
-          </select>
-        )}
+        {note && <span className="wnote wmuted">{note}</span>}
         {href && <a className="wmore" href={href} onClick={onLink} aria-label={`View all: ${title}`}>View all</a>}
       </div>
       <div className="wb" ref={body} aria-busy={!s.ok && !s.error}>
