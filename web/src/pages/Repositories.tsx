@@ -95,7 +95,7 @@ export function CloneBox({ repo }: { repo: HostedRepo }) {
   );
 }
 
-function DeployKeys({ repo }: { repo: HostedRepo }) {
+export function DeployKeys({ repo }: { repo: HostedRepo }) {
   const [keys, setKeys] = useState<SshKey[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [name, setName] = useState("");
@@ -138,7 +138,7 @@ function DeployKeys({ repo }: { repo: HostedRepo }) {
   );
 }
 
-function Protected({ repo }: { repo: HostedRepo }) {
+export function Protected({ repo }: { repo: HostedRepo }) {
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
