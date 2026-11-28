@@ -16,6 +16,7 @@ type wallState struct {
 	registry  *store.Registry
 	identity  *store.Identity
 	inventory *store.Inventory
+	appconfig *store.AppConfig
 }
 
 // dbxConn lets the store run on the engine's database handle, so its
@@ -47,7 +48,7 @@ func (c txConn) Rollback() error                             { return c.t.Rollba
 // PostgreSQL, puts row-level security on every Base table.
 func (e *Engine) openWall(multi bool) error {
 	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock}
-	e.wall = wallState{env: env, registry: store.NewRegistry(env, multi), identity: store.NewIdentity(env), inventory: store.NewInventory(env)}
+	e.wall = wallState{env: env, registry: store.NewRegistry(env, multi), identity: store.NewIdentity(env), inventory: store.NewInventory(env), appconfig: store.NewAppConfig(env)}
 	if !multi {
 		return nil
 	}

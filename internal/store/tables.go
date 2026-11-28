@@ -81,6 +81,13 @@ var Tables = []Table{
 	{Name: "inventory_changes", Class: Scoped},
 	{Name: "inventory_incidents", Class: Scoped},
 
+	// Base: application configuration (schema 80).
+	{Name: "appcfg_defs", Class: Scoped},
+	{Name: "appcfg_layers", Class: Scoped},
+	{Name: "appcfg_changes", Class: Scoped},
+	{Name: "appcfg_keys", Class: Scoped},
+	{Name: "appcfg_deliveries", Class: Scoped},
+
 	// Pending S2: the run engine.
 	{Name: "runs", Class: Pending, Stage: "S2", Why: "project name"},
 	{Name: "run_archive", Class: Pending, Stage: "S2", Why: "project name"},
