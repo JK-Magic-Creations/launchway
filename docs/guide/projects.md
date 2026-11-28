@@ -25,6 +25,17 @@ The list shows each Project with its owner, support group, health, how many Repo
 
 A Project's page is a page of cards: the service facts, the delivery measures, **Launches by environment** (what is launched where, and "not allowed" where a rule forbids it), the Flights in the air, the Clearances waiting, its repositories (home or shared, with their CMDB ids) and pipelines, its changes and incidents, and the audit evidence. People, shared settings, Operations and moving Repositories are on the **Settings** page of the Project.
 
+## Applications {#applications}
+
+A Project's page has an **Applications** card, and **Applications** under the Project lists each application
+(one service of one Repository) against the environments it was launched to: its version and whether it is healthy
+and matches Git in each, with filters for what is not healthy or has drifted. An application's page picks an
+environment and shows what is launched there, by which Flight (a pipeline run) and which change, and looks into it:
+resources with sync and health, logs, events, the feature toggles of that environment (changed with a reason, through
+the same safeguards as anywhere), the secrets it uses by reference only, its configuration compared with another
+environment, the history with rollback, the rollout's metrics, and who may open a terminal or a port there. How the
+terminal and the port work is in [Access to running workloads](access-to-workloads.md#in-the-browser).
+
 ## Components and their Projects {#components-and-their-squadrons}
 
 A component is a **repository**, a **pipeline** file or an **image** repository. A component may belong to several Projects (a shared library does) and has one **home** Project, the one that owns it.

@@ -9,6 +9,7 @@ import { onLink } from "../../router";
 import { projectsApi, type Component, type ProjectInventory } from "../../projectsApi";
 import { terms } from "../../terms";
 import { useViewTitle } from "../../urlState";
+import { ApplicationsCard } from "../apps/ApplicationsCard";
 import { addFlightHref } from "../squadrons/shared";
 import { AssignDialog } from "./AssignDialog";
 import { AllowDialog, FactsDialog, RecordDialog } from "./FactsDialog";
@@ -66,6 +67,7 @@ export function ProjectInventoryPage({ name }: { name: string }) {
         </Sheet>
         <MetricsCard d={data.delivery} days={data.metrics_days} cf={data.change_failure} />
         <LaunchesCard data={data} onAllow={data.may_edit ? setAllow : undefined} />
+        <ApplicationsCard unit={name} data={data} />
         <FlightsCard data={data} />
         <ClearancesCard data={data} />
         <RepositoriesCard data={data} project={name} onAssign={data.may_edit ? () => setDialog("assign") : undefined} addHref={data.may_manage ? addFlightHref(name) : undefined} />

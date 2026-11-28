@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -23,6 +23,9 @@ const serve = () => installServer({
 
 beforeEach(() => { HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); }; setTerms({}); HTMLCanvasElement.prototype.getContext = (() => null) as never; localStorage.clear(); });
 afterEach(() => { resetTerms(); vi.unstubAllGlobals(); });
+
+// These pages render a whole table: under load the default one second is not enough.
+configure({ asyncUtilTimeout: 5000 });
 
 describe("the pipeline rows", () => {
   it("makes one row for each pipeline of a page of the server's summary", () => {

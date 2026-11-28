@@ -95,6 +95,7 @@ const AddSquadronPage = lz(() => import("../pages/squadrons/AddSquadron"), "AddS
 const SquadronViewPage = lz(() => import("../pages/squadrons/SquadronPage"), "SquadronViewPage");
 const ProjectsListPage = lz(() => import("../pages/projects/ProjectsList"), "ProjectsListPage");
 const ProjectInventoryPage = lz(() => import("../pages/projects/ProjectPage"), "ProjectInventoryPage");
+const AppsRoute = lz(() => import("../pages/apps/Routes"), "AppsRoute");
 const AddFlightPage = lz(() => import("../pages/squadrons/AddFlight"), "AddFlightPage");
 const ChooseSquadronPage = lz(() => import("../pages/squadrons/ChooseSquadron"), "ChooseSquadronPage");
 const OrganizePage = lz(() => import("../pages/OrganizeSquadrons"), "OrganizePage");
@@ -113,6 +114,7 @@ export function PageFor({ path, approvals }: { path: string; approvals: Approval
     case "/units": return <ProjectsListPage />;
     case "/units/new": return <AddSquadronPage />;
     case "/units/:name": return <ProjectInventoryPage key={p.name} name={p.name} />;
+    case "/units/:name/applications": case "/units/:name/applications/:repo/:service": case "/settings/access/workloads": return <AppsRoute at={at.info.pattern} p={p} />;
     case "/units/:name/settings": return <SquadronViewPage key={p.name} name={p.name} />;
     case "/units/:name/repositories": return <RepositoriesPage key={p.name} unit={p.name} />;
     case "/units/:name/projects/new": return <AddFlightPage key={p.name} unit={p.name} />;
