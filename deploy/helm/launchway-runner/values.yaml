@@ -92,6 +92,29 @@ runner:
   # limits. For example:
   #   accept: { projects: [shop], images: ["registry.example.com/*"], pull_requests: false }
   accept:
+  # Fast start (docs/guide/fast-start.md): keep what steps need ready so that they start at once. Everything
+  # is off until set, and costs what the page says.
+  warm:
+    # -- Keep the images that waiting steps need, and the ones this Station's pool uses most, on the node.
+    images: false
+    # -- How often the Station asks for the list and tends what it keeps (default 30s).
+    interval: ""
+    # -- The most images kept this way (default 20).
+    maxImages:
+    # -- The most disk a Podman or Docker Station's pulled images may take (default 20Gi); the Kubernetes
+    # executor is bounded by maxImages.
+    maxBytes: ""
+    # -- Idle step pods kept ready for the kinds of step used most (default 0: none). Each holds what its
+    # steps ask for, and counts against the step namespace's quota.
+    pods:
+    # -- How long a warm pod may wait before it is replaced (default 30m).
+    podIdle: ""
+    # -- Steps asking for more than these get no warm pod (defaults 2Gi and 2).
+    podMaxMemory: ""
+    podMaxCpu: ""
+    # -- The node the Stations run on, to warm images there; empty: wherever the scheduler puts the pull pods.
+    node: ""
+
   kubernetes:
     # -- The namespace step pods run in. Default: the release namespace. Stations are granted
     # access to pods in this namespace only. It must exist unless createNamespace is true.
@@ -114,6 +137,21 @@ runner:
     # -- The PriorityClass copied into every step pod, so that builds give way to your services when
     # the node runs short of memory (give it a low value). Default: none, and the pods are unchanged.
     priorityClassName: ""
+    # -- The PriorityClass of the pods of steps on the release lane (deploys, rollouts and the steps
+    # that follow an approval), which should have a higher value than priorityClassName. Default: the
+    # same as priorityClassName.
+    urgentPriorityClassName: ""
+    # Let the chart make the two classes (cluster-wide objects, which need the right to create them):
+    # a low one for builds and a high one for the release lane, and use them as priorityClassName and
+    # urgentPriorityClassName unless those are set.
+    priorityClasses:
+      # -- Make the classes.
+      create: false
+      # -- Names and values; defaults launchway-builds (-100) and launchway-releases (1000).
+      buildName: ""
+      releaseName: ""
+      buildValue:
+      releaseValue:
     # -- CPU request of each container in a step pod, unless the pipeline asks for its own.
     # Default 50m.
     cpu: ""

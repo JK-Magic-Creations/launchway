@@ -101,8 +101,8 @@
     },
     "queues": {
       "automationRuns": true,
-      "manualRuns": true,
       "deployPickupWait": true,
+      "manualRuns": true,
       "maxWait": true,
       "pipelineRuns": true,
       "pullRequestRuns": true,
@@ -393,11 +393,19 @@
       "nodeSelector": true,
       "pod": true,
       "priorityClassName": true,
+      "priorityClasses": {
+        "buildName": true,
+        "buildValue": true,
+        "create": true,
+        "releaseName": true,
+        "releaseValue": true
+      },
       "restricted": true,
       "runAsGroup": true,
       "runAsUser": true,
       "serviceAccount": true,
-      "startTimeout": true
+      "startTimeout": true,
+      "urgentPriorityClassName": true
     },
     "labels": true,
     "livenessProbe": true,
@@ -433,7 +441,18 @@
     "spreadAcrossNodes": true,
     "terminationGracePeriodSeconds": true,
     "tolerations": true,
-    "topologySpreadConstraints": true
+    "topologySpreadConstraints": true,
+    "warm": {
+      "images": true,
+      "interval": true,
+      "maxBytes": true,
+      "maxImages": true,
+      "node": true,
+      "podIdle": true,
+      "podMaxCpu": true,
+      "podMaxMemory": true,
+      "pods": true
+    }
   },
   "runnerToken": {
     "existingSecret": true,

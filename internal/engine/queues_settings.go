@@ -31,6 +31,9 @@ type QueueSettings struct {
 	// SupersedePullRequests says that a new commit on a pull request cancels
 	// the older run of the same pull request (default true).
 	SupersedePullRequests *bool
+	// ReleaseFirst says that a step on the release lane (deploys, rollouts, what follows an approval) is given a
+	// Station before a build step that has waited as long (default true). Installation level only.
+	ReleaseFirst *bool
 	// Projects are the projects' own settings, which replace the installation's
 	// for each key they set.
 	Projects map[string]QueueSettings

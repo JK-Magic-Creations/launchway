@@ -293,6 +293,7 @@ the highest role wins.
 | `projects[].queues.manual_runs` | whole number | the server's `queues.manual_runs` | Overrides `queues.manual_runs` for this Flight |
 | `projects[].queues.automation_runs` | whole number | the server's `queues.automation_runs` | Overrides `queues.automation_runs` for this Flight |
 | `projects[].queues.supersede_pull_requests` | boolean | the server's `queues.supersede_pull_requests` | Overrides `queues.supersede_pull_requests` for this Flight |
+| `projects[].queues.release_first` | boolean | none | Not used: only the installation's `queues.release_first` applies |
 | `projects[].push.branch_prefix` | text | `launchway/` | Lets the pipeline editor save to the repository. Saves go to a new branch `<prefix><you>/<date-time>`. Letters, digits, `-`, `_`, `.` and `/`, at most 100 |
 | `projects[].push.allow_direct` | list of patterns | none | Branches that may be saved to directly |
 | `projects[].schedules.enabled` | boolean | the server's `schedules.enabled` | Turns this Flight's [schedules](pipeline.md#schedule) on or off |
@@ -394,6 +395,7 @@ Flight may override these settings.
 | `queues.manual_runs` | whole number | no limit | How many Sorties started by hand, by a webhook or by a re-run go at once |
 | `queues.automation_runs` | whole number | `2` | How many Sorties started by [automation accounts](#automation-accounts) go at once: a burst of Maintenance (dependency updates) runs this many at a time |
 | `queues.supersede_pull_requests` | boolean | `true` | A new commit on a pull request cancels the older run of the same pull request, with the reason on the old run. A pipeline's `supersede: false` keeps every run of its own |
+| `queues.release_first` | boolean | `true` | A queued step on the release lane (a deploy, a rollout, or a step that follows an approval) is given a Station before a build step that has waited as long. Installation level only. See [Fast start](/guide/fast-start) |
 
 ## Automation accounts
 

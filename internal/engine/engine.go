@@ -227,6 +227,7 @@ type Job struct {
 	StepID      string            `json:"step_id"`
 	Attempt     int               `json:"attempt"`
 	Image       string            `json:"image"`
+	Urgent      bool              `json:"urgent,omitempty"` // on the release lane (pipeline.Urgent): a deploy, a rollout or what follows an approval
 	Script      string            `json:"script"`
 	Env         map[string]string `json:"env"`
 	// Secrets are references only. The runner looks the values up, adds

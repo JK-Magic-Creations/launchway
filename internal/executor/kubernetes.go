@@ -42,16 +42,20 @@ type KubernetesOptions struct {
 	NodeSelector   map[string]string `yaml:"node_selector"`
 	// PriorityClassName is copied into the spec of every step pod, so that under memory pressure the node
 	// evicts builds before services (give it a PriorityClass with a low value). Empty: the pod has none.
-	PriorityClassName string   `yaml:"priority_class_name"`
-	CPU               string   `yaml:"cpu"`          // request per container
-	Memory            string   `yaml:"memory"`       // request per container
-	MemoryLimit       string   `yaml:"memory_limit"` // optional limit per container
-	MaxCPU            string   `yaml:"max_cpu"`      // the most a container may ask for, checked before its pod is made
-	MaxMemory         string   `yaml:"max_memory"`   // likewise; see checkResources
-	ImagePullSecrets  []string `yaml:"image_pull_secrets"`
-	KeepFailed        string   `yaml:"keep_failed"`   // a grace period before a failed or canceled run's pod is removed; default 0 (see removable)
-	MaxPodAge         string   `yaml:"max_pod_age"`   // the longest any step pod may live, whatever the server says about its run; default 24h
-	StartTimeout      string   `yaml:"start_timeout"` // how long to wait for images to pull; default 10m
+	PriorityClassName string `yaml:"priority_class_name"`
+	// UrgentPriorityClassName is the class of the pods of steps on the release lane (deploys, rollouts, what
+	// follows an approval), which should be higher than PriorityClassName so that they are scheduled first and
+	// evicted last. Empty: they use PriorityClassName.
+	UrgentPriorityClassName string   `yaml:"urgent_priority_class_name"`
+	CPU                     string   `yaml:"cpu"`          // request per container
+	Memory                  string   `yaml:"memory"`       // request per container
+	MemoryLimit             string   `yaml:"memory_limit"` // optional limit per container
+	MaxCPU                  string   `yaml:"max_cpu"`      // the most a container may ask for, checked before its pod is made
+	MaxMemory               string   `yaml:"max_memory"`   // likewise; see checkResources
+	ImagePullSecrets        []string `yaml:"image_pull_secrets"`
+	KeepFailed              string   `yaml:"keep_failed"`   // a grace period before a failed or canceled run's pod is removed; default 0 (see removable)
+	MaxPodAge               string   `yaml:"max_pod_age"`   // the longest any step pod may live, whatever the server says about its run; default 24h
+	StartTimeout            string   `yaml:"start_timeout"` // how long to wait for images to pull; default 10m
 
 	// Pod says how much of a run one pod holds: per-step (the default), one pod for each step attempt, made when
 	// the step starts and deleted when it ends, so the namespace's quota is held only while a step runs; or

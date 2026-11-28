@@ -310,6 +310,7 @@
           "type": "integer",
           "minimum": 1
         },
+        "warm": { "type": "object", "properties": { "images": { "type": "boolean" }, "interval": { "type": "string" }, "maxImages": { "type": ["integer", "null"], "minimum": 0, "maximum": 500 }, "maxBytes": { "type": "string" }, "pods": { "type": ["integer", "null"], "minimum": 0, "maximum": 50 }, "podIdle": { "type": "string" }, "podMaxMemory": { "type": "string" }, "podMaxCpu": { "type": "string" }, "node": { "type": "string" } } },
         "kubernetes": {
           "type": "object",
           "additionalProperties": false,
@@ -333,6 +334,8 @@
               "maxLength": 253,
               "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
             },
+            "urgentPriorityClassName": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" },
+            "priorityClasses": { "type": "object", "properties": { "create": { "type": "boolean" }, "buildName": { "type": "string" }, "releaseName": { "type": "string" }, "buildValue": { "type": ["integer", "null"] }, "releaseValue": { "type": ["integer", "null"] } } },
             "serviceAccount": {
               "type": "string"
             },

@@ -28,6 +28,7 @@ type Spec struct {
 	Container  string            // which of Containers this step runs in
 	Name       string            // unique, safe for a container name
 	Image      string            // the image of Container; ignored by the host executor
+	Urgent     bool              // on the release lane: the Kubernetes executor uses its urgent priority class
 	Script     string            // run with sh -e
 	Env        map[string]string // added to the step's environment
 	Workspace  string            // host directory the step works in

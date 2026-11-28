@@ -123,7 +123,7 @@ reports:
 | `warm.pod_idle` | duration | `30m` | How long a warm pod may wait before it is replaced by a fresh one |
 | `warm.pod_max_memory` | quantity | `2Gi` | A step that asks for more memory than this gets no warm pod |
 | `warm.pod_max_cpu` | quantity | `2` | A step that asks for more CPU than this gets no warm pod |
-| `warm.node` | text | none | Kubernetes only: the name of the node the Station runs on, so that images are warmed there and not on whichever node the scheduler picks. The chart sets it |
+| `warm.node` | text | none | Kubernetes only: the name of the node the Station runs on, so that images are warmed there and not on whichever node the scheduler picks. Leave it empty unless the Station is pinned to one node |
 
 ## Identity, labels and the network
 
@@ -208,6 +208,7 @@ when it ends (see [One pod for each step](#one-pod-for-each-step)).
 | `kubernetes.service_account` | text | none | The service account step pods run as. Without it, no token is mounted |
 | `kubernetes.node_selector` | mapping | none | Node labels step pods must match |
 | `kubernetes.priority_class_name` | text | none | The PriorityClass copied into every step pod, so that builds give way to your services when the node runs short of memory. It must be a name Kubernetes accepts (a DNS subdomain); the class itself must exist, with a low value |
+| `kubernetes.urgent_priority_class_name` | text | none | The PriorityClass of the pods of steps on the release lane: steps that deploy, roll out or follow an approval. Give it a higher value than `priority_class_name`, so that those pods are scheduled first and evicted last. Without it they use `priority_class_name`. See [Fast start](/guide/fast-start) |
 | `kubernetes.cpu` | quantity | `50m` | CPU request of each container, unless the pipeline's container asks for its own |
 | `kubernetes.memory` | quantity | `64Mi` | Memory request of each container, unless the pipeline asks |
 | `kubernetes.memory_limit` | quantity | none | Memory limit of each container that does not ask for memory |

@@ -1141,6 +1141,12 @@ func (c *cmd) persistVerify() error {
 				return err
 			}
 		}
+		if def != nil && !def.IsAI() && st.Pipeline.Urgent(def) {
+			// The queue lets steps on the release lane go first (see leaseCandidates).
+			if _, err := c.tx.Exec(`UPDATE steps SET kind = ? WHERE run_id = ? AND step_id = ?`, laneUrgent, st.ID, id); err != nil {
+				return err
+			}
+		}
 		if def == nil || !def.IsVerify() {
 			continue
 		}

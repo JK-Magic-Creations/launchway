@@ -610,7 +610,7 @@ func (r *Runner) runStep(ctx context.Context, job *engine.Job, sys func(string, 
 	spec := executor.Spec{
 		RunID: job.RunID, StepID: job.StepID, Attempt: job.Attempt, LeaseID: job.LeaseID,
 		Containers: r.containerSpecs(job), Container: job.Container,
-		Name: "launchway-" + job.LeaseID, Image: job.Image, Script: job.Script, Env: env,
+		Name: "launchway-" + job.LeaseID, Image: job.Image, Urgent: job.Urgent, Script: job.Script, Env: env,
 		Workspace: ws, WorkspaceID: workspaceID(job), MetaDir: meta, Mask: mask.Mask, Hold: mask.Hold, AsksResources: job.ResourcesAsked,
 		Usage: &executor.Usage{},
 	}

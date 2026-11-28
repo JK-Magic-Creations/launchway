@@ -51,7 +51,7 @@ func (e *Engine) leaseCandidates(r RunnerInfo, now time.Time, ownOnly bool, pool
 		JOIN runs ON runs.id = s.run_id
 		LEFT JOIN runners o ON o.id = runs.runner
 		WHERE s.status = 'queued' AND `+where+`
-		ORDER BY s.queued_at, s.run_id, s.position LIMIT 20`, args...)
+		ORDER BY `+e.laneOrder()+`s.queued_at, s.run_id, s.position LIMIT 20`, args...)
 	if err != nil {
 		return nil, err
 	}

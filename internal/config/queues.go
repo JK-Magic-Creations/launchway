@@ -35,6 +35,9 @@ type QueuesConfig struct {
 	// SupersedePullRequests: a new commit on a pull request cancels the older
 	// run of the same pull request (default true).
 	SupersedePullRequests *bool `yaml:"supersede_pull_requests"`
+	// ReleaseFirst: steps that deploy, roll out or follow an approval are given a Station before build steps that
+	// have waited as long (default true). The installation's setting only.
+	ReleaseFirst *bool `yaml:"release_first"`
 }
 
 // queuesWait reads a wait setting (max_wait or deploy_pickup_wait).
@@ -88,6 +91,7 @@ func engineQueues(q QueuesConfig, where string) (engine.QueueSettings, error) {
 		}
 	}
 	out.SupersedePullRequests = q.SupersedePullRequests
+	out.ReleaseFirst = q.ReleaseFirst
 	return out, nil
 }
 
