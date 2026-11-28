@@ -1,0 +1,331 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { Me, RunSummary } from "../../api";
+import type { DashboardItem, WidgetDef, WidgetScope } from "../../api/dashboard";
+import { ago, duration } from "../../format";
+import { checklist, nextStep } from "../../guided/derive";
+import { useInstallation } from "../../guided/facts";
+import { needsYou } from "../../guided/needs";
+import { usePullInbox } from "../../guided/pullNeeds";
+import { useLaunchLines } from "../../guided/useLaunchLines";
+import { insightsApi, type InsightDelivery } from "../../insightsApi";
+import { LaunchLine, toStations } from "../../kit/LaunchLine";
+import { Status, stateOf, type State } from "../../kit/Status";
+import { onLink } from "../../router";
+import { terms } from "../../terms";
+import type { AttentionItem } from "../../organizeApi";
+import { Card } from "./Card";
+import { byScope, inTeam, useHomeAnswer } from "./data";
+
+/** What a widget is given to draw. */
+export interface WidgetProps {
+  def: WidgetDef;
+  item: DashboardItem;
+  me: Me;
+  now: number;
+  onScope: (s: WidgetScope) => void;
+  /** The widget has nothing to show for this person at all (no deliveries yet, setup done): the page leaves it out until it is being arranged. */
+  onUnavailable: (gone: boolean) => void;
+}
+
+const scopeOf = (item: DashboardItem, def: WidgetDef): WidgetScope => item.scope ?? (def.scopes ?? [])[0] ?? "all";
+const Empty = ({ children }: { children: ReactNode }) => <p className="wempty">{children}</p>;
+const Loading = () => <div className="wskel" aria-busy="true" />;
+const KIND_WORD: Record<AttentionItem["kind"], () => string> = {
+  failed: () => "Failed", decision: () => terms().say("{Clearance}"), deployment: () => "Needs a look", stuck: () => "Stuck",
+};
+
+function Row({ state, children, aside }: { state?: State; children: ReactNode; aside?: ReactNode }) {
+  return <li className="wrow">{state && <Status state={state} />}<div className="wtx">{children}</div>{aside && <div className="waside">{aside}</div>}</li>;
+}
+
+// ---- Needs you ----
+
+export function Needs({ def, item, me, now, onScope }: WidgetProps) {
+  const scope = scopeOf(item, def);
+  const { data, error } = useHomeAnswer(scope);
+  const inst = useInstallation();
+  const loaded = useLaunchLines();
+  const extra = useMemo(() => {
+    const lines = loaded ?? [];
+    if (scope === "mine" && !me.admin) return [];
+    return needsYou({ projects: inst.projects, approvals: inst.approvals, runners: inst.runners, applications: inst.applications, me }, lines, now).filter((n) => !/^(run|approval):/.test(n.key));
+  }, [scope, me, inst.projects, inst.approvals, inst.runners, inst.applications, loaded, now]);
+  if (error && !data) return <Card def={def} scope={scope} onScope={onScope}><Empty>This could not be loaded. It tries again in a moment.</Empty></Card>;
+  const list = data ? byScope(scope, me, data.needs, (n) => n.project) : [];
+  const total = list.length + extra.length;
+  return (
+    <Card def={def} count={data ? total : null} scope={scope} onScope={onScope} href="/activity?attention=needs">
+      {!data ? <Loading /> : total === 0 ? <Empty>Nothing needs you.</Empty> : (
+        <ul className="wlist">
+          {extra.slice(0, 3).map((n) => <Row key={n.key} state={n.tone === "bad" ? "bad" : "warn"} aside={<a className="btn btn-sm" href={n.href} onClick={onLink}>{n.button}</a>}><b>{n.title}</b><span className="wmuted">{n.detail}</span></Row>)}
+          {list.slice(0, 5).map((n) => (
+            <Row key={n.key} state={n.tone === "bad" ? "bad" : "wait"} aside={<a className="btn btn-sm" href={n.href} onClick={onLink}>{n.kind === "decision" ? "Review" : "See why"}</a>}>
+              <a href={n.href} onClick={onLink}><b>{n.title}</b></a>
+              <span className="wmuted">{KIND_WORD[n.kind]()} · {n.why} · {ago(n.since, now)}</span>
+            </Row>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// ---- Clearances waiting on me ----
+
+export function Clearances({ def, item, now, onScope }: WidgetProps) {
+  const { approvals } = useInstallation();
+  const oldest = approvals.reduce((a, x) => (a === 0 || (x.waiting_since && x.waiting_since < a) ? x.waiting_since : a), 0);
+  return (
+    <Card def={def} count={null} scope={undefined} onScope={onScope} href="/activity/approvals">
+      <div className="wbig">{approvals.length}</div>
+      <div className="wmuted">{approvals.length === 0 ? "Nothing waits on you." : `oldest ${ago(oldest, now)}`}</div>
+      {item.size !== "s" && approvals.length > 0 && <ul className="wlist">{approvals.slice(0, 3).map((a) => (
+        <Row key={a.run_id + a.step_id} state="wait" aside={<a className="btn btn-sm" href={`/runs/${a.run_id}`} onClick={onLink}>Review</a>}><b>{a.project} #{a.run_number}</b><span className="wmuted">{a.message || a.commit_subject}</span></Row>
+      ))}</ul>}
+      {item.size === "s" && approvals.length > 0 && <div className="wchips">{approvals.slice(0, 2).map((a) => <a key={a.run_id + a.step_id} className="vchip warn" href={`/runs/${a.run_id}`} onClick={onLink}>{a.project} #{a.run_number}</a>)}</div>}
+    </Card>
+  );
+}
+
+// ---- in the air ----
+
+function progress(r: RunSummary | undefined): number {
+  if (!r || r.steps.length === 0) return 0;
+  return Math.round((100 * r.steps.filter((s) => s.status === "succeeded" || s.status === "skipped").length) / r.steps.length);
+}
+
+export function Running({ def, item, me, now, onScope }: WidgetProps) {
+  const scope = scopeOf(item, def);
+  const { data } = useHomeAnswer(scope);
+  const inst = useInstallation();
+  const byId = useMemo(() => new Map(inst.runs.map((r) => [r.id, r])), [inst.runs]);
+  const list = data ? byScope(scope, me, data.running, (r) => r.project) : [];
+  return (
+    <Card def={def} count={data ? list.length : null} scope={scope} onScope={onScope} href="/activity?attention=running">
+      {!data ? <Loading /> : list.length === 0 ? <Empty>Nothing is in the air.</Empty> : (
+        <ul className="wlist">
+          {list.slice(0, 8).map((r) => {
+            const pct = progress(byId.get(r.id));
+            const queued = r.status === "queued";
+            return (
+              <Row key={r.id} state={r.waiting ? "wait" : queued ? "hold" : "run"}>
+                <a href={`/runs/${r.id}`} onClick={onLink}><b>{r.project} #{r.number}</b></a>
+                <span className="wmuted">{r.waiting ? "waiting for a decision" : queued ? terms().say("waiting for a {runner}") : r.step ? `step ${r.step}` : "starting"} · {duration(now - (r.started_at || r.created_at))}</span>
+                {!queued && <div className="wbar" role="progressbar" aria-label={`${r.project} #${r.number} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: pct + "%" }} /></div>}
+              </Row>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// ---- failed ----
+
+export function Failed({ def, item, me, now, onScope }: WidgetProps) {
+  const scope = scopeOf(item, def);
+  const { data } = useHomeAnswer(scope);
+  const list = data ? byScope(scope, me, data.needs.filter((n) => n.kind === "failed"), (n) => n.project) : [];
+  return (
+    <Card def={def} count={data ? list.length : null} scope={scope} onScope={onScope} href="/activity?attention=needs">
+      {!data ? <Loading /> : list.length === 0 ? <Empty>Nothing has failed.</Empty> : (
+        <ul className="wlist">{list.slice(0, 6).map((n) => (
+          <Row key={n.key} state="bad"><a href={n.href} onClick={onLink}><b>{n.project}{n.run_number ? ` #${n.run_number}` : ""}</b></a><span className="wmuted">{n.branch ?? ""} · {ago(n.since, now)}</span></Row>
+        ))}</ul>
+      )}
+    </Card>
+  );
+}
+
+// ---- changes on their way ----
+
+/** The three most relevant changes: waiting on the person, then failed, then the furthest along. */
+export function mostRelevant<T extends { tone: string; run: string; stations: { state: string }[] }>(lines: T[], waitingRuns: Set<string>, n = 3): T[] {
+  const far = (l: T) => l.stations.filter((s) => s.state === "done").length;
+  const rank = (l: T) => (waitingRuns.has(l.run) ? 0 : l.tone === "bad" ? 1 : 2);
+  return [...lines].sort((a, b) => rank(a) - rank(b) || far(b) - far(a)).slice(0, n);
+}
+
+export function Changes({ def, item, me, now, onScope }: WidgetProps) {
+  const scope = scopeOf(item, def);
+  const inst = useInstallation();
+  const all = useLaunchLines(30);
+  const scoped = all ? (scope === "mine" ? all.filter((l) => l.actor === me.user || inst.approvals.some((a) => a.run_id === l.run)) : byScope(scope, me, all, (l) => l.project)) : null;
+  const waiting = new Set(inst.approvals.map((a) => a.run_id));
+  const top = scoped ? mostRelevant(scoped, waiting) : [];
+  return (
+    <Card def={def} count={scoped ? `${top.length} of ${scoped.length}` : null} scope={scope} onScope={onScope} href="/activity" hint="Always the three most relevant: waiting on you, then failed, then furthest along.">
+      {!scoped ? <Loading /> : top.length === 0 ? <Empty>Nothing is on its way.</Empty> : (
+        <ul className="wlist wchanges">{top.map((l) => (
+          <li key={l.run} className="wrow wchange">
+            <div className="wtx"><a href={`/runs/${l.run}`} onClick={onLink}><b>{l.message || terms().say(`{Run} #${l.number}`)}</b></a><span className="wmuted">{l.project} · #{l.number}{l.actor ? ` · ${l.actor}` : ""} · {ago(l.created_at, now)}</span></div>
+            <LaunchLine stations={toStations(l.stations)} compact />
+            <span className="wmuted wnow">{l.now}</span>
+          </li>
+        ))}</ul>
+      )}
+    </Card>
+  );
+}
+
+// ---- delivery metrics ----
+
+function Spark({ points, tone }: { points: number[]; tone: string }) {
+  if (points.length < 2) return null;
+  const max = Math.max(...points, 1);
+  const d = points.map((p, i) => `${(100 * i) / (points.length - 1)},${28 - (26 * p) / max}`).join(" ");
+  return <svg className="wspark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke={`var(--${tone})`} strokeWidth="2" vectorEffect="non-scaling-stroke" points={d} /></svg>;
+}
+
+export function Metrics({ def, onUnavailable }: WidgetProps) {
+  const [d, setD] = useState<InsightDelivery | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    insightsApi.get({ days: 28 }, true).then((a) => { if (live) setD(a.insights.delivery ?? null); }).catch(() => { if (live) setD(null); });
+    return () => { live = false; };
+  }, []);
+  const none = d === null || (d !== undefined && d.launches === 0);
+  useEffect(() => { onUnavailable(none); }, [none, onUnavailable]);
+  const lead = d ? d.lead_time_median_s : 0;
+  return (
+    <Card def={def} count={null} href="/activity/insights">
+      {d === undefined ? <Loading /> : !d || none ? <Empty>No deliveries in the last four weeks.</Empty> : (
+        <div className="wmetrics">
+          <div><div className="wmuted">{terms().say("{Deploys}")} a week</div><div className="wbig ok">{Math.round(d.frequency_per_week * 10) / 10}</div><Spark points={d.series.map((p) => p.launches)} tone="ok" /></div>
+          <div><div className="wmuted">Lead time</div><div className="wbig sig">{lead ? duration(lead * 1000) : "none"}</div><Spark points={d.series.map((p) => p.lead_time_median_s)} tone="signal" /></div>
+          <div><div className="wmuted">Change failure</div><div className="wbig warn">{Math.round(d.change_failure_rate * 100)}%</div><Spark points={d.series.map((p) => (p.launches ? p.failures / p.launches : 0))} tone="warn" /></div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---- my projects ----
+
+export function Projects({ def, item, me, now, onScope }: WidgetProps) {
+  const scope = scopeOf(item, def);
+  const { data } = useHomeAnswer(scope);
+  const rows = data ? data.categories.flatMap((c) => c.projects.map((p) => ({ ...p, folder: c.kind === "unit" ? c.label : "" }))) : [];
+  const list = byScope(scope, me, rows, (p) => p.name).sort((a, b) => b.needs - a.needs || Number(b.last === "failed") - Number(a.last === "failed") || a.name.localeCompare(b.name));
+  return (
+    <Card def={def} count={data ? list.length : null} scope={scope} onScope={onScope} href="/units">
+      {!data ? <Loading /> : list.length === 0 ? <Empty>{terms().say("No {project} to show here.")}</Empty> : (
+        <ul className="wlist">{list.slice(0, 10).map((p) => {
+          const state: State = p.needs > 0 || p.last === "failed" ? "bad" : p.running > 0 ? "run" : p.last === "succeeded" ? "ok" : "idle";
+          return (
+            <Row key={p.name} state={state} aside={p.last_at ? <span className="wmuted">{ago(p.last_at, now)}</span> : undefined}>
+              <a href={`/projects/${encodeURIComponent(p.name)}/pipeline`} onClick={onLink}><b>{p.name}</b></a>
+              <span className="wmuted">{p.folder ? p.folder + " · " : ""}{p.needs > 0 ? `${p.needs} need a look` : p.last === "failed" ? "latest failed" : p.running > 0 ? `${p.running} running` : p.last === "succeeded" ? "healthy" : "no result yet"}</span>
+            </Row>
+          );
+        })}</ul>
+      )}
+    </Card>
+  );
+}
+
+// ---- security findings ----
+
+export function Security({ def, item, me, onScope }: WidgetProps) {
+  const scope = scopeOf(item, def);
+  const inst = useInstallation();
+  const runs = inst.projects.map((p) => p.last_run).filter((r): r is RunSummary => !!r);
+  const list = scope === "mine" ? runs.filter((r) => r.actor === me.user) : scope === "team" ? runs.filter((r) => inTeam(me, r.project)) : runs;
+  const sum = (k: "critical" | "high" | "medium" | "low") => list.reduce((n, r) => n + (r.findings?.[k] ?? 0), 0);
+  const worst = sum("critical") + sum("high");
+  const total = list.reduce((n, r) => n + (r.findings?.total ?? 0), 0);
+  return (
+    <Card def={def} count={inst.loaded ? total : null} scope={scope} onScope={onScope}>
+      <div className={"wbig" + (worst > 0 ? " bad" : "")}>{worst}</div>
+      <div className="wmuted">critical or high, in the latest {terms().say("{runs}")}</div>
+      <div className="wchips">
+        {sum("critical") > 0 && <span className="vchip bad">Critical {sum("critical")}</span>}
+        {sum("high") > 0 && <span className="vchip bad">High {sum("high")}</span>}
+        {sum("medium") > 0 && <span className="vchip warn">Medium {sum("medium")}</span>}
+        {total === 0 && <span className="vchip ok">No findings</span>}
+      </div>
+    </Card>
+  );
+}
+
+// ---- waiting and runners ----
+
+export function Queue({ def, me, onScope, onUnavailable }: WidgetProps) {
+  const inst = useInstallation();
+  useEffect(() => { onUnavailable(!me.runners); }, [me.runners, onUnavailable]);
+  const waiting = inst.runs.filter((r) => r.status === "queued").length;
+  const online = inst.runners.filter((r) => r.online).length;
+  return (
+    <Card def={def} count={null} onScope={onScope} href="/settings/runners">
+      <div className="wbig">{waiting} <span className="wmuted">waiting</span></div>
+      <div className="wmuted">{online} of {inst.runners.length} {terms().say("{runners}")} answering</div>
+      <div className="wbar" role="progressbar" aria-label={`${terms().say("{Runners}")} answering`} aria-valuemin={0} aria-valuemax={Math.max(inst.runners.length, 1)} aria-valuenow={online}><i style={{ width: `${(100 * online) / Math.max(inst.runners.length, 1)}%` }} /></div>
+    </Card>
+  );
+}
+
+// ---- pull requests ----
+
+export function PullRequests({ def, onScope }: WidgetProps) {
+  const items = usePullInbox();
+  return (
+    <Card def={def} count={items.length} onScope={onScope} href="/inbox">
+      {items.length === 0 ? <Empty>No pull request waits on you.</Empty> : (
+        <ul className="wlist">{items.slice(0, 6).map((p) => (
+          <Row key={p.repository + p.number} aside={<span className="vchip warn">{p.kind.replace(/_/g, " ")}</span>}>
+            <a href={`/repositories/${p.repository}/pulls/${p.number}`} onClick={onLink}><b>#{p.number} {p.title}</b></a><span className="wmuted">{p.repository} · {p.why}</span>
+          </Row>
+        ))}</ul>
+      )}
+    </Card>
+  );
+}
+
+// ---- recent activity ----
+
+export function Activity({ def, item, me, now, onScope }: WidgetProps) {
+  const scope = scopeOf(item, def);
+  const { data } = useHomeAnswer(scope);
+  const list = data ? byScope(scope, me, data.recent, (r) => r.project) : [];
+  return (
+    <Card def={def} count={null} scope={scope} onScope={onScope} href="/activity">
+      {!data ? <Loading /> : list.length === 0 ? <Empty>Nothing has finished lately.</Empty> : (
+        <ul className="wlist">{list.slice(0, 8).map((r) => (
+          <Row key={r.id} state={stateOf(r.status as RunSummary["status"])} aside={<span className="wmuted">{ago(r.finished_at, now)}</span>}>
+            <a href={`/runs/${r.id}`} onClick={onLink}><b>{r.project} #{r.number}</b></a><span className="wmuted">{r.status === "failed" ? "failed" : "passed"}{r.branch ? ` on ${r.branch}` : ""}</span>
+          </Row>
+        ))}</ul>
+      )}
+    </Card>
+  );
+}
+
+// ---- finish setting up ----
+
+export function Setup({ def, me, onScope, onUnavailable }: WidgetProps) {
+  const inst = useInstallation();
+  const items = me.admin ? checklist(me, { projects: inst.projects, runners: inst.runners, runs: inst.runs, environments: inst.environments }) : [];
+  const next = nextStep(items);
+  const gone = !inst.loaded || items.length === 0 || next.item === null;
+  useEffect(() => { onUnavailable(inst.loaded && gone); }, [gone, inst.loaded, onUnavailable]);
+  return (
+    <Card def={def} count={null} onScope={onScope}>
+      {!next.item ? <Empty>You are all set up.</Empty> : (
+        <>
+          <div className="wmuted">{next.done} of {next.total} done</div>
+          <div className="wbar" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={next.total} aria-valuenow={next.done}><i className="ok" style={{ width: `${(100 * next.done) / Math.max(next.total, 1)}%` }} /></div>
+          <p className="wnext"><b>Next: {next.item.title}</b><br /><span className="wmuted">{next.item.why}</span></p>
+          <a className="btn btn-sm btn-primary" href={next.item.href} onClick={onLink}>{next.item.button}</a>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** The body of each widget of the shipped catalog, by its id. A widget the page does not know is not drawn. */
+export const RENDERERS: Record<string, (p: WidgetProps) => ReactNode> = {
+  needs: (p) => <Needs {...p} />, clearances: (p) => <Clearances {...p} />, running: (p) => <Running {...p} />, failed: (p) => <Failed {...p} />,
+  changes: (p) => <Changes {...p} />, metrics: (p) => <Metrics {...p} />, projects: (p) => <Projects {...p} />, security: (p) => <Security {...p} />,
+  queue: (p) => <Queue {...p} />, prs: (p) => <PullRequests {...p} />, activity: (p) => <Activity {...p} />, setup: (p) => <Setup {...p} />,
+};

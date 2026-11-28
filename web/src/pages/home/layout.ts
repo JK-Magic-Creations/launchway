@@ -1,0 +1,64 @@
+// The pure part of the Home dashboard: which role a person has, and the edits of a layout (move, resize, remove,
+// add). Plain functions, tested without a browser. The server checks every layout again before it keeps it.
+
+import type { Me } from "../../api";
+import type { DashboardItem, DashboardLayout, WidgetDef, WidgetSize } from "../../api/dashboard";
+
+export const ROLES = ["developer", "team-lead", "approver", "administrator"] as const;
+export type RoleId = (typeof ROLES)[number];
+
+/** The role whose default a person starts from, worked out from what the server already says about them: an
+ * administrator is one; a group whose name says lead or manager makes a team lead; someone who may only look and has
+ * something waiting for a decision is an approver; everyone else is a developer. */
+export function dashboardRole(me: Me, waitingOnMe: number): RoleId {
+  if (me.admin) return "administrator";
+  if (me.groups.some((g) => /(^|[-_ ])(lead|leads|manager|managers)($|[-_ ])/i.test(g))) return "team-lead";
+  const roles = Object.values(me.roles ?? {});
+  const canRun = roles.some((r) => r === "operator" || r === "admin");
+  if (!canRun && waitingOnMe > 0) return "approver";
+  return "developer";
+}
+
+/** A move of one widget to a place in the order. */
+export function moveTo(l: DashboardLayout, id: string, to: number): DashboardLayout {
+  const from = l.widgets.findIndex((w) => w.id === id);
+  if (from < 0) return l;
+  const at = Math.max(0, Math.min(l.widgets.length - 1, to));
+  if (at === from) return l;
+  const widgets = [...l.widgets];
+  const [it] = widgets.splice(from, 1);
+  widgets.splice(at, 0, it);
+  return { widgets };
+}
+
+/** One step earlier (-1) or later (1) in the reading order. */
+export function moveBy(l: DashboardLayout, id: string, step: -1 | 1): DashboardLayout {
+  return moveTo(l, id, l.widgets.findIndex((w) => w.id === id) + step);
+}
+
+export function resize(l: DashboardLayout, id: string, size: WidgetSize): DashboardLayout {
+  return { widgets: l.widgets.map((w) => (w.id === id ? { ...w, size } : w)) };
+}
+
+export function setScope(l: DashboardLayout, id: string, scope: DashboardItem["scope"]): DashboardLayout {
+  return { widgets: l.widgets.map((w) => (w.id === id ? { ...w, scope } : w)) };
+}
+
+export function remove(l: DashboardLayout, id: string): DashboardLayout {
+  return { widgets: l.widgets.filter((w) => w.id !== id) };
+}
+
+/** A widget added at the end, in its first size and, where it has a scope switch, the first scope it supports. */
+export function add(l: DashboardLayout, d: WidgetDef, max: number): DashboardLayout {
+  if (l.widgets.some((w) => w.id === d.id) || l.widgets.length >= max) return l;
+  return { widgets: [...l.widgets, { id: d.id, size: d.sizes[d.sizes.length > 1 ? 1 : 0], ...((d.scopes ?? []).length ? { scope: d.scopes[0] } : {}) }] };
+}
+
+/** The widgets of the catalog that are not on the layout yet. */
+export function notOnLayout(l: DashboardLayout, catalog: WidgetDef[]): WidgetDef[] {
+  const on = new Set(l.widgets.map((w) => w.id));
+  return catalog.filter((d) => !on.has(d.id));
+}
+
+/** The columns a widget takes on a grid of four. */
+export const SPAN: Record<WidgetSize, number> = { s: 1, m: 2, l: 4 };
