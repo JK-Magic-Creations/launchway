@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
-	"strconv"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/keyring"
@@ -76,12 +75,8 @@ func (i *Inspected) KeyStore() keyring.KeyStore {
 	env := &store.Env{DB: dbxConn{i.d}, PG: i.d.pg}
 	k := store.NewKeys(env, store.NewRegistry(env, false))
 	k.Schema = func() int {
-		var v string
-		var n int
-		if err := i.d.QueryRow(`SELECT value FROM meta WHERE key = ?`, "schema_version").Scan(&v); err == nil {
-			n, _ = strconv.Atoi(v)
-		}
-		return n
+		info, _ := readSchema(i.d)
+		return info.Database
 	}
 	return keyStore{k}
 }

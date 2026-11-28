@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/jk-magic-creations/launchway/internal/keyring"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Database is the engine's database as other packages (the forge's store)
@@ -117,7 +118,8 @@ func (db *Database) InBase(ctx context.Context, base string, fn func(keyring.DB)
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.base_id', ?, true)`, base); err != nil {
+	q, args := store.SetBaseStatement(base)
+	if _, err := tx.Exec(ctx, q, args...); err != nil {
 		return err
 	}
 	if err := fn(tx); err != nil {
