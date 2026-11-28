@@ -5,7 +5,7 @@ import { me } from "../test/fixtures";
 import { RepoListPage } from "./RepoList";
 import type { RepoRow } from "../repoListApi";
 
-const row = (o: Partial<RepoRow>): RepoRow => ({ host: "Launchway", history: [], running: 0, needs: 0, open_pulls: 0, updated_at: Date.now() - 3600000, mine: false, starred: false, ...o });
+const row = (o: Partial<RepoRow>): RepoRow => ({ pipelines: 0, host: "Launchway", history: [], running: 0, needs: 0, open_pulls: 0, updated_at: Date.now() - 3600000, mine: false, starred: false, ...o });
 const ROWS: RepoRow[] = [
   row({ name: "payments-api", path: "acme/payments-api", project: "pay", project_name: "Payments API", language: "Go", open_pulls: 3, last: { id: "r1", number: 212, status: "succeeded", created_at: 1 }, mine: true }),
   row({ name: "ledger-worker", project: "pay", project_name: "Payments API", host: "git.example.com", last: { id: "r2", number: 57, status: "failed", created_at: 1 } }),
@@ -13,16 +13,18 @@ const ROWS: RepoRow[] = [
   row({ path: "demo/scratch" }),
 ];
 let inventory: unknown = {};
+let mayEdit = true;
 const calls: { url: string; method: string; body?: string }[] = [];
 
 beforeEach(() => {
-  calls.length = 0; inventory = {};
+  calls.length = 0; inventory = {}; mayEdit = true;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const u = new URL(url, "http://x");
     calls.push({ url: u.pathname, method: init?.method ?? "GET", body: init?.body as string | undefined });
     const j = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
     if (u.pathname === "/api/v1/repository-list") return j({ items: ROWS });
     if (u.pathname === "/api/v1/inventory") return j(inventory);
+    if (/^\/api\/v1\/units\/[^/]+\/inventory$/.test(u.pathname)) return j({ may_edit: mayEdit });
     if (u.pathname === "/api/v1/repositories") return j({ items: [] });
     if (u.pathname === "/api/v1/me/favorites") return j({ favorites: [] });
     return j({});
@@ -44,9 +46,9 @@ describe("the Repositories list, from the sidebar", () => {
     expect(within(list).getByRole("link", { name: "ledger-worker" })).toHaveAttribute("href", "/projects/ledger-worker");
     expect(within(list).getAllByText("Failed").length).toBeGreaterThan(0);
     expect(within(list).getAllByText("Running").length).toBeGreaterThan(0);
-    expect(within(list).getByText("Not connected")).toBeTruthy();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["All4", "Mine1", "Starred", "Last visited", "Unassigned1"]);
-    expect(screen.getByText(/Showing 1 to 4 of 4 repositories/)).toBeTruthy();
+    expect(within(list).getAllByText("Not connected").length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("navigation", { name: "Which repositories" })).getAllByRole("link").map((t) => t.textContent)).toEqual(["All, 4", "Mine, 1", "Starred", "Last visited", "Unassigned, 1"]);
+    expect(screen.getAllByText(/Showing 1 to 4 of 4 repositories/).length).toBeGreaterThan(0);
   });
   it("filters by host and by the tab, and keeps the choice in the address", async () => {
     history.replaceState(null, "", "/repositories");
@@ -55,7 +57,7 @@ describe("the Repositories list, from the sidebar", () => {
     fireEvent.change(screen.getByLabelText("Host"), { target: { value: "git.example.com" } });
     await waitFor(() => expect(screen.queryByRole("link", { name: "payments-api" })).toBeNull());
     expect(location.search).toContain("host=git.example.com");
-    fireEvent.click(screen.getByRole("tab", { name: /Unassigned/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Unassigned/ }));
     await waitFor(() => expect(screen.queryByRole("link", { name: "ledger-worker" })).toBeNull());
   });
   it("sorts failing ones first", async () => {
@@ -65,12 +67,12 @@ describe("the Repositories list, from the sidebar", () => {
     fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "failing" } });
     await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("link")[0]).toHaveTextContent("ledger-worker"));
   });
-  it("follows a repository with a star", async () => {
+  it("stars a repository", async () => {
     history.replaceState(null, "", "/repositories");
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Follow payments-api" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Star payments-api" }));
     await waitFor(() => expect(calls.find((c) => c.url === "/api/v1/me/favorites")?.body).toBe(JSON.stringify({ item: "repository:acme/payments-api", on: true })));
-    expect(await screen.findByRole("button", { name: "Stop following payments-api" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Unstar payments-api" })).toBeTruthy();
   });
 });
 
@@ -82,10 +84,10 @@ describe("the Repositories list, with the inventory", () => {
     history.replaceState(null, "", "/units/pay/repositories");
     mount("pay");
     await screen.findByRole("table", { name: "Repositories" });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["All3", "Home here2", "Shared1", "Failing1"]);
+    expect(within(screen.getByRole("navigation", { name: "Which repositories" })).getAllByRole("link").map((t) => t.textContent)).toEqual(["All, 3", "Home here, 2", "Shared, 1", "Failing, 1"]);
     expect(screen.getByText(/Inventory id APM0004211-01/)).toBeTruthy();
     expect(screen.getByText(/shared · home in shop/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /Shared/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Shared/ }));
     await waitFor(() => expect(screen.queryByRole("link", { name: "payments-api" })).toBeNull());
     expect(screen.getByRole("link", { name: "storefront" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Assign repositories" })).toHaveAttribute("href", "/units/pay?assign=repository");
@@ -102,14 +104,42 @@ describe("the Repositories list, from a project", () => {
     const list = await screen.findByRole("table", { name: "Repositories" });
     expect(within(list).getByRole("link", { name: "payments-api" })).toBeTruthy();
     expect(within(list).queryByRole("link", { name: "storefront" })).toBeNull();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["All2", "Failing1"]);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("pay · Repositories");
+    expect(within(screen.getByRole("navigation", { name: "Which repositories" })).getAllByRole("link").map((t) => t.textContent)).toEqual(["All, 2", "Failing, 1"]);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Payments API · Repositories");
     expect(screen.queryByRole("navigation", { name: "Trail" })).toBeNull();
-    expect(screen.getByRole("columnheader", { name: "In this project" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Assign repositories" })).toHaveAttribute("href", "/units/pay/projects/new");
-    fireEvent.click(screen.getByRole("tab", { name: /Failing/ }));
+    expect(screen.getByRole("columnheader", { name: "In this Project" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Add a repository" })).toHaveAttribute("href", "/units/pay/projects/new");
+    fireEvent.click(screen.getByRole("link", { name: /Failing/ }));
     await waitFor(() => expect(screen.queryByRole("link", { name: "payments-api" })).toBeNull());
     expect(screen.getByRole("link", { name: "ledger-worker" })).toBeTruthy();
+  });
+});
+
+describe("the Repositories list, the Project's header", () => {
+  it("offers nothing to people who may not edit the Project, and Add a repository where no inventory says who is in", async () => {
+    mayEdit = false;
+    history.replaceState(null, "", "/units/pay/repositories");
+    const { unmount } = mount("pay");
+    await screen.findByRole("table", { name: "Repositories" });
+    expect(screen.queryByRole("link", { name: /Assign repositories|Add a repository/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    unmount();
+    mayEdit = true;
+    mount("pay");
+    expect(await screen.findByRole("link", { name: "Add a repository" })).toHaveAttribute("href", "/units/pay/projects/new");
+  });
+  it("names the Project by its display name", async () => {
+    inventory = { projects: [{ name: "pay", display_name: "Payments API" }], connection: { provider: "" }, may_manage: false };
+    history.replaceState(null, "", "/units/pay/repositories");
+    mount("pay");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Payments API · Repositories");
+  });
+  it("reads a filter value that is not a choice as all, and says so", async () => {
+    history.replaceState(null, "", "/repositories?language=Klingon");
+    mount();
+    await screen.findByRole("table", { name: "Repositories" });
+    expect(screen.getByText(/“Klingon” is not a language here, so all are shown/)).toBeTruthy();
+    expect(within(screen.getByRole("table")).getAllByRole("row").length).toBe(5);
   });
 });
 
@@ -140,7 +170,7 @@ describe("the Repositories list, what a row says", () => {
     expect(within(list).getByRole("columnheader", { name: "Pull requests" })).toBeTruthy();
     expect(within(list).getByRole("link", { name: "3" })).toHaveAttribute("href", "/repositories/acme/payments-api/pulls");
     fireEvent.click(within(list).getByRole("button", { name: "More for payments-api" }));
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Open", "Settings", "Follow"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Open", "Settings", "Star"]);
   });
   it("offers one primary action and the rest under More, and nothing to people who may not create", async () => {
     history.replaceState(null, "", "/repositories");
@@ -162,7 +192,7 @@ describe("the Repositories list, its states", () => {
     expect(await screen.findByText("No repositories match")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear the filters" }));
     await screen.findByRole("table", { name: "Repositories" });
-    fireEvent.click(screen.getByRole("tab", { name: "Last visited" }));
+    fireEvent.click(screen.getByRole("link", { name: "Last visited" }));
     expect(await screen.findByText(/Kept in this browser only/)).toBeTruthy();
     expect(location.search).toBe("?tab=visited");
   });
@@ -185,9 +215,31 @@ describe("the Repositories list, its states", () => {
     history.replaceState(null, "", "/repositories?sort=name");
     mount();
     await screen.findByRole("table", { name: "Repositories" });
-    expect(screen.getByText("Showing 1 to 25 of 30 repositories")).toBeTruthy();
+    expect(screen.getAllByText("Showing 1 to 25 of 30 repositories").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
-    expect(await screen.findByText("Showing 26 to 30 of 30 repositories")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText("Showing 26 to 30 of 30 repositories").length).toBeGreaterThan(0));
     expect(location.search).toContain("page=2");
+  });
+});
+
+describe("the Repositories list, the extra fields", () => {
+  it("shows the description, the pipeline count, what failed and why a host cannot be reached", async () => {
+    ROWS.splice(0, ROWS.length,
+      row({ name: "ledger-worker", host: "local", description: "Settlement jobs", pipelines: 2, history: ["failed", "failed"], last: { id: "r2", number: 57, status: "failed", created_at: 1 }, failed_step: "test" }),
+      row({ name: "lost", host: "git.example.com", error: "connection refused" }),
+      row({ name: "wide", project: "a", project_name: "A", projects: ["a", "b", "c", "d"], history: ["succeeded"], last: { id: "r9", number: 1, status: "succeeded", created_at: 1 } }));
+    history.replaceState(null, "", "/repositories");
+    mount();
+    const list = await screen.findByRole("table", { name: "Repositories" });
+    expect(within(list).getByText("Settlement jobs")).toBeTruthy();
+    expect(within(list).getByText(/2 pipelines/)).toBeTruthy();
+    expect(within(list).getByText(/Local folder/)).toBeTruthy();
+    expect(within(list).queryByText(/·.*\blocal\b/)).toBeNull();
+    expect(within(list).getByText("at step test")).toBeTruthy();
+    expect(within(list).getByText("Failing for 2 Flights")).toBeTruthy();
+    expect(within(list).getByText("Cannot be reached")).toBeTruthy();
+    expect(within(list).getByText("connection refused")).toBeTruthy();
+    expect(within(list).getByText("+ 3 other Projects")).toBeTruthy();
+    expect(within(list).getAllByRole("link", { name: /^[bcd]$/ }).length).toBe(3);
   });
 });

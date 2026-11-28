@@ -2,30 +2,40 @@
 // Plain functions, so the rules are tested without drawing the page.
 
 import { rowName, type RepoRow } from "./repoListApi";
-import { stateOf, type State } from "./kit/Status";
-import type { RunStatus } from "./api";
+import type { State } from "./kit/Status";
 
-export type RowState = "ok" | "bad" | "warn" | "run" | "idle";
+/** What a repository's standing is, in one word and one of the shared states (the disc and chip the whole product uses). */
+export interface Standing { state: State; word: string }
 
-/** The one word and state a row shows in its Status column. */
-export function rowStatus(r: RepoRow): { state: RowState; word: string } {
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** The repository's STANDING: how it has been doing, not what its last Flight said (the Last Flight column says that). Worked
+ * out from `history` (the results of its last ten finished Flights, newest first):
+ *  - cannot be reached (the host or the address does not answer);
+ *  - waiting for a Clearance;
+ *  - "Failing for N Flights" while the newest results are failures;
+ *  - "Flaky: F of the last N failed" when passing and failing alternate in the last five;
+ *  - "Recovered" when it passes now after a run of failures;
+ *  - "Steady" when the last five all passed;
+ *  - "No pipeline yet" / "No Flights yet" / "First Flight running" when there is nothing to judge. */
+export function standing(r: RepoRow): Standing {
   if (r.error) return { state: "bad", word: "Cannot be reached" };
-  if (r.running > 0 || r.last?.status === "running" || r.last?.status === "queued") return { state: "run", word: "Building" };
-  if (r.last?.status === "failed") return { state: "bad", word: "Needs a look" };
-  if (r.needs > 0 || r.last?.status === "waiting") return { state: "warn", word: "Waiting" };
-  if (r.last?.status === "succeeded") return { state: "ok", word: "Healthy" };
-  return { state: "idle", word: r.name ? "No Flights yet" : "Not connected" };
-}
-
-/** The state of a row in the shared status vocabulary (the disc and the chip the whole product uses), so its Status column says
- * what a Flight, a step or a pipeline says. A repository nothing was ever run for is "Not started". */
-export function rowState(r: RepoRow): State {
-  if (r.error) return "warn";
-  if (r.running > 0 || r.last?.status === "running") return "run";
-  const last = r.last ? stateOf(r.last.status as RunStatus) : "idle";
-  if (last === "bad") return "bad";
-  if (r.needs > 0) return "wait";
-  return last;
+  if (r.needs > 0) return { state: "wait", word: "Waiting for a Clearance" };
+  const h = r.history?.length ? r.history : r.last && (r.last.status === "failed" || r.last.status === "succeeded") ? [r.last.status] : [];
+  if (h.length === 0) {
+    if (r.running > 0) return { state: "run", word: "First Flight running" };
+    return { state: "idle", word: r.name && r.pipelines === 0 ? "No pipeline yet" : r.name ? "No Flights yet" : "Not connected" };
+  }
+  const bad = (x: string) => x === "failed";
+  let streak = 0;
+  while (streak < h.length && bad(h[streak])) streak++;
+  if (streak > 0) return { state: "bad", word: `Failing for ${plural(streak, "Flight")}` };
+  const win = h.slice(0, 5);
+  const failed = win.filter(bad).length;
+  if (failed === 0) return { state: "ok", word: "Steady" };
+  const changes = win.reduce((n, x, i) => (i > 0 && bad(x) !== bad(win[i - 1]) ? n + 1 : n), 0);
+  if (changes >= 3 || (failed >= 2 && changes >= 2)) return { state: "warn", word: `Flaky: ${failed} of the last ${win.length} failed` };
+  return { state: "ok", word: "Recovered" };
 }
 
 /** The short name of a Git host: the built-in one is "Hosted here", well-known hosts are named, any other keeps its address
@@ -33,12 +43,14 @@ export function rowState(r: RepoRow): State {
 export function hostLabel(host: string): string {
   const h = host.trim().toLowerCase();
   if (!h) return "";
+  if (h === "local") return "Local folder";
   if (h === "launchway" || (typeof location !== "undefined" && (h === location.host.toLowerCase() || h === location.hostname.toLowerCase()))) return "Hosted here";
   const name = { "github.com": "GitHub", "gitlab.com": "GitLab", "bitbucket.org": "Bitbucket" }[h.replace(/^www\./, "")];
   return name ?? h.replace(/^www\./, "");
 }
 
-export const failing = (r: RepoRow) => rowStatus(r).state === "bad";
+/** Failing is a standing that needs a person: failing now, or not reachable. The Failing view and the word agree. */
+export const failing = (r: RepoRow) => standing(r).state === "bad";
 
 export type GlobalTab = "all" | "mine" | "starred" | "visited" | "unassigned";
 export type ProjectTab = "all" | "home" | "shared" | "failing";

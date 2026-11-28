@@ -47,7 +47,7 @@ describe("the inbox in the top bar", () => {
     const a = await screen.findByRole("link", { name: /Inbox 3: 1 unread, 2 waiting on you/ });
     expect(a).toHaveClass("btn");
     expect(a.querySelector(".chip")).toBeNull();
-    expect(a).toHaveTextContent("Inbox3");
+    expect(a).toHaveTextContent(/^Inbox 3$/);
   });
 });
 

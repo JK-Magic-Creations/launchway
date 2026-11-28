@@ -8,7 +8,7 @@ import type { RepoRow } from "../repoListApi";
 
 // The Repositories list with rows in it (the every-page test has none): the table, the tabs with counts, the row menu open,
 // both ways in, both themes, scanned by axe-core.
-const row = (o: Partial<RepoRow>): RepoRow => ({ host: "Launchway", history: [], running: 0, needs: 0, open_pulls: 0, updated_at: Date.now() - 3600000, mine: false, starred: false, ...o });
+const row = (o: Partial<RepoRow>): RepoRow => ({ pipelines: 0, host: "Launchway", history: [], running: 0, needs: 0, open_pulls: 0, updated_at: Date.now() - 3600000, mine: false, starred: false, ...o });
 const ROWS: RepoRow[] = [
   row({ name: "payments-api", path: "acme/payments-api", project: "pay", project_name: "Payments API", language: "Go", open_pulls: 3, last: { id: "r1", number: 212, status: "succeeded", created_at: 1 }, mine: true, starred: true }),
   row({ name: "ledger-worker", project: "pay", project_name: "Payments API", host: "github.com", projects: ["pay", "shop"], last: { id: "r2", number: 57, status: "failed", created_at: 1 } }),
