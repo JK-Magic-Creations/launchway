@@ -22,8 +22,9 @@ export interface Component {
   id: string; kind: "repository" | "pipeline" | "image"; name: string; ref: string; flight?: string; home_project?: string; cmdb_id?: string;
   source: string; projects: string[]; allowed_environments: string[];
 }
+export interface PendingLink { component: Component; project: string; why: "file" | "rule" }
 export interface LaunchCell { version?: string; since?: number; run?: string; allowed: boolean }
-export interface ChangeLink { id: string; external_id?: string; project: string; component_id?: string; summary?: string; state?: string; approved_by?: string; source: string; created_at: number; run_id?: string }
+export interface ChangeLink { id: string; external_id?: string; project: string; component_id?: string; summary?: string; state?: string; approval_note?: string; source: string; created_at: number; run_id?: string }
 export interface Incident { id: string; external_id?: string; title: string; severity?: string; state: string; project: string; component_id?: string; caused_by?: string; opened_at: number; closed_at?: number }
 export interface Delivery { launches: number; failures: number; frequency_per_week: number; lead_time_median_s: number; change_failure_rate: number; time_to_restore_median_s: number; unrestored: number }
 export interface ChangeFailure { changes: number; caused_incidents: number; rate: number; available: boolean }
@@ -49,6 +50,8 @@ export const projectsApi = {
   components: (q: { project?: string; unassigned?: boolean } = {}) =>
     call<{ components: Component[] }>("GET", `/api/v1/inventory/components?${new URLSearchParams({ ...(q.project ? { project: q.project } : {}), ...(q.unassigned ? { unassigned: "1" } : {}) })}`),
   setComponent: (id: string, body: { cmdb_id?: string; allowed_environments?: string[] }) => call<Component>("PUT", `/api/v1/inventory/components/${enc(id)}`, body),
+  pending: (project: string) => call<{ pending: PendingLink[] }>("GET", `/api/v1/inventory/components?${new URLSearchParams({ pending: "1", project })}`),
+  confirm: (id: string, project: string) => call<Component>("POST", `/api/v1/inventory/components/${enc(id)}/confirm`, { project }),
   assign: (id: string, project: string, home = false) => call<Component>("POST", `/api/v1/inventory/components/${enc(id)}/assign`, { project, home }),
   unassign: (id: string, project: string) => call<Component>("POST", `/api/v1/inventory/components/${enc(id)}/unassign`, { project }),
   suggestions: (id: string) => call<{ suggestions: Suggestion[] }>("GET", `/api/v1/inventory/components/${enc(id)}/suggestions`),

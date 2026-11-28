@@ -101,7 +101,7 @@ export function ChangesCard({ data, onRecord }: { data: ProjectInventory; onReco
   const ch: ChangeLink[] = data.changes ?? [];
   return (
     <ListCard title="Changes" count={ch.length} empty="No change records are tied to this yet." action={onRecord && <Button sm onClick={onRecord}>Record a change</Button>}>
-      {ch.slice(0, 8).map((c) => <li key={c.id}><span><b className="pj-mono">{c.external_id || c.id}</b> {c.summary}</span><span className="faint">{c.state || c.source}{c.approved_by ? ` · approved by ${c.approved_by}` : ""} · {ago(c.created_at)}</span></li>)}
+      {ch.slice(0, 8).map((c) => <li key={c.id}><span><b className="pj-mono">{c.external_id || c.id}</b> {c.summary}</span><span className="faint">{c.state || c.source}{c.approval_note ? ` · approval noted: ${c.approval_note} (not checked)` : ""} · {ago(c.created_at)}</span></li>)}
       <li><span>Change failure rate</span><span>{rate(data.change_failure)}</span></li>
     </ListCard>
   );

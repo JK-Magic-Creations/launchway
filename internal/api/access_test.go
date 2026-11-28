@@ -733,6 +733,7 @@ var permissionTable = map[string]matrixRow{
 	"GET /api/v1/inventory/components":                  {"GET", "/api/v1/inventory/components", "", [6]int{401, 200, 200, 200, 200, 200}},
 	"PUT /api/v1/inventory/components/{id}":             {"PUT", "/api/v1/inventory/components/cmp_none", `{}`, [6]int{401, 404, 404, 404, 404, 404}},
 	"POST /api/v1/inventory/components/{id}/assign":     {"POST", "/api/v1/inventory/components/cmp_none/assign", `{"project":"no-such-project"}`, [6]int{401, 404, 404, 404, 404, 404}},
+	"POST /api/v1/inventory/components/{id}/confirm":    {"POST", "/api/v1/inventory/components/cmp_none/confirm", `{"project":"no-such-project"}`, [6]int{401, 404, 404, 404, 404, 404}},
 	"POST /api/v1/inventory/components/{id}/unassign":   {"POST", "/api/v1/inventory/components/cmp_none/unassign", `{"project":"no-such-project"}`, [6]int{401, 403, 403, 403, 403, 404}},
 	"GET /api/v1/inventory/components/{id}/suggestions": {"GET", "/api/v1/inventory/components/cmp_none/suggestions", "", [6]int{401, 404, 404, 404, 404, 404}},
 	"GET /api/v1/inventory/rules":                       {"GET", "/api/v1/inventory/rules", "", [6]int{401, 200, 200, 200, 200, 200}},

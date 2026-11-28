@@ -115,3 +115,36 @@ func TestLaunchIsRefusedForAnEnvironmentTheComponentMayNotUse(t *testing.T) {
 	build(t, e, id2, "1.4.3")
 	want(t, statuses(t, e, id2), "deploy-prod", "queued")
 }
+
+// The guard fails closed: when the rules cannot be read, a Launch is held back and says why, rather than going through.
+func TestLaunchIsHeldBackWhenTheRulesCannotBeRead(t *testing.T) {
+	e, _ := newDeployEngine(t, prodEnv)
+	if err := e.Inventory().UpsertComponent(e.InventoryScope(), store.Component{ID: "cmp_shop", Kind: store.ComponentRepository, Name: "shop", Ref: "shop", Flight: "shop", Source: store.SourceBuiltin}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`DROP TABLE component_environments`); err != nil {
+		t.Fatal(err)
+	}
+	if why := e.inventoryRefusal("shop", "prod"); !strings.Contains(why, "could not be read") {
+		t.Fatalf("a broken guard let the Launch through: %q", why)
+	}
+	id := createShop(t, e, shopPipeline, 1)
+	build(t, e, id, "1.4.2")
+	if v := stepOf(t, e, id, "deploy-prod"); v.Status != "failed" || !strings.Contains(v.Error, "held back") {
+		t.Fatalf("%q %q", v.Status, v.Error)
+	}
+}
+
+// A rollback goes through the same allowed-to-launch check as a Launch.
+func TestRollbackIsRefusedForAnEnvironmentTheComponentMayNotUse(t *testing.T) {
+	e, _ := newDeployEngine(t, prodEnv)
+	if err := e.Inventory().UpsertComponent(e.InventoryScope(), store.Component{ID: "cmp_shop", Kind: store.ComponentRepository, Name: "shop", Ref: "shop", Flight: "shop", Source: store.SourceBuiltin}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Inventory().SetAllowedEnvironments(e.InventoryScope(), "cmp_shop", []string{"staging"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.RollbackPlan("shop", "prod", ""); err == nil || !strings.Contains(err.Error(), "may launch only to staging") {
+		t.Fatalf("a rollback to a place the component may not launch to: %v", err)
+	}
+}

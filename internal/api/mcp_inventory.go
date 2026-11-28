@@ -28,6 +28,7 @@ type setServiceIn struct {
 }
 
 type componentsIn struct {
+	Pending    bool   `json:"pending,omitempty" jsonschema:"instead, the links a repository's file or a rule proposed that wait for confirmation (with project, only that Project's)"`
 	Project    string `json:"project,omitempty" jsonschema:"only this Project's components"`
 	Unassigned bool   `json:"unassigned,omitempty" jsonschema:"only components no Project holds"`
 }
@@ -80,7 +81,7 @@ type recordChangeIn struct {
 	RunID       string `json:"run_id,omitempty" jsonschema:"the Flight it covered"`
 	Summary     string `json:"summary,omitempty" jsonschema:"what is changing"`
 	State       string `json:"state,omitempty" jsonschema:"where the change stands"`
-	ApprovedBy  string `json:"approved_by,omitempty" jsonschema:"who approved it"`
+	ApprovedBy  string `json:"approved_by,omitempty" jsonschema:"a note of who approved it; it is kept as a note by you, not as an approval Launchway checked"`
 	Environment string `json:"environment,omitempty" jsonschema:"the environment, for a change filed in the CMDB"`
 	Version     string `json:"version,omitempty" jsonschema:"the version, for a change filed in the CMDB"`
 	File        bool   `json:"file,omitempty" jsonschema:"open the change record in the CMDB in charge and keep its number"`
@@ -129,6 +130,9 @@ func addInventoryTools(srv *mcp.Server, c *mcpCall) {
 			if in.Unassigned {
 				q.Set("unassigned", "1")
 			}
+			if in.Pending {
+				q.Set("pending", "1")
+			}
 			return c.invTool(ctx, "list_components", http.MethodGet, "/api/v1/inventory/components?"+q.Encode(), nil)
 		})
 	addTool(srv, c, &mcp.Tool{Name: "set_component", Annotations: changes("Set a component's CMDB id and allowed environments", false, true),
@@ -145,6 +149,11 @@ func addInventoryTools(srv *mcp.Server, c *mcpCall) {
 		Description: "Take a component out of a Project, and keep rules and service files from putting it back. For an administrator or the Project's owner. Audited."},
 		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in assignComponentIn) (squadronOut, error) {
 			return c.invTool(ctx, "unassign_component", http.MethodPost, apiPath("/api/v1/inventory/components/%s/unassign", in.ID), in)
+		})
+	addTool(srv, c, &mcp.Tool{Name: "confirm_component", Annotations: changes("Confirm a proposed assignment", false, true),
+		Description: "Count a link that a repository's own file or an assignment rule proposed: until then it waits and counts for nothing. For an administrator or the Project's owner, who must be able to read the repository. To refuse it, use unassign_component. Audited."},
+		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in assignComponentIn) (squadronOut, error) {
+			return c.invTool(ctx, "confirm_component", http.MethodPost, apiPath("/api/v1/inventory/components/%s/confirm", in.ID), in)
 		})
 	addTool(srv, c, &mcp.Tool{Name: "suggest_assignments", Annotations: readOnly("Suggest Projects for a component"),
 		Description: "The Projects a component might belong to, best first, with the reason: its repository's service file names the application service, a rule fits, its Repository already sits in the Project's Project, or the names are alike."},

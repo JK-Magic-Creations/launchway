@@ -21,6 +21,8 @@ type SyncResult struct {
 	Conflicts  int            `json:"conflicts"`           // differences found and left alone
 	Notes      []string       `json:"notes,omitempty"`     // what went wrong for one record without stopping the others
 	Refreshed  *RefreshResult `json:"refreshed,omitempty"` // the built-in refresh that ran first
+
+	same map[string]bool // lower-case names the CMDB holds that an unbound component here also has: not pushed again
 }
 
 // Sync brings the inventory in step with the provider in charge. With none (the built-in inventory) it only refreshes
@@ -188,19 +190,30 @@ func (m *Manager) pullComponents(ctx context.Context, p Provider, project, servi
 	if err != nil {
 		return err
 	}
+	// A component here is matched to the CMDB's by the CMDB id and by nothing else: a name is no proof that two things
+	// are one, and the name of a repository is chosen by whoever makes it.
 	byCMDB, byName := map[string]store.Component{}, map[string]store.Component{}
 	for _, c := range all {
 		if c.CMDBID != "" {
 			byCMDB[c.CMDBID] = c
-		} else if _, dup := byName[strings.ToLower(c.Name)]; !dup && c.Kind == store.ComponentRepository {
+		} else if c.Kind == store.ComponentRepository {
 			byName[strings.ToLower(c.Name)] = c
 		}
+	}
+	if res.same == nil {
+		res.same = map[string]bool{}
 	}
 	for _, rc := range comps {
 		res.Components++
 		c, found := byCMDB[rc.ID]
 		if !found {
-			c, found = byName[strings.ToLower(rc.Name)]
+			if local, ok := byName[strings.ToLower(rc.Name)]; ok {
+				res.same[strings.ToLower(rc.Name)] = true
+				if err := m.conflict("component", local.ID, "cmdb_id", "", rc.ID, res); err != nil {
+					return err
+				}
+				continue // a person decides whether they are one thing, by giving the component the CMDB id
+			}
 		}
 		if !found {
 			kind := rc.Kind
@@ -228,45 +241,34 @@ func (m *Manager) pullComponents(ctx context.Context, p Provider, project, servi
 	return nil
 }
 
-// push makes, in the CMDB, the components Launchway has under a bound Project and the CMDB lacks. It only adds.
+// push makes, in the CMDB, the components Launchway has under a bound Project and the CMDB lacks. It only adds, and it
+// pushes only what is confirmed (counted under the Project) and not already there under another id.
 func (m *Manager) push(ctx context.Context, p Provider, byCMDB map[string]store.Service, res *SyncResult) {
-	all, err := m.Store.Components(m.Scope, "")
-	if err != nil {
-		res.Notes = append(res.Notes, "pushing: "+err.Error())
-		return
-	}
-	for _, c := range all {
-		if c.CMDBID != "" || c.Source == store.SourceCMDB {
-			continue
-		}
-		var svc store.Service
-		for _, pr := range orderedHome(c) {
-			for _, s := range byCMDB {
-				if s.Project == pr {
-					svc = s
-				}
-			}
-			if svc.Project != "" {
-				break
-			}
-		}
-		if svc.Project == "" {
-			continue
-		}
-		made, err := p.UpsertComponent(ctx, Comp{Name: c.Name, Kind: c.Kind, ServiceID: svc.CMDBID})
-		if err == nil {
-			err = p.Link(ctx, svc.CMDBID, made.ID)
-		}
+	for _, svc := range byCMDB {
+		comps, err := m.Store.Components(m.Scope, svc.Project)
 		if err != nil {
-			res.Notes = append(res.Notes, fmt.Sprintf("pushing %s: %v", c.Name, err))
+			res.Notes = append(res.Notes, "pushing: "+err.Error())
 			continue
 		}
-		c.CMDBID, c.UpdatedAt = made.ID, m.now()
-		if err := m.Store.UpsertComponent(m.Scope, c); err != nil {
-			res.Notes = append(res.Notes, fmt.Sprintf("pushing %s: %v", c.Name, err))
-			continue
+		for _, c := range comps {
+			if c.CMDBID != "" || c.Source == store.SourceCMDB || res.same[strings.ToLower(c.Name)] || c.HomeProject != svc.Project {
+				continue
+			}
+			made, err := p.UpsertComponent(ctx, Comp{Name: c.Name, Kind: c.Kind, ServiceID: svc.CMDBID})
+			if err == nil {
+				err = p.Link(ctx, svc.CMDBID, made.ID)
+			}
+			if err != nil {
+				res.Notes = append(res.Notes, fmt.Sprintf("pushing %s: %v", c.Name, err))
+				continue
+			}
+			c.CMDBID, c.UpdatedAt = made.ID, m.now()
+			if err := m.Store.UpsertComponent(m.Scope, c); err != nil {
+				res.Notes = append(res.Notes, fmt.Sprintf("pushing %s: %v", c.Name, err))
+				continue
+			}
+			res.Pushed++
 		}
-		res.Pushed++
 	}
 }
 

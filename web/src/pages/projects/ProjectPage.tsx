@@ -75,7 +75,7 @@ export function ProjectInventoryPage({ name }: { name: string }) {
         {data.may_edit && <EvidenceCard project={name} href={(f, to, fmt) => projectsApi.evidenceHref(name, f, to, fmt)} />}
       </div>
       {dialog === "assign" && <AssignDialog project={name} title={data.display_name || name} cmdbId={s.cmdb_id} onClose={() => setDialog("")} onDone={done} />}
-      {dialog === "facts" && <FactsDialog project={name} service={s} onClose={() => setDialog("")} onDone={done} />}
+      {dialog === "facts" && <FactsDialog project={name} service={s} mayManage={data.may_manage} onClose={() => setDialog("")} onDone={done} />}
       {(dialog === "change" || dialog === "incident") && <RecordDialog kind={dialog} project={name} cmdb={cmdb} changes={data.changes ?? []} onClose={() => setDialog("")} onDone={done} />}
       {allow && <AllowDialog component={allow} environments={data.environments ?? []} onClose={() => setAllow(null)} onDone={done} />}
       <p className="faint small"><a href={projectHref(name) + "/insights"} onClick={onLink}>Insights</a> · <a href={projectSettingsHref(name)} onClick={onLink}>People, shared settings and Operations</a></p>

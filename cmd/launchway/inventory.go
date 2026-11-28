@@ -15,8 +15,9 @@ const inventoryUsage = `Usage:
   launchway inventory list [--json]                       the Projects with owner, support group, business application and health
   launchway inventory show PROJECT [--json]               one Project: facts, components, what is launched where, changes and incidents
   launchway inventory set PROJECT [--owner P] [--support-group G] [--business-application B] [--cmdb-id ID] [--pci on|off] [--organization O]
-  launchway inventory components [--project P] [--unassigned] [--json]
+  launchway inventory components [--project P] [--unassigned] [--pending] [--json]
   launchway inventory component set ID [--cmdb-id ID] [--allow ENV,ENV...]   the environments a component may launch to (none: no limit)
+  launchway inventory confirm ID PROJECT                  count a link a repository's file or a rule proposed (they wait until then)
   launchway inventory assign ID PROJECT [--home]          put a component under a Project
   launchway inventory unassign ID PROJECT                 take it out, and keep rules from putting it back
   launchway inventory suggest ID [--json]                 the Projects a component might belong to, best first
@@ -66,7 +67,7 @@ func (cl *client) inventory(args []string) error {
 		return cl.invComponents(rest)
 	case "component":
 		return cl.invComponentSet(rest)
-	case "assign", "unassign":
+	case "assign", "unassign", "confirm":
 		return cl.invAssign(args[0], rest)
 	case "suggest":
 		return cl.invSimpleGet("inventory suggest ID", rest, func(id string) string { return "/api/v1/inventory/components/" + url.PathEscape(id) + "/suggestions" })
@@ -221,6 +222,7 @@ func (cl *client) invComponents(args []string) error {
 	fs := flag.NewFlagSet("inventory components", flag.ContinueOnError)
 	project := fs.String("project", "", "only this Project's components")
 	un := fs.Bool("unassigned", false, "only components no Project holds")
+	pend := fs.Bool("pending", false, "the links that wait for confirmation")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
@@ -231,6 +233,16 @@ func (cl *client) invComponents(args []string) error {
 	}
 	if *un {
 		q.Set("unassigned", "1")
+	}
+	if *pend {
+		q.Set("pending", "1")
+	}
+	if *pend {
+		var waiting any
+		if err := cl.call("GET", "/api/v1/inventory/components?"+q.Encode(), nil, &waiting); err != nil {
+			return err
+		}
+		return cl.invShowJSON(waiting)
 	}
 	var v struct {
 		Components []struct {

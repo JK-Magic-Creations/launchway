@@ -447,6 +447,7 @@ var mcpPermissionTable = map[string]mcpRow{
 	"list_components":                {map[string]any{}, false, [5]string{mOK, mOK, mOK, mOK, mOK}},
 	"set_component":                  {map[string]any{"id": "cmp_none"}, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
 	"assign_component":               {map[string]any{"id": "cmp_none", "project": "no-such-project"}, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
+	"confirm_component":              {map[string]any{"id": "cmp_none", "project": "no-such-project"}, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
 	"unassign_component":             {map[string]any{"id": "cmp_none", "project": "no-such-project"}, false, [5]string{mRefused, mRefused, mRefused, mRefused, mNotFound}},
 	"suggest_assignments":            {map[string]any{"id": "cmp_none"}, false, [5]string{mNotFound, mNotFound, mNotFound, mNotFound, mNotFound}},
 	"list_assignment_rules":          {map[string]any{}, false, [5]string{mOK, mOK, mOK, mOK, mOK}},

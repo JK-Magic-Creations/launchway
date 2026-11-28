@@ -24,9 +24,9 @@ import (
 )
 
 // inventoryManager is the inventory of the Base this request is in.
-func (s *Server) inventoryManager() *inventory.Manager {
+func (s *Server) inventoryManager(r *http.Request) *inventory.Manager {
 	return &inventory.Manager{
-		Store: s.Engine.Inventory(), Scope: s.Engine.InventoryScope(), Sources: apiSources{s},
+		Store: s.Engine.Inventory(), Scope: s.requestScope(r), Sources: apiSources{s},
 		Provider: s.cmdbProvider, NewProject: s.makeUnit, NewID: ids.New, Now: s.Now,
 	}
 }
@@ -209,3 +209,8 @@ func guardedClient(g *forgeegress.Guard) *http.Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
+
+// requestScope is the Base a request acts in. Until a request knows its Base (the router's doors have no caller yet), it
+// is the one Base an installation has; every inventory route asks here, so that the day a request carries its Base this
+// is the only place that changes. A job with no request (r nil) acts in the same Base.
+func (s *Server) requestScope(_ *http.Request) store.Scope { return s.Engine.InventoryScope() }

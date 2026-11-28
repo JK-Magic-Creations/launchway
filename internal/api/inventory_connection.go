@@ -15,8 +15,8 @@ import (
 )
 
 // GET /api/v1/inventory/connection: the provider in charge, its settings (never its credentials) and the last sync.
-func (s *Server) inventoryConnection(w http.ResponseWriter, _ *http.Request) {
-	m := s.inventoryManager()
+func (s *Server) inventoryConnection(w http.ResponseWriter, r *http.Request) {
+	m := s.inventoryManager(r)
 	c, err := m.Store.Connection(m.Scope)
 	if err != nil {
 		s.fail(w, err)
@@ -46,7 +46,7 @@ func (s *Server) inventoryConnectionSet(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	setAudit(r, "inventory/connection", in.Provider)
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	cur, err := m.Store.Connection(m.Scope)
 	if err != nil {
 		s.fail(w, err)
@@ -116,7 +116,7 @@ const syncBudget = 10 * time.Minute
 func (s *Server) inventorySync(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), syncBudget)
 	defer cancel()
-	res, err := s.inventoryManager().Sync(ctx)
+	res, err := s.inventoryManager(r).Sync(ctx)
 	lastRefreshes.Store(s.Engine, time.Now())
 	if err != nil {
 		setAudit(r, "inventory/sync", "failed")
@@ -129,7 +129,7 @@ func (s *Server) inventorySync(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/inventory/services: the application services the CMDB holds, and which Project each is bound to.
 func (s *Server) inventoryServices(w http.ResponseWriter, r *http.Request) {
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	conn, err := m.Store.Connection(m.Scope)
 	if err != nil {
 		s.fail(w, err)
@@ -181,7 +181,7 @@ func (s *Server) inventoryImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Say which application service (its id in the CMDB).")
 		return
 	}
-	name, err := s.inventoryManager().ImportService(r.Context(), in.CMDBID, in.Name)
+	name, err := s.inventoryManager(r).ImportService(r.Context(), in.CMDBID, in.Name)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -191,7 +191,7 @@ func (s *Server) inventoryImport(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/inventory/conflicts?all=1: the differences between Launchway and the CMDB that a sync left alone.
 func (s *Server) inventoryConflicts(w http.ResponseWriter, r *http.Request) {
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	list, err := m.Store.Conflicts(m.Scope, r.URL.Query().Get("all") == "")
 	if err != nil {
 		s.fail(w, err)
@@ -205,7 +205,7 @@ func (s *Server) inventoryConflicts(w http.ResponseWriter, r *http.Request) {
 func (s *Server) inventoryConflictResolve(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	setAudit(r, "inventory/difference/"+id, "")
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	if err := m.Store.ResolveConflict(m.Scope, id, s.Now().UnixMilli()); err != nil {
 		s.invFail(w, err)
 		return

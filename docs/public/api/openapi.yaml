@@ -4555,7 +4555,7 @@ paths:
             x-launchway-access: signed-in
     /api/v1/inventory/components:
         get:
-            description: The components with their Projects, home, CMDB id and allowed environments; project limits to one Project, unassigned=1 to those no Project holds.
+            description: The components with their Projects, home, CMDB id and allowed environments; project limits to one Project, unassigned=1 to those no Project holds, pending=1 to the links waiting for confirmation (with project, one Project's). A caller sees only components of repositories they may read.
             operationId: get_api_v1_inventory_components
             responses:
                 "200":
@@ -4572,7 +4572,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: The components with their Projects, home, CMDB id and allowed environments; project limits to one Project, unassigned=1 to those no Project holds.
+            summary: The components with their Projects, home, CMDB id and allowed environments; project limits to one Project, unassigned=1 to those no Project holds, pending=1 to the links waiting for confirmation (with project, one Project's).
             tags:
                 - inventory
             x-launchway-access: signed-in
@@ -4642,6 +4642,39 @@ paths:
                 - inventory
             x-launchway-access: signed-in
             x-launchway-audit: inventory.component.assign
+    /api/v1/inventory/components/{id}/confirm:
+        post:
+            description: '{"project"} counts a link that a repository''s file or a rule proposed; until then it waits. An administrator or the Project''s owner, who must be able to read the repository.'
+            operationId: post_api_v1_inventory_components_id_confirm
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"project"} counts a link that a repository''s file or a rule proposed; until then it waits.'
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.component.confirm
     /api/v1/inventory/components/{id}/suggestions:
         get:
             description: The Projects a component might belong to, best first, each with its reason.
@@ -19695,7 +19728,7 @@ paths:
             x-launchway-audit: project.create_in_unit
     /api/v1/units/{name}/service:
         put:
-            description: Sets owner, support_group, business_application, cmdb_id, pci_scope and organization (a field left out stays). An administrator or the Project's owner; 409 if another Project has the application service id.
+            description: Sets owner, support_group, business_application, cmdb_id, pci_scope and organization (a field left out stays). An administrator or the Project's owner; only an administrator changes pci_scope; 409 if another Project has the application service id.
             operationId: put_api_v1_units_name_service
             parameters:
                 - in: path

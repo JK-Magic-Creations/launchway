@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	forgeegress "github.com/jk-magic-creations/launchway/internal/forge/egress"
 )
@@ -116,8 +117,24 @@ func TestInventoryOverHTTP(t *testing.T) {
 	if err := json.Unmarshal([]byte(must(ada, "GET", "/api/v1/inventory/components?project=storefront", "", 200)), &comps); err != nil {
 		t.Fatal(err)
 	}
-	if len(comps.Components) != 2 {
-		t.Fatalf("the name rule put the web repository and its pipeline under storefront: %+v", comps.Components)
+	if len(comps.Components) != 0 {
+		t.Fatalf("a rule's proposal counted before anyone confirmed it: %+v", comps.Components)
+	}
+	var waiting struct {
+		Pending []struct {
+			Component struct{ ID string } `json:"component"`
+			Why       string
+		} `json:"pending"`
+	}
+	if err := json.Unmarshal([]byte(must(ada, "GET", "/api/v1/inventory/components?pending=1&project=storefront", "", 200)), &waiting); err != nil || len(waiting.Pending) != 2 || waiting.Pending[0].Why != "rule" {
+		t.Fatalf("the name rule proposes the web repository and its pipeline: %v %+v", err, waiting)
+	}
+	for _, l := range waiting.Pending {
+		must(ada, "POST", "/api/v1/inventory/components/"+l.Component.ID+"/confirm", `{"project":"storefront"}`, 200)
+	}
+	must(ada, "POST", "/api/v1/inventory/components/"+waiting.Pending[0].Component.ID+"/confirm", `{"project":"storefront"}`, 404)
+	if err := json.Unmarshal([]byte(must(ada, "GET", "/api/v1/inventory/components?project=storefront", "", 200)), &comps); err != nil || len(comps.Components) != 2 {
+		t.Fatalf("confirmed, they count: %v %+v", err, comps.Components)
 	}
 	must(ada, "POST", "/api/v1/inventory/components/"+repo+"/assign", `{"project":"storefront"}`, 200)
 	must(ada, "POST", "/api/v1/inventory/components/"+repo+"/unassign", `{"project":"storefront"}`, 200)
@@ -181,7 +198,7 @@ func TestInventoryOverHTTP(t *testing.T) {
 	}
 	r := otto.do("GET", u+"/api/v1/units/payments/evidence?from=2026-01-01&to=2026-12-31", "")
 	if r.status != 200 || r.header.Get("Content-Type") != "application/zip" {
-		t.Fatalf("%d %s", r.status, r.header.Get("Content-Type"))
+		t.Fatalf("%d %s %s", r.status, r.header.Get("Content-Type"), r.body)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(r.body), int64(len(r.body)))
 	if err != nil {
@@ -201,5 +218,96 @@ func TestInventoryOverHTTP(t *testing.T) {
 	}
 	if code, _ := do(otto, "GET", "/api/v1/units/payments/evidence?from=2020-01-01&to=2026-01-01", ""); code != 400 {
 		t.Fatalf("a period longer than 400 days: %d", code)
+	}
+}
+
+// Owning a Project does not let a person take another Project's repository, change what it may launch to, or read what
+// they could not read; and the pack holds only what its caller reads.
+func TestInventoryTakeoverAndVisibility(t *testing.T) {
+	pol, err := auth.NewPolicy([]auth.Binding{
+		{Group: "admins", Role: auth.Admin},
+		{Group: "pay-ops", Role: auth.Operator, Projects: []string{"pay-*"}},
+		{Group: "pay-view", Role: auth.Viewer, Projects: []string{"pay-*"}},
+		{User: "otto", Role: auth.Operator, Projects: []string{"web"}}, // otto reads both repositories
+		{User: "dana", Role: auth.Operator, Projects: []string{"web"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := setupAuth(t, envOpts{policy: pol})
+	ada, otto, dana := e.signIn(t, "ada"), e.signIn(t, "otto"), e.signIn(t, "dana")
+	u := e.srv.URL
+	if _, err := e.api.Settings.ImportBootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	must := func(b *browser, method, path, body string, want int) string {
+		t.Helper()
+		r := b.do(method, u+path, body)
+		if r.status != want {
+			t.Fatalf("%s %s: %d (want %d) %s", method, path, r.status, want, r.body)
+		}
+		return string(r.body)
+	}
+	must(ada, "POST", "/api/v1/units", `{"name":"payments"}`, 201)
+	must(ada, "POST", "/api/v1/units", `{"name":"storefront"}`, 201)
+	must(ada, "PUT", "/api/v1/config/projects/pay-api", `{"unit":"payments","spec":{"repo":"/tmp/x/pay"}}`, 201)
+	must(ada, "PUT", "/api/v1/config/projects/web", `{"unit":"storefront","spec":{"repo":"/tmp/x/web"}}`, 201)
+	must(ada, "PUT", "/api/v1/units/payments/service", `{"owner":"otto"}`, 200)
+	must(ada, "PUT", "/api/v1/units/storefront/service", `{"owner":"dana"}`, 200)
+	must(ada, "GET", "/api/v1/inventory", "", 200) // makes the inventory
+
+	ids := map[string]string{}
+	var list struct {
+		Components []struct{ ID, Name, Kind string } `json:"components"`
+	}
+	if err := json.Unmarshal([]byte(must(ada, "GET", "/api/v1/inventory/components", "", 200)), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range list.Components {
+		if c.Kind == "repository" {
+			ids[c.Name] = c.ID
+		}
+	}
+	web, pay := ids["web"], ids["pay-api"]
+	if web == "" || pay == "" {
+		t.Fatalf("the repositories are components: %v", ids)
+	}
+
+	// otto owns payments and reads web, but web's home is storefront: he cannot take it, nor change what it may launch to.
+	must(otto, "POST", "/api/v1/inventory/components/"+web+"/assign", `{"project":"payments"}`, 403)
+	must(otto, "PUT", "/api/v1/inventory/components/"+web, `{"allowed_environments":["staging"]}`, 403)
+	must(otto, "PUT", "/api/v1/inventory/components/"+web, `{"cmdb_id":"CI-TAKEN"}`, 403)
+	// dana owns storefront and cannot read pay-api at all: it is not there for her.
+	must(dana, "POST", "/api/v1/inventory/components/"+pay+"/assign", `{"project":"storefront"}`, 404)
+	must(dana, "GET", "/api/v1/inventory/components/"+pay+"/suggestions", "", 404)
+	must(dana, "GET", "/api/v1/units/payments/inventory", "", 404)
+	if body := must(dana, "GET", "/api/v1/inventory/components", "", 200); strings.Contains(body, "pay-api") {
+		t.Fatalf("a component of a repository she may not read is listed: %s", body)
+	}
+	// An administrator may share it; the owner of its home Project may too.
+	must(ada, "POST", "/api/v1/inventory/components/"+web+"/assign", `{"project":"payments"}`, 200)
+	must(dana, "PUT", "/api/v1/inventory/components/"+web, `{"allowed_environments":["staging"]}`, 200)
+	// Only an administrator changes the PCI flag.
+	must(otto, "PUT", "/api/v1/units/payments/service", `{"pci_scope":true}`, 403)
+	must(ada, "PUT", "/api/v1/units/payments/service", `{"pci_scope":true}`, 200)
+	// The CMDB id names one component.
+	must(dana, "PUT", "/api/v1/inventory/components/"+web, `{"cmdb_id":"CI-1"}`, 200)
+	must(ada, "PUT", "/api/v1/inventory/components/"+pay, `{"cmdb_id":"CI-1"}`, 409)
+
+	// otto's pack holds web (he reads it); a person who reads only pay-api gets a pack without it.
+	pack := func(b *browser) string {
+		r := b.do("GET", u+"/api/v1/units/payments/evidence?format=ndjson", "")
+		if r.status != 200 {
+			t.Fatalf("pack: %d %s", r.status, r.body)
+		}
+		return string(r.body)
+	}
+	if body := pack(otto); !strings.Contains(body, `"name":"web"`) || !strings.Contains(body, `"complete":true`) {
+		t.Fatalf("otto's pack: %.300s", body)
+	}
+	must(ada, "PUT", "/api/v1/units/payments/service", `{"owner":"vic"}`, 200)
+	vic := e.signIn(t, "vic") // a viewer of pay-* only
+	if body := pack(vic); strings.Contains(body, `"name":"web"`) || !strings.Contains(body, `"name":"pay-api"`) {
+		t.Fatalf("the pack of a person who may not read web holds it: %.1500s", body)
 	}
 }

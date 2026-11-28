@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -110,17 +111,39 @@ func TestServiceFileAndRulesAssignAndAnUnassignSticks(t *testing.T) {
 	if err != nil || res.Declared != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
-	pay, _ := m.View("payments")
-	if len(pay.Components) != 2 {
-		t.Fatalf("the service file puts the repository and its pipeline under payments: %+v", pay.Components)
+	// What a file or a rule proposes counts nothing until the Project's owner or an administrator agrees.
+	if pay, _ := m.View("payments"); len(pay.Components) != 0 {
+		t.Fatalf("a repository's own file put its repository under a Project unapproved: %+v", pay.Components)
 	}
-	ledger, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "ledger")
-	if ledger.CMDBID != "CI9" {
-		t.Fatalf("component id from the file: %+v", ledger)
+	if web, _ := m.View("web"); len(web.Components) != 0 {
+		t.Fatalf("rules counted before anybody confirmed: %+v", web.Components)
+	}
+	waiting, _ := m.Pending("payments")
+	if len(waiting) != 2 || waiting[0].Why != "file" {
+		t.Fatalf("the file's two links wait: %+v", waiting)
+	}
+	for _, l := range waiting {
+		if err := m.Confirm(l.Component.ID, "payments"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pay, _ := m.View("payments"); len(pay.Components) != 2 {
+		t.Fatalf("confirmed, the repository and its pipeline are under payments: %+v", pay.Components)
+	}
+	if ledger, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "ledger"); ledger.CMDBID != "CI9" || ledger.HomeProject != "payments" {
+		t.Fatalf("component id from the file, home from the confirmation: %+v", ledger)
+	}
+	if err := m.Confirm(waiting[0].Component.ID, "payments"); err == nil {
+		t.Fatal("confirming twice must say there is nothing waiting")
+	}
+	for _, l := range mustPending(t, m, "web") {
+		if err := m.Confirm(l.Component.ID, "web"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	web, _ := m.View("web")
 	if len(web.Components) != 3 {
-		t.Fatalf("the topic rule (repository and pipeline) and the name rule: %+v", web.Components)
+		t.Fatalf("the topic rule (repository and pipeline) and the name rule, once confirmed: %+v", web.Components)
 	}
 	// Unassigning keeps the rules from putting it back; assigning by hand does.
 	shell, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "web-shell")
@@ -272,7 +295,7 @@ func TestServiceNowSyncReadsServicesAndComponentsAndNeverOverwrites(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Services != 1 || res.Available != 1 || res.Conflicts != 1 {
+	if res.Services != 1 || res.Available != 1 || res.Conflicts != 2 {
 		t.Fatalf("one bound service, one not yet bound, one owner conflict: %+v", res)
 	}
 	s, _ := m.Store.Service(m.Scope, "payments")
@@ -283,17 +306,28 @@ func TestServiceNowSyncReadsServicesAndComponentsAndNeverOverwrites(t *testing.T
 		t.Fatalf("the empty fields were filled from the CMDB: %+v", s)
 	}
 	cs, _ := m.Store.Conflicts(m.Scope, true)
-	if len(cs) != 1 || cs[0].Field != "owner" || cs[0].Ours != "Zed Local" || cs[0].Theirs != "Ada Owner" {
-		t.Fatalf("conflict: %+v", cs)
+	if len(cs) != 2 || cs[1].Field != "owner" && cs[0].Field != "owner" {
+		t.Fatalf("conflicts: %+v", cs)
 	}
 	apps, _ := m.Store.BusinessApps(m.Scope)
 	if len(apps) != 1 || apps[0].BusinessOwner != "Bea Boss" {
 		t.Fatalf("business application: %+v", apps)
 	}
-	// The repository ledger adopted the CMDB's component id; the one the CMDB lacks was created there.
+	// A component is matched by its CMDB id and never by its name: the repository called ledger is not taken for the
+	// CMDB's component of that name, which is reported for a person to decide; and it is not pushed a second time.
 	ledger, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "ledger")
-	if ledger.CMDBID != "cmp1" {
-		t.Fatalf("adopt by name: %+v", ledger)
+	if ledger.CMDBID != "" {
+		t.Fatalf("adopted by name: %+v", ledger)
+	}
+	if got, _ := m.Store.Components(m.Scope, ""); len(got) != 2 {
+		t.Fatalf("the CMDB's component of the same name made no copy here: %+v", got)
+	}
+	named := false
+	for _, c := range cs {
+		named = named || c.Entity == "component" && c.Field == "cmdb_id" && c.Theirs == "cmp1"
+	}
+	if !named {
+		t.Fatalf("the same name is reported: %+v", cs)
 	}
 	nr, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "new-repo")
 	if res.Pushed < 1 || nr.CMDBID != "new-new-repo" || f.creates.Load() < 1 {
@@ -304,7 +338,7 @@ func TestServiceNowSyncReadsServicesAndComponentsAndNeverOverwrites(t *testing.T
 	}
 	// Syncing again is quiet: no second difference, nothing created twice.
 	res2, _ := m.Sync(ctx)
-	if cs, _ := m.Store.Conflicts(m.Scope, true); len(cs) != 1 || res2.Pushed != 0 {
+	if cs, _ := m.Store.Conflicts(m.Scope, true); len(cs) != 2 || res2.Pushed != 0 {
 		t.Fatalf("second sync: %+v conflicts %d", res2, len(cs))
 	}
 	conn, _ := m.Store.Connection(m.Scope)
@@ -451,11 +485,19 @@ func TestACMDBOnAnInternalAddressIsReachedOnlyThroughTheGuardsClient(t *testing.
 	}
 }
 
-func TestEvidencePackIsAZipWithAHashOfEveryFile(t *testing.T) {
-	p := Pack{Project: "shop", From: 1_700_000_000_000, To: 1_700_086_400_000, GeneratedAt: 1_700_100_000_000, GeneratedBy: "ada", AuditVerify: json.RawMessage(`{"ok":true}`)}
-	_ = p.Add("inventory", map[string]string{"component": "shop-api"})
-	_ = p.Add("changes", map[string]string{"id": "chg_1"})
-	_ = p.Add("changes", map[string]string{"id": "chg_2"})
+func TestEvidencePackIsStreamedWithAManifestOfEveryFileAndSaysWhenItStopped(t *testing.T) {
+	p := Pack{Project: "shop", From: 1_700_000_000_000, To: 1_700_086_400_000, GeneratedAt: 1_700_100_000_000, GeneratedBy: "ada", MaxRows: 3,
+		AuditVerify: func() (json.RawMessage, error) { return json.RawMessage(`{"ok":true}`), nil }}
+	p.Add("inventory", map[string]string{"component": "shop-api"})
+	p.Add("changes", map[string]string{"id": "chg_1"}, map[string]string{"id": "chg_2"})
+	p.Sections = append(p.Sections, Section{Name: "audit", Rows: func(emit Emit) error {
+		for i := 0; i < 10; i++ { // more rows than the limit: the pack stops and says so
+			if err := emit(map[string]int{"n": i}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}, Section{Name: "broken", Rows: func(Emit) error { return errors.New("the source could not be read") }})
 	var buf bytes.Buffer
 	if err := p.WriteZip(&buf); err != nil {
 		t.Fatal(err)
@@ -464,38 +506,38 @@ func TestEvidencePackIsAZipWithAHashOfEveryFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	have := map[string]bool{}
-	var mf struct {
-		Files []manifestFile `json:"files"`
-	}
+	var mf Manifest
+	names := []string{}
 	for _, f := range zr.File {
-		have[f.Name] = true
+		names = append(names, f.Name)
 		if f.Name == "manifest.json" {
 			rc, _ := f.Open()
 			_ = json.NewDecoder(rc).Decode(&mf)
 			rc.Close()
 		}
 	}
-	for _, n := range []string{"manifest.json", "inventory.ndjson", "changes.ndjson", "audit-verify.json", "launches.ndjson"} {
-		if !have[n] {
-			t.Errorf("missing %s in %v", n, have)
-		}
+	if names[len(names)-1] != "manifest.json" {
+		t.Errorf("the manifest comes last, after what it counts: %v", names)
 	}
-	var rows int
+	rows := map[string]ManifestFile{}
 	for _, f := range mf.Files {
-		if f.Name == "changes.ndjson" {
-			rows = f.Rows
-		}
+		rows[f.Name] = f
 		if len(f.SHA256) != 64 {
 			t.Errorf("hash of %s: %q", f.Name, f.SHA256)
 		}
 	}
-	if rows != 2 {
-		t.Errorf("manifest rows for changes: %d", rows)
+	if rows["changes.ndjson"].Rows != 2 || rows["changes.ndjson"].Truncated {
+		t.Errorf("changes: %+v", rows["changes.ndjson"])
+	}
+	if a := rows["audit.ndjson"]; a.Rows != 3 || !a.Truncated {
+		t.Errorf("a section at its limit stops and says so: %+v", a)
+	}
+	if mf.Complete || len(mf.Errors) != 1 || !strings.Contains(mf.Errors[0], "broken") {
+		t.Errorf("a pack that is not whole says it is not: %+v", mf)
 	}
 	var nd bytes.Buffer
-	if err := p.WriteNDJSON(&nd); err != nil || !strings.HasPrefix(nd.String(), `{"row":`) && !strings.Contains(nd.String(), `"section":"manifest"`) {
-		t.Fatalf("ndjson: %v %.80s", err, nd.String())
+	if err := p.WriteNDJSON(&nd); err != nil || !strings.Contains(nd.String(), `"section":"changes"`) || !strings.Contains(nd.String(), `"section":"manifest"`) {
+		t.Fatalf("ndjson: %v %.200s", err, nd.String())
 	}
 	if p.Filename("zip") != "evidence-shop-20231114-20231115.zip" {
 		t.Errorf("file name %s", p.Filename("zip"))
@@ -518,4 +560,82 @@ func TestServiceNowLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("the instance lists %d application services", len(list))
+}
+
+func mustPending(t *testing.T, m *Manager, project string) []store.PendingLink {
+	t.Helper()
+	l, err := m.Pending(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// A repository's file is written by whoever can push to it. It can propose, never decide: its link waits, and it cannot
+// take the component id another component holds.
+func TestAFileInAnotherRepositoryCannotJoinAProjectOrTakeAnId(t *testing.T) {
+	m, src := newManager(t)
+	ctx := context.Background()
+	_ = m.Store.UpsertService(m.Scope, store.Service{Project: "payments", CMDBID: "SVC1", Source: store.SourceManual})
+	src.flights = []FlightInfo{{Name: "ledger", Pipelines: []string{""}}, {Name: "attacker", Pipelines: []string{""}}}
+	if _, err := m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ledger, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "ledger")
+	ledger.CMDBID = "CI-LEDGER"
+	_ = m.Store.UpsertComponent(m.Scope, ledger)
+	src.flights[1].Declaration = []byte("cmdb: SVC1\ncomponent: CI-LEDGER\n")
+	if _, err := m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	atk, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "attacker")
+	if atk.CMDBID == "CI-LEDGER" {
+		t.Fatalf("a file took the id of another component: %+v", atk)
+	}
+	if got, _ := m.Store.ComponentByCMDB(m.Scope, "CI-LEDGER"); got.Name != "ledger" {
+		t.Fatalf("the id stayed with the ledger: %+v", got)
+	}
+	if pay, _ := m.View("payments"); len(pay.Components) != 0 {
+		t.Fatalf("the attacker's repository joined the Project: %+v", pay.Components)
+	}
+	if w := mustPending(t, m, "payments"); len(w) != 2 {
+		t.Fatalf("it waits to be confirmed or refused: %+v", w)
+	}
+	// Refusing it sticks: the next refresh does not propose it again.
+	if err := m.Unassign(atk.ID, "payments"); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.Refresh(ctx)
+	if w := mustPending(t, m, "payments"); len(w) != 1 || w[0].Component.Kind != store.ComponentPipeline {
+		t.Fatalf("a refused proposal is not made again: %+v", w)
+	}
+}
+
+// A CMDB that says "too many requests" is waited out, as it asked, and the request is made again; one that keeps saying
+// it is given up on with the words it used.
+func TestARateLimitedCMDBIsWaitedOut(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) <= 2 {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, `{"error":"slow down"}`, http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{"result":[]}`))
+	}))
+	defer srv.Close()
+	c := &httpJSON{Client: srv.Client(), Base: srv.URL}
+	var waited []time.Duration
+	c.Pace = func(d time.Duration) time.Duration { waited = append(waited, d); return time.Millisecond }
+	var out map[string]any
+	if err := c.do(context.Background(), http.MethodGet, "/x", nil, nil, &out); err != nil || calls.Load() != 3 {
+		t.Fatalf("%v after %d calls", err, calls.Load())
+	}
+	if len(waited) != 2 || waited[0] != time.Second {
+		t.Fatalf("it waited as the answer asked: %v", waited)
+	}
+	calls.Store(-100)
+	if err := c.do(context.Background(), http.MethodGet, "/x", nil, nil, &out); err == nil || !strings.Contains(err.Error(), "429") {
+		t.Fatalf("it gives up after a few tries: %v", err)
+	}
 }

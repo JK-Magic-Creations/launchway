@@ -27,6 +27,7 @@ export function projectFixtures(): Record<string, unknown> {
       connection: { provider: "builtin", last_synced_at: 0, has_secret: false }, may_edit: true, may_manage: true },
     "/api/v1/inventory/components": { components: [
       component("cmp_new", "repository", "payments-webhooks", { projects: [], home_project: "", cmdb_id: "CI-05" }), component("cmp_other", "repository", "fraud-rules", { projects: [], home_project: "" }), component("cmp_p", "pipeline", "payments-webhooks default", { projects: [], home_project: "" })] },
+    "/api/v1/inventory/components?pending=1&project=payments": { pending: [{ component: component("cmp_evil", "repository", "evil-repo", { projects: [], home_project: "", cmdb_id: "" }), project: "payments", why: "file" }] },
     "/api/v1/inventory/components/cmp_new/suggestions": { suggestions: [{ project: "payments", score: 100, why: "the repository's service file names this application service" }] },
     "/api/v1/inventory/rules": { rules: [{ id: "rul_1", kind: "topic", pattern: "payments", project: "payments" }] },
     "/api/v1/inventory/connection": { provider: "builtin", last_synced_at: 0, has_secret: false, config: {}, kinds: ["builtin", "servicenow", "rest", "code"] },

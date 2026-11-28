@@ -1090,24 +1090,25 @@ Projects as application services: who owns each, the components under it, the en
 
 ```text
 launchway inventory list [--json]
-launchway inventory show SQUADRON [--json]
-launchway inventory set SQUADRON [--owner P] [--support-group G] [--business-application B] [--cmdb-id ID] [--pci on|off] [--organization O]
-launchway inventory components [--project P] [--unassigned] [--json]
+launchway inventory show PROJECT [--json]
+launchway inventory set PROJECT [--owner P] [--support-group G] [--business-application B] [--cmdb-id ID] [--pci on|off] [--organization O]
+launchway inventory components [--project P] [--unassigned] [--pending] [--json]
 launchway inventory component set ID [--cmdb-id ID] [--allow ENV,ENV...]
-launchway inventory assign ID SQUADRON [--home]
-launchway inventory unassign ID SQUADRON
+launchway inventory confirm ID PROJECT
+launchway inventory assign ID PROJECT [--home]
+launchway inventory unassign ID PROJECT
 launchway inventory suggest ID
-launchway inventory rules list | add --kind cmdb|topic|name --pattern P --project SQUADRON | delete ID
+launchway inventory rules list | add --kind cmdb|topic|name --pattern P --project PROJECT | delete ID
 launchway inventory connection get | set --provider builtin|servicenow|rest|code [--config FILE] [--secret-file FILE]
 launchway inventory sync [--json]
 launchway inventory services
-launchway inventory import CMDB_ID [--name SQUADRON]
+launchway inventory import CMDB_ID [--name PROJECT]
 launchway inventory differences [--all] [--json]
 launchway inventory differences resolve ID
-launchway inventory change add SQUADRON [--number N] [--summary TEXT] [--component ID] [--run ID] [--file]
-launchway inventory incident add SQUADRON --title TEXT [--number N] [--severity S] [--component ID] [--caused-by CHANGE] [--file]
+launchway inventory change add PROJECT [--number N] [--summary TEXT] [--component ID] [--run ID] [--file]
+launchway inventory incident add PROJECT --title TEXT [--number N] [--severity S] [--component ID] [--caused-by CHANGE] [--file]
 launchway inventory incident close ID
-launchway inventory evidence SQUADRON [--from DATE] [--to DATE] [--format zip|ndjson] [--out FILE]
+launchway inventory evidence PROJECT [--from DATE] [--to DATE] [--format zip|ndjson] [--out FILE]
 ```
 
 Credentials are read from a file or, for `-`, from standard input, never from an argument. `evidence` writes a zip with a manifest that holds a hash of every file; a period is at most 400 days.

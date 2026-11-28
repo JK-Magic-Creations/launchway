@@ -135,7 +135,7 @@ func (i *Inventory) Components(sc Scope, project string) ([]Component, error) {
 		query, args := `SELECT `+componentCols+` FROM components WHERE base_id = ? ORDER BY kind, name`, []any{q.Base()}
 		if project != "" {
 			query = `SELECT c.id, c.kind, c.name, c.ref, c.flight, c.home_project, c.cmdb_id, c.source, c.seen_at, c.updated_at FROM components c
-				JOIN component_projects p ON p.base_id = c.base_id AND p.component_id = c.id WHERE c.base_id = ? AND p.project = ? AND p.how <> 'excluded' ORDER BY c.kind, c.name`
+				JOIN component_projects p ON p.base_id = c.base_id AND p.component_id = c.id WHERE c.base_id = ? AND p.project = ? AND p.how <> 'excluded' AND p.how NOT LIKE 'pending%' ORDER BY c.kind, c.name`
 			args = append(args, project)
 		}
 		rows, err := q.Query(query, args...)
@@ -163,7 +163,7 @@ func (i *Inventory) fillComponents(q *Q, cs []Component) error {
 	for n := range cs {
 		idx[cs[n].ID] = n
 	}
-	pr, err := q.Query(`SELECT component_id, project FROM component_projects WHERE base_id = ? AND how <> 'excluded' ORDER BY project`, q.Base())
+	pr, err := q.Query(`SELECT component_id, project FROM component_projects WHERE base_id = ? AND how <> 'excluded' AND how NOT LIKE 'pending%' ORDER BY project`, q.Base())
 	if err != nil {
 		return err
 	}
@@ -255,9 +255,15 @@ func (i *Inventory) DeleteComponent(sc Scope, id string) error {
 
 // ---- links between components and Projects ----
 
-// LinkComponent puts a component under a Project; how says why (manual, rule, file or cmdb). With home, the Project
-// becomes the component's home. A link that exists is kept as it is unless a person asks (how manual).
+// LinkComponent puts a component under a Project; how says why. A person (manual) or a trusted source (builtin, from
+// the Squadron layout an administrator made, or cmdb, from the provider in charge) is counted at once. A link a
+// repository's own file or a rule makes (file, rule) is only proposed: it is kept as pending and counts nothing until
+// ConfirmLink, because the file is written by whoever can push to the repository. With home, the Project becomes the
+// component's home. A link that exists is kept as it is unless a person asks (how manual).
 func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) error {
+	if how == "file" || how == "rule" {
+		how, home = "pending:"+how, false
+	}
 	return i.env.Do(sc, true, func(q *Q) error {
 		var n int
 		if err := q.QueryRow(`SELECT COUNT(*) FROM components WHERE base_id = ? AND id = ?`, q.Base(), id).Scan(&n); err != nil {
@@ -267,7 +273,10 @@ func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) 
 			return notFound("component " + id)
 		}
 		if _, err := q.Exec(`INSERT INTO component_projects(base_id, component_id, project, how) VALUES(?,?,?,?)
-			ON CONFLICT (base_id, component_id, project) DO UPDATE SET how = CASE WHEN excluded.how = 'manual' THEN 'manual' ELSE component_projects.how END`,
+			ON CONFLICT (base_id, component_id, project) DO UPDATE SET how = CASE
+				WHEN excluded.how = 'manual' THEN 'manual'
+				WHEN excluded.how IN ('builtin', 'cmdb') AND component_projects.how LIKE 'pending%' THEN excluded.how
+				ELSE component_projects.how END`,
 			q.Base(), id, project, how); err != nil {
 			return err
 		}
@@ -275,7 +284,7 @@ func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) 
 		if err := q.QueryRow(`SELECT how FROM component_projects WHERE base_id = ? AND component_id = ? AND project = ?`, q.Base(), id, project).Scan(&now); err != nil {
 			return err
 		}
-		if now == "excluded" {
+		if now == "excluded" || strings.HasPrefix(now, "pending") {
 			return nil
 		}
 		if home {
@@ -285,6 +294,69 @@ func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) 
 		_, err := q.Exec(`UPDATE components SET home_project = ? WHERE base_id = ? AND id = ? AND home_project = ''`, project, q.Base(), id)
 		return err
 	})
+}
+
+// ConfirmLink counts a proposed link: the Project's owner or an administrator agreed that the component is theirs.
+func (i *Inventory) ConfirmLink(sc Scope, id, project string) error {
+	return i.env.Do(sc, true, func(q *Q) error {
+		res, err := q.Exec(`UPDATE component_projects SET how = 'confirmed' WHERE base_id = ? AND component_id = ? AND project = ? AND how LIKE 'pending%'`, q.Base(), id, project)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return notFound("a proposed link of " + id + " to " + project)
+		}
+		_, err = q.Exec(`UPDATE components SET home_project = ? WHERE base_id = ? AND id = ? AND home_project = ''`, project, q.Base(), id)
+		return err
+	})
+}
+
+// PendingLink is a proposed link that waits for confirmation.
+type PendingLink struct {
+	Component Component `json:"component"`
+	Project   string    `json:"project"`
+	Why       string    `json:"why"` // file or rule
+}
+
+// PendingLinks lists the proposed links to a Project (every Project when it is empty).
+func (i *Inventory) PendingLinks(sc Scope, project string) ([]PendingLink, error) {
+	out := []PendingLink{}
+	err := i.env.Do(sc, false, func(q *Q) error {
+		rows, err := q.Query(`SELECT c.id, c.kind, c.name, c.ref, c.flight, c.home_project, c.cmdb_id, c.source, c.seen_at, c.updated_at, p.project, p.how FROM components c
+			JOIN component_projects p ON p.base_id = c.base_id AND p.component_id = c.id WHERE c.base_id = ? AND p.how LIKE 'pending%' AND (? = '' OR p.project = ?) ORDER BY p.project, c.name`,
+			q.Base(), project, project)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c Component
+			var pl PendingLink
+			var how string
+			if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.Ref, &c.Flight, &c.HomeProject, &c.CMDBID, &c.Source, &c.SeenAt, &c.UpdatedAt, &pl.Project, &how); err != nil {
+				return err
+			}
+			c.Projects, c.Allowed = []string{}, []string{}
+			pl.Component, pl.Why = c, strings.TrimPrefix(how, "pending:")
+			out = append(out, pl)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// ComponentByCMDB finds the component that holds a CMDB id; ErrNotFound if none does.
+func (i *Inventory) ComponentByCMDB(sc Scope, cmdbID string) (Component, error) {
+	var c Component
+	err := i.env.Do(sc, false, func(q *Q) error {
+		var err error
+		c, err = scanComponent(q.QueryRow(`SELECT `+componentCols+` FROM components WHERE base_id = ? AND cmdb_id = ?`, q.Base(), cmdbID))
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, notFound("component with the CMDB id " + cmdbID)
+	}
+	return c, err
 }
 
 // UnlinkComponent takes a component out of a Project. The row stays, marked excluded, so that a rule or a file does not
@@ -306,7 +378,7 @@ func (i *Inventory) UnlinkComponent(sc Scope, id, project string) error {
 			return nil
 		}
 		var next sql.NullString
-		err = q.QueryRow(`SELECT MIN(project) FROM component_projects WHERE base_id = ? AND component_id = ? AND how <> 'excluded'`, q.Base(), id).Scan(&next)
+		err = q.QueryRow(`SELECT MIN(project) FROM component_projects WHERE base_id = ? AND component_id = ? AND how <> 'excluded' AND how NOT LIKE 'pending%'`, q.Base(), id).Scan(&next)
 		if err != nil {
 			return err
 		}
@@ -465,7 +537,7 @@ func (i *Inventory) SortedProjects(sc Scope) ([]string, error) {
 	err := i.env.Do(sc, false, func(q *Q) error {
 		for _, t := range []string{
 			`SELECT project FROM project_services WHERE base_id = ?`,
-			`SELECT DISTINCT project FROM component_projects WHERE base_id = ? AND how <> 'excluded'`,
+			`SELECT DISTINCT project FROM component_projects WHERE base_id = ? AND how <> 'excluded' AND how NOT LIKE 'pending%'`,
 		} {
 			rows, err := q.Query(t, q.Base())
 			if err != nil {

@@ -280,6 +280,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `history.policy.set` | `PUT /api/v1/history/policy` (also `launchway history policy set`); the detail lists what changed: run days, archive, audit days, pruning |
 | `inventory.service.set` | `PUT /api/v1/units/{name}/service`: a Project's owner, support group, business application, CMDB id, PCI scope or business unit was set |
 | `inventory.component.set` | `PUT /api/v1/inventory/components/{id}`: a component's CMDB id or the environments it may launch to |
+| `inventory.component.confirm` | `POST /api/v1/inventory/components/{id}/confirm`: a link a repository's file or a rule proposed was confirmed |
 | `inventory.component.assign` | `POST /api/v1/inventory/components/{id}/assign`: a component was put under a Project by hand |
 | `inventory.component.unassign` | `POST /api/v1/inventory/components/{id}/unassign`: a component was taken out of a Project |
 | `inventory.rule.add` | `POST /api/v1/inventory/rules`: an assignment rule was added |

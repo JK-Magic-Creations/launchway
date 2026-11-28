@@ -184,6 +184,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/inventory/components` | `list_components` | `inventory components` | `not needed by terraform` | equal |
 | `PUT /api/v1/inventory/components/{id}` | `set_component` | `inventory component set` | `not needed by terraform` | equal |
 | `POST /api/v1/inventory/components/{id}/assign` | `assign_component` | `inventory assign` | `not needed by terraform` | equal |
+| `POST /api/v1/inventory/components/{id}/confirm` | `confirm_component` | `inventory confirm` | `not needed by terraform` | equal |
 | `GET /api/v1/inventory/components/{id}/suggestions` | `suggest_assignments` | `inventory suggest` | `not needed by terraform` | equal |
 | `POST /api/v1/inventory/components/{id}/unassign` | `unassign_component` | `inventory unassign` | `not needed by terraform` | equal |
 | `GET /api/v1/inventory/conflicts` | `list_cmdb_differences` | `inventory differences` | `not needed by terraform` | equal |

@@ -60,7 +60,8 @@ func (m *Manager) projectByCMDB(services []store.Service, id string) string {
 }
 
 // applyDeclarations reads each repository's service file: its component id is kept on the repository's component and
-// its service id puts the repository (with its pipelines) under the Project bound to that service.
+// its service id proposes the repository (with its pipelines) for the Project bound to that service: the link waits
+// for the Project's owner or an administrator to confirm it.
 func (m *Manager) applyDeclarations(_ context.Context, flights []FlightInfo, res *RefreshResult) (int, error) {
 	services, err := m.Store.Services(m.Scope)
 	if err != nil {
@@ -80,9 +81,15 @@ func (m *Manager) applyDeclarations(_ context.Context, flights []FlightInfo, res
 		if err != nil {
 			continue
 		}
-		if d.Component != "" && repo.CMDBID != d.Component {
-			repo.CMDBID = d.Component
-			if err := m.Store.UpsertComponent(m.Scope, repo); err != nil {
+		// A file is written by whoever can push to the repository, so it may name its own component only when the
+		// repository has none yet and nothing else holds that id: it can never take over another component's.
+		if d.Component != "" && repo.CMDBID == "" {
+			if _, err := m.Store.ComponentByCMDB(m.Scope, d.Component); isNotFound(err) {
+				repo.CMDBID = d.Component
+				if err := m.Store.UpsertComponent(m.Scope, repo); err != nil {
+					return n, err
+				}
+			} else if err != nil {
 				return n, err
 			}
 		}
@@ -158,7 +165,7 @@ func CheckRule(r store.Rule) error {
 	return nil
 }
 
-// applyRules evaluates the assignment rules over every Repository: a repository that matches is put under the rule's
+// applyRules evaluates the assignment rules over every repository: one that matches is proposed for the rule's
 // Project, with its pipelines.
 func (m *Manager) applyRules(_ context.Context, flights []FlightInfo, res *RefreshResult) error {
 	rules, err := m.Store.Rules(m.Scope)
@@ -275,4 +282,15 @@ func (m *Manager) Suggest(ctx context.Context, componentID string) ([]Suggestion
 		return out[i].Project < out[j].Project
 	})
 	return out, nil
+}
+
+// Confirm counts a proposed link: a repository's file or a rule said it belongs to the Project, and the Project's owner
+// or an administrator agrees.
+func (m *Manager) Confirm(componentID, project string) error {
+	return m.Store.ConfirmLink(m.Scope, componentID, project)
+}
+
+// Pending lists the links waiting for confirmation, for one Project or for all.
+func (m *Manager) Pending(project string) ([]store.PendingLink, error) {
+	return m.Store.PendingLinks(m.Scope, project)
 }

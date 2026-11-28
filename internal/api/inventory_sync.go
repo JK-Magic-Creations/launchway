@@ -37,7 +37,7 @@ func (s *Server) StartInventorySync(ctx context.Context) {
 func (s *Server) syncOnce(ctx context.Context, lastSync *time.Time) {
 	ctx, cancel := context.WithTimeout(ctx, syncBudget)
 	defer cancel()
-	m := s.inventoryManager()
+	m := s.inventoryManager(nil)
 	conn, err := m.Store.Connection(m.Scope)
 	if err != nil {
 		s.Log.Warn("the inventory's connection could not be read", "err", err)

@@ -30,6 +30,7 @@ func (s *Server) inventoryRoutes() []route {
 		{"GET /api/v1/inventory/components", signedIn, "", s.inventoryComponents},
 		{"PUT /api/v1/inventory/components/{id}", signedIn, "inventory.component.set", s.inventoryComponentSet},
 		{"POST /api/v1/inventory/components/{id}/assign", signedIn, "inventory.component.assign", s.inventoryAssign},
+		{"POST /api/v1/inventory/components/{id}/confirm", signedIn, "inventory.component.confirm", s.inventoryConfirm},
 		{"POST /api/v1/inventory/components/{id}/unassign", signedIn, "inventory.component.unassign", s.inventoryUnassign},
 		{"GET /api/v1/inventory/components/{id}/suggestions", signedIn, "", s.inventorySuggest},
 		{"GET /api/v1/inventory/rules", signedIn, "", s.inventoryRules},
@@ -55,7 +56,7 @@ func (s *Server) projectOwner(r *http.Request, project string) bool {
 	if id == nil || id.User == "" {
 		return false
 	}
-	svc, err := s.Engine.Inventory().Service(s.Engine.InventoryScope(), project)
+	svc, err := s.Engine.Inventory().Service(s.requestScope(r), project)
 	return err == nil && strings.EqualFold(svc.Owner, id.User)
 }
 
@@ -115,7 +116,7 @@ type inventoryRow struct {
 // GET /api/v1/inventory: the Projects with their application-service facts, the business applications, the
 // connection and what waits for a person (components under no Project, differences from the CMDB).
 func (s *Server) inventoryOverview(w http.ResponseWriter, r *http.Request) {
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	if err := s.refreshIfStale(r.Context(), m); err != nil {
 		s.Log.Warn("the inventory could not be refreshed", "err", err)
 	}
@@ -231,7 +232,7 @@ func (s *Server) unitInventory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
 		return
 	}
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	_ = s.refreshIfStale(r.Context(), m)
 	v, err := m.View(name)
 	if err != nil {
@@ -246,6 +247,11 @@ func (s *Server) unitInventory(w http.ResponseWriter, r *http.Request) {
 	flights := by[name]
 	if flights == nil {
 		flights = []flightRow{}
+	}
+	if len(flights) == 0 && !s.mayManage(r) && !s.projectOwner(r, name) {
+		// A Project none of whose repositories the caller reads is, to them, a Project that is not there.
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
+		return
 	}
 	visible, mine := map[string]bool{}, map[string]bool{}
 	for _, f := range flights {
@@ -393,7 +399,7 @@ func (s *Server) unitServiceSet(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	cur, err := m.Store.Service(m.Scope, name)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.fail(w, err)
@@ -414,7 +420,12 @@ func (s *Server) unitServiceSet(w http.ResponseWriter, r *http.Request) {
 		}
 		*f.to = v
 	}
-	if in.PCIScope != nil {
+	if in.PCIScope != nil && *in.PCIScope != cur.PCIScope {
+		if !s.mayManage(r) {
+			// The flag decides which rules apply to a Project, so the person the rules apply to does not set it.
+			writeErr(w, http.StatusForbidden, "Only an administrator changes whether a Project is in PCI scope.")
+			return
+		}
 		cur.PCIScope = *in.PCIScope
 	}
 	if cur.CMDBID != "" && in.CMDBID != nil {
@@ -469,9 +480,30 @@ func (s *Server) ensureBusinessApp(m *inventory.Manager, display string) error {
 
 // GET /api/v1/inventory/components?project=&unassigned=1
 func (s *Server) inventoryComponents(w http.ResponseWriter, r *http.Request) {
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	var list []store.Component
 	var err error
+	if r.URL.Query().Get("pending") != "" {
+		// Links a repository's file or a rule proposed, waiting for the Project's owner or an administrator.
+		links, e := m.Pending(r.URL.Query().Get("project"))
+		if e != nil {
+			s.fail(w, e)
+			return
+		}
+		v, e := s.seenBy(r)
+		if e != nil {
+			s.fail(w, e)
+			return
+		}
+		out := []store.PendingLink{}
+		for _, l := range links {
+			if v.mayRead(l.Component) && v.mayReadProject(l.Project) {
+				out = append(out, l)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"pending": out})
+		return
+	}
 	if r.URL.Query().Get("unassigned") != "" {
 		list, err = m.Unassigned()
 	} else {
@@ -481,18 +513,18 @@ func (s *Server) inventoryComponents(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	only, err := s.visibleProjects(identityFrom(r))
+	v, err := s.seenBy(r)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	if only != nil {
-		vis := map[string]bool{}
-		for _, p := range only {
-			vis[p] = true
+	shown := []store.Component{}
+	for _, c := range list {
+		if v.mayRead(c) {
+			shown = append(shown, c)
 		}
-		list = visibleComponents(list, vis, false)
 	}
+	list = shown
 	writeJSON(w, http.StatusOK, map[string]any{"components": list})
 }
 
@@ -507,14 +539,21 @@ type componentIn struct {
 func (s *Server) inventoryComponentSet(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	setAudit(r, "component/"+id, "")
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	c, err := m.Store.Component(m.Scope, id)
 	if err != nil {
 		s.invFail(w, err)
 		return
 	}
-	if !s.mayManage(r) && !(c.HomeProject != "" && s.projectOwner(r, c.HomeProject)) {
-		writeErr(w, http.StatusForbidden, editWhy)
+	if v, err := s.seenBy(r); err != nil {
+		s.fail(w, err)
+		return
+	} else if !v.mayRead(c) {
+		s.invFail(w, store.ErrNotFound)
+		return
+	}
+	if !s.mayChangeComponent(r, c) {
+		writeErr(w, http.StatusForbidden, "Only an administrator or the owner of the Project that owns this component (its home) may change its CMDB id or where it may launch.")
 		return
 	}
 	var in componentIn
@@ -525,6 +564,10 @@ func (s *Server) inventoryComponentSet(w http.ResponseWriter, r *http.Request) {
 		c.CMDBID = strings.TrimSpace(*in.CMDBID)
 		if len(c.CMDBID) > 200 {
 			writeErr(w, http.StatusBadRequest, "A CMDB id is at most 200 characters.")
+			return
+		}
+		if other, err := m.Store.ComponentByCMDB(m.Scope, c.CMDBID); c.CMDBID != "" && err == nil && other.ID != c.ID {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "Another component already holds the CMDB id " + c.CMDBID + ".", "next": "A CMDB id names one component. Change or clear the other one first."})
 			return
 		}
 		if c.Source == store.SourceBuiltin {
@@ -574,11 +617,25 @@ func (s *Server) inventoryAssign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", in.Project))
 		return
 	}
-	if !s.mayEditProject(r, in.Project) {
-		writeErr(w, http.StatusForbidden, editWhy)
+	m := s.inventoryManager(r)
+	c, err := m.Store.Component(m.Scope, id)
+	if err != nil {
+		s.invFail(w, err)
 		return
 	}
-	m := s.inventoryManager()
+	v, err := s.seenBy(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !v.mayRead(c) {
+		s.invFail(w, store.ErrNotFound)
+		return
+	}
+	if !s.mayTakeComponent(r, c, in.Project, v) {
+		writeErr(w, http.StatusForbidden, "That component belongs to another Project. Only an administrator or that Project's owner may move it, and you must be able to read its repository.")
+		return
+	}
 	if err := m.Assign(id, in.Project, in.Home); err != nil {
 		s.invFail(w, err)
 		return
@@ -599,7 +656,17 @@ func (s *Server) inventoryUnassign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, editWhy)
 		return
 	}
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
+	if c, err := m.Store.Component(m.Scope, id); err != nil {
+		s.invFail(w, err)
+		return
+	} else if v, err := s.seenBy(r); err != nil {
+		s.fail(w, err)
+		return
+	} else if !v.mayRead(c) {
+		s.invFail(w, store.ErrNotFound)
+		return
+	}
 	if err := m.Unassign(id, in.Project); err != nil {
 		s.invFail(w, err)
 		return
@@ -610,20 +677,40 @@ func (s *Server) inventoryUnassign(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/inventory/components/{id}/suggestions
 func (s *Server) inventorySuggest(w http.ResponseWriter, r *http.Request) {
-	m := s.inventoryManager()
-	out, err := m.Suggest(r.Context(), r.PathValue("id"))
+	m := s.inventoryManager(r)
+	c, err := m.Store.Component(m.Scope, r.PathValue("id"))
 	if err != nil {
 		s.invFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"suggestions": out})
+	v, err := s.seenBy(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !v.mayRead(c) {
+		s.invFail(w, store.ErrNotFound)
+		return
+	}
+	out, err := m.Suggest(r.Context(), c.ID)
+	if err != nil {
+		s.invFail(w, err)
+		return
+	}
+	shown := out[:0]
+	for _, sg := range out {
+		if v.mayReadProject(sg.Project) {
+			shown = append(shown, sg)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"suggestions": shown})
 }
 
 // ---- rules ----
 
 // GET /api/v1/inventory/rules
-func (s *Server) inventoryRules(w http.ResponseWriter, _ *http.Request) {
-	m := s.inventoryManager()
+func (s *Server) inventoryRules(w http.ResponseWriter, r *http.Request) {
+	m := s.inventoryManager(r)
 	rules, err := m.Store.Rules(m.Scope)
 	if err != nil {
 		s.fail(w, err)
@@ -648,7 +735,7 @@ func (s *Server) inventoryRuleAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", in.Project))
 		return
 	}
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	in.ID, in.CreatedAt, in.CreatedBy = ids.New("rul"), s.Now().UnixMilli(), identityFrom(r).User
 	if err := m.Store.AddRule(m.Scope, in); err != nil {
 		s.fail(w, err)
@@ -665,7 +752,7 @@ func (s *Server) inventoryRuleAdd(w http.ResponseWriter, r *http.Request) {
 // DELETE /api/v1/inventory/rules/{id}: stops the rule. What it already assigned stays assigned.
 func (s *Server) inventoryRuleDelete(w http.ResponseWriter, r *http.Request) {
 	setAudit(r, "rule/"+r.PathValue("id"), "")
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	if err := m.Store.DeleteRule(m.Scope, r.PathValue("id")); err != nil {
 		s.invFail(w, err)
 		return
@@ -682,7 +769,7 @@ type inventoryChangeIn struct {
 	RunID        string `json:"run_id"`
 	Summary      string `json:"summary"`
 	State        string `json:"state"`
-	ApprovedBy   string `json:"approved_by"`
+	ApprovedBy   string `json:"approved_by"` // a note: kept as what the person wrote, never as a checked approval
 	Environment  string `json:"environment"`
 	Version      string `json:"version"`
 	File         bool   `json:"file"`
@@ -708,7 +795,7 @@ func (s *Server) unitChangeAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "A summary is at most 500 characters and a change number at most 100.")
 		return
 	}
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	c, err := m.RecordChange(r.Context(), store.ChangeLink{Project: name, ExternalID: in.ExternalID, ComponentID: in.ComponentID, DeploymentID: in.DeploymentID, RunID: in.RunID,
 		Summary: in.Summary, State: in.State, ApprovedBy: in.ApprovedBy, CreatedBy: identityFrom(r).User}, in.File,
 		inventory.ChangeRequest{Summary: in.Summary, Environment: in.Environment, Version: in.Version, RunID: in.RunID})
@@ -749,7 +836,7 @@ func (s *Server) unitIncidentAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "A title is at most 300 characters and an incident number at most 100.")
 		return
 	}
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	n, err := m.RecordIncident(r.Context(), store.Incident{Project: name, ExternalID: in.ExternalID, Title: in.Title, Severity: in.Severity, ComponentID: in.ComponentID,
 		CausedBy: in.CausedBy, CreatedBy: identityFrom(r).User}, in.File)
 	if err != nil {
@@ -763,7 +850,7 @@ func (s *Server) unitIncidentAdd(w http.ResponseWriter, r *http.Request) {
 func (s *Server) inventoryIncidentClose(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	setAudit(r, "incident/"+id, "")
-	m := s.inventoryManager()
+	m := s.inventoryManager(r)
 	if !s.mayManage(r) {
 		// The Project's owner may close the incident of their own Project.
 		found := false
@@ -798,4 +885,44 @@ func (s *Server) ownedProjects(r *http.Request, m *inventory.Manager) []string {
 		}
 	}
 	return out
+}
+
+// POST /api/v1/inventory/components/{id}/confirm {project}: count a link a repository's file or a rule proposed. For an
+// administrator or the Project's owner, who must be able to read the repository. Refusing it is unassign.
+func (s *Server) inventoryConfirm(w http.ResponseWriter, r *http.Request) {
+	var in assignIn
+	if !decode(w, r, &in) {
+		return
+	}
+	id := r.PathValue("id")
+	setAudit(r, "component/"+id, "confirmed for "+in.Project)
+	if !s.unitExists(in.Project) {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", in.Project))
+		return
+	}
+	m := s.inventoryManager(r)
+	c, err := m.Store.Component(m.Scope, id)
+	if err != nil {
+		s.invFail(w, err)
+		return
+	}
+	v, err := s.seenBy(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !v.mayRead(c) {
+		s.invFail(w, store.ErrNotFound)
+		return
+	}
+	if !s.mayEditProject(r, in.Project) {
+		writeErr(w, http.StatusForbidden, editWhy)
+		return
+	}
+	if err := m.Confirm(id, in.Project); err != nil {
+		s.invFail(w, err)
+		return
+	}
+	got, _ := m.Store.Component(m.Scope, id)
+	writeJSON(w, http.StatusOK, got)
 }

@@ -1,26 +1,32 @@
 package api
 
-// The evidence pack of a Project: what an auditor asks for over a period, in one file (docs/guide/projects.md).
+// The evidence pack of a Project: what an auditor asks for over a period, in one file (docs/guide/projects.md). It is
+// written as it is read: every source is read a page at a time to its end, so no row is left out because a list had a
+// limit, and a source that cannot be read to the end says so in the manifest instead of looking whole.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
+	"sort"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/inventory"
+	"github.com/jk-magic-creations/launchway/internal/settings"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 const (
-	evidenceMaxSpan  = 400 * 24 * time.Hour
-	evidenceAuditCap = 20000
+	evidenceMaxSpan = 400 * 24 * time.Hour
+	evidencePage    = 500
 )
 
-// GET /api/v1/units/{name}/evidence?from=&to=&format=zip|ndjson: for an administrator or the Project's owner. The
-// period is the last 90 days unless given. The pack holds the inventory, the Launches with their Clearances, the
-// change records, the incidents, the dev access given on its Repositories, its audit entries and the result of checking
-// the audit hash chain.
+// GET /api/v1/units/{name}/evidence?from=&to=&format=zip|ndjson: for an administrator or the Project's owner, and only
+// of what they may read: a pack holds the repositories the caller reads and nothing of the others. The period is the last
+// 90 days unless given.
 func (s *Server) unitEvidence(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	setAudit(r, "unit/"+name, "evidence pack")
@@ -29,7 +35,7 @@ func (s *Server) unitEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.mayEditProject(r, name) {
-		writeErr(w, http.StatusForbidden, "An evidence pack is for an administrator or the Project's owner (its ATC). Ask one of them.")
+		writeErr(w, http.StatusForbidden, "An evidence pack is for an administrator or the Project's owner. Ask one of them.")
 		return
 	}
 	q := r.URL.Query()
@@ -75,114 +81,220 @@ func (s *Server) unitEvidence(w http.ResponseWriter, r *http.Request) {
 	_ = pack.WriteZip(w)
 }
 
+// changeRow is a change record as the pack states it: what the person recorded about its approval is a note by them.
+type changeRow struct {
+	store.ChangeLink
+	ApprovalNote string `json:"approval_note,omitempty"`
+}
+
 func (s *Server) buildEvidence(r *http.Request, project string, from, to int64) (*inventory.Pack, error) {
-	m := s.inventoryManager()
-	pack := &inventory.Pack{Project: project, From: from, To: to, GeneratedAt: s.Now().UnixMilli(), GeneratedBy: identityFrom(r).User}
+	m := s.inventoryManager(r)
+	ctx := r.Context()
+	v, err := s.seenBy(r)
+	if err != nil {
+		return nil, err
+	}
 	view, err := m.View(project)
 	if err != nil {
 		return nil, err
 	}
-	rules, _ := m.Store.Rules(m.Scope)
-	_ = pack.Add("inventory", map[string]any{"kind": "service", "service": view.Service})
+	comps := []store.Component{}
+	flightSet := map[string]bool{}
 	for _, c := range view.Components {
-		_ = pack.Add("inventory", map[string]any{"kind": "component", "component": c})
-	}
-	for _, rule := range rules {
-		if rule.Project == project {
-			_ = pack.Add("inventory", map[string]any{"kind": "rule", "rule": rule})
+		if !v.mayRead(c) {
+			continue
 		}
-	}
-	flights := map[string]bool{}
-	for _, c := range view.Components {
+		comps = append(comps, c)
 		if c.Flight != "" {
-			flights[c.Flight] = true
+			flightSet[c.Flight] = true
 		}
 	}
+	flights := make([]string, 0, len(flightSet))
+	for f := range flightSet {
+		flights = append(flights, f)
+	}
+	sort.Strings(flights)
+	who := identityFrom(r).User
+	pack := &inventory.Pack{Project: project, From: from, To: to, GeneratedAt: s.Now().UnixMilli(), GeneratedBy: who,
+		Visible: "the repositories the person who exported it may read"}
+	rules, _ := m.Store.Rules(m.Scope)
+
+	pack.Add("inventory", append([]any{map[string]any{"kind": "service", "service": view.Service}}, componentRows(comps, rules, project)...)...)
 	runs := map[string]bool{}
-	for f := range flights {
-		deps, err := s.Engine.Deployments(engine.DeploymentFilter{Project: f, Limit: 200})
+	pack.Sections = append(pack.Sections,
+		inventory.Section{Name: "launches", Rows: func(emit inventory.Emit) error {
+			var at int64
+			var id string
+			for {
+				page, err := m.Store.LaunchesPage(flights, from, to, at, id, evidencePage)
+				if err != nil {
+					return err
+				}
+				for _, l := range page {
+					runs[l.RunID] = true
+					if err := emit(l); err != nil {
+						return err
+					}
+					at, id = l.OpenedAt, l.ID
+				}
+				if len(page) < evidencePage {
+					return nil
+				}
+			}
+		}},
+		inventory.Section{Name: "approvals", Rows: func(emit inventory.Emit) error { return s.approvalRows(runs, emit) }},
+		inventory.Section{Name: "changes", Rows: func(emit inventory.Emit) error {
+			list, err := m.Store.Changes(m.Scope, project, from, to)
+			for _, c := range list {
+				row := changeRow{ChangeLink: c}
+				if c.ApprovedBy != "" {
+					row.ApprovalNote = "recorded by " + nzs(c.CreatedBy, "someone") + ": " + c.ApprovedBy
+				}
+				row.ApprovedBy = ""
+				if e := emit(row); e != nil {
+					return e
+				}
+			}
+			return err
+		}},
+		inventory.Section{Name: "incidents", Rows: func(emit inventory.Emit) error {
+			list, err := m.Store.Incidents(m.Scope, project, from, to)
+			for _, n := range list {
+				if e := emit(n); e != nil {
+					return e
+				}
+			}
+			return err
+		}},
+		inventory.Section{Name: "access", Rows: func(emit inventory.Emit) error {
+			var at int64
+			var id string
+			for {
+				page, err := m.Store.SessionsPage(flights, from, to, at, id, evidencePage)
+				if err != nil {
+					return err
+				}
+				for _, ss := range page {
+					ss.Params = "" // what was typed or forwarded is not evidence of the grant
+					if err := emit(ss); err != nil {
+						return err
+					}
+					at, id = ss.CreatedAt, ss.ID
+				}
+				if len(page) < evidencePage {
+					return nil
+				}
+			}
+		}},
+		inventory.Section{Name: "grants", Rows: func(emit inventory.Emit) error { return s.grantRows(ctx, project, flights, emit) }},
+		inventory.Section{Name: "audit", Rows: func(emit inventory.Emit) error { return s.auditRows(ctx, project, flights, from, to, emit) }},
+	)
+	pack.AuditVerify = func() (json.RawMessage, error) {
+		check, err := s.Engine.VerifyAudit(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range deps {
-			if t := nz64(d.OpenedAt, d.DeployedAt); t >= from && t < to {
-				d.Snapshot = nil // a snapshot of the live object is large and is not evidence of the change
-				_ = pack.Add("launches", d)
-				runs[d.RunID] = true
-			}
-		}
+		return json.Marshal(check)
 	}
-	for id := range runs {
-		s.addApprovals(pack, id)
-	}
-	changes, _ := m.Store.Changes(m.Scope, project, from, to)
-	for _, c := range changes {
-		_ = pack.Add("changes", c)
-	}
-	incidents, _ := m.Store.Incidents(m.Scope, project, from, to)
-	for _, n := range incidents {
-		_ = pack.Add("incidents", n)
-	}
-	sessions, err := s.Engine.Sessions("", 200)
-	if err == nil {
-		for _, ss := range sessions {
-			if flights[ss.Project] && ss.StartedAt >= from && ss.StartedAt < to {
-				ss.Params = nil
-				_ = pack.Add("access", ss)
-			}
-		}
-	}
-	if err := s.addAudit(pack, project, flights, from, to); err != nil {
-		return nil, err
-	}
-	if rows, err := s.Engine.AuditActivity(r.Context(), []string{"unit/" + project}, nil, "", to, 500); err == nil {
-		for _, a := range rows {
-			if a.At >= from && a.At < to {
-				_ = pack.Add("audit", a)
-			}
-		}
-	}
-	check, err := s.Engine.VerifyAudit(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	pack.AuditVerify, _ = json.Marshal(check)
 	return pack, nil
 }
 
-// addApprovals adds, for each approval step of a Flight that a Launch came from, who decided and when.
-func (s *Server) addApprovals(pack *inventory.Pack, runID string) {
-	d, err := s.Engine.GetRun(runID)
-	if err != nil {
-		return
+func componentRows(comps []store.Component, rules []store.Rule, project string) []any {
+	out := []any{}
+	for _, c := range comps {
+		out = append(out, map[string]any{"kind": "component", "component": c})
 	}
-	for _, st := range d.StepList {
-		if st.DecidedBy == "" && len(st.Approvals) == 0 {
-			continue
+	for _, rule := range rules {
+		if rule.Project == project {
+			out = append(out, map[string]any{"kind": "rule", "rule": rule})
 		}
-		_ = pack.Add("approvals", map[string]any{"run_id": runID, "project": d.Project, "run_number": d.Number, "step": st.ID, "status": st.Status,
-			"message": st.Message, "decided_by": st.DecidedBy, "decided_at": st.DecidedAt, "approvals": st.Approvals, "needed": st.ApprovalsNeeded})
 	}
+	return out
 }
 
-// addAudit adds the audit entries about the Project and its Repositories in the period, newest first, up to a bound.
-func (s *Server) addAudit(pack *inventory.Pack, project string, flights map[string]bool, from, to int64) error {
-	seen := map[int64]bool{}
-	scopes := []string{}
-	for f := range flights {
-		scopes = append(scopes, f)
+// approvalRows reads, for each Sortie a Launch came from, who decided and when. The runs are those the launches section
+// found, so it runs after it.
+func (s *Server) approvalRows(runs map[string]bool, emit inventory.Emit) error {
+	ids := make([]string, 0, len(runs))
+	for id := range runs {
+		ids = append(ids, id)
 	}
-	for _, p := range scopes {
+	sort.Strings(ids)
+	for _, id := range ids {
+		d, err := s.Engine.GetRun(id)
+		if err != nil {
+			continue // a Sortie pruned since is not an approval to show
+		}
+		for _, st := range d.StepList {
+			if st.DecidedBy == "" && len(st.Approvals) == 0 {
+				continue
+			}
+			if err := emit(map[string]any{"run_id": id, "project": d.Project, "run_number": d.Number, "step": st.ID, "status": st.Status,
+				"message": st.Message, "decided_by": st.DecidedBy, "decided_at": st.DecidedAt, "approvals": st.Approvals, "needed": st.ApprovalsNeeded}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// grantRows lists the role bindings that cover the Project: its own, and those of the installation whose patterns match
+// one of its repositories.
+func (s *Server) grantRows(_ context.Context, project string, flights []string, emit inventory.Emit) error {
+	if s.Settings == nil || !s.Settings.Available() {
+		return nil
+	}
+	k := roleBindingKind()
+	if k == nil {
+		return nil
+	}
+	objs, err := s.Settings.List(k, false)
+	if err != nil {
+		return err
+	}
+	for _, o := range objs {
+		var b struct {
+			User, Group, Role string
+			Projects          []string
+		}
+		_ = json.Unmarshal(o.Spec, &b)
+		covers := o.Unit == project
+		if o.Unit == "" {
+			covers = len(b.Projects) == 0
+			for _, pat := range b.Projects {
+				for _, f := range flights {
+					if ok, _ := path.Match(pat, f); ok {
+						covers = true
+					}
+				}
+			}
+		}
+		if !covers {
+			continue
+		}
+		if err := emit(map[string]any{"grant": "role", "name": o.Name, "unit": o.Unit, "user": b.User, "group": b.Group, "role": b.Role, "projects": b.Projects}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// auditRows reads the Logbook entries about the Project's repositories, and about the Project itself, to the end.
+func (s *Server) auditRows(ctx context.Context, project string, flights []string, from, to int64, emit inventory.Emit) error {
+	seen := map[int64]bool{}
+	for _, f := range flights {
 		var before int64
-		for n := 0; n < evidenceAuditCap/500; n++ {
-			page, err := s.Engine.AuditLog(engine.AuditFilter{Project: p, From: from, To: to, Before: before, Limit: 500})
+		for {
+			page, err := s.Engine.AuditLog(engine.AuditFilter{Project: f, From: from, To: to, Before: before, Limit: 500})
 			if err != nil {
 				return err
 			}
 			for _, e := range page {
 				if !seen[e.ID] {
 					seen[e.ID] = true
-					_ = pack.Add("audit", e)
+					if err := emit(e); err != nil {
+						return err
+					}
 				}
 			}
 			if len(page) < 500 {
@@ -191,5 +303,28 @@ func (s *Server) addAudit(pack *inventory.Pack, project string, flights map[stri
 			before = page[len(page)-1].ID
 		}
 	}
-	return nil
+	until := to
+	for {
+		rows, err := s.Engine.AuditActivity(ctx, []string{"unit/" + project}, nil, "", until, 500)
+		if err != nil {
+			return err
+		}
+		for _, a := range rows {
+			if a.At >= from && a.At < to {
+				if err := emit(a); err != nil {
+					return err
+				}
+			}
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		last := rows[len(rows)-1].At
+		if len(rows) < 500 || last < from || last >= until {
+			return nil
+		}
+		until = last
+	}
 }
+
+func roleBindingKind() *settings.Kind { return settings.KindByPath("role-bindings") }

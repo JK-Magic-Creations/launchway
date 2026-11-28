@@ -105,7 +105,7 @@ type ChangeLink struct {
 	RunID        string `json:"run_id,omitempty"`
 	Summary      string `json:"summary,omitempty"`
 	State        string `json:"state,omitempty"`
-	ApprovedBy   string `json:"approved_by,omitempty"`
+	ApprovedBy   string `json:"approval_note,omitempty"` // what the person who recorded the change wrote about its approval: a note, never a verified approval
 	Source       string `json:"source"`
 	CreatedBy    string `json:"created_by,omitempty"`
 	CreatedAt    int64  `json:"created_at"`

@@ -5,7 +5,7 @@ import { Button } from "../../kit/layout";
 import { Dialog } from "../../kit/Dialog";
 import { Tabs } from "../../kit/Tabs";
 import { terms } from "../../terms";
-import { projectsApi, type Component, type Rule, type Suggestion } from "../../projectsApi";
+import { projectsApi, type Component, type PendingLink, type Rule, type Suggestion } from "../../projectsApi";
 
 type Tab = "repository" | "pipeline" | "rules";
 const RULE_KINDS = [{ id: "cmdb", label: "Repositories whose CMDB application service is" }, { id: "topic", label: "Repositories with the topic" }, { id: "name", label: "Repositories named like" }];
@@ -18,6 +18,7 @@ export function AssignDialog({ project, title, cmdbId, onClose, onDone }: { proj
   const [why, setWhy] = useState<Record<string, Suggestion | undefined>>({});
   const [chosen, setChosen] = useState<string[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
+  const [waiting, setWaiting] = useState<PendingLink[]>([]);
   const [kind, setKind] = useState("cmdb");
   const [pattern, setPattern] = useState(cmdbId ?? "");
   const [error, setError] = useState<unknown>(null);
@@ -27,8 +28,9 @@ export function AssignDialog({ project, title, cmdbId, onClose, onDone }: { proj
     let live = true;
     (async () => {
       try {
-        const [c, r] = await Promise.all([projectsApi.components({ unassigned: true }), projectsApi.rules()]);
+        const [c, r, w] = await Promise.all([projectsApi.components({ unassigned: true }), projectsApi.rules(), projectsApi.pending(project)]);
         if (!live) return;
+        setWaiting(w.pending ?? []);
         const list = c.components ?? [];
         setItems(list); setRules((r.rules ?? []).filter((x) => x.project === project));
         const found: Record<string, Suggestion | undefined> = {};
@@ -51,6 +53,14 @@ export function AssignDialog({ project, title, cmdbId, onClose, onDone }: { proj
       onDone();
     } catch (e) { setError(e); setBusy(false); }
   }
+  async function decide(l: PendingLink, accept: boolean) {
+    setError(null);
+    try {
+      if (accept) await projectsApi.confirm(l.component.id, project);
+      else await projectsApi.unassign(l.component.id, project);
+      setWaiting(waiting.filter((x) => x !== l));
+    } catch (e) { setError(e); }
+  }
   async function addRule() {
     setError(null);
     try {
@@ -70,6 +80,20 @@ export function AssignDialog({ project, title, cmdbId, onClose, onDone }: { proj
       <div className="pj-form">
         <Tabs label="What to assign" on={tab} onChange={(id) => setTab(id as Tab)}
           tabs={[{ id: "repository", label: "Repositories" }, { id: "pipeline", label: "Pipelines" }, { id: "rules", label: `Rules ${rules.length}` }]} />
+        {waiting.length > 0 && (
+          <div>
+            <h3>Waiting for confirmation</h3>
+            <p className="faint small">A repository's own file or a rule proposed these. They count for nothing until you confirm them, because anyone who can push to a repository can write its file.</p>
+            <ul className="pj-list" aria-label="Waiting for confirmation">
+              {waiting.map((l) => (
+                <li key={l.component.id}>
+                  <span><b>{l.component.name}</b> <span className="faint">proposed by {l.why === "file" ? "its file" : "a rule"}{l.component.cmdb_id ? ` · CMDB ${l.component.cmdb_id}` : ""}</span></span>
+                  <span><Button sm kind="pri" onClick={() => decide(l, true)}>Confirm</Button> <Button sm onClick={() => decide(l, false)}>Refuse</Button></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {tab !== "rules" && (items === null ? <div className="loading">Loading…</div> : shown.length === 0 ? <p className="sub">Nothing is waiting: every {tab} is under a Project.</p> : (
           <>
             <p className="faint small">Suggested first: a repository's service file or CMDB component names this application service, a rule fits, or the names are alike.</p>

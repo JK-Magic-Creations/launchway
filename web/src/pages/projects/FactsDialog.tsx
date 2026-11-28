@@ -6,7 +6,7 @@ import { projectsApi, type Component, type Service } from "../../projectsApi";
 import { terms } from "../../terms";
 
 /** The application-service facts of a Project. What is set here is the person's: a sync reports a difference and keeps it. */
-export function FactsDialog({ project, service, onClose, onDone }: { project: string; service: Service; onClose: () => void; onDone: () => void }) {
+export function FactsDialog({ project, service, mayManage, onClose, onDone }: { project: string; service: Service; mayManage: boolean; onClose: () => void; onDone: () => void }) {
   const t = terms();
   const [f, setF] = useState({ owner: service.owner ?? "", support_group: service.support_group ?? "", business_application: service.business_application ?? "", cmdb_id: service.cmdb_id ?? "", organization: service.organization ?? "", pci: !!service.pci_scope });
   const [error, setError] = useState<unknown>(null);
@@ -14,7 +14,7 @@ export function FactsDialog({ project, service, onClose, onDone }: { project: st
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: k === "pci" ? e.target.checked : e.target.value });
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(null);
-    try { await projectsApi.setFacts(project, { owner: f.owner, support_group: f.support_group, business_application: f.business_application, cmdb_id: f.cmdb_id, organization: f.organization, pci_scope: f.pci }); onDone(); }
+    try { await projectsApi.setFacts(project, { owner: f.owner, support_group: f.support_group, business_application: f.business_application, cmdb_id: f.cmdb_id, organization: f.organization, ...(mayManage ? { pci_scope: f.pci } : {}) }); onDone(); }
     catch (err) { setError(err); setBusy(false); }
   }
   return (
@@ -27,7 +27,7 @@ export function FactsDialog({ project, service, onClose, onDone }: { project: st
           <label className="field">Business application<input value={f.business_application} onChange={set("business_application")} /></label>
           <label className="field">CMDB application service id<input value={f.cmdb_id} onChange={set("cmdb_id")} /></label>
           <label className="field">Business unit<input value={f.organization} onChange={set("organization")} /></label>
-          <label className="sq-check"><input type="checkbox" checked={f.pci} onChange={set("pci")} /> In PCI scope</label>
+          <label className="sq-check"><input type="checkbox" checked={f.pci} onChange={set("pci")} disabled={!mayManage} /> In PCI scope{!mayManage && <span className="faint"> (an administrator sets this)</span>}</label>
           {error != null && <ErrorBox error={error} />}
           <div className="dialog-actions"><Button type="button" onClick={onClose}>Cancel</Button><Button kind="pri" type="submit" disabled={busy}>Save</Button></div>
         </div>

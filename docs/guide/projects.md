@@ -32,7 +32,7 @@ A component is a **repository**, a **pipeline** file or an **image** repository.
 Put a component under a Project three ways, and every one of them can be turned off by taking the component out again:
 
 1. **By hand.** *Assign repositories and pipelines* on the Project page shows suggestions, best first, with the reason: the repository's service file names the Project's application service, a rule fits, the Repository already sits in that Project, or the names are alike. `launchway inventory assign ID PROJECT [--home]`.
-2. **By a file in the repository.** A repository says which application service it belongs to in `.launchway/service.yaml`:
+2. **By a file in the repository (proposed, not decided).** A repository says which application service it belongs to in `.launchway/service.yaml`:
 
    ```yaml
    cmdb: APM0004211         # the application service's id in the CMDB
@@ -41,13 +41,19 @@ Put a component under a Project three ways, and every one of them can be turned 
    ```
 
    A key that is spelt wrong is an error, not ignored. The file is read at the tip of the default branch.
-3. **By a rule that keeps assigning.** A rule matches the application service id the file names (`cmdb`), a topic (`topic`) or the repository's name (`name`), with `*` and `?`, and puts the matches (with their pipelines) under a Project. Rules are evaluated when they are added and at every refresh.
+3. **By a rule that keeps assigning.** A rule matches the application service id the file names (`cmdb`), a topic (`topic`) or the repository's name (`name`), with `*` and `?`, and proposes the matches (with their pipelines) for a Project. Rules are evaluated when they are added and at every refresh.
+
+   **A file or a rule only proposes.** A repository's file is written by whoever can push to it, so a link it makes (or a rule makes) waits as *waiting for confirmation* in the Assign dialog, and counts for nothing until the Project's owner or an administrator confirms it (`launchway inventory confirm ID PROJECT`; refuse it with `unassign`). A file can name its own component id only when no other component holds that id.
 
    ```text
    launchway inventory rules add --kind name --pattern 'payments-*' --project payments
    ```
 
 **Taking a component out sticks.** `launchway inventory unassign ID PROJECT` keeps rules, files and the built-in refresh from putting it back; only a person assigning it again does.
+
+## Who may change what
+
+Owning a Project does not make another Project's repository yours. Taking a component into a Project needs you to edit that Project, to read the repository, and to be an administrator or the owner of the component's current home Project; changing a component's CMDB id or where it may launch is for the owner of its home Project or an administrator, and a CMDB id belongs to one component. Only an administrator changes whether a Project is in PCI scope. A person sees only the components and Projects of repositories they may read.
 
 ## Where a component may launch
 
@@ -57,7 +63,7 @@ Give a component the environments it may launch to:
 launchway inventory component set CMP_ID --allow staging,prod-*
 ```
 
-From then on, a Launch of that component's Repository to any other environment fails at its deploy step with a message that names where it may go, for example "the repository payments-api may launch only to prod-*, staging, and production is not one of them". On the Project page the table of Launches by environment shows **not allowed** in those cells. A component with no rules is not limited, and an installation with no rules at all sees no change.
+From then on, a Launch of that component's Repository to any other environment fails at its deploy step with a message that names where it may go, for example "the repository payments-api may launch only to prod-*, staging, and production is not one of them". On the Project page the table of Launches by environment shows **not allowed** in those cells. A component with no rules is not limited, and an installation with no rules at all sees no change. A rollback goes through the same check. If the rules cannot be read just now, the Launch is held back and says so, rather than going through.
 
 ## A CMDB: one provider is in charge
 
@@ -131,7 +137,7 @@ Launchway starts the step as a Flight of its own for each operation (a sync may 
 
 ## Sync: never an overwrite
 
-`launchway inventory sync` (and the schedule) reads the CMDB, binds what is already bound, and creates in the CMDB the components it lacks. It **never overwrites** a value a person set here, and never writes over a record that exists in the CMDB. A difference is recorded and shown on the connection (and as a count on the Projects page): the owner here is not the owner there. Deal with it in whichever system is wrong, then mark it resolved; the next sync reports it again if it is still there. The stricter value of the PCI flag wins without a difference. *Last synced* shows on the Project and on the connection.
+`launchway inventory sync` (and the schedule) reads the CMDB, binds what is already bound, and creates in the CMDB the components it lacks. Components are matched to the CMDB's by CMDB id only, never by name: a component here that has the same name as one there but no id is reported as a difference, for a person to give it the id. Only confirmed components that belong to a bound Project are created in the CMDB. It **never overwrites** a value a person set here, and never writes over a record that exists in the CMDB. A difference is recorded and shown on the connection (and as a count on the Projects page): the owner here is not the owner there. Deal with it in whichever system is wrong, then mark it resolved; the next sync reports it again if it is still there. The stricter value of the PCI flag wins without a difference. *Last synced* shows on the Project and on the connection.
 
 To make a Project from an application service in the CMDB, choose **New Project, from the CMDB** (or `launchway inventory import CMDB_ID`). It is bound to that service, and the components the CMDB lists for it come with it.
 
@@ -139,7 +145,7 @@ To make a Project from an application service in the CMDB, choose **New Project,
 
 A Project page shows its **changes** and **incidents**. With a CMDB in charge, `--file` opens the record there and keeps its number; without one, give the number a person opened elsewhere. An incident can name the change it was likely caused by, and the **change failure rate** is the share of linked changes that an incident was tied to; a Project that links nothing shows no rate rather than a good one. The delivery measures beside it (launches a week, lead time, time to restore) are the Project's Repositories' Insights over the last 90 days.
 
-An **evidence pack** is what an auditor asks for one Project over one period (at most 400 days): the inventory, the Launches with their Clearances (approvals), the change records, the incidents, the dev access given on its Repositories, its entries in the audit log and the result of checking the audit log's hash chain. It is a zip with a manifest that holds a SHA-256 of every file, or one stream of lines. It is for an administrator or the Project's owner.
+An **evidence pack** is what an auditor asks for one Project over one period (at most 400 days): the inventory, the Launches with their Clearances (approvals), the change records, the incidents, the dev access given on its Repositories, its entries in the audit log and the result of checking the audit log's hash chain. It also lists the role bindings that cover the Project. Every source is read to its end and the pack is written as it is read; the manifest, the last file, holds a SHA-256 of every file, and says per file whether it stopped at a limit (`truncated`) and whether the whole pack is `complete`. A change's approval is shown as what the person who recorded it wrote (*recorded by NAME*), not as a checked approval: the checked approvals are in the approvals file. It is for an administrator or the Project's owner, and holds only repositories the person who exports it may read.
 
 ```text
 launchway inventory evidence payments --from 2026-07-01 --to 2026-09-30 --out q3.zip

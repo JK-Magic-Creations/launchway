@@ -13,6 +13,7 @@ func init() {
 		Row{Route: "PUT /api/v1/inventory/components/{id}", MCP: "set_component", CLI: "inventory component set", Terraform: tf, Status: Equal},
 		Row{Route: "POST /api/v1/inventory/components/{id}/assign", MCP: "assign_component", CLI: "inventory assign", Terraform: tf, Status: Equal},
 		Row{Route: "POST /api/v1/inventory/components/{id}/unassign", MCP: "unassign_component", CLI: "inventory unassign", Terraform: tf, Status: Equal},
+		Row{Route: "POST /api/v1/inventory/components/{id}/confirm", MCP: "confirm_component", CLI: "inventory confirm", Terraform: tf, Status: Equal},
 		Row{Route: "GET /api/v1/inventory/components/{id}/suggestions", MCP: "suggest_assignments", CLI: "inventory suggest", Terraform: tf, Status: Equal},
 		Row{Route: "GET /api/v1/inventory/rules", MCP: "list_assignment_rules", CLI: "inventory rules list", Terraform: tf, Status: Equal},
 		Row{Route: "POST /api/v1/inventory/rules", MCP: "add_assignment_rule", CLI: "inventory rules add", Terraform: tf, Status: Equal},

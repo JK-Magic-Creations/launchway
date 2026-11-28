@@ -218,6 +218,9 @@ func (e *Engine) rollbackPlan(project, environment, service string) (*RollbackPl
 	case !env.Allows(project):
 		return nil, nil, nil, fmt.Errorf("%w: project %s does not deploy to %s", ErrNotFound, project, environment)
 	}
+	if why := e.inventoryRefusal(project, environment); why != "" {
+		return nil, nil, nil, fmt.Errorf("%w: %s", ErrConflict, why)
+	}
 	plan.Protected = env.Protected
 	hist, err := unitHistory(e.db, project, environment, service)
 	if err != nil {

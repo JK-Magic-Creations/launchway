@@ -156,6 +156,25 @@ describe("a Project's page", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/api/v1/inventory/components/cmp_new/assign")?.body).toEqual({ project: "payments", home: false }));
   });
 
+  it("shows what a file proposed as waiting for confirmation, and confirms or refuses it", async () => {
+    serve({}, (m, p) => (m === "POST" && (p === "/api/v1/inventory/components/cmp_evil/confirm" || p === "/api/v1/inventory/components/cmp_evil/unassign") ? json({}) : undefined));
+    await open("/units/payments");
+    await userEvent.click(await screen.findByRole("button", { name: "Assign repositories and pipelines" }));
+    const box = await screen.findByRole("list", { name: "Waiting for confirmation" });
+    expect(within(box).getByText("evil-repo")).toBeInTheDocument();
+    expect(within(box).getByText(/proposed by its file/)).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/v1/inventory/components/cmp_evil/confirm")?.body).toEqual({ project: "payments" }));
+    expect(screen.queryByRole("list", { name: "Waiting for confirmation" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the PCI flag to an administrator", async () => {
+    serve({ "/api/v1/units/payments/inventory": { ...(projectFixtures()["/api/v1/units/payments/inventory"] as object), may_edit: true, may_manage: false } }, undefined, me({ admin: false }));
+    await open("/units/payments");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit facts" }));
+    expect(await screen.findByRole("checkbox", { name: /In PCI scope/ })).toBeDisabled();
+  });
+
   it("adds a rule from the dialog, with the application service id ready to use", async () => {
     serve({}, (m, p) => (m === "POST" && p === "/api/v1/inventory/rules" ? json({ rule: { id: "rul_2", kind: "cmdb", pattern: "APM0004211", project: "payments" } }, 201) : undefined));
     await open("/units/payments");
