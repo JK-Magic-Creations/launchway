@@ -449,3 +449,44 @@ func TestRevokingTheGrantEndsAShell(t *testing.T) {
 		return s != nil && s.State != engine.InspectTaken && s.State != engine.InspectPending
 	})
 }
+
+// The grants an administrator reads: who, which environments, which permissions; only an administrator reads them, and a
+// pattern is told apart from an exact name, because only an exact name reaches production.
+func TestGrantsListForAdministrators(t *testing.T) {
+	ie := setupInspectWith(t, argocd.Inspect{Read: true}, false, &echoPods{})
+	pol, _ := auth.NewPolicy([]auth.Binding{{User: "ada", Role: auth.Operator}, {User: "root", Role: auth.Admin}})
+	wp, err := auth.NewWorkloadPolicy([]auth.WorkloadGrant{
+		{Group: "developers", Permissions: []string{auth.AccessView, auth.AccessShell}, Airfields: []string{"dev-*", "staging"}, ReadOnly: true},
+	}, auth.WorkloadLimits{Record: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ie.api.Auth = &Auth{Policy: pol, IdleTimeout: time.Hour, Lifetime: time.Hour}
+	ie.api.Reconfigure(Live{Policy: pol, Workload: wp})
+	now := time.Now()
+	sign := func(user string) string {
+		v := user + "-session"
+		if err := ie.eng2.SignIn(user, nil, engine.Profile{}, auth.Hash(v), now.UnixMilli(), now.Add(time.Hour).UnixMilli(), 0); err != nil {
+			t.Fatal(err)
+		}
+		return sessionCookie + "=" + v
+	}
+	ada, root := sign("ada"), sign("root")
+	c := newNoRedirect()
+	u := ie.srv2.URL + "/api/v1/access/grants"
+	if resp, _ := c.do(t, "GET", u, ""); resp.StatusCode != 401 {
+		t.Fatalf("anonymous: %d", resp.StatusCode)
+	}
+	if resp, _ := c.do(t, "GET", u, "", "Cookie", ada); resp.StatusCode != 403 {
+		t.Fatalf("an operator read the grants: %d", resp.StatusCode)
+	}
+	resp, body := c.do(t, "GET", u, "", "Cookie", root)
+	if resp.StatusCode != 200 {
+		t.Fatalf("administrator: %d %s", resp.StatusCode, body)
+	}
+	var got GrantsOut
+	mustJSON(t, body, &got)
+	if len(got.Grants) != 1 || got.Grants[0].Group != "developers" || !got.Grants[0].ReadOnly || len(got.Grants[0].ProductionExact) != 1 || got.Grants[0].ProductionExact[0] != "staging" || !got.Limits.Record {
+		t.Fatalf("%+v", got)
+	}
+}
