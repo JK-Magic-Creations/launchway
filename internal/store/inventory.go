@@ -135,7 +135,7 @@ func (i *Inventory) Components(sc Scope, project string) ([]Component, error) {
 		query, args := `SELECT `+componentCols+` FROM components WHERE base_id = ? ORDER BY kind, name`, []any{q.Base()}
 		if project != "" {
 			query = `SELECT c.id, c.kind, c.name, c.ref, c.flight, c.home_project, c.cmdb_id, c.source, c.seen_at, c.updated_at FROM components c
-				JOIN component_projects p ON p.base_id = c.base_id AND p.component_id = c.id WHERE c.base_id = ? AND p.project = ? ORDER BY c.kind, c.name`
+				JOIN component_projects p ON p.base_id = c.base_id AND p.component_id = c.id WHERE c.base_id = ? AND p.project = ? AND p.how <> 'excluded' ORDER BY c.kind, c.name`
 			args = append(args, project)
 		}
 		rows, err := q.Query(query, args...)
@@ -163,7 +163,7 @@ func (i *Inventory) fillComponents(q *Q, cs []Component) error {
 	for n := range cs {
 		idx[cs[n].ID] = n
 	}
-	pr, err := q.Query(`SELECT component_id, project FROM component_projects WHERE base_id = ? ORDER BY project`, q.Base())
+	pr, err := q.Query(`SELECT component_id, project FROM component_projects WHERE base_id = ? AND how <> 'excluded' ORDER BY project`, q.Base())
 	if err != nil {
 		return err
 	}
@@ -271,6 +271,13 @@ func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) 
 			q.Base(), id, project, how); err != nil {
 			return err
 		}
+		var now string
+		if err := q.QueryRow(`SELECT how FROM component_projects WHERE base_id = ? AND component_id = ? AND project = ?`, q.Base(), id, project).Scan(&now); err != nil {
+			return err
+		}
+		if now == "excluded" {
+			return nil
+		}
 		if home {
 			_, err := q.Exec(`UPDATE components SET home_project = ? WHERE base_id = ? AND id = ?`, project, q.Base(), id)
 			return err
@@ -280,11 +287,11 @@ func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) 
 	})
 }
 
-// UnlinkComponent takes a component out of a Project. If it was the home, the next Project (by name) becomes home,
-// or none.
+// UnlinkComponent takes a component out of a Project. The row stays, marked excluded, so that a rule or a file does not
+// put it back; only a person linking it again does. If it was the home, the next Project (by name) becomes home, or none.
 func (i *Inventory) UnlinkComponent(sc Scope, id, project string) error {
 	return i.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`DELETE FROM component_projects WHERE base_id = ? AND component_id = ? AND project = ?`, q.Base(), id, project)
+		res, err := q.Exec(`UPDATE component_projects SET how = 'excluded' WHERE base_id = ? AND component_id = ? AND project = ? AND how <> 'excluded'`, q.Base(), id, project)
 		if err != nil {
 			return err
 		}
@@ -299,7 +306,7 @@ func (i *Inventory) UnlinkComponent(sc Scope, id, project string) error {
 			return nil
 		}
 		var next sql.NullString
-		err = q.QueryRow(`SELECT MIN(project) FROM component_projects WHERE base_id = ? AND component_id = ?`, q.Base(), id).Scan(&next)
+		err = q.QueryRow(`SELECT MIN(project) FROM component_projects WHERE base_id = ? AND component_id = ? AND how <> 'excluded'`, q.Base(), id).Scan(&next)
 		if err != nil {
 			return err
 		}
@@ -458,7 +465,7 @@ func (i *Inventory) SortedProjects(sc Scope) ([]string, error) {
 	err := i.env.Do(sc, false, func(q *Q) error {
 		for _, t := range []string{
 			`SELECT project FROM project_services WHERE base_id = ?`,
-			`SELECT DISTINCT project FROM component_projects WHERE base_id = ?`,
+			`SELECT DISTINCT project FROM component_projects WHERE base_id = ? AND how <> 'excluded'`,
 		} {
 			rows, err := q.Query(t, q.Base())
 			if err != nil {
