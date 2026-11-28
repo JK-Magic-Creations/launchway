@@ -4936,7 +4936,7 @@
         "Wings cannot see each other, proven by a test.",
         "A step in a sandbox cannot reach anything but the internet.",
         "Usage is metered and shown before it is billed.",
-        "Audit entries are chained and exportable.",
+        "Audit entries are chained, each holding the hash of the one before it; a check names the first entry that breaks the chain, and the trail exports as NDJSON. Not built: anchoring the chain outside the installation.",
         "The compliance pack lists each control with its evidence.",
         "Someone can sign up, protect the account, and run a first build in a few minutes, using only a browser and one command.",
         "Every move between the three ways to run is previewed, verified and reversible for a stated time, and ends with the source cleanly deleted only when the owner confirms.",

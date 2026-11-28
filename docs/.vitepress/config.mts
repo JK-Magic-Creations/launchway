@@ -227,6 +227,7 @@ export default defineConfig({
           { text: 'Artifacts', link: '/guide/artifacts' },
           { text: 'Variables at levels', link: '/guide/variables' },
           { text: 'Build caches', link: '/guide/build-caches' },
+          { text: 'History, archive and audit', link: '/guide/history' },
           { text: 'The built-in registry', link: '/guide/registry' },
           { text: 'Ansible', link: '/guide/ansible' },
           { text: 'Terraform and OpenTofu', link: '/guide/terraform-opentofu' },

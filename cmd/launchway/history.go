@@ -20,15 +20,15 @@ const historyUsage = `Usage:
   launchway history archive logs RUN STEP [--attempt N] [--grep TEXT] [--limit N]   a step's log from the bundle
   launchway history archive fetch RUN [--raw] [--out FILE]   the bundle itself: NDJSON lines, or --raw the gzip file
   launchway history search-logs TEXT [--flight F] [--branch B] [--days N] [--max-runs N] [--max-matches N]
-                                                      lines in the logs of recent runs that contain TEXT
+                                                      lines in the logs of recent Sorties that contain TEXT
   launchway history keep RUN [--off]                  keep a run for good (never pruned), or stop keeping it
   launchway history policy get [--json]               how long runs and audit entries are kept, and whether they are archived
   launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N]   change it (administrators)
-  launchway history policy set --flight F --run-days N   let a Flight keep its runs longer (0 removes it)
+  launchway history policy set --flight F --run-days N   let a Flight keep its Sorties longer (0 removes it)
 
 Filters: --flight, --status, --branch, --tag, --actor, --commit PREFIX, --pipeline-file, --from DATE, --to DATE,
 --limit N. A date is 2026-11-01 or an RFC 3339 time. Searching the logs reads only the Flights you may read and stops at
-its bounds (7 days by default, 50 runs, 200 matches).
+its bounds (7 days by default, 50 Sorties, 200 matches).
 `
 
 const auditUsage = `Usage:
@@ -390,7 +390,7 @@ func (cl *client) historySearchLogs(args []string) error {
 
 func (cl *client) historyKeep(args []string) error {
 	fs := flag.NewFlagSet("history keep", flag.ContinueOnError)
-	off := fs.Bool("off", false, "stop keeping the run")
+	off := fs.Bool("off", false, "stop keeping the Sortie")
 	pos, err := parseArgs(fs, args)
 	if err != nil || len(pos) != 1 {
 		return usageErr("launchway history keep RUN [--off]")
@@ -473,9 +473,9 @@ func (cl *client) printHistoryPolicy(p historyPolicyView) {
 	if p.ArchiveActive {
 		on = "on"
 	}
-	fmt.Fprintf(cl.out, "Finished runs are kept %d days; archive %s (%s now); audit entries are kept %d days.\n", p.RunDays, p.Archive, on, p.AuditDays)
+	fmt.Fprintf(cl.out, "Finished Sorties are kept %d days; archive %s (%s now); audit entries are kept %d days.\n", p.RunDays, p.Archive, on, p.AuditDays)
 	for _, o := range p.Overrides {
-		fmt.Fprintf(cl.out, "  %s keeps its runs %d days\n", o.Project, o.RunDays)
+		fmt.Fprintf(cl.out, "  %s keeps its Sorties %d days\n", o.Project, o.RunDays)
 	}
 }
 

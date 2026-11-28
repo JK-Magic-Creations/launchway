@@ -30,7 +30,7 @@ func addHistoryTools(srv *mcp.Server, c *mcpCall) {
 		Description: "Lines that contain the text in the logs of the newest runs you may read, within bounds (days, max_runs, max_matches). It says when it stopped at a bound."},
 		mcpCallTimeout, searchLogs)
 	if c.mayOperate {
-		addTool(srv, c, &mcp.Tool{Name: "keep_run", Annotations: changes("Keep a run", false, true),
+		addTool(srv, c, &mcp.Tool{Name: "keep_run", Annotations: changes("Keep a Sortie", false, true),
 			Description: "Keep a run for good so that it is never pruned (kept false stops keeping it). Audited."},
 			mcpCallTimeout, keepRun)
 	}
@@ -38,10 +38,10 @@ func addHistoryTools(srv *mcp.Server, c *mcpCall) {
 		return
 	}
 	addTool(srv, c, &mcp.Tool{Name: "get_history_policy", Annotations: readOnly("Get the history policy"),
-		Description: "Administrators only. How many days finished runs and audit entries are kept, whether runs are archived first, and the Flights that keep runs longer."},
+		Description: "Administrators only. How many days finished Sorties and audit entries are kept, whether Sorties are archived first, and the Flights that keep Sorties longer."},
 		mcpCallTimeout, getHistoryPolicy)
 	addTool(srv, c, &mcp.Tool{Name: "set_history_policy", Annotations: changes("Set the history policy", false, true),
-		Description: "Administrators only. Change run_days, archive (auto, on or off) and audit_days; with project, only run_days, as that Flight's own longer retention (0 removes it). Audited."},
+		Description: "Administrators only. Change run_days, archive (auto, on or off) and audit_days; with a Flight, only run_days, as that Flight's own longer retention (0 removes it). Audited."},
 		mcpCallTimeout, setHistoryPolicy)
 	addTool(srv, c, &mcp.Tool{Name: "verify_audit", Annotations: readOnly("Verify the audit trail"),
 		Description: "Administrators only. Check the audit trail's hash chain; reports the first entry that does not follow from the one before it."},
@@ -177,7 +177,7 @@ func getArchivedRun(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in 
 
 type keepRunIn struct {
 	RunID string `json:"run_id"`
-	Kept  *bool  `json:"kept,omitempty" jsonschema:"false stops keeping the run; default true"`
+	Kept  *bool  `json:"kept,omitempty" jsonschema:"false stops keeping the Sortie; default true"`
 }
 
 func keepRun(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in keepRunIn) (map[string]any, error) {
@@ -256,7 +256,7 @@ func getHistoryPolicy(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _
 }
 
 type setHistoryPolicyIn struct {
-	Project   string  `json:"project,omitempty" jsonschema:"a Flight to keep its runs longer"`
+	Project   string  `json:"project,omitempty" jsonschema:"a Flight to keep its Sorties longer"`
 	RunDays   *int    `json:"run_days,omitempty"`
 	Archive   *string `json:"archive,omitempty" jsonschema:"auto, on or off"`
 	AuditDays *int    `json:"audit_days,omitempty"`

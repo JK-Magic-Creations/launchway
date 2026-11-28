@@ -70,6 +70,8 @@ var Tables = []Table{
 
 	// Pending S2: the run engine.
 	{Name: "runs", Class: Pending, Stage: "S2", Why: "project name"},
+	{Name: "run_archive", Class: Pending, Stage: "S2", Why: "project name"},
+	{Name: "history_policy", Class: Pending, Stage: "S2", Why: "project name; the installation row has none"},
 	{Name: "run_counters", Class: Pending, Stage: "S2", Why: "project name"},
 	{Name: "run_queue", Class: Pending, Stage: "S2", Why: "run"},
 	{Name: "run_variables", Class: Pending, Stage: "S2", Why: "run"},

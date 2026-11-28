@@ -17,6 +17,7 @@ import { onLink } from "../router";
 import { terms } from "../terms";
 import { oneOf, useUrlState } from "../urlState";
 import { organizeApi } from "../organizeApi";
+import { historyApi } from "../historyApi";
 import { DivLoading, DivPage, SpanFaintSmall, SpanHidden, SpanMono } from "../kit/bits";
 
 const QueuePanel = lazy(() => import("./QueuePanel"));
@@ -61,9 +62,19 @@ function RunsActivity() {
   // Which Sorties: all, only those that need a person (the Home page's rule) or only those in progress.
   const [show, setShow] = useUrlState("show", "all", oneOf("all", "needs", "running"));
   const [by, setBy] = useUrlState("by", "list", oneOf<"list" | "place">("list", "place"));
+  // The search fields beyond those: each is in the address too. Archived runs are listed after the live ones.
+  const [branch, setBranch] = useUrlState("branch", "");
+  const [actor, setActor] = useUrlState("actor", "");
+  const [commit, setCommit] = useUrlState("commit", "");
+  const [tag, setTag] = useUrlState("tag", "");
+  const [file, setFile] = useUrlState("file", "");
+  const [from, setFrom] = useUrlState("from", "");
+  const [to, setTo] = useUrlState("to", "");
+  const search = useMemo(() => ({ project, status, lane, branch, actor, commit, tag, pipeline_file: file, from, to, limit: 100 }), [project, status, lane, branch, actor, commit, tag, file, from, to]);
+  const extra = !!(branch || actor || commit || tag || file || from || to);
   const me = useMe();
   const now = useNow(1000, true);
-  const runsFn = useCallback((bg: boolean) => (show === "all" ? api.runs({ project, status, lane, limit: 100 }, bg) : organizeApi.attentionRuns(show, bg)), [project, status, lane, show]);
+  const runsFn = useCallback((bg: boolean) => (show === "all" ? (extra ? historyApi.runs(search, bg) : api.runs({ project, status, lane, limit: 100 }, bg)) : organizeApi.attentionRuns(show, bg)), [project, status, lane, show, extra, search]);
   const runs = useLoad(runsFn);
   const trendFn = useCallback((bg: boolean) => (project ? api.runs({ project, limit: 30 }, bg) : Promise.resolve<RunSummary[]>([])), [project]);
   const trendRuns = useLoad(trendFn);
@@ -80,7 +91,7 @@ function RunsActivity() {
     const l = list ?? [];
     return { running: l.filter((r) => !isDone(r.status) && (r.waiting?.length ?? 0) === 0).length, waiting: l.filter((r) => !isDone(r.status) && (r.waiting?.length ?? 0) > 0).length, failed: l.filter((r) => r.status === "failed").length };
   }, [list]);
-  const filtered = !!(status || project || lane || show !== "all");
+  const filtered = !!(status || project || lane || show !== "all" || extra);
   const trend = trendOf(trendRuns.data ?? []);
 
   const sentence = list === null ? terms().say("Loading the {runs}.") : list.length === 0 ? (filtered ? terms().say("No {run} matches these filters.") : "Nothing has run yet.")
@@ -111,6 +122,13 @@ function RunsActivity() {
             </select>
           </label>
         )}
+        <label className="select"><SpanHidden>Branch</SpanHidden><input type="search" placeholder="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} /></label>
+        <label className="select"><SpanHidden>Tag</SpanHidden><input type="search" placeholder="Tag" value={tag} onChange={(e) => setTag(e.target.value)} /></label>
+        <label className="select"><SpanHidden>Started by</SpanHidden><input type="search" placeholder="Started by" value={actor} onChange={(e) => setActor(e.target.value)} /></label>
+        <label className="select"><SpanHidden>Commit</SpanHidden><input type="search" placeholder="Commit starts with" value={commit} onChange={(e) => setCommit(e.target.value)} /></label>
+        <label className="select"><SpanHidden>Pipeline file</SpanHidden><input type="search" placeholder="Pipeline file" value={file} onChange={(e) => setFile(e.target.value)} /></label>
+        <label className="select"><SpanHidden>From</SpanHidden><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="select"><SpanHidden>To</SpanHidden><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         {laneNames.length > 0 && (
           <label className="select"><SpanHidden>Lane</SpanHidden>
             <select value={lane} onChange={(e) => setLane(e.target.value, "push")}>
