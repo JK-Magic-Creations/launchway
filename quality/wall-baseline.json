@@ -36,7 +36,7 @@
     "internal/engine/debrief_stats.go": 4,
     "internal/engine/deployments.go": 21,
     "internal/engine/drafts.go": 1,
-    "internal/engine/engine.go": 35,
+    "internal/engine/engine.go": 34,
     "internal/engine/estimate.go": 4,
     "internal/engine/eventlog.go": 9,
     "internal/engine/eventsources.go": 24,

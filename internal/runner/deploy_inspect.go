@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/deploy/inspect"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 )
 
@@ -73,7 +74,13 @@ func (d *DeployRunner) inspect(ctx context.Context, job *engine.InspectJob) {
 		}
 		return stop, err
 	}
-	result, err := d.Agent.Inspect(actx, job, chunk)
+	var result string
+	var err error
+	if engine.IsSessionKind(job.Kind) {
+		result, err = d.Agent.Session(actx, job, &sessionRelay{d: d, job: job, chunk: chunk})
+	} else {
+		result, err = d.Agent.Inspect(actx, job, chunk)
+	}
 	msg := ""
 	if err != nil {
 		msg = err.Error()
@@ -89,6 +96,28 @@ func (d *DeployRunner) inspect(ctx context.Context, job *engine.InspectJob) {
 		log.Warn("reporting an inspect answer failed; retrying", "err", fmt.Sprint(err))
 		time.Sleep(time.Duration(i+1) * time.Second)
 	}
+}
+
+// sessionRelay is the runner's end of an interactive session's relay: what
+// the session prints goes to the server as chunks, what the person types
+// is taken from the server by a long poll.
+type sessionRelay struct {
+	d     *DeployRunner
+	job   *engine.InspectJob
+	chunk func(string) (bool, error)
+}
+
+func (r *sessionRelay) Send(frame string) (bool, error) { return r.chunk(frame) }
+
+func (r *sessionRelay) Recv(ctx context.Context, after int64, wait time.Duration) ([]inspect.RelayFrame, bool, error) {
+	cctx, cancel := context.WithTimeout(ctx, wait+10*time.Second)
+	defer cancel()
+	rows, stop, err := r.d.Client.TakeSessionInput(cctx, r.d.Info, r.job.ID, after, wait)
+	out := make([]inspect.RelayFrame, 0, len(rows))
+	for _, f := range rows {
+		out = append(out, inspect.RelayFrame{Seq: f.Seq, Body: f.Body})
+	}
+	return out, stop, err
 }
 
 // RunInspections answers inspect requests only, until ctx ends. A deploy

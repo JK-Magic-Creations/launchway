@@ -2,14 +2,13 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Interactive sessions in running workloads: a shell (exec), a debug
@@ -73,13 +72,8 @@ func (e *Engine) checkSessionLimits(rq InspectRequest, now int64) error {
 	if !IsSessionKind(rq.Kind) {
 		return nil
 	}
-	var mine, onTarget int
-	live := `state IN ('pending','taken') AND kind IN ('exec','debug','forward') AND created_at > ?`
-	horizon := now - int64(SessionCeiling/time.Millisecond)
-	if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND `+live, rq.Actor, horizon).Scan(&mine); err != nil {
-		return err
-	}
-	if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND `+live, rq.Target.Target, horizon).Scan(&onTarget); err != nil {
+	mine, onTarget, err := store.AccessSessionsOpen(accessDB{e.db}, rq.Actor, rq.Target.Target, now-int64(SessionCeiling/time.Millisecond))
+	if err != nil {
 		return err
 	}
 	if rq.SessionLimit > 0 && mine >= rq.SessionLimit {
@@ -107,48 +101,36 @@ type SessionInfo struct {
 	EndedAt    int64           `json:"ended_at,omitempty"`
 }
 
+func sessionInfo(r store.AccessSessionRow) SessionInfo {
+	return SessionInfo{ID: r.ID, Kind: r.Kind, Actor: r.Actor, Project: r.Project, Airfield: r.Target, RunID: r.RunID, Deployment: r.Deployment,
+		Params: json.RawMessage(r.Params), State: r.State, Error: r.Error, StartedAt: r.CreatedAt, EndedAt: r.DoneAt}
+}
+
 // SessionOf returns one session.
 func (e *Engine) SessionOf(id string) (*SessionInfo, error) {
-	var s SessionInfo
-	var params string
-	err := e.db.QueryRow(`SELECT id, kind, actor, project, target, run_id, deployment_id, params, state, error, created_at, done_at
-		FROM inspect_requests WHERE id = ? AND kind IN ('exec','debug','forward')`, id).
-		Scan(&s.ID, &s.Kind, &s.Actor, &s.Project, &s.Airfield, &s.RunID, &s.Deployment, &params, &s.State, &s.Error, &s.StartedAt, &s.EndedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	r, err := store.AccessSessionByID(accessDB{e.db}, id)
+	if isNoRows(err) {
 		return nil, fmt.Errorf("%w: session %s", ErrNotFound, id)
 	}
-	s.Params = json.RawMessage(params)
-	return &s, err
+	if err != nil {
+		return nil, err
+	}
+	s := sessionInfo(r)
+	return &s, nil
 }
 
 // Sessions lists recent sessions (the inspect rows are kept a day; the
 // Logbook keeps the record). actor "" lists everyone's.
 func (e *Engine) Sessions(actor string, limit int) ([]SessionInfo, error) {
-	q := `SELECT id, kind, actor, project, target, run_id, deployment_id, params, state, error, created_at, done_at
-		FROM inspect_requests WHERE kind IN ('exec','debug','forward')`
-	var args []any
-	if actor != "" {
-		q += ` AND actor = ?`
-		args = append(args, actor)
-	}
-	q += ` ORDER BY created_at DESC LIMIT ?`
-	args = append(args, min(max(limit, 1), 200))
-	rows, err := e.db.Query(q, args...)
+	rows, err := store.AccessSessionList(accessDB{e.db}, actor, min(max(limit, 1), 200))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []SessionInfo{}
-	for rows.Next() {
-		var s SessionInfo
-		var params string
-		if err := rows.Scan(&s.ID, &s.Kind, &s.Actor, &s.Project, &s.Airfield, &s.RunID, &s.Deployment, &params, &s.State, &s.Error, &s.StartedAt, &s.EndedAt); err != nil {
-			return nil, err
-		}
-		s.Params = json.RawMessage(params)
-		out = append(out, s)
+	for _, r := range rows {
+		out = append(out, sessionInfo(r))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // PushSessionInput stores a frame a person sent to a session. Only the
@@ -168,17 +150,19 @@ func (e *Engine) PushSessionInput(id, actor, body string) error {
 		return fmt.Errorf("%w: the session has ended", ErrConflict)
 	}
 	key := id + ".in"
-	var next int64
 	unlock := e.writeLock()
 	defer unlock()
-	if err := e.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM inspect_chunks WHERE request_id = ?`, key).Scan(&next); err != nil {
+	next, err := store.ChunkNextSeq(accessDB{e.db}, key)
+	if err != nil {
 		return err
 	}
 	if next > MaxInputFrames {
 		return fmt.Errorf("%w: the session has been sent its limit of input", ErrConflict)
 	}
-	_, err = e.db.Exec(`INSERT INTO inspect_chunks(request_id, seq, body, created_at) VALUES(?,?,?,?)`, key, next, body, e.now().UnixMilli())
+	now := e.now().UnixMilli()
+	err = store.ChunkInsert(accessDB{e.db}, key, next, body, now)
 	if err == nil {
+		store.RequestSeen(accessDB{e.db}, id, now) // someone is there: the runner keeps the session open
 		e.notify()
 	}
 	return err
@@ -197,19 +181,13 @@ func (e *Engine) TakeSessionInput(ctx context.Context, targets []string, id stri
 			return nil, true, nil
 		}
 		ch := e.waitChan()
-		rows, err := e.db.Query(`SELECT seq, body FROM inspect_chunks WHERE request_id = ? AND seq > ? ORDER BY seq LIMIT 100`, id+".in", after)
+		rows, err := store.ChunksAfter(accessDB{e.db}, id+".in", after, 100)
 		if err != nil {
 			return nil, false, err
 		}
-		for rows.Next() {
-			var c InspectChunkRow
-			if err := rows.Scan(&c.Seq, &c.Body); err != nil {
-				_ = rows.Close()
-				return nil, false, err
-			}
-			frames = append(frames, c)
+		for _, c := range rows {
+			frames = append(frames, InspectChunkRow{Seq: c.Seq, Body: c.Body})
 		}
-		_ = rows.Close()
 		if len(frames) > 0 {
 			return frames, false, nil
 		}
@@ -232,14 +210,56 @@ func (e *Engine) TakeSessionInput(ctx context.Context, targets []string, id stri
 	}
 }
 
+// RecordingKey is where a session's recording is kept: by the month the
+// session started.
+func RecordingKey(sessionID string, startedAt int64) string {
+	return RecordingPrefix + time.UnixMilli(startedAt).UTC().Format("2006-01") + "/" + sessionID + ".cast"
+}
+
+// ClaimSessionEnd says whether this caller is the one to write down a
+// session's end: of all servers and watchers that notice it, one wins.
+func (e *Engine) ClaimSessionEnd(id string) bool {
+	unlock := e.writeLock()
+	defer unlock()
+	return store.ChunkInsert(accessDB{e.db}, id+".end", 1, "", e.now().UnixMilli()) == nil
+}
+
+// SessionChunk is a piece of a session's output with the time it arrived.
+type SessionChunk struct {
+	At   int64 // Unix ms
+	Body string
+}
+
+// SessionOutput reads a session's output back, oldest first, for its
+// recording.
+func (e *Engine) SessionOutput(id string, limit int) ([]SessionChunk, error) {
+	rows, err := store.ChunksAfter(accessDB{e.db}, id, 0, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SessionChunk, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, SessionChunk{At: c.At, Body: c.Body})
+	}
+	return out, nil
+}
+
+// SessionOutputSeq is the sequence number of the latest output chunk.
+func (e *Engine) SessionOutputSeq(id string) (int64, error) {
+	return store.ChunkLastSeq(accessDB{e.db}, id)
+}
+
+// RecordingAvailable says whether this server can keep recordings.
+func (e *Engine) RecordingAvailable() bool { return e.arts.Store != nil }
+
 // PutAccessRecording keeps a session's recording in the blob store and
 // returns its key. It fails when this server keeps no artifacts.
-func (e *Engine) PutAccessRecording(ctx context.Context, sessionID string, data []byte) (string, error) {
+func (e *Engine) PutAccessRecording(ctx context.Context, sessionID string, startedAt int64, data []byte) (string, error) {
 	store, err := e.storeOrErr()
 	if err != nil {
 		return "", err
 	}
-	key := RecordingPrefix + e.now().UTC().Format("2006-01") + "/" + sessionID + ".cast"
+	key := RecordingKey(sessionID, startedAt)
 	if err := blobstore.ValidateKey(key); err != nil {
 		return "", err
 	}

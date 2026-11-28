@@ -133,3 +133,19 @@ func (t *Tree) Describe(p DescribeParams) (string, error) {
 	}
 	return b.String(), nil
 }
+
+// PodNamed returns one pod of the tree by name or id: a pod outside the
+// release's tree is never reached.
+func (t *Tree) PodNamed(name string) (*Node, error) {
+	if name == "" {
+		return nil, fmt.Errorf("say which pod")
+	}
+	pods, _, err := t.podsOf(LogSpec{Pod: name})
+	if err != nil {
+		return nil, err
+	}
+	if len(pods) == 0 {
+		return nil, ErrNotInRelease
+	}
+	return pods[0], nil
+}
