@@ -12,18 +12,19 @@ import {
   ListBody, ListHeader, ListRows, ListToolbar, Pager, RowMenu, paginate, useListView,
   type EmptyCopy, type ListColumn, type ListFilter, type ListRow, type MenuEntry,
 } from "../kit/list";
-import { navigate } from "../router";
+import { navigate, onLink } from "../router";
 import { projectsApi } from "../projectsApi";
 import { repoListApi, rowFavorite, rowHref, rowName, type RepoRow } from "../repoListApi";
 import {
   applyFilters, distinct, hasMembership, homeOf, hostLabel, inProject, isShared, GLOBAL_TABS, PAGE_SIZE, PROJECT_TABS, readVisited, rowState, SORTS,
 } from "../repoListLogic";
-import { RepoAssignDialog } from "./RepoAssign";
 import { useHosting } from "./SshKeys";
 import { terms } from "../terms";
 import "../styles/repolist.css";
 
 const SORT_IDS = SORTS.map((s) => s.id);
+/** Where a repository is filed under a Project: the page that moves them, for people who may manage Projects. */
+const ORGANIZE = "/units/organize";
 const FILTERS = ["project", "host", "language"] as const;
 
 /** The Repositories: one page with two ways in. From the sidebar it lists every Repository the person may see; under
@@ -38,7 +39,6 @@ export function RepoListPage({ unit }: { unit?: string }) {
   const inventory = useLoad(loadProjects);
   const [starred, setStarred] = useState<Record<string, boolean>>({});
   const [creating, setCreating] = useState(false);
-  const [assigning, setAssigning] = useState<RepoRow | null>(null);
   const [error, setError] = useState<unknown>(null);
   const visited = useMemo(() => readVisited(), []);
   const T = (s: string) => terms().say(s);
@@ -115,12 +115,12 @@ export function RepoListPage({ unit }: { unit?: string }) {
         </>
         : <>
           <span className="rl-tag">No Project</span>
-          {canAssign && <button type="button" className="rl-assign" aria-label={`Assign ${name} to a Project`} onClick={() => setAssigning(r)}>Assign</button>}
+          {canAssign && <a href={ORGANIZE} onClick={onLink} className="rl-assign" aria-label={`Assign ${name} to a Project`}>Assign</a>}
         </>;
     const entries: MenuEntry[] = [
       { id: "open", label: "Open", onChoose: go(rowHref(r)) },
       ...(r.path ? [{ id: "settings", label: "Settings", onChoose: go(`${rowHref(r)}/settings`) }] : []),
-      ...(canAssign && !r.project ? [{ id: "assign", label: "Assign to a Project", onChoose: () => setAssigning(r) }] : []),
+      ...(canAssign && !r.project ? [{ id: "assign", label: "Assign to a Project", onChoose: go(ORGANIZE) }] : []),
       { id: "star", label: r.starred ? "Stop following" : "Follow", onChoose: () => star(r) },
     ];
     return {
@@ -152,19 +152,21 @@ export function RepoListPage({ unit }: { unit?: string }) {
     { id: "status", header: "Status", width: "1.1fr" },
   ];
 
-  const none: EmptyCopy = unit
-    ? { title: `No repositories in ${unit} yet`, body: "Assign repositories to this Project by hand or by rule, and they are listed here.", action: <LinkButton href={`/units/${encodeURIComponent(unit)}?assign=repository`} kind="pri">Assign repositories</LinkButton> }
-    : { title: "No repositories yet", body: "Connect a Git host, import repositories or make a new one, and it is listed here.", action: admin ? <LinkButton href="/settings/connections" kind="pri">Connect a Git host</LinkButton> : <LinkButton href="/projects/new" kind="pri">Add a repository</LinkButton> };
-  const emptyTab: Record<string, EmptyCopy> = {
-    all: none,
-    mine: { title: "None of these are yours yet", body: "Repositories you own or start Flights on are listed here." },
-    starred: { title: "You have not starred a repository", body: "Star one with the ☆ in its row and it is listed here." },
-    visited: { title: "You have not opened a repository lately", body: "The ones you open are listed here, newest first. This list is kept in this browser only, so another browser or device starts empty." },
-    unassigned: { title: "Every repository has a Project", body: "A repository that no Project holds is listed here, so you can assign it." },
-    home: { title: "No repository is at home here", body: "A repository whose home is this Project is listed here." },
-    shared: { title: "Nothing is shared into this Project", body: "A repository from another Project that this one uses is listed here." },
-    failing: { title: "Nothing is failing", body: "A repository whose last Flight failed is listed here." },
+  const EMPTY: Record<string, string[]> = {
+    mine: ["None are yours yet", "Repositories you own or start Flights on are listed here."],
+    starred: ["No stars yet", "Star one with the ☆ in its row."],
+    visited: ["Nothing opened lately", "The ones you open are listed here, newest first. Kept in this browser only: another browser starts empty."],
+    unassigned: ["Every repository has a Project", "One that no Project holds is listed here."],
+    home: ["None at home here", "A repository whose home is this Project is listed here."],
+    shared: ["Nothing shared in", "A repository from another Project that this one uses is listed here."],
+    failing: ["Nothing is failing", "A repository whose last Flight failed is listed here."],
   };
+  const [title, text] = EMPTY[view.tab] ?? [];
+  const empty: EmptyCopy = title
+    ? { title, body: text }
+    : unit
+      ? { title: `No repositories in ${unit} yet`, body: "Assign repositories to this Project by hand or by rule.", action: primary }
+      : { title: "No repositories yet", body: "Connect a Git host, import repositories or make a new one, and it is listed here.", action: primary };
   const searched = view.q !== "" || Object.values(view.filters).some((v) => v !== "");
 
   return (
@@ -179,13 +181,12 @@ export function RepoListPage({ unit }: { unit?: string }) {
         q={view.q} onQ={view.setQ} filters={filters} onFilter={view.setFilter} sorts={SORTS.map((s) => ({ id: s.id, label: s.label }))} sort={view.sort} onSort={view.setSort} />
       <div role="tabpanel" aria-labelledby={`tab-${view.tab}`}>
         <ListBody noun="repositories" loading={rows.loading} error={rows.error} onRetry={rows.reload} count={shown.length} narrowed={searched} onClear={view.clear}
-          empty={emptyTab[view.tab] ?? none}>
+          empty={empty}>
           <ListRows label="Repositories" nameHeader="Repository" columns={columns} rows={page.slice.map(body)} />
         </ListBody>
       </div>
       {rows.data && <Pager noun="repositories" at={page.at} pages={page.pages} from={page.from} to={page.to} total={page.total} onPage={view.setPage} />}
       {creating && <NewRepository onClose={() => setCreating(false)} onMade={(path) => { setCreating(false); navigate(`/repositories/${path}`); }} />}
-      {assigning && <RepoAssignDialog row={assigning} projects={inventory.data?.projects ?? []} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); rows.reload(); }} />}
     </div>
   );
 }

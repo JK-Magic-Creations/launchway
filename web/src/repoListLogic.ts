@@ -34,8 +34,8 @@ export function hostLabel(host: string): string {
   const h = host.trim().toLowerCase();
   if (!h) return "";
   if (h === "launchway" || (typeof location !== "undefined" && (h === location.host.toLowerCase() || h === location.hostname.toLowerCase()))) return "Hosted here";
-  const known: Record<string, string> = { "github.com": "GitHub", "gitlab.com": "GitLab", "bitbucket.org": "Bitbucket", "codeberg.org": "Codeberg" };
-  return known[h.replace(/^www\./, "")] ?? h.replace(/^www\./, "");
+  const name = { "github.com": "GitHub", "gitlab.com": "GitLab", "bitbucket.org": "Bitbucket" }[h.replace(/^www\./, "")];
+  return name ?? h.replace(/^www\./, "");
 }
 
 export const failing = (r: RepoRow) => rowStatus(r).state === "bad";

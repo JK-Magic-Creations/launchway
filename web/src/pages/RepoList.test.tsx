@@ -124,22 +124,13 @@ describe("the Repositories list, what a row says", () => {
     expect(within(list).getByText("No Project")).toBeTruthy();
     expect(within(list).queryByRole("button", { name: /Assign/ })).toBeNull();
   });
-  it("offers Assign on a row with no Project when the person may manage Projects, and assigns the inventory's component", async () => {
-    inventory = { projects: [{ name: "pay", display_name: "Payments API" }], connection: { provider: "" }, may_manage: true };
+  it("offers Assign on a row with no Project, as a link to where repositories are filed, when the person may manage Projects", async () => {
+    inventory = { projects: [], connection: { provider: "" }, may_manage: true };
     history.replaceState(null, "", "/repositories");
-    const f = globalThis.fetch as ReturnType<typeof vi.fn>;
-    const inner = f.getMockImplementation()! as (url: string, init?: RequestInit) => Promise<Response>;
-    f.mockImplementation(async (url: string, init?: RequestInit) => {
-      const u = new URL(url, "http://x");
-      if (u.pathname === "/api/v1/inventory/components" && (init?.method ?? "GET") === "GET") return new Response(JSON.stringify({ components: [{ id: "c1", kind: "repository", name: "demo/scratch", ref: "demo/scratch", source: "x", projects: [], allowed_environments: [] }] }), { status: 200, headers: { "Content-Type": "application/json" } });
-      if (u.pathname === "/api/v1/inventory/components/c1/assign") { calls.push({ url: u.pathname, method: "POST", body: init?.body as string }); return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }); }
-      return inner(url, init);
-    });
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Assign demo/scratch to a Project" }));
-    fireEvent.change(await screen.findByLabelText("Project", { selector: "select[required]" }), { target: { value: "pay" } });
-    fireEvent.click(screen.getByRole("button", { name: "Assign" }));
-    await waitFor(() => expect(calls.find((c) => c.url === "/api/v1/inventory/components/c1/assign")?.body).toBe(JSON.stringify({ project: "pay", home: false })));
+    await screen.findByRole("table", { name: "Repositories" });
+    await screen.findByRole("table", { name: "Repositories" });
+    expect(await screen.findByRole("link", { name: "Assign demo/scratch to a Project" })).toHaveAttribute("href", "/units/organize");
   });
   it("shows the pull request count as a link to the repository's pull requests, and the row menu", async () => {
     history.replaceState(null, "", "/repositories");
@@ -171,7 +162,7 @@ describe("the Repositories list, its states", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear the filters" }));
     await screen.findByRole("table", { name: "Repositories" });
     fireEvent.click(screen.getByRole("tab", { name: "Last visited" }));
-    expect(await screen.findByText(/kept in this browser only/)).toBeTruthy();
+    expect(await screen.findByText(/Kept in this browser only/)).toBeTruthy();
     expect(location.search).toBe("?tab=visited");
   });
   it("shows an error with a retry when the list cannot be read", async () => {

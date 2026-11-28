@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Tabs } from "../Tabs";
 import { PageHead, EmptyState } from "../layout";
-import { Icon } from "../Icon";
 import { ActionMenu, type MenuEntry } from "../ActionMenu";
 import { pageNumbers } from "./view";
 import "./list.css";
@@ -55,9 +54,8 @@ export function ListToolbar({ noun, tabs, tab, onTab, q, onQ, filters, onFilter,
       )}
       <div className="lk-controls">
         <label className="lk-find">
-          <Icon name="search" size="s" />
           <input ref={find} type="search" aria-label={`Filter ${noun}`} placeholder={`Filter ${noun}`} aria-keyshortcuts="/" value={q} onChange={(e) => onQ(e.target.value)} />
-          <kbd aria-hidden="true">/</kbd>
+          <kbd>/</kbd>
         </label>
         <div className="lk-selects">
           {shownFilters.map((f) => (
@@ -126,50 +124,34 @@ export function ListRows({ label, nameHeader, columns, rows }: { label: string; 
 
 // ---- loading, error, empty ----
 
-/** Stand-in rows while the first read is out. */
-export function ListSkeleton({ noun }: { noun: string }) {
-  return (
-    <div className="lk-skeleton" role="status" aria-busy="true">
-      <span className="visually-hidden">Loading {noun}…</span>
-      {[0, 1, 2, 3, 4].map((i) => <div key={i} className="lk-sk-row" aria-hidden="true"><i /><span /><span /></div>)}
-    </div>
-  );
-}
-
-/** What went wrong, in words, and the way to try again. */
-export function ListError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  const text = error instanceof Error ? error.message : typeof error === "string" ? error : "The list could not be read.";
-  return (
-    <div className="lk-error" role="alert">
-      <Icon name="alert" /><span>{text}</span>
-      <button type="button" className="btn btn-sm" onClick={onRetry}>Try again</button>
-    </div>
-  );
-}
-
 export interface EmptyCopy { title: string; body?: ReactNode; action?: ReactNode }
 
-/** The one place a list decides what to show: rows, a skeleton, an error with retry, or an empty state.
- * Empty and narrowed ("nothing matches", with a way to clear) is told apart from empty and plain ("nothing here yet",
- * with the next step). `empty` may say something different for each tab. */
+/** The one place a list decides what to show: a skeleton while the first read is out, an error with a way to try again, an
+ * empty state, or the rows. Empty and narrowed by a search or a filter ("nothing matches", with a way to clear) is told apart from
+ * empty and plain ("nothing here yet", with the next step); `empty` may say something different for each tab. A failed later
+ * read keeps the rows and adds the error above them. */
 export function ListBody({ noun, loading, error, onRetry, count, narrowed, onClear, empty, children }: {
   noun: string; loading: boolean; error: unknown; onRetry: () => void;
   /** How many rows there are to show (before paging). */
   count: number; narrowed: boolean; onClear: () => void;
   empty: EmptyCopy; children: ReactNode;
 }) {
-  if (loading && count === 0 && !error) return <ListSkeleton noun={noun} />;
-  if (error && count === 0) return <ListError error={error} onRetry={onRetry} />;
-  if (count === 0) {
-    return (
-      <div className="lk-empty">
-        {narrowed
-          ? <EmptyState title={`No ${noun} match`} action={<button type="button" className="btn" onClick={onClear}>Clear the filters</button>}>Change or clear the tab, the search or the filters to see more.</EmptyState>
-          : <EmptyState title={empty.title} action={empty.action}>{empty.body}</EmptyState>}
-      </div>
-    );
-  }
-  return <>{error ? <ListError error={error} onRetry={onRetry} /> : null}{children}</>;
+  if (loading && count === 0 && !error) return <div className="loading" role="status" aria-busy="true">Loading {noun}…</div>;
+  const oops = error ? (
+    <div className="lk-error" role="alert">
+      <span>{error instanceof Error ? error.message : "The list could not be read."}</span>
+      <button type="button" className="btn btn-sm" onClick={onRetry}>Try again</button>
+    </div>
+  ) : null;
+  if (count > 0) return <>{oops}{children}</>;
+  if (oops) return oops;
+  return (
+    <div className="lk-empty">
+      {narrowed
+        ? <EmptyState title={`No ${noun} match`} action={<button type="button" className="btn" onClick={onClear}>Clear the filters</button>}>Change or clear the search or the filters to see more.</EmptyState>
+        : <EmptyState title={empty.title} action={empty.action}>{empty.body}</EmptyState>}
+    </div>
+  );
 }
 
 // ---- pager ----

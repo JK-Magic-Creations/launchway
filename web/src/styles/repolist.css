@@ -1,7 +1,7 @@
 /* The Repositories list: the rows are the list kit's (kit/list); these are the tags and the star. */
 .rl-tag { display: inline-block; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; font-size: 11.5px; color: var(--ink-2); margin: 0 4px 2px 0; text-decoration: none; }
 .rl-tag.home { border-color: var(--signal); color: var(--signal-ink); }
-.rl-assign { background: none; border: 0; padding: 2px 4px; color: var(--signal-ink); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; border-radius: 4px; }
+.rl-assign { color: var(--signal-ink); font-size: 12.5px; text-decoration: underline; }
 .rl-star { background: none; border: 0; cursor: pointer; font-size: 18px; line-height: 1; color: var(--ink-3); border-radius: 6px; min-width: 32px; min-height: 32px; }
 .rl-star[aria-pressed="true"] { color: var(--warn); }
 
