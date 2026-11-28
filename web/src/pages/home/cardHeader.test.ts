@@ -9,9 +9,10 @@ describe("the header of a Home card", () => {
     expect(css).toMatch(/\.wh \{[^}]*flex-wrap: wrap/);
     expect(css).not.toMatch(/\.wscope \{[^}]*max-width: 11em/);
   });
-  it("gives a narrow card the same two-line header as every other narrow card", () => {
+  it("gives the title its own line only in a narrow card that has a scope select, and adds no blank band to the others", () => {
     expect(css).toMatch(/\.w \{ container: w \/ inline-size/);
-    expect(css).toMatch(/@container w \(max-width: [\d.]+rem\) \{ \.wh \{ min-height: [\d.]+rem;/);
+    expect(css).toMatch(/@container w \(max-width: [\d.]+rem\) \{ \.wh:has\(\.wscope\) h2 \{ flex-basis: 100%/);
+    expect(css).not.toMatch(/@container[^}]*min-height/);
   });
   it("lets a Needs you title take two lines instead of cutting it to one", () => {
     expect(css).toMatch(/\.wneeds \.wtx b \{[^}]*white-space: normal/);

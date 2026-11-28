@@ -132,7 +132,7 @@ describe("Home as a grid of widgets", () => {
     const user = userEvent.setup();
     forgetHome();
     const answer = homeFixture();
-    answer.needs = [{ key: "approval:run_2/approve", kind: "decision", tone: "warn", project: "shop-web", title: "Waiting for a decision: Release shop-web to production and tell the whole team about it afterwards", why: "Flight #1 of shop-web is paused until someone approves or rejects it.", do: "Review", since: 1000, href: "/runs/run_2?step=approve" }, ...answer.needs];
+    answer.needs = [{ key: "decision:run_2/approve", kind: "decision", tone: "warn", project: "shop-web", title: "Waiting for a decision: Release shop-web to production and tell the whole team about it afterwards", why: "Flight #1 of shop-web is paused until someone approves or rejects it.", do: "Review", since: 1000, href: "/runs/run_2?step=approve" }, ...answer.needs];
     const plain = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith("/api/v1/home") ? new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } }) : plain(input, init)));
     render(<Home me={me({ admin: false })} />);
@@ -154,6 +154,32 @@ describe("Home as a grid of widgets", () => {
     expect(within(row).queryByRole("menu")).toBeNull();
     expect(more).toHaveFocus();
     expect(await screen.findByText("2 things need you")).toBeInTheDocument();
+  });
+
+  it("keeps the header and the focus right when an entry is set aside", async () => {
+    const user = userEvent.setup();
+    forgetHome();
+    const answer = homeFixture();
+    answer.needs = [{ key: "decision:run_2/approve", kind: "decision", tone: "warn", project: "shop-web", title: "Release shop-web", why: "Paused.", do: "Review", since: 1000, href: "/runs/run_2" }, ...answer.needs];
+    const plain = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input), json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (path.startsWith("/api/v1/attention/dismiss")) { const key = JSON.parse(String(init?.body)).key; answer.needs = answer.needs.filter((n) => n.key !== key); return json({}); }
+      return path.startsWith("/api/v1/home") ? json(answer) : plain(input, init);
+    });
+    render(<Home me={me({ admin: false })} />);
+    expect(await screen.findByText("2 things need you")).toBeInTheDocument();
+    const needs = screen.getByRole("heading", { level: 2, name: /Needs you/ }).closest("section") as HTMLElement;
+    await user.click(within(needs).getAllByRole("button", { name: /^More for / })[0]);
+    await user.click(within(needs).getByRole("menuitem", { name: "Set aside" }));
+    // The header is read from the same answer as the card, so it follows at once, and focus lands on the next row's menu button.
+    expect(await screen.findByText("1 thing needs you")).toBeInTheDocument();
+    await waitFor(() => expect(within(needs).getByRole("button", { name: /^More for Flight #7/ })).toHaveFocus());
+    await user.click(within(needs).getByRole("button", { name: /^More for / }));
+    await user.click(within(needs).getByRole("menuitem", { name: "Set aside" }));
+    await waitFor(() => expect(within(needs).queryByRole("button", { name: /^More for / })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveFocus());
+    expect(await screen.findByText("Nothing needs you, and nothing is on its way.")).toBeInTheDocument();
   });
 
   it("says each status in the words of the rest of the UI, and each count in the right number", async () => {

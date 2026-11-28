@@ -5,6 +5,7 @@ import { useMe } from "../auth";
 import { Link } from "../components/ui";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useInstallation } from "../guided/facts";
+import { useLaunchLines } from "../guided/useLaunchLines";
 import { announce } from "../kit/announce";
 import { DivLoading, DivPage, PSub } from "../kit/bits";
 import { Dialog } from "../kit/Dialog";
@@ -15,7 +16,7 @@ import { terms } from "../terms";
 import { useHostedRepos } from "./hostedRepos";
 import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
 import { flushSave, queueSave } from "./home/saver";
-import { HomeSentence } from "./home/Sentence";
+import { homeSentence, onTheirWay, useNeeds } from "./home/needs";
 import { SettingsDialog } from "./home/SettingsDialog";
 import { Toasts } from "./home/toast";
 import { rendererOf } from "./home/widgets";
@@ -77,6 +78,12 @@ export function Home({ me }: { me: Me }) {
   const [over, setOver] = useState<string | null>(null);
   const focusId = useRef<string | null>(null);
 
+  // What the Needs you card lists, read once for the card and for the header sentence (the same scope and filters), so setting an entry aside changes both.
+  const needsItem = layout?.widgets.find((w) => baseId(w.id) === "needs");
+  const needsScope = layout && catalog ? (needsItem?.scope ?? catalog.widgets.find((d) => d.id === "needs")?.scopes?.[0] ?? "all") : null;
+  const lines = useLaunchLines(30);
+  const needs = useNeeds(needsScope, needsItem, me, now, lines);
+
   // The catalog and the person's arrangement; an administrator editing a role's default sees that role's.
   useEffect(() => {
     let live = true;
@@ -133,9 +140,8 @@ export function Home({ me }: { me: Me }) {
     } catch { setError("It could not be reset. Try again."); }
   };
   const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && rendererOf(w.id, baseId(w.id)) && (editing || !gone.has(w.id)));
-  // The header sentence counts what the Needs you card counts (the same scope and filters), and the changes the card of changes would show.
-  const needsItem = layout.widgets.find((w) => baseId(w.id) === "needs");
-  const sentence = <HomeSentence me={me} now={now} item={needsItem} scope={needsItem?.scope ?? catalog.widgets.find((d) => d.id === "needs")?.scopes?.[0] ?? "all"} />;
+  // The header counts what the Needs you card counts, and the changes the card of changes would show; until both answers are in, a calm general line.
+  const sentence = !needs.data || !lines ? "Here is what needs you, and what is on its way." : homeSentence(needs.total, onTheirWay(lines));
   const useShared = (project: string, mode: "adopt" | "follow") => {
     setBusy(true);
     dashboardApi.use(project, mode, role).then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); announce(mode === "adopt" ? "A copy of the shared layout is now yours." : "You are following the shared layout."); })
@@ -214,7 +220,7 @@ export function Home({ me }: { me: Me }) {
                 </div>
               )}
               <ErrorBoundary name={`The ${title.toLowerCase()} widget`} resetKey={item.id}>
-                {rendererOf(item.id, baseId(item.id))!({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g) })}
+                {rendererOf(item.id, baseId(item.id))!({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g), needs })}
               </ErrorBoundary>
               {editing && gone.has(item.id) && <p className="wmuted wgone">Nothing to show for you now, so this is hidden when you are done.</p>}
             </section>

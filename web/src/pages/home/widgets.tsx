@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Me, RunSummary } from "../../api";
 import { isCustom, type DashboardItem, type WidgetDef, type WidgetScope } from "../../api/dashboard";
 import { ago, count, duration, needLook } from "../../format";
@@ -20,7 +20,7 @@ import { announce } from "../../kit/announce";
 import { ActionMenu } from "../../kit/ActionMenu";
 import { Icon } from "../../kit/Icon";
 import { Card } from "./Card";
-import { useNeeds } from "./needs";
+import type { Needs as NeedsState } from "./needs";
 import { Clearances } from "./WaitingCards";
 import { CancelFlight, RerunFailed } from "./CardActions";
 import { Launches } from "./Launches";
@@ -38,6 +38,8 @@ export interface WidgetProps {
   onScope: (s: WidgetScope) => void;
   /** The widget has nothing to show for this person at all (no deliveries yet, setup done): the page leaves it out until it is being arranged. */
   onUnavailable: (gone: boolean) => void;
+  /** What the Needs you card lists, read once by the page (the header sentence counts the same). */
+  needs: NeedsState;
 }
 
 const scopeOf = (item: DashboardItem, def: WidgetDef): WidgetScope => item.scope ?? (def.scopes ?? [])[0] ?? "all";
@@ -60,13 +62,29 @@ function Row({ state, children, aside }: { state?: State; children: ReactNode; a
  * line already says it is a Clearance, so the title is the thing itself. */
 export const needTitle = (n: Pick<AttentionItem, "title" | "kind">): string => (n.kind === "decision" ? n.title.replace(/^Waiting for a decision: /, "") : n.title);
 
-export function Needs({ def, item, me, now, onScope }: WidgetProps) {
+export function Needs({ def, item, now, onScope, needs }: WidgetProps) {
   const scope = scopeOf(item, def);
-  const { data, error, reload, extra, list, setAside, total, view } = useNeeds(scope, item, me, now);
+  const { data, error, reload, extra, list, setAside, total, view } = needs;
   const [showSet, setShowSet] = useState(false);
+  // The row an action was made on is gone when the list is read again: focus goes to the menu button that took its place (the next row's, or the
+  // last one's), or to the card's heading when no row is left, never to the page.
+  const after = useRef<{ card: HTMLElement; at: number } | null>(null);
+  const shown = [...extra, ...list, ...(showSet ? setAside : [])].map((n) => n.key).join("|");
+  useEffect(() => {
+    const was = after.current;
+    if (!was) return;
+    after.current = null;
+    if (!was.card.isConnected) return;
+    const menus = was.card.querySelectorAll<HTMLElement>(".wmore-menu > button");
+    (menus[Math.min(was.at, menus.length - 1)] ?? was.card.querySelector<HTMLElement>("h2"))?.focus();
+  }, [shown]);
   if (error && !data) return <Card def={def} scope={scope} onScope={onScope}><Empty>This could not be loaded. It tries again in a moment.</Empty></Card>;
   // Set aside and snooze are personal: nothing changes for anyone else, and a newer failure brings the entry back by itself.
-  const act = async (fn: () => Promise<unknown>, said: string) => { await fn(); forgetHome(); announce(said); reload(); };
+  const act = async (fn: () => Promise<unknown>, said: string) => {
+    const card = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("section");
+    if (card) after.current = { card, at: [...card.querySelectorAll(".wmore-menu > button")].indexOf(document.activeElement as Element) };
+    await fn(); forgetHome(); announce(said); reload();
+  };
   const row = (n: AttentionItem, aside?: boolean) => (
     <Row key={n.key} state={n.tone === "bad" ? "bad" : "wait"} aside={<>
       <a className="btn btn-sm btn-primary" href={n.href} onClick={onLink}>{n.kind === "decision" ? "Review" : "See why"}</a>

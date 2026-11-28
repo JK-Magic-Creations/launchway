@@ -22,9 +22,10 @@ function homeOnce(view: "mine" | "all", background: boolean): Promise<HomeAnswer
 }
 
 /** The server's Home answer for a scope: "mine" asks for the person's own work; "team" and "all" for everything they can see (team is narrowed by inTeam). */
-export function useHomeAnswer(scope: WidgetScope): Loaded<HomeAnswer> {
+/** With enabled false nothing is asked (the page does not yet know which scope it wants). */
+export function useHomeAnswer(scope: WidgetScope, enabled = true): Loaded<HomeAnswer> {
   const view = scope === "mine" ? "mine" : "all";
-  const fn = useCallback((bg: boolean) => homeOnce(view, bg), [view]);
+  const fn = useCallback((bg: boolean) => (enabled ? homeOnce(view, bg) : new Promise<HomeAnswer>(() => undefined)), [view, enabled]);
   return useLoad<HomeAnswer>(fn, 10000, HOME_TOPICS);
 }
 

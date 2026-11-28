@@ -12,6 +12,17 @@ import { LearnLink } from "../learn/LearnLink";
 import type { Explainer } from "./explainer";
 import { BtnSm } from "../kit/bits";
 
+/** What each place in the sidebar is for, for the places whose tooltip says nothing (the sidebar's own hint is used for the rest). Here, in the Help
+ * column's chunk, so the first download does not carry it. */
+const here = (): Record<string, string> => ({
+  repositories: terms().say("The Git repositories Launchway reads, and their pipelines."),
+  work: "Issues, boards, backlogs and sprints.",
+  insights: "How delivery is going: speed and stability.",
+  library: "Ready-made templates and steps for pipelines.",
+  access: "People, groups, tokens and keys.",
+  settings: terms().say("{Runners}, rules, the words Launchway uses and the rest of the setup."),
+});
+
 /** Guide is the calm right-hand column: where you are, in plain words, and what you can do next. The
  * optional AI help shows only when a model is configured. */
 export function Guide({ ctx, path, explainer, onClose, focusOnOpen }: { ctx: Ctx; path: string; explainer: Explainer | null; onClose: () => void; focusOnOpen?: boolean }) {
@@ -26,6 +37,7 @@ export function Guide({ ctx, path, explainer, onClose, focusOnOpen }: { ctx: Ctx
     return () => el?.removeEventListener("keydown", key);
   }, [onClose]);
   const at = locate(path);
+  const where = here();
   const s = at ? section(at.info.section) : null;
   const coming = comingFor(path);
   const g = at ? guideFor(at.info.pattern.replace(":view", at.params.view ?? ""), s?.label ?? "Launchway", s?.promise ?? "") : guideFor("", "Not here", "This page does not exist.");
@@ -54,7 +66,7 @@ export function Guide({ ctx, path, explainer, onClose, focusOnOpen }: { ctx: Ctx
           <div className="eyebrow rail-h">Where things are</div>
           <div className="where">
             {visibleGroups(ctx).flatMap((g) => g.items).filter((x) => x.id !== "home").map((x) => (
-              <a key={x.id} href={x.href} onClick={onLink}><Icon name={x.icon} size="s" /><span><b>{x.label}</b>{x.hint}</span></a>
+              <a key={x.id} href={x.href} onClick={onLink}><Icon name={x.icon} size="s" /><span><b>{x.label}</b>{where[x.id] ?? x.hint}</span></a>
             ))}
           </div>
         </>

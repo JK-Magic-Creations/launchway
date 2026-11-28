@@ -3,16 +3,17 @@ import type { Me } from "../../api";
 import type { DashboardItem, WidgetScope } from "../../api/dashboard";
 import { useInstallation } from "../../guided/facts";
 import { needsYou } from "../../guided/needs";
-import { useLaunchLines } from "../../guided/useLaunchLines";
+import type { LaunchLineView } from "../../api/launch";
 import type { AttentionItem } from "../../organizeApi";
 import { byScope, customization, narrow, useHomeAnswer } from "./data";
 
 /** What the Needs you card lists, and the count it shows: the server's answer for the card's scope and filters, plus what only the browser
- * can read (an unhealthy application, a runner that does not answer). The Home sentence asks the same function, so the two never disagree. */
-export function useNeeds(scope: WidgetScope, item: Pick<DashboardItem, "settings"> | undefined, me: Me, now: number) {
-  const { data, error, reload } = useHomeAnswer(scope);
+ * can read (an unhealthy application, a runner that does not answer). Home reads it once and hands the result to the card and to the header sentence, so an entry set aside changes both. A null scope (not known yet) asks nothing. */
+export function useNeeds(scope: WidgetScope | null, item: Pick<DashboardItem, "settings"> | undefined, me: Me, now: number, loaded: LaunchLineView[] | null) {
+  const enabled = scope !== null;
+  scope ??= "all";
+  const { data, error, reload } = useHomeAnswer(scope, enabled);
   const inst = useInstallation();
-  const loaded = useLaunchLines();
   const extra = useMemo(() => {
     const lines = loaded ?? [];
     if (scope === "mine" && !me.admin) return [];
@@ -35,3 +36,5 @@ export function homeSentence(needs: number, onTheirWay: number): string {
 const IN_PROGRESS = new Set(["queued", "pending", "leased", "running", "waiting"]);
 /** The changes that are on their way: a Flight that has not finished. */
 export const onTheirWay = (lines: { status: string }[] | null): number => (lines ?? []).filter((l) => IN_PROGRESS.has(l.status)).length;
+
+export type Needs = ReturnType<typeof useNeeds>;
