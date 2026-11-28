@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 )
@@ -20,14 +21,39 @@ func (i *Inventory) Connection(sc Scope) (Connection, error) {
 	return c, err
 }
 
-// SaveConnection replaces the connection's provider and settings; the sync outcome is kept.
-func (i *Inventory) SaveConnection(sc Scope, c Connection) error {
+// SaveConnection replaces the connection's provider and settings; the sync outcome is kept. With secret (JSON) the
+// credentials are sealed here, bound to the Base's row, and replace the ones kept; with none the kept ones stay.
+func (i *Inventory) SaveConnection(ctx context.Context, sc Scope, c Connection, secret []byte, seal AdapterSealer) error {
+	sealed := ""
+	if len(secret) > 0 {
+		var err error
+		if sealed, err = seal.Seal(ctx, string(sc.id), secret); err != nil {
+			return err
+		}
+	}
 	return i.env.Do(sc, true, func(q *Q) error {
+		if sealed == "" {
+			res, err := q.Exec(`UPDATE cmdb_connection SET provider = ?, config = ?, updated_at = ?, updated_by = ? WHERE base_id = ?`, c.Provider, c.Config, c.UpdatedAt, c.UpdatedBy, q.Base())
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				return nil
+			}
+		}
 		_, err := q.Exec(`INSERT INTO cmdb_connection(base_id, provider, config, config_sealed, updated_at, updated_by) VALUES(?,?,?,?,?,?)
 			ON CONFLICT (base_id) DO UPDATE SET provider = excluded.provider, config = excluded.config, config_sealed = excluded.config_sealed, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-			q.Base(), c.Provider, c.Config, c.ConfigSealed, c.UpdatedAt, c.UpdatedBy)
+			q.Base(), c.Provider, c.Config, sealed, c.UpdatedAt, c.UpdatedBy)
 		return err
 	})
+}
+
+// ConnectionSecret opens the connection's credentials (nil when none are kept).
+func (i *Inventory) ConnectionSecret(ctx context.Context, sc Scope, c Connection, seal AdapterSealer) ([]byte, error) {
+	if c.ConfigSealed == "" {
+		return nil, nil
+	}
+	return seal.Open(ctx, string(sc.id), c.ConfigSealed)
 }
 
 // RecordSync stores what the last sync did.
@@ -50,7 +76,7 @@ func (i *Inventory) RecordSync(sc Scope, at int64, status, errText, counts strin
 // are brought up to date.
 func (i *Inventory) AddConflict(sc Scope, c Conflict) error {
 	return i.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`UPDATE cmdb_conflicts SET ours = ?, theirs = ? WHERE base_id = ? AND entity = ? AND key = ? AND field = ? AND resolved_at = 0`,
+		res, err := q.Exec(`UPDATE cmdb_conflicts SET ours = ?, theirs = ? WHERE base_id = ? AND entity = ? AND subject = ? AND field = ? AND resolved_at = 0`,
 			c.Ours, c.Theirs, q.Base(), c.Entity, c.Key, c.Field)
 		if err != nil {
 			return err
@@ -58,7 +84,7 @@ func (i *Inventory) AddConflict(sc Scope, c Conflict) error {
 		if n, _ := res.RowsAffected(); n > 0 {
 			return nil
 		}
-		_, err = q.Exec(`INSERT INTO cmdb_conflicts(base_id, id, entity, key, field, ours, theirs, found_at, resolved_at) VALUES(?,?,?,?,?,?,?,?,0)`,
+		_, err = q.Exec(`INSERT INTO cmdb_conflicts(base_id, id, entity, subject, field, ours, theirs, found_at, resolved_at) VALUES(?,?,?,?,?,?,?,?,0)`,
 			q.Base(), c.ID, c.Entity, c.Key, c.Field, c.Ours, c.Theirs, c.FoundAt)
 		return err
 	})
@@ -68,7 +94,7 @@ func (i *Inventory) AddConflict(sc Scope, c Conflict) error {
 func (i *Inventory) Conflicts(sc Scope, open bool) ([]Conflict, error) {
 	out := []Conflict{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		query := `SELECT id, entity, key, field, ours, theirs, found_at, resolved_at FROM cmdb_conflicts WHERE base_id = ?`
+		query := `SELECT id, entity, subject, field, ours, theirs, found_at, resolved_at FROM cmdb_conflicts WHERE base_id = ?`
 		if open {
 			query += ` AND resolved_at = 0`
 		}

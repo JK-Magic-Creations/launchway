@@ -20,6 +20,17 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
+// fakeSealer stands for the root key: it only marks what it has sealed.
+type fakeSealer struct{}
+
+func (fakeSealer) Seal(_ context.Context, row string, plain []byte) (string, error) {
+	return "sealed:" + row + ":" + string(plain), nil
+}
+
+func (fakeSealer) Open(_ context.Context, row, stored string) ([]byte, error) {
+	return []byte(strings.TrimPrefix(stored, "sealed:"+row+":")), nil
+}
+
 type fakeSources struct {
 	flights []FlightInfo
 	images  []string
@@ -236,9 +247,15 @@ func connectSN(t *testing.T, m *Manager, f *fakeSN, extra string) {
 	if err := CheckConnection(KindServiceNow, []byte(cfg), []byte(sec)); err != nil {
 		t.Fatal(err)
 	}
-	_ = m.Store.SaveConnection(m.Scope, store.Connection{Provider: KindServiceNow, Config: cfg, ConfigSealed: sec})
-	m.Provider = func(_ context.Context, c store.Connection) (Provider, error) {
-		return NewProvider(c.Provider, []byte(c.Config), []byte(c.ConfigSealed), f.srv.Client(), nil)
+	if err := m.Store.SaveConnection(context.Background(), m.Scope, store.Connection{Provider: KindServiceNow, Config: cfg}, []byte(sec), fakeSealer{}); err != nil {
+		t.Fatal(err)
+	}
+	m.Provider = func(ctx context.Context, c store.Connection) (Provider, error) {
+		secret, err := m.Store.ConnectionSecret(ctx, m.Scope, c, fakeSealer{})
+		if err != nil {
+			return nil, err
+		}
+		return NewProvider(c.Provider, []byte(c.Config), secret, f.srv.Client(), nil)
 	}
 }
 

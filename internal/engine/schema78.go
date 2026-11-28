@@ -38,7 +38,7 @@ CREATE TABLE cmdb_conflicts (
   base_id     TEXT    NOT NULL,
   id          TEXT    NOT NULL,
   entity      TEXT    NOT NULL,
-  key         TEXT    NOT NULL,
+  subject     TEXT    NOT NULL,
   field       TEXT    NOT NULL,
   ours        TEXT    NOT NULL DEFAULT '',
   theirs      TEXT    NOT NULL DEFAULT '',
@@ -46,5 +46,5 @@ CREATE TABLE cmdb_conflicts (
   resolved_at {{BIG}} NOT NULL DEFAULT 0,
   PRIMARY KEY (base_id, id)
 );
-CREATE UNIQUE INDEX cmdb_conflicts_what ON cmdb_conflicts(base_id, entity, key, field, resolved_at);
+CREATE UNIQUE INDEX cmdb_conflicts_what ON cmdb_conflicts(base_id, entity, subject, field, resolved_at);
 `}
