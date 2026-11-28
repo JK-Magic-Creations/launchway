@@ -16,6 +16,7 @@ import { useHostedRepos } from "./hostedRepos";
 import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
 import { flushSave, queueSave } from "./home/saver";
 import { SettingsDialog } from "./home/SettingsDialog";
+import { Toasts } from "./home/toast";
 import { RENDERERS } from "./home/widgets";
 import "./home/home.css";
 
@@ -198,6 +199,7 @@ export function Home({ me }: { me: Me }) {
         })}
       </div>
 
+      <Toasts />
       {editId && (() => {
         const it = layout.widgets.find((w) => w.id === editId);
         const d = it && defs.get(baseId(it.id));

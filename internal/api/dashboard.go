@@ -60,6 +60,7 @@ var DashboardCatalog = withSettings([]WidgetDef{
 	{ID: "running", View: "list", Title: "{Runs} in the air", Summary: "{Runs} that are running or waiting, with their progress.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home"},
 	{ID: "failed", View: "list", Title: "Failed {runs}", Summary: "{Runs} that failed and are not being retried.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/runs"},
 	{ID: "changes", View: "line-of-changes", Title: "Changes on their way", Summary: "The three most relevant changes: waiting on me, then failed, then furthest along.", Sizes: []string{"l"}, Scopes: allScopes, Source: "GET /api/v1/launch-lines"},
+	{ID: "launches", View: "list", Title: "Latest {Deploys}", Summary: "The latest {Deploys}, each with its {environment} and version, and a way back where one is offered.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/deployments"},
 	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "Deployments a week, lead time and change failure rate.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights"},
 	{ID: "projects", View: "table", Title: "My {units}", Summary: "The {units} of {projects} with their health.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Tall: true},
 	{ID: "security", View: "number", Title: "Security findings", Summary: "Findings of the latest run of each pipeline, by severity.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/projects"},

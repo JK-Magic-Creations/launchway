@@ -17,6 +17,8 @@ import { organizeApi, type AttentionItem } from "../../organizeApi";
 import { announce } from "../../kit/announce";
 import { Card } from "./Card";
 import { Clearances } from "./Clearances";
+import { CancelFlight, RerunFailed } from "./CardActions";
+import { Launches } from "./Launches";
 import { byScope, forgetHome, inTeam, useHomeAnswer } from "./data";
 
 const HomeWork = lazy(() => import("../../work/HomeWork"));
@@ -111,7 +113,7 @@ export function Running({ def, item, me, now, onScope }: WidgetProps) {
             const pct = progress(byId.get(r.id));
             const queued = r.status === "queued";
             return (
-              <Row key={r.id} state={r.waiting ? "wait" : queued ? "hold" : "run"}>
+              <Row key={r.id} state={r.waiting ? "wait" : queued ? "hold" : "run"} aside={<CancelFlight id={r.id} project={r.project} number={r.number} me={me} />}>
                 <a href={`/runs/${r.id}`} onClick={onLink}><b>{r.project} #{r.number}</b></a>
                 <span className="wmuted">{r.waiting ? "waiting for a decision" : queued ? terms().say("waiting for a {runner}") : r.step ? `step ${r.step}` : "starting"} · {duration(now - (r.started_at || r.created_at))}</span>
                 {!queued && <div className="wbar" role="progressbar" aria-label={`${r.project} #${r.number} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: pct + "%" }} /></div>}
@@ -134,7 +136,7 @@ export function Failed({ def, item, me, now, onScope }: WidgetProps) {
     <Card def={def} count={data ? list.length : null} scope={scope} onScope={onScope} href="/activity?attention=needs">
       {!data ? <Loading /> : list.length === 0 ? <Empty>Nothing has failed.</Empty> : (
         <ul className="wlist">{list.slice(0, 6).map((n) => (
-          <Row key={n.key} state="bad"><a href={n.href} onClick={onLink}><b>{n.project}{n.run_number ? ` #${n.run_number}` : ""}</b></a><span className="wmuted">{n.branch ?? ""} · {ago(n.since, now)}</span></Row>
+          <Row key={n.key} state="bad" aside={n.run_id ? <RerunFailed id={n.run_id} project={n.project} number={n.run_number ?? 0} me={me} /> : undefined}><a href={n.href} onClick={onLink}><b>{n.project}{n.run_number ? ` #${n.run_number}` : ""}</b></a><span className="wmuted">{n.branch ?? ""} · {ago(n.since, now)}</span></Row>
         ))}</ul>
       )}
     </Card>
@@ -371,6 +373,6 @@ export function WorkItems({ def, onScope }: WidgetProps) {
 /** The body of each widget of the shipped catalog, by its id. A widget the page does not know is not drawn. */
 export const RENDERERS: Record<string, (p: WidgetProps) => ReactNode> = {
   needs: (p) => <Needs {...p} />, clearances: (p) => <Clearances {...p} />, running: (p) => <Running {...p} />, failed: (p) => <Failed {...p} />,
-  changes: (p) => <Changes {...p} />, metrics: (p) => <Metrics {...p} />, projects: (p) => <Projects {...p} />, security: (p) => <Security {...p} />,
+  changes: (p) => <Changes {...p} />, launches: (p) => <Launches {...p} />, metrics: (p) => <Metrics {...p} />, projects: (p) => <Projects {...p} />, security: (p) => <Security {...p} />,
   queue: (p) => <Queue {...p} />, work: (p) => <WorkItems {...p} />, note: (p) => <Note {...p} />, pinned: (p) => <Pinned {...p} />, project: (p) => <OneProject {...p} />, prs: (p) => <PullRequests {...p} />, activity: (p) => <Activity {...p} />, setup: (p) => <Setup {...p} />,
 };
