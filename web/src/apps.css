@@ -1,0 +1,27 @@
+/* Applications: the list of a Project's applications against environments, and one application's page. Colors come from the design tokens. */
+.ap-page { display: flex; flex-direction: column; gap: 16px; }
+.ap-tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.ap-tools label { display: inline-flex; gap: 6px; align-items: center; }
+.ap-matrix { width: 100%; border-collapse: collapse; }
+.ap-matrix th, .ap-matrix td { padding: 8px 12px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+.ap-matrix thead th { border-top: 0; color: var(--faint); font-weight: 600; }
+.ap-name { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.ap-runtime { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); font-weight: 400; font-size: 0.875rem; }
+.ap-cell { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.ap-cell .mono { overflow-wrap: anywhere; }
+.ap-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.ap-env { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.ap-env select { min-width: 12rem; }
+.ap-prod { color: var(--warn); font-weight: 600; }
+.ap-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.ap-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ap-why { margin: 4px 0 0; color: var(--faint); font-size: 0.875rem; max-width: 60ch; }
+.ap-rule { padding: 8px 12px; border: 1px solid var(--warn); border-radius: var(--r2); }
+.ap-term { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r2); padding: 4px; min-height: 20rem; }
+.ap-term-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 8px; }
+.ap-modal { width: min(60rem, 96vw); max-height: 92vh; overflow: auto; }
+.ap-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, monospace); font-size: 0.8125rem; max-height: 60vh; overflow: auto; margin: 0; padding: 12px 16px; }
+.ap-diff-different td { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.ap-diff-only-left td, .ap-diff-only-right td { background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.ap-form { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
+@media (max-width: 800px) { .ap-split { grid-template-columns: 1fr; } }

@@ -202,6 +202,12 @@ const togglesCrumb = (p: Record<string, string>): Crumb => ({ label: terms().say
 const projectSub = (sub: string, title: string, label: string) =>
   page(`/projects/:name/${sub}`, "pipelines", undefined, (p) => `${terms().say(title)} of ${p.name}`, (p) => [projectCrumb(p), { label: terms().say(label) }]);
 
+/** A page under a Project: its title, and the trail back through the Projects and the Project. */
+const ACCESS: Crumb = { label: "People and access", href: "/settings/access" };
+const unitSub = (sub: string, section: SectionId, label: string, title?: (p: Record<string, string>) => string, tail?: (p: Record<string, string>) => Crumb[]) =>
+  page(`/units/:name/${sub}`, section, undefined, title ?? ((p) => `${label} of ${p.name}`),
+    (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, ...(tail ? tail(p) : [{ label }])]);
+
 const repo = (p: Record<string, string>) => p.owner + "/" + p.name;
 const repoHref = (p: Record<string, string>) => `/repositories/${enc(p.owner)}/${enc(p.name)}`;
 /** The Launch a run page shows (?launch=), if any: the trail then reads Sorties › Sortie › Launch. */
@@ -233,16 +239,14 @@ export const PAGES: PageInfo[] = [
   page("/units", "home", undefined, () => terms().say("{Units}"), () => [{ label: terms().say("{Units}") }]),
   page("/units/new", "home", undefined, () => terms().say("Add a {unit}"), () => [{ label: terms().say("{Units}"), href: "/units" }, { label: terms().say("Add a {unit}") }]),
   page("/units/:name", "home", undefined, (p) => terms().say(`{Unit} ${p.name}`), (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name }]),
-  page("/units/:name/pipelines", "pipelines", undefined, (p) => `Pipelines of ${p.name}`,
-    (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: "Pipelines" }]),
+  unitSub("pipelines", "pipelines", "Pipelines"),
   page("/projects/:name/pipelines/:key", "pipelines", undefined, (p) => `Pipeline ${p.key} of ${p.name}`,
     (p) => [{ label: "Pipelines", href: "/pipelines" }, { label: `${p.name} / ${p.key === "_default" ? "pipeline" : p.key}` }]),
-  page("/units/:name/settings", "home", undefined, (p) => terms().say(`Settings of {unit} ${p.name}`),
-    (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: "Settings" }]),
-  page("/units/:name/insights", "home", undefined, (p) => `Insights of ${p.name}`,
-    (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: "Insights" }]),
-  page("/units/:name/repositories", "home", undefined, (p) => `Repositories of ${p.name}`,
-    (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: "Repositories" }]),
+  unitSub("settings", "home", "Settings", (p) => terms().say(`Settings of {unit} ${p.name}`)),
+  unitSub("applications", "home", "Applications"),
+  unitSub("applications/:repo/:service", "home", "", (p) => p.service, (p) => [{ label: "Applications", href: `/units/${enc(p.name)}/applications` }, { label: p.service }]),
+  unitSub("insights", "home", "Insights"),
+  unitSub("repositories", "home", "Repositories"),
   page("/units/:name/projects/new", "home", undefined, (p) => terms().say(`Add a {project} to ${p.name}`),
     (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name, href: `/units/${enc(p.name)}` }, { label: terms().say("Add a {project}") }]),
   page("/projects/:name", "projects", undefined, (p) => p.name, (p) => [{ label: p.name }]),
@@ -340,16 +344,18 @@ export const PAGES: PageInfo[] = [
   page("/settings/runners", "settings", "runners", () => terms().say("{Runners}"), () => [{ label: terms().say("{Runners}") }]),
   settingsPage("access", "People and access"),
   page("/settings/access/keys", "settings", "access", () => "Keys for scripts",
-    () => [{ label: "People and access", href: "/settings/access" }, { label: "Keys for scripts" }]),
+    () => [ACCESS, { label: "Keys for scripts" }]),
   page("/settings/access/ssh-keys", "settings", "access", () => "SSH keys",
-    () => [{ label: "People and access", href: "/settings/access" }, { label: "SSH keys" }]),
+    () => [ACCESS, { label: "SSH keys" }]),
   page("/settings/access/signing-keys", "settings", "access", () => "Signing keys",
-    () => [{ label: "People and access", href: "/settings/access" }, { label: "Signing keys" }]),
+    () => [ACCESS, { label: "Signing keys" }]),
+  page("/settings/access/workloads", "settings", "access", () => "Workload access",
+    () => [ACCESS, { label: "Workload access" }]),
   page("/settings/notifications", "settings", "access", () => "Notifications",
-    () => [{ label: "People and access", href: "/settings/access" }, { label: "Notifications" }]),
+    () => [ACCESS, { label: "Notifications" }]),
   page("/inbox", "home", undefined, () => "Inbox", () => [{ label: "Inbox" }]),
   page("/settings/access/agents", "settings", "access", () => "Connect an agent",
-    () => [{ label: "People and access", href: "/settings/access" }, { label: "Connect an agent" }]),
+    () => [ACCESS, { label: "Connect an agent" }]),
   page("/settings/approvals", "settings", "approvals", () => say("{Clearances}"), () => [{ label: say("{Clearances}") }]),
   settingsPage("standards", "{Standards}"),
   settingsPage("variables", "Variables"),
