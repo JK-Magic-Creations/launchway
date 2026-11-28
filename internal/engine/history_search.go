@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,6 +22,10 @@ const (
 	DefaultSearchHits   = 200
 	MaxSearchHits       = 1000
 	perRunHits          = 100
+	// maxSearchBytes and maxSearchTime end a search however few matches it has: the text it hands out, and how long it
+	// looks.
+	maxSearchBytes = 4 << 20
+	maxSearchTime  = 30 * time.Second
 )
 
 // LogSearch says what to look for and where.
@@ -73,6 +78,9 @@ func (e *Engine) SearchLogs(ctx context.Context, s LogSearch, fn func(LogHit) er
 		s.MaxMatches = DefaultSearchHits
 	}
 	s.MaxMatches = min(s.MaxMatches, MaxSearchHits)
+	ctx, cancel := context.WithTimeout(ctx, maxSearchTime)
+	defer cancel()
+	bytes := 0
 	runs, err := e.ListRuns(RunFilter{Project: s.Project, Branch: s.Branch, OnlyProjects: s.OnlyProjects, Limit: s.MaxRuns,
 		From: e.now().Add(-s.Window).UnixMilli()})
 	if err != nil {
@@ -80,15 +88,30 @@ func (e *Engine) SearchLogs(ctx context.Context, s LogSearch, fn func(LogHit) er
 	}
 	for _, r := range runs {
 		if err := ctx.Err(); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				res.Truncated = true
+				return res, nil
+			}
 			return res, err
 		}
 		res.Runs++
 		err := store.SearchRunLogs(ctx, e.Database(), r.ID, s.Query, min(perRunHits, s.MaxMatches-res.Matches), func(l store.BundleLog) error {
 			res.Matches++
+			if bytes += len(l.Text); bytes > maxSearchBytes {
+				res.Truncated = true
+				return errSearchFull
+			}
 			return fn(LogHit{Run: r.ID, Project: r.Project, Number: r.Number, Step: l.Step, Attempt: l.Attempt, Seq: l.Seq, At: l.At,
 				Stream: l.Stream, Text: l.Text})
 		})
+		if errors.Is(err, errSearchFull) {
+			return res, nil
+		}
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				res.Truncated = true
+				return res, nil
+			}
 			return res, err
 		}
 		if res.Matches >= s.MaxMatches {
@@ -101,3 +124,5 @@ func (e *Engine) SearchLogs(ctx context.Context, s LogSearch, fn func(LogHit) er
 	}
 	return res, nil
 }
+
+var errSearchFull = errors.New("the search holds as much text as it hands out")

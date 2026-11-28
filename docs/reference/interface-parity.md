@@ -145,6 +145,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/health-sources` | `list_config (kind health-sources)` | `health-sources` | `launchway_health_source` | equal |
 | `GET /api/v1/history/policy` | `get_history_policy` | `history policy get` | `the history section of launchway_installation` | equal |
 | `PUT /api/v1/history/policy` | `set_history_policy` | `history policy set` | `the history section of launchway_installation` | equal |
+| `GET /api/v1/history/preview` | `preview_history_prune` | `history preview` | `not needed by terraform` | equal |
 | `GET /api/v1/home` | — | — | — | exempt: a read model for the Home page, worked out from the same rule as attention, plus runs and projects that list_runs and list_projects give in full |
 | `GET /api/v1/hosting-settings` | `get_hosting_settings` | `repos settings` | — | equal |
 | `PUT /api/v1/hosting-settings` | `set_hosting_settings` | `repos settings` | — | equal |

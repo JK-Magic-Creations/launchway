@@ -44,6 +44,11 @@ func (e *Engine) chainAudit(ctx context.Context) {
 	go func() {
 		defer e.bg.Done()
 		defer e.end("chain")
+		if release, ok := e.leaderLock(ctx, chainLockKey); ok {
+			defer release()
+		} else {
+			return
+		}
 		deadline := time.Now().Add(historyBudget)
 		total := 0
 		for time.Now().Before(deadline) && ctx.Err() == nil {
@@ -95,13 +100,9 @@ func (e *Engine) ChainAuditNow(ctx context.Context) (int, error) {
 }
 
 // pruneAudit removes audit entries older than the policy's days, from the start of the trail.
-func (e *Engine) pruneAudit(ctx context.Context) error {
+func (e *Engine) pruneAudit(ctx context.Context, pol HistoryPolicy) error {
 	if !e.knows(schemaAuditChain) {
 		return nil
-	}
-	pol, err := e.HistoryPolicy(ctx)
-	if err != nil {
-		return err
 	}
 	cutoff := e.now().Add(-time.Duration(pol.AuditDays) * 24 * time.Hour).UnixMilli()
 	deadline := time.Now().Add(historyBudget)
@@ -142,7 +143,18 @@ func (e *Engine) VerifyAudit(ctx context.Context) (store.AuditCheck, error) {
 	if !e.knows(schemaAuditChain) {
 		return store.AuditCheck{}, fmt.Errorf("%w: this database has not been brought to the schema that chains the audit trail", ErrConflict)
 	}
-	return store.AuditVerify(ctx, e.Database())
+	// One snapshot, so entries appended while the check reads are not part of it.
+	tx, err := e.Database().Begin(ctx)
+	if err != nil {
+		return store.AuditCheck{}, err
+	}
+	defer tx.Rollback()
+	if e.db.pg {
+		if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`); err != nil {
+			return store.AuditCheck{}, err
+		}
+	}
+	return store.AuditVerify(ctx, tx)
 }
 
 // ExportAudit calls fn with each entry written in [from, to) (Unix ms; 0 is no bound), oldest first.

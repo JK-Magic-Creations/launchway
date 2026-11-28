@@ -13,6 +13,7 @@ func init() {
 			Reason: "the bundle is a large compressed file for download; an agent reads an archived run and its logs through get_archived_run"},
 		Row{Route: "PUT /api/v1/runs/{id}/keep", MCP: "keep_run", CLI: "history keep", Terraform: tf, Status: Equal},
 		Row{Route: "GET /api/v1/log-search", MCP: "search_logs", CLI: "history search-logs", Terraform: tf, Status: Equal},
+		Row{Route: "GET /api/v1/history/preview", MCP: "preview_history_prune", CLI: "history preview", Terraform: tf, Status: Equal},
 		Row{Route: "GET /api/v1/history/policy", MCP: "get_history_policy", CLI: "history policy get", Terraform: "the history section of launchway_installation", Status: Equal},
 		Row{Route: "PUT /api/v1/history/policy", MCP: "set_history_policy", CLI: "history policy set", Terraform: "the history section of launchway_installation", Status: Equal},
 		Row{Route: "GET /api/v1/audit/export", CLI: "audit export", Terraform: tf, Status: Exempt,

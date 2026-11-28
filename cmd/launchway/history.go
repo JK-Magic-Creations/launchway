@@ -22,8 +22,9 @@ const historyUsage = `Usage:
   launchway history search-logs TEXT [--flight F] [--branch B] [--days N] [--max-runs N] [--max-matches N]
                                                       lines in the logs of recent Sorties that contain TEXT
   launchway history keep RUN [--off]                  keep a run for good (never pruned), or stop keeping it
+  launchway history preview [--json]                  what pruning would remove now, without removing anything
   launchway history policy get [--json]               how long runs and audit entries are kept, and whether they are archived
-  launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N]   change it (administrators)
+  launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N] [--pruning on|off]   change it (administrators)
   launchway history policy set --flight F --run-days N   let a Flight keep its Sorties longer (0 removes it)
 
 Filters: --flight, --status, --branch, --tag, --actor, --commit PREFIX, --pipeline-file, --from DATE, --to DATE,
@@ -57,6 +58,8 @@ func cmdHistory(args []string) error {
 			return cl.historySearchLogs(args[1:])
 		case "keep":
 			return cl.historyKeep(args[1:])
+		case "preview":
+			return cl.historyPreview(args[1:])
 		case "policy":
 			return cl.historyPolicy(args[1:])
 		}
@@ -411,6 +414,7 @@ type historyPolicyView struct {
 	Archive       string `json:"archive"`
 	ArchiveActive bool   `json:"archive_active"`
 	AuditDays     int    `json:"audit_days"`
+	Pruning       bool   `json:"pruning"`
 	Overrides     []struct {
 		Project string `json:"project"`
 		RunDays int    `json:"run_days"`
@@ -439,6 +443,7 @@ func (cl *client) historyPolicy(args []string) error {
 		runDays := fs.Int("run-days", -1, "days a finished run is kept")
 		auditDays := fs.Int("audit-days", -1, "days audit entries are kept")
 		archive := fs.String("archive", "", "auto, on or off")
+		pruning := fs.String("pruning", "", "on or off: whether anything is removed (an upgraded installation starts with it off)")
 		if _, err := parseArgs(fs, args[1:]); err != nil {
 			return err
 		}
@@ -454,6 +459,13 @@ func (cl *client) historyPolicy(args []string) error {
 		}
 		if *archive != "" {
 			body["archive"] = *archive
+		}
+		switch *pruning {
+		case "":
+		case "on", "off":
+			body["pruning"] = *pruning == "on"
+		default:
+			return usageErr("--pruning is on or off")
 		}
 		if len(body) == 0 || (*flight != "" && len(body) != 2) {
 			return usageErr("launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N], or --flight F --run-days N")
@@ -474,6 +486,9 @@ func (cl *client) printHistoryPolicy(p historyPolicyView) {
 		on = "on"
 	}
 	fmt.Fprintf(cl.out, "Finished Sorties are kept %d days; archive %s (%s now); audit entries are kept %d days.\n", p.RunDays, p.Archive, on, p.AuditDays)
+	if !p.Pruning {
+		fmt.Fprintln(cl.out, "Pruning is OFF: nothing is removed. See launchway history preview, then turn it on with --pruning on.")
+	}
 	for _, o := range p.Overrides {
 		fmt.Fprintf(cl.out, "  %s keeps its Sorties %d days\n", o.Project, o.RunDays)
 	}
@@ -534,4 +549,49 @@ func (cl *client) auditVerify(args []string) error {
 		return apiErr("the audit trail does not verify")
 	}
 	return err
+}
+
+func (cl *client) historyPreview(args []string) error {
+	fs := flag.NewFlagSet("history preview", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	var p struct {
+		Pruning bool   `json:"pruning"`
+		Blocked string `json:"blocked"`
+		Runs    struct {
+			Count   int   `json:"count"`
+			Oldest  int64 `json:"oldest_created_at"`
+			Archive bool  `json:"would_archive"`
+			AtLeast bool  `json:"at_least"`
+			RunDays int   `json:"run_days"`
+		} `json:"sorties"`
+		Audit struct {
+			Count  int64 `json:"count"`
+			Oldest int64 `json:"oldest_at"`
+			Days   int   `json:"audit_days"`
+		} `json:"audit"`
+	}
+	if err := cl.call("GET", "/api/v1/history/preview", nil, &p); err != nil {
+		return err
+	}
+	return cl.print(p, *asJSON, func() {
+		more := ""
+		if p.Runs.AtLeast {
+			more = " or more"
+		}
+		fmt.Fprintf(cl.out, "Sorties older than %d days that nothing protects: %d%s", p.Runs.RunDays, p.Runs.Count, more)
+		if p.Runs.Count > 0 {
+			fmt.Fprintf(cl.out, ", the oldest from %s; archived first: %v", time.UnixMilli(p.Runs.Oldest).Format(time.DateOnly), p.Runs.Archive)
+		}
+		fmt.Fprintf(cl.out, "\nAudit entries older than %d days: %d", p.Audit.Days, p.Audit.Count)
+		if p.Audit.Count > 0 {
+			fmt.Fprintf(cl.out, ", the oldest from %s", time.UnixMilli(p.Audit.Oldest).Format(time.DateOnly))
+		}
+		fmt.Fprintln(cl.out)
+		if p.Blocked != "" {
+			fmt.Fprintln(cl.out, "Nothing would be removed now: "+p.Blocked)
+		}
+	})
 }

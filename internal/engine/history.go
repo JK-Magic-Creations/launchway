@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -40,6 +41,9 @@ type HistoryPolicy struct {
 	ArchiveActive bool   `json:"archive_active"`
 	// AuditDays is how many days audit entries are kept.
 	AuditDays int `json:"audit_days"`
+	// Pruning says whether anything is removed at all. It is on for a new installation; an installation that had
+	// Sorties or audit entries before history came has it off until an administrator turns it on.
+	Pruning bool `json:"pruning"`
 	// Overrides are the Flights that keep their runs longer, with their days.
 	Overrides []HistoryOverride `json:"overrides"`
 	UpdatedAt int64             `json:"updated_at,omitempty"`
@@ -59,6 +63,7 @@ type HistoryChange struct {
 	RunDays   *int
 	Archive   *string
 	AuditDays *int
+	Pruning   *bool
 }
 
 func (e *Engine) archiveActive(setting string) bool {
@@ -80,7 +85,7 @@ func (e *Engine) HistoryPolicy(ctx context.Context) (HistoryPolicy, error) {
 	if err != nil {
 		return HistoryPolicy{}, err
 	}
-	p := HistoryPolicy{RunDays: DefaultRunDays, Archive: ArchiveAuto, AuditDays: DefaultAuditDays, Overrides: []HistoryOverride{}}
+	p := HistoryPolicy{RunDays: DefaultRunDays, Archive: ArchiveAuto, AuditDays: DefaultAuditDays, Pruning: true, Overrides: []HistoryOverride{}}
 	for _, r := range rows {
 		if r.Project != "" {
 			continue
@@ -94,6 +99,7 @@ func (e *Engine) HistoryPolicy(ctx context.Context) (HistoryPolicy, error) {
 		if r.AuditDays > 0 {
 			p.AuditDays = r.AuditDays
 		}
+		p.Pruning = r.Pruning
 		p.UpdatedAt, p.UpdatedBy = r.UpdatedAt, r.UpdatedBy
 	}
 	for _, r := range rows {
@@ -129,7 +135,7 @@ func (e *Engine) SetHistoryPolicy(ctx context.Context, c HistoryChange, actor st
 	}
 	now := e.now().UnixMilli()
 	if c.Project != "" {
-		if c.Archive != nil || c.AuditDays != nil || c.RunDays == nil {
+		if c.Archive != nil || c.AuditDays != nil || c.Pruning != nil || c.RunDays == nil {
 			return cur, fmt.Errorf("%w: a Flight's override sets run_days only", ErrInvalid)
 		}
 		defer e.writeLock()()
@@ -138,14 +144,17 @@ func (e *Engine) SetHistoryPolicy(ctx context.Context, c HistoryChange, actor st
 		} else if *c.RunDays < cur.RunDays {
 			return cur, fmt.Errorf("%w: a Flight can only keep its runs longer than the installation's %d days, not shorter", ErrInvalid, cur.RunDays)
 		} else {
-			err = store.HistoryPolicyPut(ctx, e.Database(), store.HistoryPolicyRow{Project: c.Project, RunDays: *c.RunDays, UpdatedAt: now, UpdatedBy: actor})
+			err = store.HistoryPolicyPut(ctx, e.Database(), store.HistoryPolicyRow{Project: c.Project, RunDays: *c.RunDays, Pruning: true, UpdatedAt: now, UpdatedBy: actor})
 		}
 		if err != nil {
 			return cur, err
 		}
 		return e.HistoryPolicy(ctx)
 	}
-	row := store.HistoryPolicyRow{RunDays: cur.RunDays, Archive: cur.Archive, AuditDays: cur.AuditDays, UpdatedAt: now, UpdatedBy: actor}
+	row := store.HistoryPolicyRow{RunDays: cur.RunDays, Archive: cur.Archive, AuditDays: cur.AuditDays, Pruning: cur.Pruning, UpdatedAt: now, UpdatedBy: actor}
+	if c.Pruning != nil {
+		row.Pruning = *c.Pruning
+	}
 	if c.RunDays != nil {
 		row.RunDays = *c.RunDays
 	}
@@ -195,12 +204,16 @@ func (e *Engine) RunKept(ctx context.Context, runID string) (bool, error) {
 // ---- pruning ----
 
 const (
-	// historyBatch is how many runs one step of the pruning looks at.
+	// historyBatch is how many Sorties one step of the pruning looks at.
 	historyBatch = 25
-	// historyBudget bounds one pass, so a first pass over years of runs is spread over many.
+	// historyBudget bounds one pass, so a first pass over years of Sorties is spread over many.
 	historyBudget = 20 * time.Second
-	// historyChunk is how many rows of a run's logs, events or test results one statement removes: never a long lock.
+	// historyChunk is how many rows of a Sortie's logs, events or test results one statement removes: never a long lock.
 	historyChunk = 2000
+	// lookAgainProtected is how long a Sortie that something refers to is left alone before it is looked at again.
+	lookAgainProtected = 7 * 24 * time.Hour
+	// lookAgainFailed is the same for one that could not be archived (too large, or the store failed).
+	lookAgainFailed = time.Hour
 )
 
 // historyBusy says, for each engine, which passes of the history work (pruning, chaining) are running.
@@ -219,16 +232,42 @@ func (e *Engine) begin(pass string) bool {
 
 func (e *Engine) end(pass string) { historyBusy.Delete(busyKey{e, pass}) }
 
-// pruneStored is what the reaper does every minute to remove what has outlived its keeping: artifacts, then old runs
-// and audit entries.
+// leaderLock makes one server of several the one that does a pass of work. On PostgreSQL it takes a session lock that
+// is held until release; a server that does not get it skips the pass. On SQLite there is one server.
+func (e *Engine) leaderLock(ctx context.Context, key int64) (release func(), ok bool) {
+	if !e.db.pg {
+		return func() {}, true
+	}
+	conn, err := e.db.DB.Conn(ctx)
+	if err != nil {
+		return nil, false
+	}
+	if got, err := store.TryLeader(ctx, conn, key); err != nil || !got {
+		conn.Close()
+		return nil, false
+	}
+	return func() {
+		_ = store.ReleaseLeader(context.WithoutCancel(ctx), conn, key)
+		conn.Close()
+	}, true
+}
+
+const (
+	pruneLockKey = 7123404
+	chainLockKey = 7123405
+)
+
+// pruneStored is what the reaper does every minute to remove what has outlived its keeping: artifacts, then old
+// Sorties and audit entries.
 func (e *Engine) pruneStored(ctx context.Context) {
 	e.pruneArtifacts()
 	e.pruneHistory(ctx)
 	e.chainAudit(ctx)
 }
 
-// pruneHistory removes finished runs past their retention (after archiving them, when that is on), then audit entries
-// past theirs. It runs on the reaper's minute, off the reaper's own loop, and one pass at a time on a server.
+// pruneHistory removes finished Sorties past their retention (after archiving them, when that is on), then audit
+// entries past theirs. It runs on the reaper's minute, off the reaper's own loop, one pass at a time, and only on the
+// server that holds the pruning lock.
 func (e *Engine) pruneHistory(ctx context.Context) {
 	if !e.knows(schemaHistory) || !e.begin("prune") {
 		return
@@ -237,27 +276,40 @@ func (e *Engine) pruneHistory(ctx context.Context) {
 	go func() {
 		defer e.bg.Done()
 		defer e.end("prune")
+		release, ok := e.leaderLock(ctx, pruneLockKey)
+		if !ok {
+			return
+		}
+		defer release()
 		pctx, cancel := context.WithTimeout(ctx, 2*historyBudget)
 		defer cancel()
-		if err := e.pruneRuns(pctx); err != nil && ctx.Err() == nil {
-			e.log.Warn("pruning old runs; trying again later", "err", err)
+		pol, err := e.HistoryPolicy(pctx)
+		if err != nil || !pol.Pruning {
+			return
 		}
-		if err := e.pruneAudit(pctx); err != nil && ctx.Err() == nil {
+		if err := e.pruneRuns(pctx, pol); err != nil && ctx.Err() == nil {
+			e.log.Warn("pruning old Sorties; trying again later", "err", err)
+		}
+		if err := e.pruneAudit(pctx, pol); err != nil && ctx.Err() == nil {
 			e.log.Warn("pruning old audit entries; trying again later", "err", err)
 		}
 	}()
 }
 
-func (e *Engine) pruneRuns(ctx context.Context) error {
-	pol, err := e.HistoryPolicy(ctx)
-	if err != nil {
-		return err
+// mayRemoveRuns says whether Sorties may be removed under the policy: not when they would be removed with no copy,
+// unless the administrator set archive off.
+func mayRemoveRuns(pol HistoryPolicy) bool { return pol.ArchiveActive || pol.Archive == ArchiveOff }
+
+func (e *Engine) pruneRuns(ctx context.Context, pol HistoryPolicy) error {
+	if !mayRemoveRuns(pol) {
+		e.log.Warn("old Sorties are not removed: archive is auto but there is no blob store to archive to; set archive off to remove them without a copy")
+		return nil
 	}
 	oldest, err := store.OldestAudit(ctx, e.Database())
 	if err != nil {
 		return err
 	}
-	params := store.PruneParams{Now: e.now().UnixMilli(), DefaultDays: pol.RunDays, AuditCutoff: oldest, Archiving: pol.ArchiveActive}
+	params := store.PruneParams{Now: e.now().UnixMilli(), DefaultDays: pol.RunDays}
 	deadline := time.Now().Add(historyBudget)
 	removed := 0
 	for time.Now().Before(deadline) && ctx.Err() == nil {
@@ -265,39 +317,100 @@ func (e *Engine) pruneRuns(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		done := 0
 		for _, c := range due {
-			if pol.ArchiveActive {
-				if _, err := e.archiveRun(ctx, c.ID); err != nil {
-					e.log.Warn("archiving a run before it is pruned; it is kept for now", "run", c.ID, "err", err)
-					continue
-				}
+			if ctx.Err() != nil {
+				break
 			}
-			if err := e.removeRun(ctx, c.ID); err != nil {
+			done, err := e.pruneOne(ctx, c, pol, oldest)
+			if err != nil {
 				return err
 			}
-			done++
+			if done {
+				removed++
+			}
 		}
-		removed += done
-		if done == 0 {
+		if len(due) < historyBatch {
 			break
 		}
 	}
 	if removed > 0 {
-		e.log.Info("pruned runs past their retention", "runs", removed, "days", pol.RunDays, "archived", pol.ArchiveActive)
+		e.log.Info("pruned Sorties past their retention", "sorties", removed, "days", pol.RunDays, "archived", pol.ArchiveActive)
 	}
 	return nil
 }
 
-// removeRun removes a run's rows: the big tables in chunks, each its own short write, then the rest in one transaction.
+// pruneOne archives one Sortie that is past its retention and removes it, or leaves it for later, and says whether it
+// removed it.
+func (e *Engine) pruneOne(ctx context.Context, c store.PruneCandidate, pol HistoryPolicy, auditOldest int64) (bool, error) {
+	now := e.now().UnixMilli()
+	later := func(d time.Duration) error {
+		unlock := e.writeLock()
+		defer unlock()
+		return store.LookAgainAt(ctx, e.Database(), c.ID, now+d.Milliseconds())
+	}
+	prot, err := store.Protected(ctx, e.Database(), c.ID, c.CreatedAt, auditOldest, pol.ArchiveActive)
+	if err != nil {
+		return false, err
+	}
+	if prot {
+		return false, later(lookAgainProtected)
+	}
+	if pol.ArchiveActive {
+		if _, err := e.archiveRun(ctx, c.ID); err != nil {
+			e.log.Warn("archiving a Sortie before it is pruned; it is kept for now", "run", c.ID, "err", err)
+			if errors.Is(err, ErrBundleTooLarge) {
+				return false, later(lookAgainProtected)
+			}
+			return false, later(lookAgainFailed)
+		}
+	}
+	unlock := e.writeLock()
+	claimed, err := store.ClaimRun(ctx, e.Database(), c.ID, now)
+	unlock()
+	if err != nil || !claimed {
+		return false, err
+	}
+	err = e.removeRun(ctx, c.ID)
+	if errors.Is(err, errPinned) {
+		e.log.Info("a Sortie was kept while it was being pruned; what remains of it stays", "run", c.ID)
+		return false, nil
+	}
+	return err == nil, err
+}
+
+var errPinned = errors.New("the Sortie was kept")
+
+// removeRun removes a claimed Sortie's rows: the big tables in chunks, each its own short write and each after a look
+// at whether someone has kept the Sortie meanwhile, then the rest in one transaction.
 func (e *Engine) removeRun(ctx context.Context, runID string) error {
+	stop := func() error {
+		kept, err := store.RunKept(ctx, e.Database(), runID)
+		if err != nil {
+			return err
+		}
+		if kept {
+			unlock := e.writeLock()
+			defer unlock()
+			if err := store.ReleaseRun(ctx, e.Database(), runID); err != nil {
+				return err
+			}
+			return errPinned
+		}
+		return nil
+	}
 	for _, table := range []string{"logs", "events", "test_cases"} {
 		for {
+			if err := stop(); err != nil {
+				return err
+			}
 			unlock := e.writeLock()
 			n, err := store.PruneChunk(ctx, e.Database(), table, runID, historyChunk)
+			if err == nil {
+				err = store.RenewClaim(ctx, e.Database(), runID, e.now().UnixMilli())
+			}
 			unlock()
 			if err != nil {
-				return fmt.Errorf("removing the %s of run %s: %w", table, runID, err)
+				return fmt.Errorf("removing the %s of Sortie %s: %w", table, runID, err)
 			}
 			if n < historyChunk {
 				break
@@ -306,6 +419,9 @@ func (e *Engine) removeRun(ctx context.Context, runID string) error {
 				return err
 			}
 		}
+	}
+	if err := stop(); err != nil {
+		return err
 	}
 	unlock := e.writeLock()
 	defer unlock()
@@ -318,6 +434,65 @@ func (e *Engine) removeRun(ctx context.Context, runID string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// ---- what a pass would do ----
+
+// HistoryPreview says what pruning would do now, without doing it.
+type HistoryPreview struct {
+	Pruning bool `json:"pruning"`
+	// Blocked says why nothing would be removed, when so.
+	Blocked string `json:"blocked,omitempty"`
+	Runs    struct {
+		Count    int   `json:"count"`
+		Oldest   int64 `json:"oldest_created_at,omitempty"`
+		Archive  bool  `json:"would_archive"`
+		Examined int   `json:"examined"`
+		AtLeast  bool  `json:"at_least"` // the count stopped at the most that is looked at
+		RunDays  int   `json:"run_days"`
+	} `json:"sorties"`
+	Audit struct {
+		Count  int64 `json:"count"`
+		Oldest int64 `json:"oldest_at,omitempty"`
+		Days   int   `json:"audit_days"`
+	} `json:"audit"`
+}
+
+const previewMax = 5000
+
+// PreviewHistory counts what the policy would remove now: Sorties past their retention that nothing protects, and
+// audit entries past theirs.
+func (e *Engine) PreviewHistory(ctx context.Context) (HistoryPreview, error) {
+	var out HistoryPreview
+	if !e.knows(schemaHistory) {
+		return out, fmt.Errorf("%w: this database has not been brought to the schema that keeps run history", ErrConflict)
+	}
+	pol, err := e.HistoryPolicy(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Pruning = pol.Pruning
+	out.Runs.Archive, out.Runs.RunDays, out.Audit.Days = pol.ArchiveActive, pol.RunDays, pol.AuditDays
+	switch {
+	case !pol.Pruning:
+		out.Blocked = "pruning is off: turn it on with the policy (pruning on) once you have read this"
+	case !mayRemoveRuns(pol):
+		out.Blocked = "archive is auto and there is no blob store: Sorties would be removed with no copy; set archive off to allow that"
+	}
+	oldest, err := store.OldestAudit(ctx, e.Database())
+	if err != nil {
+		return out, err
+	}
+	n, first, err := store.DueSummary(ctx, e.Database(), store.PruneParams{Now: e.now().UnixMilli(), DefaultDays: pol.RunDays}, oldest, pol.ArchiveActive, previewMax)
+	if err != nil {
+		return out, err
+	}
+	out.Runs.Count, out.Runs.Oldest, out.Runs.AtLeast = n, first, n >= previewMax
+	if e.knows(schemaAuditChain) {
+		cutoff := e.now().Add(-time.Duration(pol.AuditDays) * 24 * time.Hour).UnixMilli()
+		out.Audit.Count, out.Audit.Oldest, err = store.AuditDue(ctx, e.Database(), cutoff)
+	}
+	return out, err
 }
 
 // The rows the history API hands out, named here so that callers need not reach into the store.

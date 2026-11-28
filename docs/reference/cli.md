@@ -1047,12 +1047,13 @@ launchway history archive logs RUN STEP [--attempt N] [--grep TEXT] [--limit N]
 launchway history archive fetch RUN [--raw] [--out FILE]
 launchway history search-logs TEXT [--flight F] [--branch B] [--days N] [--max-runs N] [--max-matches N]
 launchway history keep RUN [--off]
+launchway history preview [--json]
 launchway history policy get [--json]
-launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N]
+launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N] [--pruning on|off]
 launchway history policy set --flight F --run-days N
 ```
 
-`runs list` takes the same filters as `archive list` (`--flight`, `--status`, `--branch`, `--tag`, `--actor`, `--commit`, `--pipeline-file`, `--from`, `--to`). The MCP tools are `search_runs`, `get_archived_run`, `keep_run`, `search_logs`, `get_history_policy` and `set_history_policy`.
+`runs list` takes the same filters as `archive list` (`--flight`, `--status`, `--branch`, `--tag`, `--actor`, `--commit`, `--pipeline-file`, `--from`, `--to`). The MCP tools are `search_runs`, `get_archived_run`, `keep_run`, `search_logs`, `get_history_policy`, `set_history_policy` and `preview_history_prune`.
 
 ## launchway audit
 

@@ -19,13 +19,16 @@ type HistoryPolicyRow struct {
 	RunDays   int
 	Archive   string // "", "on" or "off"
 	AuditDays int
+	// Pruning is false while nothing is to be removed: an installation that had Sorties or audit entries when history
+	// came starts so, until an administrator turns it on.
+	Pruning   bool
 	UpdatedAt int64
 	UpdatedBy string
 }
 
 // HistoryPolicies returns every row, the installation's first.
 func HistoryPolicies(ctx context.Context, q CtxQueryer) ([]HistoryPolicyRow, error) {
-	rows, err := q.Query(ctx, `SELECT project, run_days, archive, audit_days, updated_at, updated_by FROM history_policy ORDER BY project`)
+	rows, err := q.Query(ctx, `SELECT project, run_days, archive, audit_days, pruning, updated_at, updated_by FROM history_policy ORDER BY project`)
 	if err != nil {
 		return nil, err
 	}
@@ -33,9 +36,11 @@ func HistoryPolicies(ctx context.Context, q CtxQueryer) ([]HistoryPolicyRow, err
 	var out []HistoryPolicyRow
 	for rows.Next() {
 		var r HistoryPolicyRow
-		if err := rows.Scan(&r.Project, &r.RunDays, &r.Archive, &r.AuditDays, &r.UpdatedAt, &r.UpdatedBy); err != nil {
+		var pruning int
+		if err := rows.Scan(&r.Project, &r.RunDays, &r.Archive, &r.AuditDays, &pruning, &r.UpdatedAt, &r.UpdatedBy); err != nil {
 			return nil, err
 		}
+		r.Pruning = pruning != 0
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -43,10 +48,14 @@ func HistoryPolicies(ctx context.Context, q CtxQueryer) ([]HistoryPolicyRow, err
 
 // HistoryPolicyPut writes the row of a Flight (or the installation), replacing the earlier one.
 func HistoryPolicyPut(ctx context.Context, x CtxExecer, r HistoryPolicyRow) error {
-	_, err := x.Exec(ctx, `INSERT INTO history_policy(project, run_days, archive, audit_days, updated_at, updated_by) VALUES(?,?,?,?,?,?)
+	pruning := 0
+	if r.Pruning {
+		pruning = 1
+	}
+	_, err := x.Exec(ctx, `INSERT INTO history_policy(project, run_days, archive, audit_days, pruning, updated_at, updated_by) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(project) DO UPDATE SET run_days = excluded.run_days, archive = excluded.archive, audit_days = excluded.audit_days,
-		updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-		r.Project, r.RunDays, r.Archive, r.AuditDays, r.UpdatedAt, r.UpdatedBy)
+		pruning = excluded.pruning, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+		r.Project, r.RunDays, r.Archive, r.AuditDays, pruning, r.UpdatedAt, r.UpdatedBy)
 	return err
 }
 
@@ -88,14 +97,9 @@ func RunKept(ctx context.Context, q CtxDB, runID string) (bool, error) {
 type PruneParams struct {
 	Now         int64 // Unix ms
 	DefaultDays int   // the installation's retention of runs
-	// AuditCutoff is when the audit trail's oldest kept entry was written (Unix ms): a run with audit entries that is
-	// not archived is kept until it is older than this, so the trail never points at a run that is gone.
-	AuditCutoff int64
-	// Archiving says the run is written to a bundle first, so audit entries do not hold it back.
-	Archiving bool
 }
 
-// PruneCandidate is a run that is due.
+// PruneCandidate is a run that is past its retention.
 type PruneCandidate struct {
 	ID        string
 	Project   string
@@ -104,27 +108,25 @@ type PruneCandidate struct {
 
 const dayMS = int64(24 * 3600 * 1000)
 
-// DueRuns returns the oldest finished runs that are past their Flight's retention and are neither pinned nor referenced
-// by a deployment, a release, a promotion, a rollback or a stored artifact, at most limit of them.
+// StaleClaimMS is how long a removal that began may be silent before another pass takes the run over.
+const StaleClaimMS = int64(10 * 60 * 1000)
+
+// dueWhere is the condition of a finished run past its Flight's retention that is not pinned, not looked at lately and
+// not being removed by a pass that is still going. Its arguments are the installation's days, now, the default cutoff,
+// now again (for prune_after) and the oldest claim that still counts.
+const dueWhere = ` FROM runs r LEFT JOIN history_policy hp ON hp.project = r.project
+	WHERE r.status IN ('succeeded','failed','canceled') AND r.kept = 0
+	AND r.created_at < CASE WHEN hp.run_days > ? THEN ? - hp.run_days * CAST(86400000 AS BIGINT) ELSE ? END
+	AND r.prune_after <= ? AND r.pruning_at < ?`
+
+func dueArgs(p PruneParams) []any {
+	return []any{p.DefaultDays, p.Now, p.Now - int64(p.DefaultDays)*dayMS, p.Now, p.Now - StaleClaimMS}
+}
+
+// DueRuns returns the oldest finished runs that are past their Flight's retention, at most limit of them. Whether each
+// is protected is a separate question (Protected), asked of one run at a time.
 func DueRuns(ctx context.Context, q CtxQueryer, p PruneParams, limit int) ([]PruneCandidate, error) {
-	defaultCutoff := p.Now - int64(p.DefaultDays)*dayMS
-	query := `SELECT r.id, r.project, r.created_at FROM runs r LEFT JOIN history_policy hp ON hp.project = r.project
-		WHERE r.status IN ('succeeded','failed','canceled') AND r.kept = 0
-		AND r.created_at < CASE WHEN hp.run_days > ? THEN ? - hp.run_days * CAST(86400000 AS BIGINT) ELSE ? END
-		AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.run_id = r.id)
-		AND NOT EXISTS (SELECT 1 FROM releases x WHERE x.run_id = r.id)
-		AND NOT EXISTS (SELECT 1 FROM release_promotions x WHERE x.run_id = r.id)
-		AND NOT EXISTS (SELECT 1 FROM rollbacks x WHERE x.run_id = r.id OR x.to_run_id = r.id)
-		AND NOT EXISTS (SELECT 1 FROM artifacts x WHERE x.run_id = r.id AND x.status IN ('uploading','kept'))`
-	args := []any{p.DefaultDays, p.Now, defaultCutoff}
-	if !p.Archiving {
-		query += ` AND (r.created_at < ? OR (NOT EXISTS (SELECT 1 FROM audit a WHERE a.target = r.id)
-			AND NOT EXISTS (SELECT 1 FROM audit a WHERE a.target >= r.id || '/' AND a.target < r.id || '0')))`
-		args = append(args, p.AuditCutoff)
-	}
-	query += ` ORDER BY r.created_at, r.id LIMIT ?`
-	args = append(args, limit)
-	rows, err := q.Query(ctx, query, args...)
+	rows, err := q.Query(ctx, `SELECT r.id, r.project, r.created_at`+dueWhere+` ORDER BY r.created_at, r.id LIMIT ?`, append(dueArgs(p), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +140,113 @@ func DueRuns(ctx context.Context, q CtxQueryer, p PruneParams, limit int) ([]Pru
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// DueSummary counts the runs past their retention that are not protected, and says when the oldest was created. It
+// looks at no more than max of them.
+func DueSummary(ctx context.Context, q CtxDB, p PruneParams, auditCutoff int64, archiving bool, max int) (n int, oldest int64, err error) {
+	rows, err := q.Query(ctx, `SELECT r.id, r.created_at`+dueWhere+` ORDER BY r.created_at, r.id LIMIT ?`, append(dueArgs(p), max)...)
+	if err != nil {
+		return 0, 0, err
+	}
+	type c struct {
+		id string
+		at int64
+	}
+	var list []c
+	for rows.Next() {
+		var x c
+		if err := rows.Scan(&x.id, &x.at); err != nil {
+			rows.Close()
+			return 0, 0, err
+		}
+		list = append(list, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, 0, err
+	}
+	for _, x := range list {
+		prot, err := Protected(ctx, q, x.id, x.at, auditCutoff, archiving)
+		if err != nil {
+			return 0, 0, err
+		}
+		if !prot {
+			if n == 0 {
+				oldest = x.at
+			}
+			n++
+		}
+	}
+	return n, oldest, nil
+}
+
+// protectedBy are the tables whose rows refer to a run and keep it: what was deployed, released, rolled back to,
+// kept as an artifact, pushed as an image, applied as infrastructure state, or proposed as work.
+var protectedBy = []string{
+	"SELECT 1 FROM deployments x WHERE x.run_id = ?",
+	"SELECT 1 FROM releases x WHERE x.run_id = ?",
+	"SELECT 1 FROM release_promotions x WHERE x.run_id = ?",
+	"SELECT 1 FROM rollbacks x WHERE x.run_id = ?",
+	"SELECT 1 FROM rollbacks x WHERE x.to_run_id = ?",
+	"SELECT 1 FROM artifacts x WHERE x.run_id = ? AND x.status IN ('uploading','kept')",
+	"SELECT 1 FROM images x WHERE x.run_id = ?",
+	"SELECT 1 FROM registry_manifests x WHERE x.run_id = ?",
+	"SELECT 1 FROM tf_state_versions x WHERE x.run_id = ?",
+	"SELECT 1 FROM work_proposals x WHERE x.run_id = ?",
+}
+
+// Protected says whether a run must stay: something refers to it (see protectedBy), or the audit trail has entries
+// about it that outlive it and it is not archived.
+func Protected(ctx context.Context, q CtxDB, runID string, createdAt, auditCutoff int64, archiving bool) (bool, error) {
+	for _, s := range protectedBy {
+		var one int
+		err := q.QueryRow(ctx, s+` LIMIT 1`, runID).Scan(&one)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
+	if archiving || createdAt < auditCutoff {
+		return false, nil
+	}
+	var one int
+	err := q.QueryRow(ctx, `SELECT 1 FROM audit a WHERE a.target = ? OR (a.target >= ? AND a.target < ?) LIMIT 1`, runID, runID+"/", runID+"0").Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// LookAgainAt makes the pruning leave a run alone until the given time (Unix ms).
+func LookAgainAt(ctx context.Context, x CtxExecer, runID string, at int64) error {
+	_, err := x.Exec(ctx, `UPDATE runs SET prune_after = ? WHERE id = ?`, at, runID)
+	return err
+}
+
+// ClaimRun marks a run as being removed by this pass, and says whether it got it: not if it is pinned, or another pass
+// holds it and has not been silent for StaleClaimMS.
+func ClaimRun(ctx context.Context, x CtxExecer, runID string, now int64) (bool, error) {
+	res, err := x.Exec(ctx, `UPDATE runs SET pruning_at = ? WHERE id = ? AND kept = 0 AND pruning_at < ?`, now, runID, now-StaleClaimMS)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// RenewClaim keeps a claim fresh while a long removal goes on.
+func RenewClaim(ctx context.Context, x CtxExecer, runID string, now int64) error {
+	_, err := x.Exec(ctx, `UPDATE runs SET pruning_at = ? WHERE id = ? AND pruning_at > 0`, now, runID)
+	return err
+}
+
+// ReleaseRun clears the mark of a run whose removal was stopped (it was pinned).
+func ReleaseRun(ctx context.Context, x CtxExecer, runID string) error {
+	_, err := x.Exec(ctx, `UPDATE runs SET pruning_at = 0 WHERE id = ?`, runID)
+	return err
 }
 
 // ---- removing a run ----
@@ -165,7 +274,7 @@ func PruneChunk(ctx context.Context, x CtxExecer, table, runID string, limit int
 
 // smallRunTables are the tables a run's removal clears in one statement each: they hold a few rows for a run.
 var smallRunTables = []string{"ai_explanations", "cac_reports", "coverage_files", "coverage_reports", "custom_step_uses",
-	"finding_reports", "findings", "policy_evaluations", "run_variables", "sbom_components", "sbom_reports", "step_inputs",
+	"finding_reports", "findings", "policy_evaluations", "pull_runs", "standing_verdicts", "run_variables", "sbom_components", "sbom_reports", "step_inputs",
 	"step_usage", "step_waits", "test_reports", "verifications", "steps"}
 
 // PruneRunRows removes the small tables' rows of a run and then the run itself, in the caller's transaction.
@@ -290,26 +399,27 @@ type ArchiveRow struct {
 	BundleKey    string `json:"bundle_key"`
 	BundleDigest string `json:"bundle_digest"`
 	BundleBytes  int64  `json:"bundle_bytes"`
-	ArchivedAt   int64  `json:"archived_at"`
+	// BundleIndex is the JSON list of the bundle's members: where each step attempt's log lines are in the object.
+	BundleIndex string `json:"-"`
+	ArchivedAt  int64  `json:"archived_at"`
 }
 
 const archiveCols = `run_id, project, number, pipeline_file, branch, tag, sha, actor, event, status, created_at, started_at, finished_at,
-	bundle_key, bundle_digest, bundle_bytes, archived_at`
+	bundle_key, bundle_digest, bundle_bytes, bundle_index, archived_at`
 
 func scanArchive(sc interface{ Scan(...any) error }) (ArchiveRow, error) {
 	var r ArchiveRow
 	err := sc.Scan(&r.RunID, &r.Project, &r.Number, &r.PipelineFile, &r.Branch, &r.Tag, &r.SHA, &r.Actor, &r.Event, &r.Status,
-		&r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.BundleKey, &r.BundleDigest, &r.BundleBytes, &r.ArchivedAt)
+		&r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.BundleKey, &r.BundleDigest, &r.BundleBytes, &r.BundleIndex, &r.ArchivedAt)
 	return r, err
 }
 
 // ArchivePut records a run's bundle, replacing an earlier record of the same run.
 func ArchivePut(ctx context.Context, x CtxExecer, r ArchiveRow) error {
-	_, err := x.Exec(ctx, `INSERT INTO run_archive(`+archiveCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(run_id) DO UPDATE SET bundle_key = excluded.bundle_key, bundle_digest = excluded.bundle_digest,
-		bundle_bytes = excluded.bundle_bytes, archived_at = excluded.archived_at`,
+	_, err := x.Exec(ctx, `INSERT INTO run_archive(`+archiveCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(run_id) DO NOTHING`,
 		r.RunID, r.Project, r.Number, r.PipelineFile, r.Branch, r.Tag, r.SHA, r.Actor, r.Event, r.Status, r.CreatedAt, r.StartedAt,
-		r.FinishedAt, r.BundleKey, r.BundleDigest, r.BundleBytes, r.ArchivedAt)
+		r.FinishedAt, r.BundleKey, r.BundleDigest, r.BundleBytes, r.BundleIndex, r.ArchivedAt)
 	return err
 }
 
@@ -351,12 +461,16 @@ func ArchiveSearch(ctx context.Context, q CtxQueryer, f ArchiveFilter) ([]Archiv
 	}{
 		{"project = ?", f.Project, f.Project != ""}, {"status = ?", f.Status, f.Status != ""}, {"branch = ?", f.Branch, f.Branch != ""},
 		{"tag = ?", f.Tag, f.Tag != ""}, {"pipeline_file = ?", file, f.PipelineFile != ""}, {"actor = ?", f.Actor, f.Actor != ""},
-		{"sha LIKE ? ESCAPE '\\'", likePrefix(f.Commit), f.Commit != ""},
 		{"created_at >= ?", f.From, f.From > 0}, {"created_at < ?", f.To, f.To > 0},
 	} {
 		if c.set {
 			where, args = append(where, c.cond), append(args, c.val)
 		}
+	}
+	if f.Commit != "" {
+		lo, hi := CommitRange(f.Commit)
+		where = append(where, "sha >= ? AND sha < ? AND sha LIKE ? ESCAPE '\\'")
+		args = append(args, lo, hi, likePrefix(f.Commit))
 	}
 	if f.OnlyProjects != nil {
 		if len(f.OnlyProjects) == 0 {
@@ -437,4 +551,32 @@ func SearchRunLogs(ctx context.Context, q CtxQueryer, runID, search string, limi
 		}
 	}
 	return rows.Err()
+}
+
+// CommitRange bounds the commits that begin with prefix (hexadecimal, so 'g' is above every continuation): a range an
+// index on sha serves, where a LIKE would not on PostgreSQL with a locale. The LIKE is kept beside it, to be exact.
+func CommitRange(prefix string) (lo, hi string) {
+	lo = strings.ToLower(prefix)
+	return lo, lo + "g"
+}
+
+// AuditDue counts the chained audit entries written before cutoff and says when the oldest was written.
+func AuditDue(ctx context.Context, q CtxDB, cutoff int64) (n, oldest int64, err error) {
+	var min sql.NullInt64
+	err = q.QueryRow(ctx, `SELECT COUNT(*), MIN(at) FROM audit WHERE seq > 0 AND at < ?`, cutoff).Scan(&n, &min)
+	return n, min.Int64, err
+}
+
+// TryLeader takes the session lock with this key on a connection, without waiting, and says whether it got it: of
+// several servers on one PostgreSQL database, the one that does is the one that does a pass of housekeeping.
+func TryLeader(ctx context.Context, c *sql.Conn, key int64) (bool, error) {
+	var got bool
+	err := c.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, key).Scan(&got)
+	return got, err
+}
+
+// ReleaseLeader gives the lock back.
+func ReleaseLeader(ctx context.Context, c *sql.Conn, key int64) error {
+	_, err := c.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, key)
+	return err
 }

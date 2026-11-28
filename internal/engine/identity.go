@@ -113,8 +113,8 @@ type AuditEntry struct {
 	RequestID string `json:"-"`
 }
 
-// Audit appends an entry to the audit trail. Nothing changes or deletes
-// entries.
+// Audit appends an entry to the audit trail, at the end of its hash chain. Nothing changes entries; the only
+// removal is pruning the oldest ones past their retention (see pruneAudit), which keeps the chain verifiable.
 func (e *Engine) Audit(a AuditEntry) error {
 	unlock := e.writeLock()
 	defer unlock()

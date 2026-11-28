@@ -1,10 +1,13 @@
 package engine
 
 import (
+	"sync"
+
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jk-magic-creations/launchway/internal/testdb"
 	"io"
 	"strings"
 	"testing"
@@ -50,7 +53,7 @@ func TestRetentionArchivesThenPrunes(t *testing.T) {
 	old := finishedRun(t, e, "compiling widgets", "all good")
 	clk.Add(100 * 24 * time.Hour)
 	recent := finishedRun(t, e, "newer")
-	if err := e.pruneRuns(ctx); err != nil {
+	if err := pruneRunsNow(e, ctx); err != nil {
 		t.Fatal(err)
 	}
 	if countRows(t, e, "runs", old) != 0 || countRows(t, e, "logs", old) != 0 || countRows(t, e, "events", old) != 0 || countRows(t, e, "steps", old) != 0 {
@@ -74,7 +77,7 @@ func TestRetentionArchivesThenPrunes(t *testing.T) {
 		t.Errorf("another actor found %v", got)
 	}
 	// The bundle opens read-only.
-	v, err := e.OpenArchivedRun(ctx, old)
+	v, err := e.OpenArchivedRun(ctx, old, true)
 	if err != nil || len(v.Events) == 0 || v.LogLines["a"][1] != 2 || len(v.Run) == 0 {
 		t.Fatalf("view %+v %v", v, err)
 	}
@@ -83,7 +86,7 @@ func TestRetentionArchivesThenPrunes(t *testing.T) {
 		t.Fatalf("logs %v %d %v", lines, att, err)
 	}
 	var raw bytes.Buffer
-	if err := e.CopyBundle(ctx, old, false, func(store.ArchiveRow) (io.Writer, error) { return &raw, nil }); err != nil {
+	if err := e.CopyBundle(ctx, old, false, true, func(store.ArchiveRow) (io.Writer, error) { return &raw, nil }); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(raw.Bytes(), []byte(`"t":"end"`)) {
@@ -118,7 +121,7 @@ func TestRetentionSparesKeptAndReferencedRuns(t *testing.T) {
 	if err := e.Audit(AuditEntry{At: e.now().Add(-101 * 24 * time.Hour).UnixMilli(), User: "ada", Action: "x", Target: "none", Outcome: "ok"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.pruneRuns(ctx); err != nil {
+	if err := pruneRunsNow(e, ctx); err != nil {
 		t.Fatal(err)
 	}
 	if countRows(t, e, "runs", kept) != 1 {
@@ -159,7 +162,7 @@ func TestHistoryPolicyRules(t *testing.T) {
 	// The override holds a 100 day old run of that Flight but not one of another.
 	id := finishedRun(t, e, "x")
 	clk.Add(100 * 24 * time.Hour)
-	if err := e.pruneRuns(ctx); err != nil {
+	if err := pruneRunsNow(e, ctx); err != nil {
 		t.Fatal(err)
 	}
 	if countRows(t, e, "runs", id) != 1 {
@@ -168,7 +171,7 @@ func TestHistoryPolicyRules(t *testing.T) {
 	if _, err := e.SetHistoryPolicy(ctx, HistoryChange{Project: "demo", RunDays: d(0)}, "root"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.pruneRuns(ctx); err != nil {
+	if err := pruneRunsNow(e, ctx); err != nil {
 		t.Fatal(err)
 	}
 	if countRows(t, e, "runs", id) != 0 {
@@ -275,7 +278,7 @@ func TestAuditRetentionKeepsTheChainWhole(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := e.pruneAudit(ctx); err != nil {
+	if err := pruneAuditNow(e, ctx); err != nil {
 		t.Fatal(err)
 	}
 	var old, fresh int
@@ -287,5 +290,186 @@ func TestAuditRetentionKeepsTheChainWhole(t *testing.T) {
 	chk, err := e.VerifyAudit(ctx)
 	if err != nil || !chk.OK || chk.Chained != 3 {
 		t.Fatalf("after pruning %+v %v", chk, err)
+	}
+}
+
+func pruneRunsNow(e *Engine, ctx context.Context) error {
+	pol, err := e.HistoryPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	return e.pruneRuns(ctx, pol)
+}
+
+func pruneAuditNow(e *Engine, ctx context.Context) error {
+	pol, err := e.HistoryPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	return e.pruneAudit(ctx, pol)
+}
+
+// An installation that had Sorties before history came deletes nothing until an administrator turns pruning on, and can
+// see what would go first.
+func TestUpgradeDeletesNothingUntilAdministratorSaysSo(t *testing.T) {
+	addr, clk := testdb.New(t), newClock()
+	old := mustOpenAs(t, addr, clk, schemaExpressions, &syncBuffer{})
+	id := finishedRun(t, old, "x")
+	old.Close()
+	clk.Add(200 * 24 * time.Hour)
+	e := openStore(t, addr, clk, t.TempDir(), ArtifactOptions{})
+	ctx := context.Background()
+	pol, err := e.HistoryPolicy(ctx)
+	if err != nil || pol.Pruning {
+		t.Fatalf("policy %+v %v", pol, err)
+	}
+	pv, err := e.PreviewHistory(ctx)
+	if err != nil || pv.Pruning || pv.Runs.Count != 1 || pv.Blocked == "" {
+		t.Fatalf("preview %+v %v", pv, err)
+	}
+	e.pruneHistory(ctx)
+	time.Sleep(300 * time.Millisecond)
+	if countRows(t, e, "runs", id) != 1 {
+		t.Fatal("an upgrade removed a Sortie")
+	}
+	on := true
+	if _, err := e.SetHistoryPolicy(ctx, HistoryChange{Pruning: &on}, "root"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneRunsNow(e, ctx); err != nil || countRows(t, e, "runs", id) != 0 {
+		t.Fatalf("after turning it on: %v", err)
+	}
+}
+
+// With archive auto and no blob store there is nowhere to keep a copy: nothing is removed unless archive is off.
+func TestNoRemovalWithoutACopyUnlessArchiveIsOff(t *testing.T) {
+	e, clk := newStoreEngine(t, ArtifactOptions{})
+	ctx := context.Background()
+	id := finishedRun(t, e, "x")
+	clk.Add(100 * 24 * time.Hour)
+	e.arts.Store = nil // no blob store
+	if err := pruneRunsNow(e, ctx); err != nil || countRows(t, e, "runs", id) != 1 {
+		t.Fatalf("removed with no copy: %v", err)
+	}
+	off := ArchiveOff
+	if _, err := e.SetHistoryPolicy(ctx, HistoryChange{Archive: &off}, "root"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneRunsNow(e, ctx); err != nil || countRows(t, e, "runs", id) != 0 {
+		t.Fatalf("archive off: %v", err)
+	}
+}
+
+// Someone who may read a Flight but not the Logbook sees the entries about an archived Sortie as places in the chain.
+func TestArchivedAuditEntriesAreHiddenFromViewers(t *testing.T) {
+	e, clk := newStoreEngine(t, ArtifactOptions{})
+	ctx := context.Background()
+	id := finishedRun(t, e, "x")
+	if err := e.Audit(AuditEntry{At: clk.Now().UnixMilli(), User: "ada", Action: "run.cancel", Target: id, Outcome: "ok", Detail: "SECRETWORDS"}); err != nil {
+		t.Fatal(err)
+	}
+	clk.Add(100 * 24 * time.Hour)
+	if err := pruneRunsNow(e, ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.OpenArchivedRun(ctx, id, false)
+	if err != nil || len(v.Audit) != 1 || bytes.Contains(v.Audit[0], []byte("SECRETWORDS")) || !bytes.Contains(v.Audit[0], []byte("hash")) {
+		t.Fatalf("viewer's audit %s %v", v.Audit, err)
+	}
+	v, _ = e.OpenArchivedRun(ctx, id, true)
+	if !bytes.Contains(v.Audit[0], []byte("SECRETWORDS")) {
+		t.Fatal("an administrator does not see the entry")
+	}
+	var lines bytes.Buffer
+	if err := e.CopyBundle(ctx, id, false, false, func(store.ArchiveRow) (io.Writer, error) { return &lines, nil }); err != nil || bytes.Contains(lines.Bytes(), []byte("SECRETWORDS")) {
+		t.Fatalf("the lines leak: %v", err)
+	}
+	if err := e.CopyBundle(ctx, id, true, false, func(store.ArchiveRow) (io.Writer, error) { return &lines, nil }); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the raw file for a viewer: %v", err)
+	}
+}
+
+// A Sortie that is kept while it is being pruned stops the pruning and keeps what remains.
+func TestKeptDuringPruningStopsIt(t *testing.T) {
+	e, clk := newStoreEngine(t, ArtifactOptions{})
+	ctx := context.Background()
+	id := finishedRun(t, e, "x")
+	clk.Add(100 * 24 * time.Hour)
+	if err := e.KeepRun(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	c := store.PruneCandidate{ID: id, Project: "demo", CreatedAt: 0}
+	pol, _ := e.HistoryPolicy(ctx)
+	if done, err := e.pruneOne(ctx, c, pol, 0); done || err != nil || countRows(t, e, "runs", id) != 1 {
+		t.Fatalf("a kept Sortie: %v %v", done, err)
+	}
+	if err := e.KeepRun(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	// Claim it, then keep it before the removal starts: the removal ends and releases the claim.
+	if ok, _ := store.ClaimRun(ctx, e.Database(), id, e.now().UnixMilli()); !ok {
+		t.Fatal("no claim")
+	}
+	if err := e.KeepRun(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.removeRun(ctx, id); !errors.Is(err, errPinned) || countRows(t, e, "logs", id) != 1 {
+		t.Fatalf("removal went on: %v", err)
+	}
+}
+
+// An entry an older server writes after a newer one has chained later entries is chained at the end and verifies.
+func TestRollingUpgradeLateEntryIsNotABreak(t *testing.T) {
+	e, _ := newStoreEngine(t, ArtifactOptions{})
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		if err := e.Audit(AuditEntry{At: int64(100 + i), User: "bob", Action: "new", Target: "t", Outcome: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The older server's entry got an ID below the newest chained one (a slower transaction).
+	if _, err := e.db.Exec(`INSERT INTO audit(id, at, username, source, action, project, target, outcome, detail, token_id, token_name) VALUES(1000000,?,?,?,?,?,?,?,?,?,?)`,
+		int64(5), "ada", "", "late", "", "t", "ok", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Audit(AuditEntry{At: 200, User: "bob", Action: "newer", Target: "t", Outcome: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	chk, err := e.VerifyAudit(ctx)
+	if err != nil || !chk.OK || chk.Pending != 0 {
+		t.Fatalf("after the late entry %+v %v", chk, err)
+	}
+	if err := pruneAuditNow(e, ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two servers on one database prune the same old Sortie: one bundle, one removal, no error.
+func TestTwoServersPruneOnce(t *testing.T) {
+	addr, clk := testdb.New(t), newClock()
+	dir := t.TempDir()
+	a := openStore(t, addr, clk, dir, ArtifactOptions{})
+	b := openStore(t, addr, clk, dir, ArtifactOptions{})
+	ctx := context.Background()
+	id := finishedRun(t, a, "x", "y")
+	clk.Add(100 * 24 * time.Hour)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, e := range []*Engine{a, b} {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = pruneRunsNow(e, ctx) }()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, _ := a.SearchArchive(ctx, store.ArchiveFilter{})
+	if len(rows) != 1 || countRows(t, a, "runs", id) != 0 {
+		t.Fatalf("%d bundles, run left %d", len(rows), countRows(t, a, "runs", id))
+	}
+	if _, _, err := a.ArchivedLogs(ctx, id, "a", 0, 0, 0, ""); err != nil {
+		t.Fatal(err)
 	}
 }

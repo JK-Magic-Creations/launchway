@@ -1218,11 +1218,12 @@ token is offered the item routes only for the work it holds). The guides are [tr
 | `GET /api/v1/archive` | `any-viewer` | — | Archived runs (pruned runs kept as a bundle) of the Flights the caller may see, newest first; filters `project`, `status`, `branch`, `tag`, `actor`, `commit` (prefix), `pipeline_file`, `from`, `to`, `before`, `limit`. |
 | `GET /api/v1/archive/{id}` | `any-viewer` | — | One archived run read from its bundle: the Sortie (run), events, test summaries, audit entries and the log line counts per step. |
 | `GET /api/v1/archive/{id}/logs` | `any-viewer` | — | A step's log lines from the bundle: `step`, `attempt`, `after`, `limit`, `q`. |
-| `GET /api/v1/archive/{id}/bundle` | `any-viewer` | — | The bundle as NDJSON, or with `raw=1` the gzip file as stored; the header `X-Bundle-Digest` has its SHA-256. |
+| `GET /api/v1/archive/{id}/bundle` | `any-viewer` | — | The bundle as NDJSON (the Logbook entries about the Sortie only as their IDs and hashes, unless the caller is an administrator), or with `raw=1`, for administrators, the gzip file as stored; the header `X-Bundle-Digest` has its SHA-256. |
 | `PUT /api/v1/runs/{id}/keep` | `run-operator` | `run.keep` | Keeps a run for good so it is never pruned (`{"kept": false}` stops). |
 | `GET /api/v1/log-search` | `any-viewer` | — | Streams, as NDJSON, the lines of recent Sorties' logs that contain `q`, bounded by `days`, `max_runs` and `max_matches`; the last line has the totals. |
+| `GET /api/v1/history/preview` | `admin` | — | Says what pruning would remove now (Sorties past their retention that nothing protects, audit entries past theirs) and why nothing would be, without removing anything. |
 | `GET /api/v1/history/policy` | `admin` | — | How long runs and audit entries are kept, whether runs are archived, and the Flights that keep runs longer. |
-| `PUT /api/v1/history/policy` | `admin` | `history.policy.set` | Changes it: `run_days`, `archive`, `audit_days`; with `project`, only `run_days`, longer than the installation's (0 removes). |
+| `PUT /api/v1/history/policy` | `admin` | `history.policy.set` | Changes it: `run_days`, `archive`, `audit_days`, `pruning`; with `project`, only `run_days`, longer than the installation's (0 removes). |
 | `GET /api/v1/audit/export` | `admin` | — | Streams the Logbook as NDJSON, oldest first, each entry with its hash and the hash before it; `from` and `to` bound it. |
 | `GET /api/v1/audit/verify` | `admin` | — | Checks the Logbook's hash chain and names the first entry that breaks it. |
 

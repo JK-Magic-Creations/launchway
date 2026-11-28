@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"slices"
 	"strings"
 
@@ -452,13 +453,17 @@ func (e *Engine) ListRuns(f RunFilter) ([]*RunSummary, error) {
 	}{
 		{"actor = ?", f.Actor, f.Actor != ""},
 		{"tag = ?", f.Tag, f.Tag != ""},
-		{"sha LIKE ? ESCAPE '\\'", escapeLike(strings.ToLower(f.Commit)) + "%", f.Commit != ""},
 		{"created_at >= ?", f.From, f.From > 0},
 		{"created_at < ?", f.To, f.To > 0},
 	} {
 		if c.set {
 			where, args = append(where, c.cond), append(args, c.val)
 		}
+	}
+	if f.Commit != "" {
+		lo, hi := store.CommitRange(f.Commit)
+		where = append(where, "sha >= ? AND sha < ? AND sha LIKE ? ESCAPE '\\'")
+		args = append(args, lo, hi, escapeLike(lo)+"%")
 	}
 	if f.PipelineFile != "" && e.knows(schemaPipelineFiles) {
 		file := f.PipelineFile

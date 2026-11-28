@@ -32,13 +32,14 @@ type AuditRow struct {
 	TokenName string `json:"token_name,omitempty"`
 	PrevHash  string `json:"prev_hash,omitempty"`
 	Hash      string `json:"hash,omitempty"`
+	Seq       int64  `json:"seq,omitempty"` // the place in the chain; 0 while it has none
 }
 
-const auditCols = `id, at, username, source, action, project, target, outcome, detail, token_id, token_name, prev_hash, hash`
+const auditCols = `id, at, username, source, action, project, target, outcome, detail, token_id, token_name, prev_hash, hash, seq`
 
 func scanAudit(sc interface{ Scan(...any) error }) (AuditRow, error) {
 	var a AuditRow
-	err := sc.Scan(&a.ID, &a.At, &a.User, &a.Source, &a.Action, &a.Project, &a.Target, &a.Outcome, &a.Detail, &a.TokenID, &a.TokenName, &a.PrevHash, &a.Hash)
+	err := sc.Scan(&a.ID, &a.At, &a.User, &a.Source, &a.Action, &a.Project, &a.Target, &a.Outcome, &a.Detail, &a.TokenID, &a.TokenName, &a.PrevHash, &a.Hash, &a.Seq)
 	return a, err
 }
 
@@ -60,7 +61,7 @@ const auditLock = 7123403
 
 const auditAnchorKey = "audit_anchor"
 
-// AuditAnchor returns the last entry that was pruned (its ID and hash), if any was.
+// AuditAnchor returns the last entry that was pruned (its place in the chain and its hash), if any was.
 func AuditAnchor(ctx context.Context, q CtxDB) (id int64, hash string, ok bool, err error) {
 	var v string
 	err = q.QueryRow(ctx, `SELECT value FROM meta WHERE key = ?`, auditAnchorKey).Scan(&v)
@@ -73,7 +74,7 @@ func AuditAnchor(ctx context.Context, q CtxDB) (id int64, hash string, ok bool, 
 	a, b, found := strings.Cut(v, ":")
 	n, perr := strconv.ParseInt(a, 10, 64)
 	if !found || perr != nil {
-		return 0, "", false, fmt.Errorf("the audit anchor %q is not <id>:<hash>", v)
+		return 0, "", false, fmt.Errorf("the audit anchor %q is not <seq>:<hash>", v)
 	}
 	return n, b, true, nil
 }
@@ -86,61 +87,62 @@ func lockAudit(ctx context.Context, x CtxExecer, pg bool) error {
 	return err
 }
 
-// auditTail returns the ID and hash of the last chained entry; before the first, the anchor or the genesis.
-func auditTail(ctx context.Context, q CtxDB) (id int64, hash string, err error) {
-	err = q.QueryRow(ctx, `SELECT id, hash FROM audit WHERE hash <> '' ORDER BY id DESC LIMIT 1`).Scan(&id, &hash)
+// auditTail returns the place and hash of the last chained entry; before the first, the anchor or the genesis.
+func auditTail(ctx context.Context, q CtxDB) (seq int64, hash string, err error) {
+	err = q.QueryRow(ctx, `SELECT seq, hash FROM audit WHERE seq > 0 ORDER BY seq DESC LIMIT 1`).Scan(&seq, &hash)
 	if err == nil {
-		return id, hash, nil
+		return seq, hash, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, "", err
 	}
-	aid, ahash, ok, err := AuditAnchor(ctx, q)
+	aseq, ahash, ok, err := AuditAnchor(ctx, q)
 	if err != nil {
 		return 0, "", err
 	}
 	if ok {
-		return aid, ahash, nil
+		return aseq, ahash, nil
 	}
 	return 0, AuditGenesis, nil
 }
 
-// chainPending chains the entries after the tail that have no hash yet, at most limit of them, and returns how many it
-// chained, the hash of the last entry of the chain and whether there are more.
-func chainPending(ctx context.Context, q CtxDB, limit int) (n int, last string, more bool, err error) {
-	tailID, last, err := auditTail(ctx, q)
+// chainPending chains the entries that have no hash yet, whatever their ID (an older server may write one after a
+// newer one has chained later ones), at most limit of them, each at the next place of the chain. It returns how many it
+// chained, the place and hash of the end of the chain and whether there are more.
+func chainPending(ctx context.Context, q CtxDB, limit int) (n int, seq int64, last string, more bool, err error) {
+	seq, last, err = auditTail(ctx, q)
 	if err != nil {
-		return 0, "", false, err
+		return 0, 0, "", false, err
 	}
-	rows, err := q.Query(ctx, `SELECT `+auditCols+` FROM audit WHERE id > ? AND hash = '' ORDER BY id LIMIT ?`, tailID, limit+1)
+	rows, err := q.Query(ctx, `SELECT `+auditCols+` FROM audit WHERE hash = '' ORDER BY id LIMIT ?`, limit+1)
 	if err != nil {
-		return 0, "", false, err
+		return 0, 0, "", false, err
 	}
 	var pending []AuditRow
 	for rows.Next() {
 		a, err := scanAudit(rows)
 		if err != nil {
 			rows.Close()
-			return 0, "", false, err
+			return 0, 0, "", false, err
 		}
 		pending = append(pending, a)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, "", false, err
+		return 0, 0, "", false, err
 	}
 	if more = len(pending) > limit; more {
 		pending = pending[:limit]
 	}
 	for _, a := range pending {
 		h := AuditHash(last, a)
-		if _, err := q.Exec(ctx, `UPDATE audit SET prev_hash = ?, hash = ? WHERE id = ? AND hash = ''`, last, h, a.ID); err != nil {
-			return n, last, more, err
+		if _, err := q.Exec(ctx, `UPDATE audit SET prev_hash = ?, hash = ?, seq = ? WHERE id = ? AND hash = ''`, last, h, seq+1, a.ID); err != nil {
+			return n, seq, last, more, err
 		}
-		last = h
+		last, seq = h, seq+1
 		n++
 	}
-	return n, last, more, nil
+	return n, seq, last, more, nil
 }
 
 // AuditBackfill chains up to limit entries that have no hash yet, in one transaction the caller holds, and says whether
@@ -149,7 +151,7 @@ func AuditBackfill(ctx context.Context, tx CtxDB, pg bool, limit int) (n int, mo
 	if err := lockAudit(ctx, tx, pg); err != nil {
 		return 0, false, err
 	}
-	n, _, more, err = chainPending(ctx, tx, limit)
+	n, _, _, more, err = chainPending(ctx, tx, limit)
 	return n, more, err
 }
 
@@ -160,17 +162,18 @@ func AuditAppend(ctx context.Context, tx CtxDB, pg bool, a AuditRow, catchUp int
 	if err := lockAudit(ctx, tx, pg); err != nil {
 		return err
 	}
-	_, prev, more, err := chainPending(ctx, tx, catchUp)
+	_, seq, prev, more, err := chainPending(ctx, tx, catchUp)
 	if err != nil {
 		return err
 	}
 	prevHash, hash := "", ""
+	var place int64
 	if !more {
-		prevHash, hash = prev, AuditHash(prev, a)
+		prevHash, hash, place = prev, AuditHash(prev, a), seq+1
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO audit(at, username, source, action, project, target, outcome, detail, token_id, token_name, prev_hash, hash)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		a.At, a.User, a.Source, a.Action, a.Project, a.Target, a.Outcome, a.Detail, a.TokenID, a.TokenName, prevHash, hash)
+	_, err = tx.Exec(ctx, `INSERT INTO audit(at, username, source, action, project, target, outcome, detail, token_id, token_name, prev_hash, hash, seq)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		a.At, a.User, a.Source, a.Action, a.Project, a.Target, a.Outcome, a.Detail, a.TokenID, a.TokenName, prevHash, hash, place)
 	return err
 }
 
@@ -196,22 +199,26 @@ type AuditCheck struct {
 	Break   *AuditBreak `json:"break,omitempty"`
 }
 
-// AuditVerify reads the trail in order, in batches, and reports the first entry that does not follow from the one
-// before it.
+// AuditVerify reads the trail in the order of the chain, in batches, and reports the first entry that does not follow
+// from the one before it. The caller runs it in one snapshot of the database. Entries with no place in the chain yet
+// (an older server wrote them and no newer one has chained them) are counted and are not a break.
 func AuditVerify(ctx context.Context, q CtxDB) (AuditCheck, error) {
 	var res AuditCheck
-	expect := AuditGenesis
-	anchorID, anchorHash, hasAnchor, err := AuditAnchor(ctx, q)
-	if err != nil {
+	expect, next := AuditGenesis, int64(1)
+	if aseq, ahash, ok, err := AuditAnchor(ctx, q); err != nil {
+		return res, err
+	} else if ok {
+		expect, next = ahash, aseq+1
+	}
+	if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM audit`).Scan(&res.Entries); err != nil {
 		return res, err
 	}
-	if hasAnchor {
-		expect = anchorHash
+	if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM audit WHERE hash = ''`).Scan(&res.Pending); err != nil {
+		return res, err
 	}
-	var last int64
-	sawPending := false
-	for {
-		rows, err := q.Query(ctx, `SELECT `+auditCols+` FROM audit WHERE id > ? ORDER BY id LIMIT 1000`, last)
+	last := next - 1
+	for res.Break == nil {
+		rows, err := q.Query(ctx, `SELECT `+auditCols+` FROM audit WHERE seq > ? ORDER BY seq LIMIT 1000`, last)
 		if err != nil {
 			return res, err
 		}
@@ -223,27 +230,20 @@ func AuditVerify(ctx context.Context, q CtxDB) (AuditCheck, error) {
 				return res, err
 			}
 			n++
-			last = a.ID
-			res.Entries++
-			if hasAnchor && a.ID <= anchorID {
-				continue
-			}
+			last = a.Seq
 			switch {
 			case res.Break != nil:
-			case a.Hash == "":
-				res.Pending++
-				sawPending = true
-			case sawPending:
-				res.Break = &AuditBreak{ID: a.ID, Reason: "a chained entry follows an entry that was never chained"}
+			case a.Seq != next:
+				res.Break = &AuditBreak{ID: a.ID, Reason: "an entry is missing before this one: the chain skips from place " + strconv.FormatInt(next-1, 10) + " to " + strconv.FormatInt(a.Seq, 10)}
 			case a.PrevHash != expect:
 				res.Break = &AuditBreak{ID: a.ID, Reason: "the entry does not follow the one before it: an entry was removed, added or reordered"}
 			case a.Hash != AuditHash(a.PrevHash, a):
 				res.Break = &AuditBreak{ID: a.ID, Reason: "the entry's hash does not match what it says: it was changed"}
 			}
-			if a.Hash != "" {
+			if res.Break == nil {
 				res.Chained++
 				res.Head = &AuditHead{ID: a.ID, Hash: a.Hash}
-				expect = a.Hash
+				expect, next = a.Hash, next+1
 			}
 		}
 		rows.Close()
@@ -310,34 +310,34 @@ func AuditPrune(ctx context.Context, tx CtxDB, pg bool, cutoff int64, limit int)
 	if err := lockAudit(ctx, tx, pg); err != nil {
 		return 0, err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, at, hash FROM audit ORDER BY id LIMIT ?`, limit)
+	rows, err := tx.Query(ctx, `SELECT seq, at, hash FROM audit WHERE seq > 0 ORDER BY seq LIMIT ?`, limit)
 	if err != nil {
 		return 0, err
 	}
-	var lastID int64
+	var lastSeq int64
 	var lastHash string
 	var n int64
 	for rows.Next() {
-		var id, at int64
+		var seq, at int64
 		var h string
-		if err := rows.Scan(&id, &at, &h); err != nil {
+		if err := rows.Scan(&seq, &at, &h); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		if at >= cutoff || h == "" {
+		if at >= cutoff {
 			break
 		}
-		lastID, lastHash, n = id, h, n+1
+		lastSeq, lastHash, n = seq, h, n+1
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil || n == 0 {
 		return 0, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-		auditAnchorKey, strconv.FormatInt(lastID, 10)+":"+lastHash); err != nil {
+		auditAnchorKey, strconv.FormatInt(lastSeq, 10)+":"+lastHash); err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM audit WHERE id <= ?`, lastID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM audit WHERE seq > 0 AND seq <= ?`, lastSeq); err != nil {
 		return 0, err
 	}
 	return n, nil

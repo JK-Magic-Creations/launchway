@@ -37,11 +37,14 @@ func addHistoryTools(srv *mcp.Server, c *mcpCall) {
 	if !c.mayAdminister {
 		return
 	}
+	addTool(srv, c, &mcp.Tool{Name: "preview_history_prune", Annotations: readOnly("Preview what pruning would remove"),
+		Description: "Administrators only. What pruning would remove now, without removing anything: how many Sorties past their retention (and when the oldest began), how many audit entries, and why nothing would be removed when so (pruning is off, as after an upgrade, or there is no copy to keep)."},
+		mcpCallTimeout, previewHistoryPrune)
 	addTool(srv, c, &mcp.Tool{Name: "get_history_policy", Annotations: readOnly("Get the history policy"),
 		Description: "Administrators only. How many days finished Sorties and audit entries are kept, whether Sorties are archived first, and the Flights that keep Sorties longer."},
 		mcpCallTimeout, getHistoryPolicy)
 	addTool(srv, c, &mcp.Tool{Name: "set_history_policy", Annotations: changes("Set the history policy", false, true),
-		Description: "Administrators only. Change run_days, archive (auto, on or off) and audit_days; with a Flight, only run_days, as that Flight's own longer retention (0 removes it). Audited."},
+		Description: "Administrators only. Change run_days, archive (auto, on or off), audit_days and pruning; with a Flight, only run_days, as that Flight's own longer retention (0 removes it). Audited."},
 		mcpCallTimeout, setHistoryPolicy)
 	addTool(srv, c, &mcp.Tool{Name: "verify_audit", Annotations: readOnly("Verify the audit trail"),
 		Description: "Administrators only. Check the audit trail's hash chain; reports the first entry that does not follow from the one before it."},
@@ -260,6 +263,7 @@ type setHistoryPolicyIn struct {
 	RunDays   *int    `json:"run_days,omitempty"`
 	Archive   *string `json:"archive,omitempty" jsonschema:"auto, on or off"`
 	AuditDays *int    `json:"audit_days,omitempty"`
+	Pruning   *bool   `json:"pruning,omitempty" jsonschema:"true turns removal on (an upgraded installation starts with it off until you have read preview_history_prune)"`
 }
 
 func setHistoryPolicy(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in setHistoryPolicyIn) (engine.HistoryPolicy, error) {
@@ -272,4 +276,10 @@ func verifyAuditTool(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ 
 	var chk engine.AuditCheck
 	err := c.apiJSON(ctx, "verify_audit", http.MethodGet, "/api/v1/audit/verify", nil, &chk)
 	return chk, err
+}
+
+func previewHistoryPrune(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ noIn) (engine.HistoryPreview, error) {
+	var p engine.HistoryPreview
+	err := c.apiJSON(ctx, "preview_history_prune", http.MethodGet, "/api/v1/history/preview", nil, &p)
+	return p, err
 }

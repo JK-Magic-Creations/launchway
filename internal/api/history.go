@@ -27,6 +27,7 @@ func (s *Server) historyRoutes() []route {
 		{"GET /api/v1/archive/{id}/bundle", readAny, "", s.archivedBundle},
 		{"PUT /api/v1/runs/{id}/keep", runOperate, "run.keep", s.keepRun},
 		{"GET /api/v1/log-search", readAny, "", s.searchLogs},
+		{"GET /api/v1/history/preview", administer, "", s.previewHistory},
 		{"GET /api/v1/history/policy", administer, "", s.getHistoryPolicy},
 		{"PUT /api/v1/history/policy", administer, "history.policy.set", s.setHistoryPolicy},
 		{"GET /api/v1/audit/export", administer, "", s.exportAudit},
@@ -141,12 +142,39 @@ func (s *Server) archivedEntry(w http.ResponseWriter, r *http.Request) (engine.A
 	return row, true
 }
 
+// archiveSlots bounds how many archived runs are being read at once: each read is a request for a part of a bundle
+// held in memory.
+var archiveSlots = make(chan struct{}, 4)
+
+// readSlot takes a place to read an archive, or answers that there is none.
+func readSlot(w http.ResponseWriter) (release func(), ok bool) {
+	select {
+	case archiveSlots <- struct{}{}:
+		return func() { <-archiveSlots }, true
+	default:
+		w.Header().Set("Retry-After", "2")
+		writeErr(w, http.StatusTooManyRequests, "several archived runs are being read; try again in a moment")
+		return nil, false
+	}
+}
+
+// mayReadLogbook says whether the caller reads the whole audit trail (an administrator), so sees the entries about an
+// archived run and not only their place in the chain.
+func (s *Server) mayReadLogbook(r *http.Request) bool {
+	return s.authorize(identityFrom(r), auth.Administer, "")
+}
+
 func (s *Server) getArchivedRun(w http.ResponseWriter, r *http.Request) {
 	row, ok := s.archivedEntry(w, r)
 	if !ok {
 		return
 	}
-	v, err := s.Engine.OpenArchivedRun(r.Context(), row.RunID)
+	release, ok := readSlot(w)
+	if !ok {
+		return
+	}
+	defer release()
+	v, err := s.Engine.OpenArchivedRun(r.Context(), row.RunID, s.mayReadLogbook(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -159,6 +187,11 @@ func (s *Server) archivedLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	release, ok := readSlot(w)
+	if !ok {
+		return
+	}
+	defer release()
 	q := r.URL.Query()
 	step := q.Get("step")
 	if step == "" {
@@ -186,9 +219,14 @@ func (s *Server) archivedBundle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	release, ok := readSlot(w)
+	if !ok {
+		return
+	}
+	defer release()
 	raw := r.URL.Query().Get("raw") == "1"
 	started := false
-	err := s.Engine.CopyBundle(r.Context(), row.RunID, raw, func(row engine.ArchiveRow) (io.Writer, error) {
+	err := s.Engine.CopyBundle(r.Context(), row.RunID, raw, s.mayReadLogbook(r), func(row engine.ArchiveRow) (io.Writer, error) {
 		started = true
 		if raw {
 			w.Header().Set("Content-Type", "application/gzip")
@@ -279,13 +317,14 @@ func (s *Server) setHistoryPolicy(w http.ResponseWriter, r *http.Request) {
 		RunDays   *int    `json:"run_days"`
 		Archive   *string `json:"archive"`
 		AuditDays *int    `json:"audit_days"`
+		Pruning   *bool   `json:"pruning"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	setAudit(r, in.Project, historyChangeText(in.RunDays, in.Archive, in.AuditDays))
+	setAudit(r, in.Project, historyChangeText(in.RunDays, in.Archive, in.AuditDays, in.Pruning))
 	p, err := s.Engine.SetHistoryPolicy(r.Context(), engine.HistoryChange{Project: in.Project, RunDays: in.RunDays, Archive: in.Archive,
-		AuditDays: in.AuditDays}, identityFrom(r).User)
+		AuditDays: in.AuditDays, Pruning: in.Pruning}, identityFrom(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -293,7 +332,7 @@ func (s *Server) setHistoryPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-func historyChangeText(runDays *int, archive *string, auditDays *int) string {
+func historyChangeText(runDays *int, archive *string, auditDays *int, pruning *bool) string {
 	var parts []string
 	if runDays != nil {
 		parts = append(parts, "run_days="+strconv.Itoa(*runDays))
@@ -304,7 +343,22 @@ func historyChangeText(runDays *int, archive *string, auditDays *int) string {
 	if auditDays != nil {
 		parts = append(parts, "audit_days="+strconv.Itoa(*auditDays))
 	}
+	if pruning != nil {
+		parts = append(parts, "pruning="+strconv.FormatBool(*pruning))
+	}
 	return strings.Join(parts, " ")
+}
+
+// previewHistory says what pruning would remove now, and removes nothing.
+func (s *Server) previewHistory(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := s.longLived(r)
+	defer cancel()
+	p, err := s.Engine.PreviewHistory(ctx)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 // exportAudit streams the audit entries of a date range as NDJSON, oldest first, each with its place in the chain.

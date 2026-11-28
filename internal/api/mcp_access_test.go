@@ -304,6 +304,7 @@ var mcpPermissionTable = map[string]mcpRow{
 	"get_archived_run":           {map[string]any{"run_id": "run_nope"}, false, [5]string{mRefused, mNotFound, mNotFound, mNotFound, mNotFound}},
 	"search_logs":                {map[string]any{"query": "needle"}, false, [5]string{mRefused, mOK, mOK, mOK, mOK}},
 	"keep_run":                   {map[string]any{"run_id": "{pay}"}, true, [5]string{mUnlisted, mUnlisted, mOK, mNotFound, mOK}},
+	"preview_history_prune":      {nil, false, [5]string{mUnlisted, mUnlisted, mUnlisted, mUnlisted, mOK}},
 	"get_history_policy":         {nil, false, [5]string{mUnlisted, mUnlisted, mUnlisted, mUnlisted, mOK}},
 	"set_history_policy":         {map[string]any{"run_days": 120}, false, [5]string{mUnlisted, mUnlisted, mUnlisted, mUnlisted, mOK}},
 	"verify_audit":               {nil, false, [5]string{mUnlisted, mUnlisted, mUnlisted, mUnlisted, mOK}},
