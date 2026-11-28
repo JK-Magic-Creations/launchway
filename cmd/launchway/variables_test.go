@@ -79,7 +79,7 @@ func TestCLIVariables(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = otto.variablesSet([]string{"replicas", "--project", "shop", "--environment", "prod", "--type", "number", "--value", "5"})
-	if err == nil || !strings.Contains(err.Error(), "locked by the base (fleet rule)") {
+	if err == nil || !strings.Contains(err.Error(), "locked by the organization (fleet rule)") {
 		t.Fatalf("%v", err)
 	}
 	if err := ada.variablesUnlock([]string{"replicas", "--installation"}); err != nil {

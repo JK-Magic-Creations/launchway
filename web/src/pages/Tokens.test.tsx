@@ -36,9 +36,9 @@ describe("the tokens page", () => {
     await screen.findByText("pusher");
     const form = within(screen.getByRole("form", { name: "Make a token" }));
     fireEvent.change(form.getByLabelText("Name"), { target: { value: "mirror" } });
-    fireEvent.change(form.getByLabelText("Repositories"), { target: { value: "acme" } });
+    fireEvent.change(form.getByLabelText("Hosted repositories"), { target: { value: "acme" } });
     expect(screen.getByRole("alert").textContent).toContain("is not a repository");
-    fireEvent.change(form.getByLabelText("Repositories"), { target: { value: "acme/shop" } });
+    fireEvent.change(form.getByLabelText("Hosted repositories"), { target: { value: "acme/shop" } });
     fireEvent.change(form.getByLabelText("Only from addresses"), { target: { value: "10.0.0.0/33" } });
     expect(screen.getByRole("alert").textContent).toContain("is not an address range");
     fireEvent.change(form.getByLabelText("Only from addresses"), { target: { value: "203.0.113.0/24" } });

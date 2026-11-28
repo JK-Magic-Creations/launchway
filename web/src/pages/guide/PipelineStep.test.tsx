@@ -13,9 +13,9 @@ const step = (available: boolean): GuideStep => ({
 } as unknown as GuideStep);
 
 describe("the setup guide's pipeline step", () => {
-  it("links to Add a Flight", () => {
+  it("links to Add a Repository", () => {
     render(<PipelineStep step={step(true)} />);
-    expect(screen.getByRole("link", { name: /Add a (Flight|Codebase)/ })).toHaveAttribute("href", "/projects/new");
+    expect(screen.getByRole("link", { name: /Add a (Repository|Codebase)/ })).toHaveAttribute("href", "/projects/new");
   });
   it("gives the reason instead when the person may not", () => {
     render(<PipelineStep step={step(false)} />);

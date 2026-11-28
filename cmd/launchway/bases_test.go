@@ -36,11 +36,11 @@ func TestBasesCommand(t *testing.T) {
 
 	off := openForBases(t, addr, false)
 	out, err := run(off, "list")
-	if err != nil || !strings.Contains(out, "default") || !strings.Contains(out, "One Base") {
+	if err != nil || !strings.Contains(out, "default") || !strings.Contains(out, "One Organization") {
 		t.Fatalf("list with the switch off: %q %v", out, err)
 	}
 	if _, err := run(off, "create", "acme"); err == nil || !strings.Contains(err.Error(), "multi_base") {
-		t.Fatalf("a second Base with the switch off: %v", err)
+		t.Fatalf("a second Organization with the switch off: %v", err)
 	}
 	off.Close()
 
@@ -55,19 +55,19 @@ func TestBasesCommand(t *testing.T) {
 		t.Fatal("a reserved label")
 	}
 	out, _ = run(on, "list")
-	if !strings.Contains(out, "acme") || !strings.Contains(out, "default") || strings.Contains(out, "One Base") {
+	if !strings.Contains(out, "acme") || !strings.Contains(out, "default") || strings.Contains(out, "One Organization") {
 		t.Fatalf("list: %q", out)
 	}
 	if out, err := run(on, "suspend", "acme"); err != nil || !strings.Contains(out, "suspended") {
 		t.Fatalf("suspend: %q %v", out, err)
 	}
 	if _, err := run(on, "suspend", "default"); err == nil {
-		t.Fatal("the default Base was suspended")
+		t.Fatal("the default Organization was suspended")
 	}
 	if out, err := run(on, "resume", "acme"); err != nil || !strings.Contains(out, "active") {
 		t.Fatalf("resume: %q %v", out, err)
 	}
 	if _, err := run(on, "resume", "nobody"); err == nil {
-		t.Fatal("a Base that does not exist was resumed")
+		t.Fatal("an Organization that does not exist was resumed")
 	}
 }

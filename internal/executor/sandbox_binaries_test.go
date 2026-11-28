@@ -22,7 +22,7 @@ func TestTheSandboxStartsNoProgramOfItsOwn(t *testing.T) {
 		for _, im := range f.Imports {
 			path, _ := strconv.Unquote(im.Path.Value)
 			if path == "os/exec" || path == "syscall" {
-				t.Errorf("%s imports %s: a program the Station image may not have would be needed; add it to the image and to `launchway self-check`", name, path)
+				t.Errorf("%s imports %s: a program the runner image may not have would be needed; add it to the image and to `launchway self-check`", name, path)
 			}
 		}
 	}

@@ -600,7 +600,7 @@ func TestSSHCertificatesFromTheConfiguredAuthority(t *testing.T) {
 		found = found || a.Action == "git.push" && a.User == "cert-user" && strings.Contains(a.Detail, "ssh key certificate 7")
 	}
 	if !found {
-		t.Error("the push by certificate is not in the audit trail")
+		t.Error("the push by certificate is not in the audit log")
 	}
 	// With no authority configured, a certificate gets nowhere.
 	plain := sshEnvWith(t, envOpts{policy: p}, nil)

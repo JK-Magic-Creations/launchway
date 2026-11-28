@@ -23,7 +23,7 @@ Each widget is one shared definition: a title, the sizes it takes, whether it ha
 | **My work items** | Your open work items, your work inbox and what agents did for you. Not in any role's default: add it from the catalog. |
 | **Note**, **Pinned**, **One Repository** | What you kept on the earlier Home: a note in Markdown, a link to a filtered list, the status of one Repository. They are not in any default; add as many as you like and choose **Edit** on one to write its text, address or Flight. They were moved into your own Home the first time you opened it. |
 
-On **Needs you**, **Snooze a day** and **Set aside** are personal: they change nothing for anyone else, an entry returns by itself if something newer replaces it, and **Show set aside** brings it back. Setting an entry aside is written to the Logbook as a personal preference.
+On **Needs you**, **Snooze a day** and **Set aside** are personal: they change nothing for anyone else, an entry returns by itself if something newer replaces it, and **Show set aside** brings it back. Setting an entry aside is written to the Audit log as a personal preference.
 
 Where a widget has a scope switch, choose **Mine** (started by you, from your commits, or waiting on you), **My Projects** (the Repositories you are a member of, at any role) or **Everything I can see**. A scope only narrows a list: the server has already left out what you may not see, so no choice shows more than your permissions allow.
 

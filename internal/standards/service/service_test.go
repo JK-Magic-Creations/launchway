@@ -106,7 +106,7 @@ func TestEveryRunGainsTheInspectionWithNoChangeToTheRepository(t *testing.T) {
 		t.Fatalf("%+v %v", pol, err)
 	}
 	if st := q.Step("inspect-secrets"); st.Env["LAUNCHWAY_STANDING_SINCE"] != "" {
-		t.Error("the first Inspection of a project must read every commit; it was limited to part of the history")
+		t.Error("the first security scan of a project must read every commit; it was limited to part of the history")
 	}
 	if len(q.Steps) != 1+len(pol.Checks)+1 {
 		t.Errorf("%d steps for %d checks", len(q.Steps), len(pol.Checks))
@@ -147,14 +147,14 @@ func TestLevelsFileAndLocksTogether(t *testing.T) {
 		}
 	}
 	if secrets != standards.Block || pol.FailOn != "high" || len(pol.Exemptions) != 0 {
-		t.Errorf("the file weakened what the Wing locked: secrets=%s fail_on=%s exemptions=%d", secrets, pol.FailOn, len(pol.Exemptions))
+		t.Errorf("the file weakened what the Group locked: secrets=%s fail_on=%s exemptions=%d", secrets, pol.FailOn, len(pol.Exemptions))
 	}
 	eff, err := s.Effective("app", []string{"go.mod"}, mustFile(t, file), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(eff.Notices, "\n")
-	if !strings.Contains(joined, "locked by the Wing") || !strings.Contains(joined, "the security team requires it") {
+	if !strings.Contains(joined, "locked by the Group") || !strings.Contains(joined, "the security team requires it") {
 		t.Errorf("the settings page would not say why:\n%s", joined)
 	}
 	// A project with the single off switch turned on (and a reason) gets no Inspection...
@@ -163,12 +163,12 @@ func TestLevelsFileAndLocksTogether(t *testing.T) {
 	set(t, s, standards.LevelProject, "app", standards.Settings{Off: &off, OffReason: "moving to another scanner this month"})
 	q = inspect(t, s, dir, sha, false)
 	if q.Step("inspection") != nil || len(q.Steps) != 1 {
-		t.Errorf("an Inspection was added while Standing orders are off: %d steps", len(q.Steps))
+		t.Errorf("a security scan was added while policies are off: %d steps", len(q.Steps))
 	}
 	// ...unless a Wing locked it on.
-	set(t, s, standards.LevelOrganization, "default", standards.Settings{Off: new(bool), Locks: map[string]string{standards.KeyOff: "never off in this Wing"}})
+	set(t, s, standards.LevelOrganization, "default", standards.Settings{Off: new(bool), Locks: map[string]string{standards.KeyOff: "never off in this Group"}})
 	if q = inspect(t, s, dir, sha, false); q.Step("inspection") == nil {
-		t.Error("a project switched Standing orders off past the Wing's lock")
+		t.Error("a project switched policies off past the Group's lock")
 	}
 }
 
@@ -205,7 +205,7 @@ func TestAPullRequestCannotTurnItsOwnChecksOff(t *testing.T) {
 		t.Fatal("no second commit")
 	}
 	if q := inspect(t, s, dir, evil, false); q.Step("inspection") == nil {
-		t.Error("a pull request switched the Inspection off for itself")
+		t.Error("a pull request switched the security scan off for itself")
 	}
 }
 
@@ -224,6 +224,6 @@ func TestTheInstallationCanSwitchTheInspectionOffWithOneSetting(t *testing.T) {
 	}
 	t.Setenv(OffEnv, "")
 	if q := inspect(t, s, dir, sha, false); q.Step("inspection") == nil {
-		t.Error("with the setting empty the Inspection must be added")
+		t.Error("with the setting empty the security scan must be added")
 	}
 }

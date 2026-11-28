@@ -33,7 +33,7 @@ describe("an address opens the view it names", () => {
 });
 
 describe("a view that is changed is in the address, and the address restores it", () => {
-  it("the Sorties list: choose a filter, read the address, mount again", async () => {
+  it("the Flights list: choose a filter, read the address, mount again", async () => {
     await open("/activity");
     await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
     expect(location.search).toBe("?show=needs");

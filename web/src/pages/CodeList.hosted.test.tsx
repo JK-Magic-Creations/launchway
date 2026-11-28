@@ -16,7 +16,7 @@ vi.mock("../forgeApi", async (orig) => {
   const real = await orig<typeof import("../forgeApi")>();
   return { ...real, forgeApi: { ...real.forgeApi, repositories: vi.fn() } };
 });
-beforeEach(() => { setTerms({ set: "business" }); history.pushState(null, "", "/projects"); });
+beforeEach(() => { setTerms({}); history.pushState(null, "", "/projects"); });
 afterEach(() => { resetTerms(); vi.unstubAllGlobals(); });
 
 // The owner hit "None is connected yet" on production with 44 hosted repositories and no project.
@@ -31,7 +31,7 @@ describe("the Code page with hosted repositories and no project", () => {
     render(<MeContext.Provider value={me()}><InstallationProvider me={me()} approvals={[]}><CodeListPage /></InstallationProvider></MeContext.Provider>);
     expect(await screen.findByRole("link", { name: "acme/shop" })).toHaveAttribute("href", "/repositories/acme/shop");
     expect(screen.getByRole("link", { name: "acme/docs" })).toBeInTheDocument();
-    expect(screen.getByText(/2 repositories are hosted by Launchway; none is connected as a Codebase/)).toBeInTheDocument();
+    expect(screen.getByText(/2 repositories are hosted by Launchway; none is connected as a Repository/)).toBeInTheDocument();
     expect(screen.queryByText(/None is connected yet/)).not.toBeInTheDocument();
   });
 });

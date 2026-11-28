@@ -42,7 +42,7 @@ func TestSessionLimits(t *testing.T) {
 		takenSession(t, e, "p"+string(rune('a'+i)), 5)
 	}
 	if _, err := e.EnqueueInspect(InspectRequest{Target: inspectTarget(), Kind: InspectDebug, Actor: "zed", Follow: true, SessionLimit: 5}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a session beyond the Airfield's limit: %v", err)
+		t.Fatalf("a session beyond the environment's limit: %v", err)
 	}
 }
 
@@ -72,7 +72,7 @@ func TestSessionInputRelay(t *testing.T) {
 		t.Fatalf("frames again: %+v", frames)
 	}
 	if _, _, err := e.TakeSessionInput(context.Background(), []string{"other"}, id, 0, 0); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("another Airfield's runner: %v", err)
+		t.Fatalf("another environment's runner: %v", err)
 	}
 	e.CancelInspect(id, "the person closed it")
 	if _, stop, _ := e.TakeSessionInput(context.Background(), []string{"kind"}, id, 2, 0); !stop {

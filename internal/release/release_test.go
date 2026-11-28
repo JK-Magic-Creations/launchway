@@ -188,7 +188,7 @@ func TestWindowAndFreeze(t *testing.T) {
 	}
 	f.Airfield = "prod"
 	if f.Covers("shop", "dev", thu.Add(time.Minute)) {
-		t.Error("a freeze of one Airfield leaves the others")
+		t.Error("a freeze of one environment leaves the others")
 	}
 }
 

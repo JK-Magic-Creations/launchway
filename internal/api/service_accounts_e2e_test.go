@@ -69,7 +69,7 @@ func TestServiceAccountsAndTheirTokens(t *testing.T) {
 		t.Errorf("the service token reaching another repository: %d", got)
 	}
 	if s := cli.statusOf("GET", base+"/api/v1/audit", "", bearer(made.Token)...); s != 403 {
-		t.Errorf("the service token on the audit trail: %d", s)
+		t.Errorf("the service token on the audit log: %d", s)
 	}
 	// It cannot make tokens, for anyone, even with the setting on.
 	e.api.AdminTokenMakesServiceTokens = true
@@ -90,7 +90,7 @@ func TestServiceAccountsAndTheirTokens(t *testing.T) {
 	var plain svcToken
 	ada.do("POST", base+"/api/v1/service-accounts/gitops/tokens", `{"name":"plain"}`).json(t, &plain)
 	if s := cli.statusOf("GET", base+"/api/v1/audit", "", bearer(plain.Token)...); s != 403 {
-		t.Errorf("an operator service token on the audit trail: %d", s)
+		t.Errorf("an operator service token on the audit log: %d", s)
 	}
 	if s := gitStatus(e, plain.Token, "/other/secret", "git-receive-pack"); s != 200 {
 		t.Errorf("an operator service account pushing: %d", s)

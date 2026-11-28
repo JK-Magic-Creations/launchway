@@ -161,7 +161,7 @@ func TestTransferKeepsWhatReferencedTheRepository(t *testing.T) {
 	// The Flight whose address is the old clone address still reads this repository.
 	got, ok := e.api.hostedRepoOf(t.Context(), oldAddress)
 	if !ok || got.ID != shop.ID || got.Path != "other/shop2" {
-		t.Errorf("a Flight at the old clone address: %+v %v", got, ok)
+		t.Errorf("a Repository at the old clone address: %+v %v", got, ok)
 	}
 	if _, ok := e.api.hostedRepoOf(t.Context(), "http://elsewhere.example/git/acme/shop.git"); ok {
 		t.Error("an address on another host was taken for this server's repository")
@@ -169,7 +169,7 @@ func TestTransferKeepsWhatReferencedTheRepository(t *testing.T) {
 	// Once another repository takes the old address, the Flight does not follow the old repository any more.
 	hostedRepo(t, e, "acme/shop")
 	if got, ok := e.api.hostedRepoOf(t.Context(), oldAddress); !ok || got.ID == shop.ID {
-		t.Errorf("a Flight at an address another repository took: %+v %v", got, ok)
+		t.Errorf("a Repository at an address another repository took: %+v %v", got, ok)
 	}
 }
 

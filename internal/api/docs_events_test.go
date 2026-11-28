@@ -97,7 +97,8 @@ func auditActionsInDoc(t *testing.T) map[string]bool {
 	in, found := false, false
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "## ") {
-			in = strings.TrimSpace(strings.TrimPrefix(line, "## ")) == "Audit trail"
+			title, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(line, "## ")), " {#")
+			in = title == "Audit log"
 			found = found || in
 			continue
 		}
@@ -106,7 +107,7 @@ func auditActionsInDoc(t *testing.T) map[string]bool {
 		}
 	}
 	if !found {
-		t.Fatalf("%s has no section \"## Audit trail\"", auditEventsDoc)
+		t.Fatalf("%s has no section \"## Audit log\"", auditEventsDoc)
 	}
 	return names
 }
@@ -123,7 +124,7 @@ func TestDocsEventsAuditActions(t *testing.T) {
 	doc := auditActionsInDoc(t)
 	for name := range code {
 		if !doc[name] {
-			t.Errorf("audit action %q is not in %s: add a row \"| `%s` | ...\" under ## Audit trail", name, auditEventsDoc, name)
+			t.Errorf("audit action %q is not in %s: add a row \"| `%s` | ...\" under ## Audit log", name, auditEventsDoc, name)
 		}
 	}
 	for name := range doc {

@@ -9,7 +9,7 @@
 # Whether a decision is asked is the environment's own setting (protected in the server's configuration), not this file's. The server's notification rules tell people when a decision waits (approval.requested) and when a deployment fails or is rolled back (deployment.failed, deployment.rolled_back).
 # The deploy runner serving the environment writes the image's digest (and tag) to the GitOps repository and waits for Argo CD; with method: helm-values it sets image.tag and image.digest in a values file instead of rewriting the image in a manifest.
 template: deliver
-description: "Step template: deliver an image to one environment: decision, deploy, health proof and return to base"
+description: "Step template: deliver an image to one environment: decision, deploy, health proof and roll back"
 params:
   environment: { type: environment, description: "The environment, as the server's configuration names it" }
   service: { type: string, from: launchway_project, default: "app", description: "What is deployed there; the Flight's name" }

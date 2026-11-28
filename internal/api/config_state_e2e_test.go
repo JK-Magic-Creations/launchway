@@ -169,11 +169,11 @@ func TestStateBackendProtocolVersionsAndSealing(t *testing.T) {
 	}
 	for _, want := range []string{"state.pull ada", "debugging the import", "state.rollback ada", "the second apply was wrong", "state.lock ada", "state.unlock ada", "state.denied"} {
 		if !strings.Contains(trail, want) {
-			t.Errorf("the audit trail lacks %q:\n%s", want, trail)
+			t.Errorf("the audit log lacks %q:\n%s", want, trail)
 		}
 	}
 	if strings.Contains(trail, stateCanary) || strings.Contains(trail, adaTok) {
-		t.Error("the audit trail holds a secret")
+		t.Error("the audit log holds a secret")
 	}
 
 	// The canary: the state's secret is nowhere in the database, in any encoding.

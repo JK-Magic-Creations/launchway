@@ -88,7 +88,7 @@ var stagesTable = Table{
 		Note: "The cache setting %s was not carried; Launchway restores before and saves after every successful step",
 		Next: "Nothing, unless a pull-only cache mattered"},
 	{Code: "stages.artifacts", Name: "artifacts (paths, name, expire_in, when)", Class: Exact,
-		Note: "The files became cargo of the step, and jobs that need this one fetch them"},
+		Note: "The files became artifacts of the step, and jobs that need this one fetch them"},
 	{Code: "stages.artifacts.reports", Name: "artifacts:reports junit and coverage_report", Class: Exact,
 		Note: "Test and coverage reports became reports of the step"},
 	{Code: "stages.artifacts.other", Name: "artifacts with exclude, expose_as, untracked, other reports", Class: Manual,

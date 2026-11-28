@@ -56,12 +56,12 @@ func TestErrorSentencesUseTheInstallationsWords(t *testing.T) {
 	defer settings.SetCurrentTerms(settings.Terms{})
 	settings.SetCurrentTerms(settings.Terms{})
 	got := withErrorShape(400, map[string]string{"error": "the {runner} has no ID", "code": "bad_request", "next": "Enrol the {runner}; {rollback:do} if you must."}).(map[string]string)
-	if got["error"] != "the Station has no ID" || got["code"] != "bad_request" || got["next"] != "Enrol the Station; return to base if you must." {
-		t.Fatalf("aviation: %+v", got)
+	if got["error"] != "the runner has no ID" || got["code"] != "bad_request" || got["next"] != "Enrol the runner; roll back if you must." {
+		t.Fatalf("words: %+v", got)
 	}
-	settings.SetCurrentTerms(settings.Terms{Set: "business"})
+	settings.SetCurrentTerms(settings.Terms{Overrides: map[string]string{"runner": "Worker"}})
 	got = withErrorShape(400, map[string]string{"error": "the {runner} has no ID"}).(map[string]string)
-	if got["error"] != "the runner has no ID" {
-		t.Fatalf("business: %+v", got)
+	if got["error"] != "the worker has no ID" {
+		t.Fatalf("renamed: %+v", got)
 	}
 }

@@ -65,7 +65,7 @@ var tasksTable = Table{
 		Note: "The cache path %s is outside the workspace, and Launchway keeps only paths below it",
 		Next: "Make the tool use a directory below the workspace and cache that"},
 	{Code: "tasks.step.publish", Name: "PublishBuildArtifacts, PublishPipelineArtifact, publish, download", Class: Exact,
-		Note: "The files became cargo of the step, and a download became a fetch"},
+		Note: "The files became artifacts of the step, and a download became a fetch"},
 	{Code: "tasks.step.tests", Name: "PublishTestResults, PublishCodeCoverageResults", Class: Exact,
 		Note: "Test and coverage results became reports of the step"},
 	{Code: "tasks.step.docker", Name: "Docker task (build, push, buildAndPush)", Class: Different,

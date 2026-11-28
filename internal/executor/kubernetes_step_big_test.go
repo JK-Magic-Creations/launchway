@@ -230,7 +230,7 @@ func TestBigWorkspaceHandOver(t *testing.T) {
 			}
 		}
 	}
-	fmt.Printf("BIG %s: TOTAL restore %.1fs run %.1fs save-stage %.1fs; into pods %.0f MiB, back %.0f MiB; Station peak disk of workspaces %.2f GiB; Go heap peak %.0f MiB; %s\n",
+	fmt.Printf("BIG %s: TOTAL restore %.1fs run %.1fs save-stage %.1fs; into pods %.0f MiB, back %.0f MiB; runner peak disk of workspaces %.2f GiB; Go heap peak %.0f MiB; %s\n",
 		os.Getenv("LAUNCHWAY_BIG_NAME"), totPlace.Seconds(), totRun.Seconds(), totStage.Seconds(), float64(totUp)/(1<<20), float64(totDown)/(1<<20),
 		float64(atomic.LoadInt64(&peakDisk))/(1<<30), float64(atomic.LoadInt64(&peakHeap))/(1<<20), status)
 }

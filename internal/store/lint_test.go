@@ -79,7 +79,7 @@ func TestEveryStatementOnABaseTableNamesBaseID(t *testing.T) {
 		})
 	}
 	if checked < 40 {
-		t.Errorf("only %d statements on Base tables were found; the check is not looking at the code", checked)
+		t.Errorf("only %d statements on Organization tables were found; the check is not looking at the code", checked)
 	}
 }
 
@@ -88,10 +88,10 @@ func TestEveryStatementOnABaseTableNamesBaseID(t *testing.T) {
 func TestTheZeroScopeIsNotValid(t *testing.T) {
 	var s Scope
 	if s.Valid() || s.ID() != "" {
-		t.Fatal("the zero Scope names a Base")
+		t.Fatal("the zero Scope names an Organization")
 	}
 	env := &Env{}
-	if err := env.Do(s, false, func(*Q) error { t.Fatal("ran with no Base"); return nil }); err == nil {
+	if err := env.Do(s, false, func(*Q) error { t.Fatal("ran with no Organization"); return nil }); err == nil {
 		t.Fatal("a zero Scope was accepted")
 	}
 }

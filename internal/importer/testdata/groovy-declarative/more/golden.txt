@@ -30,7 +30,7 @@ steps:
 
 --- findings
 exact     groovy.pipeline              Jenkinsfile:1 The stages became steps that run one after the other
-different groovy.agent.any             Jenkinsfile:2 No agent label is carried: Launchway runs each step in a container image on a Station it chooses -> Name the image the steps need
+different groovy.agent.any             Jenkinsfile:2 No agent label is carried: Launchway runs each step in a container image on a runner it chooses -> Name the image the steps need
 exact     groovy.environment           Jenkinsfile:3 Variables carry over as the environment of the steps
 different groovy.options.ignored       Jenkinsfile:4 The option timestamps is not carried: log retention is the server's policy and logs are timestamped by default -> Nothing
 manual    groovy.triggers.other        Jenkinsfile:5 The trigger upstream is not carried -> Pushes start runs on their own; use a result trigger or a webhook for the rest

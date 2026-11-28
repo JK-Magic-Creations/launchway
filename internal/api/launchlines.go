@@ -399,13 +399,13 @@ func holdingReason(st *engine.StepView, d *engine.RunDetail) string {
 	case st.Attempt > 1 && st.FailureCause == "infrastructure":
 		return "Queued: retrying on another runner, attempt " + strconv.Itoa(st.Attempt) + ", after the last one stopped responding"
 	case st.Attempt > 1 && st.FailureCause != "":
-		return "Holding: retrying " + st.ID + ", attempt " + strconv.Itoa(st.Attempt)
+		return "Queued: retrying " + st.ID + ", attempt " + strconv.Itoa(st.Attempt)
 	case st.WaitingFor != "":
-		return "Holding: " + st.WaitingFor
+		return "Queued: " + st.WaitingFor
 	case d.PoolHint != "":
-		return "Holding: " + d.PoolHint
+		return "Queued: " + d.PoolHint
 	case d.RunnerHint != "":
-		return "Holding: " + d.RunnerHint
+		return "Queued: " + d.RunnerHint
 	}
 	return "Queued: waiting for a runner to pick up " + st.ID
 }

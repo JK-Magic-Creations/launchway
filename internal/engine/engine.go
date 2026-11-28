@@ -556,7 +556,7 @@ func (e *Engine) recoverLeases() error {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
-			e.log.Info("recovered steps that were in flight", "count", n)
+			e.log.Info("recovered steps that were in progress", "count", n)
 		}
 	}
 	if err := setAlive(tx, now); err != nil {

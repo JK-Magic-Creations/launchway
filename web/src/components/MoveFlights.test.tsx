@@ -26,28 +26,28 @@ const stub = (extra: Record<string, unknown> = {}) => {
 };
 afterEach(() => vi.unstubAllGlobals());
 
-describe("moving Flights", () => {
+describe("moving Repositories", () => {
   it("selects by keyboard-reachable checkboxes, with select-all over what is in view", async () => {
     stub();
     render(<Harness />);
-    const move = screen.getByRole("button", { name: /Move to Squadron/ });
+    const move = screen.getByRole("button", { name: /Move to Project/ });
     expect(move).toBeDisabled();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Flight shop-api" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Repository shop-api" }));
     expect(move).toBeEnabled();
-    expect(screen.getByText("1 Flight selected.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("checkbox", { name: /Select all Flights in view/ }));
-    expect(screen.getByText("3 Flights selected.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("checkbox", { name: /Select all Flights in view/ }));
+    expect(screen.getByText("1 Repository selected.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Select all Repositories in view/ }));
+    expect(screen.getByText("3 Repositories selected.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Select all Repositories in view/ }));
     expect(move).toBeDisabled();
   });
 
-  it("chooses a Squadron, previews what changes per Flight, blocks one, applies the rest and can undo", async () => {
+  it("chooses a Project, previews what changes per Repository, blocks one, applies the rest and can undo", async () => {
     const calls = stub();
     const moved = vi.fn();
     render(<Harness onMoved={moved} />);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Flight shop-api" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Flight shop-web" }));
-    await userEvent.click(screen.getByRole("button", { name: /Move to Squadron/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Repository shop-api" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Repository shop-web" }));
+    await userEvent.click(screen.getByRole("button", { name: /Move to Project/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("button", { name: "See what would change" })).toBeDisabled();
     await userEvent.click(await within(dialog).findByRole("radio", { name: /Payments/ }));
@@ -66,12 +66,12 @@ describe("moving Flights", () => {
     expect(within(web).getByText(/What to do:/)).toBeInTheDocument();
     expect(await scan(dialog)).toEqual([]);
 
-    await userEvent.click(within(dialog).getByRole("button", { name: /Move 1 Flight/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: /Move 1 Repository/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const move = calls.calls.find((c) => c.key === "POST /api/v1/unit-moves")!;
     expect(move.body).toMatchObject({ flights: ["shop-api"], to: "payments" });
     const status = screen.getAllByRole("status").find((s) => /one audited change/.test(s.textContent ?? ""))!;
-    expect(status.textContent).toMatch(/Moved 1 Flight to Payments in one audited change/);
+    expect(status.textContent).toMatch(/Moved 1 Repository to Payments in one audited change/);
     expect(moved).toHaveBeenCalledTimes(1);
 
     await userEvent.click(within(status).getByRole("button", { name: "Undo" }));
@@ -83,8 +83,8 @@ describe("moving Flights", () => {
   it("closes on Escape and gives focus back to the button", async () => {
     stub();
     render(<Harness />);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Flight docs" }));
-    const opener = screen.getByRole("button", { name: /Move to Squadron/ });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Repository docs" }));
+    const opener = screen.getByRole("button", { name: /Move to Project/ });
     await userEvent.click(opener);
     await screen.findByRole("dialog");
     await userEvent.keyboard("{Escape}");
@@ -93,20 +93,20 @@ describe("moving Flights", () => {
   });
 
   it("says why when the person may not move, and keeps the step disabled", async () => {
-    stub({ "GET /api/v1/units": squadronList({ may_manage: false, why: "Making and changing Squadrons is for people who administer every Flight today." }) });
+    stub({ "GET /api/v1/units": squadronList({ may_manage: false, why: "Making and changing Projects is for people who administer every Repository today." }) });
     render(<Harness />);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Flight docs" }));
-    await userEvent.click(screen.getByRole("button", { name: /Move to Squadron/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Repository docs" }));
+    await userEvent.click(screen.getByRole("button", { name: /Move to Project/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText(/administer every Flight/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/administer every Repository/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "See what would change" })).toBeDisabled();
   });
 
   it("shows a refusal from the server in words", async () => {
     stub({ "POST /api/v1/unit-moves/preview": undefined });
     render(<Harness />);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Flight docs" }));
-    await userEvent.click(screen.getByRole("button", { name: /Move to Squadron/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Repository docs" }));
+    await userEvent.click(screen.getByRole("button", { name: /Move to Project/ }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(await within(dialog).findByRole("radio", { name: /Unfiled/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "See what would change" }));

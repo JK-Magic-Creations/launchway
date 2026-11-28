@@ -668,7 +668,7 @@ func (s *Service) prepareAll(changes []Change) (writes []engine.ConfigWrite, put
 			}
 			switch {
 			case len(use) > 0 && !c.Force:
-				return nil, nil, nil, invalid(fmt.Errorf("%s %s is in use: %s. Wait for these to finish, or delete it anyway with force (the runs in flight then lose what it gave them, and the forced delete is recorded)",
+				return nil, nil, nil, invalid(fmt.Errorf("%s %s is in use: %s. Wait for these to finish, or delete it anyway with force (the runs in progress then lose what it gave them, and the forced delete is recorded)",
 					c.Kind.Name, c.Name, strings.Join(use, "; ")))
 			case len(use) > 0:
 				forced[c.Kind.Name+"\x00"+c.Name] = use

@@ -49,7 +49,7 @@ function Body({ d }: { d: Insights }) {
           <Tile k={terms().say("{Runs}")} v={String(d.runs)} f={`${d.succeeded} succeeded, ${d.failed} failed, ${d.canceled} canceled`} />
           <Tile k="Success rate" v={d.succeeded + d.failed > 0 ? pct(d.success_rate) : "none yet"} f={terms().say("of the {runs} that finished")} />
           <Tile k="Duration" v={secs(d.duration_p50_s)} f={`median; 95th percentile ${secs(d.duration_p95_s)}`} />
-          <Tile k="Wait in the holding pattern" v={secs(d.queue_wait_p50_s)} f={`median; 95th percentile ${secs(d.queue_wait_p95_s)}`} />
+          <Tile k="Wait in the queue" v={secs(d.queue_wait_p50_s)} f={`median; 95th percentile ${secs(d.queue_wait_p95_s)}`} />
         </div>
       </Sheet>
       {!hasRuns && <p className="rel-hint" style={{ padding: "6px 2px" }}>No {terms().say("{run}")} started in this period{d.branch ? ` on ${d.branch}` : ""}. Choose a longer period.</p>}
@@ -59,7 +59,7 @@ function Body({ d }: { d: Insights }) {
         <InsightChart id="ins-duration" title="Run duration" xs={xs} format={secs} empty="No finished runs in this period."
           series={[{ name: "Median", values: col((p) => (p.duration_p50_s > 0 ? p.duration_p50_s : null)), marker: "circle", color: BLUE },
             { name: "95th percentile", values: col((p) => (p.duration_p95_s > 0 ? p.duration_p95_s : null)), dash: "6 4", marker: "triangle", color: ORANGE }]} />
-        <InsightChart id="ins-wait" title="Wait in the holding pattern" xs={xs} format={secs} empty="No step waited in this period."
+        <InsightChart id="ins-wait" title="Wait in the queue" xs={xs} format={secs} empty="No step waited in this period."
           series={[{ name: "Median", values: col((p) => (p.queue_wait_p50_s > 0 ? p.queue_wait_p50_s : null)), marker: "circle", color: BLUE },
             { name: "95th percentile", values: col((p) => (p.queue_wait_p95_s > 0 ? p.queue_wait_p95_s : null)), dash: "6 4", marker: "triangle", color: ORANGE }]} />
       </Sheet>
@@ -75,7 +75,7 @@ function Body({ d }: { d: Insights }) {
           <div className="rel-measures">
             <Tile k="Frequency" v={del.frequency_per_week.toFixed(2)} f={`successful launches a week; ${del.launches} launches in all`} />
             <Tile k="Lead time (median)" v={secs(del.lead_time_median_s)} f="from merge to the environment" />
-            <Tile k="Change failure rate" v={pct(del.change_failure_rate)} f={`${del.failures} of ${del.launches} launches failed or were returned to base`} />
+            <Tile k="Change failure rate" v={pct(del.change_failure_rate)} f={`${del.failures} of ${del.launches} launches failed or were rolled back`} />
             <Tile k="Time to restore (median)" v={secs(del.time_to_restore_median_s)} f={`${del.unrestored} not yet restored`} />
           </div>
           <InsightChart id="ins-launches" title="Launches" xs={del.series.map((p) => p.at)} format={num} empty="Nothing was launched in this period."

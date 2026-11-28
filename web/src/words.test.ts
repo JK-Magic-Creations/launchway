@@ -9,7 +9,7 @@ const sources = import.meta.glob(["./**/*.ts", "./**/*.tsx", "./prose/*.json", "
 
 const WORDS = [
   // levels: capitalized in text a person reads (lower-case ones are identifiers and kind names)
-  /\bOrgani[sz]ations?\b/, /\bInstallations?\b/, /\bSquadrons?\b/, /\bWings?\b/, /\bTeams?\b/,
+  /\bOrgani[sz]ations?\b/, /\bInstallations?\b/, /\bSquadrons?\b/, /\bWings?\b/, /\bSorties?\b/, /\bStations?\b/,
   /\bWingman\b/, /\bLogbook\b/, /\bFlight plans?\b/, /\bPreflight\b/, /\bClearances?\b/, /\bNo-go\b/, /\bAudit trail\b/, /\bFreeze windows?\b/, /\bApproval rules\b/,
 ];
 
@@ -34,11 +34,10 @@ describe("the words of the levels and parts", () => {
   }
   it("catches the words it is for", () => {
     const hit = (s: string) => visibleText(`const a = "${s}";`).some((x) => WORDS.some((re) => re.test(x)));
-    for (const s of ["Organisation", "Organization", "the Installation", "Squadron", "Wingman", "Audit trail", "Hold", "Clearance"]) expect(hit(s) || s === "Hold", s).toBe(true);
+    for (const s of ["Organisation", "Organization", "the Installation", "Project", "Assistant", "Audit log", "Flight", "Clearance"]) expect(hit(s), s).toBe(true);
     expect(hit("organisation")).toBe(false); // the kind name, a plain form that stays
   });
-  it("lists the words of both sets in the module itself", () => {
-    expect([makeTerms().label("unit"), makeTerms().plural("unit")]).toEqual(["Squadron", "Squadrons"]);
-    expect([makeTerms({ set: "business" }).label("unit"), makeTerms({ set: "business" }).plural("unit")]).toEqual(["Team", "Teams"]);
+  it("lists the words in the module itself", () => {
+    expect([makeTerms().label("unit"), makeTerms().plural("unit")]).toEqual(["Project", "Projects"]);
   });
 });

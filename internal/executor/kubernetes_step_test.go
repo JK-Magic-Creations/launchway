@@ -555,7 +555,7 @@ func TestFilesAreReadFromAndPutInTheRunsWorkspaceWithoutAPod(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !c.k.WorkspaceInPod(s) || len(c.pods()) != 0 {
-		t.Fatalf("placing files needs the Station's copy and no pod: %v", c.podNames())
+		t.Fatalf("placing files needs the runner's copy and no pod: %v", c.podNames())
 	}
 	if code, text, err := c.run(s); err != nil || code != 0 {
 		t.Fatalf("%d %v\n%s", code, err, text)
@@ -719,7 +719,7 @@ func TestAStepWaitsForRoomHeldByOthersAndSaysWhoHoldsIt(t *testing.T) {
 	if !ok || code != -1 || capErr.Code != WaitQuotaFull {
 		t.Fatalf("want a wait for room, got code %d err %v", code, err)
 	}
-	for _, want := range []string{"this Sortie's steps first hold 6208Mi memory", "release it when they end", "the namespace allows 16Gi memory", "14400Mi memory is reserved in all", "needs 4160Mi memory more", "nothing ran out of memory"} {
+	for _, want := range []string{"this Flight's steps first hold 6208Mi memory", "release it when they end", "the namespace allows 16Gi memory", "14400Mi memory is reserved in all", "needs 4160Mi memory more", "nothing ran out of memory"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in %v", want, err)
 		}
@@ -1044,11 +1044,11 @@ func TestTheWorkspaceOnTheStationIsBounded(t *testing.T) {
 	s := stepSpec(t, ws, "run_e", "grow", "64Mi", `head -c 700000 /dev/zero > big.bin`)
 	var l lines
 	code, err := c.k.Run(context.Background(), s, l.sink)
-	if err == nil || !strings.Contains(err.Error(), "over the 600 KiB a Station keeps for one Sortie (kubernetes.max_workspace)") || code != -1 {
+	if err == nil || !strings.Contains(err.Error(), "over the 600 KiB a runner keeps for one Flight (kubernetes.max_workspace)") || code != -1 {
 		t.Fatalf("code %d err %v\n%s", code, err, l.text())
 	}
-	if !strings.Contains(l.text(), "Workspace on this Station:") {
-		t.Fatalf("the log does not say what the Station holds:\n%s", l.text())
+	if !strings.Contains(l.text(), "Workspace on this runner:") {
+		t.Fatalf("the log does not say what the runner holds:\n%s", l.text())
 	}
 	c.noPods()
 	// A checkout that is too large is refused when the copy is made.

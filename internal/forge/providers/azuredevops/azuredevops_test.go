@@ -219,12 +219,12 @@ func TestResultsAreStatusesOnTheCommitAndThePullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, st := range []forge.State{forge.Pending, forge.Passing, forge.Errored} {
-		if err := f.p.Results().Publish(ctx, f.repo, forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: pr.Head, State: st, Summary: "Sortie #1\n  done", URL: "https://lw.example.com/runs/1"}); err != nil {
+		if err := f.p.Results().Publish(ctx, f.repo, forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: pr.Head, State: st, Summary: "Flight #1\n  done", URL: "https://lw.example.com/runs/1"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, err := f.p.Results().List(ctx, f.repo, pr.Head)
-	if err != nil || len(got) != 1 || got[0].State != forge.Errored || got[0].Name != "launchway/ci" || got[0].Summary != "Sortie #1 done" {
+	if err != nil || len(got) != 1 || got[0].State != forge.Errored || got[0].Name != "launchway/ci" || got[0].Summary != "Flight #1 done" {
 		t.Fatalf("a context has one status, updated in place: %+v %v", got, err)
 	}
 	if n := len(f.h.PRStatuses[pr.Number]); n != 1 {

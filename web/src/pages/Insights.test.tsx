@@ -31,7 +31,7 @@ beforeEach(() => { history.pushState(null, "", "/activity/insights"); });
 afterEach(() => { resetTerms(); get.mockReset(); });
 
 describe("the Insights page", () => {
-  it("gives every chart a focusable image with a summary and the same numbers as a table, and names each series by more than colour", async () => {
+  it("gives every chart a focusable image with a summary and the same numbers as a table, and names each series by more than color", async () => {
     get.mockResolvedValue(answer);
     render(<MeContext.Provider value={me({})}><InstallationInsightsPage /></MeContext.Provider>);
     await waitFor(() => screen.getByText("Run success rate"));

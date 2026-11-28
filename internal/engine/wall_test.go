@@ -103,7 +103,7 @@ func TestEveryTableIsInTheRegistry(t *testing.T) {
 	for _, n := range tableNames(t, e) {
 		have[n] = true
 		if _, ok := store.Lookup(n); !ok {
-			t.Errorf("table %s is not in store.Tables: say whether it is global (the installation's), Base (carries base_id) or pending, in internal/store/tables.go (docs/development/the-wall.md)", n)
+			t.Errorf("table %s is not in store.Tables: say whether it is global (the installation's), Organization (carries base_id) or pending, in internal/store/tables.go (docs/development/the-wall.md)", n)
 		}
 	}
 	seen := map[string]bool{}
@@ -131,21 +131,21 @@ func TestBaseTablesCarryBaseIDAndBeginTheirKeysWithIt(t *testing.T) {
 	single := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 	for _, name := range store.Names(store.Scoped) {
 		if !hasColumn(t, single, name, "base_id") {
-			t.Errorf("Base table %s has no base_id column", name)
+			t.Errorf("Organization table %s has no base_id column", name)
 		}
 	}
 	if ok, err := single.wall.env.KeysAreComposite(); err != nil || ok {
-		t.Fatalf("keys composite with several Bases off: %v %v", ok, err)
+		t.Fatalf("keys composite with several Organizations off: %v %v", ok, err)
 	}
 	if got := keyColumns(t, single, "users"); strings.Join(got, ",") != "username" {
-		t.Fatalf("with several Bases off, users keeps its old key: %v", got)
+		t.Fatalf("with several Organizations off, users keeps its old key: %v", got)
 	}
 	single.Close()
 
 	multi := openMulti(t, addr, clk)
 	for _, name := range store.Names(store.Scoped) {
 		if got := keyColumns(t, multi, name); len(got) == 0 || got[0] != "base_id" {
-			t.Errorf("Base table %s: primary key %v does not begin with base_id", name, got)
+			t.Errorf("Organization table %s: primary key %v does not begin with base_id", name, got)
 		}
 	}
 	// Opening again changes nothing and fails nothing.
@@ -156,15 +156,15 @@ func TestSeveralBasesAreOffByDefault(t *testing.T) {
 	e := mustOpenAs(t, testdb.New(t), newClock(), 0, &syncBuffer{})
 	ctx := context.Background()
 	if _, err := e.Bases().CreateBase(ctx, store.NewBase{Handle: "acme"}); !errors.Is(err, store.ErrDisabled) {
-		t.Fatalf("creating a Base with the switch off: %v", err)
+		t.Fatalf("creating an Organization with the switch off: %v", err)
 	}
 	sc, err := e.Bases().ScopeForHost(ctx, "anything.example")
 	if err != nil || sc.ID() != store.DefaultBaseID {
-		t.Fatalf("with the switch off every host is the default Base: %v %v", sc, err)
+		t.Fatalf("with the switch off every host is the default Organization: %v %v", sc, err)
 	}
 	bases, err := e.Bases().List(ctx)
 	if err != nil || len(bases) != 1 || bases[0].ID != store.DefaultBaseID || bases[0].Handle != "default" {
-		t.Fatalf("an installation has exactly the default Base: %+v %v", bases, err)
+		t.Fatalf("an installation has exactly the default Organization: %+v %v", bases, err)
 	}
 }
 
@@ -180,7 +180,7 @@ func newTwoBases(t *testing.T, e *Engine) twoBases {
 	mk := func(handle string) store.Scope {
 		b, err := e.Bases().CreateBase(ctx, store.NewBase{Handle: handle, Host: handle + ".example.test", Now: 1})
 		if err != nil {
-			t.Fatalf("creating Base %s: %v", handle, err)
+			t.Fatalf("creating Organization %s: %v", handle, err)
 		}
 		sc, err := e.Bases().ServiceScope(ctx, b.ID)
 		if err != nil {
@@ -223,7 +223,7 @@ func sameError(t *testing.T, what string, got, control error) {
 		return
 	}
 	if got.Error() != control.Error() {
-		t.Errorf("%s: another Base's thing answers %q but a thing that is nowhere answers %q", what, got, control)
+		t.Errorf("%s: another Organization's thing answers %q but a thing that is nowhere answers %q", what, got, control)
 	}
 }
 
@@ -237,7 +237,7 @@ func TestIdentityIsolationBetweenBases(t *testing.T) {
 	fill(t, tb, tb.a, "AAA", "admin")
 	fill(t, tb, tb.b, "BBB", "viewer")
 
-	t.Run("the same name in two Bases is two people", func(t *testing.T) {
+	t.Run("the same name in two Organizations is two people", func(t *testing.T) {
 		a, err := tb.id.LocalAccountByName(tb.a, "alice")
 		if err != nil || a.Role != "admin" || !strings.Contains(a.DisplayName, "AAA") {
 			t.Fatalf("A's alice: %+v %v", a, err)
@@ -258,11 +258,11 @@ func TestIdentityIsolationBetweenBases(t *testing.T) {
 		}
 		sc, _ := e.Bases().ServiceScope(ctx, scratch.ID)
 		if err := tb.id.CreateLocalAccount(sc, dup, nil); err != nil {
-			t.Fatalf("a name taken in A is free in another Base: %v", err)
+			t.Fatalf("a name taken in A is free in another Organization: %v", err)
 		}
 	})
 
-	t.Run("lists hold only the Base's own", func(t *testing.T) {
+	t.Run("lists hold only the Organization's own", func(t *testing.T) {
 		accts, _ := tb.id.ListLocalAccounts(tb.a)
 		for _, a := range accts {
 			if strings.Contains(a.DisplayName+a.Email+a.PasswordHash, "BBB") {
@@ -295,7 +295,7 @@ func TestIdentityIsolationBetweenBases(t *testing.T) {
 		}
 	})
 
-	t.Run("B's sessions, tokens, links and codes are not found from A, and say what an empty Base says", func(t *testing.T) {
+	t.Run("B's sessions, tokens, links and codes are not found from A, and say what an empty Organization says", func(t *testing.T) {
 		_, errB := tb.id.SessionByHash(tb.a, "sess-BBB-alice")
 		_, errC := tb.id.SessionByHash(tb.c, "sess-BBB-alice")
 		sameError(t, "session by hash", errB, errC)
@@ -385,7 +385,7 @@ func TestIdentityIsolationBetweenBases(t *testing.T) {
 		}
 	})
 
-	t.Run("a person who belongs to two Bases has one account and a handle and role in each", func(t *testing.T) {
+	t.Run("a person who belongs to two Organizations has one account and a handle and role in each", func(t *testing.T) {
 		acct, err := tb.id.AddMember(tb.a, "pat", "admin", "", 5)
 		if err != nil {
 			t.Fatal(err)
@@ -399,17 +399,17 @@ func TestIdentityIsolationBetweenBases(t *testing.T) {
 			t.Fatalf("memberships: %+v %+v", ma, mb)
 		}
 		if _, err := tb.id.MemberByAccount(tb.c, acct); !errors.Is(err, store.ErrNotFound) {
-			t.Errorf("an account is not a member of a Base it did not join: %v", err)
+			t.Errorf("an account is not a member of an Organization it did not join: %v", err)
 		}
 		if _, err := tb.id.AddMember(tb.a, "pat", "viewer", "", 7); !errors.Is(err, store.ErrConflict) {
-			t.Errorf("a handle is unique in its own Base: %v", err)
+			t.Errorf("a handle is unique in its own Organization: %v", err)
 		}
 		if _, err := tb.id.AddMember(tb.c, "pat", "viewer", "", 7); err != nil { // a Base whose "pat" is nobody else's
-			t.Errorf("a handle taken in another Base is free here: %v", err)
+			t.Errorf("a handle taken in another Organization is free here: %v", err)
 		}
 	})
 
-	t.Run("a token or session of one Base is not accepted by the other even though both are real", func(t *testing.T) {
+	t.Run("a token or session of one Organization is not accepted by the other even though both are real", func(t *testing.T) {
 		if _, _, err := tb.id.TokenByHash(tb.b, "th-BBB-alice", "v2:th-BBB-alice"); err != nil {
 			t.Fatalf("B's own token: %v", err)
 		}
@@ -450,7 +450,7 @@ func TestBaseNamesAreNotAnOracle(t *testing.T) {
 		}
 	}
 	if sc, err := reg.ScopeForHost(ctx, "ACME.example.test"); err != nil || sc.ID() != b.ID {
-		t.Errorf("a host resolves to its Base, ignoring case: %v %v", sc, err)
+		t.Errorf("a host resolves to its Organization, ignoring case: %v %v", sc, err)
 	}
 	var texts []string
 	for _, h := range []string{"acme", "www", "default", "A", "has space", "vendor"} {
@@ -467,7 +467,7 @@ func TestBaseNamesAreNotAnOracle(t *testing.T) {
 		}
 	}
 	if err := reg.SetStatus(ctx, store.DefaultBaseID, "suspended"); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("the default Base cannot be suspended: %v", err)
+		t.Errorf("the default Organization cannot be suspended: %v", err)
 	}
 	// ForEachBase visits active Bases only, each with its own scope, and one
 	// failing Base does not stop the others.
@@ -567,7 +567,7 @@ func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
 		t.Errorf("accounts: %d, want one per person (3)", n)
 	}
 	if n := scalar(t, cur, `SELECT count(*) FROM users WHERE base_id <> 'bs_default'`); n != 0 {
-		t.Errorf("%d users outside the default Base", n)
+		t.Errorf("%d users outside the default Organization", n)
 	}
 	cur.Close()
 
@@ -579,12 +579,12 @@ func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
 	older.Close()
 
 	multi := openMulti(t, addr, clk)
-	check(multi, "after turning several Bases on")
+	check(multi, "after turning several Organizations on")
 	if info, err := multi.Schema(ctx); err != nil || info.Minimum != schemaWall {
-		t.Errorf("turning several Bases on raises the lowest schema a build may run against to %d: %+v %v", schemaWall, info, err)
+		t.Errorf("turning several Organizations on raises the lowest schema a build may run against to %d: %+v %v", schemaWall, info, err)
 	}
 	if _, err := openAs(t, addr, clk, schemaArchive, &syncBuffer{}); err == nil {
-		t.Error("the build of schema 39 started against a database that has several Bases turned on")
+		t.Error("the build of schema 39 started against a database that has several Organizations turned on")
 	}
 }
 
@@ -662,7 +662,7 @@ func TestRowLevelSecurityCatchesAnUnscopedQuery(t *testing.T) {
 	}
 	for _, name := range append(store.Names(store.Global), store.Names(store.Pending)...) {
 		if state[name] {
-			t.Errorf("table %s is not a Base table but carries the wall: it would hide its rows from the application", name)
+			t.Errorf("table %s is not an Organization table but carries the wall: it would hide its rows from the application", name)
 		}
 	}
 	if role, _ := e.StoreEnv().CheckRole(ctx); role.Restricted {
@@ -697,7 +697,7 @@ func TestRowLevelSecurityCatchesAnUnscopedQuery(t *testing.T) {
 			own := count(q, `SELECT count(*) FROM `+table+` WHERE base_id = '`+string(tb.a.ID())+`'`)
 			all := count(q, `SELECT count(*) FROM `+table)
 			if own != all {
-				t.Errorf("%s: an unscoped count inside A's transaction is %d but A has %d: another Base's rows are visible", table, all, own)
+				t.Errorf("%s: an unscoped count inside A's transaction is %d but A has %d: another Organization's rows are visible", table, all, own)
 			}
 			return nil
 		})
@@ -708,7 +708,7 @@ func TestRowLevelSecurityCatchesAnUnscopedQuery(t *testing.T) {
 	// 2. The same with no scope at all: nothing.
 	for _, table := range store.Names(store.Scoped) {
 		if n := count(env.DB, `SELECT count(*) FROM `+table); n != 0 {
-			t.Errorf("%s: %d rows are visible to a connection that set no Base", table, n)
+			t.Errorf("%s: %d rows are visible to a connection that set no Organization", table, n)
 		}
 	}
 	// 3. A write for another Base, from inside A's transaction, is refused, and
@@ -719,14 +719,14 @@ func TestRowLevelSecurityCatchesAnUnscopedQuery(t *testing.T) {
 		return err
 	})
 	if err == nil {
-		t.Error("a session could be written into another Base from inside A's transaction")
+		t.Error("a session could be written into another Organization from inside A's transaction")
 	}
 	err = env.Do(tb.a, true, func(q *store.Q) error {
 		_, err := q.Exec(`UPDATE users SET base_id = ? WHERE username = 'alice'`, string(tb.b.ID()))
 		return err
 	})
 	if err == nil {
-		t.Error("a user could be moved into another Base from inside A's transaction")
+		t.Error("a user could be moved into another Organization from inside A's transaction")
 	}
 	// An unscoped delete inside A's transaction touches only A.
 	if err := env.Do(tb.a, true, func(q *store.Q) error {

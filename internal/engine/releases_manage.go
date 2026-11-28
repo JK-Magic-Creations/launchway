@@ -650,7 +650,7 @@ func (e *Engine) promotionOutcome(p ReleasePromotion) (string, string) {
 	_ = e.db.QueryRow(`SELECT verdict FROM deployments WHERE run_id = ? AND environment = ? ORDER BY opened_at DESC LIMIT 1`, p.RunID, p.Airfield).Scan(&verdict)
 	switch {
 	case verdict == VerdictRolledBack:
-		return "returned", "returned to base"
+		return "returned", "Rolled back"
 	case verdict == VerdictDeployed || (verdict == "" && st == string(RunSucceeded)):
 		return "launched", ""
 	case st == string(RunFailed) || verdict == VerdictFailed || verdict == VerdictRollbackFailed:
@@ -678,7 +678,7 @@ func (e *Engine) NoticeReleasePublished(r *Release) {
 
 // NoticeReleaseReturned tells the channels a release was returned to base.
 func (e *Engine) NoticeReleaseReturned(project, airfield, from, to, who, reason, runID string) {
-	e.notifyRelease(notify.ReleaseReturned, project, airfield, "ret:"+runID, fmt.Sprintf("%s in %s was returned to base from %s to %s by %s", project, airfield, from, to, who), clipText(reason, 200), "/runs/"+runID)
+	e.notifyRelease(notify.ReleaseReturned, project, airfield, "ret:"+runID, fmt.Sprintf("%s in %s was rolled back from %s to %s by %s", project, airfield, from, to, who), clipText(reason, 200), "/runs/"+runID)
 }
 
 // eventsFreezes announces freezes that have begun.

@@ -66,7 +66,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `PUT /api/state/v1/{project}/{workspace}` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it |
 | `LOCK /api/state/v1/{project}/{workspace}/lock` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it (people lock with state lock) |
 | `UNLOCK /api/state/v1/{project}/{workspace}/lock` | — | — | — | exempt: the Terraform and OpenTofu http backend protocol: only those tools speak it (people unlock with state unlock) |
-| `GET /api/v1/access/sessions` | — | — | — | exempt: the sessions of a person (everyone's for an administrator) for the web interface; the Logbook is the record |
+| `GET /api/v1/access/sessions` | — | — | — | exempt: the sessions of a person (everyone's for an administrator) for the web interface; the audit log is the record |
 | `DELETE /api/v1/access/sessions/{sid}` | — | `exec`, `port-forward` | — | exempt: ends a person's own session |
 | `POST /api/v1/access/sessions/{sid}/input` | — | `exec`, `port-forward` | — | exempt: what a person types in a session |
 | `GET /api/v1/access/sessions/{sid}/recording` | — | — | — | exempt: a recording is read by an administrator, as a download; an agent never reads what a shell showed |
@@ -747,8 +747,8 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /mcp` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
 | `GET /notices/unsubscribe` | `set_notice_preferences` | `notices set` | — | exempt: the page behind the mute link in a message: for a person who is not signed in, signed so that it can only mute one kind of mail for the person it was made for; signed in, the preferences do the same and more |
 | `POST /notices/unsubscribe` | `set_notice_preferences` | `notices set` | — | exempt: the mute link in a message (also what a mail program's one-click unsubscribe sends): signed, for a person who is not signed in |
-| `GET /public/badges/{name}/release.svg` | — | — | — | exempt: the badge is an image for a README, served without sign-in only for a public repository or a Flight whose badges are on; the same version is in list_releases |
-| `GET /public/badges/{name}/status.svg` | — | — | — | exempt: the badge is an image for a README, served without sign-in only for a public repository or a Flight whose badges are on; the same status is in list_runs |
+| `GET /public/badges/{name}/release.svg` | — | — | — | exempt: the badge is an image for a README, served without sign-in only for a public repository or a Repository whose badges are on; the same version is in list_releases |
+| `GET /public/badges/{name}/status.svg` | — | — | — | exempt: the badge is an image for a README, served without sign-in only for a public repository or a Repository whose badges are on; the same status is in list_runs |
 | `GET /public/releases/{name}/{version}` | — | — | — | exempt: the public page of a release, for installations that allow public content: unauthenticated by design and a subset of what get_release returns; everything else is a not found |
 | `GET /public/releases/{name}/{version}/{asset}` | — | — | — | exempt: the public download of a release file, for installations that allow public content: unauthenticated by design; everything else is a not found |
 | `GET /readyz` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |

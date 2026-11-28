@@ -136,7 +136,7 @@ func TestWarmImagesNeverCrossFlights(t *testing.T) {
 	got, _ = e.WarmImages(a, 10)
 	for _, w := range got {
 		if strings.Contains(w.Ref, "private.example") {
-			t.Fatalf("a Station that may not run flight-b was offered %s", w.Ref)
+			t.Fatalf("a runner that may not run flight-b was offered %s", w.Ref)
 		}
 	}
 	b := runner
@@ -144,10 +144,10 @@ func TestWarmImagesNeverCrossFlights(t *testing.T) {
 	got, _ = e.WarmImages(b, 10)
 	for _, w := range got {
 		if strings.HasPrefix(w.Ref, "img-a") {
-			t.Fatalf("a Station that may not run flight-a was offered %s", w.Ref)
+			t.Fatalf("a runner that may not run flight-a was offered %s", w.Ref)
 		}
 	}
 	if len(got) == 0 {
-		t.Fatal("flight-b's own Station is offered nothing")
+		t.Fatal("flight-b's own runner is offered nothing")
 	}
 }

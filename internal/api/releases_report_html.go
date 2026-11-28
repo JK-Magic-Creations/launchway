@@ -53,7 +53,7 @@ svg{max-width:100%;height:auto}.mut{color:var(--mut)}</style></head><body>`)
 			fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" fill="var(--bar)"/>`, x, h-hh, bw, hh)
 			fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" fill="var(--bad)"/>`, x, h-hh-fh, bw, fh)
 		}
-		b.WriteString(`</svg><p class="mut">Blue: launches that succeeded. Red: launches that failed or were returned to base.</p>`)
+		b.WriteString(`</svg><p class="mut">Blue: launches that succeeded. Red: launches that failed or were rolled back.</p>`)
 		b.WriteString(`<table><caption class="mut">The same data as a table</caption><thead><tr><th>From</th><th class="n">Launches</th><th class="n">Failed</th><th class="n">Median lead time</th></tr></thead><tbody>`)
 		for _, s := range r.Series {
 			fmt.Fprintf(&b, "<tr><td>%s</td><td class=\"n\">%d</td><td class=\"n\">%d</td><td class=\"n\">%s</td></tr>", day(s.From.UnixMilli()), s.Launches, s.Failures, spanText(s.LeadTimeMedianSec))

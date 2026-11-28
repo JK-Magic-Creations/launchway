@@ -152,7 +152,7 @@ var hostedTable = Table{
 		Note: "The cache path %s is outside the workspace, and Launchway keeps only paths below it",
 		Next: "Make the tool use a directory below the workspace and cache that"},
 	{Code: "hosted.uses.upload", Name: "actions/upload-artifact", Class: Exact,
-		Note: "The files became cargo (artifacts) of the step; retention-days became retain"},
+		Note: "The files became artifacts of the step; retention-days became retain"},
 	{Code: "hosted.uses.download", Name: "actions/download-artifact", Class: Exact,
 		Note: "The download became a fetch of the step that keeps the artifact"},
 	{Code: "hosted.uses.buildpush", Name: "docker/build-push-action", Class: Different,

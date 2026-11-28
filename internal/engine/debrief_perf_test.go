@@ -52,5 +52,5 @@ func TestDebriefWith50000Cases(t *testing.T) {
 	var m runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&m)
-	t.Logf("50k cases: ingest %v, Debrief %v (%d failures, %d suites), flaky list %v, heap in use %d MiB", ingest, page, len(r.Failures), len(r.Suites), flaky, m.HeapInuse>>20)
+	t.Logf("50k cases: ingest %v, test report %v (%d failures, %d suites), flaky list %v, heap in use %d MiB", ingest, page, len(r.Failures), len(r.Suites), flaky, m.HeapInuse>>20)
 }

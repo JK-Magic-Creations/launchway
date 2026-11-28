@@ -70,6 +70,6 @@ func TestInspectIdleFollowIsToldToStop(t *testing.T) {
 		t.Fatal("a finished request keeps a runner reading")
 	}
 	if _, err := e.InspectChunk(r, []string{"other"}, id, "[]"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("another Airfield's runner: %v", err)
+		t.Fatalf("another environment's runner: %v", err)
 	}
 }

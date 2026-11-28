@@ -119,7 +119,7 @@ func TestLookupTableIsSweptAndOneCallStarts(t *testing.T) {
 		t.Fatal("an old lookup is kept")
 	}
 	if flight, person := f.open(now, "p", "u"); flight != 1 || person != 1 {
-		t.Fatalf("open lookups of p: %d, of u: %d (a finished one and another Flight's do not count)", flight, person)
+		t.Fatalf("open lookups of p: %d, of u: %d (a finished one and another Repository's do not count)", flight, person)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestLookupSortieHasNoSecretsAndSendsNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		if d.Graph.Step("clusters").Secrets != nil || len(d.Graph.Inputs) != 3 {
-			t.Fatalf("the lookup Sortie: %+v", d.Graph.Steps)
+			t.Fatalf("the lookup Flight: %+v", d.Graph.Steps)
 		}
 		for _, in := range d.Graph.Inputs {
 			if in.From != "" || in.Default != nil {
@@ -164,5 +164,5 @@ func TestLookupSortieHasNoSecretsAndSendsNothing(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("no lookup Sortie")
+	t.Fatal("no lookup Flight")
 }

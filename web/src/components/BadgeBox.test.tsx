@@ -15,14 +15,14 @@ function serve(initial: { enabled: boolean; public_repository: boolean }) {
 }
 afterEach(() => vi.unstubAllGlobals());
 
-describe("the badges of a Flight", () => {
+describe("the badges of a Repository", () => {
   it("says they are off, offers the Markdown, and an administrator switches them on", async () => {
     const calls = serve({ enabled: false, public_repository: false });
     render(<BadgeBox project="shop" canSwitch />);
     expect(await screen.findByText(/These are off/)).toBeTruthy();
-    expect((screen.getByLabelText("Status of the last Sortie on a branch") as HTMLInputElement).value).toContain("/public/badges/shop/status.svg");
+    expect((screen.getByLabelText("Status of the last Flight on a branch") as HTMLInputElement).value).toContain("/public/badges/shop/status.svg");
     await userEvent.click(screen.getByRole("button", { name: "Show the badges to anyone" }));
-    await waitFor(() => expect(screen.getByText(/switched on for this Flight/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/switched on for this Repository/)).toBeTruthy());
     expect(calls).toEqual(['PUT {"enabled":true}']);
     expect(screen.getByRole("button", { name: "Hide the badges" })).toBeTruthy();
   });

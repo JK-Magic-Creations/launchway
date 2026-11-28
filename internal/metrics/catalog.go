@@ -35,9 +35,9 @@ var (
 		Help: "Bytes moved by Git operations; direction is in (received) or out (sent)."})
 
 	QueueDepth = Default.New(Desc{Name: "launchway_queue_depth", Kind: Gauge, Labels: []string{"pool"},
-		Help: "Steps waiting in the holding pattern for a runner, by runner pool (the pool's name, or default)."})
+		Help: "Steps waiting in the queue for a runner, by runner pool (the pool's name, or default)."})
 	QueueWait = Default.New(Desc{Name: "launchway_queue_wait_seconds", Kind: Histogram, Labels: []string{"pool"}, Buckets: waitBuckets,
-		Help: "Time a step waited in the holding pattern until a runner took it, by pool."})
+		Help: "Time a step waited in the queue until a runner took it, by pool."})
 	StationsDesired = Default.New(Desc{Name: "launchway_station_pool_desired_replicas", Kind: Gauge, Labels: []string{"pool"},
 		Help: "The runner count the built-in pool autoscaler wants, by pool. Present only when the autoscaler is on."})
 	StationsReplicas = Default.New(Desc{Name: "launchway_station_pool_replicas", Kind: Gauge, Labels: []string{"pool"},
@@ -45,7 +45,7 @@ var (
 	StationScalings = Default.New(Desc{Name: "launchway_station_pool_scalings_total", Kind: Counter, Labels: []string{"pool", "direction"},
 		Help: "Changes the built-in pool autoscaler made to a pool's runner count; direction is up or down."})
 	QueueOldest = Default.New(Desc{Name: "launchway_queue_oldest_wait_seconds", Kind: Gauge, Labels: []string{"pool"},
-		Help: "How long the longest-waiting step has waited in the holding pattern, by pool; 0 when none waits."})
+		Help: "How long the longest-waiting step has waited in the queue, by pool; 0 when none waits."})
 
 	RunsStarted = Default.New(Desc{Name: "launchway_runs_started_total", Kind: Counter,
 		Help: "Flights started."})
@@ -69,7 +69,7 @@ var (
 	HeartbeatsMissed = Default.New(Desc{Name: "launchway_station_heartbeats_missed_total", Kind: Counter,
 		Help: "Leases that expired because their runner stopped reporting."})
 	StepRoomWaits = Default.New(Desc{Name: "launchway_step_room_waits_total", Kind: Counter, Labels: []string{"reason"},
-		Help: "Times a runner could not start a step pod for lack of room and the step was put back in the holding pattern to try again; reason is quota_full or cluster_full."})
+		Help: "Times a runner could not start a step pod for lack of room and the step was put back in the queue to try again; reason is quota_full or cluster_full."})
 
 	CacheLookups = Default.New(Desc{Name: "launchway_cache_lookups_total", Kind: Counter, Labels: []string{"result"},
 		Help: "Build cache lookups; result is hit or miss."})

@@ -185,7 +185,7 @@ func TestBootcRefusesTheStationsOwnMachineAndTags(t *testing.T) {
 		t.Skip("this machine has no /etc/machine-id")
 	}
 	w.machineID["web-2"] = own
-	if _, err := f.BootcRoll(context.Background(), hs, fastBootc("r/os@"+dNew, 1)); err == nil || !strings.Contains(err.Error(), "machine this Station runs on") {
+	if _, err := f.BootcRoll(context.Background(), hs, fastBootc("r/os@"+dNew, 1)); err == nil || !strings.Contains(err.Error(), "machine this runner runs on") {
 		t.Fatalf("own machine: %v", err)
 	}
 	for _, c := range w.log {

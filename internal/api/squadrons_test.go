@@ -38,7 +38,7 @@ func TestSquadronsOverHTTP(t *testing.T) {
 		t.Fatalf("a repeated name: %d %s", code, body)
 	}
 	if code, _ := post(otto, "/api/v1/units", `{"name":"other"}`); code != 403 {
-		t.Fatalf("an operator made a Squadron: %d", code)
+		t.Fatalf("an operator made a Project: %d", code)
 	}
 	post(ada, "/api/v1/units", `{"name":"platform","display_name":"Platform","description":"shared tooling"}`)
 
@@ -60,7 +60,7 @@ func TestSquadronsOverHTTP(t *testing.T) {
 		t.Fatalf("%+v", one)
 	}
 	if r := ada.get(u + "/api/v1/units/nothing"); r.status != 404 {
-		t.Fatalf("a missing Squadron: %d", r.status)
+		t.Fatalf("a missing Project: %d", r.status)
 	}
 
 	// Flights in the Squadron, and one outside.
@@ -167,7 +167,7 @@ func TestSquadronsOverHTTP(t *testing.T) {
 	lay, _ = e.api.Settings.Levels()
 	for _, un := range lay.Units {
 		if un.Name == "ledger" {
-			t.Fatalf("the Squadron the organize made is still there")
+			t.Fatalf("the Project the organize made is still there")
 		}
 	}
 	if lay.ProjectUnit["ledger-ui"] != "" {

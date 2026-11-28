@@ -5,8 +5,8 @@ import { Empty, ErrorBox, StatusPill, StepStrip, stepLabel, tone } from "./ui";
 describe("StatusPill", () => {
   it("shows the status in words", () => {
     render(<StatusPill status="succeeded" />);
-    expect(screen.getByText("Mission complete")).toBeInTheDocument();
-    expect(screen.getByText(/succeeded/)).toBeInTheDocument(); // the plain word is always there
+    expect(screen.getByText("Succeeded")).toBeInTheDocument();
+    expect(screen.getAllByText(/ucceeded/).length).toBe(1); // the word is not repeated beside itself
   });
   it("shows a status a newer server introduced as it is called", () => {
     // @ts-expect-error a status this UI does not know yet
@@ -16,7 +16,7 @@ describe("StatusPill", () => {
 });
 
 describe("tone", () => {
-  it("maps statuses to colours the stylesheet knows", () => {
+  it("maps statuses to colors the stylesheet knows", () => {
     expect(tone("failed")).toBe("bad");
     expect(tone("running")).toBe("run");
     expect(tone("queued")).toBe("idle");
@@ -34,7 +34,7 @@ describe("stepLabel", () => {
 describe("StepStrip", () => {
   it("describes every step for assistive technology", () => {
     render(<StepStrip steps={[{ id: "build", status: "succeeded" }, { id: "test", status: "failed" }]} />);
-    expect(screen.getByRole("img")).toHaveAccessibleName("build Mission complete (succeeded), test Failed");
+    expect(screen.getByRole("img")).toHaveAccessibleName("build Succeeded, test Failed");
   });
 });
 

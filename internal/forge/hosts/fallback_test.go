@@ -141,7 +141,7 @@ func plainService(t *testing.T, base string) (*hosts.Service, *plainHost) {
 	return s, v.(*plainHost)
 }
 
-var res = forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: strings.Repeat("a", 40), State: forge.Passing, Summary: "Sortie #1 passed"}
+var res = forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: strings.Repeat("a", 40), State: forge.Passing, Summary: "Flight #1 passed"}
 
 func TestAHostWithCommentsOnlyGetsTheResultInTheComment(t *testing.T) {
 	s, h := plainService(t, "https://comments.example")

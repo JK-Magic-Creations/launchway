@@ -19,7 +19,7 @@ import { DivFaintSmall, DivLoading, DivPage, SpanFaint, SpanHidden, ThCol, ThRow
 const P = await prose("pages.ReleasesManage");
 
 const relHref = (project: string, version: string) => `/deployments/releases/${encodeURIComponent(project)}/${encodeURIComponent(version)}`;
-const HEALTH: Record<string, { tone?: Tone; word: string }> = { healthy: { tone: "ok", word: "healthy" }, failed: { tone: "bad", word: "failed" }, returned: { tone: "warn", word: "returned to base" } };
+const HEALTH: Record<string, { tone?: Tone; word: string }> = { healthy: { tone: "ok", word: "healthy" }, failed: { tone: "bad", word: "failed" }, returned: { tone: "warn", word: "Rolled back" } };
 
 /** Release by Airfield: which version is where, since when, by whom and how it is, with what to promote next. */
 export function ReleaseMatrixPage() {

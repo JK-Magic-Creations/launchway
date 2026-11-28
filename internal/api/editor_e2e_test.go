@@ -216,7 +216,7 @@ func TestSaveOverTheAPI(t *testing.T) {
 	for i, a := range entries {
 		for _, field := range []string{a.Detail, a.Target, a.Project} {
 			if strings.Contains(field, marker) || strings.Contains(field, "image: x") {
-				t.Fatalf("pipeline text in the audit trail: %+v", a)
+				t.Fatalf("pipeline text in the audit log: %+v", a)
 			}
 		}
 		if a.Action == "pipeline.save" && a.User == "otto" && a.Outcome == "ok" {
@@ -368,7 +368,7 @@ steps:
 			found = a.Project == "pay-api" && strings.HasPrefix(a.Target, "run_") && strings.Contains(a.Detail, engine.DraftHash(draft))
 		}
 		if strings.Contains(a.Detail, "draft says hi") || strings.Contains(a.Detail, secretValue) {
-			t.Fatalf("pipeline text in the audit trail: %+v", a)
+			t.Fatalf("pipeline text in the audit log: %+v", a)
 		}
 	}
 	if !found {

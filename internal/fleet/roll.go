@@ -271,7 +271,7 @@ func (r *roller) waitDrained(ctx context.Context, h Host) error {
 		}
 		n := seen[h.Member].Sessions
 		if n == 0 {
-			r.f.Events.emit(h.Name, "drain", "no requests in flight")
+			r.f.Events.emit(h.Name, "drain", "no requests in progress")
 			return nil
 		}
 		if time.Now().After(deadline) {

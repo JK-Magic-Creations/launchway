@@ -59,13 +59,13 @@ func TestResolveDecidedEdgeCases(t *testing.T) {
 			vv(LevelProject, "web", "", num, "9", "")}}, "", "", false, "NONE"},
 		{"a lock above beats a nearer project variable, which is kept but ignored", ResolveInput{Variables: []Variable{
 			vv(LevelOrganization, DefaultOrg, "", num, "3", "audited"), vv(LevelProject, "cart", "", num, "2", "")}},
-			"3", LevelOrganization, true, "Locked by the wing: audited"},
+			"3", LevelOrganization, true, "Locked by the group: audited"},
 		{"a lock beats the file and the run", ResolveInput{Run: Given{"replicas": json.RawMessage("7")}, File: Given{"replicas": json.RawMessage("5")}, Variables: []Variable{
 			vv(LevelInstallation, "", "", num, "3", "fleet rule")}},
 			"3", LevelInstallation, true, ""},
 		{"two locks: the topmost wins", ResolveInput{Unit: "pay", Variables: []Variable{
 			vv(LevelInstallation, "", "", num, "1", "top"), vv(LevelUnit, "pay", "", num, "3", "lower")}},
-			"1", LevelInstallation, true, "base"},
+			"1", LevelInstallation, true, "organization"},
 		{"an environment lock beats a general lock at the same level", ResolveInput{Environment: "production", Variables: []Variable{
 			vv(LevelOrganization, DefaultOrg, "", num, "3", "general"), vv(LevelOrganization, DefaultOrg, "production", num, "4", "prod")}},
 			"4", LevelOrganization, true, "prod"},
@@ -111,7 +111,7 @@ func TestLockedConflictsNameTheLevelAndWhoCanChangeIt(t *testing.T) {
 		t.Fatalf("conflicts: %+v", r.Conflicts)
 	}
 	m := r.Conflicts[0].Message
-	for _, want := range []string{"replicas is locked to 3 by the wing (audited)", "the pipeline file sets 5", "an administrator of every Flight"} {
+	for _, want := range []string{"replicas is locked to 3 by the group (audited)", "the pipeline file sets 5", "an administrator of every Repository"} {
 		if !strings.Contains(m, want) {
 			t.Errorf("message %q lacks %q", m, want)
 		}
@@ -125,7 +125,7 @@ func TestLockedConflictsNameTheLevelAndWhoCanChangeIt(t *testing.T) {
 	// A unit lock names the unit.
 	r = resolveOne(t, ResolveInput{Unit: "pay", Run: Given{"replicas": json.RawMessage("9")}, Variables: []Variable{
 		vv(LevelUnit, "pay", "", VarNumber, "3", "pay rule")}})
-	if m := r.Conflicts[0].Message; !strings.Contains(m, "squadron pay") || !strings.Contains(m, "an administrator of squadron pay") || !strings.Contains(m, "this run asked for 9") {
+	if m := r.Conflicts[0].Message; !strings.Contains(m, "project pay") || !strings.Contains(m, "an administrator of project pay") || !strings.Contains(m, "this run asked for 9") {
 		t.Errorf("message %q", m)
 	}
 }
@@ -137,8 +137,8 @@ func TestIgnoredNearerSettingsAreKeptInTheChain(t *testing.T) {
 		t.Fatalf("chain: %+v", r.Chain)
 	}
 	for _, l := range r.Chain[1:] {
-		if !l.Overridden || !strings.Contains(l.Ignored, "locked by the wing") {
-			t.Errorf("link %+v should be ignored by the wing's lock", l)
+		if !l.Overridden || !strings.Contains(l.Ignored, "locked by the group") {
+			t.Errorf("link %+v should be ignored by the group's lock", l)
 		}
 	}
 }
@@ -294,7 +294,7 @@ func TestAllNamesAreResolvedWhenNoneIsAsked(t *testing.T) {
 func TestTheRuleIsTheSameInEveryDocument(t *testing.T) {
 	// A page that has met a word before does not repeat the plain word beside it: "Sortie (run)" is "Sortie" there.
 	plain := strings.NewReplacer(" (run)", "", " (environment)", "", " (codebase)", "")
-	core := plain.Replace(strings.TrimSuffix(VariableRule, " Lists replace, never merge. Variables and locks never cross Wings."))
+	core := plain.Replace(strings.TrimSuffix(VariableRule, " Lists replace, never merge. Variables and locks never cross Groups."))
 	for _, f := range []string{"docs/guide/variables.md", "docs/learn/concepts/variables.md", "docs/reference/http-api.md", "docs/reference/cli.md"} {
 		b, err := os.ReadFile("../../" + f)
 		if err != nil {

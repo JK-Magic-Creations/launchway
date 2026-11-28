@@ -83,7 +83,7 @@ func TestALockHoldsAgainstEveryLevelBelowAndTheFile(t *testing.T) {
 		t.Errorf("the off switch was turned on past a lock: %+v", e.Off)
 	}
 	s := checkOf(e, "secrets").State
-	if s.V != Block || s.Locked == nil || s.Locked.Level != LevelOrganization || s.Locked.Reason != "the security team requires it" || !strings.Contains(s.Locked.Who, "Wing") {
+	if s.V != Block || s.Locked == nil || s.Locked.Level != LevelOrganization || s.Locked.Reason != "the security team requires it" || !strings.Contains(s.Locked.Who, "Group") {
 		t.Errorf("secrets: %+v", s)
 	}
 	if checkOf(e, "sast-go").State.V != Block {
@@ -104,7 +104,7 @@ func TestALockHoldsAgainstEveryLevelBelowAndTheFile(t *testing.T) {
 		t.Errorf("exemptions count though they are locked above: %+v", e.Exemptions)
 	}
 	joined := strings.Join(e.Notices, "\n")
-	for _, want := range []string{"the state of the check \"Secrets in the repository's history\"", "locked by the Wing", "the security team requires it", "the switch that turns Standing orders off", "exemptions"} {
+	for _, want := range []string{"the state of the check \"Secrets in the repository's history\"", "locked by the Group", "the security team requires it", "the switch that turns policies off", "exemptions"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("no notice mentioning %q in:\n%s", want, joined)
 		}
@@ -120,7 +120,7 @@ func TestOneOffSwitchPerLevelAndExemptionsAdd(t *testing.T) {
 	}
 	for _, c := range e.Checks {
 		if c.Active {
-			t.Errorf("%s is active while Standing orders are off", c.ID)
+			t.Errorf("%s is active while policies are off", c.ID)
 		}
 	}
 	if len(e.Exemptions) != 2 || e.Exemptions[0].Expired || !e.Exemptions[1].Expired {
@@ -270,7 +270,7 @@ func TestGateDefaultBranchShowsBacklogWithoutFailing(t *testing.T) {
 	}
 	in.Policy.DefaultBranchBlocks = true
 	if v := Judge(in); !v.Blocked || len(v.Gating) != 1 {
-		t.Errorf("the Standing orders ask the default branch to be clean: %+v", v)
+		t.Errorf("the policies ask the default branch to be clean: %+v", v)
 	}
 }
 
@@ -435,7 +435,7 @@ func TestInspectionStepsAreInjectedInParallelWithAGate(t *testing.T) {
 	// The same pipeline with Standing orders off, or a step of its own of that name, changes less.
 	off := Resolve(ResolveInput{Files: goRepo, Now: testNow, Levels: []LevelDoc{{Level: LevelProject, Settings: Settings{Off: ptr(true), OffReason: "evaluating something else"}}}})
 	if q2, _, _ := Apply(pl, InjectInput{Effective: off, Policy: PolicyOf(off, testNow)}); q2 != pl {
-		t.Error("steps were added while Standing orders are off")
+		t.Error("steps were added while policies are off")
 	}
 	own, perr := pipeline.Parse([]byte("pipeline: app\non: { push: { branches: [main] } }\nsteps:\n  inspect-secrets:\n    image: docker.io/library/alpine:3.22\n    run: ./my-scan.sh\n"))
 	if perr != nil {

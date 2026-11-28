@@ -77,7 +77,7 @@ func runResult(sum *engine.RunSummary, link string) forge.Result {
 	case engine.RunCanceled:
 		state, text = forge.Errored, "Flight #%d was canceled"
 	case engine.RunQueued:
-		text = "Flight #%d is in the holding pattern"
+		text = "Flight #%d is in the queue"
 	}
 	return forge.Result{Producer: "launchway", Name: "launchway/" + sum.Pipeline, SHA: sum.SHA, State: state, Summary: fmt.Sprintf(text, sum.Number), URL: link}
 }
