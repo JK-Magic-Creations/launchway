@@ -26,9 +26,16 @@ var mappingHints = map[string]string{
 
 // Keys other tools call something else.
 var renamed = map[string]string{
-	"runs-on": "choose the runners with runner: { pool: gpu, labels: [cuda] } at the top of the file, or on one step",
-	"matrix":  "to repeat a step over lists, use for_each: its combinations are the matrix. For example for_each: { go: [\"1.26\", \"1.27\"] }, with exclude, add, max_parallel and fail_fast beside it",
-	"env":     "settings for every step go under defaults, as defaults: { env: { TZ: UTC } }; a step's own env is written in the step",
+	"runs-on":           "choose the runners with runner: { pool: gpu, labels: [cuda] } at the top of the file, or on one step",
+	"matrix":            "to repeat a step over lists, use for_each: its combinations are the matrix. For example for_each: { go: [\"1.26\", \"1.27\"] }, with exclude, add, max_parallel and fail_fast beside it",
+	"jobs":              "the work is written as steps: a mapping of step names to what each runs",
+	"if":                "a step runs only when its condition holds: write when: { branch: main }. if is a key of templates only",
+	"requires":          "the steps that must finish first are written as needs: [other-step]",
+	"script":            "the script a step runs is written as run:",
+	"variables":         "settings for every step go under defaults, as defaults: { env: { TZ: UTC } }",
+	"allow_failure":     "to let the run go on when a step fails, write on_failure: continue",
+	"continue-on-error": "to let the run go on when a step fails, write on_failure: continue",
+	"env":               "settings for every step go under defaults, as defaults: { env: { TZ: UTC } }; a step's own env is written in the step",
 }
 
 // nearest returns the known key that a mistyped one is most likely meant to

@@ -95,10 +95,17 @@ type parser struct {
 	withInputs []withInputRef
 }
 
+// anchorHint is added to a problem found at a YAML alias (*name): the file is
+// rejected there anyway, and this says why.
+const anchorHint = "anchors and aliases are not read; use defaults: or a template"
+
 func (ps *parser) add(n *yaml.Node, at, format string, args ...any) {
 	p := Problem{Path: at, Message: fmt.Sprintf(format, args...)}
 	if n != nil {
 		p.Line, p.Column = n.Line, n.Column
+		if n.Kind == yaml.AliasNode {
+			p.Message += "; " + anchorHint
+		}
 	}
 	ps.problems = append(ps.problems, p)
 }
@@ -239,7 +246,9 @@ func (ps *parser) eachKey(m *yaml.Node, at string, known []string, fn func(k, v 
 		}
 		seen[k.Value] = true
 		if !contains(known, k.Value) {
-			if hint, ok := renamed[k.Value]; ok && at == "" || ok && strings.HasPrefix(at, "steps.") {
+			if k.Tag == "!!merge" {
+				ps.add(k, where, "a merge key (<<) is not read: %s", anchorHint)
+			} else if hint, ok := renamed[k.Value]; ok && at == "" || ok && strings.HasPrefix(at, "steps.") {
 				ps.add(k, where, "there is no key called %q here: %s", k.Value, hint)
 			} else if hint, ok := notYet[k.Value]; ok {
 				ps.add(k, where, "%q is not supported yet (%s)", k.Value, hint)
@@ -673,12 +682,15 @@ func (ps *parser) parseSecrets(n *yaml.Node, at string) map[string]SecretRef {
 			ps.add(k, where, "in a template, names starting with %s are the template's parameters", ParamEnvPrefix)
 		}
 		var ref SecretRef
+		keyReported := false // secretText already said what is wrong with the key
 		ps.eachKey(v, where, secretKeys, func(k2, v2 *yaml.Node) {
 			switch k2.Value {
 			case "store":
 				ref.Store = ps.secretText(v2, where+".store")
 			case "key":
+				before := len(ps.problems)
 				ref.Key = ps.secretText(v2, where+".key")
+				keyReported = len(ps.problems) > before
 			case "field":
 				ref.Field = ps.secretText(v2, where+".field")
 			}
@@ -687,7 +699,7 @@ func (ps *parser) parseSecrets(n *yaml.Node, at string) map[string]SecretRef {
 			if !ValidStoreName(ref.Store) {
 				ps.add(v, where+".store", "name the store, in lower case, for example: store: vault")
 			}
-			if strings.TrimSpace(ref.Key) == "" {
+			if strings.TrimSpace(ref.Key) == "" && !keyReported {
 				ps.add(v, where+".key", "a key is required")
 			}
 		}

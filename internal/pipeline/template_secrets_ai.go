@@ -5,6 +5,8 @@ package pipeline
 // graph holds plain values, so runners and servers see what they always saw.
 
 import (
+	"strings"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,7 +20,7 @@ func (ps *parser) secretText(n *yaml.Node, at string) string {
 	}
 	if n.Kind == yaml.MappingNode && hasKey(n, "param") && ps.tmpl != nil {
 		if p := ps.tmpl.params[mappingValue(n, "param")]; p != nil && p.Type != paramTypeString {
-			ps.add(n, at, "%s is a %s; a secret reference takes a string parameter", p.Name, p.Type)
+			ps.add(n, at, "%s is %s %s; a secret reference takes a string parameter", p.Name, indefinite(p.Type), p.Type)
 			return ""
 		}
 	}
@@ -93,4 +95,12 @@ func (info *TemplateInfo) markSecretParams(doc *yaml.Node) {
 	for _, p := range info.Params {
 		p.SecretReference = used[p.Name]
 	}
+}
+
+// indefinite gives "a" or "an" for the word that follows it.
+func indefinite(word string) string {
+	if word != "" && strings.ContainsRune("aeiou", rune(word[0])) {
+		return "an"
+	}
+	return "a"
 }

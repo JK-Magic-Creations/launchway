@@ -113,3 +113,21 @@ func TestAIStepInATemplate(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// The error for a wrong-typed secret parameter reads as English and is not
+// followed by a second, redundant complaint about the key.
+func TestSecretParameterErrorGrammarAndNoFollowOn(t *testing.T) {
+	bad := strings.Replace(secretTmpl, "key: { param: app, format: \"apps/%s/token\" }", "key: { param: count }", 1)
+	_, err := expandWith(t, useSecrets("app: shop"), bad)
+	if err == nil || !strings.Contains(err.Error(), "count is a number;") {
+		t.Fatalf("%v", err)
+	}
+	if strings.Contains(err.Error(), "a key is required") {
+		t.Fatalf("the follow-on message is back: %v", err)
+	}
+	for word, want := range map[string]string{"environment": "an", "output": "an", "string": "a", "list": "a", "number": "a"} {
+		if got := indefinite(word); got != want {
+			t.Errorf("indefinite(%q) = %q", word, got)
+		}
+	}
+}
