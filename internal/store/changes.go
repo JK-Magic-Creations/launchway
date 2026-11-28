@@ -88,7 +88,10 @@ type ChangeFacts struct {
 // ChangeEvidence is what a change carries for an auditor.
 type ChangeEvidence struct {
 	Facts ChangeFacts `json:"facts"`
-	Steps []StepFact  `json:"steps,omitempty"`
+	// Mapped are the commit authors known as people, by their verified e-mail; Unmapped the e-mail addresses of those who are not.
+	Mapped   []MappedAuthor `json:"mapped_authors,omitempty"`
+	Unmapped []string       `json:"unmapped_authors,omitempty"`
+	Steps    []StepFact     `json:"steps,omitempty"`
 }
 
 // StepFact is a step that ran before the Launch and what it reported.
@@ -520,4 +523,52 @@ func (s *Changes) LastCommit(sc Scope, environment, repository, service string) 
 		return e
 	})
 	return sha, err
+}
+
+// MappedAuthor is a commit author who is a person the Base knows.
+type MappedAuthor struct {
+	Email string `json:"email"`
+	User  string `json:"user"`
+}
+
+// PeopleByEmail says which people the e-mail addresses belong to, by lower-cased address: those who have signed in with that
+// verified address (a user's profile keeps only an address the provider has not said is unverified), and local accounts.
+func (s *Changes) PeopleByEmail(sc Scope, emails []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(emails) == 0 {
+		return out, nil
+	}
+	err := s.env.Do(sc, false, func(q *Q) error {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(emails)), ",")
+		args := []any{q.Base()}
+		for _, e := range emails {
+			args = append(args, strings.ToLower(e))
+		}
+		for _, query := range []string{
+			`SELECT username, LOWER(email) FROM users WHERE base_id = ? AND email <> '' AND LOWER(email) IN (` + marks + `)`,
+			`SELECT username, LOWER(email) FROM local_accounts WHERE base_id = ? AND disabled = 0 AND email <> '' AND LOWER(email) IN (` + marks + `)`,
+		} {
+			rows, err := q.Query(query, args...)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var u, e string
+				if err := rows.Scan(&u, &e); err != nil {
+					rows.Close()
+					return err
+				}
+				if _, dup := out[e]; !dup {
+					out[e] = u
+				}
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			rows.Close()
+		}
+		return nil
+	})
+	return out, err
 }

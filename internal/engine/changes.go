@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -126,7 +128,7 @@ func (c *cmd) newChange(chID, stepID string, env Environment, u unit, version, m
 		RunID: st.ID, RunNumber: st.Number, StepID: stepID, Version: version, CommitSHA: t.SHA, Branch: t.Branch,
 		Summary: fmt.Sprintf("Launch %s %s to %s", st.Project, version, env.Name), Why: clipText(t.Message, 500),
 		Type: store.ChangeTypeNormal, Mode: mode, Receipt: mode == change.ModeRecord, State: store.ChangeAssess,
-		Starter: t.Actor, Authors: changeAuthors(t), Evidence: ev, Source: store.ChangeSourceLaunch, CreatedBy: t.Actor,
+		Starter: t.Actor, Authors: withCommitAuthors(changeAuthors(t), ev), Evidence: ev, Source: store.ChangeSourceLaunch, CreatedBy: t.Actor,
 		CreatedAt: c.now, UpdatedAt: c.now}
 	if prev != nil {
 		ch.PreviousVersion = prev.Version
@@ -199,8 +201,10 @@ func (c *cmd) changeEvidence(stepID string, env Environment, u unit) (store.Chan
 			ev.Facts.FilesChanged, ev.Facts.Paths, ev.Facts.KnownRange = r.Files, r.Paths, true
 			ev.Facts.PlanDestroy = r.PlanDestroy
 			ev.Facts.Kinds = r.Kinds
+			c.mapAuthors(&ev, r.Authors)
 		}
 	}
+	ev.Facts.PlanDestroy += c.plannedDestroys()
 	return ev, nil
 }
 
@@ -217,7 +221,13 @@ type ChangeRange struct {
 	Paths       []string
 	Kinds       []string
 	PlanDestroy int
-	Authors     []string // everyone who wrote a commit in the range, by verified e-mail where known
+	Authors     []CommitAuthor // everyone who wrote a commit in the range
+}
+
+// CommitAuthor is a commit's author as Git records them.
+type CommitAuthor struct {
+	Name  string
+	Email string
 }
 
 // SetChangeRange sets the hook that reads the commits of a change (the Project, the commit launched and the commit
@@ -428,4 +438,73 @@ func (st *RunState) applyWaitingChange(ev Event, s *StepState) {
 	if st.Status == RunQueued {
 		st.Status, st.StartedAt = RunRunning, ev.At
 	}
+}
+
+// mapAuthors tells which people the commit authors are: by the verified e-mail a person signed in with. Those that are
+// known are named on the change; the others are listed as unmapped on the record, with their e-mail, and are matched by it.
+func (c *cmd) mapAuthors(ev *store.ChangeEvidence, authors []CommitAuthor) {
+	if len(authors) == 0 {
+		return
+	}
+	emails := make([]string, 0, len(authors))
+	for _, a := range authors {
+		emails = append(emails, a.Email)
+	}
+	people, err := c.e.Changes().PeopleByEmail(c.e.scope0(), emails)
+	if err != nil {
+		people = nil // not known: every author is listed unmapped, and the record says so
+	}
+	for _, a := range authors {
+		if u, ok := people[strings.ToLower(a.Email)]; ok {
+			ev.Mapped = append(ev.Mapped, store.MappedAuthor{Email: a.Email, User: u})
+		} else {
+			ev.Unmapped = append(ev.Unmapped, a.Email)
+		}
+	}
+}
+
+// plannedDestroys adds up the resources the infrastructure plans of this Flight say they will destroy.
+func (c *cmd) plannedDestroys() int {
+	reports, err := c.e.CacReportsOfRun(context.Background(), c.st.ID)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, r := range reports {
+		if r.Kind != CacPlan {
+			continue
+		}
+		var s struct {
+			Counts struct {
+				Destroy int `json:"destroy"`
+			} `json:"counts"`
+		}
+		if json.Unmarshal([]byte(r.Summary), &s) == nil {
+			n += s.Counts.Destroy
+		}
+	}
+	return n
+}
+
+// withCommitAuthors adds the commit authors to who made a change: the people they are, and their e-mail, so that a person is
+// recognised by either.
+func withCommitAuthors(base []string, ev store.ChangeEvidence) []string {
+	seen := map[string]bool{}
+	for _, a := range base {
+		seen[strings.ToLower(a)] = true
+	}
+	add := func(v string) {
+		if v = strings.TrimSpace(v); v != "" && !seen[strings.ToLower(v)] {
+			seen[strings.ToLower(v)] = true
+			base = append(base, v)
+		}
+	}
+	for _, m := range ev.Mapped {
+		add(m.User)
+		add(m.Email)
+	}
+	for _, u := range ev.Unmapped {
+		add(u)
+	}
+	return base
 }

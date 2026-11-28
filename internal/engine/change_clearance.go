@@ -331,6 +331,9 @@ func (e *Engine) DecideChange(id string, approve bool, who ChangeDecider, commen
 	switch {
 	case !group.Allows(who.Actor, who.Groups):
 		return nil, fmt.Errorf("%w: only %s may decide on %s", ErrForbidden, group.Describe(), id)
+	case approve && pci && len(ch.Evidence.Unmapped) > 0:
+		return nil, fmt.Errorf("%w: this Project is in card-data scope, and %s wrote commits in this change but is not a person Launchway knows by that verified e-mail address, so it cannot be told that you did not write them; they must sign in with that address (or an administrator must set it on their account) before this can be cleared",
+			ErrConflict, strings.Join(ch.Evidence.Unmapped, ", "))
 	case approve && who.madeIt(ch) && !selfClearance(pol, pci, people):
 		why := "someone else must clear it (you may still refuse it)"
 		if pci {

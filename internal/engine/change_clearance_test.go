@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -358,5 +359,89 @@ func TestStoredTemplatesAreReplacedAsASet(t *testing.T) {
 	}
 	if list, _ := e.Changes().Templates(e.scope0()); len(list) != 1 || list[0].Name != "a" || list[0].Version != "v3" {
 		t.Fatalf("templates: %+v", list)
+	}
+}
+
+// Commit authors are mapped to people by verified e-mail; a mapped author cannot clear the change, an unmapped one is on the
+// record, and in card-data scope an unmapped author holds the Clearance until they are known.
+func TestCommitAuthorsAreMappedAndSeparated(t *testing.T) {
+	e, _ := newDeployEngine(t, requiredEnv)
+	addPeople(t, e, "ann", "bob", "cy")
+	if _, err := e.db.Exec(`UPDATE users SET email = 'bob@example.com' WHERE username = 'bob'`); err != nil {
+		t.Fatal(err)
+	}
+	e.SetChangeRange(func(project, to, from string) (ChangeRange, bool) {
+		return ChangeRange{Files: 3, Paths: []string{"src/a.go"}, Authors: []CommitAuthor{{Name: "Bob", Email: "Bob@Example.com"}, {Name: "Zed", Email: "zed@elsewhere.test"}}}, true
+	})
+	t.Cleanup(func() { e.SetChangeRange(nil) })
+	id := createBy(t, e, 1, "ann")
+	build(t, e, id, "1.0.0")
+	c := theChange(t, e, id)
+	ev := c.Evidence
+	if !ev.Facts.KnownRange || ev.Facts.FilesChanged != 3 || len(ev.Mapped) != 1 || ev.Mapped[0].User != "bob" || len(ev.Unmapped) != 1 || ev.Unmapped[0] != "zed@elsewhere.test" {
+		t.Fatalf("evidence: %+v", ev)
+	}
+	// bob wrote a commit in it, so bob cannot clear it; nor can the starter; cy can.
+	for _, who := range []string{"bob", "ann"} {
+		if _, err := e.DecideChange(c.ID, true, ChangeDecider{Actor: who}, ""); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("%s cleared a change they wrote: %v", who, err)
+		}
+	}
+	if _, err := e.DecideChange(c.ID, true, ChangeDecider{Actor: "someone", Emails: []string{"ZED@elsewhere.test"}}, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a commit author cleared it under another name: %v", err)
+	}
+	if d, err := e.DecideChange(c.ID, true, ChangeDecider{Actor: "cy"}, ""); err != nil || !d.Done {
+		t.Fatalf("a different person: %+v %v", d, err)
+	}
+}
+
+func TestUnmappedAuthorHoldsACardDataClearance(t *testing.T) {
+	e, _ := newDeployEngine(t, requiredEnv)
+	if err := e.Inventory().UpsertComponent(e.scope0(), store.Component{ID: "cmp_shop", Kind: store.ComponentRepository, Name: "shop", Ref: "shop", Flight: "shop", Source: store.SourceBuiltin}); err != nil {
+		t.Fatal(err)
+	}
+	e.Inventory().LinkComponent(e.scope0(), "cmp_shop", "payments", "manual", true)
+	e.Inventory().UpsertService(e.scope0(), store.Service{Project: "payments", PCIScope: true, Source: store.SourceManual, UpdatedAt: 1})
+	addPeople(t, e, "ann", "eve")
+	e.SetChangeRange(func(project, to, from string) (ChangeRange, bool) {
+		return ChangeRange{Authors: []CommitAuthor{{Name: "Zed", Email: "zed@elsewhere.test"}}}, true
+	})
+	t.Cleanup(func() { e.SetChangeRange(nil) })
+	id := createBy(t, e, 1, "ann")
+	build(t, e, id, "1.0.0")
+	c := theChange(t, e, id)
+	if _, err := e.DecideChange(c.ID, true, ChangeDecider{Actor: "eve"}, ""); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "zed@elsewhere.test") {
+		t.Fatalf("an unmapped author did not hold it: %v", err)
+	}
+	// Refusing is still possible, and once the author is a known person (not the decider) the Clearance goes.
+	addPeople(t, e, "zed")
+	e.db.Exec(`UPDATE users SET email = 'zed@elsewhere.test' WHERE username = 'zed'`)
+	e.Changes().Update(e.scope0(), c.ID, 1, func(x *store.Change) error {
+		x.Evidence.Mapped, x.Evidence.Unmapped = []store.MappedAuthor{{Email: "zed@elsewhere.test", User: "zed"}}, nil
+		x.Authors = append(x.Authors, "zed")
+		return nil
+	})
+	if d, err := e.DecideChange(c.ID, true, ChangeDecider{Actor: "eve"}, ""); err != nil || !d.Done {
+		t.Fatalf("after mapping: %+v %v", d, err)
+	}
+}
+
+// A plan this Flight made says how many resources it destroys, and the rule that asks is judged by it.
+func TestPlanDestroysAreOnTheChange(t *testing.T) {
+	e, _ := newDeployEngine(t, requiredEnv)
+	addPeople(t, e, "ann", "bob")
+	id := createBy(t, e, 1, "ann")
+	if _, err := e.SaveCacReport(context.Background(), CacReport{RunID: id, Step: "build", Attempt: 1, Project: "shop", Kind: CacPlan, Status: "planned",
+		Summary: `{"counts":{"destroy":3}}`, Document: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	build(t, e, id, "1.0.0")
+	c := theChange(t, e, id)
+	fired := false
+	for _, r := range c.RiskReasons {
+		fired = fired || r.Rule == "Destroys resources"
+	}
+	if c.Evidence.Facts.PlanDestroy != 3 || !fired {
+		t.Fatalf("%+v", c)
 	}
 }

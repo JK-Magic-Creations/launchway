@@ -67,7 +67,10 @@ type changeRow struct {
 		Rule   string `json:"rule"`
 		Weight int    `json:"weight"`
 	} `json:"risk_reasons"`
-	Authors []string `json:"authors"`
+	Authors  []string `json:"authors"`
+	Evidence struct {
+		Unmapped []string `json:"unmapped_authors"`
+	} `json:"evidence"`
 }
 
 func (cl *client) change(args []string) error {
@@ -198,6 +201,9 @@ func (cl *client) changeShow(args []string) error {
 		}
 		fmt.Fprintf(cl.out, "  %s, %s\n", c.Type, changeWhere(c))
 		fmt.Fprintf(cl.out, "  started by %s; made by %s\n", c.Starter, strings.Join(c.Authors, ", "))
+		if len(c.Evidence.Unmapped) > 0 {
+			fmt.Fprintf(cl.out, "  commit authors not known as people: %s\n", strings.Join(c.Evidence.Unmapped, ", "))
+		}
 		for _, r := range c.RiskReasons {
 			fmt.Fprintf(cl.out, "  risk +%d  %s\n", r.Weight, r.Rule)
 		}
