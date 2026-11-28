@@ -23,3 +23,10 @@ func WaitingRuns(q Queryer, limit int) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// MarkStepKind sets what steps.kind holds for a step: the queue reads it to let steps on the release lane go
+// first (docs/guide/fast-start.md).
+func MarkStepKind(q Execer, runID, stepID, kind string) error {
+	_, err := q.Exec(`UPDATE steps SET kind = ? WHERE run_id = ? AND step_id = ?`, kind, runID, stepID)
+	return err
+}

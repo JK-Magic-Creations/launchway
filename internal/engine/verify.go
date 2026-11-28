@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"path"
 	"slices"
 	"sort"
@@ -1143,7 +1144,7 @@ func (c *cmd) persistVerify() error {
 		}
 		if def != nil && !def.IsAI() && st.Pipeline.Urgent(def) {
 			// The queue lets steps on the release lane go first (see leaseCandidates).
-			if _, err := c.tx.Exec(`UPDATE steps SET kind = ? WHERE run_id = ? AND step_id = ?`, laneUrgent, st.ID, id); err != nil {
+			if err := store.MarkStepKind(c.tx, st.ID, id, laneUrgent); err != nil {
 				return err
 			}
 		}
