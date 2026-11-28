@@ -165,34 +165,16 @@ func (k *Kubernetes) runInStepPod(ctx context.Context, s Spec, out Sink) (int, e
 	pod.Annotations[annoStep] = s.StepID
 	pod.Annotations[annoAttempt] = strconv.Itoa(s.Attempt)
 	pod.Annotations[annoReady] = s.WorkspaceID
-	var names []string
-	for _, c := range s.Containers {
-		kind := ""
-		if c.Service {
-			kind = " (service)"
+	started, err := k.startStepPod(ctx, pod, name, s, sys)
+	if started != "" {
+		if started != name {
+			k.setActive(started, s.RunID) // a warm pod, which has a name of its own
+			defer k.clearActive(started)
 		}
-		names = append(names, c.Name+kind)
+		name = started
+		defer k.deleteStepPod(ctx, name, sys)
 	}
-	sys("Starting pod %s/%s for this step: %s", k.o.Namespace, name, strings.Join(names, ", "))
-	for _, c := range s.Containers {
-		if !c.Service && (c.CPU != "" || c.Memory != "" || c.CPULimit != "" || c.MemoryLimit != "") {
-			sys("Container %s resources: %s", c.Name, c.describeResources())
-		}
-	}
-	if k.o.restricted() {
-		sys("Containers run as user %d (group %d), not as root, with HOME=%s: commands that need root, "+
-			"such as installing packages with apt-get or apk, fail. The runner's operator can change this "+
-			"(kubernetes.restricted)", *k.o.RunAsUser, *k.o.RunAsGroup, stepHome)
-	}
-	pods := k.client.CoreV1().Pods(k.o.Namespace)
-	if _, err := pods.Create(ctx, pod, metav1.CreateOptions{}); err != nil {
-		if ctx.Err() != nil {
-			return -1, ctx.Err()
-		}
-		return -1, k.createFailed(ctx, name, s.RunID, err)
-	}
-	defer k.deleteStepPod(ctx, name, sys)
-	if err := k.waitRunning(ctx, name, s.Containers, sys); err != nil {
+	if err != nil {
 		return -1, err
 	}
 	took := time.Now()
@@ -219,6 +201,45 @@ func (k *Kubernetes) runInStepPod(ctx context.Context, s Spec, out Sink) (int, e
 		return -1, herr
 	}
 	return code, runErr
+}
+
+// startStepPod gives the step a running pod: a warm pod that matches it exactly (see warmpods.go), or a new one
+// that it waits for. It returns the pod's name as soon as the pod exists, even with an error, so that the caller
+// deletes it; "" means there is none to delete.
+func (k *Kubernetes) startStepPod(ctx context.Context, pod *corev1.Pod, name string, s Spec, sys func(string, ...any)) (string, error) {
+	k.noteWarmShape(&s, pod)
+	warm := k.claimWarm(ctx, pod, s, sys)
+	if warm == "" {
+		var names []string
+		for _, c := range s.Containers {
+			kind := ""
+			if c.Service {
+				kind = " (service)"
+			}
+			names = append(names, c.Name+kind)
+		}
+		sys("Starting pod %s/%s for this step: %s", k.o.Namespace, name, strings.Join(names, ", "))
+	}
+	for _, c := range s.Containers {
+		if !c.Service && (c.CPU != "" || c.Memory != "" || c.CPULimit != "" || c.MemoryLimit != "") {
+			sys("Container %s resources: %s", c.Name, c.describeResources())
+		}
+	}
+	if k.o.restricted() {
+		sys("Containers run as user %d (group %d), not as root, with HOME=%s: commands that need root, "+
+			"such as installing packages with apt-get or apk, fail. The runner's operator can change this "+
+			"(kubernetes.restricted)", *k.o.RunAsUser, *k.o.RunAsGroup, stepHome)
+	}
+	if warm != "" {
+		return warm, nil
+	}
+	if _, err := k.client.CoreV1().Pods(k.o.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", k.createFailed(ctx, name, s.RunID, err)
+	}
+	return name, k.waitRunning(ctx, name, s.Containers, sys)
 }
 
 // handBackStep reads what a step left back from its pod. Its error is only for a step that otherwise succeeded: a
