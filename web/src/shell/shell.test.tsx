@@ -8,8 +8,7 @@ import { COMING_TITLES, comingTitle } from "./comingTitles";
 import { ComingPage } from "./Coming";
 import { DoBar } from "./DoBar";
 import { doItems, searchItems } from "./doItems";
-import { opensDoBar, pulseOf } from "./Frame";
-import { Launcher } from "./Launcher";
+import { opensDoBar, opensSearchChord, pulseOf } from "./Frame";
 import { GUIDE } from "./guideData";
 
 const ctx = (m = me()) => ({ me: m, facts: NO_FACTS });
@@ -116,15 +115,6 @@ describe("pages that are not built yet", () => {
   });
 });
 
-describe("the launcher", () => {
-  it("lists every area with its sentence and its pages", () => {
-    render(<Launcher ctx={ctx()} onClose={() => {}} />);
-    expect(screen.getByRole("dialog", { name: "All areas" })).toBeInTheDocument();
-    for (const s of SECTIONS) expect(screen.getByText(s.promise)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Hold windows (soon)" })).toHaveAttribute("href", "/changes/freezes");
-  });
-});
-
 describe("old addresses", () => {
   it("keep working: the registry moved to Images", () => {
     expect(redirectFor("/library/images")).toBe("/depot");
@@ -139,5 +129,13 @@ describe("the Guide's text", () => {
   it("only has entries for pages that exist", () => {
     const patterns = new Set(["/learn", "/learn/:a", "/learn/:a/:b", "/", "/projects", "/projects/:name", "/pipelines", "/depot", "/depot/components", "/deployments", "/deployments/environments", "/activity", "/activity/approvals", "/runs/:id", "/library", "/settings", "/settings/runners", "/settings/audit", "/settings/words", "/settings/variables", "/projects/:name/variables", "/kit", "/repositories/:owner/:name/pulls", "/repositories/:owner/:name/pulls/new", "/repositories/:owner/:name/pulls/:number", "/repositories/:owner/:name/code", "/repositories/:owner/:name/blame", "/repositories/:owner/:name/commits", "/repositories/:owner/:name/commit/:sha", "/repositories/:owner/:name/compare", "/repositories/:owner/:name/branches", "/repositories/:owner/:name/tags", "/repositories/:owner/:name/search"]);
     for (const k of Object.keys(GUIDE)) expect(patterns.has(k), k).toBe(true);
+  });
+});
+
+describe("the search chord", () => {
+  it("opens the search with Ctrl or Cmd and K, from anywhere", () => {
+    expect(opensSearchChord({ key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toBe(true);
+    expect(opensSearchChord({ key: "K", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false })).toBe(true);
+    expect(opensSearchChord({ key: "k", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false })).toBe(false);
   });
 });

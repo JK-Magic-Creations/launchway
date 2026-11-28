@@ -7,7 +7,7 @@ import { Chip, StateChip, Status, type State } from "../kit/Status";
 import { Tabs } from "../kit/Tabs";
 import { Announcer } from "../kit/announce";
 import { DoBar } from "../shell/DoBar";
-import { Launcher } from "../shell/Launcher";
+import { MainNav } from "../shell/MainNav";
 import { UserMenu } from "../shell/UserMenu";
 import { NO_FACTS } from "../nav/model";
 import { expectAccessible } from "../test/axe";
@@ -77,7 +77,7 @@ describe.each(["light", "dark"])("the kit, %s theme", (theme) => {
         <UserMenu me={me()} />
         <Dialog label="A dialog" onClose={() => {}}><h2>Inside</h2><Button>Close</Button></Dialog>
         <DoBar ctx={ctx} projects={[project()]} onClose={() => {}} />
-        <Launcher ctx={ctx} onClose={() => {}} />
+        <MainNav ctx={ctx} me={me()} path="/" collapsed={false} onCollapse={() => {}} open={false} onClose={() => {}} />
         <Announcer />
       </main>,
     );

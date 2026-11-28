@@ -3,53 +3,56 @@ import { describe, expect, it } from "vitest";
 import { me } from "../test/fixtures";
 import { Breadcrumbs } from "./Navigation";
 import { NO_FACTS, type Facts } from "./model";
-import { Route, TabBar } from "../shell/Route";
+import { TabBar } from "../shell/Route";
+import { MainNav } from "../shell/MainNav";
 import { SideNav } from "../shell/SideNav";
 
 const ctx = (f: Partial<Facts> = {}, m = me()) => ({ me: m, facts: { ...NO_FACTS, ...f } });
 
-describe("the top route", () => {
-  it("shows the eleven areas, in order, with the current one marked", () => {
-    render(<Route ctx={ctx()} on="projects" needs={0} />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(
-      ["Tower", "Code", "Work", "Pipelines", "Depot", "Launches", "Radar", "Changes", "Activity", "Library", "Settings"]);
-    expect(screen.getByRole("link", { name: "Code" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Tower" })).not.toHaveAttribute("aria-current");
+describe("the sidebar", () => {
+  const nav = (path = "/", f: Partial<Facts> = {}, over: Partial<{ collapsed: boolean; open: boolean }> = {}) =>
+    render(<MainNav ctx={ctx(f)} me={me()} path={path} collapsed={over.collapsed ?? false} onCollapse={() => {}} open={over.open ?? false} onClose={() => {}} />);
+  it("groups the areas in the order of a change's journey, and hides the pages that are not built", () => {
+    nav();
+    const names = screen.getAllByRole("link").map((a) => a.textContent?.replace(/\d+ waiting.*/, ""));
+    expect(names).toEqual(["Launchway", "Tower", "Squadrons", "Repositories", "Pipelines", "Sorties", "Clearances", "Launches", "Depot", "Work", "Insights", "Activity", "Library", "Access", "Settings", "Flight school"]);
+    expect(screen.queryByRole("link", { name: /Radar|Changes|Traffic/ })).toBeNull();
+    expect(screen.getByText("Plan and measure")).toBeInTheDocument();
   });
-  it("describes each area on hover and focus, and counts what needs a person on Home", () => {
-    render(<Route ctx={ctx()} on="home" needs={3} />);
-    expect(screen.getByRole("link", { name: /Radar/ })).toHaveAttribute("data-tip", "How requests flow between services, and what protects and watches them.");
-    expect(screen.getByLabelText("3 things need you")).toBeInTheDocument();
+  it("marks the current page, and says how many clearances wait on the person", () => {
+    nav("/activity/approvals", { approvals: 2 });
+    expect(screen.getByRole("link", { name: /Clearances/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByLabelText("2 waiting on you")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sorties" })).not.toHaveAttribute("aria-current");
   });
-  it("separates the groups with a divider that screen readers skip", () => {
-    const { container } = render(<Route ctx={ctx()} on="home" needs={0} />);
-    const seps = container.querySelectorAll(".sep");
-    expect(seps).toHaveLength(3);
-    seps.forEach((s) => expect(s).toHaveAttribute("aria-hidden", "true"));
+  it("keeps every link named when folded to icons", () => {
+    nav("/", {}, { collapsed: true });
+    for (const a of screen.getAllByRole("link")) expect(a.textContent).not.toBe("");
+    expect(screen.getByRole("button", { name: "Expand the menu" })).toHaveAttribute("aria-expanded", "false");
   });
-  it("can be used with the keyboard: every area is a link with a name", () => {
-    render(<Route ctx={ctx()} on="home" needs={0} />);
-    for (const a of screen.getAllByRole("link")) { expect(a).toHaveAttribute("href"); expect(a.textContent).not.toBe(""); }
+  it("shows the person and the role at the bottom", () => {
+    nav();
+    expect(screen.getByText("Commander")).toBeInTheDocument();
   });
 });
 
 describe("the phone's bottom bar", () => {
-  it("has five areas and All areas", () => {
-    render(<TabBar ctx={ctx()} on="home" needs={0} onAreas={() => {}} />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Tower", "Code", "Launches", "Radar", "Changes"]);
-    expect(screen.getByRole("button", { name: "All areas" })).toBeInTheDocument();
+  it("has the main places and the menu", () => {
+    render(<TabBar ctx={ctx()} path="/" needs={0} onMenu={() => {}} />);
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Tower", "Sorties", "Clearances", "Launches"]);
+    expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
   });
 });
 
 describe("the left column", () => {
   it("shows an area's pages with the current one marked", () => {
     render(<SideNav ctx={ctx({ applications: 1 })} area="deployments" path="/deployments/applications/x" />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Airfields", "Releases", "Applications", "Hostssoon", "Machine imagessoon"]);
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Airfields", "Releases", "Applications"]);
     expect(screen.getByRole("link", { name: "Applications" })).toHaveAttribute("aria-current", "page");
   });
-  it("shows the pages that are not built yet as soon, not hidden", () => {
-    render(<SideNav ctx={ctx()} area="traffic" path="/traffic/protection" />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Traffic mapsoon", "Protectionsoon", "Reliabilitysoon", "Switchessoon"]);
+  it("does not offer the pages that are not built yet", () => {
+    const { container } = render(<SideNav ctx={ctx()} area="traffic" path="/traffic/protection" />);
+    expect(container).toBeEmptyDOMElement();
   });
   it("counts what waits for a decision on Activity", () => {
     render(<SideNav ctx={ctx({ approvals: 2 })} area="activity" path="/activity" />);

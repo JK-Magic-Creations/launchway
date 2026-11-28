@@ -12,3 +12,14 @@ export function shortcutOn(): boolean {
 export function setShortcut(on: boolean): void {
   try { localStorage.setItem(SHORTCUT_KEY, on ? "on" : "off"); } catch { /* storage may be blocked */ }
 }
+
+const NAV_KEY = "lw-nav-collapsed";
+
+/** Whether the sidebar shows only its icons. Remembered in the browser. */
+export function navCollapsed(): boolean {
+  try { return localStorage.getItem(NAV_KEY) === "1"; } catch { return false; }
+}
+
+export function setNavCollapsed(on: boolean): void {
+  try { localStorage.setItem(NAV_KEY, on ? "1" : "0"); } catch { /* storage may be blocked */ }
+}
