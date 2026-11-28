@@ -12,9 +12,10 @@ import { ActionPicture, type ActionIcon } from "./icons";
 import { useMe, canOperate } from "../../auth";
 import { StartDialog } from "../../components/StartRun";
 import { Dialog } from "../../kit/Dialog";
+import { StateChip } from "../../kit/Status";
 import { useCrumbLabel } from "../../nav/crumbs";
 import { repoListApi, rowFavorite } from "../../repoListApi";
-import { recordVisit, rowStatus } from "../../repoListLogic";
+import { recordVisit, standing } from "../../repoListLogic";
 import { CloneBox } from "../Repositories";
 import { useLinked, useProject } from "./linked";
 import "../../styles/code.css";
@@ -110,7 +111,7 @@ export function RepoHeader({ path }: { path: string }) {
   useCrumbLabel(path);
   useEffect(() => { recordVisit(linked.project || path); }, [linked.project, path]);
   const row = linked.row;
-  const st = row ? rowStatus(row) : null;
+  const st = row ? standing(row) : null;
   const star = async () => {
     if (!row) return;
     const on = !row.starred;
@@ -122,7 +123,7 @@ export function RepoHeader({ path }: { path: string }) {
     <header className="phead repo-head">
       <div className="t">
         <div className="eyebrow"><Link href="/repositories">Repositories</Link> › {path.split("/")[0]}</div>
-        <h1>{name} {st && <span className={`vchip ${st.state === "idle" ? "" : st.state}`}>{st.word}</span>}</h1>
+        <h1>{name} {st && <StateChip state={st.state}>{st.word}</StateChip>}</h1>
         <p className="sentence repo-facts">
           {row?.project ? <Link href={`/units/${encodeURIComponent(row.project)}`} className="rl-tag home">{row.project_name || row.project}</Link> : <span className="rl-tag">unassigned</span>}
           <span>default branch <SpanMono>{repo?.default_branch ?? row?.default_branch ?? "main"}</SpanMono></span>
