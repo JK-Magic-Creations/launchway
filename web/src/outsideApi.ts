@@ -31,7 +31,16 @@ export interface OutsideRepository { id: string; path: string; name: string; def
 
 export interface RepositoryPage { items: OutsideRepository[]; next?: string }
 
+/** What a repository's webhook is doing: active (a signed delivery arrived), waiting (made, nothing yet), polling (not made: the
+ * reason says why), orphan (the Flight is gone, the hook is still on the host). Times are Unix ms; 0 or absent means not yet. */
+export interface HookStatus {
+  state: "active" | "waiting" | "polling" | "orphan" | "none" | string; mode: "webhook" | "polling";
+  reason?: string; connection?: string; repository?: string; events?: string[];
+  created_at?: number; verified_at?: number; rekeyed_at?: number; checked_at?: number;
+}
+
 export interface FlightOutside {
+  webhook?: HookStatus;
   project: string; connection: string; repository: string; kind?: string;
   report_statuses: boolean; report_comment: boolean;
   /** What the host cannot do, by feature, in the host's words. */
@@ -57,6 +66,9 @@ export const outsideApi = {
   test: (name: string) => call<ConnectionTest>("POST", `/api/v1/outside-hosts/${enc(name)}/test`, {}),
   repositories: (name: string, q: string, cursor?: string) =>
     call<RepositoryPage>("GET", `/api/v1/outside-hosts/${enc(name)}/repositories?q=${enc(q)}${cursor ? `&cursor=${enc(cursor)}` : ""}`),
+  hooks: (name: string) => call<{ items: HookStatus[] }>("GET", `/api/v1/outside-hosts/${enc(name)}/webhooks`).then((p) => p.items ?? []),
+  /** Makes the webhook again (after fixing the cause of polling), or with rekey changes its secret now. */
+  setupHook: (project: string, rekey: boolean) => call<HookStatus>("POST", `/api/v1/projects/${enc(project)}/outside/webhook`, { rekey }),
   flight: (project: string) => call<FlightOutside>("GET", `/api/v1/projects/${enc(project)}/outside`),
   attach: (project: string, body: { connection?: string; repository?: string; report_statuses?: boolean; report_comment?: boolean }) =>
     call<FlightOutside>("PUT", `/api/v1/projects/${enc(project)}/outside`, body),

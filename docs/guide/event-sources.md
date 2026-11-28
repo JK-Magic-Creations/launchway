@@ -8,6 +8,8 @@ the body against a schema, and can filter, deduplicate and hold calls back. Ever
 
 ## Make one
 
+In the web interface, **Activity, Event sources** lists the sources of a Repository with their kind, health and last event, and makes or changes one. The form for a broker, stream, bucket or calendar kind is drawn from the server's own list of settings (`launchway event-sources kinds`); only an administrator may choose those kinds, as the server enforces. **Activity, Events** says why an event did or did not start a Flight.
+
 ```sh
 launchway event-sources create payments --name deploy-request \
   --map version=body.release.version \
