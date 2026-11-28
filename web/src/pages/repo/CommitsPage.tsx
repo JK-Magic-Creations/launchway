@@ -71,9 +71,9 @@ export function CommitsPage({ path }: { path: string }) {
   const setPath = (v: string) => navigate(commitsHref(path, ref, v.trim() || undefined));
   return (
     <RepoFrame path={path} tab="commits" title={p ? `History of ${p.split("/").pop()}` : "Commits"} error={error}
-      sentence={p ? <>The commits that changed <SpanMono>{p}</SpanMono>{" "}on <SpanMono>{current}</SpanMono>.</> : <>The newest commits on <SpanMono>{current}</SpanMono>.</>}
-      actions={<RefSwitcher repo={path} current={current} onPick={(r) => navigate(commitsHref(path, r, p || undefined))} />}>
+      sentence={p ? <>The commits that changed <SpanMono>{p}</SpanMono>{" "}on <SpanMono>{current}</SpanMono>.</> : <>The newest commits on <SpanMono>{current}</SpanMono>.</>}>
       <div className="rl-toolbar" role="group" aria-label="Filter the commits">
+        <RefSwitcher repo={path} current={current} onPick={(r) => navigate(commitsHref(path, r, p || undefined))} />
         <select id="cm-author" aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)}>
           <option value="">Author: anyone</option>
           {authors.map((a) => <option key={a} value={a}>{a}</option>)}

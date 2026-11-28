@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readSource } from "../../test/readSource";
 import { MeContext } from "../../auth";
 import { me, project, run } from "../../test/fixtures";
 import { OverviewPage } from "./OverviewPage";
@@ -131,5 +132,16 @@ describe("the head of a repository", () => {
     await waitFor(() => expect(tab("pulls")).toBe("Pull requests 3"));
     await waitFor(() => expect(tab("security")).toBe("Security 6"));
     expect(document.querySelector("h2.h-md")).toBeNull();
+  });
+});
+
+describe("the stylesheet of the repository pages", () => {
+  it("is its own, not the dashboard's, and gives the grid its tablet and phone layouts", () => {
+    for (const f of ["OverviewPage.tsx", "ProjectTabs.tsx"]) expect(readSource(`src/pages/repo/${f}`)).not.toMatch(/home\.css/);
+    expect(readSource("src/pages/repo/OverviewPage.tsx")).toMatch(/import "\.\/overview\.css"/);
+    const css = readSource("src/pages/repo/overview.css");
+    expect(css).toMatch(/max-width: 1100px\) \{[^@]*repeat\(2, minmax\(0, 1fr\)\)/);
+    expect(css).toMatch(/max-width: 640px\) \{[^@]*grid-template-columns: minmax\(0, 1fr\)/);
+    expect(css).toMatch(/align-items: start/);
   });
 });

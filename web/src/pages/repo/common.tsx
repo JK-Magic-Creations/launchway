@@ -13,7 +13,6 @@ import { ActionPicture, type ActionIcon } from "./icons";
 import { useMe, canOperate } from "../../auth";
 import { StartDialog } from "../../components/StartRun";
 import { Dialog } from "../../kit/Dialog";
-import { useCrumbLabel } from "../../nav/crumbs";
 import { repoListApi, rowFavorite } from "../../repoListApi";
 import { recordVisit, rowStatus } from "../../repoListLogic";
 import { CloneBox } from "../Repositories";
@@ -109,7 +108,6 @@ export function RepoHeader({ path }: { path: string }) {
   const [cloning, setCloning] = useState(false);
   const [mayAssign, setMayAssign] = useState(false);
   const { repo } = useRepo(path);
-  useCrumbLabel(path);
   useEffect(() => { recordVisit(linked.project || path); }, [linked.project, path]);
   const row = linked.row;
   // Only a person who may manage Projects is offered the move, and only for a repository no Project holds.

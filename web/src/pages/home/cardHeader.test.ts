@@ -19,12 +19,3 @@ describe("the header of a Home card", () => {
     expect(dash).toMatch(/\.wd \.wtx b \{[^}]*white-space: normal/);
   });
 });
-
-describe("the card sizes the repository pages draw in .hgrid", () => {
-  it("are still defined in the stylesheet the Overview page imports, with their tablet and phone overrides", () => {
-    expect(readSource("src/pages/repo/OverviewPage.tsx")).toMatch(/import "\.\.\/home\/home\.css"/);
-    expect(css).toMatch(/\.w\.s \{ grid-column: span 1; \} \.w\.m \{ grid-column: span 2; \} \.w\.l \{ grid-column: span 4; \}/);
-    expect(css).toMatch(/max-width: 1100px\) \{[^@]*\.w\.l \{ grid-column: span 2; \}/);
-    expect(css).toMatch(/max-width: 640px\) \{[^@]*\.w\.s, \.w\.m, \.w\.l \{ grid-column: span 1; \}/);
-  });
-});

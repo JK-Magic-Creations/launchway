@@ -134,7 +134,7 @@ export function CodePage({ path }: { path: string }) {
     );
   }
   return (
-    <RepoFrame path={path} tab="code" title={p ? p.split("/").pop()! : path.split("/").slice(1).join("/")} sentence={sentence} error={error}
+    <RepoFrame path={path} tab="code" title={p ? p.split("/").pop()! : "Code"} sentence={sentence} error={error}
       actions={<><RefSwitcher repo={path} current={current} onPick={goRef} />
         <LinkButton href={`/repositories/${path}/search`}>Search</LinkButton></>}>
       {empty && <EmptyRepo path={path} https={repo?.clone.https} branch={repo?.default_branch ?? "main"} />}
