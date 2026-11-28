@@ -26,6 +26,7 @@ key and setting see the [reference](../reference/index.md).
 | [Deployments](deployments.md) | GitOps with Argo CD, rollouts, promote, abort, retry, Return to base (rollback) |
 | [Policies](policies.md) | Rules, modes, waivers, policies from Git |
 | [GitOps write-back](gitops-write-back.md) | Several pipelines writing one repository, a tag with its digest, and writing to a repository Launchway hosts: direct or by pull request |
+| [Access to running workloads](access-to-workloads.md) | Logs, events and describe of a delivery's pods, a pod's port, a shell or a debug container: off until granted per Airfield, stricter on production, recorded and in the Logbook |
 | [Making a release](releases.md) | Versions, notes, Cargo and image digests, publishing and tags, immutability, public downloads, release branches, pipelines |
 | [Keep your code on another host](outside-host.md) | Connect a Git host Launchway does not host: choose a repository, run Sorties on it, report back, cut releases there, and the permissions to grant |
 | [What each outside host can do](outside-host-matrix.md) | The generated table of which features each host kind provides natively, by emulation or not at all, with the reasons and workarounds |

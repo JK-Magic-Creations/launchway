@@ -914,6 +914,10 @@
     "read": { "type": "boolean" },
     "logs": { "type": "boolean" },
     "secrets": { "type": "boolean" },
+    "exec": { "type": "boolean" },
+    "forward": { "type": "boolean" },
+    "debug": { "type": "boolean" },
+    "debugImages": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1 } },
     "controlWorkloads": {
       "type": ["object", "null"],
       "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" } }
