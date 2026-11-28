@@ -12,7 +12,9 @@ moved the configuration (objects, history, imports, revisions), the variables an
 (data keys, and a key-encryption key for each Organization under the root key). Stage 3 has moved the Git hosting
 core (connections, repositories, events, delivery keys, the hooks on outside hosts, old addresses, the trash and SSH
 keys), stage 3 has since moved the rules of a repository (protected branches and their merge rules, pipeline writers,
-protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings), and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
+protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings) and the rest of the Git hosting
+(mirrors, the storage ledger of a repository's refs and packs, imported issues, languages, contributors and an owner's
+fork switch), which completes stage 3, and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
 Organization's limits; the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
 `/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
 answer not-found for any Organization but the server's own. The server still refuses to start with
@@ -104,7 +106,7 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 
 `multi_base: true` in the bootstrap file (the default is `false`). It does two things at start:
 
-1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks and pull requests too) and Runner identity tables begin with `base_id`, once, in one transaction (the
+1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks, pull requests, mirrors and storage ledger too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
    raises the lowest schema a build may run against to 89 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables and the Runner identity tables, are rebuilt in the same step).
@@ -152,12 +154,18 @@ The rules of a repository (protected branches, their merge rules, the pipeline w
 webhooks (a repository's or an owner's) with their log of deliveries are Organization tables. A rule or a hook is only
 written for a repository the Organization has, a webhook's secret and address are sealed bound to the Organization, and the
 background delivery walks every Organization. A push to, or the creation, renaming or deletion of, a repository of any Organization
-queues deliveries for that Organization's own hooks (the repository's and its owner's) and no other's. The tables keyed by a repository's ID that are not Organization tables yet
-(refs, packs, pull requests, mirrors, the archive of imported work items) are reached only with an ID that the Organization's
-own lookup gave, so they cannot be reached from another; they move in the next change of this stage. What a push sets off
-beyond the repository is done for the default Organization only until those move: watching Projects, closing work items and
-the graph (they read the installation's one set of Projects, work items and graph, stage S2), and the jobs that run without
-a request (mirror syncs, pull request sweeps).
+queues deliveries for that Organization's own hooks (the repository's and its owner's) and no other's.
+
+The storage ledger of a repository (its generation, refs, packs and maintenance lease), its mirrors, the issues imported
+from outside with their comments, its languages and contributors, and an owner's fork switch are Organization tables too
+(schema 89). A push is the same one transaction it was, with `base_id` in each key and predicate; the pack objects live
+under `bases/<id>/`, so a blob is in use by one Organization's rows only. The mirror sync loop, the storage maintenance and
+the webhook and pull request sweeps walk every Organization (`ForEachBase`) and list, lease and run each job under the
+Organization that holds it; a job started by a request (contributors) keeps that request's Organization. A mirror's
+credential is a reference to a variable, a file or a sealed token of the server itself, so only the default Organization
+may name one until credentials are kept per Organization; the mirror of any other Organization has none. What a push sets
+off beyond the repository is done for the default Organization only until the engine moves: watching Projects, closing work
+items and the graph (they read the installation's one set of Projects, work items and graph, stage S2).
 
 ## Runners {#runners}
 

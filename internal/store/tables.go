@@ -200,10 +200,10 @@ var Tables = []Table{
 	{Name: "policy_waiver_events", Class: Pending, Stage: "S2", Why: "waiver"},
 
 	// Pending S3: Git hosting, pull requests, Git connections.
-	{Name: "repo_refs", Class: Pending, Stage: "S3", Why: "repo_id"},
-	{Name: "repo_packs", Class: Pending, Stage: "S3", Why: "repo_id"},
-	{Name: "repo_generation", Class: Pending, Stage: "S3", Why: "repo_id"},
-	{Name: "repo_maintenance", Class: Pending, Stage: "S3", Why: "repo_id"},
+	{Name: "repo_refs", Class: Scoped},
+	{Name: "repo_packs", Class: Scoped},
+	{Name: "repo_generation", Class: Scoped},
+	{Name: "repo_maintenance", Class: Scoped},
 	{Name: "repo_mirrors", Class: Scoped},
 	{Name: "repo_pull_settings", Class: Scoped},
 	{Name: "repo_webhooks", Class: Scoped},

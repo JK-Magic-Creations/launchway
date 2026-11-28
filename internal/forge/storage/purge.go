@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // The named points of a permanent removal where a failure can be injected, in
@@ -84,20 +82,19 @@ func (s *Store) Purge(ctx context.Context, repo string) (PurgeResult, error) {
 	if !ok {
 		return res, ErrPurgeBusy
 	}
-	db := s.o.DB
 	known, err := s.l.Exists(ctx, repo)
 	if err != nil {
 		return res, err
 	}
 	if known {
-		if err := store.FlagRepoStorage(ctx, db, repo, flagPurging); err != nil {
+		if err := s.l.Flag(ctx, repo, flagPurging); err != nil {
 			return res, err
 		}
 	}
 	if err := f.Hit(PtPurgeAfterFlag); err != nil {
 		return res, err
 	}
-	if err := store.DeleteRefRows(ctx, db, repo); err != nil {
+	if err := s.l.rows.DeleteRefRows(s.l.sc(ctx), repo); err != nil {
 		return res, err
 	}
 	if err := f.Hit(PtPurgeAfterRefs); err != nil {
@@ -109,7 +106,7 @@ func (s *Store) Purge(ctx context.Context, repo string) (PurgeResult, error) {
 	if err := f.Hit(PtPurgeBeforeFinal); err != nil {
 		return res, err
 	}
-	if err := store.DeleteRepoLedger(ctx, db, repo); err != nil {
+	if err := s.l.rows.DeleteRepoLedger(s.l.sc(ctx), repo); err != nil {
 		return res, err
 	}
 	if err := f.Hit(PtPurgeAfterLedger); err != nil {
@@ -125,8 +122,7 @@ func (s *Store) Purge(ctx context.Context, repo string) (PurgeResult, error) {
 }
 
 func (s *Store) purgePacks(ctx context.Context, repo string, f Faults, res *PurgeResult) error {
-	db := s.o.DB
-	packs, err := store.PacksOf(ctx, db, repo)
+	packs, err := s.l.rows.PacksOf(s.l.sc(ctx), repo)
 	if err != nil {
 		return err
 	}
@@ -139,7 +135,7 @@ func (s *Store) purgePacks(ctx context.Context, repo string, f Faults, res *Purg
 		// or a retired one inside its grace). A blob kept because of another repository's retired row is
 		// deleted by that repository's own collection once this repository's row is gone.
 		now := nowMS()
-		shared, err := store.BlobInUse(ctx, db, p.BlobKey, repo, p.ID, now-RetiredGrace.Milliseconds(), now-PendingAge.Milliseconds())
+		shared, err := s.l.rows.BlobInUse(s.l.sc(ctx), p.BlobKey, repo, p.ID, now-RetiredGrace.Milliseconds(), now-PendingAge.Milliseconds())
 		if err != nil {
 			return fmt.Errorf("checking whether another repository needs a pack: %w", err)
 		}
@@ -156,7 +152,7 @@ func (s *Store) purgePacks(ctx context.Context, repo string, f Faults, res *Purg
 		if err := f.Hit(PtPurgeAfterBlob); err != nil {
 			return err
 		}
-		if err := store.DeletePackRow(ctx, db, repo, p.ID); err != nil {
+		if err := s.l.rows.DeletePackRow(s.l.sc(ctx), repo, p.ID); err != nil {
 			return err
 		}
 		res.Packs++

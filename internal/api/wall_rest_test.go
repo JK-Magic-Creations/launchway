@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/forge/egress"
 	"github.com/jk-magic-creations/launchway/internal/forge/hosting"
+	"github.com/jk-magic-creations/launchway/internal/forge/storage"
 )
 
 // The wall, stage S3 (schema 89): the issues imported from outside, the mirrors, the Git storage ledger, the languages
@@ -264,5 +266,74 @@ func TestMirrorsAreOneOrganizationsOwn(t *testing.T) {
 	}
 	if got := g.mustAs(t, "bravo", "GET", "/api/v1/repositories/ops/mir/mirrors", ""); !strings.Contains(got, mb.ID) {
 		t.Errorf("A ending its mirror ended B's: %s", got)
+	}
+}
+
+// The storage maintenance, which walks the Organizations the way the server's own does, consolidates the packs of each
+// Organization's repository under its own scope: the same repository path in both, and each ledger moves by itself.
+func TestStorageMaintenanceActsForEachOrganizationOnItsOwnRepositories(t *testing.T) {
+	g := newWallGit(t)
+	g.create(t, "acme", "ops", "web", "ACME-ONE")
+	g.create(t, "bravo", "ops", "web", "BRAVO-ONE")
+	// Enough pushes for the maintenance to consolidate (more live packs than storage.ConsolidateAbove).
+	for base, canary := range map[string]string{"acme": "ACME", "bravo": "BRAVO"} {
+		dir := t.TempDir()
+		g.mustGit(t, base, dir, "clone", "-q", g.remote(base, "ops/web"), "c")
+		for i := 2; i <= storage.ConsolidateAbove+1; i++ {
+			name := fmt.Sprintf("%s-%d.txt", canary, i)
+			if err := os.WriteFile(filepath.Join(dir, "c", name), []byte(name+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g.mustGit(t, base, filepath.Join(dir, "c"), "add", "-A")
+			g.mustGit(t, base, filepath.Join(dir, "c"), "commit", "-q", "-m", name)
+			g.mustGit(t, base, filepath.Join(dir, "c"), "push", "-q", "origin", "HEAD:refs/heads/main")
+		}
+	}
+	count := func(base, state string) int {
+		var n int
+		if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM repo_packs WHERE base_id = ? AND state = ?`, string(g.scope[base].ID()), state).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	gen := func(base string) int {
+		var n int
+		if err := g.eng.Database().QueryRow(t.Context(), `SELECT gen FROM repo_generation WHERE base_id = ?`, string(g.scope[base].ID())).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := map[string]int{"acme": gen("acme"), "bravo": gen("bravo")}
+	if count("acme", "live") < 2 || count("bravo", "live") < 2 {
+		t.Fatalf("two pushes made %d and %d live packs", count("acme", "live"), count("bravo", "live"))
+	}
+	g.h.Maintain(t.Context(), true)
+	for _, base := range []string{"acme", "bravo"} {
+		if l := count(base, "live"); l != 1 {
+			t.Errorf("%s has %d live packs after maintenance, want 1", base, l)
+		}
+		if gen(base) != before[base]+1 {
+			t.Errorf("%s's generation went from %d to %d, want one step", base, before[base], gen(base))
+		}
+		var wrong int
+		if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM repo_packs WHERE base_id = ? AND blob_key NOT LIKE ?`, string(g.scope[base].ID()), "bases/"+string(g.scope[base].ID())+"/%").Scan(&wrong); err != nil || wrong != 0 {
+			t.Errorf("%s has %d packs outside its own prefix (%v)", base, wrong, err)
+		}
+		dir := t.TempDir()
+		g.mustGit(t, base, dir, "clone", "-q", g.remote(base, "ops/web"), "c")
+		own, other := strings.ToUpper(base), map[string]string{"acme": "BRAVO", "bravo": "ACME"}[base]
+		for _, f := range []string{own + "-2.txt", fmt.Sprintf("%s-%d.txt", own, storage.ConsolidateAbove+1)} {
+			if _, err := os.Stat(filepath.Join(dir, "c", f)); err != nil {
+				t.Errorf("%s's repository lost %s after maintenance: %v", base, f, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "c", other+"-2.txt")); err == nil {
+			t.Errorf("%s's repository holds %s's file", base, other)
+		}
+	}
+	// A repository of the empty Organization is not touched: it has none, and maintenance made none.
+	var n int
+	if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM repo_generation WHERE base_id = ?`, string(g.scope["empty"].ID())).Scan(&n); err != nil || n != 0 {
+		t.Errorf("the empty Organization has %d ledger rows (%v)", n, err)
 	}
 }
