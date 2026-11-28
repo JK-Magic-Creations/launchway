@@ -7,9 +7,13 @@ or a background job. It is a contributor page; nothing here changes how an insta
 Organization behaves, and every installation today has exactly one.
 
 **Where it stands.** In progress. Stage 1 is built: the identity area (accounts, memberships,
-sessions, API tokens, one-time links, recovery codes) lives in `internal/store` and is walled; the
-rest is registered as pending and moves stage by stage. The server refuses to start with
-`multi_base: true` until requests know their Organization (Stage 8). Nothing walled is served yet.
+sessions, API tokens, one-time links, recovery codes) lives in `internal/store` and is walled. Stage 4 has
+moved the configuration (objects, history, imports, revisions), the variables and their audit, and the keys
+(data keys, and a key-encryption key for each Organization under the root key); the rest is registered as
+pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
+`/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
+answer not-found for any Organization but the server's own. The server still refuses to start with
+`multi_base: true`, until every route is scoped.
 
 ## The words
 
@@ -109,10 +113,34 @@ With the switch on, `launchway bases create LABEL` makes a second Organization, 
 `suspend` and `resume` manage them. The server itself refuses to start while the switch is on, so
 nothing can answer a request from the wrong Organization.
 
+## Which Organization a request is for {#which-base}
+
+With `multi_base` on, `bases.host` (a wildcard domain, `*.example.com`) or `bases.path_prefix: true` (the path form
+`/b/<label>/...`) says how an address names an Organization. `store.Router` resolves it first of all, in
+`internal/api/base_routing.go`, and the Scope travels in the request's context (`store.ScopeFrom`); a handler gets it
+with `s.baseScope(r)`. An address that names no active Organization (unknown, suspended, reserved, malformed, the
+bare domain) gets one answer, after one lookup. Sessions and tokens are looked up inside the resolved Organization,
+so another Organization's credential is as unknown as one that never existed. A route is **Organization-aware** only
+when it is listed in `baseAware` and every statement it makes goes through a Scope; every other route answers
+not-found for an Organization other than the server's own (the default one), so it cannot show the installation's one
+set of tables. Moving a stage means making its routes aware in the same change. The reserved labels are
+`store.ReservedHandles()`.
+
+## Keys {#keys}
+
+Each Organization other than the default one has its own key-encryption key (`encryption_base_keks`), wrapped by the
+installation's root key; its data keys are wrapped by that key and its sealed values bind the Organization (the `Org`
+slot of a `keyring.Binding`, `store.BindingOrg(scope)`; `""` for the default Organization, so what was sealed before
+Organizations existed still opens). A value sealed for one Organization does not open for another. `sealing.Service`
+can rotate one Organization's key (`RotateBase`) and shred it (`ShredBase`: its sealed values are then lost for good,
+backups included). A registered secret column in an Organization table names its Organization column (`BaseCol`), so
+the sealing passes walk it by Organization and key.
+
 ## What is still ahead
 
 The stages and their sizes are in the design notes; in short, the Flight (run) engine and its tables (S2),
-Git hosting and pull requests (S3), settings, variables, secrets and keys (S4), runners, caches,
+Git hosting and pull requests (S3), the rest of settings (feature toggles, standing orders, the
+Group views, Terraform state) in S4, runners, caches,
 blobs and quotas (S5), events, webhooks, notifications and audit (S6), row-level security
 everywhere with the full isolation suite as a release gate (S7), creating, exporting and deleting
 an Organization with host-name routing (S8), the vendor console (S9) and sign-up (S10). Each leaves a
