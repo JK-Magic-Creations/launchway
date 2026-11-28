@@ -16,6 +16,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/ai"
 	"github.com/jk-magic-creations/launchway/internal/auth"
+	"github.com/jk-magic-creations/launchway/internal/change"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/executor"
 	"github.com/jk-magic-creations/launchway/internal/imagebuild"
@@ -320,6 +321,14 @@ type EnvironmentConfig struct {
 	EmergencyRollback string `yaml:"emergency_rollback"`
 	// WriteBack: how deploy steps write to a repository Launchway hosts.
 	WriteBack *WriteBackConfig `yaml:"write_back"`
+	// Tier says what kind of place the environment is: dev, test, staging or production. By default it is read from
+	// the name.
+	Tier string `yaml:"tier"`
+	// Change says whether a Launch here makes a change record (none, record or required: required waits for the
+	// Clearance the change's risk asks for). By default record for the production tier and none below it.
+	Change string `yaml:"change"`
+	// Window says when Launches here are allowed; outside it a Launch waits or is refused.
+	Window *change.Window `yaml:"window"`
 }
 
 // ReviewersConfig names who may acknowledge an emergency rollback.
@@ -362,7 +371,7 @@ func (c *Config) EngineEnvironments() []engine.Environment {
 			reviewers = &pipeline.Approvers{Users: e.Reviewers.Users, Groups: e.Reviewers.Groups, Count: 1}
 		}
 		out = append(out, engine.Environment{Name: e.Name, Target: e.Target, Projects: e.Projects, Queue: e.Queue, Protected: e.Protected, MinApprovals: e.MinApprovals,
-			Reviewers: reviewers, EmergencyRollback: e.EmergencyRollback, WriteBack: e.WriteBack.engine()})
+			Reviewers: reviewers, EmergencyRollback: e.EmergencyRollback, WriteBack: e.WriteBack.engine(), Tier: e.Tier, Change: e.Change, Window: e.Window})
 	}
 	return out
 }

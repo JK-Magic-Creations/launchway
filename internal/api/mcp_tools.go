@@ -1006,6 +1006,8 @@ type environmentOut struct {
 	Name         string       `json:"name"`
 	Protected    bool         `json:"protected,omitempty"`
 	MinApprovals int          `json:"min_approvals,omitempty" jsonschema:"the fewest distinct approvals an approval that guards a deployment here needs, whatever its pipeline asks for"`
+	Tier         string       `json:"tier,omitempty" jsonschema:"dev, test, staging or production"`
+	Change       string       `json:"change,omitempty" jsonschema:"none, record or required: whether a Launch here makes a change record, and waits for a Clearance when required"`
 	Services     []serviceOut `json:"services"`
 }
 
@@ -1047,7 +1049,7 @@ func getDeployments(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in 
 		if in.Environment != "" && e.Name != in.Environment {
 			continue
 		}
-		eo := environmentOut{Name: e.Name, Protected: e.Protected, MinApprovals: e.MinApprovals, Services: []serviceOut{}}
+		eo := environmentOut{Name: e.Name, Protected: e.Protected, MinApprovals: e.MinApprovals, Tier: e.Tier, Change: e.Change, Services: []serviceOut{}}
 		for _, u := range e.Services {
 			if (in.Project != "" && u.Project != in.Project) || (in.Service != "" && u.Service != in.Service) {
 				continue

@@ -944,7 +944,8 @@ func (e *Engine) EnvironmentStates(visible func(project string) bool) ([]Environ
 		rows.Close()
 	}
 	for _, env := range e.Environments() {
-		v := EnvironmentView{Name: env.Name, Target: env.Target, Queue: env.Queue, Projects: env.Projects, Services: []UnitView{}, Protected: env.Protected, MinApprovals: env.MinApprovals}
+		v := EnvironmentView{Name: env.Name, Target: env.Target, Queue: env.Queue, Projects: env.Projects, Services: []UnitView{}, Protected: env.Protected, MinApprovals: env.MinApprovals,
+			Tier: env.tier(), Change: env.changeSetting(), Window: env.Window}
 		if o, ok := observers[env.Target]; ok && o[1].(int64) >= e.now().UnixMilli() {
 			v.Observer, v.ObserverExpires = o[0].(string), o[1].(int64)
 		}

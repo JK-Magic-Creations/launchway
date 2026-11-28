@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway/internal/change"
 	"github.com/jk-magic-creations/launchway/internal/deploy/edit"
 	"github.com/jk-magic-creations/launchway/internal/ids"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
@@ -94,7 +95,13 @@ type Environment struct {
 	// WriteBack, when set, says how deploy steps write to a GitOps
 	// repository hosted by Launchway (schema 38; see writeback.go).
 	WriteBack *WriteBack
-	Position  int // its place in the configuration's list: delivery order
+	// Tier is dev, test, staging or production; empty means it is read from the name (change.TierOf).
+	Tier string
+	// Change is none, record or required (internal/change); empty means record for the production tier, none below.
+	Change string
+	// Window, when set, is when Launches here are allowed (see internal/change).
+	Window   *change.Window
+	Position int // its place in the configuration's list: delivery order
 }
 
 // Allows reports whether a project may deploy to the environment.

@@ -105,5 +105,8 @@ func checkEnvironmentRest(env Environment) error {
 	if err := checkEmergency(env.EmergencyRollback, "environment "+env.Name+": emergency_rollback"); err != nil {
 		return err
 	}
+	if err := checkEnvironmentChange(env); err != nil {
+		return err
+	}
 	return checkWriteBack(env.Name, env.WriteBack)
 }

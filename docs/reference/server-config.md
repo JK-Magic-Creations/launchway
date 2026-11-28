@@ -634,6 +634,13 @@ steps are refused. Checked when the server starts.
 | `environments[].write_back.merge` | `auto` or `person` | `auto` | `pull_request` only: `auto` merges the pull request itself as soon as the repository's merge rules are met; `person` waits for a person to merge it |
 | `environments[].write_back.method` | `merge`, `squash` or `rebase` | the repository's default | `pull_request` only: how the pull request is merged |
 | `environments[].min_approvals` | whole number | `0` | With `protected: true`: the fewest distinct approvals an approval step that guards a deployment here needs, 1 to 5, whatever its pipeline's `approvers.count` says |
+| `environments[].tier` | `dev`, `test`, `staging` or `production` | read from the name | What kind of place the environment is. A name such as `prod`, `staging` or `qa` is read as the tier it says; any other is `dev`. See [Changes](../guide/changes.md) |
+| `environments[].change` | `none`, `record` or `required` | `record` for the production tier, else `none` | Whether a Launch here makes a change record: `record` makes one and does not wait; `required` makes one and waits for the Clearance its risk asks for. A Repository in a Project marked for card-data rules always has `required` in production |
+| `environments[].window.days` | list of `mon` to `sun` | every day | The days Launches here are allowed |
+| `environments[].window.from` | `HH:MM` | `00:00` | The hour Launches here are allowed from |
+| `environments[].window.to` | `HH:MM` | `24:00` | The hour they are allowed until; a `to` before `from` runs over midnight |
+| `environments[].window.zone` | time zone name | `UTC` | The zone the days and hours are read in, such as `America/Chicago` |
+| `environments[].window.outside` | `wait` or `refuse` | `wait` | What a Launch outside the window does: wait until it opens, or be refused |
 
 ## Runner pools {#runner-pools}
 

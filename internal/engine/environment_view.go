@@ -1,5 +1,7 @@
 package engine
 
+import "github.com/jk-magic-creations/launchway/internal/change"
+
 // EnvironmentView is an environment with what Launchway knows runs there.
 type EnvironmentView struct {
 	Name     string     `json:"name"`
@@ -11,6 +13,10 @@ type EnvironmentView struct {
 	Protected bool `json:"protected,omitempty"`
 	// MinApprovals: see Environment.MinApprovals.
 	MinApprovals int `json:"min_approvals,omitempty"`
+	// Tier, Change and Window: see Environment. Tier and Change are what applies, with the defaults filled in.
+	Tier   string         `json:"tier"`
+	Change string         `json:"change"`
+	Window *change.Window `json:"window,omitempty"`
 	// Observers says which runner observes the environment's target, and
 	// until when (Unix ms); empty when none does.
 	Observer        string `json:"observer,omitempty"`
