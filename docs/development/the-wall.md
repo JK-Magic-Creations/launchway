@@ -127,7 +127,7 @@ set of tables. Moving a stage means making its routes aware in the same change. 
 than the server's own is decided by the policy `Server.BasePolicy` gives for it; without one, nobody has any role
 there (the bootstrap file's bindings are the default Organization's, never another's). **The path form shares one
 origin** (cookies, `Origin` checks and the browser's storage are common to every Organization), so it is for
-development and single-tenant trials only; hosted installations use one host name for each Organization.
+development and single-customer trials only; hosted installations use one host name for each Organization.
 A host name an Organization is given by name must be a plain domain name outside the wildcard domain (the label alone
 decides under it), and punycode (`xn--`) labels need an explicit `AllowIDN`. The reserved labels are
 `store.ReservedHandles()`.
@@ -152,7 +152,7 @@ the sealing passes walk it by Organization and key.
 ## What is still ahead
 
 The stages and their sizes are in the design notes; in short, the Flight (run) engine and its tables (S2),
-Git hosting and pull requests (S3), the rest of settings (feature toggles, standing orders, the
+Git hosting and pull requests (S3), the rest of settings (feature toggles, policies, the
 Group views, Terraform state) in S4, runners, caches,
 blobs and quotas (S5), events, webhooks, notifications and audit (S6), row-level security
 everywhere with the full isolation suite as a release gate (S7), creating, exporting and deleting
