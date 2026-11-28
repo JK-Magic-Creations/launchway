@@ -78,8 +78,8 @@ export function LogView({ lines, live, empty, dropped = 0, now: nowProp, toolbar
   useEffect(() => {
     if (!range) return;
     box.current?.querySelector(`[data-seq="${range[0]}"]`)?.scrollIntoView?.({ block: "center" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hash, lines.length > 0]);
+     
+  }, [hash, lines.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   // Choosing a line number links to it; with Shift it extends the range from the line before.
   const pick = (e: React.MouseEvent, seq: number) => {
     e.preventDefault();
@@ -112,19 +112,25 @@ export function LogView({ lines, live, empty, dropped = 0, now: nowProp, toolbar
     setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
   };
 
-  const hidden = Math.max(0, lines.length - window_);
+  // A linked line older than the lines drawn widens the window to take it in.
+  const linkedAt = range ? lines.findIndex((l) => l.seq >= range[0]) : -1;
+  const drawn = Math.max(window_, linkedAt >= 0 ? lines.length - linkedAt + 40 : 0);
+  const hidden = Math.max(0, lines.length - drawn);
   const shown = hidden ? lines.slice(hidden) : lines;
   const lastAt = lines.length ? lines[lines.length - 1].at : 0;
   const quiet = live && lastAt > 0 && now - lastAt > QUIET_MS;
   const silence = lastAt > 0 ? Math.max(0, Math.floor((now - lastAt) / 1000)) : 0;
 
   const needle = find.trim().toLowerCase();
-  const hits = needle ? shown.filter((l) => l.text.toLowerCase().includes(needle)).map((l) => l.seq) : [];
+  const hits = needle ? lines.filter((l) => l.text.toLowerCase().includes(needle)).map((l) => l.seq) : [];
+  const hitSet = new Set(hits);
   const jump = (to: number) => {
     if (!hits.length) return;
     const i = (to + hits.length) % hits.length;
     setHitAt(i); setFollow(false);
-    box.current?.querySelector(`[data-seq="${hits[i]}"]`)?.scrollIntoView?.({ block: "center" });
+    const at = lines.findIndex((l) => l.seq === hits[i]);
+    setWindow((w) => Math.max(w, lines.length - at + 40)); // a match above the lines drawn brings them in
+    window.setTimeout(() => box.current?.querySelector(`[data-seq="${hits[i]}"]`)?.scrollIntoView?.({ block: "center" }), 30);
   };
   // A folded group (::group:: ... ::endgroup::) hides the lines inside it until it is opened.
   const view: { l: LogLine; head: boolean; hidden: boolean }[] = [];
@@ -142,9 +148,9 @@ export function LogView({ lines, live, empty, dropped = 0, now: nowProp, toolbar
     <div className="logwrap">
       {toolbar && (
         <div className="logbar" role="toolbar" aria-label="Log tools">
-          <input type="search" aria-label="Find in this log" placeholder="Find in this log" value={find} onChange={(e) => { setFind(e.target.value); setHitAt(0); }}
+          <input type="search" aria-label="Find in the lines loaded" placeholder="Find in the lines loaded" value={find} onChange={(e) => { setFind(e.target.value); setHitAt(0); }}
             onKeyDown={(e) => { if (e.key === "Enter") jump(hitAt + (e.shiftKey ? -1 : 1)); }} />
-          {needle && <><span className="faint small" role="status">{hits.length} {hits.length === 1 ? "match" : "matches"}</span>
+          {needle && <><span className="faint small" role="status">{hits.length} {hits.length === 1 ? "match" : "matches"} in the lines loaded</span>
             <button type="button" className="btn btn-sm" onClick={() => jump(hitAt - 1)} disabled={!hits.length}>Previous</button>
             <button type="button" className="btn btn-sm" onClick={() => jump(hitAt + 1)} disabled={!hits.length}>Next</button></>}
           <button type="button" className="btn btn-sm" aria-pressed={ts} onClick={() => setTs(!ts)}>Timestamps</button>
@@ -166,7 +172,7 @@ export function LogView({ lines, live, empty, dropped = 0, now: nowProp, toolbar
         )}
         {shown.length === 0 && <div className="log-empty">{empty}</div>}
         {view.filter((v) => !v.hidden).map(({ l, head }) => (
-          <div key={l.seq} data-seq={l.seq} id={`L${l.seq}`} className={`ll ll-${l.stream}` + (range && l.seq >= range[0] && l.seq <= range[1] ? " ll-linked" : "") + (hits.includes(l.seq) ? " ll-hit" : "")}>
+          <div key={l.seq} data-seq={l.seq} id={`L${l.seq}`} className={`ll ll-${l.stream}` + (range && l.seq >= range[0] && l.seq <= range[1] ? " ll-linked" : "") + (hitSet.has(l.seq) ? " ll-hit" : "")}>
             <a className="ln" tabIndex={-1} href={`#L${l.seq}`} onClick={(e) => pick(e, l.seq)} aria-label={`Link to line ${l.seq}`}>{l.seq}</a>
             {head && <button type="button" className="fold" aria-expanded={!closed.has(l.seq)} aria-label={`${closed.has(l.seq) ? "Open" : "Fold"} ${l.text.slice(9)}`} onClick={() => flip(l.seq)}>{closed.has(l.seq) ? "▸" : "▾"}</button>}
             {ts && <span className="lts">{when(l.at)}</span>}

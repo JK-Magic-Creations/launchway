@@ -40,6 +40,7 @@ export function PipelinesPage({ unit }: { unit?: string }) {
   const [repo, setRepo] = useUrlState("repo", "");
   const [stars, star] = useStars();
   const [running, setRunning] = useState<PRow | null>(null);
+  const [rowLimit, setRowLimit] = useState(100);
   const units = useMemo(() => overview?.units ?? [], [overview]);
   const scope = unit ?? project;
   const inScope = useMemo(() => {
@@ -47,7 +48,7 @@ export function PipelinesPage({ unit }: { unit?: string }) {
     const u = units.find((x) => x.name === scope);
     return u ? inst.projects.filter((p) => u.projects.includes(p.name)) : [];
   }, [inst.projects, units, scope]);
-  const data = usePipelineRows(inScope, inst.loaded);
+  const data = usePipelineRows({ project: scope, repository: repo }, inst.loaded);
   useViewTitle(unit ? `Pipelines of ${unit}` : "Pipelines");
 
   const unitOf = (name: string) => units.find((u) => u.projects.includes(name));
@@ -55,12 +56,11 @@ export function PipelinesPage({ unit }: { unit?: string }) {
   const shown = useMemo(() => {
     const text = q.trim().toLowerCase();
     const keep = data.rows.filter((r) => {
-      if (repo && r.repo !== repo) return false;
       if (text && !`${r.repo} ${r.name} ${r.latest?.message ?? ""} ${r.latest?.sha ?? ""} ${r.latest?.branch ?? ""} ${r.latest?.tag ?? ""}`.toLowerCase().includes(text)) return false;
       if (tab === "mine") return mine(r);
       if (tab === "starred") return stars.has(r.id);
       if (tab === "failing") return stateOfRow(r.latest) === "failed";
-      if (tab === "scheduled") return r.runs.some((x) => x.event === "schedule");
+      if (tab === "scheduled") return r.latest?.event === "schedule";
       if (tab === "by hand") return r.latest ? startKind(r.latest) === "by hand" : false;
       return true;
     });
@@ -73,15 +73,16 @@ export function PipelinesPage({ unit }: { unit?: string }) {
   }, [data.rows, q, repo, tab, sort, stars, me?.user]);
 
   const groups = useMemo(() => {
-    if (groupBy === "none") return [{ label: "", rows: shown }];
+    const page = shown.slice(0, rowLimit);
+    if (groupBy === "none") return [{ label: "", rows: page }];
     const m = new Map<string, PRow[]>();
-    for (const r of shown) {
+    for (const r of page) {
       const k = groupBy === "repository" ? r.repo : unitOf(r.repo)?.display_name || unitOf(r.repo)?.name || terms().say("No {unit}");
       m.set(k, [...(m.get(k) ?? []), r]);
     }
     return [...m].sort(([a], [b]) => a.localeCompare(b)).map(([label, rows]) => ({ label, rows }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, groupBy, units]);
+  }, [shown, groupBy, units, rowLimit]);
 
   if (!inst.loaded || (unit && !overview)) return <DivPage><DivLoading>Loading…</DivLoading></DivPage>;
   const failing = data.rows.filter((r) => stateOfRow(r.latest) === "failed").length;
@@ -149,6 +150,8 @@ export function PipelinesPage({ unit }: { unit?: string }) {
           </tbody>
         </table>
       </div>
+      {shown.length > rowLimit && <p className="pp-note"><button type="button" className="btn btn-sm" onClick={() => setRowLimit((n) => n + 100)}>Show 100 more</button> Showing {rowLimit} of {shown.length}.</p>}
+      {data.capped && <p className="pp-note" role="status">Only the first {data.rows.length} pipelines are loaded: filter by project or repository to see the rest.</p>}
       <p className="pp-note">
         {unit ? `This is the page of every pipeline that belongs to ${unitName}: those of its repositories, grouped by repository.` : "From a project or a repository this same page opens filtered to it, with the pipelines grouped by repository."}
         {" "}Stars are kept in this browser.

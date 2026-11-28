@@ -1,6 +1,6 @@
 import "../styles/pipes.css";
 import { useState } from "react";
-import { api, type DeploymentView, type RunDetail, type StepView } from "../api";
+import { type DeploymentView, type RunDetail, type StepView } from "../api";
 import { duration, elapsed } from "../format";
 import { DeploymentRollback } from "./Rollback";
 import { phaseLabel, phaseTone } from "./Deployment";
@@ -32,22 +32,38 @@ export function StepList({ run, selected, onSelect, now }: { run: RunDetail; sel
 
 interface Hit { step: string; seq: number; text: string }
 
-/** Searches the logs of every step of the Flight (the newest attempt of each) and opens a match in its step. */
+/** Searches the logs of every step of the Flight on the server (the newest attempt of each, bounded in matches, bytes and
+ * time) and opens a match in its step. The matches arrive as lines of JSON and are shown as they come. */
 export function FlightSearch({ run, onOpen }: { run: RunDetail; onOpen: (step: string, seq: number) => void }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[] | null>(null);
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const go = async () => {
-    const needle = q.trim().toLowerCase();
+    const needle = q.trim();
     if (!needle) { setHits(null); return; }
-    setBusy(true);
-    const out: Hit[] = [];
-    await Promise.all(run.step_list.filter((s) => s.attempt > 0).map(async (s) => {
-      const r = await api.logs(run.id, s.id, s.attempt, 0).catch(() => null);
-      for (const l of r?.lines ?? []) if (l.text.toLowerCase().includes(needle) && out.length < 400) out.push({ step: s.id, seq: l.seq, text: l.text.replace(/\x1b\[[0-9;]*m/g, "").slice(0, 160) }); // eslint-disable-line no-control-regex
-    }));
-    const order = new Map(run.step_list.map((s, i) => [s.id, i]));
-    setHits(out.sort((a, b) => (order.get(a.step) ?? 0) - (order.get(b.step) ?? 0) || a.seq - b.seq));
+    setBusy(true); setNote(""); setHits([]);
+    try {
+      const resp = await fetch(`/api/v1/runs/${encodeURIComponent(run.id)}/log-search?q=${encodeURIComponent(needle)}`, { credentials: "same-origin" });
+      if (!resp.ok || !resp.body) throw new Error(((await resp.json().catch(() => null)) as { error?: string } | null)?.error ?? `the search failed (${resp.status})`);
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        buf += dec.decode(value ?? new Uint8Array(), { stream: !done });
+        const lines = buf.split("\n");
+        buf = done ? "" : lines.pop() ?? "";
+        const fresh: Hit[] = [];
+        for (const l of lines) {
+          if (!l.trim()) continue;
+          const o = JSON.parse(l) as { done?: boolean; truncated?: boolean; reason?: string } & Hit;
+          if (o.done) { if (o.truncated) setNote(`The search stopped early (${o.reason} limit): narrow the text.`); } else fresh.push(o);
+        }
+        if (fresh.length) setHits((h) => [...(h ?? []), ...fresh]);
+        if (done) break;
+      }
+    } catch (e) { setNote(e instanceof Error ? e.message : "the search failed"); }
     setBusy(false);
   };
   return (
@@ -55,11 +71,12 @@ export function FlightSearch({ run, onOpen }: { run: RunDetail; onOpen: (step: s
       <form className="logbar" role="search" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <input type="search" aria-label={terms().say("Search the whole {Run}'s logs")} placeholder={terms().say("Search the whole {Run}'s logs")} value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="submit" className="btn btn-sm" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
-        {hits && <button type="button" className="btn btn-sm" onClick={() => setHits(null)}>Clear</button>}
+        {hits && <button type="button" className="btn btn-sm" onClick={() => { setHits(null); setNote(""); }}>Clear</button>}
       </form>
+      {note && <p className="faint small" role="status">{note}</p>}
       {hits && (
         <div className="pp-hits" role="region" aria-label="Matches in the logs">
-          {hits.length === 0 ? <p className="faint small" style={{ padding: "6px 10px", margin: 0 }}>No line matches.</p>
+          {hits.length === 0 ? <p className="faint small" style={{ padding: "6px 10px", margin: 0 }}>{busy ? "Searching…" : "No line matches."}</p>
             : hits.map((h) => <button key={h.step + h.seq} type="button" onClick={() => onOpen(h.step, h.seq)}><b>{h.step}</b> #{h.seq}  {h.text}</button>)}
         </div>
       )}

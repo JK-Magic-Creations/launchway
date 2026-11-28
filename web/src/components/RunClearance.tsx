@@ -39,6 +39,14 @@ export function ClearanceCard({ run, step, now, mayDecide, onDecided }: { run: R
   const who = whoMayDecide(p);
   const needed = p.approvals_needed ?? 1;
   const refusal = approvalRefusal({ project: run.project, started_by: run.actor }, me, settings);
+  // Who may clear it: the people and groups it names (anyone with the operator role if it names none), and not twice.
+  const named = p.approvers;
+  const listed = !named || (!named.users?.length && !named.groups?.length);
+  const among = listed || !!me && ((named?.users ?? []).includes(me.user) || (named?.groups ?? []).some((g) => me.groups.includes(g)));
+  const already = !!me && (p.approvals ?? []).some((a) => a.actor === me.user);
+  const why = already ? "You have already given your approval; it needs someone else."
+    : !among ? `Only ${who} may decide this, and you are not among them.` : refusal?.text ?? "";
+  const blocked = already || !among;
   const decide = async (go: boolean) => {
     setBusy(true); setError(null);
     try { await (go ? api.approve : api.reject)(run.id, step.id, comment); setComment(""); onDecided?.(); } catch (e) { setError(e); } finally { setBusy(false); }
@@ -61,14 +69,16 @@ export function ClearanceCard({ run, step, now, mayDecide, onDecided }: { run: R
         <span className={ev?.sbom ? "" : "no"}>{ev?.sbom ? "SBOM" : "no SBOM"}</span>
         <span className={dep ? "" : "no"}>{dep ? `${dep.environment}: ${phaseLabel(dep.phase)}` : "no earlier Launch"}</span>
       </div>
-      {!mayDecide ? <p className="faint">{refusal?.text ?? `Only people with the operator role on ${run.project} can decide this.`}</p> : (
+      {!mayDecide && <p className="faint">{refusal?.text ?? `Only people with the operator role on ${run.project} can decide this.`}</p>}
+      {mayDecide && blocked && <p className="faint" role="note">{why}</p>}
+      {mayDecide && (
         <form onSubmit={(e) => e.preventDefault()}>
-          <input aria-label={`Comment (kept with the ${terms().lower("clearance")})`} placeholder={`Comment (kept with the ${terms().lower("clearance")})`} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} />
-          <button type="button" className="btn btn-primary" disabled={busy || !!refusal} title={refusal?.text} onClick={() => decide(true)}>Clear for launch</button>
-          <button type="button" className="btn btn-danger-outline" disabled={busy || (!!refusal && !refusal.mayReject)} onClick={() => decide(false)}>Hold</button>
+          <input disabled={blocked} aria-label={`Comment (kept with the ${terms().lower("clearance")})`} placeholder={`Comment (kept with the ${terms().lower("clearance")})`} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} />
+          <button type="button" className="btn btn-primary" disabled={busy || blocked || !!refusal} title={why || undefined} onClick={() => decide(true)}>Clear for launch</button>
+          <button type="button" className="btn btn-danger-outline" disabled={busy || blocked || (!!refusal && !refusal.mayReject)} title={blocked ? why : undefined} onClick={() => decide(false)}>Hold</button>
         </form>
       )}
-      {refusal && mayDecide && <p className="faint small">{refusal.text}</p>}
+      {refusal && mayDecide && !blocked && <p className="faint small">{refusal.text}</p>}
       <ErrorBox error={error} />
     </section>
   );

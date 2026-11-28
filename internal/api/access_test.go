@@ -131,6 +131,8 @@ var permissionTable = map[string]matrixRow{
 	"PUT /api/v1/activity":                   {"PUT", "/api/v1/activity", `{"kind":"page","obj":"/x","title":"X","href":"/x"}`, [6]int{401, 204, 204, 204, 204, 204}},
 	"DELETE /api/v1/activity":                {"DELETE", "/api/v1/activity", "", [6]int{401, 200, 200, 200, 200, 200}},
 	"PUT /api/v1/activity/pause":             {"PUT", "/api/v1/activity/pause", `{"paused":false}`, [6]int{401, 200, 200, 200, 200, 200}},
+	"GET /api/v1/pipelines":                  {"GET", "/api/v1/pipelines", "", [6]int{401, 200, 200, 200, 200, 200}},
+	"GET /api/v1/runs/{id}/log-search":       {"GET", "/api/v1/runs/{pay}/log-search?q=x", "", [6]int{401, 404, 200, 200, 404, 200}},
 	"GET /api/v1/launch-lines":               {"GET", "/api/v1/launch-lines", "", [6]int{401, 200, 200, 200, 200, 200}},
 	"GET /api/v1/settings/approvals":         {"GET", "/api/v1/settings/approvals", "", [6]int{401, 200, 200, 200, 200, 200}},
 	"GET /api/v1/projects/{name}":            {"GET", "/api/v1/projects/pay-api", "", [6]int{401, 404, 200, 200, 404, 200}},

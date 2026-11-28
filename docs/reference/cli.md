@@ -193,6 +193,7 @@ launchway run [--file F] [--executor E] [-i name=value ...] [flags]
 |---|---|---|
 | `--file` | `.launchway/pipeline.yaml` | The pipeline file. |
 | `--executor` | `auto` | `auto`, `container`, `podman`, `docker`, `host` or `kubernetes`. |
+| `--pipeline` | the default pipeline | The key of a pipeline file in `.launchway/pipelines/`, to run it instead of the default one. |
 | `-i` | none | An input value, `name=value`. Give it once for each input; the others take their defaults. |
 | `--secrets-config` | none | A YAML file of secret stores. An `env` store, which reads your own environment, is always added. |
 | `--library` | none | `NAME=DIRECTORY`: read the templates of the library the pipeline calls NAME from a directory (the root, which holds `templates/`), as `launchway validate --library` does; repeat for each library. The directory is committed to a repository of its own under a temporary directory, which is what the steps fetch the library's scripts from. The starters that ship with Launchway (`launchway/...`) need none. |
@@ -390,12 +391,16 @@ Signed in to https://launchway.example.com as dana. The token is kept in /home/d
 
 Starts and follows runs on a server. `launchway runs` alone prints a summary of the subcommands and exits with `2`. An unknown subcommand exits with `2`.
 
+### launchway runs pipelines
+
+Lists pipelines, each with its newest Flight, a page at a time: `launchway runs pipelines [--project P] [--repository R] [--limit N] [--cursor C] [--json]`. A Project's pipelines include those assigned to it in the inventory from other Repositories. `--cursor` takes the `next_cursor` the last page printed. To find a line in the logs of a Flight, use `launchway runs logs RUN --grep TEXT`, which searches every step.
+
 ### launchway runs start
 
 Starts a run of a Repository.
 
 ```text
-launchway runs start PROJECT [--ref R] [-i name=value ...] [--wait] [--timeout D] [--json]
+launchway runs start PROJECT [--ref R] [--pipeline KEY] [-i name=value ...] [--wait] [--timeout D] [--json]
 ```
 
 | Flag | Default | Meaning |

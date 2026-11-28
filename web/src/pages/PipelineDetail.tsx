@@ -36,7 +36,7 @@ export function PipelineDetailPage({ name, fileKey }: { name: string; fileKey: s
   const { overview } = useOverview();
   const id = `${name}/${fileKey}`;
   const fn = useCallback(async (bg: boolean) => {
-    const [p, files, runs] = await Promise.all([api.project(name), pipelineList(name).catch(() => [] as PipelineInfo[]), api.runs({ project: name, limit: 500 }, bg)]);
+    const [p, files, runs] = await Promise.all([api.project(name), pipelineList(name).catch(() => [] as PipelineInfo[]), api.runs({ project: name, pipeline_file: key || "default", limit: 500 }, bg)]);
     return { p, files, runs: runs.filter((r) => runFileKey(r) === key).sort((a, b) => b.created_at - a.created_at) };
   }, [name, key]);
   const load = useLoad(fn, 10000);

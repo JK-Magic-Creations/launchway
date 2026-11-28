@@ -20,6 +20,7 @@ import (
 )
 
 func addHistoryTools(srv *mcp.Server, c *mcpCall) {
+	addPipelineTools(srv, c)
 	addTool(srv, c, &mcp.Tool{Name: "search_runs", Annotations: readOnly("Search runs"),
 		Description: "Find runs by Repository, status, branch, tag, actor, commit prefix, pipeline file and date range. With include_archived, runs that were pruned and kept as a bundle are listed too, marked archived."},
 		mcpCallTimeout, searchRuns)

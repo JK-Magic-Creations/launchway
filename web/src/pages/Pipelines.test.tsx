@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { buildRows, keyToPath, pathKey, startKind } from "../pipelines/data";
+import { keyToPath, pathKey, rowsOfPage, startKind } from "../pipelines/data";
 import { me, run, step } from "../test/fixtures";
 import { installServer } from "../test/mockApi";
 import { resetTerms, setTerms } from "../terms";
@@ -14,8 +14,9 @@ const runs = [
   { ...run({ id: "run_c", number: 3, status: "succeeded", event: "schedule", created_at: NOW - 7_200_000, started_at: NOW - 7_200_000, finished_at: NOW - 7_000_000 }), pipeline_file: "nightly" },
 ];
 const files = [{ key: "", path: ".launchway/pipeline.yaml", name: "shop-api", triggers: ["push main"] }, { key: "nightly", path: ".launchway/pipelines/nightly.yaml", name: "nightly", triggers: ["schedule"] }];
+const heads = { pipelines: [{ project: "shop-api", pipeline_file: "", latest: runs[0] }, { project: "shop-api", pipeline_file: "nightly", latest: runs[2] }, { project: "shop-web", pipeline_file: "", latest: null }] };
 const serve = () => installServer({
-  "/api/v1/runs": runs, "/api/v1/projects/shop-api/pipelines": files, "/api/v1/projects/shop-web/pipelines": [],
+  "/api/v1/pipelines": heads, "/api/v1/runs": runs, "/api/v1/projects/shop-api/pipelines": files, "/api/v1/projects/shop-web/pipelines": [],
   "/api/v1/units": [], "/api/v1/projects/shop-api/refs": [{ name: "main", kind: "branch", sha: "abc1234", subject: "Add a gift card", author: "Sam", committed_at: 1 }],
   "/api/v1/projects/shop-api/inputs": { ref: "main", sha: "abc", inputs: [{ name: "version", type: "string" }], libraries: [] },
 });
@@ -24,11 +25,10 @@ beforeEach(() => { HTMLDialogElement.prototype.showModal = function () { this.se
 afterEach(() => { resetTerms(); vi.unstubAllGlobals(); });
 
 describe("the pipeline rows", () => {
-  it("makes one row for each pipeline file, with the latest Flight of that file", () => {
-    const rows = buildRows([{ name: "shop-api" }, { name: "shop-web" }], { "shop-api": files }, runs);
+  it("makes one row for each pipeline of a page of the server's summary", () => {
+    const rows = rowsOfPage(heads.pipelines);
     expect(rows.map((r) => r.id)).toEqual(["shop-api/_default", "shop-api/nightly", "shop-web/_default"]);
     expect(rows[0].latest?.number).toBe(9);
-    expect(rows[1].latest?.number).toBe(3);
     expect(rows[2].latest).toBeNull();
   });
   it("names how a Flight was started and keeps the default key out of the address", () => {
@@ -124,6 +124,16 @@ describe("the Flight page", () => {
     expect(screen.getByText("Holding")).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Steps of this Flight" })).toBeTruthy();
     for (const t of ["Steps and logs", "Graph", "Tests", "Security", "Event log", "Pipeline"]) expect(screen.getByRole("tab", { name: new RegExp(`^${t}`) })).toBeTruthy();
+  });
+  it("keeps Clear for launch and Hold off for someone who is not among the approvers, and says why", async () => {
+    installServer({
+      "/api/v1/runs/run_2": { ...run({ id: "run_2", project: "shop-web", number: 118, actor: "alex", status: "running", created_at: NOW - 60_000, started_at: NOW - 60_000, finished_at: 0 }), source: { kind: "git" }, graph: { name: "shop-web", on: {}, steps: [{ id: "approve", needs: [], kind: "approval" }] },
+        levels: [["approve"]], reruns: [], not_understood: [], step_list: [step({ id: "approve", status: "waiting", kind: "approval", message: "Launch", position: 0, started_at: NOW - 30_000, deadline: NOW + 3_600_000, approvers: { users: ["maya"], count: 1 } } as never)] },
+    }, me({ roles: { "shop-web": "operator" } }));
+    history.replaceState(null, "", "/runs/run_2"); render(<App />);
+    expect(await screen.findByRole("button", { name: "Clear for launch" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hold" })).toBeDisabled();
+    expect(screen.getAllByText(/you are not among them/).length).toBeGreaterThan(0);
   });
   it("Clear for launch sends the approval", async () => {
     await go();

@@ -3,9 +3,9 @@
 // GET /runs (which names each Flight's pipeline_file), so the rows are put together here.
 
 import { useCallback, useEffect, useState } from "react";
-import { api, type Project, type RunSummary } from "../api";
+import { call, type RunSummary } from "../api";
 import { elapsed } from "../format";
-import { pipelineList, pipelinePath, runFileKey, type PipelineInfo } from "../pipelineFiles";
+import { pipelinePath } from "../pipelineFiles";
 import { tickOf, type Tick } from "../guided/decide";
 
 /** The key in the address for the default pipeline file, which has an empty key (no file name can start with _). */
@@ -55,57 +55,50 @@ export const runTone = (r: RunSummary): string => tickClass(tickOf(r));
 /** A Flight's duration: how long it took, or has taken so far. */
 export const took = (r: RunSummary | null, now: number): string => (r ? elapsed(r.started_at || r.created_at, r.finished_at, now) : "");
 
-/** Puts the rows together from repositories, the pipeline files of each and the Flights. */
-export function buildRows(repos: { name: string }[], files: Record<string, PipelineInfo[]>, runs: RunSummary[]): PRow[] {
-  const byKey = new Map<string, RunSummary[]>();
-  for (const r of runs) {
-    const k = `${r.project}\u0000${runFileKey(r)}`;
-    byKey.set(k, [...(byKey.get(k) ?? []), r]);
-  }
-  const rows: PRow[] = [];
-  const seen = new Set<string>();
-  const add = (repo: string, f: PipelineInfo) => {
-    const k = `${repo}\u0000${f.key}`;
-    if (seen.has(k)) return;
-    seen.add(k);
-    const rs = (byKey.get(k) ?? []).slice().sort((a, b) => b.created_at - a.created_at);
-    rows.push({ id: `${repo}/${pathKey(f.key)}`, repo, key: f.key, name: f.key || "pipeline", path: f.path || pipelinePath(f.key), triggers: f.triggers ?? [], problem: f.problem, runs: rs, latest: rs[0] ?? null });
-  };
-  for (const p of repos) {
-    const list = files[p.name];
-    if (list?.length) list.forEach((f) => add(p.name, f));
-    else add(p.name, { key: "", path: pipelinePath(""), name: "pipeline", triggers: [] });
-  }
-  // A Flight of a file that is no longer in the repository still has its row, so its history is reachable.
-  for (const k of byKey.keys()) {
-    const [repo, key] = k.split("\u0000");
-    if (repos.some((p) => p.name === repo)) add(repo, { key, path: pipelinePath(key), name: key || "pipeline", triggers: [] });
-  }
-  return rows;
+/** The rows of a page of GET /api/v1/pipelines: one for each pipeline file with its newest Flight. */
+export function rowsOfPage(page: PipelineHeadRow[]): PRow[] {
+  return page.map((h) => ({ id: `${h.project}/${pathKey(h.pipeline_file)}`, repo: h.project, key: h.pipeline_file, name: h.pipeline_file || "pipeline", path: pipelinePath(h.pipeline_file),
+    triggers: [], runs: h.latest ? [h.latest] : [], latest: h.latest }));
 }
 
-export interface PipelineData { rows: PRow[]; loaded: boolean; reload: () => void }
+export interface PipelineHeadRow { project: string; pipeline_file: string; latest: RunSummary | null }
+export interface PipelineData { rows: PRow[]; loaded: boolean; capped: boolean; reload: () => void }
 
-/** Every pipeline of the given repositories with its Flights; refreshes every 15 seconds. */
-export function usePipelineRows(repos: Project[], enabled: boolean): PipelineData {
-  const [state, setState] = useState<{ rows: PRow[]; loaded: boolean }>({ rows: [], loaded: false });
+const PAGE = 200;
+const MAX_PAGES = 25;
+
+/** Every pipeline the caller may see (of a Project or a Repository when given), read a page at a time from the server's one
+ * summary call, and read again every 30 seconds while the page is in view. */
+export function usePipelineRows(scope: { project: string; repository: string }, enabled: boolean): PipelineData {
+  const [state, setState] = useState<{ rows: PRow[]; loaded: boolean; capped: boolean }>({ rows: [], loaded: false, capped: false });
   const [tick, setTick] = useState(0);
-  const key = repos.map((p) => p.name).join("\n");
   const reload = useCallback(() => setTick((n) => n + 1), []);
+  const { project, repository } = scope;
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const names = key ? key.split("\n") : [];
     (async () => {
-      const [runs, listed] = await Promise.all([
-        api.runs({ limit: 500 }, tick > 0).catch(() => [] as RunSummary[]),
-        Promise.all(names.map((n) => pipelineList(n).then((l) => [n, l] as const, () => [n, [] as PipelineInfo[]] as const))),
-      ]);
-      if (alive) setState({ rows: buildRows(names.map((name) => ({ name })), Object.fromEntries(listed), runs), loaded: true });
+      const all: PipelineHeadRow[] = [];
+      let cursor = "";
+      let capped = false;
+      for (let n = 0; ; n++) {
+        const q = new URLSearchParams({ limit: String(PAGE) });
+        if (project) q.set("project", project);
+        if (repository) q.set("repository", repository);
+        if (cursor) q.set("cursor", cursor);
+        const page = await call<{ pipelines: PipelineHeadRow[]; next_cursor?: string }>("GET", `/api/v1/pipelines?${q}`, undefined, { background: tick > 0 }).catch(() => null);
+        if (!alive) return;
+        if (!page) break;
+        all.push(...(page.pipelines ?? []));
+        cursor = page.next_cursor ?? "";
+        if (!cursor) break;
+        if (n + 1 >= MAX_PAGES) { capped = true; break; }
+      }
+      if (alive) setState({ rows: rowsOfPage(all), loaded: true, capped });
     })();
     return () => { alive = false; };
-  }, [key, enabled, tick]);
-  useEffect(() => { const t = setInterval(reload, 15000); return () => clearInterval(t); }, [reload]);
+  }, [project, repository, enabled, tick]);
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) reload(); }, 30000); return () => clearInterval(t); }, [reload]);
   return { ...state, reload };
 }
 

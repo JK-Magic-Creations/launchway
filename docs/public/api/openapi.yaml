@@ -6500,6 +6500,29 @@ paths:
             tags:
                 - people
             x-launchway-access: signed-in
+    /api/v1/pipelines:
+        get:
+            description: 'A page of pipelines (a pipeline file of a Repository), each with its newest Flight (status, ref, commit, steps, times, starter), in the order of Repository then file: ?project= (a Project''s Repositories and the pipelines assigned to it in the inventory), ?repository=, ?limit= (50, at most 200), ?cursor= (next_cursor of the page before). Only Repositories the caller may read. A Repository that has never run shows its default pipeline with latest null.'
+            operationId: get_api_v1_pipelines
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'A page of pipelines (a pipeline file of a Repository), each with its newest Flight (status, ref, commit, steps, times, starter), in the order of Repository then file: ?project= (a Project''s Repositories and the pipelines assigned to it in the inventory), ?repository=, ?limit= (50, at most 200), ?cursor= (next_cursor of the page before).'
+            tags:
+                - pipelines
+            x-launchway-access: signed-in
     /api/v1/policies:
         get:
             description: The rule catalog, the policies in force with their sources and versions, and recent verdicts (?recent=N per policy, at most 100) of runs the caller may see.
@@ -17719,6 +17742,37 @@ paths:
                 - runs
             x-launchway-access: run-operator
             x-launchway-audit: run.keep
+    /api/v1/runs/{id}/log-search:
+        get:
+            description: 'The lines of every step''s newest attempt that contain ?q= (ignoring case, at most 200 bytes), streamed as lines of JSON: {step, attempt, seq, text} for each match, then {"done":true,"truncated":…,"reason":…}. Stops at 200 matches (?limit= lowers it), 256 KiB of text, 8 seconds or 2,000 matches in one step, and says which.'
+            operationId: get_api_v1_runs_id_log_search
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The lines of every step''s newest attempt that contain ?q= (ignoring case, at most 200 bytes), streamed as lines of JSON: {step, attempt, seq, text} for each match, then {"done":true,"truncated":…,"reason":…}.'
+            tags:
+                - runs
+            x-launchway-access: run-viewer
     /api/v1/runs/{id}/pipeline-file:
         get:
             description: The pipeline text the Flight ran.
