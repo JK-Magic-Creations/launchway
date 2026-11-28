@@ -103,6 +103,13 @@ func (a *syncingArgo) run(ctx context.Context) {
 			}
 			op, asked := obj.Object["operation"].(map[string]any)
 			if asked {
+				// A sync applies the tip as it is when the request is seen, not
+				// as it was when this pass began: the deliver step pushes its
+				// commit and then asks, and a tip read before the push would
+				// answer the request with the old revision and never move on.
+				if out, err := exec.Command("git", "-C", a.bare, "rev-parse", "main").Output(); err == nil {
+					tip = strings.TrimSpace(string(out))
+				}
 				applied[name] = tip
 				delete(obj.Object, "operation")
 			}
