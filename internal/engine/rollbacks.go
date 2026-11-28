@@ -621,6 +621,7 @@ func (c *cmd) startRestore(id string, def *pipeline.Step) {
 	c.emit(DeployOpened, Payload{Step: id, Deploy: &DeployEvent{ID: depID, Environment: u.env, Service: u.service, Target: env.Target,
 		Application: def.ArgoCD.Application, Mode: "rollback", Version: r.To.Version, Previous: prev, Deadline: deadline, Protected: &env.Protected}})
 	c.emit(StepQueued, Payload{Step: id, Attempt: s.Attempt + 1, Deploy: &DeployEvent{ID: depID, Action: ActionRevert}})
+	c.changeRestored(def, env, depID)
 	c.after(c.e.kickDeploys)
 }
 

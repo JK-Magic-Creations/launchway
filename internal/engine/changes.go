@@ -278,9 +278,9 @@ func (e *Engine) changeEvent(id string, at int64, kind, actor, detail string) {
 	}
 }
 
-// changeStepEnds closes the record of a deploy step that ended without opening a deployment (it was cancelled,
-// skipped or failed first).
-func (c *cmd) changeStepEnds() {
+// changeStepEvents keeps the records in step with the command's events: a deploy step that ended without opening a
+// deployment cancels its record; a verification of a deployment adds its verdict to the record.
+func (c *cmd) changeStepEvents() {
 	if !c.e.knows(schemaChanges) {
 		return
 	}
@@ -292,7 +292,14 @@ func (c *cmd) changeStepEnds() {
 		}
 		def := c.st.Pipeline.Step(ev.Data.Step)
 		s := c.st.Steps[ev.Data.Step]
-		if def == nil || s == nil || !def.IsDeploy() || s.Dep.Opened() {
+		if def == nil || s == nil {
+			continue
+		}
+		if ev.Type == StepFinished && def.IsVerify() {
+			c.changeVerified(ev, def)
+			continue
+		}
+		if !def.IsDeploy() || s.Dep.Opened() {
 			continue
 		}
 		if ev.Type == StepFinished && ev.Data.Outcome == string(StepSucceeded) {
@@ -335,8 +342,8 @@ func (c *cmd) changeClosed(ev Event) {
 	c.after(func() { e.closeChange(depID, verdict, at) })
 }
 
-// closeChange ends the change of a deployment with the deployment's verdict. A change that is still watching is closed
-// by the watch (see changeWatch).
+// closeChange ends the change of a deployment with the deployment's verdict. A verification that failed earlier (the
+// result is already failed) keeps the change failed even when the deployment itself was not rolled back.
 func (e *Engine) closeChange(depID, verdict string, at int64) {
 	sc, cs := e.scope0(), e.Changes()
 	rec, err := cs.ForDeployment(sc, depID)
@@ -346,20 +353,12 @@ func (e *Engine) closeChange(depID, verdict string, at int64) {
 		}
 		return
 	}
-	state, result := store.ChangeClosedSuccess, store.ChangeResultSucceeded
-	switch verdict {
-	case VerdictFailed, VerdictRollbackFailed:
-		state, result = store.ChangeClosedFailed, store.ChangeResultFailed
-	case VerdictRolledBack:
-		state, result = store.ChangeClosedRolledBack, store.ChangeResultRolledBack
-	case VerdictAbandoned:
-		state, result = store.ChangeCancelled, store.ChangeResultAbandoned
-	}
 	if _, err := cs.Update(sc, rec.ID, at, func(x *store.Change) error {
 		if !store.ChangeOpen(x.State) {
 			return errChangeUnchanged
 		}
-		x.State, x.Result, x.ClosedAt = state, result, at
+		x.State, x.Result = finalState(verdict, x.Result)
+		x.ClosedAt = at
 		return nil
 	}); err != nil {
 		if !errors.Is(err, errChangeUnchanged) {
@@ -368,6 +367,23 @@ func (e *Engine) closeChange(depID, verdict string, at int64) {
 		return
 	}
 	e.changeEvent(rec.ID, at, "closed", "", "the Launch ended "+strings.ReplaceAll(verdict, "_", " "))
+}
+
+// finalState is how a change ends, from how its deployment ended and what was found while it ran (a failed verification
+// or a watch breach leaves the result failed or caused_incident).
+func finalState(verdict, found string) (state, result string) {
+	switch verdict {
+	case VerdictFailed, VerdictRollbackFailed:
+		return store.ChangeClosedFailed, store.ChangeResultFailed
+	case VerdictRolledBack:
+		return store.ChangeClosedRolledBack, store.ChangeResultRolledBack
+	case VerdictAbandoned:
+		return store.ChangeCancelled, store.ChangeResultAbandoned
+	}
+	if found == store.ChangeResultFailed || found == store.ChangeResultCausedIssue {
+		return store.ChangeClosedFailed, found
+	}
+	return store.ChangeClosedSuccess, store.ChangeResultSucceeded
 }
 
 // projectPCI says whether a Project is in the scope of card-data rules. A Project the inventory does not know is not.

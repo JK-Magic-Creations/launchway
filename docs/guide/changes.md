@@ -131,3 +131,22 @@ templates:
 Adding one is a reviewed commit and a new tag. A file that cannot be read leaves no standard changes at all, which is the stricter way. `launchway change templates` lists what was read.
 
 A change that waits is not on the Approvals list, which holds approval steps of pipelines. Find it with `launchway change list --state awaiting_clearance` or `awaiting_cab`, or `GET /api/v1/changes?state=awaiting_clearance`.
+
+## After the Launch {#result}
+
+The record follows the Launch to its end and says how it went.
+
+| What happens | The record |
+|---|---|
+| The Launch goes out and a verification of it passes | state `watching`, and the verdict among the evidence |
+| A verification fails | the result is `failed`, with what failed,; the change stays open until its Launch ends |
+| The Launch ends launched | `closed_success`, or `closed_failed` if a verification failed or a watch found a fault |
+| The Launch is rolled back, by the pipeline's own rollback step or by a person | `closed_rolled_back` |
+| The Launch fails | `closed_failed` |
+| The Flight is cancelled before the Launch opened | `cancelled` |
+
+**A rollback.** A person's rollback ([Rolling back after success](rollback-after-success.md)) is a Flight of its own. It closes the changes it undoes as rolled back, each pointing at the rollback's Flight, and it has a short record of its own: an emergency change with the reason the person gave. A rollback never waits for a Clearance or a board, because holding a bad version for a meeting is the worse risk, and its review is the Environment's own rollback review, not a second one.
+
+**The change failure rate.** The share of a Project's changes, over the last 90 days, whose Launch ended failed or rolled back or has an incident tied to it. It is on the Project's page and in `GET /api/v1/units/{name}/inventory`. A Project that records nothing shows no rate rather than a good one.
+
+A fault found after the Launch, such as an incident tied to it or a breach found by a watch, marks the change `caused_incident` and counts as a failure.

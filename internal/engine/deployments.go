@@ -632,7 +632,7 @@ func (c *cmd) resolveChanges(def *pipeline.Step) ([]DeployChange, error) {
 // command's events.
 func (c *cmd) persistSchema11() error {
 	st := c.st
-	c.changeStepEnds()
+	c.changeStepEvents()
 	for _, id := range c.changedSteps() {
 		def := st.Pipeline.Step(id)
 		if def == nil || !def.IsDeployKind() {
