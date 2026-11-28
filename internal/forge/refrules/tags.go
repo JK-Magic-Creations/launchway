@@ -77,7 +77,7 @@ func ValidateTagRules(rs []TagRule) error {
 		for _, f := range r.Pipelines {
 			f = strings.TrimSpace(f)
 			if _, err := path.Match(f, ""); err != nil || f == "" || f == "*" {
-				return fmt.Errorf("%s: %q is not a Flight name or pattern (* alone would admit every Flight)", p, f)
+				return fmt.Errorf("%s: %q is not a Repository name or pattern (* alone would admit every Repository)", p, f)
 			}
 			clean = append(clean, f)
 		}

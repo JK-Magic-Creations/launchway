@@ -5,7 +5,7 @@ deleted, the repository created, renamed or deleted. You add a **webhook** to on
 **owner** to cover every repository the owner has, and Launchway sends each event to the address you give
 as a signed JSON request.
 
-Pipelines do **not** use webhooks. A push to a hosted repository makes the Flights (codebase) that watch it look at
+Pipelines do **not** use webhooks. A push to a hosted repository makes the Repositories that watch it look at
 once, inside the server, and starts the pipeline directly (see [Pipelines start on a push](#pipelines-start-on-a-push)).
 
 ## Events
@@ -116,7 +116,7 @@ keeps the newest 200 deliveries. From the log you can:
   Tests and redeliveries do not count against the hook.
 
 When **5 deliveries in a row fail for good** (after their retries), Launchway **turns the hook off**,
-records `webhook.disable` in the Logbook and shows this notice on the hook:
+records `webhook.disable` in the audit log and shows this notice on the hook:
 
 > Turned off automatically after 5 deliveries in a row failed. The last problem: … Fix the address, then turn the webhook on again.
 
@@ -125,7 +125,7 @@ count.
 
 ## Which addresses are allowed
 
-Deliveries use the installation's **egress allow-list** (`egress.allow` in the Base settings). An
+Deliveries use the installation's **egress allow-list** (`egress.allow` in the Organization settings). An
 address that is internal (a private network, a loopback or link-local address) is refused unless the
 installation allows it, and the delivery says so in words:
 
@@ -144,24 +144,24 @@ removed before it is stored.
 
 ## Pipelines start on a push
 
-When a push commits, over HTTPS or SSH, Launchway makes every Flight whose address is that repository
+When a push commits, over HTTPS or SSH, Launchway makes every Repository whose address is that repository
 poll at once. The poll finds the moved ref and starts the pipeline through the same path as every other Git
 host, so everything that applies to a push applies here:
 
-- **Exactly one Sortie (run)** per push, whichever servers are running; the Sortie records the branch, the commit, the
+- **Exactly one Flight (run)** per push, whichever servers are running; the Flight records the branch, the commit, the
   author and the commit time.
-- `supersede: true` cancels the older Sorties of the same branch.
+- `supersede: true` cancels the older Flights of the same branch.
 - The pipeline's `on: push` filter by branch or tag decides whether to run; a push it ignores is recorded
   with the reason.
 - A commit whose subject contains `[skip ci]` (also `[ci skip]`, `[no ci]`, `[skip pipeline]` or
-  `[skip launchway]`, in any case) starts no Sortie, and the decision says so. Start one by hand if you want it.
+  `[skip launchway]`, in any case) starts no Flight, and the decision says so. Start one by hand if you want it.
 
 The trigger language has path filters (`paths` and `paths_ignore`) and a step can say `when: { changed }`; see [Queues, limits and path filters](queues.md).
 
 ## Audit
 
 `webhook.add`, `webhook.update`, `webhook.delete`, `webhook.test`, `webhook.redeliver` (who, which hook,
-which address) and `webhook.disable` (by `system`) are in the Logbook. The secret is never written there.
+which address) and `webhook.disable` (by `system`) are in the audit log. The secret is never written there.
 
 ## Telling Argo CD about a commit at once
 

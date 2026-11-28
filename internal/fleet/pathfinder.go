@@ -42,7 +42,7 @@ type PathfinderReport struct {
 }
 
 // ErrPathfinderReturned means a step failed and the weights went back.
-var ErrPathfinderReturned = errors.New("the Pathfinder failed and the weights were put back")
+var ErrPathfinderReturned = errors.New("the canary failed and the weights were put back")
 
 // WeightsFor returns the weight of one host of each group so that the new
 // group gets the share (percent) of new connections, in integers of at most
@@ -83,10 +83,10 @@ type pathRun struct {
 
 func (f *Fleet) pathPreflight(stable, fresh []Host, spec *PathfinderSpec) error {
 	if f.Traffic == nil {
-		return errors.New("a Pathfinder moves traffic by weights and needs a traffic provider")
+		return errors.New("a canary moves traffic by weights and needs a traffic provider")
 	}
 	if spec.Verify == nil {
-		return errors.New("a Pathfinder needs a verification between steps; it will not move traffic on faith")
+		return errors.New("a canary needs a verification between steps; it will not move traffic on faith")
 	}
 	if len(spec.Steps) == 0 {
 		spec.Steps = []int{10, 50, 100}
@@ -99,7 +99,7 @@ func (f *Fleet) pathPreflight(stable, fresh []Host, spec *PathfinderSpec) error 
 		last = p
 	}
 	if len(stable) == 0 || len(fresh) == 0 {
-		return errors.New("a Pathfinder needs a stable group and a new group, each with at least one host")
+		return errors.New("a canary needs a stable group and a new group, each with at least one host")
 	}
 	for _, h := range append(append([]Host{}, stable...), fresh...) {
 		if err := h.Validate(); err != nil {
@@ -202,7 +202,7 @@ func (f *Fleet) Pathfinder(ctx context.Context, stable, fresh []Host, spec Pathf
 		f.Events.emit("", "verify", "verified at %d percent", p)
 	}
 	if spec.Watch > 0 {
-		f.Events.emit("", "watch", "Overwatch for %s with the old group kept at weight 0", spec.Watch)
+		f.Events.emit("", "watch", "Post-launch watch for %s with the old group kept at weight 0", spec.Watch)
 		select {
 		case <-time.After(spec.Watch):
 		case <-ctx.Done():

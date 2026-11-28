@@ -5,7 +5,7 @@
 #
 # Runs ruff, pytest once for each version in test_versions (a matrix: test[python=3.12] ... each with its own log, cache and report), builds the wheel and source distribution (the artifact dist) and scans for secrets.
 template: python-library
-description: "Flight plan: a Python library or tool with no image: ruff, pytest on every Python version you list, a wheel"
+description: "Pipeline template: a Python library or tool with no image: ruff, pytest on every Python version you list, a wheel"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   python_version: { type: string, default: "3.13", description: "The Python version of the image: the python image tag" }

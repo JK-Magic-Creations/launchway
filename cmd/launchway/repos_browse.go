@@ -42,9 +42,9 @@ const reposBrowseUsage = `
   launchway repos branches delete OWNER/NAME NAME
                                     delete a branch and print how to bring it back
   launchway repos inspections OWNER/NAME [--json]
-                                    whether an Inspection can be started now (and why not), and the latest ones
+                                    whether a security scan can be started now (and why not), and the latest ones
   launchway repos inspect OWNER/NAME [--ref R] [--json]
-                                    start a run of only the Inspection at the default branch or REF (operators)
+                                    start a run of only the security scan at the default branch or REF (operators)
   launchway repos branches rename OWNER/NAME OLD NEW
                                     rename a branch (never the default branch)
   launchway repos tags OWNER/NAME [--q TEXT] [--json]
@@ -610,9 +610,9 @@ func (cl *client) reposInspections(args []string) error {
 	}
 	return cl.print(out, *asJSON, func() {
 		if out.Available {
-			fmt.Fprintf(cl.out, "An Inspection can be started (Flight %s): launchway repos inspect %s\n", out.Project, pos[0])
+			fmt.Fprintf(cl.out, "A security scan can be started (Repository %s): launchway repos inspect %s\n", out.Project, pos[0])
 		} else {
-			fmt.Fprintf(cl.out, "No Inspection can be started: %s\n", out.Reason)
+			fmt.Fprintf(cl.out, "No security scan can be started: %s\n", out.Reason)
 		}
 		for _, r := range out.Runs {
 			fmt.Fprintf(cl.out, "  #%d  %s  %s\n", r.Number, r.Status, r.ID)
@@ -646,7 +646,7 @@ func (cl *client) reposInspect(args []string) error {
 		return err
 	}
 	return cl.print(out, *asJSON, func() {
-		fmt.Fprintf(cl.out, "Started the Inspection as run #%d of %s (%s).\n", out.Run.Number, out.Project, out.Run.ID)
+		fmt.Fprintf(cl.out, "Started the security scan as run #%d of %s (%s).\n", out.Run.Number, out.Project, out.Run.ID)
 	})
 }
 

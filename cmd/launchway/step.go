@@ -28,7 +28,7 @@ const stepUsage = `Usage:
                                       scaffold steps/NAME: manifest, kit, code, test and README
   launchway step test [DIR] [--with NAME=VALUE]... [--inputs FILE] [--secret NAME=VALUE]...
                       [--executor auto|podman|docker|host] [--json]
-                                      run the step as a Station would and check that it keeps to the step contract
+                                      run the step as a runner would and check that it keeps to the step contract
   launchway step validate [DIR...] [--against GITREF]
                                       check manifests; show what each step may do; with --against, what changed since a version
 
@@ -71,7 +71,7 @@ func stepNew(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Wrote %s\n\nNext:\n  launchway step test %s --with who=Ada      run it as a Station would\n  edit %s/step.yaml and the code, then test again\n  uses: ./steps/%s     in a pipeline of this repository (launchway validate checks it)\n",
+	fmt.Printf("Wrote %s\n\nNext:\n  launchway step test %s --with who=Ada      run it as a runner would\n  edit %s/step.yaml and the code, then test again\n  uses: ./steps/%s     in a pipeline of this repository (launchway validate checks it)\n",
 		made, made, made, *name)
 	return nil
 }
@@ -149,7 +149,7 @@ func stepTest(args []string) error {
 		return err
 	}
 	if _, host := ex.(*executor.Host); host && *exe != "host" {
-		fmt.Fprintln(os.Stderr, "No Podman or Docker was found: running on this machine, which cannot enforce the step's sandbox (a Station with a container or Kubernetes executor does). The conformance checks still run.")
+		fmt.Fprintln(os.Stderr, "No Podman or Docker was found: running on this machine, which cannot enforce the step's sandbox (a runner with a container or Kubernetes executor does). The conformance checks still run.")
 	}
 	m, merr := steptest.ReadManifest(dir)
 	if merr != nil {

@@ -10,7 +10,7 @@ answers questions that otherwise mean reading a dozen files and asking three tea
 
 The graph lives in the database Launchway already has (SQLite or PostgreSQL). There is no graph database and no
 search service to run. Everything in it is read from things Launchway already holds: Git, pipelines, the results of
-Sorties and what each Launch delivered.
+Flights and what each Launch delivered.
 
 This page is how it works and how to use it. The requirements file is in
 [The requirements file](../reference/requirements-file.md); the commands are in [Command line](../reference/cli.md#launchway-graph)
@@ -44,10 +44,10 @@ and when it held.
 | image | An image by name, without a tag; base images are images too |
 | built | A concrete built image: a digest, per platform |
 | pipeline | A repository's pipeline |
-| Airfield | An Airfield (environment) |
-| deployment | What runs in an Airfield for a Flight (codebase) and service |
-| machine, platform | A virtual machine or server; a cluster, a serverless runtime, a database or a Holding pattern (queue) |
-| owner | A person or Squadron, from `CODEOWNERS` |
+| Environment | An environment |
+| deployment | What runs in an environment for a Repository and service |
+| machine, platform | A virtual machine or server; a cluster, a serverless runtime, a database or a queue |
+| owner | A person or Project, from `CODEOWNERS` |
 | commit | A commit that something was built from |
 
 | Edge | Reads as |
@@ -58,7 +58,7 @@ and when it held.
 | `builds` | a pipeline makes an image |
 | `instance-of`, `includes` | a built image is one build of an image; it includes a package (from its list of components) |
 | `delivered-to` | a built image was delivered to a deployment, with the digest and the time |
-| `runs-on`, `hosts` | a deployment runs on an Airfield, machine or platform; a machine hosts a platform |
+| `runs-on`, `hosts` | a deployment runs on an environment, machine or platform; a machine hosts a platform |
 | `needs`, `satisfies` | a component needs a requirement; a machine or platform satisfies it |
 | `configured-by`, `owned-by` | a machine is configured by an infrastructure repository; a thing is owned by someone |
 
@@ -75,15 +75,15 @@ opens a new one; a dependency that was removed is closed.
 
 | Source | Reads | Gives |
 |---|---|---|
-| manifests | `go.mod`, `package.json`, `pyproject.toml`, requirements files (with the same readers the Maintenance (dependency updates) use) | packages, components, `depends-on` with constraint and resolved version, owners from `CODEOWNERS` |
+| manifests | `go.mod`, `package.json`, `pyproject.toml`, requirements files (with the same readers the dependency updates use) | packages, components, `depends-on` with constraint and resolved version, owners from `CODEOWNERS` |
 | containers | Containerfiles and Dockerfiles, and the image steps of `.launchway/pipeline.yaml` | base images by stage, what each pipeline builds and for which platforms |
 | requirements | `.launchway/requirements.yaml`, the pipeline, Containerfiles, Kubernetes manifests, manifests | what each component needs, declared and inferred |
 | sorties | the results of image steps | built images by digest and platform, the commit, and the components of the image's list of components |
 | deployments | what is launched now | deployments, and which digests each one runs |
-| inventory, Depot (registry), infrastructure, clusters | machines and platforms with their discovered facts; Depot contents; infrastructure state; cluster workloads | machines, platforms, `hosts`, `configured-by`, `runs-on` |
+| inventory, artifacts (registry), infrastructure, clusters | machines and platforms with their discovered facts; artifacts contents; infrastructure state; cluster workloads | machines, platforms, `hosts`, `configured-by`, `runs-on` |
 
 The last row is **typed adapters**: each is a small interface with tests that feed it fixtures. The work that owns
-that data (host inventory, the Depot, configuration as code) implements the interface when it arrives; nothing
+that data (host inventory, the artifacts, configuration as code) implements the interface when it arrives; nothing
 here changes. Until then the graph simply has no machines, and the questions about placement say so.
 
 A push to a repository's default branch is read at once. New results and new Launches are seen within about thirty
@@ -104,7 +104,7 @@ launchway graph impact package:go:example.com/lib
 ```
 
 Everything a change reaches, with the way each thing is reached (the **why**), grouped by owner, with the
-deployments that run an affected digest and the Airfield each is in. It works from a repository, a package, a
+deployments that run an affected digest and the environment each is in. It works from a repository, a package, a
 component, a base image, a machine or a platform. Only the things you may read are followed or counted.
 
 ### Build order and what must rebuild
@@ -123,14 +123,14 @@ After a push, `rebuild-set` lists what must be built again, in order, and why.
 
 #### Start dependents after a push
 
-A push to a library repository runs the library's pipeline. The Flights that build the repositories depending on it can start when that run ends well, each one after the Flights it depends on, because each result starts the next level: providers build before consumers. This uses the same [triggers on results](result-triggers.md) as any other Flight's start, so the same two decisions apply: the Flight that depends on another makes the trigger, and the Flight depended on must allow it. **It is off until you ask for it.** Nothing is made by looking.
+A push to a library repository runs the library's pipeline. The Repositories that build the repositories depending on it can start when that run ends well, each one after the Repositories it depends on, because each result starts the next level: providers build before consumers. This uses the same [triggers on results](result-triggers.md) as any other Repository's start, so the same two decisions apply: the Repository that depends on another makes the trigger, and the Repository depended on must allow it. **It is off until you ask for it.** Nothing is made by looking.
 
 ```
 launchway run-triggers graph team-app            # what the graph says team-app depends on, in order, and what stands in the way
 launchway run-triggers graph team-app --create   # make a trigger for each project that has allowed it
 ```
 
-The first command lists the Flights that build the repositories `team-app`'s repository depends on, lowest level first, and for each whether it has allowed `team-app` to trigger on its results and whether a trigger exists. The second makes a trigger named `graph-<project>` for each that allowed it (it starts a run of `team-app` when a run of that Flight ends well), and says plainly why it left out any that did not. A dependency you marked `ignore` or `pin` is not followed, and a cycle is shown, not followed. The Flights are the ones the caller may read. Nothing crosses between Flights but the result by reference. In the API it is `GET` and `POST /api/v1/projects/{name}/run-triggers/graph`, and the MCP tools are `get_graph_run_triggers` and `follow_graph_with_run_triggers`.
+The first command lists the Repositories that build the repositories `team-app`'s repository depends on, lowest level first, and for each whether it has allowed `team-app` to trigger on its results and whether a trigger exists. The second makes a trigger named `graph-<project>` for each that allowed it (it starts a run of `team-app` when a run of that Repository ends well), and says plainly why it left out any that did not. A dependency you marked `ignore` or `pin` is not followed, and a cycle is shown, not followed. The Repositories are the ones the caller may read. Nothing crosses between Repositories but the result by reference. In the API it is `GET` and `POST /api/v1/projects/{name}/run-triggers/graph`, and the MCP tools are `get_graph_run_triggers` and `follow_graph_with_run_triggers`.
 
 **You can always correct it.** An override says one repository is built before another (`before`), does not really
 depend on another (`ignore`) or stays at a version of another, so a push to it does not rebuild it (`pin`). Every
@@ -186,15 +186,15 @@ launchway graph reach package:go:example.com/lib
 ```
 
 For a package, the versions in use that have known advisories, what uses each, and the deployments that run them.
-It needs the vulnerability data the Maintenance use; without it the answer says so.
+It needs the vulnerability data the dependency updates use; without it the answer says so.
 
 ## Who may see what
 
 Every question is asked as you. A node or edge you may not read in its own place is not in any answer: it is not
 listed, it is not followed, and it is not counted. A path that would run through a repository you cannot read is
 not shown, and a node you may not read answers exactly as one that does not exist. Repositories use the same
-access as the repository pages; deployments the same as the Flight; machines and platforms need a viewer role on
-any Flight.
+access as the repository pages; deployments the same as the Repository; machines and platforms need a viewer role on
+any Repository.
 
 ## Limits, and saying so
 
@@ -213,17 +213,17 @@ corrections), What it needs (with the edit action and the machine specification)
 ## Setting it up
 
 It needs nothing beyond the server: it is on whenever the server runs, in the same database. Git hosting
-gives it repositories; without it the graph holds Flights, built images and deployments only.
+gives it repositories; without it the graph holds Repositories, built images and deployments only.
 
-`LAUNCHWAY_GRAPH_REGISTRIES` names the hosts behind the Depot names pipelines use, so that an image a
+`LAUNCHWAY_GRAPH_REGISTRIES` names the hosts behind the artifacts names pipelines use, so that an image a
 pipeline plans to push (`registry: harbor`) and the image that was pushed (`harbor.example.com/...`) are the same
 node: `LAUNCHWAY_GRAPH_REGISTRIES=harbor=harbor.example.com`. Several are separated by commas. Vulnerability
-questions use the same data as Maintenance (`LAUNCHWAY_UPDATES_OSV_DIR` or `LAUNCHWAY_UPDATES_OSV_URL`).
+questions use the same data as dependency updates (`LAUNCHWAY_UPDATES_OSV_DIR` or `LAUNCHWAY_UPDATES_OSV_URL`).
 
 ## What is not here yet
 
 - Starting the downstream builds by itself after a push. The list is available; the trigger is the next step.
-- Machines and platforms from discovery, the Depot, configuration as code and cluster inventory: the interfaces
+- Machines and platforms from discovery, the artifacts, configuration as code and cluster inventory: the interfaces
   are in place and tested with fixtures; those parts plug in when they arrive.
 - Code search and call graphs inside a repository.
 - Continuous scanning of what runs: advisories are matched on request (`reach`), not on a schedule.

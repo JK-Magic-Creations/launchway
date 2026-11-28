@@ -3,7 +3,7 @@
 Launchway can serve the repositories it hosts over SSH as well as HTTPS, with no separate SSH server to
 run. People add their public keys, a repository can have deploy keys of its own, and `git clone`,
 `git fetch` and `git push` work with `ssh://` or `git@host:owner/name.git` addresses. Pushes go through
-exactly the same permission checks, branch protection, audit trail, events and pipeline triggers as
+exactly the same permission checks, branch protection, audit log, events and pipeline triggers as
 pushes over HTTPS: there is one decision path, and a push refused over one is refused over the other
 with the same words.
 
@@ -138,5 +138,5 @@ address with 10 failed sign-ins in a minute is refused for 5 minutes. Git itself
 ## Checking it works
 
 `launchway doctor ssh` connects to the address and reports whether the SSH port is reachable and which
-host key it presents. In the Logbook, a push over SSH is `git.push` with the detail `ssh key SHA256:...`
+host key it presents. In the audit log, a push over SSH is `git.push` with the detail `ssh key SHA256:...`
 and the refs it moved.

@@ -45,7 +45,7 @@ func Decide(in Input) Decision {
 	want := Want(in.Queued, in.Busy, in.Leases, in.Concurrency, in.Min, in.Max)
 	switch {
 	case want > in.Current:
-		return Decision{want, fmt.Sprintf("scaling up: %d busy and %d waiting steps need %d Stations", in.Busy, in.Queued, want)}
+		return Decision{want, fmt.Sprintf("scaling up: %d busy and %d waiting steps need %d runners", in.Busy, in.Queued, want)}
 	case want == in.Current && in.Current >= in.Min && in.Current <= in.Max:
 		return Decision{in.Current, "steady"}
 	}
@@ -59,11 +59,11 @@ func Decide(in Input) Decision {
 	switch {
 	case target >= in.Current:
 		if in.Current > want {
-			return Decision{in.Current, fmt.Sprintf("holding %d Stations: the last stable window needed up to %d", in.Current, target)}
+			return Decision{in.Current, fmt.Sprintf("holding %d runners: the last stable window needed up to %d", in.Current, target)}
 		}
 		return Decision{in.Current, "steady"}
 	case target == in.Busy && in.Busy > in.Min && in.Busy > want:
-		return Decision{target, fmt.Sprintf("scaling down to the %d busy Stations", in.Busy)}
+		return Decision{target, fmt.Sprintf("scaling down to the %d busy runners", in.Busy)}
 	}
 	return Decision{target, fmt.Sprintf("scaling down: the window's peak need was %d", target)}
 }

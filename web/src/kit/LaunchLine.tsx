@@ -33,7 +33,7 @@ export function LaunchLine({ stations, big, compact, selected, onSelect, label }
 }) {
   if (stations.length === 0) return null;
   const at = stations.findIndex((s) => s.state !== "ok" && s.state !== "skip");
-  const summary = label ?? "Launch line: " + stations.map((s) => `${s.label} ${WORDS[s.state]}`).join(", ");
+  const summary = label ?? "Delivery path: " + stations.map((s) => `${s.label} ${WORDS[s.state]}`).join(", ");
   const cls = ["lline", big && "big", compact && "compact"].filter(Boolean).join(" ");
   // The text alternative is the line itself as a list: each station with its state in words and its detail, whether or not
   // the picture shows the words (a compact line hides them). The drawing is hidden from assistive technology.

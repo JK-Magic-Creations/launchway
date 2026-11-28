@@ -16,17 +16,22 @@ A secret starting `lw_` that scripts and the command line send as `Authorization
 as the person who made it, always expires, and may be limited to a role and projects.
 
 ### Approval
-A step of `kind: approval` that waits for a person to approve or reject it. The screens call it a [clearance](#clearance), answered with Go or No-go, in the default words.
+A step of `kind: approval` that waits for a person to approve or reject it. The screens call it a [Clearance](#clearance).
+
+### Approve and Reject {#go-and-no-go}
+The two answers to a [Clearance](#clearance): Approve lets the Flight continue, Reject fails the step and skips what follows. The API paths are `approve` and `reject`.
 
 ### Artifact
 A set of files a step keeps, for people to download and for later steps to fetch.
 
-### Audit trail
-The plain business word for the [Logbook](#logbook). The append-only record of every change, sign-in and refused call: who, when, from where, what and
-the outcome.
+### Artifacts {#registry}
+Launchway's own store for container images, Helm charts and other OCI artifacts, served under `/v2/` on the server's address. A repository in it is named `PROJECT/NAME`, and the project's roles decide who may pull, push and delete. See [The built-in registry](guide/registry.md).
 
-### Base
-The default word for the top level: the whole installation. The plain business word is *Installation*. See [the words Launchway uses](guide/words.md).
+### Assistant {#wingman}
+The helper panel beside every page: where you are and what you can do next.
+
+### Audit log {#audit-trail}
+The append-only record of every change, sign-in and refused call: who, when, from where, what and the outcome. Found at **Settings → Audit log**.
 
 ### Blob store
 Where artifacts are kept: the database (the default on PostgreSQL), a directory, or S3-compatible
@@ -38,8 +43,17 @@ The container image builder Launchway's image steps use, run rootless apart from
 ### Checklist
 The list of things that must be true before a change goes on. The same word in both sets.
 
+### Checks {#preflight}
+The checks made before a Flight, a merge or a Launch.
+
 ### Clearance
-The default word for an approval: a person decides whether a change may go on, by saying [Go or No-go](#go-and-no-go). The plain business word is *Approval*. In pipelines it is still a step of `kind: approval`.
+An approval, written with its plain meaning where it first appears: a person decides whether a change may go on, by approving or rejecting it. One of the three theme words (Flight, Launch, Clearance). In pipelines it is a step of `kind: approval`.
+
+### Contents {#payload}
+What a change delivers: the commit, images and files it carries.
+
+### Delivery path {#launch-line}
+The path a change travels, from commit to production, drawn on Home and on every Flight.
 
 ### Deploy runner
 A [runner](#runner) with a `deploy:` section that carries out deploy, rollback and rollout steps
@@ -48,12 +62,8 @@ for the targets of its [runner pool](#runner-pool). It never runs a script.
 ### Deploy target
 A cluster a deploy runner serves, named in its configuration and in the server's environments.
 
-### Detachment
-The default word for the agent on a customer's side that does the work and holds the data, so the hosted service holds nothing sensitive. Planned: see [the hosted service](roadmap/hosted-service.md). Not called a connector or a relay.
-
 ### Deployment
-The record of one deploy step's change to an [environment](#environment): version, commit,
-observations and outcome.
+The record of one Launch of a version to an [environment](#environment): version, commit, observations and outcome.
 
 ### Draft run
 A run of pipeline text that has not been saved to Git, started from the editor. It cannot deploy,
@@ -72,26 +82,26 @@ How a runner runs a step: in a Podman or Docker container, in a Kubernetes pod, 
 ### Finding
 One result of a security scanner, read from SARIF, with a severity and a fingerprint.
 
-### Flight plan
-The default word for the ready-made pipeline offered for a kind of project. The plain business word is *Pipeline template*.
+### Flight
+One run of a pipeline at one commit, written "Flight #42, a pipeline run". One of the three theme words (Flight, Launch, Clearance). In the API and the command line it is a `run`.
+
+### Freeze {#hold}
+A time when changes may not go out.
 
 ### GitOps
 Deploying by committing the desired version to a Git repository that a tool (here Argo CD) applies
 to the cluster.
 
-### Go and No-go
-The two answers to a [clearance](#clearance): Go lets the run continue, No-go fails the step and skips what follows. The plain business words are *Approve* and *Reject*; the API paths stay `approve` and `reject`.
+### Group {#wing}
+A set of Projects that share people and settings: the second level, between the Organization and a Project.
 
 ### Health source
 A monitoring system (Prometheus, Loki, ClickHouse, Elasticsearch, PostgreSQL or a JSON API) that a
 verify step reads metrics and logs from. An operator configures it on a deploy runner; pipelines only
 name it.
 
-### Hold
-The default word for a freeze: a time when changes may not go out. The plain business word is *Freeze*.
-
-### In flight
-A change on its way to production, shown on the [launch line](#launch-line). The plain business words are *in progress*.
+### In progress {#in-flight}
+A change on its way to production, shown on the [delivery path](#launch-line).
 
 ### Input
 A typed value a run is started with, declared under `inputs:` in the pipeline.
@@ -100,8 +110,8 @@ A typed value a run is started with, declared under `inputs:` in the pipeline.
 A secret, shown once, that a person makes for a runner pool. A runner uses it to enrol: it registers
 its own key and gets an identity. See [Runners on other machines](guide/runner-identity.md).
 
-### Launch line
-The line a change travels along, from commit to production, drawn on Home and on every run. Kept in both sets because it comes from the product's name.
+### Launch
+A deployment: putting a version of your software into an environment, written "a Launch, a deployment" where it first appears. One of the three theme words (Flight, Launch, Clearance). The record of one is a [Deployment](#deployment); in the API and the command line it is a `deploy`.
 
 ### Lease
 A runner's time-limited claim on a step. A runner that stops renewing it loses the step, which is
@@ -111,9 +121,6 @@ run again.
 A Git repository of [templates](#template) and the scripts they run, named in the server's
 configuration.
 
-### Logbook
-The default word for the [audit trail](#audit-trail): the append-only record of who did what, and when. Found at **Settings → Logbook**.
-
 ### MCP
 The Model Context Protocol, which AI agents use to call tools. Every Launchway server serves it at
 `/mcp`, with the rights of the token the agent holds. See [Agents (MCP)](guide/agents.md).
@@ -121,30 +128,30 @@ The Model Context Protocol, which AI agents use to call tools. Every Launchway s
 ### Operator
 The [role](#role) that may start, cancel, resume and re-run runs, approve, and save pipelines.
 
+### Organization {#base}
+The top level: the whole installation, and every customer's own walled-off space on the hosted service. See [the words Launchway uses](guide/words.md).
+
 ### Output
 A `key=value` a step writes to `$LAUNCHWAY_OUTPUTS`, given to steps that need it.
 
-### Payload
-What a change delivers: the commit, images and files it carries. The plain business word is *Contents*.
-
 ### Pipeline
 The file `.launchway/pipeline.yaml` that says when to run and which steps to run.
+
+### Pipeline template {#flight-plan}
+A complete, ready-made pipeline for a kind of repository, with a few things to fill in. A [step template](#template) is a reusable part of one.
 
 ### Policy
 A set of typed rules the organization sets for every pipeline, enforced or reported, judged at run
 start, before deploying and before pushing an image.
 
-### Preflight
-The checks made before a deploy. The plain business word is *Checks*.
-
 ### Project
-A Git repository Launchway watches and runs pipelines for.
+A folder of Repositories and pipelines with its own people, settings, measures and cards: the third level. Its machine name is `unit`.
 
 ### Provenance
 A signed statement of how an image was built: from what source, with what, by which runner.
 
-### Registry
-Launchway's own store for container images, Helm charts and other OCI artifacts, served under `/v2/` on the server's address. A repository in it is named `PROJECT/NAME`, and the project's roles decide who may pull, push and delete. See [The built-in registry](guide/registry.md).
+### Repository
+One Git repository that Launchway watches and runs pipelines for, with its pipelines: the fourth level. Its pipelines can be assigned to a Project. Its machine name is `project`.
 
 ### Re-run
 A new run that starts again from a chosen step, reusing the results of the steps before it.
@@ -164,7 +171,7 @@ An Argo Rollouts canary or blue-green rollout. A `kind: rollout` step promotes, 
 one.
 
 ### Run
-One execution of a pipeline at one commit.
+The machine name of a [Flight](#flight): one execution of a pipeline at one commit.
 
 ### Runner
 The program, `launchway runner`, that takes steps from a server and runs them. Runners connect
@@ -185,8 +192,8 @@ CycloneDX JSON.
 ### Secret store
 Where a runner reads secret values: environment variables, files, or Vault or OpenBao.
 
-### Squadron
-The default word for the optional group of projects with shared settings: the third level. The plain business word is *Team*.
+### Site agent {#detachment}
+The agent on a customer's side that does the work and holds the data, so the hosted service holds nothing sensitive. Planned: see [the hosted service](roadmap/hosted-service.md). Not called a connector or a relay.
 
 ### Step
 One unit of work in a run.
@@ -197,6 +204,12 @@ Cancelling older queued or running runs of the same branch or pull request when 
 ### Template
 A reusable fragment of pipeline with typed parameters, kept in a [library](#library).
 
+### Variable
+A named, typed setting set at a [level](#base) (Organization, Group, Project or Project), for everything or for one environment. A nearer level overrides a wider one and a lock stops that. A secret variable is a reference, never the secret. See [Variables at levels](guide/variables.md).
+
+### Variable lock
+A lock on a variable at a level, with a reason: nobody below the level may change it, a pipeline file and a run included. In code terms, `final`. See [Variables at levels](guide/variables.md#locks).
+
 ### Verification
 A step of `kind: verify` that watches a deployment's metrics and logs for a window of time and
 decides passed, failed or inconclusive. See [Verifying a deployment](guide/verification.md).
@@ -204,17 +217,5 @@ decides passed, failed or inconclusive. See [Verifying a deployment](guide/verif
 ### Viewer
 The [role](#role) that may see a project's runs, logs and pipelines, but not change anything.
 
-### Variable
-A named, typed setting set at a [level](#base) (Base, Wing, Squadron or Project), for everything or for one environment. A nearer level overrides a wider one and a lock stops that. A secret variable is a reference, never the secret. See [Variables at levels](guide/variables.md).
-
-### Variable lock
-A lock on a variable at a level, with a reason: nobody below the level may change it, a pipeline file and a run included. In code terms, `final`. See [Variables at levels](guide/variables.md#locks).
-
 ### Waiver
 A recorded, expiring exception that lets one policy rule pass for a project, with a reason.
-
-### Wing
-The default word for the organization that owns the projects: the second level. The plain business word is *Organization*.
-
-### Wingman
-The default word for the helper and guide panel beside every page. The plain business word is *Guide*.

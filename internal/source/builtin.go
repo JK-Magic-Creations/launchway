@@ -62,7 +62,7 @@ func builtinInfo() []pipeline.TemplateInfo {
 		data, _ := starters.Template(name)
 		info := pipeline.DescribeTemplate(data, name)
 		info.Kind = KindStepTemplate
-		if strings.HasPrefix(info.Description, "Flight plan:") {
+		if strings.HasPrefix(info.Description, "Pipeline template:") {
 			info.Kind = KindFlightPlan
 		}
 		info.Example = StarterExample(name, info.Kind == KindFlightPlan)

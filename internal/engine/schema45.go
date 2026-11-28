@@ -9,7 +9,7 @@ const schemaStandings = 45
 
 func init() {
 	if len(migrations) != schemaStandings-1 {
-		panic("the Standing orders migration (45) must follow migrations 1 to 44")
+		panic("the policies migration (45) must follow migrations 1 to 44")
 	}
 	migrations = append(migrations, standingsMigration)
 }

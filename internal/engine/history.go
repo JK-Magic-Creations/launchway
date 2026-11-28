@@ -136,13 +136,13 @@ func (e *Engine) SetHistoryPolicy(ctx context.Context, c HistoryChange, actor st
 	now := e.now().UnixMilli()
 	if c.Project != "" {
 		if c.Archive != nil || c.AuditDays != nil || c.Pruning != nil || c.RunDays == nil {
-			return cur, fmt.Errorf("%w: a Flight's override sets run_days only", ErrInvalid)
+			return cur, fmt.Errorf("%w: a Repository's override sets run_days only", ErrInvalid)
 		}
 		defer e.writeLock()()
 		if *c.RunDays == 0 {
 			err = store.HistoryPolicyDelete(ctx, e.Database(), c.Project)
 		} else if *c.RunDays < cur.RunDays {
-			return cur, fmt.Errorf("%w: a Flight can only keep its runs longer than the installation's %d days, not shorter", ErrInvalid, cur.RunDays)
+			return cur, fmt.Errorf("%w: a Repository can only keep its runs longer than the installation's %d days, not shorter", ErrInvalid, cur.RunDays)
 		} else {
 			err = store.HistoryPolicyPut(ctx, e.Database(), store.HistoryPolicyRow{Project: c.Project, RunDays: *c.RunDays, Pruning: true, UpdatedAt: now, UpdatedBy: actor})
 		}
@@ -288,7 +288,7 @@ func (e *Engine) pruneHistory(ctx context.Context) {
 			return
 		}
 		if err := e.pruneRuns(pctx, pol); err != nil && ctx.Err() == nil {
-			e.log.Warn("pruning old Sorties; trying again later", "err", err)
+			e.log.Warn("pruning old Flights; trying again later", "err", err)
 		}
 		if err := e.pruneAudit(pctx, pol); err != nil && ctx.Err() == nil {
 			e.log.Warn("pruning old audit entries; trying again later", "err", err)
@@ -302,7 +302,7 @@ func mayRemoveRuns(pol HistoryPolicy) bool { return pol.ArchiveActive || pol.Arc
 
 func (e *Engine) pruneRuns(ctx context.Context, pol HistoryPolicy) error {
 	if !mayRemoveRuns(pol) {
-		e.log.Warn("old Sorties are not removed: archive is auto but there is no blob store to archive to; set archive off to remove them without a copy")
+		e.log.Warn("old Flights are not removed: archive is auto but there is no blob store to archive to; set archive off to remove them without a copy")
 		return nil
 	}
 	oldest, err := store.OldestAudit(ctx, e.Database())
@@ -334,7 +334,7 @@ func (e *Engine) pruneRuns(ctx context.Context, pol HistoryPolicy) error {
 		}
 	}
 	if removed > 0 {
-		e.log.Info("pruned Sorties past their retention", "sorties", removed, "days", pol.RunDays, "archived", pol.ArchiveActive)
+		e.log.Info("pruned Flights past their retention", "sorties", removed, "days", pol.RunDays, "archived", pol.ArchiveActive)
 	}
 	return nil
 }
@@ -357,7 +357,7 @@ func (e *Engine) pruneOne(ctx context.Context, c store.PruneCandidate, pol Histo
 	}
 	if pol.ArchiveActive {
 		if _, err := e.archiveRun(ctx, c.ID); err != nil {
-			e.log.Warn("archiving a Sortie before it is pruned; it is kept for now", "run", c.ID, "err", err)
+			e.log.Warn("archiving a Flight before it is pruned; it is kept for now", "run", c.ID, "err", err)
 			if errors.Is(err, ErrBundleTooLarge) {
 				return false, later(lookAgainProtected)
 			}
@@ -372,13 +372,13 @@ func (e *Engine) pruneOne(ctx context.Context, c store.PruneCandidate, pol Histo
 	}
 	err = e.removeRun(ctx, c.ID)
 	if errors.Is(err, errPinned) {
-		e.log.Info("a Sortie was kept while it was being pruned; what remains of it stays", "run", c.ID)
+		e.log.Info("a Flight was kept while it was being pruned; what remains of it stays", "run", c.ID)
 		return false, nil
 	}
 	return err == nil, err
 }
 
-var errPinned = errors.New("the Sortie was kept")
+var errPinned = errors.New("the Flight was kept")
 
 // removeRun removes a claimed Sortie's rows: the big tables in chunks, each its own short write and each after a look
 // at whether someone has kept the Sortie meanwhile, then the rest in one transaction.
@@ -410,7 +410,7 @@ func (e *Engine) removeRun(ctx context.Context, runID string) error {
 			}
 			unlock()
 			if err != nil {
-				return fmt.Errorf("removing the %s of Sortie %s: %w", table, runID, err)
+				return fmt.Errorf("removing the %s of Flight %s: %w", table, runID, err)
 			}
 			if n < historyChunk {
 				break
@@ -477,7 +477,7 @@ func (e *Engine) PreviewHistory(ctx context.Context) (HistoryPreview, error) {
 	case !pol.Pruning:
 		out.Blocked = "pruning is off: turn it on with the policy (pruning on) once you have read this"
 	case !mayRemoveRuns(pol):
-		out.Blocked = "archive is auto and there is no blob store: Sorties would be removed with no copy; set archive off to allow that"
+		out.Blocked = "archive is auto and there is no blob store: Flights would be removed with no copy; set archive off to allow that"
 	}
 	oldest, err := store.OldestAudit(ctx, e.Database())
 	if err != nil {

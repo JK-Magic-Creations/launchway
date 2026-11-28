@@ -16,7 +16,7 @@ const P = await prose("components.DeploymentControls");
 const LABEL: Record<RolloutAction, string> = {
   promote: "Promote",
   "promote-full": "Promote full",
-  abort: "Abort",
+  abort: "Emergency rollback",
   retry: "Retry",
 };
 

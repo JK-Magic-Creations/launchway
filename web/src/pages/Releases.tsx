@@ -201,7 +201,7 @@ export function ReleasePage({ project, version }: { project: string; version: st
         <dl className="rel-dl">
           <dt>Commit</dt><dd><span className="rel-sha">{r.sha}</span><ReleaseSignature repo={v.links?.hosted_repository} sha={r.sha} /></dd>
           <dt>Tag</dt><dd>{r.tag ? <><span className="rel-sha">{r.tag}</span> <SpanFaint>({r.tag_created ? "made by Launchway, annotated" : "adopted, annotated"})</SpanFaint><ReleaseSignature repo={v.links?.hosted_repository} sha={r.tag_object} /></> : "none yet; publishing makes it"}</dd>
-          <dt>Built by</dt><dd>{r.run_id ? <EntityLink kind="run" name={`Sortie #${r.run_number}`} id={r.run_id} /> : "no Sortie recorded"}</dd>
+          <dt>Built by</dt><dd>{r.run_id ? <EntityLink kind="run" name={`Flight #${r.run_number}`} id={r.run_id} /> : "no Flight recorded"}</dd>
           <dt>Image digests</dt><dd>{r.digests.length === 0 ? P.t8 : <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>{r.digests.map((d) => <li key={d.digest} className="rel-sha">{d.digest}</li>)}</ul>}</dd>
           <dt>Made</dt><dd>{r.created_by} {ago(r.created_at, now)} <SpanFaint>({clock(r.created_at)})</SpanFaint></dd>
           {r.published_at ? <><dt>Published</dt><dd>{r.published_by} {ago(r.published_at, now)} <SpanFaint>({clock(r.published_at)})</SpanFaint></dd></> : null}
@@ -229,7 +229,7 @@ export function ReleasePage({ project, version }: { project: string; version: st
         {v.promotions.length === 0 ? <p className="rel-hint" style={{ padding: "14px 16px" }}>It has not been promoted yet.</p> : (
           <div className="rel-table-wrap"><table className="rel-table">
             <caption className="visually-hidden">Promotions of this release</caption>
-            <thead><tr><ThCol>Airfield</ThCol><ThCol>Result</ThCol><ThCol>By</ThCol><ThCol>When</ThCol><ThCol>Sortie</ThCol><ThCol>Override</ThCol></tr></thead>
+            <thead><tr><ThCol>Environment</ThCol><ThCol>Result</ThCol><ThCol>By</ThCol><ThCol>When</ThCol><ThCol>Flight</ThCol><ThCol>Override</ThCol></tr></thead>
             <tbody>{v.promotions.map((p) => (
               <tr key={p.id}><td>{p.airfield}</td><td>{p.state}{p.detail ? ` (${p.detail})` : ""}</td><td>{p.requested_by}</td><td title={clock(p.requested_at)}>{ago(p.requested_at, now)}</td>
                 <td>{p.run_id ? <EntityLink kind="run" name={`#${p.run_number}`} id={p.run_id} /> : "none"}</td><td>{p.override ? `${p.override} (${p.overridden})` : "none"}</td></tr>
@@ -295,7 +295,7 @@ function AssetsSheet({ v, onChanged }: { v: ReleaseView; onChanged: () => void }
     setBusy(false);
   };
   return (
-    <Sheet title="Cargo and images">
+    <Sheet title="Artifacts and images">
       {r.latest && <p className="rel-hint" style={{ padding: "14px 16px 0" }}>{P.t14}<SpanMono style={{ overflowWrap: "anywhere" }}>{releasesApi.downloadUrl(r.project, "latest", "FILE")}</SpanMono> to get a file by name.</p>}
       {assets.length === 0 ? <p className="rel-hint" style={{ padding: "14px 16px" }}>{P.t15}</p> : (
         <div className="rel-table-wrap"><table className="rel-table rel-assets">
@@ -306,7 +306,7 @@ function AssetsSheet({ v, onChanged }: { v: ReleaseView; onChanged: () => void }
               <td>{a.kind === "file" ? <a href={releasesApi.downloadUrl(r.project, r.version, a.name)} download>{a.name}</a> : a.name}</td>
               <td className="hide-narrow">{a.kind}</td><td className="n">{a.kind === "file" ? <>{size(a.size)}<br /><SpanFaintSmall>{a.downloads ?? 0} {a.downloads === 1 ? "download" : "downloads"}</SpanFaintSmall></> : ""}</td>
               <td className="rel-sha">{a.sha256 ?? a.digest ?? ""}{a.detail ? <SpanFaint> · {a.detail}</SpanFaint> : null}</td>
-              <td className="hide-narrow">{a.run_id ? <>Sortie #{a.run_number} at {a.source_sha?.slice(0, 8)}, added by {a.added_by}</> : <>uploaded by {a.added_by}</>}</td>
+              <td className="hide-narrow">{a.run_id ? <>Flight #{a.run_number} at {a.source_sha?.slice(0, 8)}, added by {a.added_by}</> : <>uploaded by {a.added_by}</>}</td>
               <td>
                 {a.kind === "file" && <a className="btn btn-sm" href={releasesApi.downloadUrl(r.project, r.version, a.name)} download>Download<SpanHidden> {a.name}</SpanHidden></a>}
                 {a.kind === "file" && r.state === "published" && <AssetQr release={r} asset={a} />}

@@ -35,7 +35,7 @@ const BundleVersion = 1
 const maxBundleLogBytes = 512 << 20
 
 // ErrBundleTooLarge says a Sortie's logs are more than a bundle takes.
-var ErrBundleTooLarge = errors.New("the Sortie's logs are larger than one bundle holds")
+var ErrBundleTooLarge = errors.New("the Flight's logs are larger than one bundle holds")
 
 const bundlePartSize = 8 << 20
 
@@ -572,7 +572,7 @@ func (e *Engine) CopyBundle(ctx context.Context, runID string, raw, audit bool, 
 		return err
 	}
 	if raw && !audit {
-		return fmt.Errorf("%w: the stored file holds the Logbook entries about the Sortie; ask for the lines instead", ErrInvalid)
+		return fmt.Errorf("%w: the stored file holds the audit log entries about the Flight; ask for the lines instead", ErrInvalid)
 	}
 	blobs, err := e.storeOrErr()
 	if err != nil {

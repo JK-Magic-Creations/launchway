@@ -1,18 +1,13 @@
 {
-  "comment": "The glossary of record as data. docs/reference/vocabulary.md is the page people read; this file is what the tools read: scripts/vocabulary-fix (the check and the fixer) and `make vocabulary`. Edit this file, then run `scripts/vocabulary-fix --docs` to rewrite the page's tables. Not legal advice: the safety notes live in the private research file.",
+  "comment": "The glossary of record as data. docs/reference/vocabulary.md is the page people read; this file is what the tools read: scripts/vocabulary-fix (the check and the fixer) and `make vocabulary`. The word table is generated from internal/settings/vocabulary.go. Edit the rest of this file, then run `scripts/vocabulary-fix --docs` to rewrite the page's tables.",
   "version": 1,
   "rules": {
-    "people-read": "What a person reads (screens, documentation, command help and output, the `error` and `next` sentences, MCP descriptions, notices, chart comments) uses the product words. Screens and messages the server builds ask the terms system ({key}, terms().label) so a rename takes effect; documentation names the default word and, once per page that introduces a level, the plain word beside it. Never a hard-coded plain level name where the level is meant.",
-    "identifiers": "Stable identifiers (API JSON fields and paths, database tables and columns, configuration keys and kind names, command-line flags, metric names, event kinds, Go identifiers) cannot follow a renameable word. Each level has one neutral, permanent name: installation, organization, unit, project. They are documented as 'the API name of a Base' and are never themed.",
-    "ordinary-words": "Where an industry word is the accepted term it stays ordinary: pipeline, step, alert, branch, pull request, commit, secret, variable, template, library. Everything else Launchway names itself (runner, run, queue, deploy, environment, rollback, canary, registry, artifact and the rest of the table) uses the product word, with the plain word beside it where the word is introduced.",
-    "buttons": "A button for a delivery action uses the product verb: Launch (deploy), Return to base (rollback), Abort (emergency rollback). The plain word is in the button's accessible description and in the confirmation text. Elsewhere an ordinary verb on a button stays acceptable where a newcomer must understand it (Save, Cancel, Approve, Reject).",
-    "capitals": "Product words are capitalized as names, in pages as well as documents: Sortie, Station, Airfield, Launch, Tower, Radar. Level words (Base, Wing, Squadron, Flight) and feature words (Wingman, Preflight, Clearance, Logbook, Flight plan, Detachment, Payload) too. The business set reads as ordinary English: its words are lower case in the middle of a sentence, except the level words. 'launch line' stays lower case.",
-    "spelling": "American English: organization, color, behavior, license (noun and verb), initialize, customize.",
-    "disclaimer": "These are ordinary words used descriptively. Launchway is not affiliated with or endorsed by any military service.",
-    "levels-in-prose": "Where a level is meant, prose uses the default word (Base, Wing, Squadron, Flight), never the plain word: 'organization' for the second level, 'unit' or 'team' for the third, 'installation' for the top level. The plain word appears once where the vocabulary is introduced, on the vocabulary page, and in code font where a literal identifier is shown (`organization`, `--organization`, JSON fields). 'Installation' stays the ordinary word for a running Launchway deployment. 'organization' stays where it means the real-world company ('your organization's identity provider'); those uses are on the allow-list.",
-    "statuses": "A status is always shown with an icon and its plain word beside the themed one ('Airborne · running'); in the business set only the plain word. Never color alone.",
-    "no-combat": "Flying and ground operations only. No strike, target, kill, weapon or attack words and no real program, unit or rank names are product words.",
-    "stable-addresses": "Page addresses (URLs, routes), documentation file names, anchors, flags, API fields and enum values, JSON output, and stored role names never change with a word."
+    "people-read": "What a person reads (screens, documentation, command help and output, the `error` and `next` sentences, MCP descriptions, notices, chart comments) uses these words and no others. Screens and messages the server builds ask the terms system ({key}, terms().label) so a rename takes effect; documentation writes the word itself.",
+    "plain-words": "Launchway uses plain words everywhere (Project, Repository, Pipeline, Step, Environment, Runner, Runner pool, Artifacts, Policies, Library, Pipeline template, Step template, Site agent, Assistant, Audit log), except three theme words: Flight (one run of a pipeline), Launch (a deployment to an environment) and Clearance (an approval).",
+    "theme-words": "A theme word is used only where it reads naturally, and it is always paired with its plain meaning where it first appears: a subtitle, a tooltip or the page's first mention in the documentation (\"Flight #42, a pipeline run\"). Its plain meaning is also what the machine names say: API paths, CLI commands, pipeline keys, environment variables and database columns keep the plain forms (run, deploy, approval) and never change with a word.",
+    "retired-words": "The aviation words of the earlier vocabulary (Base, Wing, Squadron, Sortie, Airfield, Station, Ramp, Depot, Cargo, Standing orders, Hangar, Maneuver, Detachment, Wingman, Logbook, Holding pattern, Flight recorder, Flight school and the rest of the retired list in `retired`) are not used in text a person reads. The word Flight is not retired: it now means a run, where it once meant a repository.",
+    "identifiers": "Stable identifiers (API JSON fields and paths, database tables and columns, configuration keys and kind names, command-line flags, metric names, event kinds, Go identifiers) cannot follow a renameable word. Each level has one neutral, permanent name: installation, organization, unit, project. They are documented as 'the API name of a Project' and are never themed.",
+    "buttons": "A button for a delivery action uses the word's verb: Launch (deploy), Roll back, Emergency rollback. The plain meaning is in the button's accessible description and in the confirmation text. Elsewhere an ordinary verb on a button stays acceptable (Save, Cancel, Approve, Reject)."
   },
   "stableNames": {
     "today": [
@@ -75,7 +70,8 @@
       "_test.go",
       "web/src/test/",
       "/testdata/",
-      "docs/vocabulary.json"
+      "docs/vocabulary.json",
+      "web/node_modules"
     ],
     "generated": [
       "docs/reference/interface-parity.md",
@@ -90,7 +86,20 @@
       "web/src/shell/comingData.ts",
       "web/src/learn/links.ts"
     ],
-    "webDataModulesNote": "Modules of constant text whose accessors fill the words in (guideFor, comingFor, the Learn links): scripts/vocabulary-fix --web writes placeholders into their strings without wrapping them."
+    "webDataModulesNote": "Modules of constant text whose accessors fill the words in (guideFor, comingFor, the Learn links): scripts/vocabulary-fix --web writes placeholders into their strings without wrapping them.",
+    "retiredOnly": {
+      "go": [
+        "internal/**/*.go",
+        "sdk/**/*.go"
+      ],
+      "json": [
+        "web/src/prose/*.json"
+      ],
+      "yaml": [
+        "internal/starters/**/*.yaml",
+        "internal/standards/**/*.yaml"
+      ]
+    }
   },
   "checks": [
     {
@@ -112,60 +121,7 @@
       "id": "tenant",
       "severity": "error",
       "pattern": "(?<!multi-)(?<!multi)\\btenants?\\b",
-      "use": "the top level word ({installation}: Base) or 'customer'",
-      "fix": null
-    },
-    {
-      "id": "audit-log",
-      "severity": "error",
-      "pattern": "\\baudit logs?\\b",
-      "use": "the Logbook ({logbook}) or, in plain description, the audit trail",
-      "fix": "audit-trail"
-    },
-    {
-      "id": "detachment-synonym",
-      "severity": "error",
-      "pattern": "\\bdelegates?\\b|\\b(?:customer|remote|on-prem\\w*)[- ](?:side )?(?:agent|connector)s?\\b",
-      "use": "Detachment",
-      "fix": null
-    },
-    {
-      "id": "wingman-synonym",
-      "severity": "error",
-      "pattern": "\\b(?:copilot|co-pilot|chat-?bot)s?\\b",
-      "use": "the guide ({guide}: Wingman)",
-      "fix": null
-    },
-    {
-      "id": "assistant-in-screens",
-      "severity": "error",
-      "scope": [
-        "web",
-        "go"
-      ],
-      "pattern": "(?<!AI )\\bassistants?\\b",
-      "use": "the guide ({guide}: Wingman); 'assistant' stays only for a third-party AI assistant that connects through MCP",
-      "fix": null
-    },
-    {
-      "id": "hardcoded-product-word",
-      "severity": "error",
-      "scope": [
-        "web"
-      ],
-      "pattern": "(?<![{_])\\b(?:Wingmen|Wingman|Squadrons?|Preflight|Clearances?|Logbook|Flight plans?|Payloads?|No-go)\\b(?!\\})",
-      "caseSensitive": true,
-      "use": "the terms system: {guide}, {unit}, {preflight}, {clearance}, {logbook}, {flight_plan}, {payload}, {no_go}",
-      "fix": null
-    },
-    {
-      "id": "hardcoded-level-word",
-      "severity": "review",
-      "scope": [
-        "web"
-      ],
-      "pattern": "(?<!\\{)\\b(?:organi[sz]ations?|installations?)\\b(?!\\})",
-      "use": "the terms system when the level is meant ({organization}, {installation}); ordinary use (an organization's identity provider; installing software) may stay and goes on the allow list",
+      "use": "the top level word ({installation}: Organization) or 'customer'",
       "fix": null
     },
     {
@@ -176,30 +132,8 @@
         "docs"
       ],
       "pattern": "\\b(?:deploy|deployment|run|step)[- ]approvals?\\b|\\bapprovals? (?:step|gate)\\b",
-      "use": "clearance for the thing a person gives; approval stays for pull-request reviews and the step key",
+      "use": "Clearance for the thing a person gives; approval stays for pull-request reviews and the step key",
       "fix": null
-    },
-    {
-      "id": "template-ambiguity",
-      "severity": "review",
-      "scope": [
-        "docs",
-        "web"
-      ],
-      "pattern": "\\bpipeline templates?\\b",
-      "use": "flight plan (a whole ready-made pipeline) or step template (a reusable part)",
-      "fix": null
-    },
-    {
-      "id": "level-organization",
-      "severity": "error",
-      "scope": [
-        "docs",
-        "json"
-      ],
-      "pattern": "(?<!your )(?<!their )\\borgani[sz]ations?\\b",
-      "use": "Wing (the second level) or, for the real-world company, add the use to the allow-list",
-      "fix": "wing"
     },
     {
       "id": "level-unit",
@@ -209,8 +143,8 @@
         "json"
       ],
       "pattern": "(?<![\\w`-])(?:(?:a|an|the|its|their|that|this|another|each|every|per|one|any|no|other|own|whole|separate|hosted|customer's|operator's|operator’s|customer’s|or|of|at|in|and)|\\(a|\\(the) units?\\b(?! (?:of work|test|tests|file|below|runs the|as a service|applies)|[-\\w])|\\bUnits?\\b(?=\\.\\*\\*)",
-      "use": "Squadron (the third level)",
-      "fix": "squadron"
+      "use": "Project (the third level)",
+      "fix": "project"
     },
     {
       "id": "level-installation",
@@ -220,55 +154,8 @@
         "json"
       ],
       "pattern": "\\binstallation (?:settings?|level|defaults?)\\b|\\binstallation, (?:the )?organi[sz]ation\\b|\\bthe installation and the organi[sz]ation\\b",
-      "use": "Base (the top level); 'installation' stays for a running deployment",
-      "fix": "base"
-    },
-    {
-      "id": "level-lowercase",
-      "severity": "error",
-      "scope": [
-        "docs",
-        "json"
-      ],
-      "caseSensitive": true,
-      "pattern": "(?<=[a-z,] )(?:the|a|an|your|its|each|every|own|whole|that|this|one|another|between|into|of|operator's|customer's|hosted|separate|other) (?:wings?|squadrons?)\\b|\\b(?:the|your|its|each|every|own|whole|that|this|one|another|between|into|of|operator's|customer's|hosted|separate|other) base(?:s)?\\b(?! (?:image|images|branch|URL|directory|path|name|class|case|layer|domain|address|[0-9]|and))",
-      "use": "Base, Wing and Squadron are proper names: capitalize them",
-      "fix": "capitalize-level"
-    },
-    {
-      "id": "feature-lowercase",
-      "severity": "error",
-      "scope": [
-        "docs",
-        "json"
-      ],
-      "caseSensitive": true,
-      "pattern": "(?<=[a-z,;] )(?:wingmen|wingman|logbook|detachments?|flight plans?)\\b",
-      "use": "capitalize the product noun (Wingman, Logbook, Detachment, Flight plan)",
-      "fix": "capitalize-feature"
-    },
-    {
-      "id": "launch-line-capital",
-      "severity": "error",
-      "scope": [
-        "docs",
-        "json"
-      ],
-      "caseSensitive": true,
-      "pattern": "(?<=[a-z,;] )Launch line\\b",
-      "use": "launch line stays lower case",
-      "fix": "lowercase"
-    },
-    {
-      "id": "the-audit-trail",
-      "severity": "error",
-      "scope": [
-        "docs",
-        "json"
-      ],
-      "pattern": "\\bthe audit trail\\b",
-      "use": "the Logbook",
-      "fix": "logbook"
+      "use": "Organization (the top level); 'installation' stays for a running deployment",
+      "fix": "organization"
     },
     {
       "id": "team-as-level",
@@ -278,7 +165,7 @@
         "json"
       ],
       "pattern": "\\b(?:optional|the|each|per|another) teams?\\b",
-      "use": "Squadron when the third level is meant",
+      "use": "Project when the third level is meant",
       "fix": null
     },
     {
@@ -289,19 +176,28 @@
         "json"
       ],
       "pattern": "\\bwhole installation\\b|\\binstallation\\b(?= (?:is|has|chooses|calls))",
-      "use": "Base when the top level is meant",
+      "use": "Organization when the top level is meant",
       "fix": null
     },
     {
-      "id": "clearance-preflight-lowercase",
-      "severity": "review",
-      "scope": [
-        "docs",
-        "json"
-      ],
-      "caseSensitive": true,
-      "pattern": "(?<=[a-z,;] )(?:clearances?|preflight|payloads?)\\b",
-      "use": "capitalize when the product concept is meant (webhook payloads and CORS preflight are ordinary)",
+      "id": "audit-trail",
+      "severity": "error",
+      "pattern": "\\baudit trails?\\b",
+      "use": "the audit log ({logbook})",
+      "fix": "audit-log"
+    },
+    {
+      "id": "assistant-synonym",
+      "severity": "error",
+      "pattern": "\\b(?:copilot|co-pilot|chat-?bot)s?\\b",
+      "use": "the assistant ({guide})",
+      "fix": null
+    },
+    {
+      "id": "site-agent-synonym",
+      "severity": "error",
+      "pattern": "\\bdelegates?\\b|\\b(?:customer|remote|on-prem\\w*)[- ](?:side )?(?:agent|connector)s?\\b",
+      "use": "Site agent",
       "fix": null
     }
   ],
@@ -336,13 +232,13 @@
       {
         "key": "installation",
         "group": "levels",
-        "aviation": {
-          "one": "Base",
-          "many": "Bases"
+        "word": {
+          "one": "Organization",
+          "many": "Organizations"
         },
         "plain": {
-          "one": "Installation",
-          "many": "Installations"
+          "one": "Organization",
+          "many": "Organizations"
         },
         "meaning": "The whole installation, and every customer's own walled-off space on the hosted service: the top level.",
         "renameable": true,
@@ -351,75 +247,77 @@
           "workspace",
           "account",
           "instance",
-          "organization (for the top level)"
+          "Base (word retired)"
         ]
       },
       {
         "key": "organization",
         "group": "levels",
-        "aviation": {
-          "one": "Wing",
-          "many": "Wings"
+        "word": {
+          "one": "Group",
+          "many": "Groups"
         },
         "plain": {
-          "one": "Organization",
-          "many": "Organizations"
+          "one": "Group",
+          "many": "Groups"
         },
-        "meaning": "The group that owns the Squadrons: the second level.",
+        "meaning": "A set of Projects that share people and settings: the second level.",
         "renameable": true,
         "identifier": "organization (kind name today: organisation)",
         "mustNotBeCalled": [
           "org",
           "organisation",
           "company (in product text)",
-          "tenant"
+          "tenant",
+          "Wing (word retired)"
         ]
       },
       {
         "key": "unit",
         "group": "levels",
-        "aviation": {
-          "one": "Squadron",
-          "many": "Squadrons"
+        "word": {
+          "one": "Project",
+          "many": "Projects"
         },
         "plain": {
-          "one": "Team",
-          "many": "Teams"
+          "one": "Project",
+          "many": "Projects"
         },
-        "meaning": "A named folder of Flights with its own people, settings, measures and cards: the third level.",
+        "meaning": "A named folder of Repositories and pipelines with its own people, settings, measures and cards: the third level.",
         "renameable": true,
         "mustNotBeCalled": [
-          "Flight (word retired)",
-          "group",
+          "Squadron (word retired)",
+          "folder",
           "namespace",
           "workspace",
-          "team (when the default words are in effect)"
+          "team"
         ]
       },
       {
         "key": "project",
         "group": "levels",
-        "aviation": {
-          "one": "Flight",
-          "many": "Flights"
+        "word": {
+          "one": "Repository",
+          "many": "Repositories"
         },
         "plain": {
-          "one": "Codebase",
-          "many": "Codebases"
+          "one": "Repository",
+          "many": "Repositories"
         },
-        "meaning": "One repository and its pipelines: the fourth level.",
+        "meaning": "One repository and its pipelines: the fourth level. Its pipelines can be assigned to a Project.",
         "renameable": true,
         "mustNotBeCalled": [
-          "Flight (word retired)",
+          "Flight (that word now means a pipeline run)",
           "repo (as the level)",
-          "app (that is an application, a deployed thing)"
+          "app (that is an application, a deployed thing)",
+          "codebase"
         ]
       },
       {
         "key": "runner",
         "group": "work",
-        "aviation": {
-          "one": "Station"
+        "word": {
+          "one": "Runner"
         },
         "plain": {
           "one": "Runner"
@@ -427,7 +325,8 @@
         "meaning": "A machine or service that does the work of a pipeline's steps.",
         "renameable": true,
         "mustNotBeCalled": [
-          "agent (for a Station)",
+          "Station (word retired)",
+          "agent (for a runner)",
           "worker",
           "node"
         ]
@@ -435,33 +334,34 @@
       {
         "key": "runner_group",
         "group": "work",
-        "aviation": {
-          "one": "Ramp"
+        "word": {
+          "one": "Runner pool"
         },
         "plain": {
-          "one": "Ramp"
+          "one": "Runner pool"
         },
         "meaning": "A group of runners that share a purpose, such as every runner that can build images.",
         "renameable": true,
         "mustNotBeCalled": [
-          "Ramp (renamed Ramp)",
-          "Ramp (in text a person reads)",
+          "Ramp (word retired)",
+          "runner group",
           "fleet"
         ]
       },
       {
         "key": "run",
         "group": "work",
-        "aviation": {
-          "one": "Sortie",
-          "many": "Sorties"
+        "word": {
+          "one": "Flight",
+          "many": "Flights"
         },
         "plain": {
           "one": "Run"
         },
-        "meaning": "One execution of a pipeline, from the first step to the last.",
+        "meaning": "One execution of a pipeline, from the first step to the last. Written Flight #42, a pipeline run.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Sortie (word retired)",
           "build (for any run)",
           "job (for a whole run)",
           "execution"
@@ -470,67 +370,73 @@
       {
         "key": "queue",
         "group": "work",
-        "aviation": {
-          "one": "Holding pattern"
+        "word": {
+          "one": "Queue"
         },
         "plain": {
           "one": "Queue"
         },
-        "meaning": "Where runs wait until a runner or a slot is free, and the reason each one is waiting.",
+        "meaning": "Where flights wait until a runner or a slot is free, and the reason each one is waiting.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Holding pattern (word retired)",
           "backlog"
         ]
       },
       {
         "key": "run_log",
         "group": "work",
-        "aviation": {
-          "one": "Flight recorder"
+        "word": {
+          "one": "Logs",
+          "many": "Logs"
         },
         "plain": {
-          "one": "Run log"
+          "one": "Logs",
+          "many": "Logs"
         },
-        "meaning": "The recorded output of every step of a run, kept so you can read what happened.",
+        "meaning": "The recorded output of every step of a flight, kept so you can read what happened.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Flight recorder (word retired)",
           "console output"
         ]
       },
       {
         "key": "debrief",
         "group": "work",
-        "aviation": {
-          "one": "Debrief"
+        "word": {
+          "one": "Test report"
         },
         "plain": {
-          "one": "Run summary"
+          "one": "Test report"
         },
-        "meaning": "The report of a run's tests: what passed, what failed and why, which are flaky, and its exports.",
+        "meaning": "The report of a flight's tests: what passed, what failed and why, which are flaky, and its exports.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Debrief (word retired)",
           "post-mortem (for every run)"
         ]
       },
       {
         "key": "schedule",
         "group": "work",
-        "aviation": {
-          "one": "Patrol"
+        "word": {
+          "one": "Schedule"
         },
         "plain": {
-          "one": "Scheduled run"
+          "one": "Schedule"
         },
-        "meaning": "A run that starts by itself at set times, such as every night.",
+        "meaning": "A flight that starts by itself at set times, such as every night.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Patrol (word retired)",
           "cron job (in text a person reads)"
         ]
       },
       {
         "key": "deploy",
         "group": "delivery",
-        "aviation": {
+        "word": {
           "one": "Launch",
           "many": "Launches",
           "do": "launch",
@@ -544,7 +450,7 @@
           "did": "deployed",
           "doing": "deploying"
         },
-        "meaning": "Put a version of your software into an environment, such as testing or production.",
+        "meaning": "Put a version of your software into an environment, such as testing or production. A launch is a deployment.",
         "renameable": true,
         "mustNotBeCalled": [
           "release (for the act of putting live)",
@@ -554,8 +460,8 @@
       {
         "key": "environment",
         "group": "delivery",
-        "aviation": {
-          "one": "Airfield"
+        "word": {
+          "one": "Environment"
         },
         "plain": {
           "one": "Environment"
@@ -563,6 +469,7 @@
         "meaning": "A place your software runs, such as development, testing or production.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Airfield (word retired)",
           "stage (for a place)",
           "target"
         ]
@@ -570,12 +477,12 @@
       {
         "key": "rollback",
         "group": "delivery",
-        "aviation": {
-          "one": "Return to base",
-          "many": "Returns to base",
-          "do": "return to base",
-          "did": "returned to base",
-          "doing": "returning to base"
+        "word": {
+          "one": "Rollback",
+          "many": "Rollbacks",
+          "do": "roll back",
+          "did": "rolled back",
+          "doing": "rolling back"
         },
         "plain": {
           "one": "Rollback",
@@ -584,9 +491,10 @@
           "did": "rolled back",
           "doing": "rolling back"
         },
-        "meaning": "Go back to the previous working version after a deploy.",
+        "meaning": "Go back to the previous working version after a launch.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Return to base (word retired)",
           "revert (for a deployment)",
           "undo"
         ]
@@ -594,12 +502,12 @@
       {
         "key": "emergency_rollback",
         "group": "delivery",
-        "aviation": {
-          "one": "Abort",
-          "many": "Aborts",
-          "do": "abort",
-          "did": "aborted",
-          "doing": "aborting"
+        "word": {
+          "one": "Emergency rollback",
+          "many": "Emergency rollbacks",
+          "do": "roll back immediately",
+          "did": "rolled back immediately",
+          "doing": "rolling back immediately"
         },
         "plain": {
           "one": "Emergency rollback",
@@ -611,6 +519,7 @@
         "meaning": "Go back at once, skipping the checks and waits, when production is hurt.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Abort (word retired)",
           "panic button",
           "kill (for a deployment)"
         ]
@@ -618,8 +527,8 @@
       {
         "key": "canary",
         "group": "delivery",
-        "aviation": {
-          "one": "Pathfinder"
+        "word": {
+          "one": "Canary"
         },
         "plain": {
           "one": "Canary"
@@ -627,34 +536,36 @@
         "meaning": "A small first share of traffic or machines that gets the new version before everyone, to catch problems early.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Pathfinder (word retired)",
           "test group"
         ]
       },
       {
         "key": "post_deploy_watch",
         "group": "delivery",
-        "aviation": {
-          "one": "Overwatch"
+        "word": {
+          "one": "Post-launch watch"
         },
         "plain": {
-          "one": "Post-deploy watch"
+          "one": "Post-launch watch"
         },
-        "meaning": "The time after a deploy when Launchway keeps watching health signals and can go back by itself.",
+        "meaning": "The time after a launch when Launchway keeps watching health signals and can go back by itself.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Overwatch (word retired)",
           "soak (for the watch)"
         ]
       },
       {
         "key": "toggle",
         "group": "delivery",
-        "aviation": {
-          "one": "Switch"
+        "word": {
+          "one": "Feature toggle"
         },
         "plain": {
           "one": "Feature toggle"
         },
-        "meaning": "A setting that turns a feature on or off without a new deploy.",
+        "meaning": "A setting that turns a feature on or off without a new launch.",
         "renameable": true,
         "mustNotBeCalled": [
           "feature flag (in text a person reads)"
@@ -663,8 +574,8 @@
       {
         "key": "kill_switch",
         "group": "delivery",
-        "aviation": {
-          "one": "Master switch"
+        "word": {
+          "one": "Kill switch"
         },
         "plain": {
           "one": "Kill switch"
@@ -672,14 +583,15 @@
         "meaning": "A switch that turns a feature off for everyone at once.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Master switch (word retired)",
           "kill (for the act)"
         ]
       },
       {
         "key": "release_unit",
         "group": "delivery",
-        "aviation": {
-          "one": "Formation"
+        "word": {
+          "one": "Release group"
         },
         "plain": {
           "one": "Release group"
@@ -687,21 +599,23 @@
         "meaning": "Several things that are released together and move as one.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Formation (word retired)",
           "bundle"
         ]
       },
       {
         "key": "preflight",
         "group": "delivery",
-        "aviation": {
-          "one": "Preflight"
+        "word": {
+          "one": "Checks"
         },
         "plain": {
           "one": "Checks"
         },
-        "meaning": "The checks made before a run, a merge or a deploy.",
+        "meaning": "The checks made before a flight, a merge or a launch.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Preflight (word retired)",
           "pre-checks",
           "gate checks"
         ]
@@ -709,7 +623,7 @@
       {
         "key": "checklist",
         "group": "delivery",
-        "aviation": {
+        "word": {
           "one": "Checklist"
         },
         "plain": {
@@ -724,13 +638,13 @@
       {
         "key": "clearance",
         "group": "delivery",
-        "aviation": {
+        "word": {
           "one": "Clearance"
         },
         "plain": {
           "one": "Approval"
         },
-        "meaning": "A person decides whether a change may go on, by saying Go or No-go.",
+        "meaning": "A person decides whether a change may go on, by approving or rejecting it. A clearance is an approval.",
         "renameable": true,
         "mustNotBeCalled": [
           "sign-off",
@@ -740,27 +654,31 @@
       {
         "key": "go",
         "group": "delivery",
-        "aviation": {
-          "one": "Go"
+        "word": {
+          "one": "Approve"
         },
         "plain": {
           "one": "Approve"
         },
-        "meaning": "The recorded answer that lets the run continue. The button says Approve in both sets.",
-        "renameable": true
+        "meaning": "The recorded answer that lets the flight continue.",
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Go (word retired)"
+        ]
       },
       {
         "key": "no_go",
         "group": "delivery",
-        "aviation": {
-          "one": "No-go"
+        "word": {
+          "one": "Reject"
         },
         "plain": {
           "one": "Reject"
         },
-        "meaning": "The recorded answer that fails the step. The button says Reject in both sets.",
+        "meaning": "The recorded answer that fails the step.",
         "renameable": true,
         "mustNotBeCalled": [
+          "No-go (word retired)",
           "nogo",
           "no go",
           "NoGo"
@@ -769,8 +687,8 @@
       {
         "key": "hold",
         "group": "delivery",
-        "aviation": {
-          "one": "Hold"
+        "word": {
+          "one": "Freeze"
         },
         "plain": {
           "one": "Freeze"
@@ -778,22 +696,24 @@
         "meaning": "A time when changes may not go out.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Hold (word retired)",
           "blackout",
-          "code freeze (use freeze in the plain set)"
+          "code freeze"
         ]
       },
       {
         "key": "flight_plan",
         "group": "delivery",
-        "aviation": {
-          "one": "Flight plan"
+        "word": {
+          "one": "Pipeline template"
         },
         "plain": {
           "one": "Pipeline template"
         },
-        "meaning": "A complete, ready-made pipeline for a kind of Flight, with a few things to fill in.",
+        "meaning": "A complete, ready-made pipeline for a kind of repository, with a few things to fill in.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Flight plan (word retired)",
           "blueprint",
           "boilerplate"
         ]
@@ -801,8 +721,8 @@
       {
         "key": "maneuver",
         "group": "delivery",
-        "aviation": {
-          "one": "Maneuver"
+        "word": {
+          "one": "Step template"
         },
         "plain": {
           "one": "Step template"
@@ -810,6 +730,7 @@
         "meaning": "A reusable step, or a few steps, that a pipeline uses by name: build an image, deliver to an environment.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Maneuver (word retired)",
           "macro",
           "action (that is another product's word)",
           "module"
@@ -818,15 +739,16 @@
       {
         "key": "hangar",
         "group": "delivery",
-        "aviation": {
-          "one": "Hangar"
+        "word": {
+          "one": "Library"
         },
         "plain": {
-          "one": "Template library"
+          "one": "Library"
         },
-        "meaning": "The library of Flight plans and Maneuvers that ships with Launchway, and the page that shows it.",
+        "meaning": "The library of pipeline templates and step templates that ships with Launchway, and the page that shows it.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Hangar (word retired)",
           "marketplace",
           "store"
         ]
@@ -834,8 +756,8 @@
       {
         "key": "payload",
         "group": "delivery",
-        "aviation": {
-          "one": "Payload"
+        "word": {
+          "one": "Contents"
         },
         "plain": {
           "one": "Contents"
@@ -850,35 +772,39 @@
       {
         "key": "in_flight",
         "group": "delivery",
-        "aviation": {
-          "one": "In flight"
+        "word": {
+          "one": "In progress"
         },
         "plain": {
           "one": "In progress"
         },
         "meaning": "A change on its way to production.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "In flight (word retired)"
+        ]
       },
       {
         "key": "launch_line",
         "group": "delivery",
-        "aviation": {
-          "one": "Launch line"
+        "word": {
+          "one": "Delivery path"
         },
         "plain": {
-          "one": "Launch line"
+          "one": "Delivery path"
         },
-        "meaning": "The path a change travels, from commit to production. Named after the product, so the same in both sets.",
+        "meaning": "The path a change travels, from commit to production.",
         "renameable": true,
         "mustNotBeCalled": [
-          "pipeline view (a pipeline is the definition; the launch line is the path of one change)"
+          "Launch line (word retired)",
+          "pipeline view (a pipeline is the definition; the delivery path is the path of one change)"
         ]
       },
       {
         "key": "home",
         "group": "platform",
-        "aviation": {
-          "one": "Tower"
+        "word": {
+          "one": "Home"
         },
         "plain": {
           "one": "Home"
@@ -886,14 +812,16 @@
         "meaning": "The first page: what needs you now, and a map of everything Launchway holds.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Tower (word retired)",
           "dashboard (for the first page)"
         ]
       },
       {
         "key": "monitoring",
         "group": "platform",
-        "aviation": {
-          "one": "Radar"
+        "word": {
+          "one": "Monitoring",
+          "many": "Monitoring"
         },
         "plain": {
           "one": "Monitoring",
@@ -902,44 +830,51 @@
         "meaning": "Health, metrics and the map of how services talk to each other.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Radar (word retired)",
           "observability (in screens)"
         ]
       },
       {
         "key": "notifications",
         "group": "platform",
-        "aviation": {
-          "one": "Comms",
-          "many": "Comms"
+        "word": {
+          "one": "Notifications",
+          "many": "Notifications"
         },
         "plain": {
           "one": "Notifications",
           "many": "Notifications"
         },
         "meaning": "Messages Launchway sends when something needs attention, and where they go.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Comms (word retired)"
+        ]
       },
       {
         "key": "registry",
         "group": "platform",
-        "aviation": {
-          "one": "Depot"
+        "word": {
+          "one": "Artifacts",
+          "many": "Artifacts"
         },
         "plain": {
-          "one": "Registry"
+          "one": "Artifacts",
+          "many": "Artifacts"
         },
-        "meaning": "Launchway's built-in store for container images and charts.",
+        "meaning": "Launchway's built-in store for container images, packages and charts.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Depot (word retired)",
+          "registry (in screens)",
           "repository (for the store)"
         ]
       },
       {
         "key": "artifact",
         "group": "platform",
-        "aviation": {
-          "one": "Cargo",
-          "many": "Cargo"
+        "word": {
+          "one": "Artifact"
         },
         "plain": {
           "one": "Artifact"
@@ -947,23 +882,25 @@
         "meaning": "A file or image a pipeline builds and keeps, such as a package or container image.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Cargo (word retired)",
           "build output"
         ]
       },
       {
         "key": "standards",
         "group": "platform",
-        "aviation": {
-          "one": "Standing orders",
-          "many": "Standing orders"
+        "word": {
+          "one": "Policies",
+          "many": "Policies"
         },
         "plain": {
-          "one": "Standards",
-          "many": "Standards"
+          "one": "Policies",
+          "many": "Policies"
         },
         "meaning": "The checks every repository gets without asking, and the gates that block a change that introduces a serious problem.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Standing orders (word retired)",
           "compliance rules",
           "default policy"
         ]
@@ -971,81 +908,95 @@
       {
         "key": "scan",
         "group": "platform",
-        "aviation": {
-          "one": "Inspection"
+        "word": {
+          "one": "Security scan"
         },
         "plain": {
           "one": "Security scan"
         },
-        "meaning": "The stage Standing orders add to every run: the security checks, then one verdict on what the change introduces.",
+        "meaning": "The stage the policies add to every flight: the security checks, then one verdict on what the change introduces.",
         "renameable": true,
         "mustNotBeCalled": [
+          "Inspection (word retired)",
           "scan job"
         ]
       },
       {
         "key": "dependency_updates",
         "group": "platform",
-        "aviation": {
-          "one": "Maintenance",
-          "many": "Maintenance"
+        "word": {
+          "one": "Dependency updates",
+          "many": "Dependency updates"
         },
         "plain": {
           "one": "Dependency updates",
           "many": "Dependency updates"
         },
-        "meaning": "Proposed updates to the libraries a Flight uses, opened as pull requests.",
-        "renameable": true
+        "meaning": "Proposed updates to the libraries a repository uses, opened as pull requests.",
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Maintenance (word retired)"
+        ]
       },
       {
         "key": "chaos_test",
         "group": "platform",
-        "aviation": {
-          "one": "Drill"
+        "word": {
+          "one": "Chaos test"
         },
         "plain": {
           "one": "Chaos test"
         },
         "meaning": "A planned failure, such as stopping a service, to prove the system recovers.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Drill (word retired)"
+        ]
       },
       {
         "key": "learn",
         "group": "platform",
-        "aviation": {
-          "one": "Flight school"
+        "word": {
+          "one": "Learn"
         },
         "plain": {
           "one": "Learn"
         },
         "meaning": "Short lessons that teach Launchway by doing.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Flight school (word retired)"
+        ]
       },
       {
         "key": "first_run",
         "group": "platform",
-        "aviation": {
-          "one": "In-processing"
+        "word": {
+          "one": "Setup"
         },
         "plain": {
           "one": "Setup"
         },
         "meaning": "The guided setup the first time Launchway starts.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "In-processing (word retired)"
+        ]
       },
       {
         "key": "guide",
         "group": "platform",
-        "aviation": {
-          "one": "Wingman"
+        "word": {
+          "one": "Assistant"
         },
         "plain": {
-          "one": "Guide"
+          "one": "Assistant"
         },
         "meaning": "The helper panel beside every page: where you are and what you can do next.",
         "renameable": true,
         "mustNotBeCalled": [
-          "assistant",
+          "Wingman (word retired)",
+          "guide",
           "copilot",
           "chatbot",
           "bot"
@@ -1054,106 +1005,146 @@
       {
         "key": "logbook",
         "group": "platform",
-        "aviation": {
-          "one": "Logbook"
+        "word": {
+          "one": "Audit log"
         },
         "plain": {
-          "one": "Audit trail"
+          "one": "Audit log"
         },
         "meaning": "The append-only record of who did what, and when.",
         "renameable": true,
         "mustNotBeCalled": [
-          "audit log"
+          "Logbook (word retired)",
+          "audit trail"
+        ]
+      },
+      {
+        "key": "site_agent",
+        "group": "platform",
+        "word": {
+          "one": "Site agent"
+        },
+        "plain": {
+          "one": "Site agent"
+        },
+        "meaning": "The small program Launchway runs inside a customer's own network, so the customer's systems never open a port to it.",
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Detachment (word retired)",
+          "delegate",
+          "remote agent",
+          "connector"
         ]
       },
       {
         "key": "owner",
         "group": "roles",
-        "aviation": {
-          "one": "Commander"
+        "word": {
+          "one": "Owner"
         },
         "plain": {
           "one": "Owner"
         },
         "meaning": "Can do everything, including who may do what. Today the stored role is admin; there is no owner role.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Commander (word retired)"
+        ]
       },
       {
         "key": "approver",
         "group": "roles",
-        "aviation": {
-          "one": "Controller"
+        "word": {
+          "one": "Approver"
         },
         "plain": {
           "one": "Approver"
         },
         "meaning": "Decides whether a change may go on. Today the stored role is operator; there is no approver role yet.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Controller (word retired)"
+        ]
       },
       {
         "key": "developer",
         "group": "roles",
-        "aviation": {
-          "one": "Pilot"
+        "word": {
+          "one": "Developer"
         },
         "plain": {
           "one": "Developer"
         },
-        "meaning": "Writes code and starts runs. Today the stored role is operator; there is no developer role.",
-        "renameable": true
+        "meaning": "Writes code and starts flights. Today the stored role is operator; there is no developer role.",
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Pilot (word retired)"
+        ]
       },
       {
         "key": "viewer",
         "group": "roles",
-        "aviation": {
-          "one": "Observer"
+        "word": {
+          "one": "Viewer"
         },
         "plain": {
           "one": "Viewer"
         },
         "meaning": "Can read everything and change nothing. The stored role is viewer, as the word says.",
-        "renameable": true
+        "renameable": true,
+        "mustNotBeCalled": [
+          "Observer (word retired)"
+        ]
       },
       {
         "key": "queued",
         "group": "statuses",
-        "aviation": {
-          "one": "Holding"
+        "word": {
+          "one": "Queued"
         },
         "plain": {
           "one": "Queued"
         },
         "meaning": "Waiting for a runner or a free slot.",
-        "renameable": false
+        "renameable": false,
+        "mustNotBeCalled": [
+          "Holding (word retired)"
+        ]
       },
       {
         "key": "running",
         "group": "statuses",
-        "aviation": {
-          "one": "Airborne"
+        "word": {
+          "one": "Running"
         },
         "plain": {
           "one": "Running"
         },
         "meaning": "Working right now.",
-        "renameable": false
+        "renameable": false,
+        "mustNotBeCalled": [
+          "Airborne (word retired)"
+        ]
       },
       {
         "key": "succeeded",
         "group": "statuses",
-        "aviation": {
-          "one": "Mission complete"
+        "word": {
+          "one": "Succeeded"
         },
         "plain": {
           "one": "Succeeded"
         },
         "meaning": "Finished, and everything passed.",
-        "renameable": false
+        "renameable": false,
+        "mustNotBeCalled": [
+          "Mission complete (word retired)"
+        ]
       },
       {
         "key": "failed",
         "group": "statuses",
-        "aviation": {
+        "word": {
           "one": "Failed"
         },
         "plain": {
@@ -1165,31 +1156,37 @@
       {
         "key": "canceled",
         "group": "statuses",
-        "aviation": {
-          "one": "Scrubbed"
+        "word": {
+          "one": "Canceled"
         },
         "plain": {
           "one": "Canceled"
         },
         "meaning": "Stopped on purpose before it finished.",
-        "renameable": false
+        "renameable": false,
+        "mustNotBeCalled": [
+          "Scrubbed (word retired)"
+        ]
       },
       {
         "key": "rolled_back",
         "group": "statuses",
-        "aviation": {
-          "one": "Returned to base"
+        "word": {
+          "one": "Rolled back"
         },
         "plain": {
           "one": "Rolled back"
         },
         "meaning": "Went back to the previous version.",
-        "renameable": false
+        "renameable": false,
+        "mustNotBeCalled": [
+          "Returned to base (word retired)"
+        ]
       },
       {
         "key": "waiting",
         "group": "statuses",
-        "aviation": {
+        "word": {
           "one": "Waiting"
         },
         "plain": {
@@ -1201,52 +1198,6 @@
     ]
   },
   "superseded": [
-    {
-      "key": "runner_group",
-      "rules": [
-        {
-          "pattern": "\\brunner (?:groups?|pools?)\\b",
-          "to": "number",
-          "auto": true
-        },
-        {
-          "pattern": "\\bflight lines?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "runner",
-      "rules": [
-        {
-          "pattern": "\\brunners\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "\\brunner\\b(?!-)",
-          "to": "one",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Runner": "{Runner}",
-        "Runners": "{Runners}"
-      }
-    },
-    {
-      "key": "emergency_rollback",
-      "rules": [
-        {
-          "pattern": "\\bemergency rollbacks?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
     {
       "key": "run",
       "rules": [
@@ -1271,44 +1222,6 @@
         "Run": "{Run}",
         "Runs": "{Runs}"
       }
-    },
-    {
-      "key": "run_log",
-      "rules": [
-        {
-          "pattern": "\\brun logs?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "debrief",
-      "rules": [
-        {
-          "pattern": "\\brun summar(?:y|ies)\\b",
-          "to": "number",
-          "auto": true
-        },
-        {
-          "pattern": "\\btest reports?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "schedule",
-      "rules": [
-        {
-          "pattern": "\\bscheduled runs?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
     },
     {
       "key": "deploy",
@@ -1341,406 +1254,12 @@
       "labels": {
         "Deploy": "{Deploy:do}"
       }
-    },
-    {
-      "key": "environment",
-      "rules": [
-        {
-          "pattern": "(?<!\\b(?:test|build|runtime|execution|shell|local|container|CI|operating|virtual|python|node|sandbox|isolated|clean|process|your|own|host|calling|parent|current process) )\\benvironments\\b(?! variables?)",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "(?<!\\b(?:test|build|runtime|execution|shell|local|container|CI|operating|virtual|python|node|sandbox|isolated|clean|process|your|own|host|calling|parent|current process) )\\benvironment\\b(?! variables?)(?!-)",
-          "to": "one",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Environment": "{Environment}",
-        "Environments": "{Environments}"
-      }
-    },
-    {
-      "key": "rollback",
-      "rules": [
-        {
-          "pattern": "\\brollbacks\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "\\brollback\\b(?!-)",
-          "to": "one",
-          "auto": true
-        },
-        {
-          "pattern": "\\broll(?:s)? back\\b",
-          "to": "does_rb",
-          "auto": false,
-          "web": true
-        },
-        {
-          "pattern": "\\brolled back\\b",
-          "to": "did",
-          "auto": true
-        },
-        {
-          "pattern": "\\brolling back\\b",
-          "to": "doing",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Rollback": "{Rollback}",
-        "Rollbacks": "{Rollbacks}"
-      }
-    },
-    {
-      "key": "canary",
-      "rules": [
-        {
-          "pattern": "\\bcanaries\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "\\bcanary\\b",
-          "to": "one",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Canary": "{Canary}"
-      }
-    },
-    {
-      "key": "post_deploy_watch",
-      "rules": [
-        {
-          "pattern": "\\bpost-?deploy(?:ment)? watch(?:es)?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "toggle",
-      "rules": [
-        {
-          "pattern": "\\bfeature (?:toggles|flags)\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "\\bfeature (?:toggle|flag)\\b",
-          "to": "one",
-          "auto": true
-        },
-        {
-          "pattern": "\\btoggles?\\b",
-          "to": "number",
-          "auto": false
-        }
-      ],
-      "labels": {
-        "Toggles": "{Toggles}",
-        "Toggle": "{Toggle}"
-      }
-    },
-    {
-      "key": "kill_switch",
-      "rules": [
-        {
-          "pattern": "\\bkill switch(?:es)?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "queue",
-      "rules": [
-        {
-          "pattern": "(?<=\\b(?:the|a|an|in|on|your|its|each|every|per|this|that|run|build|job) )queues\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "(?<=\\b(?:the|a|an|in|on|your|its|each|every|per|this|that|run|build|job) )queue\\b(?!-)",
-          "to": "one",
-          "auto": true
-        },
-        {
-          "pattern": "\\bqueue[sd]?\\b|\\bqueueing\\b",
-          "to": "one",
-          "auto": false
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "registry",
-      "rules": [
-        {
-          "pattern": "(?<!\\b(?:container|image|OCI|Docker|Helm|npm|package|remote|external|upstream|private|public|Harbor|GHCR|chart|another|any|an|other|third-party|existing) )\\bregistries\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "(?<!\\b(?:container|image|OCI|Docker|Helm|npm|package|remote|external|upstream|private|public|Harbor|GHCR|chart|another|any|an|other|third-party|existing) )\\bregistry\\b",
-          "to": "one",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Registry": "{Registry}"
-      }
-    },
-    {
-      "key": "artifact",
-      "rules": [
-        {
-          "pattern": "\\bartifacts\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "\\bartifact\\b(?!-)",
-          "to": "one",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Artifact": "{Artifact}",
-        "Artifacts": "{Artifacts}"
-      }
-    },
-    {
-      "key": "standards",
-      "rules": [
-        {
-          "pattern": "(?<=\\b(?:the|your|our|team|project|default|own|these) )standards\\b",
-          "to": "many",
-          "auto": false
-        }
-      ],
-      "labels": {
-        "Standards": "{Standards}"
-      }
-    },
-    {
-      "key": "scan",
-      "rules": [
-        {
-          "pattern": "\\b(?:security|vulnerability) scans\\b",
-          "to": "many",
-          "auto": true
-        },
-        {
-          "pattern": "\\b(?:security|vulnerability) scan\\b",
-          "to": "one",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Security scan": "{Scan}"
-      }
-    },
-    {
-      "key": "dependency_updates",
-      "rules": [
-        {
-          "pattern": "\\bdependency updates?\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "chaos_test",
-      "rules": [
-        {
-          "pattern": "\\bchaos (?:tests?|testing|experiments?)\\b",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "home",
-      "rules": [
-        {
-          "pattern": "\\b(?:the )?home (?:page|screen)\\b",
-          "to": "one",
-          "auto": false
-        }
-      ],
-      "labels": {
-        "Home": "{Home}"
-      }
-    },
-    {
-      "key": "monitoring",
-      "rules": [
-        {
-          "pattern": "\\bnetwork view\\b",
-          "to": "one",
-          "auto": false
-        }
-      ],
-      "labels": {
-        "Monitoring": "{Monitoring}"
-      }
-    },
-    {
-      "key": "notifications",
-      "rules": [],
-      "labels": {
-        "Notifications": "{Notifications}"
-      }
-    },
-    {
-      "key": "learn",
-      "rules": [],
-      "labels": {
-        "Learn": "{Learn}"
-      }
-    },
-    {
-      "key": "first_run",
-      "rules": [
-        {
-          "pattern": "\\bfirst-run (?:setup|wizard)\\b|\\bsetup wizard\\b",
-          "to": "one",
-          "auto": false
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "release_unit",
-      "rules": [
-        {
-          "pattern": "\\brelease groups?\\b",
-          "to": "number",
-          "auto": false
-        }
-      ],
-      "labels": {}
-    },
-    {
-      "key": "owner",
-      "rules": [
-        {
-          "pattern": "\\b(?:owner|approver|developer|viewer) roles?\\b",
-          "to": "one",
-          "auto": false
-        }
-      ],
-      "labels": {
-        "Owner": "{Owner}",
-        "Approver": "{Approver}",
-        "Developer": "{Developer}",
-        "Viewer": "{Viewer}"
-      }
-    },
-    {
-      "key": "queued",
-      "rules": [],
-      "labels": {
-        "Queued": "",
-        "Running": "",
-        "Succeeded": "",
-        "Canceled": "",
-        "Rolled back": ""
-      }
-    },
-    {
-      "key": "maneuver",
-      "rules": [],
-      "labels": {
-        "Step template": "{Maneuver}"
-      }
-    },
-    {
-      "key": "hangar",
-      "rules": [],
-      "labels": {
-        "Template library": "{Hangar}"
-      }
-    },
-    {
-      "key": "project",
-      "rules": [
-        {
-          "pattern": "(?<!launchway )(?<!config (?:list|get|set|%s) )(?<!objects of a kind: )(?<!kind is one of )(?<!the kind: )(?<!home, pipelines, )(?<!\\|)\\bprojects?\\b(?!\\||:(?:NAME|OWNER|<name>)|=<name>| or runs|, libraries)",
-          "to": "number",
-          "auto": true
-        }
-      ],
-      "labels": {
-        "Project": "{Project}",
-        "Projects": "{Projects}"
-      }
     }
   ],
   "guard": {
-    "comment": "Words that must not appear in text a person reads except through the terms helper, as code, or on quality/vocabulary-allow.json. Each entry belongs to a key of `words`; every themed word must have an entry (check.mjs fails without one). rules[].to says which form of the themed word replaces the match when scripts/vocabulary-fix applies an auto rule to documentation: one, many, number (plural when the match ends in s), do, does, did, doing, does_rb. labels are single-word captions (a button, a heading, a menu item) that are flagged only when written exactly so in the web or Go sources.",
-    "denyAsProductWords": [
-      "strike",
-      "target",
-      "kill",
-      "weapon",
-      "bomb",
-      "missile",
-      "attack",
-      "assault",
-      "combat",
-      "raid",
-      "war",
-      "fire",
-      "shoot",
-      "gun",
-      "ammo"
-    ],
-    "realNames": [
-      "General",
-      "Colonel",
-      "Major",
-      "Captain",
-      "Lieutenant",
-      "Sergeant",
-      "Airman",
-      "Red Flag",
-      "Thunderbirds",
-      "Blue Angels",
-      "Top Gun",
-      "Strategic Air Command",
-      "NORAD",
-      "Air Force",
-      "USAF",
-      "Navy",
-      "Marine",
-      "Apollo",
-      "Gemini",
-      "Manhattan",
-      "Skunk Works",
-      "Maverick",
-      "Goose",
-      "Viper",
-      "Raptor",
-      "Predator",
-      "Reaper",
-      "Hornet",
-      "Eagle",
-      "Falcon",
-      "Warthog"
-    ],
+    "comment": "The retired aviation words (see `retired`) must not appear in text a person reads, except through the terms helper, as code, or on quality/vocabulary-allow.json. `superseded` names the plain words of the three theme words (run, deploy, clearance): a person reads Flight and Launch, and the plain meaning only beside it where the theme word is introduced. rules[].to says which form of the theme word replaces the match when scripts/vocabulary-fix applies an auto rule: one, many, number, do, does, did, doing, does_rb. labels are single-word captions flagged only when written exactly so in the web or Go sources.",
+    "denyAsProductWords": [],
+    "realNames": [],
     "guardedByChecks": [
       "preflight",
       "clearance",
@@ -1754,8 +1273,653 @@
       "logbook",
       "approver",
       "developer",
-      "viewer"
+      "viewer",
+      "site_agent"
     ],
     "guardedByChecksNote": "Words guarded by the older review rules in `checks` (and by what is in the table: the plain word is the set's own word) rather than by a `superseded` entry."
-  }
+  },
+  "retired": [
+    {
+      "id": "sortie-s",
+      "pattern": "\\bSortie\\b",
+      "to": "Flight",
+      "auto": true,
+      "name": true,
+      "use": "the word Flight (the retired aviation word is no longer used; docs/reference/vocabulary.md)",
+      "caseSensitive": true
+    },
+    {
+      "id": "sortie-p",
+      "pattern": "\\bSorties\\b",
+      "to": "Flights",
+      "auto": true,
+      "name": true,
+      "use": "the word Flights (the retired aviation word is no longer used; docs/reference/vocabulary.md)",
+      "caseSensitive": true
+    },
+    {
+      "id": "flight-plan-s",
+      "pattern": "\\bflight plan\\b",
+      "to": "pipeline template",
+      "auto": true,
+      "use": "the word pipeline template (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "flight-plan-p",
+      "pattern": "\\bflight plans\\b",
+      "to": "pipeline templates",
+      "auto": true,
+      "use": "the word pipeline templates (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "flight-recorder-s",
+      "pattern": "\\bflight recorder\\b",
+      "to": "logs",
+      "auto": true,
+      "use": "the word logs (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "flight-recorder-p",
+      "pattern": "\\bflight recorders\\b",
+      "to": "logs",
+      "auto": true,
+      "use": "the word logs (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "flight-school",
+      "pattern": "\\bflight school\\b",
+      "to": "Learn",
+      "auto": true,
+      "use": "the word Learn (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "flight-line-s",
+      "pattern": "\\bflight line\\b",
+      "to": "runner pool",
+      "auto": true,
+      "use": "the word runner pool (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "flight-line-p",
+      "pattern": "\\bflight lines\\b",
+      "to": "runner pools",
+      "auto": true,
+      "use": "the word runner pools (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "in-flight",
+      "pattern": "\\bin flight\\b",
+      "to": "in progress",
+      "auto": true,
+      "use": "the word in progress (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "holding-pattern-s",
+      "pattern": "\\bholding pattern\\b",
+      "to": "queue",
+      "auto": true,
+      "use": "the word queue (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "holding-pattern-p",
+      "pattern": "\\bholding patterns\\b",
+      "to": "queues",
+      "auto": true,
+      "use": "the word queues (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "standing-order-s",
+      "pattern": "\\bstanding order\\b",
+      "to": "policy",
+      "auto": true,
+      "use": "the word policy (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "standing-order-p",
+      "pattern": "\\bstanding orders\\b",
+      "to": "policies",
+      "auto": true,
+      "use": "the word policies (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "squadron-s",
+      "pattern": "\\bSquadron\\b",
+      "to": "Project",
+      "name": true,
+      "auto": true,
+      "use": "the word Project (the retired aviation word is no longer used; docs/reference/vocabulary.md)",
+      "caseSensitive": true
+    },
+    {
+      "id": "squadron-p",
+      "pattern": "\\bSquadrons\\b",
+      "to": "Projects",
+      "name": true,
+      "auto": true,
+      "use": "the word Projects (the retired aviation word is no longer used; docs/reference/vocabulary.md)",
+      "caseSensitive": true
+    },
+    {
+      "id": "airfield-s",
+      "pattern": "\\bAirfield\\b",
+      "to": "Environment",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Environment (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "airfield-p",
+      "pattern": "\\bAirfields\\b",
+      "to": "Environments",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Environments (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "station-s",
+      "pattern": "\\bStation\\b",
+      "to": "Runner",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Runner (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "station-p",
+      "pattern": "\\bStations\\b",
+      "to": "Runners",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Runners (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "ramp-s",
+      "pattern": "\\bRamp\\b",
+      "to": "Runner pool",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Runner pool (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "ramp-p",
+      "pattern": "\\bRamps\\b",
+      "to": "Runner pools",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Runner pools (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "depot-s",
+      "pattern": "\\bDepot\\b",
+      "to": "Artifacts",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Artifacts (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "depot-p",
+      "pattern": "\\bDepots\\b",
+      "to": "Artifacts",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Artifacts (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "cargo",
+      "pattern": "\\bCargo\\b",
+      "to": "Artifacts",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Artifacts (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "hangar-s",
+      "pattern": "\\bHangar\\b",
+      "to": "Library",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Library (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "hangar-p",
+      "pattern": "\\bHangars\\b",
+      "to": "Libraries",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Libraries (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "maneuver-s",
+      "pattern": "\\bManeuver\\b",
+      "to": "Step template",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Step template (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "maneuver-p",
+      "pattern": "\\bManeuvers\\b",
+      "to": "Step templates",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Step templates (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "detachment-s",
+      "pattern": "\\bDetachment\\b",
+      "to": "Site agent",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Site agent (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "detachment-p",
+      "pattern": "\\bDetachments\\b",
+      "to": "Site agents",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Site agents (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "wingman-s",
+      "pattern": "\\bWingman\\b",
+      "to": "Assistant",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Assistant (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "wingman-p",
+      "pattern": "\\bWingmen\\b",
+      "to": "Assistants",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Assistants (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "logbook-s",
+      "pattern": "\\bLogbook\\b",
+      "to": "Audit log",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Audit log (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "logbook-p",
+      "pattern": "\\bLogbooks\\b",
+      "to": "Audit logs",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Audit logs (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "tower",
+      "pattern": "\\bTower\\b",
+      "to": "Home",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Home (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "radar",
+      "pattern": "\\bRadar\\b",
+      "to": "Monitoring",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Monitoring (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "comms",
+      "pattern": "\\bComms\\b",
+      "to": "Notifications",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Notifications (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "wing-s",
+      "pattern": "\\bWing\\b",
+      "to": "Group",
+      "name": true,
+      "auto": true,
+      "use": "the word Group (the retired aviation word is no longer used; docs/reference/vocabulary.md)",
+      "caseSensitive": true
+    },
+    {
+      "id": "wing-p",
+      "pattern": "\\bWings\\b",
+      "to": "Groups",
+      "name": true,
+      "auto": true,
+      "use": "the word Groups (the retired aviation word is no longer used; docs/reference/vocabulary.md)",
+      "caseSensitive": true
+    },
+    {
+      "id": "base-s",
+      "pattern": "\\bBase\\b(?! (?:image|images|branch|URL|directory|path|name|class|case|layer|domain|address|[0-9]|and|64|commit|revision|ref))",
+      "to": "Organization",
+      "caseSensitive": true,
+      "name": true,
+      "auto": true,
+      "use": "the word Organization (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "base-p",
+      "pattern": "\\bBases\\b",
+      "to": "Organizations",
+      "caseSensitive": true,
+      "name": true,
+      "auto": true,
+      "use": "the word Organizations (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "debrief-s",
+      "pattern": "\\bDebrief\\b",
+      "to": "Test report",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Test report (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "debrief-p",
+      "pattern": "\\bDebriefs\\b",
+      "to": "Test reports",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Test reports (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "patrol-s",
+      "pattern": "\\bPatrol\\b",
+      "to": "Schedule",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Schedule (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "patrol-p",
+      "pattern": "\\bPatrols\\b",
+      "to": "Schedules",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Schedules (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "pathfinder",
+      "pattern": "\\bPathfinders?\\b",
+      "to": "Canary",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Canary (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "overwatch",
+      "pattern": "\\bOverwatch\\b",
+      "to": "Post-launch watch",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Post-launch watch (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "formation-s",
+      "pattern": "\\bFormation\\b",
+      "to": "Release group",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Release group (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "formation-p",
+      "pattern": "\\bFormations\\b",
+      "to": "Release groups",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Release groups (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "drill-s",
+      "pattern": "\\bDrill\\b",
+      "to": "Chaos test",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Chaos test (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "drill-p",
+      "pattern": "\\bDrills\\b",
+      "to": "Chaos tests",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Chaos tests (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "commander",
+      "pattern": "\\bCommander\\b",
+      "to": "Owner",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Owner (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "pilot-s",
+      "pattern": "\\bPilot\\b",
+      "to": "Developer",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Developer (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "pilot-p",
+      "pattern": "\\bPilots\\b",
+      "to": "Developers",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Developers (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "observer-s",
+      "pattern": "\\bObserver\\b",
+      "to": "Viewer",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Viewer (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "observer-p",
+      "pattern": "\\bObservers\\b",
+      "to": "Viewers",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Viewers (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "airborne",
+      "pattern": "\\bAirborne\\b",
+      "to": "Running",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Running (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "mission-complete",
+      "pattern": "\\bMission complete\\b",
+      "to": "Succeeded",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Succeeded (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "scrubbed",
+      "pattern": "\\bScrubbed\\b",
+      "to": "Canceled",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Canceled (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "return-to-base-did",
+      "pattern": "\\breturned to base\\b",
+      "to": "rolled back",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word rolled back (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "return-to-base-doing",
+      "pattern": "\\breturning to base\\b",
+      "to": "rolling back",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word rolling back (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "return-to-base-does",
+      "pattern": "\\breturns to base\\b",
+      "to": "rolls back",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word rolls back (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "return-to-base",
+      "pattern": "\\breturn to base\\b",
+      "to": "roll back",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word roll back (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "master-switch",
+      "pattern": "\\bmaster switch(?:es)?\\b",
+      "to": "kill switch",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word kill switch (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "inspection-s",
+      "pattern": "\\bInspection\\b",
+      "to": "Security scan",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Security scan (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "inspection-p",
+      "pattern": "\\bInspections\\b",
+      "to": "Security scans",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Security scans (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "in-processing",
+      "pattern": "\\bIn-processing\\b",
+      "to": "Setup",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word Setup (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "launch-line-s",
+      "pattern": "\\blaunch line\\b",
+      "to": "delivery path",
+      "auto": true,
+      "use": "the word delivery path (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "launch-line-p",
+      "pattern": "\\blaunch lines\\b",
+      "to": "delivery paths",
+      "auto": true,
+      "use": "the word delivery paths (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "no-go",
+      "pattern": "\\bNo-go\\b",
+      "to": "Reject",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Reject (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "preflight",
+      "pattern": "\\bPreflight\\b",
+      "to": "Checks",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Checks (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "run-summary",
+      "pattern": "\\brun summar(?:y|ies)\\b",
+      "to": "test report",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word test report (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "run-log-s",
+      "pattern": "\\brun log\\b",
+      "to": "log",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word log (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "run-log-p",
+      "pattern": "\\brun logs\\b",
+      "to": "logs",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word logs (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "runner-group",
+      "pattern": "\\brunner groups?\\b",
+      "to": "runner pool",
+      "caseInsensitive": true,
+      "auto": true,
+      "use": "the word runner pool (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "abort-button",
+      "pattern": "\\bAbort\\b",
+      "to": "Emergency rollback",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Emergency rollback (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "holding-status",
+      "pattern": "\\bHolding\\b(?! pattern)",
+      "to": "Queued",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Queued (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "controller-role",
+      "pattern": "\\bController\\b(?! (?:manager|runtime|pod|loop|node|-))",
+      "to": "Approver",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Approver (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "payload-product",
+      "pattern": "\\bPayload\\b",
+      "to": "Contents",
+      "caseSensitive": true,
+      "auto": false,
+      "use": "the word Contents (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    },
+    {
+      "id": "maintenance-product",
+      "pattern": "\\bMaintenance\\b",
+      "to": "Dependency updates",
+      "caseSensitive": true,
+      "auto": true,
+      "use": "the word Dependency updates (the retired aviation word is no longer used; docs/reference/vocabulary.md)"
+    }
+  ]
 }

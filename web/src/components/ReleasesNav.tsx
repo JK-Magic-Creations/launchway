@@ -4,7 +4,7 @@ const TABS = [
   { href: "/deployments/releases", label: "Releases" },
   { href: "/deployments/releases/matrix", label: "Where each release is" },
   { href: "/deployments/releases/calendar", label: "Calendar" },
-  { href: "/deployments/releases/formations", label: "Formations" },
+  { href: "/deployments/releases/formations", label: "Release groups" },
   { href: "/deployments/releases/report", label: "Report" },
 ];
 

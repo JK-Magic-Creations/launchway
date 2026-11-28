@@ -41,7 +41,7 @@ func (s *Service) WriteBackAuth(ctx context.Context, connection, path, branch, m
 	case "direct":
 		rules, err := p.Rules().List(ctx, repo)
 		if err == nil && protectedBranch(rules, branch) {
-			return PushAuth{}, fmt.Errorf("%w: %s on %s needs a pull request (required reviews or checks); set the Airfield's write_back mode to pull_request, which opens one", ErrProtected, branch, repo.Path)
+			return PushAuth{}, fmt.Errorf("%w: %s on %s needs a pull request (required reviews or checks); set the environment's write_back mode to pull_request, which opens one", ErrProtected, branch, repo.Path)
 		}
 	case "pull_request":
 		if !p.Capabilities().Has(forge.CapProposals) {

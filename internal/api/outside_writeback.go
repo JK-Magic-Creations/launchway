@@ -80,7 +80,7 @@ func (s *Server) mintOutsideWriteBack(ctx context.Context, job *engine.Job) {
 	wb, d := job.Deploy.WriteBack, job.Deploy
 	conn, path, _ := hosts.SplitRepo(wb.Repo)
 	if s.Hosts == nil {
-		wb.Error = "this Airfield writes back to a repository on an outside host, but this server has no connections to outside hosts"
+		wb.Error = "this environment writes back to a repository on an outside host, but this server has no connections to outside hosts"
 		return
 	}
 	push, err := s.Hosts.WriteBackAuth(ctx, conn, path, d.Branch, wb.Mode, wb.Merge)
@@ -107,7 +107,7 @@ func (s *Server) mintOutsideWriteBack(ctx context.Context, job *engine.Job) {
 func (s *Server) outsideDeployPull(w http.ResponseWriter, r *http.Request, handle, op string, number int, title, body string) {
 	c, err := s.verifyOutside(r.Context(), handle)
 	if err != nil || s.Hosts == nil || c.Mode != "pull_request" {
-		writeErr(w, http.StatusForbidden, "this write-back handle is not valid for a pull request (it is expired, or the Airfield does not write back by pull request)")
+		writeErr(w, http.StatusForbidden, "this write-back handle is not valid for a pull request (it is expired, or the environment does not write back by pull request)")
 		return
 	}
 	var out hosts.DeployPull

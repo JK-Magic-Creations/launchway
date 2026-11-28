@@ -24,7 +24,7 @@ const fleetUsage = `usage:
   launchway fleet run   --file F --step S --inventory I --release R [--image DIGEST_REF]
                         [--workspace DIR] [--secrets-config C] [--audit FILE] [--events FILE]
 
-A Station runs a deploy step's fleet: block against the hosts of an inventory file
+A runner runs a deploy step's fleet: block against the hosts of an inventory file
 (hosts: [{ name, address, user, host_key, service, member, group }]). probe reads what
 the environment allows and says what it would do, changing nothing. run does it: drains
 each host, changes it, checks it, admits it, and returns every touched host to the
@@ -50,7 +50,7 @@ func parseFleetFlags(args []string) (*fleetOpts, error) {
 	fs := flag.NewFlagSet("fleet "+o.verb, flag.ExitOnError)
 	fs.StringVar(&o.file, "file", "", "pipeline file (default .launchway/pipeline.yaml)")
 	fs.StringVar(&o.step, "step", "", "the deploy step with a fleet: block")
-	fs.StringVar(&o.inventory, "inventory", "", "the inventory file of the Airfield's hosts")
+	fs.StringVar(&o.inventory, "inventory", "", "the inventory file of the environment's hosts")
 	fs.StringVar(&o.release, "release", "", "the release id (run)")
 	fs.StringVar(&o.image, "image", "", "the image by digest, name@sha256:..., for method bootc")
 	fs.StringVar(&o.workspace, "workspace", ".", "the directory the artifact path is relative to")
@@ -196,7 +196,7 @@ func runFleetPlan(ctx context.Context, o *fleetOpts, spec *pipeline.FleetSpec, f
 			ref = spec.Image.Literal
 		}
 		if ref == "" {
-			return errors.New("the image is not known: give --image name@sha256:... (an output of an earlier step is not available to a Station run by hand)")
+			return errors.New("the image is not known: give --image name@sha256:... (an output of an earlier step is not available to a runner run by hand)")
 		}
 		rep, err := f.BootcRoll(ctx, hosts, fleet.BootcSpec{Image: ref, MaxUnavailable: spec.MaxUnavailable, DrainMax: spec.Drain.D(), CheckWithin: 2 * time.Minute})
 		printReport(rep)

@@ -12,7 +12,7 @@ import (
 )
 
 type runUsageIn struct {
-	RunID string `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID string `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Step  string `json:"step,omitempty" jsonschema:"only this step"`
 }
 
@@ -39,7 +39,7 @@ func getRunUsage(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in run
 }
 
 func addRunUsageTool(srv *mcp.Server, c *mcpCall) {
-	addTool(srv, c, &mcp.Tool{Name: "get_run_usage", Annotations: readOnly("Get what a Sortie's steps used"),
-		Description: "What each step of a Sortie used (peak memory, peak CPU, CPU time) and was given, attempt by attempt, with where its numbers came from: declared in the pipeline file, learned from earlier Sorties, the installation's default, or raised after a kill for memory. Optionally one step."},
+	addTool(srv, c, &mcp.Tool{Name: "get_run_usage", Annotations: readOnly("Get what a Flight's steps used"),
+		Description: "What each step of a Flight used (peak memory, peak CPU, CPU time) and was given, attempt by attempt, with where its numbers came from: declared in the pipeline file, learned from earlier Flights, the installation's default, or raised after a kill for memory. Optionally one step."},
 		mcpCallTimeout, getRunUsage)
 }

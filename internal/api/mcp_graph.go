@@ -82,7 +82,7 @@ var graphReads = []graphRead{
 	{"search_graph", "Search the software graph", "/search", "Find nodes by part of a name or key (query), optionally of one kind. Only nodes this token may read are found."},
 	{"get_graph_node", "Get a graph node", "/node", "One node (ref) and the edges directly connected to it, each with the version constraint and resolved version, where the fact came from (source, commit) and how sure it is (declared, extracted or inferred)."},
 	{"graph_impact", "What a change affects", "/impact", "What is affected if a repository, package, component, base image, machine or platform (ref) changes: the downstream closure with the way to each thing (why), grouped by owner, with the deployments that run affected digests. Bounded by depth and nodes; truncated says when it is not the whole answer."},
-	{"graph_where_running", "Where is this running", "/where", "Where a repository, package, commit or image (ref) is running: the deployments it reaches, their Airfields, digests and versions, and whether the digest itself contains it (exact) or it is reached through a dependency."},
+	{"graph_where_running", "Where is this running", "/where", "Where a repository, package, commit or image (ref) is running: the deployments it reaches, their environments, digests and versions, and whether the digest itself contains it (exact) or it is reached through a dependency."},
 	{"graph_contents", "What is in this", "/contents", "What is in a deployment, image or component (ref): the images, base images, packages with the versions resolved, commits and repositories behind it."},
 	{"graph_path", "Path between two nodes", "/path", "How two nodes are connected (from, to): the shortest path with each edge, going with a change (affects) or against it (affected-by). No path is an empty answer, and a path through something this token may not read is not shown."},
 	{"graph_build_order", "Build order of repositories", "/order", "The order repositories must be built in, providers before consumers, in levels that can be built together. Dependencies between repositories hosted here are found from manifests (a module path or package name resolved to the repository that publishes it) and from base images another repository builds. Cycles are returned with the path; the user's overrides are listed and marked."},
@@ -172,7 +172,7 @@ func addGraphChangeTools(srv *mcp.Server, c *mcpCall) {
 			return out, err
 		})
 	for _, t := range []struct{ name, path, title, desc string }{
-		{"rescan_graph", "/api/v1/graph/rescan", "Read everything into the graph again", "Administrators only. Read every repository, Flight and the installation again into the software graph. Nothing is removed first. Audited."},
+		{"rescan_graph", "/api/v1/graph/rescan", "Read everything into the graph again", "Administrators only. Read every repository, Repository and the installation again into the software graph. Nothing is removed first. Audited."},
 		{"rebuild_graph", "/api/v1/graph/rebuild", "Rebuild the graph from scratch", "Administrators only. Clear the software graph and read everything again; the result equals what incremental updates built. The build-order overrides are kept. Audited."},
 	} {
 		addTool(srv, c, &mcp.Tool{Name: t.name, Annotations: changes(t.title, t.name == "rebuild_graph", true), Description: t.desc}, 10*time.Minute,

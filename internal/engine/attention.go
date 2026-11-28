@@ -290,11 +290,11 @@ func failedItem(in AttentionInput, r AttentionRun, older []AttentionRun) (Attent
 	}
 	it := AttentionItem{Key: "failed:" + r.ID, Kind: AttnFailed, Tone: "bad", Project: r.Project, Branch: r.Branch, PullRequest: r.PullRequest(),
 		RunID: r.ID, RunNumber: r.Number, Since: nz(r.FinishedAt, r.CreatedAt), Href: "/runs/" + r.ID, rank: 2,
-		Title: fmt.Sprintf("Sortie #%d of %s failed on %s", r.Number, r.Project, where), Do: "See what went wrong, then fix it or run it again."}
+		Title: fmt.Sprintf("Flight #%d of %s failed on %s", r.Number, r.Project, where), Do: "See what went wrong, then fix it or run it again."}
 	it.Why = strings.ToUpper(why[:1]) + why[1:] + "; nothing newer has run."
 	if row > 1 {
 		it.Title = fmt.Sprintf("%s has failed %d times in a row on %s", r.Project, row, where)
-		it.Why = fmt.Sprintf("The last %d Sorties failed and nothing newer is running; %s.", row, why)
+		it.Why = fmt.Sprintf("The last %d Flights failed and nothing newer is running; %s.", row, why)
 	}
 	if strings.Contains(why, "default branch") || strings.Contains(why, "protected") {
 		it.rank = 2
@@ -319,8 +319,8 @@ func stuckItem(in AttentionInput, r AttentionRun, queued, floor time.Duration, m
 		}
 		return AttentionItem{Key: "stuck:" + r.ID, Kind: AttnStuck, Tone: "warn", Project: r.Project, Branch: r.Branch, PullRequest: r.PullRequest(),
 			RunID: r.ID, RunNumber: r.Number, Since: r.CreatedAt, Href: "/runs/" + r.ID, rank: 5,
-			Title: fmt.Sprintf("Sortie #%d of %s has been queued for %s", r.Number, r.Project, human(age)),
-			Why:   "A Sortie normally starts within minutes. No runner has taken it.", Do: "Check that a runner with the right labels is online."}, true
+			Title: fmt.Sprintf("Flight #%d of %s has been queued for %s", r.Number, r.Project, human(age)),
+			Why:   "A Flight normally starts within minutes. No runner has taken it.", Do: "Check that a runner with the right labels is online."}, true
 	}
 	if r.StartedAt == 0 {
 		return AttentionItem{}, false
@@ -341,11 +341,11 @@ func stuckItem(in AttentionInput, r AttentionRun, queued, floor time.Duration, m
 	}
 	why := fmt.Sprintf("It has run for %s; the limit before it is called stuck is %s.", human(age), human(limit))
 	if usual > 0 {
-		why = fmt.Sprintf("It has run for %s; Sorties of %s usually take %s.", human(age), r.Project, human(usual))
+		why = fmt.Sprintf("It has run for %s; Flights of %s usually take %s.", human(age), r.Project, human(usual))
 	}
 	return AttentionItem{Key: "stuck:" + r.ID, Kind: AttnStuck, Tone: "warn", Project: r.Project, Branch: r.Branch, PullRequest: r.PullRequest(),
 		RunID: r.ID, RunNumber: r.Number, Since: r.StartedAt, Href: "/runs/" + r.ID, rank: 5,
-		Title: fmt.Sprintf("Sortie #%d of %s is taking far longer than usual", r.Number, r.Project), Why: why, Do: "Open it to see the step that is slow; cancel it if it is hung."}, true
+		Title: fmt.Sprintf("Flight #%d of %s is taking far longer than usual", r.Number, r.Project), Why: why, Do: "Open it to see the step that is slow; cancel it if it is hung."}, true
 }
 
 func human(d time.Duration) string {
@@ -405,7 +405,7 @@ func decisionNeeds(approvals []Approval) []AttentionItem {
 		}
 		out = append(out, AttentionItem{Key: "decision:" + a.RunID + "/" + a.StepID, Kind: AttnDecision, Tone: "warn", Project: a.Project,
 			Branch: a.Branch, PullRequest: a.PullRequest, RunID: a.RunID, RunNumber: a.RunNumber, Step: a.StepID,
-			Title: "Waiting for a decision: " + what, Why: fmt.Sprintf("Sortie #%d of %s is paused until someone says Go or No-go.", a.RunNumber, a.Project),
+			Title: "Waiting for a decision: " + what, Why: fmt.Sprintf("Flight #%d of %s is paused until someone approves or rejects it.", a.RunNumber, a.Project),
 			Do: "Review it and decide.", Since: a.WaitingSince, Href: "/runs/" + a.RunID + "?step=" + a.StepID, rank: 3})
 	}
 	return out

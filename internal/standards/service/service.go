@@ -165,7 +165,7 @@ func (s *Service) Inspect(ctx context.Context, req source.InspectRequest, p *pip
 		return p, "", nil
 	}
 	if SwitchedOff() {
-		return p, "Standing orders are switched off for this installation (" + OffEnv + "=off), so no Inspection was added.", nil
+		return p, "Policies are switched off for this installation (" + OffEnv + "=off), so no security scan was added.", nil
 	}
 	files, err := Files(ctx, req.GitDir, req.SHA)
 	if err != nil {
@@ -194,7 +194,7 @@ func (s *Service) Inspect(ctx context.Context, req source.InspectRequest, p *pip
 	if inj == nil || len(inj.Steps) == 0 {
 		return p, "", nil
 	}
-	note := fmt.Sprintf("Standing orders added an Inspection of %d checks (profile %s).", len(inj.Steps)-1, eff.ProfileVersion)
+	note := fmt.Sprintf("Policies added a security scan of %d checks (profile %s).", len(inj.Steps)-1, eff.ProfileVersion)
 	return q, note, nil
 }
 

@@ -130,7 +130,7 @@ func (a *Autoscaler) tickPool(ctx context.Context, p Pool, loads map[string]Load
 	cur, err := a.kube.Replicas(ctx, p.Kind, a.cfg.Namespace, p.Target)
 	if err != nil {
 		st.Error, st.Reason = err.Error(), "the replica count could not be read; nothing is changed"
-		a.warn(p, "could not read the replica count of the Station workload", err)
+		a.warn(p, "could not read the replica count of the runner workload", err)
 		return
 	}
 	st.Current, st.Desired = cur, cur
@@ -156,8 +156,8 @@ func (a *Autoscaler) tickPool(ctx context.Context, p Pool, loads map[string]Load
 		return
 	}
 	if err := a.kube.SetReplicas(ctx, p.Kind, a.cfg.Namespace, p.Target, d.Desired); err != nil {
-		st.Error, st.Reason = err.Error(), fmt.Sprintf("the change to %d Stations was refused: %v", d.Desired, err)
-		a.warn(p, "Kubernetes refused the change to the Station count; check the Role of the server's service account", err, "wanted", d.Desired)
+		st.Error, st.Reason = err.Error(), fmt.Sprintf("the change to %d runners was refused: %v", d.Desired, err)
+		a.warn(p, "Kubernetes refused the change to the runner count; check the Role of the server's service account", err, "wanted", d.Desired)
 		return
 	}
 	dir := "up"
@@ -166,7 +166,7 @@ func (a *Autoscaler) tickPool(ctx context.Context, p Pool, loads map[string]Load
 	}
 	metrics.StationScalings.Inc(p.Name, dir)
 	st.Current = d.Desired
-	a.log.Info("Station pool scaled", "pool", p.Name, "target", p.Target, "from", cur, "to", d.Desired, "queued", l.Queued, "busy", l.Busy)
+	a.log.Info("Runner pool scaled", "pool", p.Name, "target", p.Target, "from", cur, "to", d.Desired, "queued", l.Queued, "busy", l.Busy)
 }
 
 // warnEvery is the least time between two warnings about the same pool.

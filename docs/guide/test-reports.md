@@ -1,8 +1,8 @@
-# Debriefs (test reports) {#test-reports}
+# Test reports {#test-reports}
 
-The report of a Sortie's tests is the [Debrief](debrief.md).
+The report of a Flight's tests is the [test report](debrief.md).
 
-How Launchway reads test result files and coverage, and what the Tests tab and the Flight (codebase) Tests page show.
+How Launchway reads test result files and coverage, and what the Tests tab and the Repository Tests page show.
 
 A step can say which test result files it writes, and Launchway reads them when the step ends,
 **whether it passed or failed** (a failing test step is the case that matters), was canceled or
@@ -40,7 +40,7 @@ steps:
 ## Formats
 
 The format of each file is worked out from its content, never from its name. A file that is
-none of these is shown as such, with the reason ("reports/x.json: not a Debrief: ..."); it
+none of these is shown as such, with the reason ("reports/x.json: not a test report: ..."); it
 never fails the step. Every format was checked against output of the real tool, run in a
 container; those files are the test data in `internal/testreport/testdata/real` and
 `internal/coverage/testdata/real`.
@@ -51,13 +51,13 @@ container; those files are the test data in `internal/testreport/testdata/real` 
 | `go test -json` | Go | Go 1.27 | Results, panics, build failures, output |
 | Cucumber JSON | Karate, cucumber-js, Cucumber-JVM, SpecFlow and others | Karate 2.1.4 and 1.5.2, cucumber-js 13.3.0 | Features and scenarios, every step with its status and time, tags, doc strings and tables, embedded screenshots and text; Karate's HTTP calls as formatted requests and responses |
 | Karate JSON | Karate 1.x (`*.karate-json.txt`) and Karate 2's event stream (`karate-events.jsonl`) | Karate 1.5.2 and 2.1.4 | As Cucumber JSON |
-| Playwright JSON | Playwright's `json` reporter | Playwright 1.65.1 | Each test in each Flight (browser), retries and flaky tests, steps, screenshots, videos and traces, tags and annotations |
+| Playwright JSON | Playwright's `json` reporter | Playwright 1.65.1 | Each test in each Repository (browser), retries and flaky tests, steps, screenshots, videos and traces, tags and annotations |
 | mochawesome | Cypress and Mocha with mochawesome (merged or one file per spec) | mochawesome 8.1.1 with Cypress 16.3.0 | Suites, tests, errors with stack, screenshots named in the context |
 | CTRF | Reporters for Playwright, Jest, Vitest, Cypress, WebdriverIO, k6 and others (`ctrf-report.json`) | playwright-ctrf-json-reporter 0.2.0, jest-ctrf-json-reporter 0.2.0 | Tests, suites, retries and flaky, tags, browser, attachments, steps |
 | TestNG XML | TestNG (`testng-results.xml`) | TestNG 7.12.0 | Classes and methods, groups as tags, parameters, failed configuration methods |
 | NUnit 3 XML | NUnit (console or NunitXml.TestLogger) | NUnit 4.2.2 with NunitXml.TestLogger 8.1.0 | Fixtures and cases, categories as tags, properties, attachments, output |
 | xUnit.net v2 XML | xunit.console, XunitXml.TestLogger | xunit 2.9.2 with XunitXml.TestLogger 8.1.0 | Tests, traits (`Category` as tags), skip reasons, output |
-| TRX | `dotnet test --logger trx`, Visual Studio | .NET SDK 9.0.321 (xUnit and NUnit Flights) | Results and data-driven inner results, categories, output, result files as attachments |
+| TRX | `dotnet test --logger trx`, Visual Studio | .NET SDK 9.0.321 (xUnit and NUnit Repositories) | Results and data-driven inner results, categories, output, result files as attachments |
 | TAP 13/14 | `node --test --test-reporter=tap`, Bats, `prove`, many others | Node 24.22.3, Bats 1.14.0 | Tests and subtests, `# SKIP` and `# TODO`, YAML diagnostics as message and stack |
 | Robot Framework `output.xml` | Robot Framework 6 and 7 | Robot Framework 7.5.1 | Suites and tests, tags, every keyword as a step, failure messages, embedded screenshots |
 
@@ -130,8 +130,8 @@ dotnet:
 
 ## What you see
 
-- **The Tests tab** of a Sortie (run) shows the totals, a pass rate and a bar, then every result, failures
-  first. Results can be filtered by status, tag, suite and browser (or Playwright Flight),
+- **The Tests tab** of a Flight (run) shows the totals, a pass rate and a bar, then every result, failures
+  first. Results can be filtered by status, tag, suite and browser (or Playwright Repository),
   searched, sorted by time, and grouped by step, suite or browser. A strip compares the run with
   the previous run of the same branch: **new failures** (they passed then), **fixed** and **still
   failing**. Each result opens to its message and stack trace, captured output, properties, earlier
@@ -141,23 +141,23 @@ dotnet:
   `npx playwright show-trace`), text inline. Its history on the branch is a strip of its last
   results and a sparkline of its time. A test that failed and then passed on a retry, of the step
   or inside the tool, is **flaky**.
-- **A Flight's Tests page** shows a branch's totals, time and coverage over its last runs, the
+- **A Repository's Tests page** shows a branch's totals, time and coverage over its last runs, the
   tests that fail most, flaky tests (they passed and failed on the same commit, or passed only on a
   retry), the slowest, and each test's history.
-- A test is known by its suite, name and file, and its browser or Flight when it has one, so its
+- A test is known by its suite, name and file, and its browser or Repository when it has one, so its
   history follows it from run to run, separately in each browser.
 
 ## Attachments
 
 `reports.tests.attachments` names one directory. When the step ends, it is kept as the step's
-Cargo (artifact) `test-attachments` (whole or not at all, within `reports.max_attachment_files` and
+Artifacts `test-attachments` (whole or not at all, within `reports.max_attachment_files` and
 `max_attachment_mib`), and a report's attachment is shown only if it is one of those files: a path
 a report names, relative to the report or the workspace, or absolute inside the workspace, that
 leads outside the directory (`..`, `/etc/passwd`) is listed with the reason and never read.
 Symbolic links are never followed when the directory is kept, on any executor. Attachments that
 reports carry inside them (Cucumber and Karate embeddings, Playwright bodies) are kept by the
-server as the Cargo `test-embedded`, at most 5 MiB each and 20 MiB per report. Both count
-toward the Sortie's and Flight's Cargo limits and expire like other Cargo.
+server as the artifacts `test-embedded`, at most 5 MiB each and 20 MiB per report. Both count
+toward the Flight's and Repository's artifacts limits and expire like other artifacts.
 
 Attachments are served by what their content is, not what the report says it is: PNG, JPEG, GIF
 and WebP images, WebM and MP4 videos and plain text are shown inline; everything else (HTML, SVG,
@@ -183,11 +183,11 @@ reports:
 - **fail_under** fails a step that otherwise succeeded when its coverage is lower, saying so
   ("Coverage too low (fail_under): line coverage is 71.4% (25 of 35), under the 80% this step
   requires"); a step whose reports cannot be read fails it too. Such a failure is not retried.
-- **The Coverage tab** of a Sortie shows lines (or statements), branches and functions, how they
-  changed since the previous run of the branch and against the Flight's default branch, each
+- **The Coverage tab** of a Flight shows lines (or statements), branches and functions, how they
+  changed since the previous run of the branch and against the Repository's default branch, each
   step's coverage and threshold, and a table of packages and files with their change.
-  A Flight's Tests page shows the trend.
-- Stations (runners) collect coverage like Debriefs (`runner.reports.*` limits). A Station older than this
+  A Repository's Tests page shows the trend.
+- Runners collect coverage like test reports (`runner.reports.*` limits). A runner older than this
   feature is not given a step that declares coverage.
 
 ## HTML reports
@@ -200,8 +200,8 @@ reports:
 ```
 
 A step publishes a directory a tool generated: Playwright's or Karate's HTML report, an Allure
-site, coverage HTML. It is kept as the Cargo `report-<name>` (within `reports.max_html_files`
-and `max_html_mib`) and shown on the Sortie's **Reports** tab.
+site, coverage HTML. It is kept as the artifacts `report-<name>` (within `reports.max_html_files`
+and `max_html_mib`) and shown on the Flight's **Reports** tab.
 
 **The threat model.** A report's HTML and script come from whoever can push code, pull-request
 authors included. Launchway must not let that script act as the person looking at it: read their
@@ -209,7 +209,7 @@ runs, start runs, approve deployments, create tokens. So:
 
 - A report is served under `/hosted/<link>/`, where the link is signed by the servers, names one
   report and works for four hours. Those pages take no session: the link is the permission, and it
-  is given only to people who may see the Sortie. Anyone they pass it on to can read that report until
+  is given only to people who may see the Flight. Anyone they pass it on to can read that report until
   it expires, and nothing else.
 - Every file is served with a Content-Security-Policy `sandbox` without `allow-same-origin`, so the
   page runs in an opaque origin: it cannot read Launchway's cookies or storage, and the browser
@@ -240,7 +240,7 @@ the Reports tab: every attempt was blocked.
 
 ## API and command line
 
-Anyone who may see the Sortie or Flight:
+Anyone who may see the Flight or Repository:
 
 - `GET /api/v1/runs/{id}/tests` (summary, step by step),
   `GET /api/v1/runs/{id}/tests/cases?status=failed|passed|skipped|flaky&q=&step=&tag=&suite=&variant=&sort=failures|slowest|name&limit=&offset=`
@@ -255,7 +255,7 @@ Anyone who may see the Sortie or Flight:
 - `launchway runs tests <run> [--all | --status S] [--tag T]`, `launchway runs coverage <run> [--files]`
   and `launchway runs reports <run>`, each with `--json`.
 
-Debriefs carry `tests` totals.
+Test reports carry `tests` totals.
 
 ## What is kept, and limits
 
@@ -265,30 +265,30 @@ same transaction: messages cut to 2 KiB, traces to 8 KiB, captured output (only 
 failed) to its last 4 KiB, and steps, attachments and properties to at most 64 KiB a result and
 16 MiB an attempt (failing results first; a passing result's steps are the first thing left out).
 A step keeps at most 200 steps a result, 20 attachments, 20 tags and 20 properties. Launchway keeps
-runs forever (there is no Sortie retention yet), so individual results are bounded per Flight: when
-a Flight has more than `max_cases_per_project`, the oldest runs' results are removed first; their
-totals stay, and the Sortie says so. Coverage files are bounded the same way.
+runs forever (there is no Flight retention yet), so individual results are bounded per Repository: when
+a Repository has more than `max_cases_per_project`, the oldest runs' results are removed first; their
+totals stay, and the Flight says so. Coverage files are bounded the same way.
 
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
-| `tests.max_upload_mib` | server | 24 | MiB of report files accepted per step attempt; Stations are told and send no more |
-| `tests.max_cases_per_run` | server | 50000 | individual results one Sortie keeps; beyond it, only the totals |
-| `tests.max_cases_per_project` | server | 1000000 | individual results a Flight keeps; the oldest runs' go first |
+| `tests.max_upload_mib` | server | 24 | MiB of report files accepted per step attempt; runners are told and send no more |
+| `tests.max_cases_per_run` | server | 50000 | individual results one Flight keeps; beyond it, only the totals |
+| `tests.max_cases_per_project` | server | 1000000 | individual results a Repository keeps; the oldest runs' go first |
 | `tests.max_age_days` | server | 180 | how long individual results and per-test statistics are kept; older ones go whatever the count |
 | `reports.max_attachment_files` | server | 2000 | files a step's attachments directory may hold |
 | `reports.max_attachment_mib` | server | 512 | MiB a step's attachments directory may hold |
 | `reports.max_html_files` | server | 5000 | files one HTML report may hold |
 | `reports.max_html_mib` | server | 256 | MiB one HTML report may hold |
 | `reports.max_coverage_upload_mib` | server | 24 | MiB of coverage reports accepted per step attempt |
-| `reports.max_coverage_files_per_run` | server | 20000 | source files' coverage one Sortie keeps; beyond it, only the totals |
-| `reports.max_coverage_files_per_project` | server | 2000000 | source files' coverage a Flight keeps; the oldest runs' go first |
+| `reports.max_coverage_files_per_run` | server | 20000 | source files' coverage one Flight keeps; beyond it, only the totals |
+| `reports.max_coverage_files_per_project` | server | 2000000 | source files' coverage a Repository keeps; the oldest runs' go first |
 | `reports.origin` | server | unset | a separate origin that alone serves HTML reports |
-| `runner.reports.max_files` | Station | 100 | files collected per step attempt (the first, in name order), for tests and for coverage |
-| `runner.reports.max_file_mib` | Station | 64 | MiB read of one file (or of what is left of `max_total_mib`, if that is less); a larger one is cut, and what was read is still used. The Tests page and `runs tests` then say "the report was larger than the limit; N tests in the part that was kept", and a test that began in the cut-off part is missing, never marked as errored |
-| `runner.reports.max_total_mib` | Station | 20 | MiB read of all of an attempt's files |
+| `runner.reports.max_files` | Runner | 100 | files collected per step attempt (the first, in name order), for tests and for coverage |
+| `runner.reports.max_file_mib` | Runner | 64 | MiB read of one file (or of what is left of `max_total_mib`, if that is less); a larger one is cut, and what was read is still used. The Tests page and `runs tests` then say "the report was larger than the limit; N tests in the part that was kept", and a test that began in the cut-off part is missing, never marked as errored |
+| `runner.reports.max_total_mib` | Runner | 20 | MiB read of all of an attempt's files |
 
 With the Helm chart these are `config.tests.*`, `config.reports.*` (camel case, such as
 `maxHtmlMiB`) and `runner.reports.*` in the values, unset by default. A server older than the one
-that brought Debriefs cannot read a pipeline with `reports:`, and one older than schema 18
+that brought test reports cannot read a pipeline with `reports:`, and one older than schema 18
 cannot read `reports.tests.attachments`, `reports.coverage` or `reports.html`; use the keys once
 every server is upgraded (see [docs/development/migrations.md](../development/migrations.md)).

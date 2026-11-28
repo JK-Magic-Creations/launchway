@@ -40,7 +40,7 @@ func Capabilities() forge.Capabilities {
 		Workaround: "Nothing to do: Launchway polls the repository and its pull requests (this is the mode of every connection of this kind). To react faster than the poll, route the host's events to a service of yours that calls Launchway's API"}
 	c[forge.CapProposalRef] = forge.Declaration{Support: forge.None,
 		Reason:     "CodeCommit publishes no ref for a pull request's head; the head is the source branch, read from the pull request",
-		Workaround: "Nothing to do: Sorties for pull requests start from the commit the host names for the source branch"}
+		Workaround: "Nothing to do: Flights for pull requests start from the commit the host names for the source branch"}
 	c[forge.CapDrafts] = forge.Declaration{Support: forge.None,
 		Reason:     "CodeCommit pull requests have no draft state",
 		Workaround: "Open the pull request when it is ready, or keep the branch without a pull request until then"}
@@ -82,7 +82,7 @@ func Additions() []forge.Addition {
 	return []forge.Addition{
 		{Key: "approval_rules", Title: "Approval rules", What: "A pull request can need a number of approvals from named people or roles before it may be merged; the rules come from templates set on the host, and Launchway reads them and each pull request's approval states"},
 		{Key: "approval_rule_templates", Title: "Approval rule templates", What: "A template creates the same approval rule on every new pull request of the repositories it is associated with, for chosen destination branches; set up on the host"},
-		{Key: "pull_request_approval_state", Title: "Approval state", What: "Who approved or revoked their approval of the current revision of a pull request, read from the host and shown on the Flight"},
+		{Key: "pull_request_approval_state", Title: "Approval state", What: "Who approved or revoked their approval of the current revision of a pull request, read from the host and shown on the Repository"},
 		{Key: "iam_access", Title: "IAM access control", What: "Who may read, push, tag or merge is decided by IAM policy on the repository (and a role Launchway assumes for a short session), not by a token's scopes"},
 	}
 }

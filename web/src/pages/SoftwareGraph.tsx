@@ -320,7 +320,7 @@ function ImpactView({ focus }: { focus: string }) {
             <Sheet title="Running now, affected">
               <ScrollTable>
                 <caption className="sr-only">{P.t17}</caption>
-                <thead><tr><ThCol>Airfield</ThCol><ThCol>Deployment</ThCol><ThCol>Digest</ThCol><ThCol>Version</ThCol><ThCol>Why</ThCol></tr></thead>
+                <thead><tr><ThCol>Environment</ThCol><ThCol>Deployment</ThCol><ThCol>Digest</ThCol><ThCol>Version</ThCol><ThCol>Why</ThCol></tr></thead>
                 <tbody>{impact.deployments.map((d) => (
                   <tr key={d.deployment.key}><td>{d.airfield}</td><ThRow><Mono>{d.deployment.key}</Mono></ThRow><td><Mono>{(d.digest ?? "").replace("sha256:", "").slice(0, 12)}</Mono></td><td>{d.version}</td>
                     <td><details><summary>The way a change gets there</summary><WhyList steps={d.why} /></details></td></tr>
@@ -553,10 +553,10 @@ function RunningView({ focus }: { focus: string }) {
       <ErrorBox error={error} />
       {!where && !error && <p className="faint" role="status">Looking for where it runs…</p>}
       {where && (where.deployments.length === 0 ? <p className="faint" role="status"><Mono>{focus}</Mono> {P.t38}</p> : (
-        <Sheet title={`Running in ${where.airfields.length} ${where.airfields.length === 1 ? "Airfield" : "Airfields"}`}>
+        <Sheet title={`Running in ${where.airfields.length} ${where.airfields.length === 1 ? "environment" : "environments"}`}>
           <ScrollTable>
             <caption className="sr-only">Deployments that run {focus}</caption>
-            <thead><tr><ThCol>Airfield</ThCol><ThCol>Deployment</ThCol><ThCol>Digest</ThCol><ThCol>Version</ThCol><ThCol>How we know</ThCol></tr></thead>
+            <thead><tr><ThCol>Environment</ThCol><ThCol>Deployment</ThCol><ThCol>Digest</ThCol><ThCol>Version</ThCol><ThCol>How we know</ThCol></tr></thead>
             <tbody>{where.deployments.map((d) => (
               <tr key={d.deployment.key}><td>{d.airfield}</td><ThRow><Mono>{d.deployment.key}</Mono></ThRow><td><Mono>{(d.digest ?? "").replace("sha256:", "").slice(0, 12)}</Mono></td><td>{d.version}</td>
                 <td>{d.exact ? P.t39 : P.t40}<details><summary>The way</summary><WhyList steps={d.why} /></details></td></tr>

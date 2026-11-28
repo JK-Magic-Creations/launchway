@@ -16,7 +16,7 @@ flowchart LR
   Pe --> L["Launch"]
 ```
 
-Planned: every Sortie (run) shows these parts, each measured from the record, so a slow pipeline says why it is slow.
+Planned: every Flight (run) shows these parts, each measured from the record, so a slow pipeline says why it is slow.
 
 ## Only what a change can affect
 
@@ -35,14 +35,14 @@ Planned: Launchway works out the set from the software graph and from what each 
 
 ## A speed budget for every pipeline
 
-Planned: every pipeline has a budget. A slowdown is reported like a failing test and traced to the change that caused it. Tests are split across Stations by how long they take, and Stations and images are warm before a Sortie needs them.
+Planned: every pipeline has a budget. A slowdown is reported like a failing test and traced to the change that caused it. Tests are split across runners by how long they take, and runners and images are warm before a Flight needs them.
 
 ## Continuous deployment where the rules allow
 
-Planned: a merged change goes to production with no person in the way wherever every Standing order allows it, with Overwatch (the watch after a Launch) and automatic Return to base (rollback) as the safety. A Clearance (approval) that a level above requires stays. For each manual step that remains, Launchway gathers the evidence that would show whether it can go.
+Planned: a merged change goes to production with no person in the way wherever every policy allows it, with post-launch watch (the watch after a Launch) and automatic roll back (rollback) as the safety. A Clearance (approval) that a level above requires stays. For each manual step that remains, Launchway gathers the evidence that would show whether it can go.
 
 ## What it will not do
 
-Speed never wins over a result: a step is skipped or reused only when it cannot change the outcome, and a Sortie says when it cannot be sure.
+Speed never wins over a result: a step is skipped or reused only when it cannot change the outcome, and a Flight says when it cannot be sure.
 
 Go back to the [Roadmap](../public/roadmap.html).

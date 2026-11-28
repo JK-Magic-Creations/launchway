@@ -54,7 +54,7 @@ NAME is a dependency's name as the manifest writes it. Settings are the reposito
 .launchway/updates.yaml, read from the default branch only. Registries and vulnerability data come
 from the server's LAUNCHWAY_UPDATES_* settings; on a runner the same variables name the mirrors.
 Ecosystems available: Go modules, npm, Python, container images, workflow files. Coming: Maven and
-Gradle, Cargo, .NET, Helm charts, Terraform providers.
+Gradle, artifacts, .NET, Helm charts, Terraform providers.
 `
 
 func cmdDeps(args []string) error {

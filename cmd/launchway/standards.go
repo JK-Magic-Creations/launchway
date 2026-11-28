@@ -18,34 +18,34 @@ import (
 )
 
 const standardsUsage = `Usage:
-  launchway standards show FLIGHT [--json]        the Standing orders that apply to a repository: each check, its state,
+  launchway standards show REPOSITORY [--json]        the policies that apply to a repository: each check, its state,
                                                    where the value comes from, and what a lock above holds
   launchway standards show --level LEVEL [--scope NAME] [--json]
-                                                   the settings one level has (installation, organization, unit, Flight)
+                                                   the settings one level has (installation, organization, unit, Repository)
   launchway standards set --level LEVEL [--scope NAME] [KEY=VALUE ...] [--unset KEY ...] [--reason TEXT]
                                           [--lock KEY=REASON ...] [--unlock KEY ...]
                                                    change a level's settings; a level cannot weaken what a level above locked
-  launchway standards explain FLIGHT KEY          why a setting has the value it has: check ID, off, gate.fail_on, ...
+  launchway standards explain REPOSITORY KEY          why a setting has the value it has: check ID, off, gate.fail_on, ...
   launchway standards coverage [--level LEVEL] [--scope NAME] [--json]
                                                    which repositories have which checks in effect
   launchway standards profile [--json]             every check Launchway can run, with its tool, license and defaults
 
-KEY is a check (check.secrets=block, state off, advise or block), off=true (needs --reason: it switches Standing orders off for
+KEY is a check (check.secrets=block, state off, advise or block), off=true (needs --reason: it switches policies off for
 the level), gate.fail_on (critical, high, medium or low), gate.require_fix, gate.default_branch (advise or block),
 gate.incomplete (pass or fail), licenses.allow and licenses.deny (comma-separated names).
 Settings change in the interface or here; a repository may also keep .launchway/standards.yaml for its own.
 
-  launchway findings list FLIGHT [--status open|fixed|accepted|all] [--severity S,S] [--check ID] [--q TEXT] [--oldest] [--json]
+  launchway findings list REPOSITORY [--status open|fixed|accepted|all] [--severity S,S] [--check ID] [--q TEXT] [--oldest] [--json]
                                                    the findings the default branch has had: open, fixed or accepted
-  launchway findings show FLIGHT FINGERPRINT [--json]   one finding: what, where, why it matters, how to fix it
-  launchway findings accept FLIGHT FINGERPRINT --reason TEXT (--expires YYYY-MM-DD | --days N) [--false-positive]
-  launchway findings accept FLIGHT --path GLOB [--check ID] --reason TEXT (--expires YYYY-MM-DD | --days N) [--false-positive]
+  launchway findings show REPOSITORY FINGERPRINT [--json]   one finding: what, where, why it matters, how to fix it
+  launchway findings accept REPOSITORY FINGERPRINT --reason TEXT (--expires YYYY-MM-DD | --days N) [--false-positive]
+  launchway findings accept REPOSITORY --path GLOB [--check ID] --reason TEXT (--expires YYYY-MM-DD | --days N) [--false-positive]
                                                     the same decision for every open finding in a path (docs/**)
                                                    accept a risk or mark a false positive; it ends on the date and is recorded
-  launchway findings reopen FLIGHT FINGERPRINT    end a decision, so the finding counts again
-  launchway findings export FLIGHT [--format json|csv|sarif] [--status S] [-o FILE]
+  launchway findings reopen REPOSITORY FINGERPRINT    end a decision, so the finding counts again
+  launchway findings export REPOSITORY [--format json|csv|sarif] [--status S] [-o FILE]
   launchway findings inspect RUN [--standing new|existing|accepted] [--json]
-                                                   what the Inspection of a run found and its verdict
+                                                   what the security scan of a run found and its verdict
 `
 
 func cmdStandards(args []string) error {
@@ -108,8 +108,8 @@ type stdLevelScope struct{ level, scope string }
 
 func stdLevelFlags(fs *flag.FlagSet) *stdLevelScope {
 	l := &stdLevelScope{}
-	fs.StringVar(&l.level, "level", "", "installation, organization, unit or Flight")
-	fs.StringVar(&l.scope, "scope", "", "the unit's or Flight's name")
+	fs.StringVar(&l.level, "level", "", "installation, organization, unit or Repository")
+	fs.StringVar(&l.scope, "scope", "", "the unit's or Repository's name")
 	return l
 }
 
@@ -144,7 +144,7 @@ func (cl *client) standardsShow(args []string) error {
 		})
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway standards show FLIGHT | --level LEVEL [--scope NAME] [--json]")
+		return usageErr("launchway standards show REPOSITORY | --level LEVEL [--scope NAME] [--json]")
 	}
 	var p struct {
 		Effective standards.Effective `json:"effective"`
@@ -159,7 +159,7 @@ func (cl *client) standardsShow(args []string) error {
 }
 
 func printEffective(cl *client, project string, e standards.Effective, hasFile bool) {
-	fmt.Fprintf(cl.out, "Standing orders for %s (profile %s)\n", project, e.ProfileVersion)
+	fmt.Fprintf(cl.out, "Policies for %s (profile %s)\n", project, e.ProfileVersion)
 	if e.Off.V {
 		fmt.Fprintf(cl.out, "SWITCHED OFF by %s: %s\n", sourceWords(e.Off.From), e.OffReason)
 	}
@@ -267,7 +267,7 @@ func (cl *client) standardsExplain(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway standards explain FLIGHT KEY")
+		return usageErr("launchway standards explain REPOSITORY KEY")
 	}
 	var p struct {
 		Effective standards.Effective `json:"effective"`
@@ -364,7 +364,7 @@ func (cl *client) standardsCoverage(args []string) error {
 	}
 	return cl.print(out, *asJSON, func() {
 		tw := tabwriter.NewWriter(cl.out, 2, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "FLIGHT\tCHECKS IN EFFECT\tOPEN FINDINGS")
+		fmt.Fprintln(tw, "REPOSITORY\tCHECKS IN EFFECT\tOPEN FINDINGS")
 		for _, p := range out.Projects {
 			var on []string
 			for id, c := range p.Checks {
@@ -386,7 +386,7 @@ func (cl *client) standardsCoverage(args []string) error {
 func (cl *client) standardsSet(args []string) error {
 	fs := flag.NewFlagSet("standards set", flag.ContinueOnError)
 	ls := stdLevelFlags(fs)
-	reason := fs.String("reason", "", "why (needed to switch Standing orders off)")
+	reason := fs.String("reason", "", "why (needed to switch policies off)")
 	var unset, lock, unlock multi
 	fs.Var(&unset, "unset", "forget this level's value for a key; give it once for each key")
 	fs.Var(&lock, "lock", "lock KEY=REASON: nobody below this level may weaken it; give it once for each")
@@ -535,7 +535,7 @@ func (cl *client) findingsList(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway findings list FLIGHT [--status S] [--severity S] [--check ID] [--q TEXT] [--oldest] [--json]")
+		return usageErr("launchway findings list REPOSITORY [--status S] [--severity S] [--check ID] [--q TEXT] [--oldest] [--json]")
 	}
 	v := url.Values{"status": {*status}, "severity": {*sev}, "check": {*check}, "q": {*q}, "limit": {strconv.Itoa(*limit)}}
 	if *oldest {
@@ -581,7 +581,7 @@ func (cl *client) findingsShow(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway findings show FLIGHT FINGERPRINT [--json]")
+		return usageErr("launchway findings show REPOSITORY FINGERPRINT [--json]")
 	}
 	var f engine.TrackedFinding
 	if err := cl.call("GET", "/api/v1/projects/"+url.PathEscape(pos[0])+"/findings/"+url.PathEscape(pos[1]), nil, &f); err != nil {
@@ -635,7 +635,7 @@ func (cl *client) findingsAccept(args []string) error {
 		})
 	}
 	if len(pos) != 2 || *reason == "" || (*expires == "") == (*days == 0) {
-		return usageErr("launchway findings accept FLIGHT FINGERPRINT --reason TEXT (--expires YYYY-MM-DD | --days N) [--false-positive]")
+		return usageErr("launchway findings accept REPOSITORY FINGERPRINT --reason TEXT (--expires YYYY-MM-DD | --days N) [--false-positive]")
 	}
 	if *days > 0 {
 		*expires = time.Now().UTC().AddDate(0, 0, *days).Format(standards.DateFormat)
@@ -649,7 +649,7 @@ func (cl *client) findingsAccept(args []string) error {
 		return err
 	}
 	return cl.print(d, *asJSON, func() {
-		fmt.Fprintf(cl.out, "Recorded: %s until %s. It is in the audit trail with your reason, and it counts again after that date.\n", d.Status, time.UnixMilli(d.ExpiresAt).UTC().Format("2006-01-02"))
+		fmt.Fprintf(cl.out, "Recorded: %s until %s. It is in the audit log with your reason, and it counts again after that date.\n", d.Status, time.UnixMilli(d.ExpiresAt).UTC().Format("2006-01-02"))
 	})
 }
 
@@ -660,7 +660,7 @@ func (cl *client) findingsReopen(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway findings reopen FLIGHT FINGERPRINT")
+		return usageErr("launchway findings reopen REPOSITORY FINGERPRINT")
 	}
 	if err := cl.call("POST", "/api/v1/projects/"+url.PathEscape(pos[0])+"/findings/"+url.PathEscape(pos[1])+"/reopen", map[string]string{}, nil); err != nil {
 		return err
@@ -679,7 +679,7 @@ func (cl *client) findingsExport(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway findings export FLIGHT [--format json|csv|sarif] [--status S] [-o FILE]")
+		return usageErr("launchway findings export REPOSITORY [--format json|csv|sarif] [--status S] [-o FILE]")
 	}
 	var got struct {
 		Findings []engine.TrackedFinding `json:"findings"`
@@ -731,7 +731,7 @@ func (cl *client) findingsInspect(args []string) error {
 	}
 	return cl.print(in, *asJSON, func() {
 		if !in.Present {
-			fmt.Fprintln(cl.out, "This run has no Inspection (Standing orders were off or nothing applied when it was made).")
+			fmt.Fprintln(cl.out, "This run has no security scan (policies were off or nothing applied when it was made).")
 			return
 		}
 		verdict := "PASSED"

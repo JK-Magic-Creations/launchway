@@ -10,7 +10,7 @@ const schemaDebrief = 44
 
 func init() {
 	if len(migrations) != schemaDebrief-1 {
-		panic("the Debrief migration (44) must follow migrations 1 to 43")
+		panic("the test report migration (44) must follow migrations 1 to 43")
 	}
 	migrations = append(migrations, debriefMigration)
 }

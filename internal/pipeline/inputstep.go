@@ -152,7 +152,7 @@ func (ps *parser) parseInputStep(k, v *yaml.Node, at string) *Step {
 	}
 	for _, f := range s.Ask.Fields {
 		if f.OptionsFrom != nil && f.OptionsFrom.Source == SourceLookup {
-			ps.add(inputsNode, at+".inputs."+f.Name+".options_from", "a field of an input step cannot use a lookup step: the options come from git, the Depot, Airfields or Stations, or are listed")
+			ps.add(inputsNode, at+".inputs."+f.Name+".options_from", "a field of an input step cannot use a lookup step: the options come from git, the artifacts, environments or runners, or are listed")
 		}
 	}
 	if s.Ask.OnTimeout == OnTimeoutDefault {
@@ -263,7 +263,7 @@ func (ps *parser) checkLookups(p *Pipeline) {
 		for _, n := range s.Needs {
 			if lookups[n] {
 				ps.problems = append(ps.problems, Problem{Line: s.NeedsLine, Path: "steps." + s.ID + ".needs", Message: n +
-					" is a lookup step: it makes the options of a field and is never part of a Sortie, so nothing can need it"})
+					" is a lookup step: it makes the options of a field and is never part of a Flight, so nothing can need it"})
 			}
 		}
 	}

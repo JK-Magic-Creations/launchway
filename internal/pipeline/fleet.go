@@ -249,7 +249,7 @@ func (ps *parser) checkFleet(n *yaml.Node, at string, f *FleetSpec, s *Step) {
 		}
 	}
 	if f.SSH == nil || f.SSH.Key.Store == "" || f.SSH.Key.Key == "" {
-		ps.add(n, at+".ssh", "name the key the Station reaches hosts with, by reference, for example: ssh: { key: { store: vault, key: fleet/prod, field: private_key } }")
+		ps.add(n, at+".ssh", "name the key the runner reaches hosts with, by reference, for example: ssh: { key: { store: vault, key: fleet/prod, field: private_key } }")
 	}
 	ps.checkFleetTraffic(n, at, f)
 	ps.checkFleetPathfinder(n, at, f)
@@ -281,7 +281,7 @@ func (ps *parser) checkFleetPayload(n *yaml.Node, at string, f *FleetSpec) {
 		ps.add(n, at+".artifact", "artifact is for method systemd")
 	}
 	if f.Strategy == "pathfinder" {
-		ps.add(n, at+".strategy", "a Pathfinder for image hosts is not built yet; use rolling (hosts reboot in batches, drained first)")
+		ps.add(n, at+".strategy", "a canary for image hosts is not built yet; use rolling (hosts reboot in batches, drained first)")
 	}
 }
 
@@ -299,7 +299,7 @@ func (ps *parser) checkFleetTraffic(n *yaml.Node, at string, f *FleetSpec) {
 		}
 		if f.Strategy == "pathfinder" {
 			if u, err := url.Parse(f.Traffic.URL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-				ps.add(n, at+".traffic.url", "a Pathfinder verifies each step through the balancer's own address, for example: url: http://lb.example:8000")
+				ps.add(n, at+".traffic.url", "a canary verifies each step through the balancer's own address, for example: url: http://lb.example:8000")
 			}
 		}
 	}
@@ -315,7 +315,7 @@ func (ps *parser) checkFleetPathfinder(n *yaml.Node, at string, f *FleetSpec) {
 	p := f.Pathfinder
 	switch {
 	case f.Traffic == nil:
-		ps.add(n, at+".traffic", "a Pathfinder moves traffic by weights and needs a traffic provider")
+		ps.add(n, at+".traffic", "a canary moves traffic by weights and needs a traffic provider")
 	case p == nil:
 		ps.add(n, at+".pathfinder", "say the steps, for example: pathfinder: { steps: [10, 50, 100], bake: 30s }")
 	default:
@@ -334,7 +334,7 @@ func (ps *parser) checkFleetPathfinder(n *yaml.Node, at string, f *FleetSpec) {
 			ps.add(n, at+".pathfinder.steps", "at most %d steps", MaxPathfinderSteps)
 		}
 		if !fleetNameRe.MatchString(p.StableGroup) || !fleetNameRe.MatchString(p.NewGroup) || p.StableGroup == p.NewGroup {
-			ps.add(n, at+".pathfinder", "stable_group and new_group name two different groups of the Airfield's fleet")
+			ps.add(n, at+".pathfinder", "stable_group and new_group name two different groups of the environment's fleet")
 		}
 	}
 }

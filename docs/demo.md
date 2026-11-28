@@ -42,20 +42,20 @@ make run
    `v1` and `v2`), `../launchway-demo-lib-app` (an app that uses the library) and
    `../launchway-demo-plain` (a repository with no pipeline file). An existing one is left alone.
 3. Starts the server with `examples/local.yaml`, at **http://127.0.0.1:8080**. It keeps its data in
-   an SQLite database in `launchway-data/` in your clone, and runs steps on a built-in Station (runner).
-4. Watches four Flights (codebase): `demo-app`, `demo-lib-app`, `demo-plain` and Launchway itself.
+   an SQLite database in `launchway-data/` in your clone, and runs steps on a built-in runner.
+4. Watches four Repositories: `demo-app`, `demo-lib-app`, `demo-plain` and Launchway itself.
 
 There is no sign-in: the server listens only on 127.0.0.1, and every page says "No sign-in". Open
 the address in a browser, then try these:
 
-- **Flights, demo-app, Start a Sortie (run).** Pick `main`, keep the inputs, press *Start run*.
+- **Repositories, demo-app, Start a Flight (run).** Pick `main`, keep the inputs, press *Start run*.
 - **Watch it.** The steps appear as a graph and the logs stream in.
 - **Resume it.** `smoke-test` fails on its first attempt on purpose. Press *Resume from smoke-test*:
   only that step and the ones after it run again.
-- **Approve it.** The Sortie then waits before `deploy-dev`. Open **Waiting for a decision**, then the Sortie, and
-  give it **Go**.
+- **Approve it.** The Flight then waits before `deploy-dev`. Open **Waiting for a decision**, then the Flight, and
+  approve it.
 - **Run the feature branch.** Start a run of `feature/new-button`: a unit test fails and the
-  Inspection (security scan) finds one more problem, shown as new.
+  Security scan finds one more problem, shown as new.
 - **Use the library.** Start a run of `demo-lib-app`: the library's `release` template is drawn as
   one group.
 
@@ -76,7 +76,7 @@ rm -rf launchway-data ../launchway-demo ../launchway-demo-library ../launchway-d
 
 > [!NOTE]
 > A demo that runs only in containers, from the image `make image` builds, is not available yet.
-> The image holds the server and Git but no shell or container runtime, so its built-in Station
+> The image holds the server and Git but no shell or container runtime, so its built-in runner
 > cannot run the demo's steps. To try Launchway in a cluster, see
 > [Install on Kubernetes](howto/install-kubernetes.md).
 
@@ -84,29 +84,29 @@ rm -rf launchway-data ../launchway-demo ../launchway-demo-library ../launchway-d
 
 These screenshots come from a real server running the demo data of
 `scripts/docs-screenshots.sh` (see [Make the screenshots again](#make-the-screenshots-again)). The
-Flights, people and addresses in them are made up.
+Repositories, people and addresses in them are made up.
 
-A short silent recording of starting a Sortie and watching it finish is in
+A short silent recording of starting a Flight and watching it finish is in
 [start-a-run.webm](public/images/tour/start-a-run.webm).
 
 ### Home
 
-![Home for the user ana: three things need her, a failed demo-app run, and two Sorties waiting for a decision, then the changes on their way, each drawn as dots a change passes](images/tour/home-light.png)
+![Home for the user ana: three things need her, a failed demo-app run, and two Flights waiting for a decision, then the changes on their way, each drawn as dots a change passes](images/tour/home-light.png)
 
 What needs a person first, then every change on its way to your users, from commit to deployment.
 Open **Home** in the top bar.
 
 ### Repositories
 
-![The Code page listing five repositories: demo-app, docs-site, flight-api hosted by Launchway, payments-api and web-frontend, each with its default branch, its latest Sortie and recent results](images/tour/code-light.png)
+![The Code page listing five repositories: demo-app, docs-site, flight-api hosted by Launchway, payments-api and web-frontend, each with its default branch, its latest Flight and recent results](images/tour/code-light.png)
 
-Every repository the server watches or hosts, with its latest Sortie. Open **Code** in the top bar.
+Every repository the server watches or hosts, with its latest Flight. Open **Code** in the top bar.
 
 ### Pipelines
 
-![The Pipelines page: five pipelines, one stopped on its last Sortie, each with how it starts, its latest Sortie and how many finished Sorties passed](images/tour/pipelines-light.png)
+![The Pipelines page: five pipelines, one stopped on its last Flight, each with how it starts, its latest Flight and how many finished Flights passed](images/tour/pipelines-light.png)
 
-One line for each pipeline: how it starts, its latest Sortie and its recent pass rate. Open
+One line for each pipeline: how it starts, its latest Flight and its recent pass rate. Open
 **Pipelines** in the top bar.
 
 ### A pull request
@@ -117,60 +117,60 @@ A repository hosted by Launchway has pull requests, reviews and merge rules. The
 sentence why a change cannot merge yet, and lists the checks the pipeline ran. Open a repository
 from **Code**, then **Pull requests**.
 
-### Start a Sortie {#start-a-run}
+### Start a Flight {#start-a-run}
 
-![The Start a Sortie dialog for demo-app: a branch picker showing main and feature/new-button, and the pipeline's inputs scan (a choice) and alpine (a list of values)](images/tour/start-run-light.png)
+![The Start a Flight dialog for demo-app: a branch picker showing main and feature/new-button, and the pipeline's inputs scan (a choice) and alpine (a list of values)](images/tour/start-run-light.png)
 
 Choose a branch or tag, read straight from the repository, and fill in the pipeline's inputs.
-Press **Start a Sortie** on a repository's page.
+Press **Start a Flight** on a repository's page.
 
 ### A run as it happens
 
 ![A running web-frontend run: the graph of install, unit-tests, audit, e2e and bundle, the e2e step repeated for chromium, firefox and webkit, and the firefox log streaming below](images/tour/run-live-light.png)
 
 The graph shows each step's state, a repeated step shows one box per value, and logs stream live.
-Open any Sortie from **Activity**, then click a step.
+Open any Flight from **Activity**, then click a step.
 
-### A failed Sortie and Resume {#a-failed-run-and-resume}
+### A failed Flight and Resume {#a-failed-run-and-resume}
 
 ![A failed demo-app run: What went wrong, smoke-test failed with exit code 1, the last lines it wrote, and buttons to resume from the failed step or re-run from smoke-test](images/tour/run-failed-light.png)
 
-A failed Sortie says which step failed, why, and the last lines it wrote. **Resume this Sortie from the
+A failed Flight says which step failed, why, and the last lines it wrote. **Resume this Flight from the
 failed step** runs only that step and the ones after it, at the same commit.
 
-### Test results of a Sortie {#test-results-of-a-run}
+### Test results of a Flight {#test-results-of-a-run}
 
 ![The Tests tab of a failed web-frontend run: 22 tests, 19 passed, 2 failed, 1 skipped, marked 2 new failures and 1 flaky, with the first failure's details](images/tour/run-tests-light.png)
 
 Every JUnit or `go test -json` report the steps wrote, with new failures and flaky tests marked.
-Open a Sortie's **Tests** tab.
+Open a Flight's **Tests** tab.
 
-### Test history of a Flight {#test-history-of-a-project}
+### Test history of a Repository {#test-history-of-a-project}
 
-![Tests of web-frontend: results run by run as stacked bars, the time each Sortie's tests took, and lists of the tests failing most, flaky tests and the slowest tests](images/tour/project-tests-light.png)
+![Tests of web-frontend: results run by run as stacked bars, the time each Flight's tests took, and lists of the tests failing most, flaky tests and the slowest tests](images/tour/project-tests-light.png)
 
-How a branch's results move over its recent Sorties, and which tests fail most, are flaky or slow.
-Press **Tests** on a Flight.
+How a branch's results move over its recent Flights, and which tests fail most, are flaky or slow.
+Press **Tests** on a Repository.
 
 ### Security findings
 
 ![The Security tab of a demo-app run: 6 findings, 3 high, 2 medium and 1 low, from three scanners, listed with their rule, file and line](images/tour/run-security-light.png)
 
-Findings from any scanner that writes SARIF, by severity, compared with the branch's earlier Sorties.
-Open a Sortie's **Security** tab.
+Findings from any scanner that writes SARIF, by severity, compared with the branch's earlier Flights.
+Open a Flight's **Security** tab.
 
-### Cargo (artifacts) {#artifacts}
+### Artifacts {#artifacts}
 
-![The Cargo tab of a demo-app run: an SBOM, a report from each compat step and the build's binary, each with its size and how long it is kept](images/tour/run-artifacts-light.png)
+![The artifacts tab of a demo-app run: an SBOM, a report from each compat step and the build's binary, each with its size and how long it is kept](images/tour/run-artifacts-light.png)
 
 Files the steps kept, by step, with their size and how long they are kept, ready to download.
-Open a Sortie's **Cargo** tab.
+Open a Flight's **artifacts** tab.
 
 ### A shared library template
 
-![A payments-api run: the steps of the platform library's release template framed as one group named release, and the Sortie's header naming the library release platform@v2 and its commit](images/tour/library-run-light.png)
+![A payments-api run: the steps of the platform library's release template framed as one group named release, and the Flight's header naming the library release platform@v2 and its commit](images/tour/library-run-light.png)
 
-Steps that come from a library template are framed as one group, and the Sortie records the
+Steps that come from a library template are framed as one group, and the Flight records the
 library's commit. Open a payments-api run from **Runs**.
 
 ### The library
@@ -189,10 +189,10 @@ bar.
 
 ### Approvals
 
-![The Approvals page with two Sorties waiting: demo-app asking Deploy this build to dev? and payments-api asking Deploy this build?, each with the time left](images/tour/approvals-light.png)
+![The Approvals page with two Flights waiting: demo-app asking Deploy this build to dev? and payments-api asking Deploy this build?, each with the time left](images/tour/approvals-light.png)
 
-Every Sortie waiting for a person, with the question and how long is left. Open **Approvals**, then
-a row, to approve or reject in the Sortie.
+Every Flight waiting for a person, with the question and how long is left. Open **Approvals**, then
+a row, to approve or reject in the Flight.
 
 ### The pipeline editor
 
@@ -217,24 +217,24 @@ Open a pipeline and press **Try it without saving**, or **Pipelines**, then **Tr
 
 ### Components
 
-![The Components page searching for left-pad: 2 Flights use it, web-frontend at 1.1.3 and demo-app at 1.3.0, with every Sortie whose SBOM lists it](images/tour/components-light.png)
+![The Components page searching for left-pad: 2 Repositories use it, web-frontend at 1.1.3 and demo-app at 1.3.0, with every Flight whose SBOM lists it](images/tour/components-light.png)
 
-Find which Flights and runs use a component, from the SBOMs the Sorties made.
+Find which Repositories and runs use a component, from the SBOMs the Flights made.
 Open **Images**, then **Components**.
 
 ### Policy
 
-![The Policy page: two policies in report mode from the server's configuration, pinned-libraries and image-digests, their rules, recent verdicts of Sorties, and the waivers section](images/tour/policy-light.png)
+![The Policy page: two policies in report mode from the server's configuration, pinned-libraries and image-digests, their rules, recent verdicts of Flights, and the waivers section](images/tour/policy-light.png)
 
 The policies in force, where they come from, and their recent verdicts; the demo's are in report
 mode, so they warn but never block. Open **Settings**, then **Rules**.
 
-### Audit trail
+### Audit log {#audit-trail}
 
-![the Logbook: one row per change, such as run.start, run.draft and approval.approve, with the time, who, their address, the Flight and run, the outcome and a detail](images/tour/audit-light.png)
+![the audit log: one row per change, such as run.start, run.draft and approval.approve, with the time, who, their address, the Repository and run, the outcome and a detail](images/tour/audit-light.png)
 
 Every change made through the API, who made it and whether it was allowed. Admins open
-**Settings**, then **Audit trail**.
+**Settings**, then **Audit log**.
 
 ## Make the screenshots again
 
@@ -246,10 +246,10 @@ scripts/docs-screenshots.sh
 ```
 
 It runs `make all`, creates the demo repositories and a configuration in a temporary directory
-(`scripts/docs/seed-demo.sh`), starts a server and a Station named `build-1` on 127.0.0.1:18160,
+(`scripts/docs/seed-demo.sh`), starts a server and a runner named `build-1` on 127.0.0.1:18160,
 starts runs through the API, hosts a repository with a pull request, takes the screenshots with
 Playwright at 1440x900 and device scale 2 in light mode (`--dark` adds dark mode), and hides the
-server's path on this machine in what the pages show, makes them smaller, and stops the server and the Station. It needs what `make run` needs, plus
+server's path on this machine in what the pages show, makes them smaller, and stops the server and the runner. It needs what `make run` needs, plus
 Python 3 with Pillow, and a Chromium for Playwright in `~/.cache/ms-playwright` (or set
 `LAUNCHWAY_DOCS_CHROME`). With ffmpeg installed it also makes the recording. Set
 `LAUNCHWAY_DOCS_PORT` to use another port, pass `--no-build` to use the binary you have, and

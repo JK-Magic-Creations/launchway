@@ -66,6 +66,6 @@ export const outsideApi = {
 /** The words for a feature the host lacks, as a sentence per feature. */
 export const FEATURE_WORDS: Record<string, string> = {
   "releases.tags": "make a release tag", "releases.publish": "publish a release with files", "content.write": "commit a file or open a pull request for a Launch write-back",
-  "proposals.summary_comment": "post the one summary comment on a pull request", "results": "show a status for a Sortie", "land": "merge a pull request",
+  "proposals.summary_comment": "post the one summary comment on a pull request", "results": "show a status for a Flight", "land": "merge a pull request",
   "reviews": "submit a review", "rules": "change branch protection", "repositories.create": "create a repository", "proposals": "work with pull requests",
 };

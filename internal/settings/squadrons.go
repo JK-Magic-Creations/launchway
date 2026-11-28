@@ -21,7 +21,7 @@ import (
 func UnitNameProblem(name string) string {
 	switch {
 	case strings.TrimSpace(name) == "":
-		return "Give the Squadron a name."
+		return "Give the Project a name."
 	case name != strings.TrimSpace(name):
 		return "A name does not start or end with a space."
 	case len(name) > 100:
@@ -115,10 +115,10 @@ func (s *Service) planMoves(ctx context.Context, flights []string, to string, co
 		return nil, err
 	}
 	if len(flights) == 0 {
-		return nil, invalid(fmt.Errorf("choose at least one Flight to move"))
+		return nil, invalid(fmt.Errorf("choose at least one Repository to move"))
 	}
 	if len(flights) > 200 {
-		return nil, invalid(fmt.Errorf("move at most 200 Flights at once"))
+		return nil, invalid(fmt.Errorf("move at most 200 Repositories at once"))
 	}
 	_, objs, err := s.eng.ConfigSnapshot()
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *Service) planMoves(ctx context.Context, flights []string, to string, co
 		return nil, err
 	}
 	if to != "" && !unitExists(lay, to) && !coming[to] {
-		return nil, fmt.Errorf("%w: Squadron %s", engine.ErrNotFound, to)
+		return nil, fmt.Errorf("%w: Project %s", engine.ErrNotFound, to)
 	}
 	live := liveObjects(objs)
 	vars, err := s.Variables().Store.All(ctx)
@@ -145,7 +145,7 @@ func (s *Service) planMoves(ctx context.Context, flights []string, to string, co
 		seen[f] = true
 		from, ok := lay.ProjectUnit[f]
 		if !ok {
-			return nil, fmt.Errorf("%w: Flight %s", engine.ErrNotFound, f)
+			return nil, fmt.Errorf("%w: Repository %s", engine.ErrNotFound, f)
 		}
 		p := MovePlan{Flight: f, From: from, To: to, Stops: []MoveEffect{}, Starts: []MoveEffect{}, Variables: []MoveVariable{}, Secrets: []MoveSecret{}, Access: []MoveAccess{}, Reasons: []string{}}
 		if from == to {
@@ -174,9 +174,9 @@ func (s *Service) planMoves(ctx context.Context, flights []string, to string, co
 		for _, sc := range p.Secrets {
 			switch sc.Result {
 			case "different":
-				p.Reasons = append(p.Reasons, fmt.Sprintf("The secret store %q would answer from a different place: %s now, %s after the move. A reference to it would read another store's secrets. Give the new Squadron a store with the same definition, or change the reference, then move.", sc.Store, sc.Before, sc.After))
+				p.Reasons = append(p.Reasons, fmt.Sprintf("The secret store %q would answer from a different place: %s now, %s after the move. A reference to it would read another store's secrets. Give the new Project a store with the same definition, or change the reference, then move.", sc.Store, sc.Before, sc.After))
 			case "none":
-				p.Reasons = append(p.Reasons, fmt.Sprintf("The secret store %q is defined for the Flight now (%s) and would be defined nowhere after the move, so a reference to it would stop resolving.", sc.Store, sc.Before))
+				p.Reasons = append(p.Reasons, fmt.Sprintf("The secret store %q is defined for the Repository now (%s) and would be defined nowhere after the move, so a reference to it would stop resolving.", sc.Store, sc.Before))
 			}
 		}
 		p.Blocked = len(p.Reasons) > 0
@@ -250,9 +250,9 @@ func diffEntries(before, after []EffectiveEntry) (stops, starts []MoveEffect) {
 	}
 	words := func(e EffectiveEntry) string {
 		if e.Unit != "" {
-			return "defined for the Squadron " + e.Unit
+			return "defined for the Project " + e.Unit
 		}
-		return "defined for the Wing"
+		return "defined for the Group"
 	}
 	for _, e := range before {
 		if !has(after, e) {
@@ -348,12 +348,12 @@ func resolveStore(live []engine.ConfigObject, name, project, unit string) (where
 			continue
 		}
 		if o.Unit != "" {
-			return "the Squadron " + o.Unit, o.Spec
+			return "the Project " + o.Unit, o.Spec
 		}
 		wing = o
 	}
 	if wing != nil {
-		return "the Wing", wing.Spec
+		return "the Group", wing.Spec
 	}
 	return "nowhere", nil
 }
@@ -518,7 +518,7 @@ func (s *Service) moveFlights(ctx context.Context, actor string, flights []strin
 					}
 				}
 				if cur == nil {
-					return nil, fmt.Errorf("%w: Flight %s", engine.ErrNotFound, p.Flight)
+					return nil, fmt.Errorf("%w: Repository %s", engine.ErrNotFound, p.Flight)
 				}
 				changes = append(changes, Change{Kind: k, Name: p.Flight, Action: engine.ConfigUpdate, Unit: home, Spec: cur.Spec, IfVersion: cur.Version,
 					ManagedBy: engine.ManagedByAPI, Comment: clipComment(comment, p.From, home)})
@@ -591,21 +591,21 @@ func (s *Service) OrganizeApply(ctx context.Context, actor string, groups []Orga
 		}
 		if !unitExists(lay, g.Name) && !made[g.Name] {
 			spec, _ := json.Marshal(Unit{DisplayName: g.DisplayName, Description: g.Description})
-			creates = append(creates, Change{Kind: uk, Name: g.Name, Action: engine.ConfigUpdate, Spec: spec, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "made by Organize into Squadrons"})
+			creates = append(creates, Change{Kind: uk, Name: g.Name, Action: engine.ConfigUpdate, Spec: spec, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "made by Organize into Projects"})
 			made[g.Name] = true
 		}
 		for _, f := range g.Flights {
 			if _, dup := homes[f]; dup {
-				return nil, invalid(fmt.Errorf("the Flight %s is in two groups", f))
+				return nil, invalid(fmt.Errorf("the Repository %s is in two groups", f))
 			}
 			homes[f] = g.Name
 			flights = append(flights, f)
 		}
 	}
 	if len(flights) == 0 {
-		return nil, invalid(fmt.Errorf("no Flight was chosen"))
+		return nil, invalid(fmt.Errorf("no Repository was chosen"))
 	}
-	res, err := s.moveFlights(ctx, actor, flights, "", homes, "Organize into Squadrons", creates, nil, pipelineText)
+	res, err := s.moveFlights(ctx, actor, flights, "", homes, "Organize into Projects", creates, nil, pipelineText)
 	if err != nil {
 		return nil, err
 	}
@@ -648,7 +648,7 @@ func (s *Service) OrganizeUndo(ctx context.Context, actor string, homes map[stri
 				}
 			}
 			if !left {
-				removes = append(removes, Change{Kind: kindByName("unit"), Name: u, Action: engine.ConfigDelete, IfVersion: o.Version, ManagedBy: engine.ManagedByAPI, Comment: "undo of Organize into Squadrons"})
+				removes = append(removes, Change{Kind: kindByName("unit"), Name: u, Action: engine.ConfigDelete, IfVersion: o.Version, ManagedBy: engine.ManagedByAPI, Comment: "undo of Organize into Projects"})
 			}
 		}
 	}

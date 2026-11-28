@@ -177,7 +177,7 @@ func (k *Kubernetes) PlaceFiles(ctx context.Context, s Spec, files []PlacedFile,
 	if k.perStep() {
 		m, err := k.mirrorFor(s)
 		if err != nil {
-			return infra("preparing the run's workspace on the Station: %v", err)
+			return infra("preparing the run's workspace on the runner: %v", err)
 		}
 		var cacheFiles, wsFiles []PlacedFile
 		for _, f := range files {
@@ -190,7 +190,7 @@ func (k *Kubernetes) PlaceFiles(ctx context.Context, s Spec, files []PlacedFile,
 		if len(cacheFiles) > 0 { // a cache goes into the pod from the step's own directory, not from the workspace copy
 			sd := k.scratchDir(s)
 			if err := os.MkdirAll(sd, 0o750); err != nil {
-				return infra("preparing the step's caches on the Station: %v", err)
+				return infra("preparing the step's caches on the runner: %v", err)
 			}
 			if err := placeLocal(ctx, sd, cacheFiles); err != nil {
 				return err

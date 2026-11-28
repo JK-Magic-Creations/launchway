@@ -2,7 +2,7 @@
 #
 #   check: { uses: launchway/tofu-check }
 template: tofu-check
-description: "Maneuver: tofu fmt -check and validate (no state, no credentials)"
+description: "Step template: tofu fmt -check and validate (no state, no credentials)"
 params:
   tool: { type: string, default: "tofu", options: ["tofu", "terraform"], description: "The binary" }
   image: { type: string, default: "ghcr.io/opentofu/opentofu:1.10", description: "An image with the tool and a shell" }

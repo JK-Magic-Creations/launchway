@@ -29,7 +29,7 @@ func printOutside(w io.Writer, v any) {
 
 func (cl *client) releaseOutside(args []string) error {
 	if len(args) == 0 || args[0] != "retry" {
-		return usageErr("launchway release outside retry FLIGHT VERSION --mirror mir_...\n\n%s", releaseUsage)
+		return usageErr("launchway release outside retry REPOSITORY VERSION --mirror mir_...\n\n%s", releaseUsage)
 	}
 	fs := flag.NewFlagSet("release outside retry", flag.ContinueOnError)
 	mirror := fs.String("mirror", "", "the push mirror (mir_..., from launchway repos mirror status)")

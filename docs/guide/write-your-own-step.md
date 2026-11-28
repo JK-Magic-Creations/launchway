@@ -48,7 +48,7 @@ there is to the kit; a language without one implements it in a few lines.
 launchway step test steps/greet --with who=Ada
 ```
 
-runs the step as a Station would: in its image, with no network, a read-only workspace and only the secrets
+runs the step as a runner would: in its image, with no network, a read-only workspace and only the secrets
 it names. It shows the outputs and results and checks that the step keeps to the contract (outputs of the
 declared types, results on the right channel, sensible exit codes). The code under test is the same
 function your unit test calls: `python3 -B -m unittest` (or `go test`, `node --test`, `sh test.sh`).
@@ -100,7 +100,7 @@ type `secret`, given by reference (`token_store`, `token_key`) and masked in the
 
 ## Safety of results
 
-Launchway reads results only from the file the Station gives the step, never from its output, so no line a
+Launchway reads results only from the file the runner gives the step, never from its output, so no line a
 build tool prints can forge a finding or an output. Start tools you do not trust through the kit's
 `environ()` (Go `lwstep.Environ()`, shell `lw_run_tool`), which leaves out the variables that let them write
 results. See [the trust boundary](../reference/step-contract.md#the-trust-boundary).

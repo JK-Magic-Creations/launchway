@@ -108,7 +108,7 @@ export function ReturnDialog({ project, airfield, version, onClose, onDone }: { 
         <ErrorBox error={error} />
         <DivActions>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-danger-outline" disabled={busy || !reason.trim()}>{busy ? "Starting…" : "Return to base"}</button>
+          <button type="submit" className="btn btn-danger-outline" disabled={busy || !reason.trim()}>{busy ? "Starting…" : "Roll back"}</button>
         </DivActions>
       </form>
     </Dialog>

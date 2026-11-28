@@ -2,9 +2,9 @@
 
 An **agent** is software that takes work from the same items people use, does it, and hands it back to a
 person. Launchway treats an agent like a careful new colleague with a name tag: it has its own token,
-may touch only the Flights (codebase) and kinds of work it was registered for, holds an item only on a lease, and
+may touch only the Repositories and kinds of work it was registered for, holds an item only on a lease, and
 cannot finish anything, approve anything or change its own limits. Whatever an agent does is marked as
-agent-made in the item's history and in the [Logbook](../reference/events.md#audit-trail).
+agent-made in the item's history and in the [audit log](../reference/events.md#audit-trail).
 
 > [!IMPORTANT]
 > **No particular agent product is integrated.** The interface is the product: a small set of HTTP
@@ -22,19 +22,19 @@ about work.
 There are two ways, and both end in the agent's [list of work](#the-loop):
 
 - **Assign it.** Add the agent as an assignee, like a person. The server refuses an agent that is switched
-  off, that is not registered for the item's Flight, or that does not take the item's type.
+  off, that is not registered for the item's Repository, or that does not take the item's type.
 - **Use a pool.** Give an agent a label it works from (for example `agent:docs`). Any open item with that
   label and **no assignee** is offered to it. The first agent to claim an item gets it.
 
 An item is **not offered** to an agent when it is confidential, blocked by an open item, finished, held
-by another agent on a live lease, outside the agent's Flights or types, of a difficulty its
-[class](#class-routing) may not take, or in a level where agents are switched off. The Holding pattern (queue) keeps the
+by another agent on a live lease, outside the agent's Repositories or types, of a difficulty its
+[class](#class-routing) may not take, or in a level where agents are switched off. The queue keeps the
 backlog order, with urgent work first.
 
 ## Registering an agent
 
-A person who maintains the scope (admin of the Flight, or of every Flight of a Squadron, Wing or
-Base) registers an agent. An operator cannot. From the command line:
+A person who maintains the scope (admin of the Repository, or of every Repository of a Project, Group or
+Organization) registers an agent. An operator cannot. From the command line:
 `launchway work agents create docs --scope installation --project acme/shop --label agent:docs --type task`
 (it prints the token once); `launchway work agents rotate-token NAME`, `disable NAME` and `enable NAME`
 manage it, and `launchway work agents list` shows what each holds.
@@ -43,7 +43,7 @@ manage it, and `launchway work agents list` shows what each holds.
 |---|---|
 | Name | 2 to 40 characters: letters, digits, `-` and `_`. Not the name of a person on any work |
 | Scope | The level it is registered at |
-| Flights | The Flights it may work in: patterns, never "all by default". `*` is allowed only for an agent registered at the Base |
+| Repositories | The Repositories it may work in: patterns, never "all by default". `*` is allowed only for an agent registered at the Organization |
 | Types | The item types it takes (all if empty) |
 | Labels | The pools it works from |
 | Concurrency | Items it may hold at once (default 1, at most 20) |
@@ -56,7 +56,7 @@ manage it, and `launchway work agents list` shows what each holds.
 
 Registering shows the agent's **token once**: it starts with `lwa_` and only a hash is kept, so a lost
 token cannot be read again. **Rotate** it to get a new one; the old one stops working at once. The owner
-or a maintainer rotates, changes, switches off and deletes an agent. Every one of these is in the Logbook.
+or a maintainer rotates, changes, switches off and deletes an agent. Every one of these is in the audit log.
 
 The agent presents the token as `Authorization: Bearer lwa_…`, to the HTTP routes under
 `/api/v1/work/agent/…` and to the MCP server at `/mcp`. An agent's MCP session is offered only the tools an
@@ -66,7 +66,7 @@ agent may use (see [the loop](#the-loop)), never the tools for people.
 
 An agent works the same way every time:
 
-In short: read the Holding pattern, claim an item on a lease, work on it (a branch, a pull request, comments),
+In short: read the queue, claim an item on a lease, work on it (a branch, a pull request, comments),
 heartbeat to keep the lease, then either request review or hand the item back with a reason. A person
 reviews and finishes it.
 
@@ -74,7 +74,7 @@ reviews and finishes it.
 | Step | HTTP route | MCP tool and command | What the server does |
 |---|---|---|---|
 | Who am I | `GET /api/v1/work/agent/me` | `get_agent_identity`, `launchway work agent me` | Says the agent's name, limits and what it holds |
-| Read the Holding pattern | `GET /api/v1/work/agent/queue` | `get_work_queue`, `launchway work agent queue` | Lists what is waiting for it, never more than it may take |
+| Read the queue | `GET /api/v1/work/agent/queue` | `get_work_queue`, `launchway work agent queue` | Lists what is waiting for it, never more than it may take |
 | Claim | `POST /api/v1/work/agent/claim` | `claim_next_work`, `launchway work agent claim` | Gives it one item (the one named, or the next) on a **lease** of 30 minutes by default, 4 hours at most; moves a to-do item to In progress; adds the agent as assignee |
 | Heartbeat | `POST /api/v1/work/agent/items/{ref}/heartbeat` | `heartbeat_work`, `launchway work agent heartbeat REF` | Extends the lease and keeps a note of progress |
 | Report usage | `POST /api/v1/work/agent/items/{ref}/usage` | `report_work_usage`, `launchway work agent usage REF` | Counts the tokens, cents and seconds the agent says it used |
@@ -117,13 +117,13 @@ each has a test that fails if the rule is lost.
 | **An agent never approves a pull request through the ordinary review, never merges unless it is allowed to, and never turns on auto-merge** | `TestAgentLoopThroughTheAPI` (each call is refused) |
 | **A pull request by an agent is not merged without a person's approval**, whoever presses merge, unless the [policy](#the-autonomy-policy) lets it through or an [independent agent's review](#independent-review-by-another-agent) counts | `TestAgentLoopThroughTheAPI` ("needs a person's approval") and `TestAutonomyGate` |
 | **An agent's merge never finishes work.** The item waits in review for a person | `TestPullMergeMovesWorkAndNeverClosesAcrossProjects` |
-| **An agent never closes work in another Flight**, and nobody does without the right to change work there | `TestPullMergeMovesWorkAndNeverClosesAcrossProjects` (for a person without the right); for agents in code (`mayCloseFor`) |
-| **An agent works only in the Flights it was registered for**, for work and for Git. A claim, an assignment or a push elsewhere is refused | `TestKillSwitchBudgetsAndScopeLimits` and `TestAgentLoopThroughTheAPI` (a push to another repository is refused) |
-| **An agent is never offered, and cannot claim, a confidential or blocked item** | in code (the Holding pattern and claim checks); no separate test yet. `TestConfidentialAndCrossProjectVisibility` proves confidential items are hidden from people who may not see them |
+| **An agent never closes work in another Repository**, and nobody does without the right to change work there | `TestPullMergeMovesWorkAndNeverClosesAcrossProjects` (for a person without the right); for agents in code (`mayCloseFor`) |
+| **An agent works only in the Repositories it was registered for**, for work and for Git. A claim, an assignment or a push elsewhere is refused | `TestKillSwitchBudgetsAndScopeLimits` and `TestAgentLoopThroughTheAPI` (a push to another repository is refused) |
+| **An agent is never offered, and cannot claim, a confidential or blocked item** | in code (the queue and claim checks); no separate test yet. `TestConfidentialAndCrossProjectVisibility` proves confidential items are hidden from people who may not see them |
 | **An agent cannot exceed its limits**: items held, items per day, its daily budget | `TestAgentLoopAssignClaimReviewDone` (the second claim is refused) and `TestKillSwitchBudgetsAndScopeLimits` |
 | **Only a person who maintains the scope registers an agent**; an operator cannot | `TestAgentLoopThroughTheAPI` (403) and `TestKillSwitchBudgetsAndScopeLimits` |
 | **Switching an agent off takes back everything it holds at once**, and its token stops working on the next request | `TestKillSwitchBudgetsAndScopeLimits` and `TestAgentLoopThroughTheAPI` (401) |
-| **A level's Master switch (kill switch) stops every agent there**, and a level above that is off keeps it off below | `TestLevelKillSwitchAndTakeOver` |
+| **A level's kill switch stops every agent there**, and a level above that is off keeps it off below | `TestLevelKillSwitchAndTakeOver` |
 | **An agent comments on and attaches files to only the work it holds** | in code (`AddComment`, `AddAttachment`); the test proves it may on work it holds |
 | **Everything an agent does is marked as made by an agent** in the history | `TestAgentLoopAssignClaimReviewDone` and `TestAgentLoopThroughTheAPI` |
 | **Changes to pipeline files, `.launchway/`, owners files, quarantine files, and deleting or skipping tests never merge without a person**, at any autonomy level | `TestAutonomyGate` |
@@ -160,23 +160,23 @@ job that merges agents' work; the existing auto-merge sweep is what acts.
 
 ### Where the effective policy comes from
 
-Settings are read from the nearest level that sets them: Flight, then its Squadron, then the Wing, then
-the Base. The **autonomy** setting of a nearer level replaces the farther one's. The page of the Flight shows the level
-in force and **where it comes from** ("installation", "Flight:acme/shop", or "default"), and, if it is above
+Settings are read from the nearest level that sets them: Repository, then its Project, then the Group, then
+the Organization. The **autonomy** setting of a nearer level replaces the farther one's. The page of the Repository shows the level
+in force and **where it comes from** ("installation", "Repository:acme/shop", or "default"), and, if it is above
 what the server acts on, says so. A level cannot loosen what a farther level switched off: if agents are
-off at the Base they are off below.
+off at the Organization they are off below.
 
 ### Pause
 
 Autonomy **pauses by itself** when an agent's changes go wrong: when `pause_after` (3 by default) of a
-Flight's recent agent changes were reverted within `pause_days` (14), the Flight stops auto-merging
+Repository's recent agent changes were reverted within `pause_days` (14), the Repository stops auto-merging
 until a person clears the pause with a reason ("cause found and fixed"). While paused, everything still
-works at level 1: it needs a person. Only a person who maintains the Flight clears a pause
+works at level 1: it needs a person. Only a person who maintains the Repository clears a pause
 (`clear_autonomy_pause`, `POST /api/v1/work/autonomy/clear-pause`). Today the server records a revert (a
 pull request that reverts an agent's merged change); the rule also counts a failed delivery, but nothing
 writes that outcome yet.
 
-### The Master switches {#the-kill-switches}
+### The kill switch {#the-kill-switches}
 
 | Switch | Effect | Who |
 |---|---|---|
@@ -188,7 +188,7 @@ writes that outcome yet.
 ## Independent review by another agent
 
 Normally an agent's review is **advice**: it shows on the pull request, marked as advice, with why it
-does not count. A Wing or a Flight that wants a second pair of eyes before a person looks can let a
+does not count. A Group or a Repository that wants a second pair of eyes before a person looks can let a
 **different agent's** approval count. That is a policy of the level, off by default:
 
 | Setting | Meaning |
@@ -230,7 +230,7 @@ When an item's budget or the agent's daily budget is passed, the answer to the r
 **further claims are refused**; nothing is stopped part-way, and a person may raise the budget.
 
 The **spend view** (`get_work_spend`, `GET /api/v1/work/spend`) shows, for what you may see, each agent's use over
-the last 24 hours against its daily budget, each Flight's use over all time, and the costliest items with
+the last 24 hours against its daily budget, each Repository's use over all time, and the costliest items with
 what is left of their budget.
 
 ## Taking over
@@ -246,19 +246,19 @@ Not every agent should take every job. Each item can have a **difficulty** (`sma
 set by a person or by **rules** of the level (a label such as `trivial` gives `small`; an estimate of at
 least 8 gives `large`). Each agent declares a **class**. A level's `classes` setting says which classes
 may take each difficulty, for example `large: [large]` and `small: [small, medium, large]`. A claim by an
-agent whose class does not fit is refused and says why; such items are left out of its Holding pattern. A
+agent whose class does not fit is refused and says why; such items are left out of its queue. A
 difficulty with no entry is open to every class.
 
 ## Reading what agents did
 
 Each agent has a log of its recent actions (`get_work_agent_actions`): claims, heartbeats, hand-backs,
 reviews, token rotations, being taken over. Items carry the same facts in their history. Every change a
-person makes to an agent or to the policy is a Logbook entry (`work.agent_create`, `work.agent_update`,
+person makes to an agent or to the policy is an audit log entry (`work.agent_create`, `work.agent_update`,
 `work.agent_rotate`, `work.agent_delete`, `work.settings`, `work.autonomy_clear_pause`).
 
 ## What is not built
 
-- Autonomy levels 3 and 4 (launching to non-production Airfields (environments) and to production by agents) are
+- Autonomy levels 3 and 4 (launching to non-production environments and to production by agents) are
   stored but not acted on.
 - The model gateway: Launchway does not call models for agents or meter them; budgets are as reported.
 - A failed delivery does not yet count toward the pause rule.

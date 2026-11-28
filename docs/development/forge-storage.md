@@ -64,7 +64,7 @@ and reaches every standby, and one pack is at most `artifacts.database.max_blob_
 usage report (`Store.Usage`) warns at 80% of a repository cap, of the largest object and of the store's
 capacity; past that, use the S3 or filesystem store.
 
-## Maintenance and checks
+## Dependency updates and checks {#maintenance-and-checks}
 
 - `Maintain` consolidates when more than 8 packs are live, under a lease, and retires the old packs;
   `Collect` deletes retired blobs after 24 hours and pending ones after 24 hours.

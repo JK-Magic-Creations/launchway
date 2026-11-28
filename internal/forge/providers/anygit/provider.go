@@ -36,7 +36,7 @@ func Capabilities() forge.Capabilities {
 		Workaround: "Nothing to do: files and history come from the clone Launchway keeps"}
 	c[forge.CapEvents] = forge.Declaration{Support: forge.Emulated,
 		Reason:     "a plain Git server sends no webhook of a format Launchway can check, and has no pull requests to follow",
-		Workaround: "Nothing to do: Launchway polls the repository on its schedule and starts a Sortie on a push. To react at once, call the Flight's git-hook address from the server's post-receive hook (see the guide)"}
+		Workaround: "Nothing to do: Launchway polls the repository on its schedule and starts a Flight on a push. To react at once, call the Repository's git-hook address from the server's post-receive hook (see the guide)"}
 	c[forge.CapRepoCreate] = forge.Declaration{Support: forge.None,
 		Reason:     "a connection reads and writes repositories that exist; Git cannot create or delete one on a server",
 		Workaround: "Create the repository on the Git server, then enter its path in Launchway"}
@@ -45,13 +45,13 @@ func Capabilities() forge.Capabilities {
 		Workaround: "For write-back, push to a branch (write_back mode direct to a branch the credential may push to) and ask a person to merge it on the server; or connect a host that has pull requests"}
 	c[forge.CapProposalRef] = forge.Declaration{Support: forge.None,
 		Reason:     "a plain Git server publishes no ref for a pull request, because it has none",
-		Workaround: "Nothing to do: Sorties start from pushes to branches and tags"}
+		Workaround: "Nothing to do: Flights start from pushes to branches and tags"}
 	c[forge.CapResults] = forge.Declaration{Support: forge.None,
 		Reason:     "a plain Git server has no commit status or check, and no pull request to carry a comment",
-		Workaround: "Results are shown in Launchway only (the Flight's Sorties); nothing is written back to the server"}
+		Workaround: "Results are shown in Launchway only (the Repository's Flights); nothing is written back to the server"}
 	c[forge.CapProposalNote] = forge.Declaration{Support: forge.None,
 		Reason:     "a plain Git server has no pull request to hold a summary comment",
-		Workaround: "Read each Sortie's summary in Launchway"}
+		Workaround: "Read each Flight's summary in Launchway"}
 	c[forge.CapReleases] = forge.Declaration{Support: forge.None,
 		Reason:     "a plain Git server has tags but no release object",
 		Workaround: "Cut the release in Launchway: the annotated tag is pushed to the server, and the release page with its notes and files stays in Launchway, which serves the files"}
@@ -81,7 +81,7 @@ func Additions() []forge.Addition {
 var (
 	segRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.~-]{0,99}$`)
 	// ErrSSH is the refusal of an ssh address.
-	ErrSSH = errors.New("SSH addresses are not offered through a connection; use the server's https address (a Flight that watches a bare ssh address uses the Git credentials of the account the server runs as)")
+	ErrSSH = errors.New("SSH addresses are not offered through a connection; use the server's https address (a Repository that watches a bare ssh address uses the Git credentials of the account the server runs as)")
 )
 
 // EndpointsOf checks the connection's base address and returns it: https, no

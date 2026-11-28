@@ -121,7 +121,7 @@ export function StepPage({ library, name }: { library: string; name: string }) {
       </section>
       <section className="card" aria-labelledby="step-used">
         <h2 id="step-used" className="h-sm">Who uses it</h2>
-        {data.used_by.length === 0 ? <p className="faint">No Flight you may see has run it.</p> : (
+        {data.used_by.length === 0 ? <p className="faint">No Repository you may see has run it.</p> : (
           <ul>{data.used_by.map((u) => (
             <li key={u.project + u.commit}>
               <Link href={`/code/${encodeURIComponent(u.project)}`}>{u.project}</Link> at <Mono>{u.commit.slice(0, 8)}</Mono>, {u.runs} {u.runs === 1 ? "run" : "runs"}

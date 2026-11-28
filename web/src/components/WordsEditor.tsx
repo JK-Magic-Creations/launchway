@@ -1,22 +1,20 @@
-// The words editor: choose the aviation set or the plain business set, see the navigation and a sample page with
-// the choice, rename any single word, and reset. It is shown on the first-run wizard's Words step and on
+// The words editor: see the navigation and a sample page with the words, rename any single word, and reset. It is shown on the first-run wizard's Words step and on
 // Settings → Words, and changes nothing by itself: the page that holds it saves.
 
 import "../config.css";
-import { Choices } from "./ConfigForm";
 import { Button, Decision } from "../kit/layout";
 import { Icon, type IconName } from "../kit/Icon";
-import { SETS, isSetId, makeTerms, termProblem, vocabulary, vocabularyGroups, type SetId, type Terms } from "../terms";
+import { makeTerms, termProblem, vocabulary, vocabularyGroups, type Terms } from "../terms";
 import { prose } from "../prose";
 import { SpanFaint, SpanFaintSmall, SpanHidden } from "../kit/bits";
 const P = await prose("components.WordsEditor");
 
-export interface WordsValue { set: SetId; overrides: Record<string, string> }
+export interface WordsValue { overrides: Record<string, string> }
 
 
 export function WordsEditor({ value, onChange }: { value: WordsValue; onChange: (v: WordsValue) => void }) {
   const t = makeTerms(value);
-  const base = makeTerms({ set: value.set });
+  const base = makeTerms({});
   const setOne = (key: string, text: string) => {
     const next = { ...value.overrides };
     if (text === "") delete next[key]; else next[key] = text;
@@ -25,10 +23,6 @@ export function WordsEditor({ value, onChange }: { value: WordsValue; onChange: 
   const renamed = Object.keys(value.overrides).length;
   return (
     <div className="words">
-      <Choices legend={P.t0} value={value.set} onChange={(v) => isSetId(v) && onChange({ ...value, set: v })}
-        help={P.t1}
-        options={(Object.keys(SETS) as SetId[]).map((id) => ({ value: id, label: SETS[id].name + (id === "aviation" ? " (default)" : ""), help: SETS[id].blurb }))} />
-
       <WordsPreview t={t} />
 
       <fieldset className="cf-section words-list">
@@ -38,7 +32,7 @@ export function WordsEditor({ value, onChange }: { value: WordsValue; onChange: 
           <section key={g.ID} className="words-group" aria-labelledby={"wg-" + g.ID}>
             <h3 id={"wg-" + g.ID}>{g.Title}</h3>
             <table className="table words-table">
-              <thead><tr><th>What it is</th><th>In this set</th><th>Plain word</th>{g.ID !== "statuses" && <><th>Your word</th><th className="words-pl">Several</th><th><SpanHidden>Actions</SpanHidden></th></>}</tr></thead>
+              <thead><tr><th>What it is</th><th>The word</th><th>Plain meaning</th>{g.ID !== "statuses" && <><th>Your word</th><th className="words-pl">Several</th><th><SpanHidden>Actions</SpanHidden></th></>}</tr></thead>
               <tbody>
                 {vocabulary().filter((m) => m.group === g.ID).map((m) => {
                   const own = value.overrides[m.key] ?? "";
@@ -71,7 +65,7 @@ export function WordsEditor({ value, onChange }: { value: WordsValue; onChange: 
           </section>
         ))}
         <div className="cf-row">
-          <Button disabled={renamed === 0 && value.set === "aviation"} onClick={() => onChange({ set: "aviation", overrides: {} })}>Reset to the defaults</Button>
+          <Button disabled={renamed === 0} onClick={() => onChange({ overrides: {} })}>Reset to the defaults</Button>
           <SpanFaintSmall>{renamed === 0 ? "No word is renamed." : `${renamed} ${renamed === 1 ? "word is" : "words are"} renamed.`}</SpanFaintSmall>
         </div>
       </fieldset>
@@ -99,7 +93,7 @@ const NAV: { icon: IconName; label: (t: Terms) => string }[] = [
   { icon: "clock", label: (t) => t.label("logbook") },
 ];
 
-/** One sentence that uses the words, so a change of set or a rename is seen at once. */
+/** One sentence that uses the words, so a rename is seen at once. */
 export function sampleSentence(t: Terms): string {
   return t.say(P.t3);
 }
@@ -107,7 +101,7 @@ export function sampleSentence(t: Terms): string {
 /** The words in use: the navigation, a trail through the levels, and a sample decision, drawn with the chosen words. */
 export function WordsPreview({ t }: { t: Terms }) {
   return (
-    <section className="words-preview" aria-label="Preview with these words" data-set={t.set}>
+    <section className="words-preview" aria-label="Preview with these words">
       <div className="eyebrow">Preview</div>
       <p className="words-sample" data-testid="words-sample">{sampleSentence(t)}</p>
       <div className="wp-grid">

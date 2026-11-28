@@ -140,10 +140,10 @@ func (f *Fleet) refuseSelf(ctx context.Context, h Host) error {
 	mine := localMachineID()
 	out, err := f.run(ctx, h, "cat /etc/machine-id", nil)
 	if err != nil {
-		return fmt.Errorf("host %s: its machine id could not be read, so it cannot be told apart from the Station's own machine: %w", h.Name, err)
+		return fmt.Errorf("host %s: its machine id could not be read, so it cannot be told apart from the runner's own machine: %w", h.Name, err)
 	}
 	if mine != "" && strings.TrimSpace(out) == mine {
-		return fmt.Errorf("host %s is the machine this Station runs on; an image update reboots the machine and is refused", h.Name)
+		return fmt.Errorf("host %s is the machine this runner runs on; an image update reboots the machine and is refused", h.Name)
 	}
 	return nil
 }

@@ -9,7 +9,7 @@ export const KINDS: Kind[] = ["repository", "package", "component", "requirement
 /** What each kind is called to people. */
 export const KIND_WORDS: Record<Kind, string> = {
   repository: "Repository", package: "Package", component: "Component", requirement: "Requirement", image: "Image", built: "Built image", pipeline: "Pipeline",
-  airfield: "Airfield", deployment: "Deployment", machine: "Machine", platform: "Platform", owner: "Owner", commit: "Commit", advisory: "Advisory",
+  airfield: "Environment", deployment: "Deployment", machine: "Machine", platform: "Platform", owner: "Owner", commit: "Commit", advisory: "Advisory",
 };
 
 export interface GNode { id?: number; kind: Kind; key: string; name?: string; owner?: string; attrs?: Record<string, unknown>; origin?: string; ref?: string; confidence?: string }

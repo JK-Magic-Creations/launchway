@@ -24,7 +24,7 @@
  "t22": "Show this {project}’s settings as a file",
  "t23": "This {project}’s settings as a repository file",
  "t24": "The default branch has not been inspected yet. The first run on it records what it has; after that, a change is blocked only by what it adds.",
- "t25": "This backlog is the Inspection's: what the checks of ",
+ "t25": "This backlog is the security scan's: what the checks of ",
  "t26": "found, recorded when the verdict step of a ",
  "t27": "'s own Security tab also lists what your pipeline's own steps reported (for example a template's secret scan or static analysis), so it can show more; and a ",
  "t28": "whose verdict step did not finish does not update this list.",

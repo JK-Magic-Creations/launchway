@@ -142,7 +142,7 @@ the outputs ` + "`greeting`" + ` and ` + "`length`" + ` out, and a summary and a
 
     launchway step test steps/[[.Name]] --with who=Ada
 
-runs it as a Station would (in its container when Podman or Docker is there, with no network and a
+runs it as a runner would (in its container when Podman or Docker is there, with no network and a
 read-only workspace) and checks that it keeps to the step contract.
 
 ## Use it

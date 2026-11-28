@@ -127,7 +127,7 @@ func whereOf(level, scope, project string) (togglestore.Where, error) {
 func (s *Server) mayEditLevel(r *http.Request, w togglestore.Where, project string) (int, string) {
 	if w.Level == togglestore.LevelProject {
 		if w.Scope != project {
-			return http.StatusNotFound, fmt.Sprintf("not found: Flight %s", w.Scope)
+			return http.StatusNotFound, fmt.Sprintf("not found: Repository %s", w.Scope)
 		}
 		return 0, ""
 	}
@@ -452,7 +452,7 @@ func (s *Server) toggleUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"toggle": r.PathValue("key"), "usage": u,
-		"privacy": "Counts only: how many evaluations, per Airfield, per day, per value. Nothing about who was evaluated is stored."})
+		"privacy": "Counts only: how many evaluations, per environment, per day, per value. Nothing about who was evaluated is stored."})
 }
 
 // evaluateToggle tries a context against the toggle as it is now, in every

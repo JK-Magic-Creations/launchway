@@ -16,7 +16,7 @@ secrets away from code that anyone could have written. For developers. Takes abo
 
 Launchway has no Git host integration to install: it polls. Git hosts such as GitHub, Gitea and
 Forgejo publish each pull request's head commit as the ref `refs/pull/<number>/head`. The server's
-mirror fetches those refs, and a Sortie (run) starts when one appears or moves. A webhook from the Git host
+mirror fetches those refs, and a Flight (run) starts when one appears or moves. A webhook from the Git host
 only makes the server look at once; see [Triggers](../guide/triggers.md#webhooks).
 
 ```mermaid
@@ -94,8 +94,8 @@ and `LAUNCHWAY_BRANCH` is empty. `pr-comment` prints:
 pull request 1 would get version 1.0.11
 ```
 
-and `publish` is skipped. *Recent pushes* on the Flight (codebase) page says why each ref did or did not
-start a Sortie:
+and `publish` is skipped. *Recent pushes* on the Repository page says why each ref did or did not
+start a Flight:
 
 ```text
 refs/pull/1/head             started run #11
@@ -103,13 +103,13 @@ refs/heads/feature/greeting  the pipeline's push trigger does not match refs/hea
 ```
 
 > [!NOTE]
-> Pull requests that already existed when the server first looked at a Flight do not run. Only
+> Pull requests that already existed when the server first looked at a Repository do not run. Only
 > new pull requests, and ones pushed to, run.
 
 ## 3 See secrets refused
 
 A pull request's code may come from anyone who can open one. By default, a step of a
-pull-request run that declares `secrets` fails before any Station (runner) sees it. Add a step that asks
+pull-request run that declares `secrets` fails before any runner sees it. Add a step that asks
 for a secret, on the pull request's branch:
 
 ```sh
@@ -140,7 +140,7 @@ when: { event: [push, manual] }, or ask an administrator to set pull_requests.se
 ```
 
 Do what it says: add `when: { event: [push, manual] }` to `notify`. An administrator can allow
-secrets for a Flight's pull requests with `pull_requests: { secrets: true }` in the server's
+secrets for a Repository's pull requests with `pull_requests: { secrets: true }` in the server's
 configuration, if only trusted people can open pull requests there.
 
 ## What you learned
@@ -148,10 +148,10 @@ configuration, if only trusted people can open pull requests there.
 - `on.pull_request` on the default branch turns pull-request runs on; Launchway polls
   `refs/pull/*`.
 - `when: { event: ... }` keeps steps in or out of pull-request runs; branch conditions never match them.
-- Pull-request runs cannot read secrets unless the Flight allows it.
+- Pull-request runs cannot read secrets unless the Repository allows it.
 
 ## What next
 
 - [Templates from a library](library-templates.md).
 - [Triggers guide](../guide/triggers.md): schedules and webhooks too.
-- Reporting a Sortie's result back to the pull request as a commit status is not available yet.
+- Reporting a Flight's result back to the pull request as a commit status is not available yet.

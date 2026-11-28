@@ -36,7 +36,7 @@ type timeReportIn struct {
 	Person string `json:"person,omitempty" jsonschema:"a person's name, or me (default: everyone whose time you may see)"`
 	From   string `json:"from,omitempty" jsonschema:"first day, 2026-12-31"`
 	To     string `json:"to,omitempty" jsonschema:"last day"`
-	Scope  string `json:"scope,omitempty" jsonschema:"only this level: Flight:owner/name, unit:NAME, organization or installation"`
+	Scope  string `json:"scope,omitempty" jsonschema:"only this level: Repository:owner/name, unit:NAME, organization or installation"`
 }
 
 func timeReportPath(base string) func(timeReportIn) (string, error) {

@@ -410,6 +410,6 @@ func Additions() []forge.Addition {
 			What: "The host merges a pull request by itself once its required reviews and checks pass; Launchway switches it on for a write-back pull request (write_back.merge: auto), so a deploy's pull request lands with no one waiting on it"},
 		{Key: "merge_queue", Title: "Merge queue", What: "The host can queue approved pull requests and test them together before they land; set it up in the host's branch protection"},
 		{Key: "required_reviews", Title: "Required reviews and code owners", What: "The host enforces who must approve a change (code owners, required approvals); Launchway's statuses can be made required alongside them"},
-		{Key: "checks_page", Title: "Checks on the pull request", What: "Each Sortie and failed step appears as a status on the pull request's checks, with a link back to the Sortie"},
+		{Key: "checks_page", Title: "Checks on the pull request", What: "Each Flight and failed step appears as a status on the pull request's checks, with a link back to the Flight"},
 	}
 }

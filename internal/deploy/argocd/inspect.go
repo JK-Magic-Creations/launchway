@@ -113,7 +113,7 @@ func (a *Agent) inspectTree(ctx context.Context, cl *Cluster, t Target, j *engin
 	acts := inspect.Actions(tree, t.Inspect.ScaleMax)
 	if !t.Inspect.Control {
 		for i := range acts {
-			acts[i].OK, acts[i].Why = false, "controls are off for this Airfield: an administrator sets deploy.targets."+j.Target+".inspect.control"
+			acts[i].OK, acts[i].Why = false, "controls are off for this environment: an administrator sets deploy.targets."+j.Target+".inspect.control"
 		}
 	}
 	treeCache.mu.Lock()
@@ -140,11 +140,11 @@ func (a *Agent) Inspect(ctx context.Context, j *engine.InspectJob, chunk func(st
 	}
 	switch {
 	case !t.Inspect.Read:
-		return "", fmt.Errorf("looking into deliveries is off for Airfield %s: set deploy.targets.%s.inspect.read: true in this deploy runner's configuration, and grant its cluster role the read rights (chart value delivery.deployRunner.rbac.inspect.read)", j.Target, j.Target)
+		return "", fmt.Errorf("looking into deliveries is off for environment %s: set deploy.targets.%s.inspect.read: true in this deploy runner's configuration, and grant its cluster role the read rights (chart value delivery.deployRunner.rbac.inspect.read)", j.Target, j.Target)
 	case (j.Kind == engine.InspectLogs) && !t.Inspect.Logs:
-		return "", fmt.Errorf("reading logs is off for Airfield %s: set deploy.targets.%s.inspect.logs: true (and the chart value delivery.deployRunner.rbac.inspect.logs)", j.Target, j.Target)
+		return "", fmt.Errorf("reading logs is off for environment %s: set deploy.targets.%s.inspect.logs: true (and the chart value delivery.deployRunner.rbac.inspect.logs)", j.Target, j.Target)
 	case j.Kind == engine.InspectControl && !t.Inspect.Control:
-		return "", fmt.Errorf("controls are off for Airfield %s: set deploy.targets.%s.inspect.control: true (and the chart value delivery.deployRunner.rbac.inspect.control)", j.Target, j.Target)
+		return "", fmt.Errorf("controls are off for environment %s: set deploy.targets.%s.inspect.control: true (and the chart value delivery.deployRunner.rbac.inspect.control)", j.Target, j.Target)
 	}
 	tree, acts, err := a.inspectTree(ctx, cl, t, j)
 	if err != nil {

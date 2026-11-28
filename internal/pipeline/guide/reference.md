@@ -31,10 +31,10 @@ steps: { … }                # required: the steps, by name
 | Key | Meaning |
 |---|---|
 | `pipeline` | The pipeline's name |
-| `on` | `push` (with `branches` and `tags` patterns), `pull_request: {}` (or `{ into: [patterns] }`: only for pull requests that target such a branch, as the Flight's forge says), `schedule` (a list of `cron`, `timezone`, `ref`, `inputs`) and `webhook` (`name`, `ref`, `inputs` mapping fields of the request body). Schedules and webhooks are read from the default branch only |
-| `supersede` | `true`: a run started by a push or pull request cancels the older such runs of the same branch, tag or pull request that are still going |
-| `lane` | `name` (default the pipeline's), `per` (`ref`, `pull_request`, `input:<name>`: what splits it into separate lanes), `when_busy` (`wait`, `cancel` or `skip`: what a run that arrives while the lane is held does) and `queue` (`newest`: a waiting run is replaced by a newer one; or `all`). At most one run of a lane goes at a time. Not with `supersede` |
-| `timeout` | How long a run may stay open, `1m` to `720h` (and no more than the installation's limit): a run past it is canceled with the reason `run timeout of 2h reached`. Time spent waiting for an approval does not count |
+| `on` | `push` (with `branches` and `tags` patterns), `pull_request: {}` (or `{ into: [patterns] }`: only for pull requests that target such a branch, as the Repository's forge says), `schedule` (a list of `cron`, `timezone`, `ref`, `inputs`) and `webhook` (`name`, `ref`, `inputs` mapping fields of the request body). Schedules and webhooks are read from the default branch only |
+| `supersede` | `true`: a Flight (run) started by a push or pull request cancels the older such runs of the same branch, tag or pull request that are still going |
+| `lane` | `name` (default the pipeline's), `per` (`ref`, `pull_request`, `input:<name>`: what splits it into separate lanes), `when_busy` (`wait`, `cancel` or `skip`: what a Flight that arrives while the lane is held does) and `queue` (`newest`: a waiting run is replaced by a newer one; or `all`). At most one run of a lane goes at a time. Not with `supersede` |
+| `timeout` | How long a run may stay open, `1m` to `720h` (and no more than the installation's limit): a Flight past it is canceled with the reason `run timeout of 2h reached`. Time spent waiting for an approval does not count |
 | `inputs` | Values a run is started with |
 | `libraries` | Template libraries: `name: { repo: <library the server lists>, version: <tag, branch or full commit> }` |
 | `containers` | Named containers steps run in, and services beside them |
@@ -87,11 +87,11 @@ steps:
 | `message` | For an approval: the question to decide, one line |
 | `uses` | `library/template`: the step becomes that template's steps |
 | `with` | Values for the template's parameters |
-| `for_each` | Repeat the step over lists; with `exclude`, `add` (extra whole combinations), `continue_for` (members that may fail without failing the run), `max_parallel`, `fail_fast` and `serial` (each member waits for the one before it) |
+| `for_each` | Repeat the step over lists; with `exclude`, `add` (extra whole combinations), `continue_for` (members that may fail without failing the Flight), `max_parallel`, `fail_fast` and `serial` (each member waits for the one before it) |
 | `skip`, `extend`, `replace` | On a step that uses a template: leave stages out, add steps before or after a stage (`extend: [{ after: test, steps: { … } }]`), or take a stage over |
 | `stages`, `resources` | On a step that uses a template: `resources` is the CPU and memory of every stage that runs a script and sets none of its own; `stages: { test: { resources: { memory: 6Gi }, services: [db] } }` sets one stage's |
 | `services` | `[db]`: the service containers that run beside the step (`[]` none, `all` every one, the default) |
-| `on_failure` | `stop` (default) or `continue` (steps that run a script, and image steps): a final failure is shown as failed (allowed), the run's outcome ignores it and steps that need it run as if it had succeeded, unless they say `when: { upstream: failed }` |
+| `on_failure` | `stop` (default) or `continue` (steps that run a script, and image steps): a final failure is shown as failed (allowed), the Flight's outcome ignores it and steps that need it run as if it had succeeded, unless they say `when: { upstream: failed }` |
 | `deployment` | For a `rollback` or `rollout` step: the deploy step it acts on |
 
 ### Environment every step gets
@@ -117,7 +117,7 @@ when: { upstream: always }                     # run whatever happened (cleanup)
 ```
 
 Conditions in one `when` must all hold. `upstream` is `succeeded` (the default), `failed` or
-`always`; such a step waits until every step it needs has ended and never changes the run's
+`always`; such a step waits until every step it needs has ended and never changes the Flight's
 outcome. A pull-request run has no branch, so `branch` never matches it. In a **draft run** a step
 with a `when` runs only if its `event` names `draft`, so guarded steps such as deployments never
 run from unsaved text.
@@ -152,11 +152,11 @@ steps:
 | `image` | The image |
 | `env` | Environment variables of the container |
 | `cpu`, `memory` | Requests, as Kubernetes quantities (`500m`, `2Gi`) |
-| `service` | `true`: runs beside the steps for the whole run, reachable at `localhost` |
+| `service` | `true`: runs beside the steps for the whole Flight, reachable at `localhost` |
 | `command` | For a service: the command to run instead of the image's own |
 | `ready` | For a service: `{ run: "pg_isready", every: 2s, within: 60s }`, `{ tcp: 6379 }` or `{ http: { path: /health, port: 8080 } }`; the first step waits until it is ready |
 
-Every container of a run shares the workspace. All of a run's steps go to one runner while it
+Every container of a Flight shares the workspace. All of a Flight's steps go to one runner while it
 keeps in touch; if another runner takes over, files earlier steps wrote are gone (outputs and
 artifacts survive).
 
@@ -266,11 +266,11 @@ artifacts never changes a step's outcome; keep the step failing yourself when te
 The key is the paths and SHA-256 contents of the files `key.files` matches, in sorted order, with
 `key.text` mixed in and the runner's operating system and architecture; change `text` to start over.
 An entry is never changed once saved. A pull-request run restores the default branch's entry and saves
-only into its own scope; a draft run saves nothing; nothing is shared between Flights (codebase). A cache is an
+only into its own scope; a draft run saves nothing; nothing is shared between Repositories (codebase). A cache is an
 optimisation: a restore or save that fails is logged on the step and never changes its outcome. Only
 regular files and directories are kept (no symbolic links). The names and the policy (10 GiB a
-Flight, 2 GiB an entry, 7 days idle by default) are set by an administrator; `list_caches` shows
-what a Flight keeps.
+Repository, 2 GiB an entry, 7 days idle by default) are set by an administrator; `list_caches` shows
+what a Repository keeps.
 
 ## Templates from shared libraries
 
@@ -305,9 +305,9 @@ is given as `<name>_store`, `<name>_key` and optionally `<name>_field`); the ste
 
 ## Variables set at a level
 
-`from: name` on an input or a template parameter takes the variable `name`, set at the Base, the
-Wing, a Squadron or the Flight. The nearest setting wins: what is given when a run starts, then the
-pipeline file's own `with:`, then the Flight, the Squadron, the Wing, the Base, then the
+`from: name` on an input or a template parameter takes the variable `name`, set at the Organization, the
+Group, a Project or the Repository. The nearest setting wins: what is given when a Flight starts, then the
+pipeline file's own `with:`, then the Repository, the Project, the Group, the Organization, then the
 template's own default; at the same level a variable set for the environment being deployed to beats the
 general one; and a lock set at a level beats everything below it. Lists replace, never merge. A variable
 that is locked refuses a different value under `with:` or given at the start, naming the level that
@@ -317,7 +317,7 @@ Nothing reaches a step just because a variable has its name: the binding is `fro
 ## A runner for one step
 
 `runner: { labels: [arm64] }` or `{ pool: gpu }` on a step that runs a script gives it a runner and
-a fresh workspace of its own (a checkout of the run's commit), shared with no other step; files
+a fresh workspace of its own (a checkout of the Flight's commit), shared with no other step; files
 travel between such steps only through `artifacts` and `fetch`. In a loop a label may be
 `{ each: arch }`; in a template the pool and labels may be parameters. Steps without it keep the
 run's workspace and the top-level `runner`. Not on image, deploy, rollout, approval, verify or ai
@@ -377,7 +377,7 @@ is healthy. It needs an `environment` configured on the server; the validator ch
 Deploy keys: `environment`, `service`, `version`, `address` (where the deployment can be seen: a web address, written in place or `{ output: step.key }`), `fleet` (delivery to hosts over SSH: `method`, `strategy`, `artifact`, `image`, `max_unavailable`, `drain`, `check`, `traffic`, `ssh`, `pathfinder`) or `argocd` (`application`, `write_back` with
 `repo`, `branch` and `changes`, each `{ file, image, tag }`, `{ file, image, digest }` or
 `{ file, set, value }` (`set` is a YAML path, `value` what to write there);
-`sync` with `request`, `resources`, `prune`, `windows`, `refresh` (ask, the default, or never: whether the Station may ask Argo CD to re-read the repository while the step waits for a commit to be noticed; not a sync), `leftovers` (report or warn: objects left by an earlier render when pruning is off; the deployment is delivered and shown with a problem to fix, never failed or returned to base); `health`), `rollout` (`name`, `namespace`,
+`sync` with `request`, `resources`, `prune`, `windows`, `refresh` (ask, the default, or never: whether the runner may ask Argo CD to re-read the repository while the step waits for a commit to be noticed; not a sync), `leftovers` (report or warn: objects left by an earlier render when pruning is off; the deployment is delivered and shown with a problem to fix, never failed or rolled back); `health`), `rollout` (`name`, `namespace`,
 `until`, `pauses`), `on_cancel`, plus `needs`, `when`, `timeout`, `description`. A `rollback` step
 takes `deployment`, `needs`, `timeout`, `abort_first`, `description`; it runs only if its
 deployment was made and a step it needs did not succeed. A `rollout` step takes `deployment`,
@@ -388,5 +388,5 @@ runs, pull-request runs or local runs.
 
 A draft run runs pipeline text that is not committed, against the current commit of a branch. Its
 event is `draft`: steps without `when` run; steps with a `when` run only if its `event` names
-`draft`; steps that declare `secrets` fail unless the Flight allows drafts to read secrets; deploy
+`draft`; steps that declare `secrets` fail unless the Repository allows drafts to read secrets; deploy
 steps never run. Use one to try a pipeline before committing it.

@@ -287,7 +287,7 @@ func WithProjectFacts(vars Variables, f ProjectFacts) Variables {
 				note = "the built-in registry needs sign-in, which this server does not have, so images go to " + reg + " (registry.fallback)"
 			default:
 				pushing = nil
-				note = "images are not pushed by default: the built-in registry needs sign-in, which this server does not have. Name a registry your Stations' configuration lists with the variable registry or registry.fallback, or turn sign-in on"
+				note = "images are not pushed by default: the built-in registry needs sign-in, which this server does not have. Name a registry your runners' configuration lists with the variable registry or registry.fallback, or turn sign-in on"
 			}
 		}
 		if reg == "" {

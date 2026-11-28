@@ -144,7 +144,7 @@ func (b *Builder) Build(ctx context.Context, req Request) *Tree {
 			continue // cluster-scoped objects are never read
 		}
 		if !bd.allowed(r.Namespace) {
-			bd.note("%s %s/%s is outside the namespaces this Airfield lists (%s), so it is not read.", r.Kind, r.Namespace, r.Name, strings.Join(req.Namespaces, ", "))
+			bd.note("%s %s/%s is outside the namespaces this environment lists (%s), so it is not read.", r.Kind, r.Namespace, r.Name, strings.Join(req.Namespaces, ", "))
 			continue
 		}
 		bd.root(ctx, r)

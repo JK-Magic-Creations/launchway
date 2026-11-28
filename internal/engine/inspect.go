@@ -162,7 +162,7 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 		return "", err
 	}
 	if open >= MaxOpenInspects {
-		return "", fmt.Errorf("%w: this Airfield already has %d requests to look at deliveries waiting; try again in a moment", ErrConflict, open)
+		return "", fmt.Errorf("%w: this environment already has %d requests to look at deliveries waiting; try again in a moment", ErrConflict, open)
 	}
 	if rq.Follow {
 		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
@@ -175,7 +175,7 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 			return "", fmt.Errorf("%w: you already follow %d logs; close one first", ErrConflict, mine)
 		}
 		if streams >= MaxStreamsPerTarget {
-			return "", fmt.Errorf("%w: this Airfield already streams %d logs", ErrConflict, streams)
+			return "", fmt.Errorf("%w: this environment already streams %d logs", ErrConflict, streams)
 		}
 	}
 	id := ids.New("ins")
@@ -404,8 +404,8 @@ func (e *Engine) AwaitInspect(ctx context.Context, id string, timeout time.Durat
 		select {
 		case <-tick.C:
 		case <-deadline.C:
-			e.CancelInspect(id, "no deploy runner answered in time: is one running for this Airfield?")
-			return &InspectOutcome{State: InspectCanceled, Error: "no deploy runner answered in time: is one running for this Airfield?"}, nil
+			e.CancelInspect(id, "no deploy runner answered in time: is one running for this environment?")
+			return &InspectOutcome{State: InspectCanceled, Error: "no deploy runner answered in time: is one running for this environment?"}, nil
 		case <-ctx.Done():
 			e.CancelInspect(id, "the viewer left")
 			return nil, ctx.Err()

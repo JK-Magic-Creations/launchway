@@ -4,7 +4,7 @@
 #
 # Fails when a file is not formatted the way gofmt writes it, or go vet finds a mistake.
 template: go-check
-description: "Maneuver: gofmt and go vet (and your lint command) for a Go module"
+description: "Step template: gofmt and go vet (and your lint command) for a Go module"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   go_version: { type: string, default: "1.27", description: "The Go version of the image: the golang image tag" }

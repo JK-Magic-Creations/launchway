@@ -2,7 +2,7 @@
 #
 #   test: { uses: launchway/go-test, with: { race: true } }
 template: go-test
-description: "Maneuver: go test with a Tests report and a coverage report"
+description: "Step template: go test with a Tests report and a coverage report"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   go_version: { type: string, default: "1.27", description: "The Go version of the image: the golang image tag" }

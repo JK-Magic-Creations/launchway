@@ -41,8 +41,8 @@ export function ProjectConfigurationPage({ name }: { name: string }) {
       {data && data.environments.length > 0 && (
         <div className="cc-grid">
           {data.environments.map((e) => (
-            <section key={e.name || "none"} className="card cc-env" aria-label={e.name || "No Airfield named"}>
-              <h2>{e.name || "No Airfield named"}</h2>
+            <section key={e.name || "none"} className="card cc-env" aria-label={e.name || "No environment named"}>
+              <h2>{e.name || "No environment named"}</h2>
               <ReportLine label="Last apply" r={e.ansible} />
               <ReportLine label="Drift check" r={e.drift} />
               <ReportLine label="Last plan" r={e.plan} />

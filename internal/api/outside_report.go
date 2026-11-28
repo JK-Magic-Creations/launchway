@@ -68,16 +68,16 @@ func (s *Server) StartOutsideReports(ctx context.Context) {
 
 // runResult is a run's state as a result of the host's kind.
 func runResult(sum *engine.RunSummary, link string) forge.Result {
-	state, text := forge.Pending, "Sortie #%d is running"
+	state, text := forge.Pending, "Flight #%d is running"
 	switch sum.Status {
 	case engine.RunSucceeded:
-		state, text = forge.Passing, "Sortie #%d passed"
+		state, text = forge.Passing, "Flight #%d passed"
 	case engine.RunFailed:
-		state, text = forge.Failing, "Sortie #%d failed"
+		state, text = forge.Failing, "Flight #%d failed"
 	case engine.RunCanceled:
-		state, text = forge.Errored, "Sortie #%d was canceled"
+		state, text = forge.Errored, "Flight #%d was canceled"
 	case engine.RunQueued:
-		text = "Sortie #%d is in the holding pattern"
+		text = "Flight #%d is in the holding pattern"
 	}
 	return forge.Result{Producer: "launchway", Name: "launchway/" + sum.Pipeline, SHA: sum.SHA, State: state, Summary: fmt.Sprintf(text, sum.Number), URL: link}
 }
@@ -149,7 +149,7 @@ func summaryBody(sum *engine.RunSummary, link string) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Launchway: Sortie #%d %s** on `%s`\n\n", sum.Number, sum.Status, clip(sum.SHA, 7))
+	fmt.Fprintf(&b, "**Launchway: Flight #%d %s** on `%s`\n\n", sum.Number, sum.Status, clip(sum.SHA, 7))
 	fmt.Fprintf(&b, "Steps: %d passed, %d failed, %d skipped.\n", counts[engine.StepSucceeded], counts[engine.StepFailed], counts[engine.StepSkippedS])
 	if len(failed) > 0 {
 		fmt.Fprintf(&b, "\nFailed: %s\n", strings.Join(failed, ", "))
@@ -161,7 +161,7 @@ func summaryBody(sum *engine.RunSummary, link string) string {
 		fmt.Fprintf(&b, "Findings: %d (%d critical, %d high, %d medium, %d low).\n", f.Total, f.Critical, f.High, f.Medium, f.Low)
 	}
 	if link != "" {
-		fmt.Fprintf(&b, "\n[Open the Sortie](%s)\n", link)
+		fmt.Fprintf(&b, "\n[Open the Flight](%s)\n", link)
 	}
 	return b.String()
 }

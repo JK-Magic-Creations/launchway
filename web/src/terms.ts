@@ -1,6 +1,6 @@
 // The words Launchway uses for its own concepts: one source of labels. Every place the interface shows one of
-// these words asks this module, so an installation can choose the aviation set (the default) or the plain
-// business set, and rename any single word. They are display labels only: API paths, JSON fields, enum values,
+// these words asks this module, so an installation can rename any single word. There is one vocabulary: plain
+// words, and three theme words (Flight, Launch, Clearance) shown with their plain meaning. They are display labels only: API paths, JSON fields, enum values,
 // pipeline keys, CLI commands and flags, configuration kinds, audit actions, stored role names, page addresses
 // and database columns keep their plain forms. Words that are broadly accepted (pipeline, step, alert, branch,
 // commit, pull request, secret, variable) are not in the table: they are never themed.
@@ -13,14 +13,12 @@ import vocabularyUrl from "./vocabulary.json?url";
 import { readJson } from "./readJson";
 import { useSyncExternalStore } from "react";
 
-export type SetId = "aviation" | "business";
-
-/** The shapes of one word in one set. one and many are capitalized as a name; the verb forms are lower case. */
+/** The shapes of one word. one and many are capitalized as a name; the verb forms are lower case. */
 export interface Forms { one: string; many?: string; do?: string; did?: string; doing?: string }
 
-/** One concept: a stable key, its word in each set, and a plain meaning. */
+/** One concept: a stable key, its word, and a plain meaning. */
 export interface WordDef {
-  key: string; group: string; aviation: Forms; plain: Forms; meaning: string; renameable?: boolean;
+  key: string; group: string; word: Forms; plain: Forms; meaning: string; renameable?: boolean;
 }
 export interface Group { ID: string; Title: string }
 
@@ -50,22 +48,14 @@ export function loadVocabulary(): Promise<void> {
   return readJson<{ groups: Group[]; words: WordDef[] }>(vocabularyUrl).then((d) => setVocabulary(d.words, d.groups));
 }
 
-export const SETS: Record<SetId, { name: string; blurb: string }> = {
-  aviation: { name: "Aviation", blurb: "Base, Wing, Squadron, Flight. Tower, Sortie, Station, Launch. The default." },
-  business: { name: "Plain business", blurb: "Installation, Organization, Team, Codebase. Home, Run, Runner, Deploy. Ordinary words only." },
-};
-
-export const DEFAULT_SET: SetId = "aviation";
-
-/** What the installation settings hold: the chosen set and the renamed words. */
+/** What the installation settings hold: the renamed words. */
 export interface TermsConfig {
+  /** No longer used (there is one set of words); older settings may still hold it. */
   set?: string;
   overrides?: Record<string, string>;
-  /** Level names an older installation set under `levels`: they apply under the set and under the renames. */
+  /** Level names an older installation set under `levels`: they apply under the renames. */
   levels?: Partial<Record<"installation" | "organisation" | "unit" | "project", { singular?: string; plural?: string }>>;
 }
-
-export function isSetId(s: unknown): s is SetId { return s === "aviation" || s === "business"; }
 
 /** The same rule the server applies to a label. */
 export function termProblem(v: string): string | null {
@@ -81,9 +71,9 @@ function pluralise(s: string): string {
   return s + "s";
 }
 
-/** The same word in the middle of a sentence: a name keeps its capital; plain English is lower case. */
-function midWord(set: SetId, def: WordDef | undefined, s: string): string {
-  if (def && (set === "aviation" || def.group === "levels")) return s;
+/** The same word in the middle of a sentence: a level word and a theme word keep their capital; plain English is lower case. */
+function midWord(def: WordDef | undefined, s: string): string {
+  if (def && (def.group === "levels" || def.word.one !== def.plain.one)) return s;
   if (/[A-Z]/.test(s.slice(1))) return s;
   return s.charAt(0).toLowerCase() + s.slice(1);
 }
@@ -93,26 +83,25 @@ const LEVEL_KEYS: Record<string, string> = { installation: "installation", organ
 export type VerbForm = "do" | "does" | "did" | "doing";
 
 export interface Terms {
-  readonly set: SetId;
   readonly overrides: Readonly<Record<string, string>>;
-  /** The word as a name, singular: "Sortie". An unknown key gives its own name, readably. */
+  /** The word as a name, singular: "Flight". An unknown key gives its own name, readably. */
   label(key: string): string;
   /** The same (the helper's main call): t.word("run"). */
   word(key: string): string;
-  /** The word in the middle of a sentence: a name keeps its capital in the aviation set; the plain set reads as plain English. */
+  /** The word in the middle of a sentence: a level word or a theme word keeps its capital; every other word reads as plain English. */
   lower(key: string): string;
   plural(key: string): string;
   /** The plural in the middle of a sentence. */
   pluralLower(key: string): string;
-  /** A verb form, lower case: t.verb("deploy", "did") is "launched" (aviation) or "deployed" (business). */
+  /** A verb form, lower case: t.verb("deploy", "did") is "launched". */
   verb(key: string, form?: VerbForm): string;
-  /** The word's verb as a button label: "Launch", "Return to base", "Abort". */
+  /** The word's verb as a button label: "Launch", "Roll back", "Emergency rollback". */
   action(key: string): string;
-  /** The plain word of either set, whatever the set in use: for descriptions, confirmations and statuses. */
+  /** The plain meaning of the word (run for Flight, deploy for Launch): for descriptions, confirmations and tooltips. */
   plain(key: string): string;
   /** The plain meaning, for a tooltip. */
   meaning(key: string): string;
-  /** Whether the word shown differs from its plain word (so a tooltip or a plain word beside it is worth showing). */
+  /** Whether the word shown differs from its plain meaning (a theme word: a tooltip or the plain meaning beside it is worth showing). */
   themed(key: string): boolean;
   /** Replace {key}, {Key}, {keys}, {key:did}, {key:do}, {key:doing} and {key:plain} in a sentence. */
   say(text: string): string;
@@ -120,20 +109,19 @@ export interface Terms {
 
 /** makeTerms is pure: the same configuration always gives the same words. */
 export function makeTerms(cfg: TermsConfig = {}): Terms {
-  const set: SetId = isSetId(cfg.set) ? cfg.set : DEFAULT_SET;
   const overrides: Record<string, string> = {};
   for (const [k, v] of Object.entries(cfg.overrides ?? {})) if (typeof v === "string" && v.trim() !== "") overrides[k] = v;
   const legacy: Record<string, { singular?: string; plural?: string }> = {};
   for (const [lk, v] of Object.entries(cfg.levels ?? {})) if (v && LEVEL_KEYS[lk]) legacy[LEVEL_KEYS[lk]] = v;
-  const forms = (key: string, s: SetId = set): Forms | undefined => { const d = BY_KEY.get(key); return d ? (s === "business" ? d.plain : d.aviation) : undefined; };
+  const forms = (key: string): Forms | undefined => BY_KEY.get(key)?.word;
   const readable = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-  const builtIn = (key: string, singular: string) => singular === "Organisation" || singular === "Unit" || (["aviation", "business"] as SetId[]).some((s) => forms(key, s)?.one === singular);
+  const builtIn = (key: string, singular: string) => singular === "Organisation" || singular === "Unit" || forms(key)?.one === singular;
 
   const single = (key: string): string => {
     if (overrides[key]) return overrides[key];
     const l = legacy[key];
-    // A level name the server reports for an installation that never renamed anything must not hide the chosen
-    // set, so a legacy name counts only when it differs from the two sets' own words.
+    // A level name the server reports for an installation that never renamed anything must not hide the table's
+    // word, so a legacy name counts only when it differs from the table's own word.
     if (l?.singular && !builtIn(key, l.singular)) return l.singular;
     return forms(key)?.one ?? readable(key);
   };
@@ -145,7 +133,7 @@ export function makeTerms(cfg: TermsConfig = {}): Terms {
     const f = forms(key);
     return f ? (f.many || pluralise(f.one)) : pluralise(single(key));
   };
-  const mid = (key: string, s: string) => midWord(set, BY_KEY.get(key), s);
+  const mid = (key: string, s: string) => midWord(BY_KEY.get(key), s);
   const verb = (key: string, form: VerbForm = "do"): string => {
     const f = forms(key);
     if (form === "does") { const b = verb(key, "do"); return /(s|x|ch|sh)$/.test(b) ? b + "es" : b + "s"; }
@@ -153,7 +141,7 @@ export function makeTerms(cfg: TermsConfig = {}): Terms {
     return v || single(key).toLowerCase();
   };
   const t: Terms = {
-    set, overrides,
+    overrides,
     label: single, word: single,
     lower: (k) => mid(k, single(k)),
     plural,
@@ -176,7 +164,7 @@ export function makeTerms(cfg: TermsConfig = {}): Terms {
         if (!mod && k.endsWith("s") && known(k.slice(0, -1))) return cap ? plural(k.slice(0, -1)) : t.pluralLower(k.slice(0, -1));
         return all;
       };
-      // "a {environment}" becomes "an Airfield" or "a Station": the article follows the word that is shown.
+      // "a {environment}" becomes "an Environment" or "a Runner": the article follows the word that is shown.
       return text
         .replace(/\b([Aa])n? (\{([A-Za-z_]+)(?::(do|does|did|doing|plain))?\})/g, (all, a: string, ph: string, raw: string, mod?: string) => {
           const out = fill(ph, raw, mod);
@@ -199,7 +187,7 @@ const listeners = new Set<() => void>();
 export function setTerms(cfg: TermsConfig): void {
   const next = makeTerms(cfg);
   lastConfig = cfg;
-  if (next.set === current.set && JSON.stringify(next.overrides) === JSON.stringify(current.overrides) && sameLevels(next, current)) return;
+  if (JSON.stringify(next.overrides) === JSON.stringify(current.overrides) && sameLevels(next, current)) return;
   current = next; version++;
   listeners.forEach((l) => l());
 }

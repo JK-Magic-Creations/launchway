@@ -163,7 +163,7 @@ export function InspectionPanel({ runId, project, version }: { runId: string; pr
   return (
     <section className={"card insp insp-" + verdict} aria-labelledby="insp-h">
       <div className="insp-head">
-        <h2 id="insp-h" className="h-sm">Inspection</h2>
+        <h2 id="insp-h" className="h-sm">Security scan</h2>
         <span className={"insp-verdict insp-v-" + verdict} role="status">
           {verdict === "blocked" ? "Blocked" : verdict === "passed" ? "Passed" : "Waiting for the checks"}
         </span>
@@ -179,7 +179,7 @@ export function InspectionPanel({ runId, project, version }: { runId: string; pr
       {data.checks.length > 0 && (
         <div className="table-scroll">
           <table className="table insp-checks">
-            <caption className="visually-hidden">The checks of this Inspection</caption>
+            <caption className="visually-hidden">The checks of this security scan</caption>
             <thead><tr><ThCol>Check</ThCol><ThCol>What it does</ThCol><ThCol>Ran</ThCol><ThCol className="num">New</ThCol><ThCol className="num">Findings</ThCol></tr></thead>
             <tbody>
               {data.checks.map((c) => (

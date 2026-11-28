@@ -42,7 +42,7 @@ func (e *Engine) SetReleaseGate(project, airfield string, g rls.Gate, actor stri
 			return nil, err
 		}
 		if g.PreviousAirfield == airfield {
-			return nil, fmt.Errorf("%w: an Airfield cannot be its own previous Airfield", ErrInvalid)
+			return nil, fmt.Errorf("%w: an environment cannot be its own previous environment", ErrInvalid)
 		}
 	}
 	b, _ := json.Marshal(g)
@@ -62,7 +62,7 @@ func (e *Engine) checkAirfield(name string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: there is no Airfield %s", ErrNotFound, name)
+	return fmt.Errorf("%w: there is no environment %s", ErrNotFound, name)
 }
 
 // ReleaseGates lists the checklists of a project (all projects if empty).
@@ -654,7 +654,7 @@ func (e *Engine) promotionOutcome(p ReleasePromotion) (string, string) {
 	case verdict == VerdictDeployed || (verdict == "" && st == string(RunSucceeded)):
 		return "launched", ""
 	case st == string(RunFailed) || verdict == VerdictFailed || verdict == VerdictRollbackFailed:
-		return "failed", "the Sortie " + st
+		return "failed", "the Flight " + st
 	case st == string(RunCanceled) || verdict == VerdictAbandoned:
 		return "canceled", ""
 	}
@@ -700,7 +700,7 @@ func (e *Engine) eventsFreezes(ctx context.Context, n *Notifier) ([]notify.Event
 		if err := rows.Scan(&id, &project, &af, &reason, &ends); err != nil {
 			return nil, err
 		}
-		where := "every Airfield"
+		where := "every environment"
 		if af != "" {
 			where = af
 		}
