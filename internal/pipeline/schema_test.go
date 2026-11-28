@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -49,4 +50,43 @@ func TestSchemaKnowsTheKeysOfSteps(t *testing.T) {
 			t.Errorf("the schema lacks the top-level key %q", k)
 		}
 	}
+}
+
+// The editor schema lists every kind the parser accepts, and its help for
+// when names every key a condition may hold.
+func TestSchemaKindsAndWhenHelpMatchParser(t *testing.T) {
+	enum := keyHelp["kind"]["enum"].([]string)
+	for _, k := range []string{"step", "approval", "input", "lookup", "image", "deploy", "rollout", "rollback", "verify", "ai"} {
+		found := false
+		for _, e := range enum {
+			found = found || e == k
+		}
+		if !found {
+			t.Errorf("the schema's kind list lacks %q", k)
+		}
+		// The parser must really accept it.
+		_, err := Parse([]byte("pipeline: a\nsteps:\n  s: { kind: " + k + " }\n"))
+		for _, p := range problemsOfMaybe(err) {
+			if strings.Contains(p.Message, "unknown kind") {
+				t.Errorf("kind %q is in the schema but the parser says: %s", k, p.Message)
+			}
+		}
+	}
+	if len(enum) != 10 {
+		t.Errorf("the schema lists %d kinds; the parser accepts 10", len(enum))
+	}
+	help := keyHelp["when"]["description"].(string)
+	for _, k := range []string{"branch", "tag", "event", "input", "output", "equals", "upstream", "changed"} {
+		if !strings.Contains(help, k) {
+			t.Errorf("the help for when does not name %q", k)
+		}
+	}
+}
+
+func problemsOfMaybe(err error) Problems {
+	var ps Problems
+	if errors.As(err, &ps) {
+		return ps
+	}
+	return nil
 }

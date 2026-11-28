@@ -192,11 +192,14 @@
           "kind": {
             "description": "What the step is: omit for a step that runs a script.",
             "enum": [
+              "step",
               "approval",
+              "input",
+              "lookup",
               "image",
               "deploy",
-              "rollback",
               "rollout",
+              "rollback",
               "verify",
               "ai"
             ]
@@ -290,7 +293,7 @@
           },
           "version": {},
           "when": {
-            "description": "Conditions for the step to run: branch, tag, input, output, upstream.",
+            "description": "Conditions for the step to run: branch, tag, event, input, output, equals, upstream, changed.",
             "type": "object"
           },
           "with": {
