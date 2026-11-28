@@ -565,3 +565,19 @@ func (s *Server) rotateRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, id)
 }
+
+// noWorkHere answers a runner of an Organization other than the server's own: it is known (its token was found there) and
+// has no work, because the queue, the Flights (runs) and the leases are the default Organization's until the Flight engine
+// moves (stage S2), and no Organization leases what is not its own. It is told as a runner with nothing to do is, after the
+// wait it asked for. It reports whether it answered.
+func (s *Server) noWorkHere(w http.ResponseWriter, r *http.Request, waitSeconds int) bool {
+	if s.liveRequest(r) {
+		return false
+	}
+	select {
+	case <-time.After(time.Duration(min(max(waitSeconds, 0), 50)) * time.Second):
+	case <-r.Context().Done():
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}

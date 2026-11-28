@@ -17,8 +17,8 @@ import (
 // active Organization gets one answer, whatever the reason (unknown, suspended, reserved, malformed, the bare domain):
 // the same status, headers and body for all of them.
 //
-// other is what an Organization other than the server's own is served by: the same routes without the container
-// registry and the Git address aliases, which are not Organization-scoped yet.
+// other is what an Organization other than the server's own is served by: the same routes and the Git address aliases,
+// without the container registry, which is not Organization-scoped yet.
 func (s *Server) baseRouting(next, other http.Handler) http.Handler {
 	if !s.Engine.Bases().Multi() {
 		return next

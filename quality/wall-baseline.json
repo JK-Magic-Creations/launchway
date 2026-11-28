@@ -78,7 +78,7 @@
     "internal/engine/rollbacks.go": 6,
     "internal/engine/rollbacks_review.go": 7,
     "internal/engine/rollbacks_views.go": 2,
-    "internal/engine/runnerids.go": 28,
+    "internal/engine/runnerids.go": 6,
     "internal/engine/runtriggers.go": 14,
     "internal/engine/schema_markers.go": 4,
     "internal/engine/servers_seen.go": 2,
