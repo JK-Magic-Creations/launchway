@@ -1327,11 +1327,14 @@ Lists, makes, changes and deletes the Git repositories this server hosts. Git ho
 
 ```text
 launchway repos list [--json]
+launchway repos summary [--limit N] [--cursor C] [--all] [--json]
 launchway repos get OWNER/NAME [--json]
 launchway repos create NAME [--owner O] [--branch B] [--visibility private|internal|public] [--json]
 launchway repos update OWNER/NAME [--visibility V] [--branch B] [--archived=false] [--rename-to OWNER/NAME] [--json]
 launchway repos delete OWNER/NAME
 ```
+
+`summary` is the Repositories list of the web page: every Repository you may see with its Project, its last Flight and its open pull requests (`GET /api/v1/repository-list`, the MCP tool `list_repository_summaries`).
 
 The same operations are the routes under [Repositories](http-api.md#repositories-git-hosting) in the HTTP API, and the MCP tools `list_repositories`, `get_repository`, `create_repository`, `update_repository` and `delete_repository`. A Terraform resource `launchway_repository` is planned.
 

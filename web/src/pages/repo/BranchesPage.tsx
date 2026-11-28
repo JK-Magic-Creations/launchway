@@ -2,12 +2,13 @@ import { SignatureBadge, useSignatures } from "../../components/Signature";
 import { useCallback, useEffect, useState } from "react";
 import { useUrlState } from "../../urlState";
 import { canChange, useMe } from "../../auth";
-import { browseApi, codeHref, commitHref, compareHref, type RefInfo } from "../../browseApi";
+import { browseApi, codeHref, commitHref, compareHref, type RefInfo, type StaleBranches } from "../../browseApi";
 import { ErrorBox, Link } from "../../components/ui";
 import { announce } from "../../kit/announce";
 import { Dialog } from "../../kit/Dialog";
 import { EmptyState } from "../../kit/layout";
-import { Chip } from "../../kit/Status";
+import { Chip, Status, stateOf } from "../../kit/Status";
+import type { RunStatus } from "../../api";
 import { CopyButton, MsgLink, RefSwitcher, RepoFrame, useRepo, when } from "./common";
 import { prose } from "../../prose";
 import { BtnPrimary, BtnSm, DivFaintSmall, DivLoading, LabelField, SpanFaint, SpanMono, ThCol } from "../../kit/bits";
@@ -30,6 +31,7 @@ export function BranchesPage({ path }: { path: string }) {
   const [name, setName] = useState("");
   const [from, setFrom] = useState("");
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState<StaleBranches | null>(null);
   const load = useCallback(() => {
     browseApi.branches(path, q, 100).then((r) => { setItems(r.items); setTotal(r.total); setDef(r.default_branch); setError(null); }).catch(setError);
   }, [path, q]);
@@ -53,8 +55,18 @@ export function BranchesPage({ path }: { path: string }) {
     setBusy(true);
     try { await browseApi.makeBranch(path, notice.name, notice.was); announce(`Brought back ${notice.name}`); setNotice(null); load(); } catch (err) { setError(err); } finally { setBusy(false); }
   };
+  const findStale = async () => {
+    setBusy(true); setError(null);
+    try { setStale(await browseApi.staleBranches(path, false)); } catch (err) { setError(err); } finally { setBusy(false); }
+  };
+  const cleanStale = async () => {
+    if (!stale) return;
+    setBusy(true); setError(null);
+    try { const r = await browseApi.staleBranches(path, true, stale.candidates); announce(`Deleted ${r.deleted.length} stale branches`); setStale(null); load(); } catch (err) { setError(err); } finally { setBusy(false); }
+  };
   return (
-    <RepoFrame path={path} tab="branches" title="Branches" sentence={<>How far each branch is from <SpanMono>{def || "the default branch"}</SpanMono>, counted in commits.</>} error={error}>
+    <RepoFrame path={path} tab="branches" title="Branches" sentence={<>How far each branch is from <SpanMono>{def || "the default branch"}</SpanMono>, counted in commits.</>} error={error}
+      actions={<>{canWrite && <button type="button" className="btn" disabled={busy} onClick={findStale}>Clean up stale branches</button>} <Link href={`/repositories/${path}/tags`} className="btn">Tags</Link></>}>
       {notice && (
         <div className="callout" role="status">
           <p>Deleted <SpanMono>{notice.name}</SpanMono>. It pointed at <SpanMono>{notice.was}</SpanMono>, so nothing is lost: <BtnSm disabled={busy} onClick={restore}>Bring it back</BtnSm>
@@ -80,7 +92,7 @@ export function BranchesPage({ path }: { path: string }) {
             <tbody>
               {items.map((b) => (
                 <tr key={b.name}>
-                  <td><Link href={codeHref(path, b.name)} className="mono">{b.name}</Link> {b.default && <Chip>default</Chip>} {b.protected && <Chip tone="warn">protected</Chip>}
+                  <td><Link href={codeHref(path, b.name)} className="mono">{b.name}</Link> {b.default && <Chip>default</Chip>} {b.protected && <Chip tone="warn">protected</Chip>}{b.stale && b.merged && <> <Chip>merged and stale</Chip></>}{b.last_run && <> <Link href={`/runs/${b.last_run.id}`}><Status state={stateOf(b.last_run.status as RunStatus)} /> <span className="faint small">#{b.last_run.number}</span></Link></>}
                     {b.open_pull ? <> <Link href={`/repositories/${path}/pulls/${b.open_pull}`}>pull request #{b.open_pull}</Link></> : null}</td>
                   <td className="msg-cell"><MsgLink href={commitHref(path, b.commit)} text={b.subject || "(no message)"} /><DivFaintSmall>{b.author}, {when(b.committed_at)}</DivFaintSmall></td>
                   <td className="mono small">{b.default ? <SpanFaint>the default</SpanFaint> : b.ahead < 0 ? "unknown" : `${b.behind} behind, ${b.ahead} ahead`}</td>
@@ -97,6 +109,21 @@ export function BranchesPage({ path }: { path: string }) {
         </section>
       )}
       {!items && !error && <DivLoading>Loading…</DivLoading>}
+      {stale && (
+        <Dialog label="Delete stale branches" onClose={() => setStale(null)}>
+          <h2 className="h-sm">Delete stale branches?</h2>
+          {stale.candidates.length === 0 ? <p>No branch is both merged into {def} and older than {stale.stale_days} days, without an open pull request.</p> : (
+            <>
+              <p>These {stale.candidates.length} branches are merged into <SpanMono>{def}</SpanMono>, have had no commit for {stale.stale_days} days and have no open pull request. Each can be brought back from the commit it pointed at.</p>
+              <ul className="plain">{stale.candidates.map((n) => <li key={n}><SpanMono>{n}</SpanMono></li>)}</ul>
+            </>
+          )}
+          <div className="actions">
+            {stale.candidates.length > 0 && <button type="button" className="btn btn-primary" disabled={busy} onClick={cleanStale} data-autofocus>{busy ? "Deleting…" : `Delete ${stale.candidates.length} branches`}</button>}
+            <button type="button" className="btn" onClick={() => setStale(null)}>{stale.candidates.length ? "Cancel" : "Close"}</button>
+          </div>
+        </Dialog>
+      )}
       {renaming && (
         <Dialog label={`Rename ${renaming.name}`} onClose={() => setRenaming(null)}>
           <h2 className="h-sm">Rename {renaming.name}</h2>

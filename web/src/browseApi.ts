@@ -16,7 +16,12 @@ export interface CommitEntry {
 export interface RefInfo {
   name: string; kind: "branch" | "tag"; sha: string; commit: string; subject: string; author: string; committed_at: string; annotated?: boolean; message?: string; tagger?: string;
   ahead: number; behind: number; default?: boolean; protected?: boolean; open_pull?: number; base?: string;
+  /** No commit for the installation's stale-branch days, and whether it has nothing its base lacks. */
+  stale?: boolean; merged?: boolean;
+  /** The newest Flight on it, from the Repositories that watch this one. */
+  last_run?: { id: string; number: number; project: string; pipeline: string; status: string };
 }
+export interface StaleBranches { stale_days: number; candidates: string[]; deleted: string[]; skipped: Record<string, string>; truncated?: boolean }
 export interface RunBrief { id: string; project: string; number: number; pipeline: string; status: string; created_at: number }
 export interface BlameLine { n: number; sha: string; text: string; origin: number }
 export interface BlameCommit { sha: string; author: string; at: string; subject: string; previous?: string; previous_path?: string; path: string }
@@ -65,6 +70,7 @@ export const browseApi = {
   patch: (repo: string, from: string, to: string, file: string, full: boolean) => call<Patch>("GET", `${base(repo)}/diff/patch${qs({ from, to, path: file, full })}`),
   branches: (repo: string, q = "", limit = 100) => call<{ items: RefInfo[]; total: number; truncated: boolean; default_branch: string }>("GET", `${base(repo)}/branches${qs({ q, limit })}`),
   tags: (repo: string, q = "", limit = 100) => call<{ items: RefInfo[]; total: number; truncated: boolean }>("GET", `${base(repo)}/tags${qs({ q, limit })}`),
+  staleBranches: (repo: string, confirm: boolean, names: string[] = []) => call<StaleBranches>("POST", `${base(repo)}/branches/delete-stale`, { confirm, names }),
   makeBranch: (repo: string, name: string, from: string) => call<{ name: string; commit: string }>("POST", `${base(repo)}/branches`, { name, from }),
   deleteBranch: (repo: string, name: string) => call<{ name: string; was: string; undo: string }>("DELETE", `${base(repo)}/branches${qs({ name })}`),
   renameBranch: (repo: string, name: string, newName: string) => call<{ name: string; was: string; commit: string; note: string }>("POST", `${base(repo)}/branches/rename`, { name, new_name: newName }),

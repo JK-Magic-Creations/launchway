@@ -1,6 +1,6 @@
 # Browsing code
 
-A hosted repository can be read without cloning it. Open a repository under **Code** and its **Code** tab shows the files at a branch, tag or commit. Everything below works the same in the web interface, over the HTTP API, with the MCP tools and with the `launchway repos` command. Reading asks for the same permission as a clone: anyone who can clone a repository can browse it, and a repository you cannot see is not there.
+A hosted repository can be read without cloning it. Open a repository from **Repositories** and its **Code** tab shows the files at a branch, tag or commit. Everything below works the same in the web interface, over the HTTP API, with the MCP tools and with the `launchway repos` command. Reading asks for the same permission as a clone: anyone who can clone a repository can browse it, and a repository you cannot see is not there.
 
 Git hosting must be on (`forge.hosting`).
 
@@ -20,7 +20,7 @@ Raw files are never able to run in the product: they are always a download, neve
 
 ## History, commits and blame
 
-**Commits** lists a branch's history, or the history of one path; a file's history follows it through renames. A commit page shows the message, author, parents, the Flights (runs) started for that commit and the changed files with their diffs. **Blame** shows who last changed each line, a range of 1000 lines at a time, with **Blame before this change** to follow a line back through earlier commits. Blame is limited to 120 requests a minute for each person.
+**Commits** lists the history of a branch or tag (the default branch first, chosen with the picker or `?ref=`), grouped by day, with who made each commit, whether it is signed, how the Flight for it went, a button to copy its name and a link to browse the files at it; it can be narrowed to one author, to a time or to the commits that changed one path (the author and time narrow what is loaded, the newest 200). It can also show the history of one path; a file's history follows it through renames. A commit page shows the message, author, parents, the Flights (runs) started for that commit and the changed files with their diffs. **Blame** shows who last changed each line, a range of 1000 lines at a time, with **Blame before this change** to follow a line back through earlier commits. Blame is limited to 120 requests a minute for each person.
 
 ## Comparing, branches and tags
 
@@ -28,7 +28,7 @@ Raw files are never able to run in the product: they are always a download, neve
 
 ## The Overview: activity, languages and contributors
 
-Three answers describe a repository at a glance. They are in the HTTP API, the MCP tools and `launchway repos activity`, `repos languages` and `repos contributors`; the web interface does not show them yet.
+Three answers describe a repository at a glance. They are in the HTTP API, the MCP tools and `launchway repos activity`, `repos languages` and `repos contributors`; the repository's **Overview** page shows them as widgets next to the README, the latest Flight, security, tests, open pull requests, launches and releases.
 
 **Activity** is one feed, newest first and in pages: pushes, tags, pull requests opened, merged and closed, and the Flights and releases of the Repositories that watch the repository. A repository has its own feed and an owner has one over all of their repositories. Both are checked against the person asking: a repository you cannot read adds nothing to any feed you see, and the owner's feed does not say that it exists. A Flight or a release appears only if you may read its Repository.
 

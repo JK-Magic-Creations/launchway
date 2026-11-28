@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -169,5 +170,103 @@ func TestContributorsJobCutAtTheCapSaysAtLeast(t *testing.T) {
 	})
 	if !c.AtLeast || c.Walked != 1 {
 		t.Fatalf("%+v", c)
+	}
+}
+
+// The Repositories list is one answer: a hosted repository nothing runs for is a row of its own, with its open pull
+// requests counted; a person who cannot read a private repository does not see it, and follows one with a star.
+func TestRepositoryListRows(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	ada, vic := e.signIn(t, "ada"), e.signIn(t, "vic")
+	repos := e.srv.URL + "/api/v1/repositories"
+	ada.do("POST", repos, `{"owner":"acme","name":"shop","visibility":"public"}`)
+	ada.do("POST", repos, `{"owner":"other","name":"secret","visibility":"private"}`)
+	tok := e.tokenFor(t, "ada", "t")
+	src := workingCopy(t)
+	commit(t, src, "main.go", "package main\n", "go")
+	mustGit(t, src, "push", "-q", withToken(e.srv.URL, "/git/acme/shop.git", tok), "HEAD:refs/heads/main")
+	mustGit(t, src, "checkout", "-q", "-b", "feature")
+	commit(t, src, "b.txt", "b\n", "feature work")
+	mustGit(t, src, "push", "-q", withToken(e.srv.URL, "/git/acme/shop.git", tok), "feature:refs/heads/feature")
+	if r := ada.do("POST", repos+"/acme/shop/pulls", `{"title":"Add feature","source_branch":"feature"}`); r.status != 201 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	var out struct {
+		Items []repoListRow `json:"items"`
+	}
+	ada.get(e.srv.URL+"/api/v1/repository-list").json(t, &out)
+	var shop *repoListRow
+	for i := range out.Items {
+		if out.Items[i].Path == "acme/shop" {
+			shop = &out.Items[i]
+		}
+	}
+	if shop == nil || shop.Name != "" || shop.Host != "Launchway" || shop.OpenPulls != 1 || shop.Starred {
+		t.Fatalf("the hosted row: %+v of %+v", shop, out.Items)
+	}
+	if r := ada.do("POST", e.srv.URL+"/api/v1/me/favorites", `{"item":"repository:acme/shop","on":true}`); r.status != 200 {
+		t.Fatalf("star: %d %s", r.status, r.body)
+	}
+	ada.get(e.srv.URL+"/api/v1/repository-list").json(t, &out)
+	for _, r := range out.Items {
+		if r.Path == "acme/shop" && !r.Starred {
+			t.Fatalf("the star is not kept: %+v", r)
+		}
+	}
+	var seen repoListRowsT
+	vic.get(e.srv.URL+"/api/v1/repository-list").json(t, &seen)
+	for _, r := range seen.Items {
+		if r.Path == "other/secret" {
+			t.Fatalf("a private repository was listed to someone who cannot read it: %+v", r)
+		}
+	}
+}
+
+type repoListRowsT struct {
+	Items []repoListRow `json:"items"`
+}
+
+// The list is paged by a cursor, and ?path= answers one hosted repository.
+func TestRepositoryListPagesAndOnePath(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	ada := e.signIn(t, "ada")
+	for _, n := range []string{"a", "b", "c"} {
+		ada.do("POST", e.srv.URL+"/api/v1/repositories", `{"owner":"acme","name":"`+n+`","visibility":"public"}`)
+	}
+	type page struct {
+		Items []repoListRow `json:"items"`
+		Next  string        `json:"next"`
+	}
+	seen, cur, pages := map[string]int{}, "", 0
+	for {
+		var pg page
+		ada.get(e.srv.URL+"/api/v1/repository-list?limit=1&cursor="+url.QueryEscape(cur)).json(t, &pg)
+		if len(pg.Items) != 1 {
+			t.Fatalf("a page of one: %+v", pg)
+		}
+		seen[rowKey(pg.Items[0])]++
+		pages++
+		if pg.Next == "" || pages > 20 {
+			break
+		}
+		cur = pg.Next
+	}
+	for k, n := range seen {
+		if n != 1 {
+			t.Fatalf("%q came %d times", k, n)
+		}
+	}
+	for _, p := range []string{"acme/a", "acme/b", "acme/c"} {
+		if seen["\x00"+p] != 1 {
+			t.Fatalf("%s is not on any page: %v", p, seen)
+		}
+	}
+	var one page
+	ada.get(e.srv.URL+"/api/v1/repository-list?path=acme/b").json(t, &one)
+	if len(one.Items) != 1 || one.Items[0].Path != "acme/b" {
+		t.Fatalf("one path: %+v", one)
+	}
+	if r := ada.get(e.srv.URL + "/api/v1/repository-list?limit=0"); r.status != 400 {
+		t.Fatalf("limit 0: %d", r.status)
 	}
 }

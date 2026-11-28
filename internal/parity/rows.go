@@ -387,6 +387,7 @@ var rows = []Row{
 	{Route: "POST /api/v1/repositories/{owner}/{name}/branches/from-item", MCP: "start_branch_for_item", CLI: "repos branches start", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "POST /api/v1/repositories/{owner}/{name}/branches/delete-stale", MCP: "delete_stale_branches", CLI: "repos branches stale", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "POST /api/v1/repositories/{owner}/{name}/branches/rename", MCP: "rename_repository_branch", CLI: "repos branches rename", Terraform: "", Status: Equal, Reason: ""},
+	{Route: "GET /api/v1/repository-list", MCP: "list_repository_summaries", CLI: "repos summary", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/repositories/{owner}/{name}/activity", MCP: "get_repository_activity", CLI: "repos activity", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/owners/{owner}/activity", MCP: "get_owner_activity", CLI: "repos activity", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/repositories/{owner}/{name}/languages", MCP: "get_repository_languages", CLI: "repos languages", Terraform: "", Status: Equal, Reason: ""},

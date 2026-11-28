@@ -44,7 +44,7 @@ describe.each(["light", "dark"])("Repository code pages, %s theme", (theme) => {
     expect(screen.getByRole("link", { name: /Blame before this change/ })).toBeTruthy();
     await clean("blame");
   }, 20000);
-  it.each([["commits", "/repositories/acme/shop/commits", "Round prices"], ["a commit", `/repositories/acme/shop/commit/${c2}`, "Runs for this commit"],
+  it.each([["commits", "/repositories/acme/shop/commits", "Round prices"], ["a commit", `/repositories/acme/shop/commit/${c2}`, "Flights for this commit"],
     ["compare", "/repositories/acme/shop/compare?head=fix-rounding&base=main", "Open a pull request"], ["branches", "/repositories/acme/shop/branches", "fix-rounding"],
     ["tags", "/repositories/acme/shop/tags", "Version one"], ["search", "/repositories/acme/shop/search?q=Round", "Partial results"]])("%s", async (what, path, text) => {
     await open(path);
@@ -71,7 +71,7 @@ describe.each(["light", "dark"])("Repository code pages, %s theme", (theme) => {
     const link = screen.getAllByRole("link").find((a) => a.textContent === c2.slice(0, 8))!;
     link.focus();
     await user.keyboard("{Enter}");
-    await screen.findByText("Runs for this commit", {}, { timeout: 8000 });
+    await screen.findByText("Flights for this commit", {}, { timeout: 8000 });
     fireEvent.keyDown(document.body, { key: "t" });
   }, 30000);
 });

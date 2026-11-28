@@ -25,7 +25,7 @@ function Confirm({ repo, what, lost, action, busy, onGo, onCancel }: { repo: Hos
 }
 
 /** The general settings of a repository: its name, who may see it, its default branch, archiving and deleting. */
-export function RepoGeneral({ repo, admin, onChanged }: { repo: HostedRepo; admin: boolean; onChanged: (r: HostedRepo) => void }) {
+export function RepoGeneral({ repo, admin, onChanged, part = "all" }: { repo: HostedRepo; admin: boolean; onChanged: (r: HostedRepo) => void; part?: "all" | "general" | "danger" }) {
   const owner = repo.home ?? repo.path.split("/")[0];
   const [name, setName] = useState(repo.name);
   const [visibility, setVisibility] = useState(repo.visibility);
@@ -49,16 +49,18 @@ export function RepoGeneral({ repo, admin, onChanged }: { repo: HostedRepo; admi
 
   if (!admin) {
     return (
-      <Sheet title="General" pad>
+      <Sheet title={part === "danger" ? "Danger zone" : "General"} pad>
         <p className="sub" role="status">{P.t0}{repo.archived ? ", and it is archived" : ""}.</p>
       </Sheet>
     );
   }
   const branchChoices = branches.includes(branch) ? branches : [branch, ...branches];
+  const general = part !== "danger", danger = part !== "general";
   return (
-    <Sheet title="General" pad>
+    <Sheet title={part === "danger" ? "Danger zone" : "General"} pad>
       <ErrorBox error={error} />
       {saved && <p className="sub" role="status">{saved}</p>}
+      {general && <>
       <form className="inputs-form" aria-label="Rename the repository" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
         <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
         <p className="sub">{P.t1}<Mono>{owner}/{name.trim() || "…"}</Mono>{P.t14}</p>
@@ -80,6 +82,8 @@ export function RepoGeneral({ repo, admin, onChanged }: { repo: HostedRepo; admi
         <p className="sub">{P.t7}</p>
         <div><Button type="submit" disabled={busy || branch === (repo.default_branch ?? "main")}>Change default branch</Button></div>
       </form>
+      </>}
+      {danger && <>
       <h3 className="h-sm">Archive and delete</h3>
       {repo.archived
         ? <p className="sub">{P.t8}<Button disabled={busy} onClick={() => run(() => forgeApi.update(owner, repo.name, { archived: false }), P.t9)}>Unarchive</Button></p>
@@ -92,6 +96,7 @@ export function RepoGeneral({ repo, admin, onChanged }: { repo: HostedRepo; admi
             lost="It stops being served and listed: clones, pushes, pull requests and webhooks of it stop working at once. Its data is kept in the server's trash, not erased, until the retention ends: you can bring it back from Deleted repositories."
             onGo={() => run(async () => { await forgeApi.remove(owner, repo.name); navigate("/repositories"); }, "Deleted.")} />
         : <p className="sub">{P.t13}<Button onClick={() => setAsking("delete")}>Delete this repository</Button></p>}
+      </>}
     </Sheet>
   );
 }

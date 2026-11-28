@@ -8,6 +8,7 @@ import { CommitPage } from "./CommitPage";
 import { CommitsPage } from "./CommitsPage";
 import { ComparePage } from "./ComparePage";
 import { OverviewPage } from "./OverviewPage";
+import { FlightsPage, InsightsPage, PipelinesPage, ReleasesPage, TestsPage } from "./ProjectTabs";
 import { SearchPage } from "./SearchPage";
 import { SecurityPage } from "./SecurityPage";
 import { DivPage } from "../../kit/bits";
@@ -16,6 +17,11 @@ import { DivPage } from "../../kit/bits";
 export function RepoCodeRoute({ view, path, sha }: { view: string; path: string; sha?: string }) {
   switch (view) {
     case "security": return <SecurityPage path={path} />;
+    case "pipelines": return <PipelinesPage path={path} />;
+    case "flights": return <FlightsPage path={path} />;
+    case "releases": return <ReleasesPage path={path} />;
+    case "tests": return <TestsPage path={path} />;
+    case "insights": return <InsightsPage path={path} />;
     case "overview": return <OverviewPage path={path} />;
     case "blame": return <BlamePage path={path} />;
     case "commits": return <CommitsPage path={path} />;

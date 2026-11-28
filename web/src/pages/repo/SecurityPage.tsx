@@ -8,6 +8,7 @@ import { ago } from "../../format";
 import { terms } from "../../terms";
 import { FindingsBacklog } from "../Standards";
 import { RepoFrame } from "./common";
+import { SecurityTiles, SupplyChain } from "./ProjectTabs";
 import { prose } from "../../prose";
 import { DivLoading, PSub, SpanFaintSmall } from "../../kit/bits";
 const P = await prose("pages.repo.SecurityPage");
@@ -51,6 +52,8 @@ export function SecurityPage({ path }: { path: string }) {
           )}
         </Sheet>
       )}
+      {st && st.project && <SecurityTiles project={st.project} />}
+      {st && st.project && <SupplyChain project={st.project} />}
       {st && st.project && <FindingsBacklog name={st.project} />}
       {st && !st.project && (
         <Sheet><EmptyState title="No findings yet">{terms().say(P.t5)}</EmptyState></Sheet>
