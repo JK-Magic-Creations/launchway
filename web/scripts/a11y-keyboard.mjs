@@ -74,7 +74,7 @@ await journey("search: open with the slash key, find a failed run, read why it f
   await page.getByText(/FAIL TestPriceRounding/).first().waitFor();
   // The page change was announced and focus is at the top of the new page.
   assert.equal((await active(page)).id, "main");
-  await page.waitForFunction(() => /Sortie/.test(document.querySelector('[data-announcer="polite"]')?.textContent ?? ""));
+  await page.waitForFunction(() => /Sortie|Flight/.test(document.querySelector('[data-announcer="polite"]')?.textContent ?? ""));
   const tree = await snapshot(page.getByRole("main"));
   has(tree, /heading ".*" \[level=1\]/, /list "Pipeline: \d+ steps?/, /region "What went wrong"/, "TestPriceRounding");
 });
@@ -101,11 +101,11 @@ await journey("decide an approval: reason, then Go, by keyboard; the outcome is 
   assert.equal(reason.tag, "textarea");
   await page.keyboard.type("Tests pass and the notes are ready.");
   const tree = await snapshot(page.getByRole("main"));
-  has(tree, /textbox "Reason/, /button "[^"]*Go[^"]*"/, /button "[^"]*No-go/);
-  const go = await tabTo(page, /Go\b/, 4);
+  has(tree, /textbox "Reason/, /button "[^"]*(Go|Approve)[^"]*"/, /button "[^"]*(No-go|Reject)/);
+  const go = await tabTo(page, /(Go|Approve)\b/, 4);
   assert.equal(go.tag, "button");
   await page.keyboard.press("Enter");
-  const status = page.getByRole("status").filter({ hasText: /The Sortie goes on/ });
+  const status = page.getByRole("status").filter({ hasText: /The (Sortie|Flight) goes on/ });
   await status.waitFor();
   const body = await (await fetch(`${url}/api/v1/runs/${runs.RUN_WAITING}`)).json();
   assert.ok(["succeeded", "running"].includes(body.status), "the run went on: " + body.status);
@@ -113,7 +113,7 @@ await journey("decide an approval: reason, then Go, by keyboard; the outcome is 
 
 await journey("start a run: the dialog takes focus, Tab stays inside, Enter starts, Escape would give focus back", async (page) => {
   await open(page, "/projects/shop-docs");
-  await tabTo(page, /^Start a Sortie/);
+  await tabTo(page, /^Start a (Sortie|Flight)/);
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
@@ -124,7 +124,7 @@ await journey("start a run: the dialog takes focus, Tab stays inside, Enter star
   for (let i = 0; i < 12; i++) { await page.keyboard.press("Tab"); assert.ok(await page.evaluate(() => !!document.activeElement?.closest("dialog") || document.activeElement === document.body), "Tab stayed inside"); }
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
-  assert.match((await active(page)).name, /Start a Sortie/, "focus went back to the button that opened the dialog");
+  assert.match((await active(page)).name, /Start a (Sortie|Flight)/, "focus went back to the button that opened the dialog");
   await page.keyboard.press("Enter");
   await dialog.waitFor();
   // Choose the branch: the first option is a button in the Tab order.
@@ -177,7 +177,7 @@ await journey("the code host of a project: with no connection the page says so a
 
 await journey("open Learn with the keyboard and search it", async (page) => {
   await open(page, "/");
-  await tabTo(page, /^Learn/);
+  await tabTo(page, /^(Learn|Flight school)/); // the last link before the person at the foot of the sidebar
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/learn/);
   await page.getByRole("heading", { level: 1 }).waitFor();
@@ -189,6 +189,14 @@ await journey("open Learn with the keyboard and search it", async (page) => {
 
 await journey("overlays: Escape closes a dialog, the user menu and the Wingman panel and returns focus to where it came from", async (page) => {
   await open(page, "/");
+  // The sidebar comes first in the tab order, so the person at its foot is reached before the search.
+  await tabTo(page, /sam\.rivera/);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), false);
+  assert.match((await active(page)).name, /sam\.rivera/);
+
   const bar = await tabTo(page, /What do you want to do/);
   assert.equal(bar.tag, "button");
   await page.keyboard.press("Enter");
@@ -196,17 +204,10 @@ await journey("overlays: Escape closes a dialog, the user menu and the Wingman p
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.match((await active(page)).name, /What do you want to do/, "focus returned to the search button");
-
-  await tabTo(page, /Signed in as/);
-  await page.keyboard.press("Enter");
-  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), true);
-  await page.keyboard.press("Escape");
-  assert.equal(await page.locator("details.usermenu").evaluate((d) => d.open), false);
-  assert.match((await active(page)).name, /Signed in as/);
 });
 
 await journey("the help buttons are in the same place on every page, and do not move when the top bar's inbox link arrives", async (page) => {
-  const where = () => page.evaluate(() => ["learn", "guide"].map((a) => { const r = document.querySelector(`[data-act="${a}"]`)?.getBoundingClientRect(); return r ? Math.round(r.x / 4) + "," + Math.round(r.y) : "missing"; }).join(" "));
+  const where = () => page.evaluate(() => ["guide"].map((a) => { const r = document.querySelector(`[data-act="${a}"]`)?.getBoundingClientRect(); return r ? Math.round(r.x / 4) + "," + Math.round(r.y) : "missing"; }).join(" "));
   const seen = [];
   for (const p of ["/", "/activity", "/projects", "/settings", "/learn", `/runs/${runs.RUN_FAILED}`]) {
     await open(page, p);

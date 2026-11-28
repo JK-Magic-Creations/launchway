@@ -43,7 +43,6 @@ An automated scan finds about a third of the problems that matter. These are che
 These are known and listed, not hidden.
 
 - **Charts.** The test and coverage trend charts have a text summary, but not every one has a table with the same numbers.
-- **Hover help.** The one-line help that appears when you hover or focus an area in the top bar cannot be dismissed with Escape. The same text is available to screen readers at all times.
 - **Session timeout.** A session ends after it has been idle for the configured time and after its lifetime. The end is announced, and signing in brings you back to the page, but there is no warning before it ends and no button to extend it.
 - **Truncated words.** Some lists shorten a long name with an ellipsis. The full text is available to screen readers and in the tooltip.
 - **Autocomplete hints.** Fields do not yet carry the autocomplete attribute that helps browsers fill in personal details. Launchway asks for few of them.

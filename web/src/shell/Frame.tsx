@@ -8,17 +8,17 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Icon } from "../kit/Icon";
 import { CrumbLabelContext } from "../nav/crumbs";
 import { Breadcrumbs } from "../nav/Navigation";
-import { isLearn, pageTitle, redirectFor, section, sectionOf, visibleTabs, type Ctx, type SectionId } from "../nav/model";
+import { pageTitle, redirectFor, section, sectionOf, visibleTabs, type Ctx, type SectionId } from "../nav/model";
 import type { Approvals } from "../live";
-import { navigate, onLink, replace, usePath } from "../router";
+import { navigate, replace, usePath } from "../router";
 import { DoBarButton } from "./DoBarButton";
 import { ExplainerContext, type Explainer } from "./explainer";
-import { Pulse, Route, TabBar, type PulseState } from "./Route";
+import { Pulse, TabBar, type PulseState } from "./Route";
+import { MainNav } from "./MainNav";
 import { SideNav } from "./SideNav";
-import { shortcutOn } from "./prefs";
+import { navCollapsed, setNavCollapsed, shortcutOn } from "./prefs";
 import { useFocusableScrollers } from "./scrollers";
 import { currentTheme, setTheme } from "./theme";
-import { UserMenu } from "./UserMenu";
 import { terms, useTerms } from "../terms";
 import { currentViewTitle, onViewTitle } from "../urlState";
 import { DivPage, PSub } from "../kit/bits";
@@ -26,8 +26,7 @@ import { DivPage, PSub } from "../kit/bits";
 // The table that says which page a path opens is a chunk of its own, with the pages it names: the first screen needs only the shell.
 const PageFor = lazy(() => import("../nav/pages").then((m) => ({ default: m.PageFor })));
 
-// The finder, the area launcher and the Do bar load when first opened.
-const Launcher = lazy(() => import("./Launcher").then((m) => ({ default: m.Launcher })));
+// The finder and the Do bar load when first opened.
 const Shortcuts = lazy(() => import("./Shortcuts"));
 const DoBar = lazy(() => import("./DoBar").then((m) => ({ default: m.DoBar })));
 const Guide = lazy(() => import("./Guide").then((m) => ({ default: m.Guide }))); // the first load does not carry the Guide's text
@@ -40,6 +39,11 @@ function storedGuide(): boolean | null {
 /** The pulse: one line for the whole installation. */
 export function pulseOf(needsBad: number, needsWarn: number, running: boolean): PulseState {
   return needsBad > 0 ? "failing" : needsWarn > 0 ? "waiting" : running ? "running" : "quiet";
+}
+
+/** Whether a key press is Ctrl or Cmd with K: it opens the search from anywhere, a field included. */
+export function opensSearchChord(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  return (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k";
 }
 
 /** Whether a key press should open the do bar: the slash key, outside a field, with no modifier. */
@@ -72,7 +76,9 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
   const inst = useInstallation();
   const [version, setVersion] = useState("");
   const [crumb, setCrumb] = useState<string | undefined>();
-  const [layer, setLayer] = useState<"do" | "areas" | "keys" | null>(null);
+  const [layer, setLayer] = useState<"do" | "keys" | null>(null);
+  const [collapsed, setCollapsed] = useState(navCollapsed);
+  const [drawer, setDrawer] = useState(false);
   const [guidePref, setGuidePref] = useState<boolean | null>(storedGuide);
   const [explainer, setExplainer] = useState<Explainer | null>(null);
   const [theme, setThemeState] = useState(currentTheme);
@@ -98,7 +104,7 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
     document.getElementById("main")?.focus({ preventScroll: true });
   }, [path]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.defaultPrevented) return; if (opensDoBar(e)) { e.preventDefault(); setLayer("do"); } else if (e.key === "?" && opensDoBar({ key: "/", ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, target: e.target })) { e.preventDefault(); setLayer("keys"); } };
+    const k = (e: KeyboardEvent) => { if (e.defaultPrevented) return; if (opensSearchChord(e)) { e.preventDefault(); setLayer("do"); } else if (opensDoBar(e)) { e.preventDefault(); setLayer("do"); } else if (e.key === "?" && opensDoBar({ key: "/", ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, target: e.target })) { e.preventDefault(); setLayer("keys"); } };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
@@ -125,7 +131,7 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
   const badN = own.filter((n) => n.tone === "bad").length + (server?.bad ?? 0);
   const warnN = own.filter((n) => n.tone === "warn").length + (server?.warn ?? 0);
   const pulse = pulseOf(badN, warnN, inst.runs.some((r) => r.status === "running"));
-  // Wide screens remember the choice, and open the Guide on Home. A narrow screen shows it as a sheet, closed until asked.
+  // The Guide is closed everywhere until the person asks; wide screens remember the choice. A narrow screen shows it as a sheet.
   const wide = useWide();
   // What needs a person is said once when it changes, not on every refresh.
   const lastPulse = useRef(pulse);
@@ -138,7 +144,7 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
   }, [pulse]);
   const [sheetAt, setSheetAt] = useState<string | null>(null); // the page the sheet was opened on: it closes on the next page
   const sheet = sheetAt === path;
-  const guideOpen = wide ? (guidePref ?? path === "/") : sheet;
+  const guideOpen = wide ? (guidePref ?? false) : sheet;
   const toggleGuide = useCallback(() => {
     const next = !guideOpen;
     if (!wide) { setSheetAt(next ? path : null); if (!next) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-act='guide']")?.focus()); return; }
@@ -152,20 +158,20 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
   return (
     <ExplainerContext.Provider value={setExplainer}>
       <a href="#main" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the page</a>
+      <div className={"app" + (collapsed ? " nav-collapsed" : "")}>
+      <MainNav ctx={ctx} me={me} path={path} collapsed={collapsed} onCollapse={() => { setCollapsed(!collapsed); setNavCollapsed(!collapsed); }} open={drawer} onClose={() => setDrawer(false)} />
+      <div className="app-main">
       <header className="top">
         <div className="top-in">
-          <a className="brand" href="/" onClick={(e) => { e.preventDefault(); navigate("/"); }} aria-label="Launchway home">
-            <Icon name="logo" size="xl" /><span className="bn">Launchway</span>
+          <button type="button" className="iconbtn mn-open" onClick={() => setDrawer(true)} aria-label="Open the menu" aria-expanded={drawer} data-act="menu"><Icon name="menu" /></button>
+          <a className="brand brand-top" href="/" onClick={(e) => { e.preventDefault(); navigate("/"); }} aria-label="Launchway home">
+            <Icon name="logo" size="xl" />
           </a>
-          <Route ctx={ctx} on={area} needs={badN + warnN} />
           <DoBarButton onOpen={() => setLayer("do")} />
           <div className="top-r">
             <span className="top-inbox"><Suspense fallback={null}><InboxLink current={path === "/inbox"} /></Suspense></span>
-            <button type="button" className="iconbtn" onClick={() => setLayer("areas")} aria-label="All areas and what each is for" title="All areas" data-act="areas"><Icon name="apps" /></button>
-            <a className={"btn btn-sm" + (isLearn(path) ? " on" : "")} href="/learn" onClick={onLink} aria-label={`${terms().label("learn")}: the documentation of this release`} aria-current={isLearn(path) ? "page" : undefined} data-act="learn"><Icon name="book" size="s" /><span className="hide-s">{terms().say("{Learn}")}</span></a>
-            <button type="button" className={"btn btn-sm" + (guideOpen ? " on" : "")} onClick={toggleGuide} aria-pressed={guideOpen} aria-label={terms().label("guide")} data-act="guide"><Icon name="info" size="s" /><span className="hide-s">{terms().label("guide")}</span></button>
             <button type="button" className="iconbtn" onClick={flip} aria-label={theme === "dark" ? "Switch to light" : "Switch to dark"}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
-            <UserMenu me={me} />
+            <button type="button" className={"btn btn-sm" + (guideOpen ? " on" : "")} onClick={toggleGuide} aria-pressed={guideOpen} aria-label={`Help, the ${terms().lower("guide")}`} data-act="guide"><Icon name="info" size="s" /><span className="hide-s">Help</span></button>
           </div>
         </div>
         <Pulse state={pulse} />
@@ -187,14 +193,15 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
         {guideOpen && <Suspense fallback={<aside className="rail" aria-label={terms().label("guide")} />}><Guide ctx={ctx} path={path} explainer={explainer} onClose={toggleGuide} focusOnOpen={!wide} /></Suspense>}
         {guideOpen && <div className="rail-back" onClick={toggleGuide} aria-hidden="true" />}
       </div>
-      <TabBar ctx={ctx} on={area} needs={badN + warnN} onAreas={() => setLayer("areas")} />
+      </div>
+      </div>
+      <TabBar ctx={ctx} path={path} needs={badN + warnN} onMenu={() => setDrawer(true)} />
       {layer === "do" && <Suspense fallback={null}><DoBar ctx={ctx} projects={inst.projects} onClose={() => setLayer(null)} /></Suspense>}
       {layer === "keys" && <Suspense fallback={null}><Shortcuts onClose={() => setLayer(null)} /></Suspense>}
-      {layer === "areas" && <Suspense fallback={null}><Launcher ctx={ctx} onClose={() => setLayer(null)} /></Suspense>}
     </ExplainerContext.Provider>
   );
 }
 
 function hasSide(ctx: Ctx, area: SectionId | null): boolean {
-  return area !== null && visibleTabs(section(area), ctx).length > 1;
+  return area !== null && visibleTabs(section(area), ctx).filter((t) => !t.soon).length > 1;
 }
