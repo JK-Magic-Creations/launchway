@@ -101,8 +101,8 @@
     },
     "queues": {
       "automationRuns": true,
-      "manualRuns": true,
       "deployPickupWait": true,
+      "manualRuns": true,
       "maxWait": true,
       "pipelineRuns": true,
       "pullRequestRuns": true,
@@ -165,6 +165,10 @@
         "create": true,
         "inspect": {
           "controlWorkloads": true,
+          "debug": true,
+          "debugImages": true,
+          "exec": true,
+          "forward": true,
           "logs": true,
           "read": true,
           "secrets": true
