@@ -59,6 +59,7 @@ type inspectEnv struct {
 	*deployEnv
 	runID, dep string
 	srv2       *httptest.Server
+	api        *Server
 	eng2       *engine.Engine
 }
 
@@ -70,7 +71,8 @@ func setupInspect(t *testing.T, cfg argocd.Inspect) *inspectEnv {
 	return setupInspectWith(t, cfg, false)
 }
 
-func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool) *inspectEnv {
+// setupInspectWith takes, last, an optional fake of what the cluster does in pods (shells, ports).
+func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool, pods ...inspect.PodAccess) *inspectEnv {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("needs git")
@@ -93,6 +95,9 @@ func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool) *inspectEnv
 		Connect: func(string, argocd.Target) (*argocd.Cluster, error) {
 			c := argocd.NewCluster(fake, "argocd")
 			c.Logs = fakeLogs{broken: broken}
+			if len(pods) > 0 {
+				c.Pods = pods[0]
+			}
 			return c, nil
 		},
 	}
@@ -103,7 +108,7 @@ func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool) *inspectEnv
 	go func() { defer close(done); d.RunInspections(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 	// A second server on the same database serves the viewers.
-	eng2, err := engine.Open(engine.Options{Database: de.db, Logger: quiet(), Environments: de.eng.Environments()})
+	eng2, err := engine.Open(engine.Options{Database: de.db, Logger: quiet(), Environments: de.eng.Environments(), Artifacts: engine.ArtifactOptions{Choice: engine.StoreDatabase}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +116,7 @@ func setupInspectWith(t *testing.T, cfg argocd.Inspect, broken bool) *inspectEnv
 		RunnerPools: []RunnerPool{{Name: "deploy-cluster-a", Token: poolToken, Targets: []string{"cluster-a"}}}}
 	srv2 := httptest.NewServer(s2.Handler())
 	t.Cleanup(func() { srv2.Close(); eng2.Close() })
-	return &inspectEnv{deployEnv: de, runID: r.ID, dep: r.Deployments[0].ID, srv2: srv2, eng2: eng2}
+	return &inspectEnv{deployEnv: de, runID: r.ID, dep: r.Deployments[0].ID, srv2: srv2, api: s2, eng2: eng2}
 }
 
 func (ie *inspectEnv) url(path string) string {

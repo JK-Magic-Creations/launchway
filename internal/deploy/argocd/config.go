@@ -65,6 +65,22 @@ type Inspect struct {
 	// ScaleMax is the most replicas a person may scale a workload to; 0
 	// turns scaling off.
 	ScaleMax int `yaml:"scale_max"`
+	// Exec lets it open an interactive shell in a pod of the delivery,
+	// Forward open a port of one, and Debug add a debug container to one
+	// (access to running workloads). Each is off unless set, and needs the
+	// matching rights in the cluster role (the chart values
+	// delivery.deployRunner.rbac.inspect.exec, forward and debug).
+	Exec    bool `yaml:"exec"`
+	Forward bool `yaml:"forward"`
+	Debug   bool `yaml:"debug"`
+	// DebugImages are the images a debug container may use, exactly as
+	// written; none means debug containers are refused.
+	// Each must be pinned by digest (name@sha256:...), so what runs next to a
+	// production container is the image that was reviewed.
+	DebugImages []string `yaml:"debug_images"`
+	// DebugAsRoot lets a debug container run as root; by default it must
+	// not (the pod refuses an image that would).
+	DebugAsRoot bool `yaml:"debug_as_root"`
 }
 
 // Kubernetes says how to reach a target's cluster. It must say so

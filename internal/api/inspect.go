@@ -189,8 +189,8 @@ func (s *Server) inspectTreeH(w http.ResponseWriter, r *http.Request) {
 			v.Protected = env.Protected
 		}
 	}
-	v.CanLogs, v.Why = s.canOperate(id, t)
-	v.CanControl = v.CanLogs
+	v.CanControl, v.Why = s.canOperate(id, t)
+	v.CanLogs, _ = s.canView(id, t)
 	if !v.CanControl {
 		for i := range v.Actions {
 			v.Actions[i].OK, v.Actions[i].Why = false, v.Why
@@ -250,14 +250,13 @@ func logTargetName(p inspect.LogParams) string {
 // inspectLogsH returns the tail of the logs of a pod, a ReplicaSet, a
 // role (stable, canary, ...) or a Job.
 func (s *Server) inspectLogsH(w http.ResponseWriter, r *http.Request) {
-	t, err := s.inspectTarget(r)
-	if err != nil {
-		s.fail(w, err)
+	t, ok := s.viewTarget(w, r)
+	if !ok {
 		return
 	}
 	p := logParams(r)
 	setAudit(r, t.RunID+"/"+t.Deployment+"/"+logTargetName(p), "read logs")
-	if ok, why := s.canOperate(identityFrom(r), t); !ok {
+	if ok, why := s.canView(identityFrom(r), t); !ok {
 		writeErr(w, http.StatusForbidden, why)
 		return
 	}
@@ -282,15 +281,14 @@ func (s *Server) inspectLogsH(w http.ResponseWriter, r *http.Request) {
 // inspectLogStreamH follows logs as server-sent events: lines (a JSON list
 // of {t, src, line}) as they arrive, and an end event.
 func (s *Server) inspectLogStreamH(w http.ResponseWriter, r *http.Request) {
-	t, err := s.inspectTarget(r)
-	if err != nil {
-		s.fail(w, err)
+	t, ok := s.viewTarget(w, r)
+	if !ok {
 		return
 	}
 	p := logParams(r)
 	setAudit(r, t.RunID+"/"+t.Deployment+"/"+logTargetName(p), "followed logs")
 	id := identityFrom(r)
-	if ok, why := s.canOperate(id, t); !ok {
+	if ok, why := s.canView(id, t); !ok {
 		writeErr(w, http.StatusForbidden, why)
 		return
 	}
@@ -353,7 +351,7 @@ func (s *Server) inspectLogStreamH(w http.ResponseWriter, r *http.Request) {
 				if err != nil || again == nil {
 					return
 				}
-				if ok, _ := s.canOperate(again, t); !ok {
+				if ok, _ := s.canView(again, t); !ok {
 					return
 				}
 			}
@@ -503,8 +501,8 @@ func (s *Server) inspectRoutes() []route {
 	return []route{
 		{"GET /api/v1/runs/{id}/deployments/{dep}/inspect", runRead, "", s.inspectTreeH},
 		{"GET /api/v1/runs/{id}/deployments/{dep}/inspect/manifest", runRead, "deployment.manifest", s.inspectManifestH},
-		{"GET /api/v1/runs/{id}/deployments/{dep}/inspect/logs", runOperate, "deployment.logs", s.inspectLogsH},
-		{"GET /api/v1/runs/{id}/deployments/{dep}/inspect/logs/stream", runOperate, "deployment.logs", s.inspectLogStreamH},
+		{"GET /api/v1/runs/{id}/deployments/{dep}/inspect/logs", runRead, "deployment.logs", s.inspectLogsH},
+		{"GET /api/v1/runs/{id}/deployments/{dep}/inspect/logs/stream", runRead, "deployment.logs", s.inspectLogStreamH},
 		{"POST /api/v1/runs/{id}/deployments/{dep}/inspect/control", runOperate, "deployment.control", s.inspectControlH},
 		{"POST /api/runner/v1/deploy/inspect", runnerOnly, "", s.deployInspect},
 		{"POST /api/runner/v1/deploy/inspect-chunk", runnerOnly, "", s.deployInspectChunk},

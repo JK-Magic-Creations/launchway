@@ -303,6 +303,17 @@ func (c *Client) InspectChunk(ctx context.Context, info engine.RunnerInfo, id, b
 	return out.Stop, err
 }
 
+// TakeSessionInput asks for the frames a person sent to a session after
+// seq, waiting up to wait. stop says the session is over.
+func (c *Client) TakeSessionInput(ctx context.Context, info engine.RunnerInfo, id string, after int64, wait time.Duration) (frames []engine.InspectChunkRow, stop bool, err error) {
+	var out struct {
+		Frames []engine.InspectChunkRow `json:"frames"`
+		Stop   bool                     `json:"stop"`
+	}
+	_, err = c.call(ctx, "deploy/access-input", map[string]any{"runner": info, "id": id, "after": after, "wait_seconds": int(wait / time.Second)}, &out)
+	return out.Frames, out.Stop, err
+}
+
 // FinishInspect reports the answer to an inspect request, or why there is none.
 func (c *Client) FinishInspect(ctx context.Context, info engine.RunnerInfo, id, result, errMsg string) error {
 	_, err := c.call(ctx, "deploy/inspect-done", map[string]any{"runner": info, "id": id, "result": result, "error": errMsg}, nil)

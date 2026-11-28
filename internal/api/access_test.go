@@ -757,7 +757,7 @@ const draftBody = `{"ref": "main", "pipeline": "pipeline: app\nsteps:\n  gate: {
 // The routes anyone may call without signing in. Anything else must need
 // an identity (or the runner token).
 var publicRoutes = []string{"GET /healthz", "GET /readyz", "GET /schema/pipeline.json", "GET /auth/login", "GET /auth/callback", "POST /auth/logout", "GET /api/v1/info", "GET /.well-known/launchway/signing-key.pub", "GET /notices/unsubscribe", "POST /notices/unsubscribe", "GET /public/badges/{name}/status.svg", "GET /public/badges/{name}/release.svg",
-	"GET /hosted/{link}/{path...}", "GET /api/sdk/v1/ruleset", "GET /api/sdk/v1/stream", "POST /api/sdk/v1/evaluate", "OPTIONS /api/sdk/v1/evaluate", "POST /api/sdk/v1/telemetry", "POST /api/runner/v2/join", "POST /api/runner/v2/token", "POST /api/runner/v2/rotate", "GET /api/state/v1/{project}/{workspace}", "POST /api/state/v1/{project}/{workspace}", "PUT /api/state/v1/{project}/{workspace}", "DELETE /api/state/v1/{project}/{workspace}",
+	"GET /hosted/{link}/{path...}", "GET /access/f/open/{token}", "GET /access/f/start/{token}", "GET /access/f/s/{sid}/{path...}", "HEAD /access/f/s/{sid}/{path...}", "POST /access/f/s/{sid}/{path...}", "PUT /access/f/s/{sid}/{path...}", "PATCH /access/f/s/{sid}/{path...}", "DELETE /access/f/s/{sid}/{path...}", "OPTIONS /access/f/s/{sid}/{path...}", "GET /api/sdk/v1/ruleset", "GET /api/sdk/v1/stream", "POST /api/sdk/v1/evaluate", "OPTIONS /api/sdk/v1/evaluate", "POST /api/sdk/v1/telemetry", "POST /api/runner/v2/join", "POST /api/runner/v2/token", "POST /api/runner/v2/rotate", "GET /api/state/v1/{project}/{workspace}", "POST /api/state/v1/{project}/{workspace}", "PUT /api/state/v1/{project}/{workspace}", "DELETE /api/state/v1/{project}/{workspace}",
 	"POST /api/v1/outside-hosts/{name}/webhook", "LOCK /api/state/v1/{project}/{workspace}/lock", "UNLOCK /api/state/v1/{project}/{workspace}/lock"}
 
 // Every registered route must be in the permission table, and the table
@@ -773,7 +773,7 @@ func TestEveryRouteIsInThePermissionTable(t *testing.T) {
 			t.Errorf("route %q is not in the permission table in access_test.go; add a row saying who may call it", rt.pattern)
 		}
 		if strings.HasPrefix(rt.pattern, "POST ") || strings.HasPrefix(rt.pattern, "DELETE ") {
-			if rt.audit == "" && rt.access != public && rt.access != runnerOnly && rt.pattern != "POST /api/v1/validate" && rt.pattern != "POST /api/v1/import/pipeline" && rt.pattern != "POST /api/v1/config/validate" && !strings.HasPrefix(rt.pattern, "POST /api/v1/config/check/") && !strings.HasSuffix(rt.pattern, "/git-upload-pack") && !strings.HasSuffix(rt.pattern, "/inputs/resolve") && !strings.HasSuffix(rt.pattern, "/inputs/validate") {
+			if rt.audit == "" && rt.access != public && rt.access != runnerOnly && rt.pattern != "POST /api/v1/validate" && rt.pattern != "POST /api/v1/access/sessions/{sid}/input" /* every keystroke: the session's start and end are in the Logbook */ && rt.pattern != "POST /api/v1/import/pipeline" && rt.pattern != "POST /api/v1/config/validate" && !strings.HasPrefix(rt.pattern, "POST /api/v1/config/check/") && !strings.HasSuffix(rt.pattern, "/git-upload-pack") && !strings.HasSuffix(rt.pattern, "/inputs/resolve") && !strings.HasSuffix(rt.pattern, "/inputs/validate") {
 				t.Errorf("route %q changes something but records nothing in the audit trail", rt.pattern)
 			}
 		}

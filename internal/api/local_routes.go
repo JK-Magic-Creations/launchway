@@ -4,7 +4,7 @@ package api
 func (s *Server) routes() []route {
 	var all []route
 	for _, part := range [][]route{s.mainRoutes(), s.laterRoutes(), s.configRoutes(), s.squadronRoutes(), s.insightsRoutes(), s.flowRoutes(), s.cacheRoutes(), s.historyRoutes(), s.pipelineImportRoutes(), s.launchRoutes(),
-		s.approvalSettingsRoutes(), s.forgeRoutes(), s.rollbackRoutes(), s.encryptionRoutes(), s.localRoutes(), s.queueRoutes(), s.starterRoutes(), s.registryRoutes(), s.toggleRoutes(), s.toggleSDKRoutes(), s.eventRoutes(), s.eventSourceRoutes(), s.runTriggerRoutes(), s.standardsRoutes(), s.releaseRoutes(), s.releaseManageRoutes(), s.graphRoutes(), s.graphFollowRoutes(), s.cacRoutes(), s.workRoutes(), s.inspectRoutes(), s.homeRoutes(), s.organizeRoutes(), s.searchRoutes(), s.activityRoutes(), s.serviceAccountRoutes(), s.repoCredentialRoutes(), s.signingRoutes(), s.noticeRoutes(), s.accountRoutes(), s.peopleRoutes(), s.warmRoutes()} {
+		s.approvalSettingsRoutes(), s.forgeRoutes(), s.rollbackRoutes(), s.encryptionRoutes(), s.localRoutes(), s.queueRoutes(), s.starterRoutes(), s.registryRoutes(), s.toggleRoutes(), s.toggleSDKRoutes(), s.eventRoutes(), s.eventSourceRoutes(), s.runTriggerRoutes(), s.standardsRoutes(), s.releaseRoutes(), s.releaseManageRoutes(), s.graphRoutes(), s.graphFollowRoutes(), s.cacRoutes(), s.workRoutes(), s.inspectRoutes(), s.workloadRoutes(), s.homeRoutes(), s.organizeRoutes(), s.searchRoutes(), s.activityRoutes(), s.serviceAccountRoutes(), s.repoCredentialRoutes(), s.signingRoutes(), s.noticeRoutes(), s.accountRoutes(), s.peopleRoutes(), s.warmRoutes()} {
 		all = append(all, part...)
 	}
 	all = append(all, s.outsideHostRoutes()...) // outside Git hosts (outside_hosts.go)

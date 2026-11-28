@@ -232,6 +232,252 @@ paths:
             tags:
                 - '{owner}'
             x-launchway-access: repo-viewer
+    /access/f/open/{token}:
+        get:
+            description: The address a person follows to open a pod's port in the browser, valid two minutes and usable once. It needs the sign-in of the person who opened the port. With no workload_access.forward_origin it sets the port's cookie (HttpOnly, SameSite=Lax, scoped to the session's path) and redirects to the port; with one it redirects to the session's own host
+            operationId: get_access_f_open_token
+            parameters:
+                - in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: The address a person follows to open a pod's port in the browser, valid two minutes and usable once.
+            tags:
+                - access
+            x-launchway-access: public
+    /access/f/s/{sid}/{path...}:
+        delete:
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            operationId: delete_access_f_s_sid_path...
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
+            tags:
+                - access
+            x-launchway-access: public
+        get:
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            operationId: get_access_f_s_sid_path...
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
+            tags:
+                - access
+            x-launchway-access: public
+        head:
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            operationId: head_access_f_s_sid_path...
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
+            tags:
+                - access
+            x-launchway-access: public
+        options:
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            operationId: options_access_f_s_sid_path...
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
+            tags:
+                - access
+            x-launchway-access: public
+        patch:
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            operationId: patch_access_f_s_sid_path...
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
+            tags:
+                - access
+            x-launchway-access: public
+        post:
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            operationId: post_access_f_s_sid_path...
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
+            tags:
+                - access
+            x-launchway-access: public
+        put:
+            description: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute. The request is passed to the pod by a Station and the answer comes back the same way. Cookies, Link, Refresh, Clear-Site-Data and Service-Worker-Allowed of the pod''s answer are dropped; the page is sandboxed'
+            operationId: put_access_f_s_sid_path...
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'A pod''s port in the browser, for the browser that holds the session''s cookie: the cookie is the permission (with a forward origin, served only on the session''s own host), and the grant is checked again at least every minute.'
+            tags:
+                - access
+            x-launchway-access: public
+    /access/f/start/{token}:
+        get:
+            description: 'On the session''s own host under workload_access.forward_origin: the one-time hand-over of the click-through for that host''s cookie (HttpOnly, SameSite=Strict, host-only, scoped to the session''s path). A second use is refused'
+            operationId: get_access_f_start_token
+            parameters:
+                - in: path
+                  name: token
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security: []
+            summary: 'On the session''s own host under workload_access.forward_origin: the one-time hand-over of the click-through for that host''s cookie (HttpOnly, SameSite=Strict, host-only, scoped to the session''s path).'
+            tags:
+                - access
+            x-launchway-access: public
     /api/runner/v1/artifacts/begin:
         post:
             description: 'Starts uploading a Cargo. A call carrying an Idempotency-Key header (as do the begin and commit calls of Cargo and caches, the finish call and deploy/command-done) that is made again with the same key gets the first answer, marked Idempotent-Replayed: true, and nothing is done twice; the answer is kept for seven days.'
@@ -504,6 +750,31 @@ paths:
             security:
                 - runnerToken: []
             summary: 'A Station (runner), under a lease, asks for the credential of one workspace of the lease''s Flight: valid for that run only, read-only for pull request and draft runs.'
+            tags:
+                - runner
+            x-launchway-access: runner
+    /api/runner/v1/deploy/access-input:
+        post:
+            description: 'A Station''s long poll for what a person typed in a session it holds: {runner, id, after, wait_seconds}; answers {frames, stop}'
+            operationId: post_api_runner_v1_deploy_access_input
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            security:
+                - runnerToken: []
+            summary: 'A Station''s long poll for what a person typed in a session it holds: {runner, id, after, wait_seconds}; answers {frames, stop}'
             tags:
                 - runner
             x-launchway-access: runner
@@ -1335,6 +1606,157 @@ paths:
             tags:
                 - v1
             x-launchway-access: public
+    /api/v1/access/sessions:
+        get:
+            description: 'Recent sessions: the caller''s own, or everyone''s for an admin'
+            operationId: get_api_v1_access_sessions
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Recent sessions: the caller''s own, or everyone''s for an admin'
+            tags:
+                - access
+            x-launchway-access: signed-in
+    /api/v1/access/sessions/{sid}:
+        delete:
+            description: Ends the caller's own session
+            operationId: delete_api_v1_access_sessions_sid
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Ends the caller's own session
+            tags:
+                - access
+            x-launchway-access: signed-in
+            x-launchway-audit: access.session_close
+    /api/v1/access/sessions/{sid}/input:
+        post:
+            description: 'What the person typed: {i: bytes in base64, r: [columns, rows], n, fin, close}. Dropped for a read-only session. Only the person who opened it'
+            operationId: post_api_v1_access_sessions_sid_input
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'What the person typed: {i: bytes in base64, r: [columns, rows], n, fin, close}.'
+            tags:
+                - access
+            x-launchway-access: signed-in
+    /api/v1/access/sessions/{sid}/recording:
+        get:
+            description: The recording of a shell or debug session as an asciicast (v2) download, found by the session's id for as long as recordings are kept
+            operationId: get_api_v1_access_sessions_sid_recording
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The recording of a shell or debug session as an asciicast (v2) download, found by the session's id for as long as recordings are kept
+            tags:
+                - access
+            x-launchway-access: admin
+            x-launchway-audit: access.recording_read
+    /api/v1/access/sessions/{sid}/stream:
+        get:
+            description: 'A session''s output as server-sent events: frame (a JSON object with o terminal bytes in base64, e a notice, x the exit code, c the debug container added) and a last end. Only the person who opened the session; leaving ends the session; the grant is checked again while it runs'
+            operationId: get_api_v1_access_sessions_sid_stream
+            parameters:
+                - in: path
+                  name: sid
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'A session''s output as server-sent events: frame (a JSON object with o terminal bytes in base64, e a notice, x the exit code, c the debug container added) and a last end.'
+            tags:
+                - access
+            x-launchway-access: signed-in
     /api/v1/account:
         get:
             description: 'The caller''s built-in account: second factor on, recovery codes left, whether a second factor is required for their role.'
@@ -15921,6 +16343,80 @@ paths:
                 - runs
             x-launchway-access: run-operator
             x-launchway-audit: deployment.abort
+    /api/v1/runs/{id}/deployments/{dep}/access:
+        get:
+            description: 'What the caller may do with the pods of this delivery: view, forward, shell, debug, whether the Airfield counts as production, whether a reason is needed, whether sessions are recorded, the limits, and for each thing that is off what would turn it on'
+            operationId: get_api_v1_runs_id_deployments_dep_access
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: dep
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'What the caller may do with the pods of this delivery: view, forward, shell, debug, whether the Airfield counts as production, whether a reason is needed, whether sessions are recorded, the limits, and for each thing that is off what would turn it on'
+            tags:
+                - runs
+            x-launchway-access: run-viewer
+    /api/v1/runs/{id}/deployments/{dep}/access/sessions:
+        post:
+            description: 'Opens an interactive session in a pod of the delivery: {kind: exec, debug or forward, pod, container, command, tty, cols, rows, read_only, reason, image, port, mode}. Needs the operator role and a grant of access.shell, access.debug or access.forward for the Airfield (a production Airfield needs a grant that names it, and a reason). Answers 201 with the session''s id, when it expires_at, whether it is read_only and recorded, and for a forward to the browser (mode: http) a signed url. The start and the end are in the Logbook (access.session_start, access.session_end)'
+            operationId: post_api_v1_runs_id_deployments_dep_access_sessions
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: dep
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Opens an interactive session in a pod of the delivery: {kind: exec, debug or forward, pod, container, command, tty, cols, rows, read_only, reason, image, port, mode}.'
+            tags:
+                - runs
+            x-launchway-access: run-operator
+            x-launchway-audit: access.session_open
     /api/v1/runs/{id}/deployments/{dep}/commands/{cmd}/withdraw:
         post:
             description: 'Withdraws a command that no launch Station has taken yet. Answers {"ok": true}.'
@@ -16074,9 +16570,83 @@ paths:
                 - runs
             x-launchway-access: run-operator
             x-launchway-audit: deployment.control
+    /api/v1/runs/{id}/deployments/{dep}/inspect/describe:
+        get:
+            description: 'One pod (pod) in words: status, containers, events, and its manifest with secrets hidden. Needs the operator role on the Airfield or a grant of access.view'
+            operationId: get_api_v1_runs_id_deployments_dep_inspect_describe
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: dep
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'One pod (pod) in words: status, containers, events, and its manifest with secrets hidden.'
+            tags:
+                - runs
+            x-launchway-access: run-viewer
+            x-launchway-audit: deployment.describe
+    /api/v1/runs/{id}/deployments/{dep}/inspect/events:
+        get:
+            description: The events of the pods of a delivery (pod, replica_set, role or job; warnings=true for warnings only), merged by time. Needs the operator role on the Airfield or a grant of access.view
+            operationId: get_api_v1_runs_id_deployments_dep_inspect_events
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: dep
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The events of the pods of a delivery (pod, replica_set, role or job; warnings=true for warnings only), merged by time.
+            tags:
+                - runs
+            x-launchway-access: run-viewer
+            x-launchway-audit: deployment.events
     /api/v1/runs/{id}/deployments/{dep}/inspect/logs:
         get:
-            description: 'The end of the logs of a pod (pod, container), a ReplicaSet (replica_set), a role (role: stable, Pathfinder (canary), preview, active) or a Job (job), merged by time, each line tagged with its source and redacted. previous=true, tail (at most 5000). At most 20 pods are read'
+            description: 'The end of the logs of a pod (pod, container), a ReplicaSet (replica_set), a role (role: stable, Pathfinder (canary), preview, active) or a Job (job), merged by time, each line tagged with its source and redacted. previous=true, tail (at most 5000). At most 20 pods are read Needs the operator role on the Airfield, or a grant of access.view for it (see [Access to running workloads](../guide/access-to-workloads.md))'
             operationId: get_api_v1_runs_id_deployments_dep_inspect_logs
             parameters:
                 - in: path
@@ -16109,11 +16679,11 @@ paths:
             summary: 'The end of the logs of a pod (pod, container), a ReplicaSet (replica_set), a role (role: stable, Pathfinder (canary), preview, active) or a Job (job), merged by time, each line tagged with its source and redacted.'
             tags:
                 - runs
-            x-launchway-access: run-operator
+            x-launchway-access: run-viewer
             x-launchway-audit: deployment.logs
     /api/v1/runs/{id}/deployments/{dep}/inspect/logs/stream:
         get:
-            description: 'The same followed, as server-sent events: lines (a JSON list of {t, src, line}) and a last end event. At most 4 streams per person and 24 per Airfield, 8 MiB and 15 minutes each, and the Station stops when nobody reads'
+            description: 'The same followed, as server-sent events: lines (a JSON list of {t, src, line}) and a last end event. At most 4 streams per person and 24 per Airfield, 8 MiB and 15 minutes each, and the Station stops when nobody reads Needs the operator role on the Airfield, or a grant of access.view for it (see [Access to running workloads](../guide/access-to-workloads.md))'
             operationId: get_api_v1_runs_id_deployments_dep_inspect_logs_stream
             parameters:
                 - in: path
@@ -16146,7 +16716,7 @@ paths:
             summary: 'The same followed, as server-sent events: lines (a JSON list of {t, src, line}) and a last end event.'
             tags:
                 - runs
-            x-launchway-access: run-operator
+            x-launchway-access: run-viewer
             x-launchway-audit: deployment.logs
     /api/v1/runs/{id}/deployments/{dep}/inspect/manifest:
         get:

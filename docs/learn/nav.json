@@ -107,6 +107,7 @@
         "guide/deployments",
         "guide/gitops-write-back",
         "guide/rollback-after-success",
+        "guide/access-to-workloads",
         "guide/releases",
         "guide/outside-host",
         "guide/outside-host-webhooks",

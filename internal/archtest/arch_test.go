@@ -140,7 +140,7 @@ var allowedImports = map[string][]string{
 	"internal/logsafe":                                     {},
 	"internal/resources":                                   {},
 	"internal/securitycheck":                               {},
-	"internal/runner":                                      {"internal/accept", "internal/ai", "internal/debrief", "internal/deploy/argocd", "internal/engine", "internal/executor", "internal/gitexec", "internal/imagebuild", "internal/pipeline", "internal/redact", "internal/runnerauth", "internal/secrets", "internal/starters", "internal/verify", "internal/verify/source", "internal/trace", "internal/metrics", "internal/stepkit"},
+	"internal/runner":                                      {"internal/deploy/inspect", "internal/accept", "internal/ai", "internal/debrief", "internal/deploy/argocd", "internal/engine", "internal/executor", "internal/gitexec", "internal/imagebuild", "internal/pipeline", "internal/redact", "internal/runnerauth", "internal/secrets", "internal/starters", "internal/verify", "internal/verify/source", "internal/trace", "internal/metrics", "internal/stepkit"},
 	"internal/registry":                                    {"internal/blobstore", "internal/ids"},
 	"internal/registry/enginedb":                           {"internal/engine", "internal/registry"},
 	"internal/store":                                       {},

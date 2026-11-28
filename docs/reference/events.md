@@ -337,6 +337,13 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `deployment.inspect` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect` (recorded once every few minutes per person, not at each refresh) |
 | `deployment.manifest` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/manifest` |
 | `deployment.logs` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/logs` and `/logs/stream` |
+| `deployment.events` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/events` |
+| `deployment.describe` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/describe` |
+| `access.session_open` | `POST /api/v1/runs/{id}/deployments/{dep}/access/sessions`: the request (the start itself is `access.session_start`) |
+| `access.session_start` | a shell, debug container or port-forward was opened: the session, its kind, the pod, the Airfield, whether it is read-only and recorded, and the reason |
+| `access.session_end` | the session ended, whoever ended it: the pod, how long, why it ended, and the recording's key when one was kept |
+| `access.session_close` | `DELETE /api/v1/access/sessions/{sid}`: the person closed their session |
+| `access.recording_read` | `GET /api/v1/access/sessions/{sid}/recording`: an administrator read a recording |
 | `deployment.control` | `POST /api/v1/runs/{id}/deployments/{dep}/inspect/control` (the reason is in the detail) |
 | `deployment.control_outcome` | what the launch Station (runner) did with a control, recorded when it answers (outcome `ok` or `failed`) |
 | `artifact.delete` | `DELETE /api/v1/runs/{id}/artifacts/{artifact}` |

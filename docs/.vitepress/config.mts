@@ -123,7 +123,7 @@ export default defineConfig({
     // Pages the landing page links to that are not written yet.
     pendingPages: ['/demo', '/howto/connect-runner', '/start/quick-start', '/paths/developer', '/paths/operator',
       '/paths/security-reviewer', '/paths/decision-maker', '/guide/high-availability', '/guide/secrets',
-      '/guide/test-reports', '/guide/images', '/guide/deployments', '/guide/policies', '/guide/access',
+      '/guide/test-reports', '/guide/images', '/guide/deployments', '/guide/access-to-workloads', '/guide/policies', '/guide/access',
       '/guide/libraries', '/start/architecture'].filter((l) => !pageExists(l)),
     nav: [
       { text: 'Start here', link: '/start/overview' },
@@ -240,6 +240,7 @@ export default defineConfig({
           { text: 'Container images', link: '/guide/images' },
           { text: 'Deployments', link: '/guide/deployments' },
           { text: 'GitOps write-back', link: '/guide/gitops-write-back' },
+          { text: 'Access to running workloads', link: '/guide/access-to-workloads' },
           { text: 'Making a release', link: '/guide/releases' },
           { text: 'Keep your code on another host', link: '/guide/outside-host' },
           { text: 'Webhooks on outside hosts', link: '/guide/outside-host-webhooks' },

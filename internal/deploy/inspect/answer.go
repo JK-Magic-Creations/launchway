@@ -2,13 +2,14 @@ package inspect
 
 // Answer is what a runner sends back for an inspect request.
 type Answer struct {
-	Tree    *Tree     `json:"tree,omitempty"`
-	Actions []Allowed `json:"actions,omitempty"`
-	Text    string    `json:"text,omitempty"`  // a manifest
-	Lines   []LogLine `json:"lines,omitempty"` // a log's tail
-	Notes   []string  `json:"notes,omitempty"`
-	Result  string    `json:"result,omitempty"` // a control's result
-	Detail  string    `json:"detail,omitempty"`
+	Tree    *Tree      `json:"tree,omitempty"`
+	Actions []Allowed  `json:"actions,omitempty"`
+	Text    string     `json:"text,omitempty"`   // a manifest
+	Lines   []LogLine  `json:"lines,omitempty"`  // a log's tail
+	Events  []PodEvent `json:"events,omitempty"` // events of pods
+	Notes   []string   `json:"notes,omitempty"`
+	Result  string     `json:"result,omitempty"` // a control's result
+	Detail  string     `json:"detail,omitempty"`
 }
 
 // LogParams are a logs request's parameters.

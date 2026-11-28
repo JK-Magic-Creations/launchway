@@ -23,7 +23,7 @@ How to work with it:
 - Run and watch: start_run, then wait_for_run (it returns when the run ends, or after timeout_seconds; call it again to keep waiting).
 - Diagnose a failure: get_run says in words what failed and why; then get_step_log (the end of the failed step's output), get_test_results and get_security_findings. retry_run resumes a failed run.
 - Forms and runtime inputs: get_form, resolve_form, validate_form (then start_run with inputs), list_waiting_inputs, answer_input.
-- Approvals and deployments: list_approvals, list_notifications, decide_approval, get_deployments, control_rollout; looking into a delivery (what it made, live): get_delivery, get_delivery_manifest, get_delivery_logs, control_delivery; rolling back after a deployment succeeded: get_rollback_options, rollback_deployment, then list_rollback_reviews and review_rollback; verifications of a deployment: get_verification, mark_verification.
+- Approvals and deployments: list_approvals, list_notifications, decide_approval, get_deployments, control_rollout; looking into a delivery (what it made, live): get_delivery, get_delivery_manifest, get_delivery_logs, get_delivery_events, describe_pod, control_delivery; rolling back after a deployment succeeded: get_rollback_options, rollback_deployment, then list_rollback_reviews and review_rollback; verifications of a deployment: get_verification, mark_verification.
 
 Your token decides what you may do, exactly as on the API; tools that change things are listed only if it may change something. Results are bounded: logs and files are read in parts.
 

@@ -506,6 +506,19 @@ deployRunner:
       # limit a patch to some fields). Default (unset): none.
       #   shop: [shop]
       controlWorkloads: null
+      # -- Access to running workloads (docs/guide/access-to-workloads.md): a shell in a pod
+      # (pods/exec), a pod's port in the browser or on a laptop (pods/portforward), and a debug
+      # container (pods/ephemeralcontainers and pods/attach). Each is off by default, needs
+      # read: true, and is also off until the server's workloadAccess grants it to people.
+      exec: false
+      forward: false
+      debug: false
+      # -- The images a debug container may use, exactly as written and pinned by digest
+      # (name@sha256:...); none means debug containers are refused even when debug is on.
+      debugImages: []
+      # -- Let a debug container run as root. By default it must not: the pod refuses an image
+      # that would.
+      debugAsRoot: false
   # -- A ValidatingAdmissionPolicy (Kubernetes 1.30 or newer) letting the launch Station change
   # only an Application's operation and refresh annotation, never its spec.
   admissionPolicy:

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Looking into a delivery (schema 60).
@@ -37,6 +38,8 @@ const (
 	InspectManifest = "manifest"
 	InspectLogs     = "logs"
 	InspectControl  = "control"
+	InspectEvents   = "events"   // events of pods, merged
+	InspectDescribe = "describe" // one pod, in words
 )
 
 // States of an inspect request.
@@ -115,6 +118,8 @@ type InspectRequest struct {
 	Params json.RawMessage
 	Actor  string
 	Follow bool
+	// SessionLimit is, for an interactive session (see access_sessions.go), the most sessions the actor may have open.
+	SessionLimit int
 }
 
 // InspectJob is a request as a deploy runner takes it.
@@ -160,10 +165,10 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 		return "", fmt.Errorf("%w: this Airfield already has %d requests to look at deliveries waiting; try again in a moment", ErrConflict, open)
 	}
 	if rq.Follow {
-		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
+		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
 			return "", err
 		}
-		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND follow = 1 AND state IN ('pending','taken') AND seen_at > ?`, rq.Target.Target, now-int64(InspectIdle/time.Millisecond)).Scan(&streams); err != nil {
+		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Target.Target, now-int64(InspectIdle/time.Millisecond)).Scan(&streams); err != nil {
 			return "", err
 		}
 		if mine >= MaxStreamsPerUser {
@@ -176,6 +181,9 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 	id := ids.New("ins")
 	unlock := e.writeLock()
 	defer unlock()
+	if err := e.checkSessionLimits(rq, now); err != nil { // inside the lock: two at once cannot both pass
+		return "", err
+	}
 	_, err := e.db.Exec(`INSERT INTO inspect_requests(id, target, run_id, deployment_id, project, kind, params, actor, state, follow, seen_at, created_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, rq.Target.Target, rq.Target.RunID, rq.Target.Deployment, rq.Target.Project, rq.Kind, string(rq.Params), rq.Actor, InspectPending, boolInt(rq.Follow), now, now)
 	if err != nil {
@@ -198,7 +206,12 @@ func (e *Engine) purgeInspectNow(now int64) {
 	cut := now - int64(24*time.Hour/time.Millisecond)
 	unlock := e.writeLock()
 	defer unlock()
-	_, _ = e.db.Exec(`DELETE FROM inspect_chunks WHERE request_id IN (SELECT id FROM inspect_requests WHERE created_at < ?)`, cut)
+	q, args := `DELETE FROM inspect_chunks WHERE request_id IN (SELECT id FROM inspect_requests WHERE created_at < ?)`, []any{cut}
+	for _, suffix := range sessionStreams { // what a session keeps beside its output
+		q += ` OR request_id IN (SELECT id || CAST(? AS TEXT) FROM inspect_requests WHERE created_at < ?)`
+		args = append(args, suffix, cut)
+	}
+	_, _ = e.db.Exec(q, args...)
 	_, _ = e.db.Exec(`DELETE FROM inspect_requests WHERE created_at < ?`, cut)
 	// A request nobody took, or whose runner went away, ends.
 	_, _ = e.db.Exec(`UPDATE inspect_requests SET state = 'canceled', error = 'no deploy runner answered', done_at = ? WHERE state = 'pending' AND created_at < ?`, now, now-int64(2*time.Minute/time.Millisecond))
@@ -265,6 +278,9 @@ func (e *Engine) tryTakeInspect(r RunnerInfo, targets []string) (*InspectJob, er
 		until := now + int64(InspectTakeFor/time.Millisecond)
 		if j.Follow {
 			until = now + int64(InspectFollowFor/time.Millisecond)
+		}
+		if IsSessionKind(j.Kind) {
+			until = now + int64(sessionLife(j.Params)/time.Millisecond)
 		}
 		unlock := e.writeLock()
 		res, err := e.db.Exec(`UPDATE inspect_requests SET state = 'taken', runner = ?, taken_until = ? WHERE id = ? AND state = 'pending'`, nonEmpty(r.Name, r.ID), until, j.ID)
@@ -504,3 +520,10 @@ func scanInspectJobs(rows *sql.Rows) ([]InspectJob, error) {
 	}
 	return out, rows.Err()
 }
+
+// accessDB adapts the engine's database to what the store's statements take.
+type accessDB struct{ d *dbx }
+
+func (a accessDB) Exec(q string, args ...any) (sql.Result, error) { return a.d.Exec(q, args...) }
+func (a accessDB) Query(q string, args ...any) (*sql.Rows, error) { return a.d.Query(q, args...) }
+func (a accessDB) QueryRow(q string, args ...any) store.Row       { return a.d.QueryRow(q, args...) }

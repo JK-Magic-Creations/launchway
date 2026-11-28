@@ -439,11 +439,13 @@ func sameHost(origin, host string) bool {
 // splitOrigin keeps everything but hosted reports off the reports origin,
 // when one is configured.
 func (s *Server) splitOrigin(next http.Handler) http.Handler {
-	if s.ReportsOrigin == "" {
-		return next
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if sameHost(s.ReportsOrigin, r.Host) && !strings.HasPrefix(r.URL.Path, "/hosted/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+		// A pod's page, when a separate origin serves it, has nothing else there.
+		if s.onForwardHost(r) && !strings.HasPrefix(r.URL.Path, "/access/f/s/") && !strings.HasPrefix(r.URL.Path, forwardStartPrefix) && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+			hostedError(w, http.StatusNotFound, "This address serves only a pod's port.")
+			return
+		}
+		if s.ReportsOrigin != "" && sameHost(s.ReportsOrigin, r.Host) && !strings.HasPrefix(r.URL.Path, "/hosted/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
 			hostedError(w, http.StatusNotFound, "This address serves only HTML reports.")
 			return
 		}

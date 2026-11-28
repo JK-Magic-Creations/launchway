@@ -50,6 +50,9 @@ type Cluster struct {
 	// lazily; tests give Logs a fake.
 	cfg  *rest.Config
 	Logs inspect.LogSource
+	// Pods runs processes in pods, adds debug containers and opens ports
+	// (see session.go); tests give it a fake.
+	Pods inspect.PodAccess
 }
 
 // Connect makes a client for a target. It does not contact the cluster.

@@ -496,6 +496,9 @@ spec:
 {{- $in := $r.rbac.inspect | default dict -}}
 {{- if $in.read }}
 {{- $ins := dict "read" ($in.read | default false) "logs" (and $in.read $in.logs | default false) "control" (and $in.read (not (empty $in.controlWorkloads)) | default false) -}}
+{{- if and $in.exec (not (empty $in.read)) }}{{ $_ := set $ins "exec" true }}{{ end -}}
+{{- if and $in.forward (not (empty $in.read)) }}{{ $_ := set $ins "forward" true }}{{ end -}}
+{{- if and $in.debug (not (empty $in.read)) (not (empty $in.debugImages)) }}{{ $_ := set $ins "debug" true }}{{ $_ := set $ins "debug_images" $in.debugImages }}{{ if $in.debugAsRoot }}{{ $_ := set $ins "debug_as_root" true }}{{ end }}{{ end -}}
 {{- $_ := set $target "inspect" $ins }}
 {{- end -}}
 {{- $file := dict "server" .server "data" "/var/lib/launchway-runner" "secrets" ($r.secretStores | default dict) "deploy" (dict "targets" (dict $r.target $target) "repos" $r.repos) -}}
@@ -686,6 +689,28 @@ rules:
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get]
+  {{- end }}
+  {{- if and $inspect.read $inspect.exec }}
+  # A shell in the delivery's pods (rbac.inspect.exec): run a process in a container. Anything the
+  # container's user can do, so grant it only where people may be given a shell.
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  {{- end }}
+  {{- if and $inspect.read $inspect.forward }}
+  # A pod's port (rbac.inspect.forward).
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create]
+  {{- end }}
+  {{- if and $inspect.read $inspect.debug $inspect.debugImages }}
+  # Debug containers (rbac.inspect.debug): add an ephemeral container to a pod and attach to it.
+  - apiGroups: [""]
+    resources: [pods/ephemeralcontainers]
+    verbs: [update, patch]
+  - apiGroups: [""]
+    resources: [pods/attach]
+    verbs: [create]
   {{- end }}
   {{- if $inspect.secrets }}
   # The release's Secrets (rbac.inspect.secrets): read so that their values are hidden wherever
