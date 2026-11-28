@@ -29,7 +29,7 @@ export function RowActions({ row, ctx, act }: { row: RowView; ctx: Context; act(
 }
 
 /** Asks before something that stops or changes work; says why when it fails and stays open. */
-export function Confirm({ title, children, go, label, danger, onClose }: { title: string; children: ReactNode; go: () => Promise<void>; label: string; danger?: boolean; onClose: () => void }) {
+export function Confirm({ title, children, go, label, danger, disabled, onClose }: { disabled?: boolean; title: string; children: ReactNode; go: () => Promise<void>; label: string; danger?: boolean; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   return (
@@ -40,7 +40,7 @@ export function Confirm({ title, children, go, label, danger, onClose }: { title
         <ErrorBox error={error} />
         <div className="hconfirm-a">
           <button type="button" className="btn" onClick={onClose} data-autofocus>Not now</button>
-          <button type="button" className={"btn " + (danger ? "btn-danger" : "btn-primary")} disabled={busy}
+          <button type="button" className={"btn " + (danger ? "btn-danger" : "btn-primary")} disabled={busy || disabled}
             onClick={() => { setBusy(true); setError(null); go().then(onClose, (e) => { setError(e); setBusy(false); }); }}>{busy ? "Working…" : label}</button>
         </div>
       </div>

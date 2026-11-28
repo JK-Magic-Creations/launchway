@@ -35,7 +35,7 @@ describe("the shell: states", () => {
   it("says its empty text, and counts zero", async () => {
     draw(widget(async () => []));
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: /Things/ })).toHaveTextContent("Things0");
+    expect(screen.getByRole("heading", { level: 2, name: /Things/ })).toHaveTextContent("Things 0");
   });
 
   it("says it could not be loaded, with the reason, and Try again reads again", async () => {
@@ -43,7 +43,7 @@ describe("the shell: states", () => {
     const load = vi.fn<() => Promise<RowView[]>>().mockRejectedValueOnce(new Error("the server is away")).mockResolvedValue(many(1));
     draw(widget(load));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/This could not be loaded\.\s*the server is away/);
+    expect(alert).toHaveTextContent(/This could not be loaded\.\s*The server is away/);
     expect(screen.queryByText("Nothing here.")).toBeNull(); // a failure never looks like an empty list
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Row 1")).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("the shell: states", () => {
   it("draws the count the widget gives, a link to View all, and the title with the vocabulary applied", async () => {
     draw(widget(async () => many(2), { title: "{Runs} in the air", count: () => 7, viewAll: () => "/runs" }));
     const h = await screen.findByRole("heading", { level: 2, name: /in the air/ });
-    expect(h).toHaveTextContent(/Flights in the air7/);
+    expect(h).toHaveTextContent(/Flights in the air 7/);
     expect(await screen.findByRole("link", { name: "View all: Flights in the air" })).toHaveAttribute("href", "/runs");
   });
 
@@ -189,7 +189,7 @@ describe("the shell: actions", () => {
     const user = userEvent.setup();
     draw(widget(async () => [rowOf(1, { primary: act1({ run: async () => { throw new Error("not allowed"); } }) })]));
     await user.click(await screen.findByRole("button", { name: "Do it: Row 1" }));
-    expect(await screen.findByText("That could not be done: not allowed")).toBeInTheDocument();
+    expect(await screen.findByText("That could not be done. Not allowed")).toBeInTheDocument();
     expect(screen.getByText("Row 1")).toBeInTheDocument();
   });
 
@@ -237,7 +237,7 @@ describe("the shell: actions", () => {
   it("puts focus on the button that took the removed row's place, or on the heading when none is left", async () => {
     const user = userEvent.setup();
     let rows = [1, 2, 3];
-    const drop = (n: number): Action => ({ label: "Drop", run: async () => { rows = rows.filter((x) => x !== n); return "Dropped."; } });
+    const drop = (n: number): Action => ({ removes: true, label: "Drop", run: async () => { rows = rows.filter((x) => x !== n); return "Dropped."; } });
     draw(widget(async () => rows.map((n) => rowOf(n, { more: [drop(n)] }))));
     await screen.findByText("Row 1");
     await user.click(screen.getByRole("button", { name: "More for Row 1" }));
@@ -253,7 +253,40 @@ describe("the shell: actions", () => {
   });
 });
 
+describe("what the shell says about a failure", () => {
+  it("says the server could not be reached for a network failure, and capitalises the server's reason", async () => {
+    draw(widget(() => Promise.reject(new TypeError("Failed to fetch"))));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server could not be reached.");
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+});
+
+describe("focus after an action", () => {
+  it("is moved only by an action that removes the row: a re-run or cancel leaves it where it is", async () => {
+    const user = userEvent.setup();
+    let rows = [1, 2];
+    const keep: Action = { label: "Keep", run: async () => { rows = [2]; return "Done."; } };
+    draw(widget(async () => rows.map((n) => rowOf(n, { more: [keep] }))));
+    await user.click(await screen.findByRole("button", { name: "More for Row 1" }));
+    await user.click(screen.getByRole("menuitem", { name: "Keep" }));
+    await waitFor(() => expect(screen.queryByText("Row 1")).toBeNull());
+    expect(screen.getByRole("button", { name: "More for Row 2" })).not.toHaveFocus();
+  });
+});
+
 describe("shared reads", () => {
+  it("does not hand a read repeated for a change (a notice, a poll) a call older than the burst it belongs to", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const ask = vi.fn(async () => ++n);
+    expect(await once("k", ask)).toBe(1);
+    vi.advanceTimersByTime(100);
+    expect(await once("k", ask, 500)).toBe(1); // the same burst of readers
+    vi.advanceTimersByTime(1000);
+    expect(await once("k", ask, 500)).toBe(2); // a call from before the change is not reused
+    expect(await once("k", ask)).toBe(2); // first reads still share for three seconds
+  });
+
   it("gives two askers within three seconds one call, and a failed call is not kept", async () => {
     const ask = vi.fn(async () => 1);
     await Promise.all([once("k", ask), once("k", ask)]);

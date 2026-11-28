@@ -26,6 +26,6 @@ export const rerunFailed = (r: { id: string; project: string; number: number }):
 });
 
 export const seeWhy = (href: string): Action => ({ label: "See why", href });
-export const snooze = (key: string): Action => ({ label: "Snooze a day", run: async () => { await organizeApi.dismiss(key, 24); return "Snoozed for a day."; } });
-export const setAside = (key: string): Action => ({ label: "Set aside", run: async () => { await organizeApi.dismiss(key, 0); return "Set aside."; } });
-export const bringBack = (key: string): Action => ({ label: "Bring back", run: async () => { await organizeApi.restore(key); return "Brought back."; } });
+export const snooze = (key: string): Action => ({ removes: true, label: "Snooze a day", run: async () => { await organizeApi.dismiss(key, 24); return "Snoozed for a day."; } });
+export const setAside = (key: string): Action => ({ removes: true, label: "Set aside", run: async () => { await organizeApi.dismiss(key, 0); return "Set aside."; } });
+export const bringBack = (key: string): Action => ({ removes: true, label: "Bring back", run: async () => { await organizeApi.restore(key); return "Brought back."; } });

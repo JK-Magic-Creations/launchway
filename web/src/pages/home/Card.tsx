@@ -2,11 +2,7 @@ import type { ReactNode } from "react";
 import type { WidgetDef, WidgetScope } from "../../api/dashboard";
 import { onLink } from "../../router";
 import { terms } from "../../terms";
-
-/** What a widget's scope switch says, in the words of the design: mine, my places, everything I can see. */
-export function scopeWords(): Record<WidgetScope, string> {
-  return { mine: "Mine", team: terms().say("My {units}"), all: "Everything I can see" };
-}
+import { scopeWords } from "../../dash/legacy";
 
 /** The frame of every widget: its title and count, the scope switch where the widget has one, and View all. */
 export function Card({ def, count, scope, onScope, href, children, hint, id, title: own }: {

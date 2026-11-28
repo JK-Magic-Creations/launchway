@@ -12,7 +12,7 @@ export default function RerunDialog({ arg, close, done }: Omit<DialogProps, "ctx
   const [plan, setPlan] = useState<{ run: string[]; reuse: string[] } | null | "no">(null);
   useEffect(() => { api.rerunPlan(id, { failed: true }).then((p) => setPlan({ run: p.run ?? [], reuse: p.reuse ?? [] }), () => setPlan("no")); }, [id]);
   return (
-    <Confirm title={`Re-run failed steps of ${project} #${number}?`} label="Re-run" onClose={close}
+    <Confirm title={`Re-run failed steps of ${project} #${number}?`} label="Re-run" disabled={plan === null || plan === "no"} onClose={close}
       go={async () => {
         const re = await api.rerun(id, { failed: true });
         done({ text: terms().say(`Started {run} #${re.number} of ${project}.`), href: `/runs/${re.id}`, undo: { label: "Undo", run: () => api.cancel(re.id) } });

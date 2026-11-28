@@ -2,7 +2,7 @@ import type { RunSummary } from "../../api";
 import { defineWidget } from "../contract";
 import { cancelFlight, mayOperate } from "../actions";
 import { home } from "../api";
-import { byScope, customization, narrow } from "../../pages/home/data";
+import { byScope, narrow } from "../legacy";
 import type { HomeRunning } from "../../organizeApi";
 import { terms } from "../../terms";
 
@@ -22,9 +22,8 @@ export default defineWidget<HomeRunning[]>({
   live: ["run", "clearance", "launch"],
   every: 10000,
   load: async (ctx, o) => {
-    const cz = customization({ settings: o.settings });
     const data = await home(ctx.viewing === "mine" ? "mine" : "all", o.background);
-    return narrow(cz, byScope(ctx.viewing, ctx.viewer, data.running, (r) => r.project), (r) => r.project, (r) => r.branch);
+    return narrow({ project: ctx.repository ?? "", branch: ctx.branch ?? "" }, byScope(ctx.viewing, ctx.viewer, data.running, (r) => r.project), (r) => r.project, (r) => r.branch);
   },
   show: {
     kind: "list",

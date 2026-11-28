@@ -1,23 +1,11 @@
 import { useMemo } from "react";
 import type { Me } from "../../api";
 import type { DashboardItem, WidgetScope } from "../../api/dashboard";
-import { useInstallation, type Installation } from "../../guided/facts";
-import { needsYou } from "../../guided/needs";
+import { useInstallation } from "../../guided/facts";
 import type { LaunchLineView } from "../../api/launch";
-import type { AttentionItem, HomeAnswer } from "../../organizeApi";
-import { byScope, customization, narrow, useHomeAnswer } from "./data";
-
-/** What the Needs you card lists for a scope and the filters of its item: the server's answer narrowed (TEMPORARY, in the browser until the server does it), and the entries set aside. */
-export function narrowNeeds(data: HomeAnswer, scope: WidgetScope, item: Pick<DashboardItem, "settings"> | undefined, me: Me) {
-  const cz = customization(item ?? {});
-  return { list: narrow(cz, byScope(scope, me, data.needs, (n) => n.project), (n) => n.project), setAside: byScope(scope, me, data.dismissed, (n) => n.project) };
-}
-
-/** What only the browser can read: an unhealthy application, a runner that does not answer. Under Mine only an administrator sees them. */
-export function extraNeeds(inst: Pick<Installation, "projects" | "approvals" | "runners" | "applications">, lines: LaunchLineView[] | null, scope: WidgetScope, me: Me, now: number) {
-  if (scope === "mine" && !me.admin) return [];
-  return needsYou({ projects: inst.projects, approvals: inst.approvals, runners: inst.runners, applications: inst.applications, me }, lines ?? [], now).filter((n) => !/^(run|approval):/.test(n.key));
-}
+import type { AttentionItem } from "../../organizeApi";
+import { customization, useHomeAnswer } from "./data";
+import { extraNeeds, narrowNeeds } from "../../dash/legacy";
 
 /** What the header sentence of Home counts: the same list the Needs you card counts, read once through the shared answer, so setting an entry aside changes both. A null scope (not known yet) asks nothing. */
 export function useNeeds(scope: WidgetScope | null, item: Pick<DashboardItem, "settings"> | undefined, me: Me, now: number, loaded: LaunchLineView[] | null) {
@@ -26,7 +14,7 @@ export function useNeeds(scope: WidgetScope | null, item: Pick<DashboardItem, "s
   const { data, error, reload } = useHomeAnswer(scope, enabled);
   const inst = useInstallation();
   const extra = useMemo(() => extraNeeds(inst, loaded, scope, me, now), [scope, me, inst, loaded, now]);
-  const { list, setAside } = data ? narrowNeeds(data, scope, item, me) : { list: [] as AttentionItem[], setAside: [] as AttentionItem[] };
+  const { list, setAside } = data ? narrowNeeds(data, scope, customization(item ?? {}).project, me) : { list: [] as AttentionItem[], setAside: [] as AttentionItem[] };
   return { data, error, reload, extra, list, setAside, total: list.length + extra.length, view: customization(item ?? {}).view };
 }
 

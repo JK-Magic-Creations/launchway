@@ -47,7 +47,7 @@ describe("Needs you", () => {
     draw(needs, ctxFor({ viewing: "mine" }));
     expect(await screen.findByText(/#7 of shop-api failed on main/)).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/api/v1/home?view=mine")).toBe(true);
-    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveTextContent("Needs you1");
+    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveTextContent("Needs you 1");
     expect(screen.getByRole("link", { name: "View all: Needs you" })).toHaveAttribute("href", "/activity?attention=needs");
   });
 
@@ -127,7 +127,7 @@ describe("Needs you", () => {
     const local = facts({ runners: [runner({ id: "r9", name: "build-9", online: false })] });
     draw(needs, ctxFor({ local, viewer: me({ admin: true, runners: true }) }));
     expect(await screen.findByText("build-9 is not answering")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveTextContent("Needs you1");
+    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveTextContent("Needs you 1");
     expect(screen.getByRole("link", { name: /^Open runners/ })).toHaveAttribute("href", "/settings/runners");
   });
 
@@ -138,9 +138,9 @@ describe("Needs you", () => {
     expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
   });
 
-  it("narrows to the Repository and branch set on the item, and to the person's Projects under My Projects", async () => {
+  it("narrows to the Repository of the context, and to the person's Projects under My Projects", async () => {
     answer.needs = [failed(), failed({ key: "failed:b", project: "shop-web", title: "Flight #3 of shop-web failed", branch: "dev" })];
-    const { unmount } = draw(needs, ctxFor(), "l", { filter_project: "shop-web" });
+    const { unmount } = draw(needs, ctxFor({ repository: "shop-web" }));
     expect(await screen.findByText("Flight #3 of shop-web failed")).toBeInTheDocument();
     expect(screen.queryByText(/shop-api failed/)).toBeNull();
     unmount();
@@ -198,7 +198,7 @@ describe("Flights in the air", () => {
 
   it("follows the viewing and the filters of its item", async () => {
     answer.running = [{ ...answer.running[0] }, { ...answer.running[0], id: "run_5", project: "shop-api", number: 5, branch: "dev" }];
-    draw(running, ctxFor({ viewing: "mine" }), "m", { filter_branch: "dev" });
+    draw(running, ctxFor({ viewing: "mine", branch: "dev" }), "m");
     expect(await screen.findByRole("link", { name: "shop-api #5" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "shop-web #118" })).toBeNull();
     expect(calls.some((c) => c.path === "/api/v1/home?view=mine")).toBe(true);
@@ -229,7 +229,7 @@ describe("Delivery metrics", () => {
   });
 
   it("narrows to the Repository of its settings", async () => {
-    draw(metrics, ctxFor(), "l", { filter_project: "shop-api" });
+    draw(metrics, ctxFor({ repository: "shop-api" }));
     await screen.findByText("Lead time for changes");
     expect(calls.find((c) => c.path.startsWith("/api/v1/insights"))!.path).toContain("flight=shop-api");
   });

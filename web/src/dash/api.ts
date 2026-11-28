@@ -7,9 +7,11 @@ import { organizeApi, type HomeAnswer } from "../organizeApi";
 const recent = new Map<string, { at: number; p: Promise<unknown> }>();
 const told = new Set<() => void>();
 
-export function once<T>(key: string, ask: () => Promise<T>): Promise<T> {
+/** A read that is repeated because something changed (a live notice, a poll) shares only a call made a moment ago by the others
+ * reading for the same notice (`maxAge` 500 ms), never an older one, which may predate the change. */
+export function once<T>(key: string, ask: () => Promise<T>, maxAge = 3000): Promise<T> {
   const hit = recent.get(key);
-  if (hit && Date.now() - hit.at < 3000) return hit.p as Promise<T>;
+  if (hit && Date.now() - hit.at < maxAge) return hit.p as Promise<T>;
   const p = ask();
   recent.set(key, { at: Date.now(), p });
   p.catch(() => recent.delete(key));
@@ -21,4 +23,4 @@ export function forget(): void { recent.clear(); told.forEach((f) => f()); }
 export function whenForgotten(f: () => void): () => void { told.add(f); return () => { told.delete(f); }; }
 
 /** The server's Home answer for a view: "mine" is the person's own work; "team" and "all" everything they can see. */
-export const home = (view: "mine" | "all", background: boolean): Promise<HomeAnswer> => once("home:" + view, () => organizeApi.home(view, background));
+export const home = (view: "mine" | "all", background: boolean): Promise<HomeAnswer> => once("home:" + view, () => organizeApi.home(view, background), background ? 500 : 3000);

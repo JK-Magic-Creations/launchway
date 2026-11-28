@@ -1,7 +1,7 @@
 import { defineWidget, type Context, type RowView } from "../contract";
 import { bringBack, mayOperate, rerunFailed, seeWhy, setAside, snooze } from "../actions";
 import { home } from "../api";
-import { extraNeeds, narrowNeeds } from "../../pages/home/needs";
+import { extraNeeds, narrowNeeds } from "../legacy";
 import type { AttentionItem } from "../../organizeApi";
 import { terms } from "../../terms";
 
@@ -28,14 +28,13 @@ export default defineWidget<Data>({
   question: "What has failed or is stuck, and what do I do about it?",
   sizes: ["l", "m"],
   levels: ["home"],
-  controls: { viewing: true, filters: ["repository", "branch"], asNumber: (n) => (n === 1 ? "thing needs you" : "things need you") },
+  controls: { viewing: true, filters: ["repository"], asNumber: (n) => (n === 1 ? "thing needs you" : "things need you") },
   live: ["run", "clearance", "launch"],
   every: 10000,
   load: async (ctx, o) => {
-    const { list, setAside } = narrowNeeds(await home(ctx.viewing === "mine" ? "mine" : "all", o.background), ctx.viewing, { settings: o.settings }, ctx.viewer);
+    const { list, setAside } = narrowNeeds(await home(ctx.viewing === "mine" ? "mine" : "all", o.background), ctx.viewing, ctx.repository ?? "", ctx.viewer);
     return { list, setAside };
   },
-  count: (d, ctx) => d.list.length + extra(ctx).length,
   show: {
     kind: "list",
     rows: (d, ctx) => [

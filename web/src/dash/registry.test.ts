@@ -13,8 +13,9 @@ describe("the registry of widgets", () => {
     }
     expect(registry.size).toBe(Object.keys(files).length);
   });
-  it("has the three widgets that are on the shared shell", () => {
-    expect([...registry.keys()].sort()).toEqual(["metrics", "needs", "running"]);
+  it("holds exactly the widgets of the directory, whatever they are", () => {
+    const ids = Object.keys(files).map((p) => p.replace(/^\.\/widgets\//, "").replace(/\.tsx$/, "")).sort();
+    expect([...registry.keys()].sort()).toEqual(ids);
   });
   it("makes every widget say what it is, in a well formed id", () => {
     for (const w of registry.values()) {

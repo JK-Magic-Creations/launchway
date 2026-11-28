@@ -44,6 +44,8 @@ export interface Action {
   /** A flow with its own confirmation (lazy when it is heavy), given `arg`. */
   dialog?: ComponentType<DialogProps>;
   arg?: unknown;
+  /** The row is gone (or moved) once it is done: focus goes to its neighbour. */
+  removes?: boolean;
   /** Asks first. */
   confirm?: { title: string; body: string; go: string; danger?: boolean };
   /** True, or the reason the action is off. */

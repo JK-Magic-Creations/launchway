@@ -5,7 +5,7 @@ import { useLivePoll } from "../homeLive";
 import { Status } from "../kit/Status";
 import { navigate, onLink } from "../router";
 import { terms } from "../terms";
-import { scopeWords } from "../pages/home/Card";
+import { scopeWords } from "./legacy";
 import type { Action, AnyWidget, Context, Said, Size } from "./contract";
 import { forget } from "./api";
 import { Confirm, RowActions } from "./RowActions";
@@ -38,6 +38,12 @@ function useWidget(def: AnyWidget, ctx: Context, settings: Record<string, unknow
   useLivePoll(def.live ?? NONE, reload, def.every ?? 30000);
   // What was read for another context (the key changed a moment ago) is not shown: the card loads again.
   return { s: st.key === key ? st : { key, ok: false, error: undefined, stale: false } as State, reload, retry: () => { set({ key: "", ok: false }); run(false); } };
+}
+
+/** What went wrong, as a sentence: a network failure says the server could not be reached; the server's own reason starts with a capital. */
+function why(e: unknown): string {
+  const m = e instanceof TypeError ? "The server could not be reached." : e instanceof Error ? e.message : "";
+  return m ? m[0].toUpperCase() + m.slice(1) : "";
 }
 
 interface ScopeSwitch { value: WidgetScope; options: WidgetScope[]; onChange(s: WidgetScope): void }
@@ -79,9 +85,9 @@ export function Shell({ def, id, size, settings = {}, ctx, scope }: { def: AnyWi
   const act = (a: Action) => {
     if (a.href) return navigate(a.href);
     const i = [...(body.current?.querySelectorAll("li.wrow") ?? [])].findIndex((r) => r.contains(document.activeElement));
-    if (i >= 0) was.current = { at: i, when: Date.now() };
+    if (i >= 0 && a.removes) was.current = { at: i, when: Date.now() };
     if (a.dialog || a.confirm) setPending(a);
-    else a.run?.(ctx).then(finish, (e) => showToast({ text: "That could not be done: " + (e instanceof Error ? e.message : String(e)) }));
+    else a.run?.(ctx).then(finish, (e) => showToast({ text: "That could not be done. " + why(e) }));
   };
 
   const href = def.viewAll?.(ctx);
@@ -103,7 +109,7 @@ export function Shell({ def, id, size, settings = {}, ctx, scope }: { def: AnyWi
   return (
     <>
       <div className="wh">
-        <h2 id={"w-" + id} tabIndex={-1} ref={head}>{title}{n !== null && <span className="wn">{n}</span>}</h2>
+        <h2 id={"w-" + id} tabIndex={-1} ref={head}>{title}{n !== null && <>{" "}<span className="wn">{n}</span></>}</h2>
         {scope && (
           <select className="wscope" aria-label={`What ${title} shows`} value={scope.value} onChange={(e) => scope.onChange(e.target.value as WidgetScope)}>
             {scope.options.map((o) => <option key={o} value={o}>{scopeWords()[o]}</option>)}
@@ -115,7 +121,7 @@ export function Shell({ def, id, size, settings = {}, ctx, scope }: { def: AnyWi
         {!s.ok ? (s.error ? (
           <div className="callout" role="alert">
             <p>This could not be loaded.</p>
-            {s.error instanceof Error && !!s.error.message && <p className="wmuted">{s.error.message}</p>}
+            <p className="wmuted">{why(s.error)}</p>
             <button type="button" className="btn btn-sm" onClick={retry}>Try again</button>
           </div>
         ) : skel) : (
