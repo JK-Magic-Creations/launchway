@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jk-magic-creations/launchway/internal/store"
 	"path"
 	"slices"
 	"sort"
@@ -1135,18 +1134,8 @@ func (c *cmd) persistVerify() error {
 	st := c.st
 	for _, id := range c.changedSteps() {
 		def := st.Pipeline.Step(id)
-		if def != nil && def.IsAI() {
-			// Any runner that calls models may take an ai step, whoever
-			// holds the run's workspace (see tryLease).
-			if _, err := c.tx.Exec(`UPDATE steps SET kind = ? WHERE run_id = ? AND step_id = ?`, pipeline.KindAI, st.ID, id); err != nil {
-				return err
-			}
-		}
-		if def != nil && !def.IsAI() && st.Pipeline.Urgent(def) {
-			// The queue lets steps on the release lane go first (see leaseCandidates).
-			if err := store.MarkStepKind(c.tx, st.ID, id, laneUrgent); err != nil {
-				return err
-			}
+		if err := c.markStepKind(id, def); err != nil {
+			return err
 		}
 		if def == nil || !def.IsVerify() {
 			continue

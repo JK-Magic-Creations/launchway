@@ -137,7 +137,7 @@ runner:
     # -- The PriorityClass copied into every step pod, so that builds give way to your services when
     # the node runs short of memory (give it a low value). Default: none, and the pods are unchanged.
     priorityClassName: ""
-    # -- The PriorityClass of the pods of steps on the release lane (deploys, rollouts and the steps
+    # -- The PriorityClass of the pods of steps on the release lane (Launches, rollouts and the steps
     # that follow an approval), which should have a higher value than priorityClassName. Default: the
     # same as priorityClassName.
     urgentPriorityClassName: ""

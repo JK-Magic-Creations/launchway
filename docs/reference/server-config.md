@@ -395,7 +395,7 @@ Flight may override these settings.
 | `queues.manual_runs` | whole number | no limit | How many Sorties started by hand, by a webhook or by a re-run go at once |
 | `queues.automation_runs` | whole number | `2` | How many Sorties started by [automation accounts](#automation-accounts) go at once: a burst of Maintenance (dependency updates) runs this many at a time |
 | `queues.supersede_pull_requests` | boolean | `true` | A new commit on a pull request cancels the older run of the same pull request, with the reason on the old run. A pipeline's `supersede: false` keeps every run of its own |
-| `queues.release_first` | boolean | `true` | A queued step on the release lane (a deploy, a rollout, or a step that follows an approval) is given a Station before a build step that has waited as long. Installation level only. See [Fast start](/guide/fast-start) |
+| `queues.release_first` | boolean | `true` | A step in the holding pattern on the release lane (a Launch, a rollout, or a step that follows an approval) is given a Station before a build step that has waited as long. Set at the top level only. See [Fast start](/guide/fast-start) |
 
 ## Automation accounts
 
