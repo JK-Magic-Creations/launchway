@@ -90,7 +90,7 @@ type recordIncidentIn struct {
 	Project     string `json:"project" jsonschema:"the Project's name"`
 	Title       string `json:"title" jsonschema:"what happened"`
 	ExternalID  string `json:"external_id,omitempty" jsonschema:"the incident's number, when a person opened it elsewhere"`
-	Severity    string `json:"severity,omitempty"`
+	Severity    string `json:"severity,omitempty" jsonschema:"how serious it is, as the CMDB writes it"`
 	ComponentID string `json:"component_id,omitempty" jsonschema:"the component it is about"`
 	CausedBy    string `json:"caused_by,omitempty" jsonschema:"the change likely to have caused it (its id or number)"`
 	File        bool   `json:"file,omitempty" jsonschema:"open the incident in the CMDB in charge and keep its number"`
