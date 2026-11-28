@@ -31,7 +31,7 @@ func ServiceWarnings(p *Pipeline) Problems {
 		out = append(out, Problem{Path: "containers." + c.Name, Code: "service-per-step",
 			Message: fmt.Sprintf("the service %s is started for %d steps (%s). On Kubernetes, where each step runs in a pod of its own, it is started again with each step, so what one step leaves in it (a migrated or seeded database, say) is not there for the next. "+
 				"Name the steps that need it with services: [%s], and the others do not start it (services: [] for none); "+
-				"a step that needs the state should make it itself, or the work that shares it belongs in one step; other executors, and a Station set to kubernetes.pod: per-run, keep one service for the whole Sortie",
+				"a step that needs the state should make it itself, or the work that shares it belongs in one step; other executors, and a runner set to kubernetes.pod: per-run, keep one service for the whole Flight",
 				c.Name, len(steps), strings.Join(steps, ", "), c.Name)})
 	}
 	return out

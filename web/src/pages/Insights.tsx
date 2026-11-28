@@ -74,7 +74,7 @@ function Body({ d }: { d: Insights }) {
         <Sheet title="Delivery" pad>
           <div className="rel-measures">
             <Tile k="Frequency" v={del.frequency_per_week.toFixed(2)} f={`successful launches a week; ${del.launches} launches in all`} />
-            <Tile k="Lead time (median)" v={secs(del.lead_time_median_s)} f="from merge to the Airfield" />
+            <Tile k="Lead time (median)" v={secs(del.lead_time_median_s)} f="from merge to the environment" />
             <Tile k="Change failure rate" v={pct(del.change_failure_rate)} f={`${del.failures} of ${del.launches} launches failed or were returned to base`} />
             <Tile k="Time to restore (median)" v={secs(del.time_to_restore_median_s)} f={`${del.unrestored} not yet restored`} />
           </div>

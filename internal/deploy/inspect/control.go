@@ -83,10 +83,10 @@ func (b *Builder) Apply(ctx context.Context, w Writer, t *Tree, a Action) (resul
 			return NotApplied, "a DaemonSet has no replica count"
 		}
 		if a.ScaleMax <= 0 {
-			return NotApplied, "scaling is off for this Airfield: an administrator sets deploy.targets.<name>.scale_max to allow it"
+			return NotApplied, "scaling is off for this environment: an administrator sets deploy.targets.<name>.scale_max to allow it"
 		}
 		if a.Replicas < 1 || a.Replicas > a.ScaleMax {
-			return NotApplied, fmt.Sprintf("replicas must be between 1 and %d, the bound this Airfield declares", a.ScaleMax)
+			return NotApplied, fmt.Sprintf("replicas must be between 1 and %d, the bound this environment declares", a.ScaleMax)
 		}
 		for _, o := range t.Nodes {
 			if o.Kind == "HorizontalPodAutoscaler" && o.Namespace == n.Namespace {
@@ -140,7 +140,7 @@ func Actions(t *Tree, scaleMax int) []Allowed {
 	case root.Kind == "DaemonSet":
 		add(ActScale, false, "a DaemonSet has no replica count")
 	case scaleMax <= 0:
-		add(ActScale, false, "scaling is off for this Airfield (deploy.targets.<name>.scale_max)")
+		add(ActScale, false, "scaling is off for this environment (deploy.targets.<name>.scale_max)")
 	default:
 		hpa := ""
 		for _, n := range t.Nodes {

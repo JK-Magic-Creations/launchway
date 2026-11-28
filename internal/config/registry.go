@@ -75,7 +75,7 @@ func (c RegistryConfig) Check() error {
 		}
 	}
 	if c.Fallback != "" && (!registryNameRe.MatchString(c.Fallback) || c.Fallback == "launchway") {
-		return fmt.Errorf("registry.fallback names a registry in the Stations' configuration (lower-case letters, digits, dots, dashes), not %q", c.Fallback)
+		return fmt.Errorf("registry.fallback names a registry in the runners' configuration (lower-case letters, digits, dots, dashes), not %q", c.Fallback)
 	}
 	for name, v := range map[string]int{"max_blob_mib": c.MaxBlobMiB, "max_manifest_kib": c.MaxManifestKiB,
 		"max_repositories_per_project": c.MaxRepositoriesPerProject, "max_tags_per_repository": c.MaxTagsPerRepository} {

@@ -2,7 +2,7 @@
 #
 #   build: { uses: launchway/go-build }
 template: go-build
-description: "Maneuver: go build of every package, the programs kept as the artifact bin"
+description: "Step template: go build of every package, the programs kept as the artifact bin"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   go_version: { type: string, default: "1.27", description: "The Go version of the image: the golang image tag" }

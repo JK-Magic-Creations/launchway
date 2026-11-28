@@ -132,7 +132,7 @@ func (s *Server) listGates(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putGate(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("name")
 	if !s.isProjectAdmin(identityFrom(r), project) {
-		writeErr(w, http.StatusForbidden, "you need the admin role on "+project+" to change what a release must pass to reach an Airfield")
+		writeErr(w, http.StatusForbidden, "you need the admin role on "+project+" to change what a release must pass to reach an environment")
 		return
 	}
 	var g release.Gate
@@ -156,7 +156,7 @@ func (s *Server) checklist(w http.ResponseWriter, r *http.Request) {
 	}
 	af := r.URL.Query().Get("airfield")
 	if af == "" {
-		writeErr(w, http.StatusBadRequest, "say which Airfield: ?airfield=prod")
+		writeErr(w, http.StatusBadRequest, "say which environment: ?airfield=prod")
 		return
 	}
 	ck, err := s.Engine.ReleaseChecklist(rel.ID, af)
@@ -214,7 +214,7 @@ type promotion struct {
 func (s *Server) promoteOne(ctx context.Context, p promotion) (*engine.ReleasePromotion, *engine.RunSummary, int, error) {
 	rel := p.Release
 	if s.Projects == nil && s.Releases.Start == nil {
-		return nil, nil, http.StatusNotFound, errors.New("no Flights are configured")
+		return nil, nil, http.StatusNotFound, errors.New("no Repositories are configured")
 	}
 	ck, err := s.Engine.ReleaseChecklist(rel.ID, p.Airfield)
 	if err != nil {
@@ -269,7 +269,7 @@ func (s *Server) promoteOne(ctx context.Context, p promotion) (*engine.ReleasePr
 	if run.SHA != "" && run.SHA != rel.SHA {
 		// Another commit than the release's must never be deployed under its name: the Sortie is stopped.
 		_ = s.Engine.Cancel(run.ID, p.Actor)
-		return nil, nil, http.StatusConflict, fmt.Errorf("the Sortie ran at %s, not the release's commit %s; it was canceled", run.SHA[:8], rel.SHA[:8])
+		return nil, nil, http.StatusConflict, fmt.Errorf("the Flight ran at %s, not the release's commit %s; it was canceled", run.SHA[:8], rel.SHA[:8])
 	}
 	rec, err := s.Engine.RecordPromotion(engine.ReleasePromotion{ReleaseID: rel.ID, Project: rel.Project, Version: rel.Version, Airfield: p.Airfield, SHA: rel.SHA, //nolint:contextcheck // a notification outlives the request
 		Digests: rel.Digests, RunID: run.ID, RunNumber: run.Number, FormationID: p.Formation, RequestedBy: p.Actor, Override: p.Override, Overridden: strings.Join(overridden, ","), State: "started"})
@@ -335,7 +335,7 @@ func (s *Server) promote(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	setAudit(r, releaseTarget(rel)+" → "+in.Airfield, clip("promote; override: "+in.Override, 300))
 	if in.Airfield == "" {
-		writeErr(w, http.StatusBadRequest, "say which Airfield: {\"airfield\": \"prod\"}")
+		writeErr(w, http.StatusBadRequest, "say which environment: {\"airfield\": \"prod\"}")
 		return
 	}
 	if msg := s.envRefusal(id, rel.Project, in.Airfield); msg != "" {
@@ -384,7 +384,7 @@ func (s *Server) planPromotion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Engine.AirfieldKnown(in.Airfield) != nil {
-		writeErr(w, http.StatusNotFound, "there is no Airfield "+in.Airfield)
+		writeErr(w, http.StatusNotFound, "there is no environment "+in.Airfield)
 		return
 	}
 	setAudit(r, releaseTarget(rel)+" → "+in.Airfield, "planned for "+at.UTC().Format(time.RFC3339))
@@ -412,7 +412,7 @@ func (s *Server) returnToBase(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	setAudit(r, project+" in "+in.Airfield, clip("return to base: "+in.Reason, 300))
 	if in.Airfield == "" {
-		writeErr(w, http.StatusBadRequest, "say which Airfield: {\"airfield\": \"prod\", \"reason\": \"...\"}")
+		writeErr(w, http.StatusBadRequest, "say which environment: {\"airfield\": \"prod\", \"reason\": \"...\"}")
 		return
 	}
 	if msg := s.envRefusal(id, project, in.Airfield); msg != "" {
@@ -472,7 +472,7 @@ func (s *Server) createFreeze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := identityFrom(r)
-	setAudit(r, nonEmpty(in.Project, "every Flight")+" / "+nonEmpty(in.Airfield, "every Airfield"), clip(in.Reason, 300))
+	setAudit(r, nonEmpty(in.Project, "every Repository")+" / "+nonEmpty(in.Airfield, "every environment"), clip(in.Reason, 300))
 	if in.Project == "" && !s.authorize(id, auth.Administer, "") {
 		writeErr(w, http.StatusForbidden, "only an administrator of every {project} may freeze every {project}; freeze one {project} you administer instead")
 		return
@@ -584,7 +584,7 @@ func (s *Server) releaseCalendar(w http.ResponseWriter, r *http.Request) {
 		if f.From > to.UnixMilli() || (f.Project != "" && !vis(f.Project)) {
 			continue
 		}
-		where := nonEmpty(f.Airfield, "every Airfield")
+		where := nonEmpty(f.Airfield, "every environment")
 		st := "in force"
 		switch {
 		case f.Canceled:
@@ -852,7 +852,7 @@ func (s *Server) advanceWith(ctx context.Context, f *engine.Formation, actor, ov
 				_ = s.Engine.SetFormationMember(f.ID, m.ReleaseID, engine.MemberLaunched, "", "")
 			case "failed", "canceled", "returned":
 				m.State = engine.MemberFailed
-				_ = s.Engine.SetFormationMember(f.ID, m.ReleaseID, engine.MemberFailed, "", "the Sortie "+p.State)
+				_ = s.Engine.SetFormationMember(f.ID, m.ReleaseID, engine.MemberFailed, "", "the Flight "+p.State)
 			}
 		}
 		switch m.State {

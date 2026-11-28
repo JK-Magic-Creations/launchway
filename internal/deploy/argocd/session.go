@@ -47,15 +47,15 @@ func allowSession(name string, t Target, kind string) string {
 	in := t.Inspect
 	switch {
 	case !in.Read:
-		return fmt.Sprintf("looking into deliveries is off for Airfield %s: set deploy.targets.%s.inspect.read: true", name, name)
+		return fmt.Sprintf("looking into deliveries is off for environment %s: set deploy.targets.%s.inspect.read: true", name, name)
 	case kind == engine.InspectExec && !in.Exec:
-		return "shells are off for this Airfield: set inspect.exec: true in this deploy runner's target (and the chart value delivery.deployRunner.rbac.inspect.exec)"
+		return "shells are off for this environment: set inspect.exec: true in this deploy runner's target (and the chart value delivery.deployRunner.rbac.inspect.exec)"
 	case kind == engine.InspectForward && !in.Forward:
-		return "opening a pod's port is off for this Airfield: set inspect.forward: true in this deploy runner's target (and the chart value delivery.deployRunner.rbac.inspect.forward)"
+		return "opening a pod's port is off for this environment: set inspect.forward: true in this deploy runner's target (and the chart value delivery.deployRunner.rbac.inspect.forward)"
 	case kind == engine.InspectDebug && !in.Debug:
-		return "debug containers are off for this Airfield: set inspect.debug: true and inspect.debug_images in this deploy runner's target (and the chart value delivery.deployRunner.rbac.inspect.debug)"
+		return "debug containers are off for this environment: set inspect.debug: true and inspect.debug_images in this deploy runner's target (and the chart value delivery.deployRunner.rbac.inspect.debug)"
 	case kind == engine.InspectDebug && len(in.DebugImages) == 0:
-		return "no debug image is allowed for this Airfield: list the images in inspect.debug_images"
+		return "no debug image is allowed for this environment: list the images in inspect.debug_images"
 	}
 	return ""
 }
@@ -149,7 +149,7 @@ func sessionSpec(kind string, req SessionRequest, pod *inspect.Node, images []st
 			return spec, fmt.Errorf("pod %s has no container %q to debug", pod.Name, spec.Target)
 		}
 		if !slices.Contains(images, req.Image) {
-			return spec, fmt.Errorf("the image %q is not one this Airfield allows for debug containers", req.Image)
+			return spec, fmt.Errorf("the image %q is not one this environment allows for debug containers", req.Image)
 		}
 		if !strings.Contains(req.Image, "@sha256:") {
 			return spec, fmt.Errorf("the image %q is not pinned by digest (name@sha256:...): pin it in inspect.debug_images", req.Image)

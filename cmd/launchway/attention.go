@@ -11,11 +11,11 @@ import (
 
 const attentionUsage = `usage: launchway attention [--dismissed] [--json]
 
-What needs a person, by the one rule the Tower uses: a failed Sortie is
+What needs a person, by the one rule the home uses: a failed Flight is
 listed only when nothing newer has taken its place, and only on a branch that
 matters; a failed deployment that was not followed by a success or a return;
-a decision that waits; a Sortie stuck or far slower than usual. Each line says
-why it is listed and what to do. Failures that a newer Sortie is retrying are
+a decision that waits; a Flight stuck or far slower than usual. Each line says
+why it is listed and what to do. Failures that a newer Flight is retrying are
 shown after, as "being retried". Also: launchway runs list --needs-attention.
 `
 
@@ -54,7 +54,7 @@ func cmdAttention(args []string) error {
 				fmt.Fprintf(cl.out, "%-8s %s\n         why: %s\n         do:  %s\n", n.Kind, n.Title, n.Why, n.Do)
 			}
 			for _, r := range a.Retrying {
-				fmt.Fprintf(cl.out, "retrying %s: Sortie #%d failed; #%d is %s\n", r.Project, r.FailedNo, r.NowNo, r.NowStatus)
+				fmt.Fprintf(cl.out, "retrying %s: Flight #%d failed; #%d is %s\n", r.Project, r.FailedNo, r.NowNo, r.NowStatus)
 			}
 			if *dismissed {
 				for _, n := range a.Dismissed {

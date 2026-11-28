@@ -87,7 +87,7 @@ func (c *cmd) advanceGate(id string, def *pipeline.Step) bool {
 func (c *cmd) startGate(id string, def *pipeline.Step) {
 	var pol standards.Policy
 	if def.Gate == nil || json.Unmarshal(def.Gate.Policy, &pol) != nil {
-		c.failStep(id, "the Standing orders kept with this run could not be read, so there is no verdict")
+		c.failStep(id, "the policies kept with this run could not be read, so there is no verdict")
 		return
 	}
 	ev, err := c.gateEvidence(def)

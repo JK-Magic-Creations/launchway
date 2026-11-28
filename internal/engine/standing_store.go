@@ -77,7 +77,7 @@ func (e *Engine) AllStandingSettings() ([]StandingSettingsDoc, error) {
 // two people editing at once never overwrite each other unseen.
 func (e *Engine) SetStandingSettings(level, scope string, doc json.RawMessage, expect int, by string) (before, after *StandingSettingsDoc, err error) {
 	if !e.knows(schemaStandings) {
-		return nil, nil, fmt.Errorf("%w: this server does not know Standing orders (schema %d)", ErrConflict, schemaStandings)
+		return nil, nil, fmt.Errorf("%w: this server does not know policies (schema %d)", ErrConflict, schemaStandings)
 	}
 	if len(doc) > 256<<10 {
 		return nil, nil, fmt.Errorf("%w: the settings are larger than 256 KiB", ErrInvalid)
@@ -133,7 +133,7 @@ const (
 // appears.
 func (e *Engine) DecideFinding(project, fingerprint, status, reason, by string, expires time.Time) (*DecisionView, error) {
 	if !e.knows(schemaStandings) {
-		return nil, fmt.Errorf("%w: this server does not know Standing orders (schema %d)", ErrConflict, schemaStandings)
+		return nil, fmt.Errorf("%w: this server does not know policies (schema %d)", ErrConflict, schemaStandings)
 	}
 	reason = strings.TrimSpace(reason)
 	now := e.now()
@@ -210,7 +210,7 @@ func (e *Engine) DecideFindingsInPath(project, glob, check, status, reason, by s
 // ReopenFinding ends the decision about a finding, so it counts again.
 func (e *Engine) ReopenFinding(project, fingerprint, by string) error {
 	if !e.knows(schemaStandings) {
-		return fmt.Errorf("%w: this server does not know Standing orders (schema %d)", ErrConflict, schemaStandings)
+		return fmt.Errorf("%w: this server does not know policies (schema %d)", ErrConflict, schemaStandings)
 	}
 	var n int64
 	err := e.runWrite(func(tx *txx) error {

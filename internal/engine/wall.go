@@ -58,7 +58,7 @@ func (e *Engine) openWall(multi bool) error {
 		return err
 	}
 	if role, err := env.CheckRole(ctx); err == nil && e.db.pg && !role.Restricted {
-		e.log.Warn("several Bases are on, but this database role is not bound by row-level security; the second lock of the wall is off until the server connects as a role that owns no tables and has no BYPASSRLS",
+		e.log.Warn("several Organizations are on, but this database role is not bound by row-level security; the second lock of the wall is off until the server connects as a role that owns no tables and has no BYPASSRLS",
 			"role", role.Name, "detail", role.Description)
 	}
 	return nil

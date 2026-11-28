@@ -4,7 +4,7 @@
 #
 # The package manager is read from the lock file: pnpm-lock.yaml (pnpm), yarn.lock (yarn), else npm. Runs the lint, format:check and typecheck scripts the package defines (and tsc --noEmit for TypeScript without a typecheck script), the tests (vitest, jest with jest-junit, and node --test write the report the Tests tab shows), the build script, a secret scan, and the image from the Dockerfile.
 template: node-app
-description: "Flight plan: a Node or TypeScript web app or service with a Dockerfile: lint, type check, test, build and image"
+description: "Pipeline template: a Node or TypeScript web app or service with a Dockerfile: lint, type check, test, build and image"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   node_version: { type: string, default: "22", description: "The Node major version of the image: the node image tag; the repository's .nvmrc is checked against it" }
@@ -22,7 +22,7 @@ params:
   push: { type: boolean, default: { nonempty: push_when }, description: "Push the image: on when the Flight has environments to deliver to and there is a registry to push to, off otherwise" }
   push_when: { type: list, from: launchway_pushing, default: [], description: "The environments an image is pushed for: the Flight's own, or none when this server has no registry to push to" }
   image_repository: { type: string, default: { text: "{image_namespace}/{service}" }, description: "The image's repository in the registry, without the host: team/app; by default the namespace and the Flight's name" }
-  registry: { type: string, from: registry, default: { param: default_registry }, description: "The registry to push to: launchway (built into this server), or a name the Stations' configuration lists" }
+  registry: { type: string, from: registry, default: { param: default_registry }, description: "The registry to push to: launchway (built into this server), or a name the runners' configuration lists" }
   default_registry: { type: string, from: launchway_registry, default: "launchway", description: "What Launchway says the registry is when nothing else does: launchway, or registry.fallback when the built-in registry cannot serve here" }
   dockerfile: { type: string, default: "Dockerfile", description: "The Dockerfile, relative to the repository" }
   context: { type: string, default: ".", description: "The build context, relative to the repository" }

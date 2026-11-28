@@ -49,8 +49,8 @@ func (s *Server) standardsRoutes() []route {
 
 func (s *Server) standardsOn(w http.ResponseWriter) bool {
 	if s.Standards == nil || !s.Engine.StandingsKnown() {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Standing orders are not available on this server", "code": "feature_off",
-			"next": "Standing orders need a database of schema 45; start a server of this release."})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Policies are not available on this server", "code": "feature_off",
+			"next": "Policies need a database of schema 45; start a server of this release."})
 		return false
 	}
 	return true
@@ -189,7 +189,7 @@ func (s *Server) standardsSetSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	detail := "settings of " + in.Level + " " + scope + " saved (version " + strconv.Itoa(after.Version) + ")"
 	if in.Settings.Off != nil && *in.Settings.Off {
-		detail = "STANDING ORDERS SWITCHED OFF for " + in.Level + " " + scope + ": " + in.Settings.OffReason
+		detail = "Policies SWITCHED OFF for " + in.Level + " " + scope + ": " + in.Settings.OffReason
 	} else if before != nil {
 		var old standards.Settings
 		if json.Unmarshal(before.Doc, &old) == nil && old.Off != nil && *old.Off && (in.Settings.Off == nil || !*in.Settings.Off) {
@@ -255,7 +255,7 @@ func (s *Server) projectProfile(r *http.Request) (*standardsservice.Project, err
 	name := r.PathValue("name")
 	dir, branch, ok := s.Projects.ProjectGit(name)
 	if !ok {
-		return nil, fmt.Errorf("%w: Flight %s", engine.ErrNotFound, name)
+		return nil, fmt.Errorf("%w: Repository %s", engine.ErrNotFound, name)
 	}
 	return s.Standards.ForProject(r.Context(), name, dir, branch)
 }
@@ -356,7 +356,7 @@ func (s *Server) projectFinding(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.fail(w, fmt.Errorf("%w: finding %s of Flight %s (only what the default branch has had is listed; a finding of a pull request is in its Sortie's Inspection)", engine.ErrNotFound, fp, r.PathValue("name")))
+	s.fail(w, fmt.Errorf("%w: finding %s of Repository %s (only what the default branch has had is listed; a finding of a pull request is in its Flight's security scan)", engine.ErrNotFound, fp, r.PathValue("name")))
 }
 
 type acceptBody struct {

@@ -159,7 +159,7 @@ func (h *runHold) sentence(name string) string {
 	}
 	if len(h.steps) > 0 {
 		slices.Sort(h.steps)
-		return fmt.Sprintf("this Sortie's steps %s hold %s across %d %s, and release it when they end;", strings.Join(h.steps, ", "), describeAmount(name, q), n, pl)
+		return fmt.Sprintf("this Flight's steps %s hold %s across %d %s, and release it when they end;", strings.Join(h.steps, ", "), describeAmount(name, q), n, pl)
 	}
 	return fmt.Sprintf("this run has reserved %s across %d %s;", describeAmount(name, q), n, pl)
 }

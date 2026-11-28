@@ -118,7 +118,7 @@ func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	value, color := "no Sorties", "#6b7280"
+	value, color := "no Flights", "#6b7280"
 	run, err := s.Engine.LastRunOn(project, branch)
 	switch {
 	case errors.Is(err, engine.ErrNotFound):

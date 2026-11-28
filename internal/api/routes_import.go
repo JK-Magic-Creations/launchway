@@ -29,7 +29,7 @@ type ImportRequest struct {
 	// Dry marks every step that delivers as not yet enabled, behind the input enable_delivery.
 	Dry          bool              `json:"dry,omitempty" jsonschema:"switch off steps that push, release or launch until the input enable_delivery is true"`
 	Name         string            `json:"name,omitempty" jsonschema:"the pipeline's name; default from the file"`
-	SecretStore  string            `json:"secret_store,omitempty" jsonschema:"the Station secret store the written secret references name; default vault"`
+	SecretStore  string            `json:"secret_store,omitempty" jsonschema:"the runner secret store the written secret references name; default vault"`
 	DefaultImage string            `json:"default_image,omitempty" jsonschema:"the image for jobs that name none"`
 	NoTemplates  bool              `json:"no_templates,omitempty" jsonschema:"write explicit steps even where a built-in template fits"`
 	Templates    map[string]string `json:"templates,omitempty" jsonschema:"fix-up: job id to template name, or none"`

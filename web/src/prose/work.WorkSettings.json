@@ -3,7 +3,7 @@
  "t1": "A person approves and merges what an agent proposes. This is the default.",
  "t2": "A change that passes every check and touches only listed paths may merge without a person.",
  "t3": "Anyone who may change the item",
- "t4": "Someone who maintains the Flight",
+ "t4": "Someone who maintains the Repository",
  "t5": "The default: no policy has been set at any level.",
  "t6": "Say why the autonomy level is raised. The reason is recorded.",
  "t7": "Level 2 needs the paths an agent may change without a person, such as docs/**.",

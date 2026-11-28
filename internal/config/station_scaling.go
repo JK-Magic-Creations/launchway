@@ -80,11 +80,11 @@ func (s StationScalingConfig) Check() error {
 		where := fmt.Sprintf("station_scaling.pools[%d]", i)
 		switch {
 		case p.Name == "":
-			return fmt.Errorf("%s needs a name (the Station pool; default for the shared one)", where)
+			return fmt.Errorf("%s needs a name (the runner pool; default for the shared one)", where)
 		case seen[p.Name]:
 			return fmt.Errorf("%s: pool %s is listed twice", where, p.Name)
 		case p.Target == "":
-			return fmt.Errorf("%s: pool %s needs a target, the Deployment or StatefulSet that runs its Stations", where, p.Name)
+			return fmt.Errorf("%s: pool %s needs a target, the Deployment or StatefulSet that runs its runners", where, p.Name)
 		case p.Kind != "" && p.Kind != "Deployment" && p.Kind != "StatefulSet":
 			return fmt.Errorf("%s: kind is Deployment or StatefulSet", where)
 		case p.Concurrency < 0:

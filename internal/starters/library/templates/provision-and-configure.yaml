@@ -6,9 +6,9 @@
 #
 # infrastructure (plan, Clearance, apply) -> wait for the hosts to accept SSH -> configure with Ansible (check, Clearance, apply) -> verify with a check-mode run that must report no drift. The hosts come from the infrastructure's output named hosts (name=address pairs, comma separated).
 template: provision-and-configure
-description: "Flight plan: apply infrastructure, wait for the hosts, configure with Ansible, verify no drift"
+description: "Pipeline template: apply infrastructure, wait for the hosts, configure with Ansible, verify no drift"
 params:
-  environment: { type: string, default: "", description: "The Airfield" }
+  environment: { type: string, default: "", description: "The environment" }
   workspace: { type: string, default: "default", description: "The state workspace" }
   tool_image: { type: string, default: "ghcr.io/opentofu/opentofu:1.10", description: "The OpenTofu image" }
   image: { type: string, default: "localhost/ansible-ee:2.19", description: "The Ansible execution image" }

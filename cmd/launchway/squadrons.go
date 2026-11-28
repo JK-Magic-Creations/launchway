@@ -13,16 +13,16 @@ import (
 // The friendly commands for Squadrons (stored as units) and Flights (stored as projects). They are aliases over the
 // same HTTP routes the web pages use; `launchway config ... units` and `--unit`/`--project` keep working as before.
 const squadronsUsage = `Usage:
-  launchway squadrons list [--json]                       the Squadrons, and the Flights that sit in none (Unfiled)
-  launchway squadrons create NAME [--display-name TEXT] [--description TEXT]   make a Squadron with a name
-  launchway squadrons show NAME [--json]                  its Flights and what needs attention, its people, shared settings and Operations
-  launchway squadrons team NAME [--json]                  its members by role, the repositories behind its Flights and its Flights
-  launchway squadrons candidates [--query TEXT] [--connection NAME]   repositories a Flight could be made from (hosted ones with no Flight first)
-  launchway squadrons add-flight NAME (--repository PATH | --repo ADDRESS) [--name FLIGHT] [--branch B]   make a Flight in the Squadron
-  launchway squadrons move FLIGHT... (--to SQUADRON | --unfile) [--preview] [--comment TEXT]   move Flights; --preview changes nothing
-  launchway squadrons organize [--apply] [--group NAME=FLIGHT,FLIGHT ...] [--undo FILE]   propose Squadrons for Flights in none; --apply files them
+  launchway squadrons list [--json]                       the Projects, and the Repositories that sit in none (Unfiled)
+  launchway squadrons create NAME [--display-name TEXT] [--description TEXT]   make a Project with a name
+  launchway squadrons show NAME [--json]                  its Repositories and what needs attention, its people, shared settings and Operations
+  launchway squadrons team NAME [--json]                  its members by role, the repositories behind its Repositories and its Repositories
+  launchway squadrons candidates [--query TEXT] [--connection NAME]   repositories a Repository could be made from (hosted ones with no Repository first)
+  launchway squadrons add-flight NAME (--repository PATH | --repo ADDRESS) [--name REPOSITORY] [--branch B]   make a Repository in the Project
+  launchway squadrons move REPOSITORY... (--to PROJECT | --unfile) [--preview] [--comment TEXT]   move Repositories; --preview changes nothing
+  launchway squadrons organize [--apply] [--group NAME=REPOSITORY,REPOSITORY ...] [--undo FILE]   propose Projects for Repositories in none; --apply files them
 
-A Squadron's permanent name is unit and a Flight's is project: the API paths (/api/v1/units, /api/v1/projects),
+A Project's permanent name is unit and a Repository's is project: the API paths (/api/v1/units, /api/v1/projects),
 the config kinds, --unit and --project flags and file keys keep those names. "units" works as an alias of "squadrons".
 A move whose secret references would resolve to a different store, or to none, is blocked and says why; the others go
 in one audited change, and the answer holds what undoes it (--json prints it; save it and use organize --undo FILE).
@@ -90,7 +90,7 @@ func (cl *client) squadronsList(args []string) error {
 	}
 	return cl.print(v, *asJSON, func() {
 		tw := tabwriter.NewWriter(cl.out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "SQUADRON\tFLIGHTS\tNEED YOU\tFAILING\tRUNNING")
+		fmt.Fprintln(tw, "PROJECT\tFLIGHTS\tNEED YOU\tFAILING\tRUNNING")
 		for _, s := range v.Squadrons {
 			fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\n", s.Name, s.Flights, s.Needs, s.Failing, s.Running)
 		}
@@ -108,19 +108,19 @@ func (cl *client) squadronsList(args []string) error {
 func (cl *client) squadronsCreate(args []string) error {
 	fs := flag.NewFlagSet("squadrons create", flag.ContinueOnError)
 	display := fs.String("display-name", "", "how the name is shown")
-	desc := fs.String("description", "", "what the Squadron is for")
+	desc := fs.String("description", "", "what the Project is for")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("give the Squadron's name: launchway squadrons create NAME")
+		return usageErr("give the Project's name: launchway squadrons create NAME")
 	}
 	var out map[string]any
 	if err := cl.call("POST", "/api/v1/units", map[string]string{"name": pos[0], "display_name": *display, "description": *desc}, &out); err != nil {
 		return err
 	}
-	fmt.Fprintf(cl.out, "Made the Squadron %s. Add a Flight: launchway squadrons add-flight %s --repository OWNER/NAME\n", pos[0], pos[0])
+	fmt.Fprintf(cl.out, "Made the Project %s. Add a Repository: launchway squadrons add-flight %s --repository OWNER/NAME\n", pos[0], pos[0])
 	return nil
 }
 
@@ -132,7 +132,7 @@ func (cl *client) squadronsShow(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("give the Squadron's name: launchway squadrons show NAME")
+		return usageErr("give the Project's name: launchway squadrons show NAME")
 	}
 	var v struct {
 		Name    string     `json:"name"`
@@ -160,7 +160,7 @@ func (cl *client) squadronsShow(args []string) error {
 	}
 	return cl.print(v, *asJSON, func() {
 		if len(v.Flights) == 0 {
-			fmt.Fprintf(cl.out, "%s holds no Flights yet. A Squadron is a named folder of Flights with its own people and shared settings. Add one: launchway squadrons add-flight %s --repository OWNER/NAME\n", v.Name, v.Name)
+			fmt.Fprintf(cl.out, "%s holds no Repositories yet. A Project is a named folder of Repositories with its own people and shared settings. Add one: launchway squadrons add-flight %s --repository OWNER/NAME\n", v.Name, v.Name)
 		}
 		for _, f := range v.Flights {
 			fmt.Fprintf(cl.out, "%-28s latest %-10s needs you %d  running %d\n", f.Name, nzCLI(f.Last, "none yet"), f.Needs, f.Running)
@@ -216,10 +216,10 @@ func (cl *client) squadronsCandidates(args []string) error {
 	}
 	return cl.print(v, *asJSON, func() {
 		for _, h := range v.Hosted {
-			fmt.Fprintf(cl.out, "hosted  %-40s %s\n", h.Path, nzCLI("", map[bool]string{true: "has a Flight: " + h.Flight, false: "no Flight yet"}[h.Flight != ""]))
+			fmt.Fprintf(cl.out, "hosted  %-40s %s\n", h.Path, nzCLI("", map[bool]string{true: "has a Repository: " + h.Flight, false: "no Repository yet"}[h.Flight != ""]))
 		}
 		for _, h := range v.Items {
-			fmt.Fprintf(cl.out, "%-7s %-40s %s\n", *conn, h.Path, map[bool]string{true: "has a Flight: " + h.Flight, false: "no Flight yet"}[h.Flight != ""])
+			fmt.Fprintf(cl.out, "%-7s %-40s %s\n", *conn, h.Path, map[bool]string{true: "has a Repository: " + h.Flight, false: "no Repository yet"}[h.Flight != ""])
 		}
 		if v.Error != "" {
 			fmt.Fprintln(cl.out, v.Error)
@@ -234,14 +234,14 @@ func (cl *client) squadronsAddFlight(args []string) error {
 	fs := flag.NewFlagSet("squadrons add-flight", flag.ContinueOnError)
 	repository := fs.String("repository", "", "a hosted repository, OWNER/NAME")
 	repo := fs.String("repo", "", "the address of a repository")
-	name := fs.String("name", "", "the Flight's name (default: the repository's)")
+	name := fs.String("name", "", "the Repository's name (default: the repository's)")
 	branch := fs.String("branch", "", "the default branch")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 || (*repository == "" && *repo == "") {
-		return usageErr("say the Squadron and the repository: launchway squadrons add-flight NAME --repository OWNER/NAME")
+		return usageErr("say the Project and the repository: launchway squadrons add-flight NAME --repository OWNER/NAME")
 	}
 	var out struct {
 		Name     string `json:"name"`
@@ -254,7 +254,7 @@ func (cl *client) squadronsAddFlight(args []string) error {
 	if err := cl.call("POST", "/api/v1/units/"+url.PathEscape(pos[0])+"/projects", body, &out); err != nil {
 		return err
 	}
-	fmt.Fprintf(cl.out, "Made the Flight %s in %s. %s\n", out.Name, pos[0], out.Pipeline.Note)
+	fmt.Fprintf(cl.out, "Made the Repository %s in %s. %s\n", out.Name, pos[0], out.Pipeline.Note)
 	return nil
 }
 
@@ -271,8 +271,8 @@ type sqPlan struct {
 
 func (cl *client) squadronsMove(args []string) error {
 	fs := flag.NewFlagSet("squadrons move", flag.ContinueOnError)
-	to := fs.String("to", "", "the Squadron to move to")
-	unfile := fs.Bool("unfile", false, "take them out of any Squadron")
+	to := fs.String("to", "", "the Project to move to")
+	unfile := fs.Bool("unfile", false, "take them out of any Project")
 	preview := fs.Bool("preview", false, "show what would change, and change nothing")
 	comment := fs.String("comment", "", "why")
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -281,7 +281,7 @@ func (cl *client) squadronsMove(args []string) error {
 		return err
 	}
 	if len(pos) == 0 || (*to == "") == !*unfile {
-		return usageErr("say the Flights and where they go: launchway squadrons move FLIGHT... --to SQUADRON (or --unfile)")
+		return usageErr("say the Repositories and where they go: launchway squadrons move REPOSITORY... --to PROJECT (or --unfile)")
 	}
 	body := map[string]any{"flights": pos, "to": *to, "comment": *comment}
 	if *preview {
@@ -321,7 +321,7 @@ func (cl *client) squadronsMove(args []string) error {
 		return err
 	}
 	return cl.print(res, *asJSON, func() {
-		fmt.Fprintf(cl.out, "Moved %d Flight(s).\n", len(res.Moved))
+		fmt.Fprintf(cl.out, "Moved %d Repository(s).\n", len(res.Moved))
 		for _, b := range res.Blocked {
 			fmt.Fprintf(cl.out, "Not moved: %s: %s\n", b.Flight, strings.Join(b.Reasons, " "))
 		}
@@ -333,11 +333,11 @@ func (cl *client) squadronsMove(args []string) error {
 
 func (cl *client) squadronsOrganize(args []string) error {
 	fs := flag.NewFlagSet("squadrons organize", flag.ContinueOnError)
-	apply := fs.Bool("apply", false, "file the Flights as proposed (or as --group says)")
+	apply := fs.Bool("apply", false, "file the Repositories as proposed (or as --group says)")
 	undo := fs.String("undo", "", "undo an organize from the --json answer saved in this file")
 	asJSON := fs.Bool("json", false, "print JSON")
 	var groups stringList
-	fs.Var(&groups, "group", "NAME=FLIGHT,FLIGHT: use this instead of the proposal (repeat)")
+	fs.Var(&groups, "group", "NAME=REPOSITORY,REPOSITORY: use this instead of the proposal (repeat)")
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
 	}
@@ -357,7 +357,7 @@ func (cl *client) squadronsOrganize(args []string) error {
 		if err := cl.call("POST", "/api/v1/unit-organize/undo", map[string]any{"homes": saved.Undo, "delete_units": saved.UndoDelete}, &res); err != nil {
 			return err
 		}
-		fmt.Fprintln(cl.out, "Undone: the Flights are back where they were.")
+		fmt.Fprintln(cl.out, "Undone: the Repositories are back where they were.")
 		return nil
 	}
 	var prop struct {
@@ -380,7 +380,7 @@ func (cl *client) squadronsOrganize(args []string) error {
 		for _, g := range groups {
 			n, list, ok := strings.Cut(g, "=")
 			if !ok || n == "" {
-				return usageErr("--group is NAME=FLIGHT,FLIGHT, not %q", g)
+				return usageErr("--group is NAME=REPOSITORY,REPOSITORY, not %q", g)
 			}
 			use = append(use, grp{Name: n, Flights: strings.Split(list, ",")})
 		}
@@ -392,7 +392,7 @@ func (cl *client) squadronsOrganize(args []string) error {
 	if !*apply {
 		return cl.print(prop, *asJSON, func() {
 			if len(prop.Groups) == 0 {
-				fmt.Fprintln(cl.out, "Nothing to propose: no Flights share a name prefix or a folder.")
+				fmt.Fprintln(cl.out, "Nothing to propose: no Repositories share a name prefix or a folder.")
 			}
 			for _, g := range prop.Groups {
 				fmt.Fprintf(cl.out, "%s (from a %s): %s\n", g.Name, g.Source, strings.Join(g.Flights, ", "))
@@ -412,6 +412,6 @@ func (cl *client) squadronsOrganize(args []string) error {
 		return err
 	}
 	return cl.print(res, *asJSON, func() {
-		fmt.Fprintf(cl.out, "Made %d Squadron(s) and filed %d Flight(s). Run with --json and keep the answer to undo it: organize --undo FILE.\n", len(res.Created), len(res.Moved))
+		fmt.Fprintf(cl.out, "Made %d Project(s) and filed %d Repository(s). Run with --json and keep the answer to undo it: organize --undo FILE.\n", len(res.Created), len(res.Moved))
 	})
 }

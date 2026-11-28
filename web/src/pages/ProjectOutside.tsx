@@ -18,7 +18,7 @@ export function ProjectOutsidePage({ name }: { name: string }) {
   return (
     <div className="page page-wide">
       <ProjectHead name={name} on="outside" title={<>Code host of {name}</>}
-        sentence="Where this Flight's code lives when it is not hosted here, and how Launchway works with it." />
+        sentence="Where this Repository's code lives when it is not hosted here, and how Launchway works with it." />
       <ErrorBox error={error} />
       {loading && data === undefined && <Loading what="the code host" />}
       {data === null && <Attach name={name} onDone={reload} />}
@@ -40,7 +40,7 @@ function Attach({ name, onDone }: { name: string; onDone: () => void }) {
     setBusy(true); setError(null);
     try { await outsideApi.attach(name, { connection: conn, repository: r.path }); onDone(); } catch (e) { setError(e); } finally { setBusy(false); }
   };
-  if (conns && conns.length === 0) return <Empty title="This Flight keeps its code in a plain Git address">Add a connection to a Git host in <Link href="/settings/connections" className="a-u">Settings</Link> to keep it on that host.</Empty>;
+  if (conns && conns.length === 0) return <Empty title="This Repository keeps its code in a plain Git address">Add a connection to a Git host in <Link href="/settings/connections" className="a-u">Settings</Link> to keep it on that host.</Empty>;
   return (
     <section aria-labelledby="attach-h">
       <h2 id="attach-h" className="h-sm">Attach a repository</h2>
@@ -79,7 +79,7 @@ function Attached({ name, f, onChanged }: { name: string; f: FlightOutside; onCh
       <ErrorBox error={error} />
       <fieldset className="cf-fieldset">
         <legend>Report back to the host</legend>
-        <label className="cf-checkline"><input type="checkbox" checked={f.report_statuses} onChange={(e) => set({ report_statuses: e.target.checked })} /> A commit status for each Sortie and each failed step</label>
+        <label className="cf-checkline"><input type="checkbox" checked={f.report_statuses} onChange={(e) => set({ report_statuses: e.target.checked })} /> A commit status for each Flight and each failed step</label>
         <label className="cf-checkline"><input type="checkbox" checked={f.report_comment} onChange={(e) => set({ report_comment: e.target.checked })} /> One summary comment on each {change}, updated in place</label>
       </fieldset>
       <section aria-labelledby="hook-h">
@@ -89,7 +89,7 @@ function Attached({ name, f, onChanged }: { name: string; f: FlightOutside; onCh
         <ol>
           {webhookSteps(hk).map((t) => <li key={t}>{t}</li>)}
         </ol>
-        <p role="status">{f.last_delivery_at ? <>Last delivery received {new Date(f.last_delivery_at).toLocaleString()}.</> : "No delivery yet; the Flight is polled."}</p>
+        <p role="status">{f.last_delivery_at ? <>Last delivery received {new Date(f.last_delivery_at).toLocaleString()}.</> : "No delivery yet; the Repository is polled."}</p>
       </section>
       <section aria-labelledby="lack-h">
         <h2 id="lack-h" className="h-sm">What this host cannot do</h2>

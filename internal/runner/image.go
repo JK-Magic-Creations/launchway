@@ -229,7 +229,7 @@ func (r *Runner) buildContext(ctx context.Context, job *engine.Job, spec executo
 		// before this one wrote into, not the checkout.
 		if dir := wd.WorkspaceDir(spec); dir != "" {
 			ws = dir
-			sys("Using the build context %s from the run's workspace on the Station, where the steps before this one left their files", b.Context)
+			sys("Using the build context %s from the run's workspace on the runner, where the steps before this one left their files", b.Context)
 		}
 	}
 	root, err := filepath.EvalSymlinks(ws)

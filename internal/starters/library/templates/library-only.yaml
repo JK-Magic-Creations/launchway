@@ -4,7 +4,7 @@
 #
 # language is go, python, node, maven or gradle. Each runs what its own flight plan runs for checks and tests, with the same reports. Use the language's own flight plan when you also want the build or an image.
 template: library-only
-description: "Flight plan: checks only for the toolchain you name: format, lint, tests and reports; no build, no image"
+description: "Pipeline template: checks only for the toolchain you name: format, lint, tests and reports; no build, no image"
 params:
   language: { type: string, default: "go", options: ["go", "python", "node", "maven", "gradle"], description: "Which toolchain the repository uses: go, python, node, maven or gradle" }
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }

@@ -314,7 +314,7 @@ func (s *Server) check(id *identity, a access, project string, r *http.Request) 
 		if a == runRead || a == runOperate {
 			return http.StatusNotFound, fmt.Errorf("%w: run %s", engine.ErrNotFound, r.PathValue("id")).Error()
 		}
-		return http.StatusNotFound, fmt.Errorf("%w: Flight %s", engine.ErrNotFound, project).Error()
+		return http.StatusNotFound, fmt.Errorf("%w: Repository %s", engine.ErrNotFound, project).Error()
 	}
 	if id.repoLimited() && !repoTokenMayCall(a, r) {
 		// A token limited to repositories does nothing else; this holds for
@@ -329,11 +329,11 @@ func (s *Server) check(id *identity, a access, project string, r *http.Request) 
 		return 0, ""
 	case readAny:
 		if !s.authorize(id, auth.ReadAny, "") {
-			return http.StatusForbidden, "you have no access to any Flight"
+			return http.StatusForbidden, "you have no access to any Repository"
 		}
 	case administer:
 		if !s.authorize(id, auth.Administer, "") {
-			return http.StatusForbidden, "only admins of every Flight may do this"
+			return http.StatusForbidden, "only admins of every Repository may do this"
 		}
 	case projectRead, runRead:
 		if !s.authorize(id, auth.Read, project) {
@@ -601,7 +601,7 @@ func (s *Server) record(e *engine.AuditEntry) {
 	e.Target = clip(e.Target, maxTarget)
 	countAudit(e)
 	if err := s.Engine.Audit(*e); err != nil {
-		s.Log.Error("writing the audit trail", "action", e.Action, "user", e.User, "err", err)
+		s.Log.Error("writing the audit log", "action", e.Action, "user", e.User, "err", err)
 	}
 }
 

@@ -4,7 +4,7 @@
 #
 # language is go, python (a wheel), node, maven or gradle. The built files are the artifact build.
 template: build-only
-description: "Flight plan: build the program for the toolchain you name and keep it as an artifact; no tests, no image"
+description: "Pipeline template: build the program for the toolchain you name and keep it as an artifact; no tests, no image"
 params:
   language: { type: string, default: "go", options: ["go", "python", "node", "maven", "gradle"], description: "Which toolchain the repository uses: go, python, node, maven or gradle" }
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }

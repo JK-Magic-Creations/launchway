@@ -15,18 +15,18 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
-const basesHelp = `launchway bases: the Bases (customers) of this installation, from the server's own console.
+const basesHelp = `launchway bases: the Organizations (customers) of this installation, from the server's own console.
 
-  launchway bases list                          the Bases, their labels and state
+  launchway bases list                          the Organizations, their labels and state
   launchway bases create LABEL [--name TEXT] [--host NAME]
-                                                make a Base (needs multi_base: true)
-  launchway bases suspend LABEL                 turn a Base off without removing anything
+                                                make an Organization (needs multi_base: true)
+  launchway bases suspend LABEL                 turn an Organization off without removing anything
   launchway bases resume LABEL                  turn it on again
 
-Every installation has one Base, called default, and needs nothing here. A second Base needs
+Every installation has one Organization, called default, and needs nothing here. A second Organization needs
 "multi_base: true" in the bootstrap file, which rewrites the identity tables' keys once and
 cannot be undone except from a backup (docs/development/the-wall.md). This release only proves
-the separation: the server refuses to start with multi_base on, until requests know their Base.
+the separation: the server refuses to start with multi_base on, until requests know their Organization.
 Options: --config FILE (default launchway.yaml).
 `
 
@@ -37,8 +37,8 @@ func cmdBases(args []string) error {
 	}
 	fs := flag.NewFlagSet("bases", flag.ContinueOnError)
 	cfgPath := fs.String("config", "launchway.yaml", "the server's bootstrap file")
-	name := fs.String("name", "", "display name of a new Base")
-	host := fs.String("host", "", "host name of a new Base")
+	name := fs.String("name", "", "display name of a new Organization")
+	host := fs.String("host", "", "host name of a new Organization")
 	// Flags may come after the words; parse in two passes.
 	words, flags := splitFlags(args[1:])
 	if err := fs.Parse(flags); err != nil {
@@ -103,7 +103,7 @@ func runBases(eng *engine.Engine, sub string, words []string, name, host string,
 			fmt.Fprintf(out, "%-24s %-10s %s\n", b.Handle, b.Status, b.Host)
 		}
 		if !reg.Multi() {
-			fmt.Fprintln(out, "(One Base: several Bases are off. See `launchway bases --help`.)")
+			fmt.Fprintln(out, "(One Organization: several Organizations are off. See `launchway bases --help`.)")
 		}
 		return nil
 	case "create":
@@ -118,7 +118,7 @@ func runBases(eng *engine.Engine, sub string, words []string, name, host string,
 			return err
 		}
 		audit("base.create", b.Handle)
-		fmt.Fprintf(out, "Base %s created.\n", b.Handle)
+		fmt.Fprintf(out, "Organization %s created.\n", b.Handle)
 		return nil
 	case "suspend", "resume":
 		if len(words) != 1 {
@@ -140,10 +140,10 @@ func runBases(eng *engine.Engine, sub string, words []string, name, host string,
 				return err
 			}
 			audit("base."+sub, b.Handle)
-			fmt.Fprintf(out, "Base %s is %s.\n", b.Handle, status)
+			fmt.Fprintf(out, "Organization %s is %s.\n", b.Handle, status)
 			return nil
 		}
-		return fmt.Errorf("there is no Base called %s (launchway bases list shows them)", words[0])
+		return fmt.Errorf("there is no Organization called %s (launchway bases list shows them)", words[0])
 	}
 	return usageErr("launchway bases list|create|suspend|resume")
 }

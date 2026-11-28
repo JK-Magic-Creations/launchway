@@ -2,7 +2,7 @@
 #
 #   lint: { uses: launchway/python-check }
 template: python-check
-description: "Maneuver: install dependencies and lint with ruff"
+description: "Step template: install dependencies and lint with ruff"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   python_version: { type: string, default: "3.13", description: "The Python version of the image: the python image tag" }

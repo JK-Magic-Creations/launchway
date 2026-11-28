@@ -82,7 +82,7 @@ export function LaunchPage({ run, dep }: { run: string; dep: string }) {
       <header className="lw-head">
         <h1 className="lw-title">Launch of {d.service} to {d.environment}</h1>
         <p className="lw-sub">
-          Version <Mono>{d.version}</Mono> · Airfield <Mono>{d.target}</Mono> · application <Mono>{d.application}</Mono>
+          Version <Mono>{d.version}</Mono> · environment <Mono>{d.target}</Mono> · application <Mono>{d.application}</Mono>
           {ro && <> · <strong>{ro.strategy === "blueGreen" ? "blue-green" : ro.strategy}</strong> {ro.kind} <Mono>{ro.name}</Mono>: {ro.phase}{ro.user_paused ? ", paused by a person" : ""}{ro.aborted ? ", aborted" : ""}</>}
           {view?.closed && <> · <strong>Launch over</strong></>}
         </p>
@@ -135,7 +135,7 @@ function TreeProblem({ error }: { error: unknown }) {
     <div className="callout callout-bad" role="alert">
       <strong>{terms().say("The launch {runner} could not show this delivery's objects.")}</strong>
       <ErrorBox error={error} />
-      <p className="faint">{terms().say("The {run} page still shows what the deploy step observed. Looking into a delivery needs a launch {runner} for the Airfield with the inspect settings turned on.")}</p>
+      <p className="faint">{terms().say("The {run} page still shows what the deploy step observed. Looking into a delivery needs a launch {runner} for the environment with the inspect settings turned on.")}</p>
     </div>
   );
 }

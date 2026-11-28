@@ -19,7 +19,7 @@ import (
 
 func addDeliveryTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "get_delivery", Annotations: readOnly("Get a delivery's objects"),
-		Description: "What a deployment made, live, as its launch Station sees it: the rollout's strategy, steps, desired and actual canary weight and pre-traffic address, each ReplicaSet with its role (stable, canary, preview, active), pods with why they are not ready, Services, routes with weights, ConfigMaps and Secrets (names and keys only), analysis runs and test pods, and what is new, changed or left over from an earlier render. Needs a launch Station for the deployment's Airfield; says what to turn on when it cannot look."},
+		Description: "What a deployment made, live, as its launch runner sees it: the rollout's strategy, steps, desired and actual canary weight and pre-traffic address, each ReplicaSet with its role (stable, canary, preview, active), pods with why they are not ready, Services, routes with weights, ConfigMaps and Secrets (names and keys only), analysis runs and test pods, and what is new, changed or left over from an earlier render. Needs a launch runner for the deployment's environment; says what to turn on when it cannot look."},
 		mcpCallTimeout, getDelivery)
 	addTool(srv, c, &mcp.Tool{Name: "get_delivery_manifest", Annotations: readOnly("Get an object's manifest"),
 		Description: "The live manifest of one object of a delivery as YAML, with secret-looking values and Secret data hidden. object is Kind/namespace/name, as get_delivery lists it."},
@@ -28,10 +28,10 @@ func addDeliveryTools(srv *mcp.Server, c *mcpCall) {
 		Description: "The end of the logs of a pod, of all pods of a ReplicaSet, of a role (stable, canary, preview, active) or of a Job, merged by time and tagged by source, secrets masked. Needs the operator role. previous reads the earlier container of a crashed pod."},
 		mcpCallTimeout, getDeliveryLogs)
 	addTool(srv, c, &mcp.Tool{Name: "get_delivery_events", Annotations: readOnly("Get the events of a delivery's pods"),
-		Description: "Events about the pods of a delivery (a pod, a ReplicaSet, a role or a Job), merged in time order: why a pod was killed, could not be scheduled or pull its image. Needs the operator role, or a grant of access.view for the Airfield. There is no tool for a shell, a port or a debug container: those are for people (launchway exec)."},
+		Description: "Events about the pods of a delivery (a pod, a ReplicaSet, a role or a Job), merged in time order: why a pod was killed, could not be scheduled or pull its image. Needs the operator role, or a grant of access.view for the environment. There is no tool for a shell, a port or a debug container: those are for people (launchway exec)."},
 		mcpCallTimeout, getDeliveryEvents)
 	addTool(srv, c, &mcp.Tool{Name: "describe_pod", Annotations: readOnly("Describe a pod of a delivery"),
-		Description: "One pod in words: status, containers with state, restarts and exit codes, events, and its manifest with secret-looking values hidden. Needs the operator role, or a grant of access.view for the Airfield."},
+		Description: "One pod in words: status, containers with state, restarts and exit codes, events, and its manifest with secret-looking values hidden. Needs the operator role, or a grant of access.view for the environment."},
 		mcpCallTimeout, describePod)
 	if c.mayOperate {
 		addDeliveryChangeTools(srv, c)
@@ -40,12 +40,12 @@ func addDeliveryTools(srv *mcp.Server, c *mcpCall) {
 
 func addDeliveryChangeTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "control_delivery", Annotations: changes("Control a delivery's workload", true, false),
-		Description: "Pause, resume, restart (rolling) or scale a delivery's workload, within what its Airfield allows. Needs a reason, which is kept in the Logbook, and confirm: true. Promote, promote-full, abort and retry of a rollout are control_rollout. get_delivery lists which actions are possible now and why not."},
+		Description: "Pause, resume, restart (rolling) or scale a delivery's workload, within what its environment allows. Needs a reason, which is kept in the audit log, and confirm: true. Promote, promote-full, abort and retry of a rollout are control_rollout. get_delivery lists which actions are possible now and why not."},
 		mcpCallTimeout, controlDelivery)
 }
 
 type liveDeliveryIn struct {
-	RunID      string `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID      string `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Deployment string `json:"deployment" jsonschema:"the deployment's ID (dep_…); get_deployments lists them"`
 }
 
@@ -155,7 +155,7 @@ func nonEmptyPrefixS(p, s string) string {
 }
 
 type deliveryManifestIn struct {
-	RunID      string `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID      string `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Deployment string `json:"deployment" jsonschema:"the deployment's ID (dep_…)"`
 	Object     string `json:"object" jsonschema:"Kind/namespace/name, as get_delivery lists it"`
 }
@@ -184,7 +184,7 @@ func getDeliveryManifest(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest
 }
 
 type podLogsIn struct {
-	RunID      string `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID      string `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Deployment string `json:"deployment" jsonschema:"the deployment's ID (dep_…)"`
 	Pod        string `json:"pod,omitempty" jsonschema:"a pod's name"`
 	Container  string `json:"container,omitempty" jsonschema:"only this container of the pod"`
@@ -240,12 +240,12 @@ func getDeliveryLogs(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in
 }
 
 type controlDeliveryIn struct {
-	RunID      string `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID      string `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Deployment string `json:"deployment" jsonschema:"the deployment's ID (dep_…)"`
 	Action     string `json:"action" jsonschema:"pause, resume, restart or scale"`
 	Object     string `json:"object" jsonschema:"the workload, Kind/namespace/name, as get_delivery lists it"`
-	Replicas   int    `json:"replicas,omitempty" jsonschema:"for scale: the new count, within the Airfield's bound"`
-	Reason     string `json:"reason" jsonschema:"why; kept in the Logbook"`
+	Replicas   int    `json:"replicas,omitempty" jsonschema:"for scale: the new count, within the environment's bound"`
+	Reason     string `json:"reason" jsonschema:"why; kept in the audit log"`
 	Confirm    bool   `json:"confirm" jsonschema:"must be true: this changes a running service"`
 }
 
@@ -273,7 +273,7 @@ func controlDelivery(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in
 }
 
 type podEventsIn struct {
-	RunID      string `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID      string `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Deployment string `json:"deployment" jsonschema:"the deployment's ID (dep_…)"`
 	Pod        string `json:"pod,omitempty" jsonschema:"a pod's name"`
 	ReplicaSet string `json:"replica_set,omitempty" jsonschema:"all pods of this ReplicaSet"`
@@ -327,7 +327,7 @@ func getDeliveryEvents(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, 
 }
 
 type describePodIn struct {
-	RunID      string `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID      string `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Deployment string `json:"deployment" jsonschema:"the deployment's ID (dep_…)"`
 	Pod        string `json:"pod" jsonschema:"a pod's name"`
 }

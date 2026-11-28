@@ -26,7 +26,7 @@ export function SecurityPage({ path }: { path: string }) {
   useEffect(() => { if (!running) return; const t = setInterval(load, 5000); return () => clearInterval(t); }, [running, load]);
   const go = async () => {
     setBusy(true); setError(null);
-    try { const r = await browseApi.inspect(path); setStarted(r.run); announce(`Started the Inspection as run ${r.run.number}`); load(); } catch (e) { setError(e); } finally { setBusy(false); }
+    try { const r = await browseApi.inspect(path); setStarted(r.run); announce(`Started the security scan as run ${r.run.number}`); load(); } catch (e) { setError(e); } finally { setBusy(false); }
   };
   return (
     <RepoFrame path={path} tab="security" title="Security"
@@ -43,7 +43,7 @@ export function SecurityPage({ path }: { path: string }) {
           {!st.available && st.reason && <p className="callout callout-draft" role="status">{st.reason}</p>}
           {started && <p role="status">Started: <Link href={`/runs/${started.id}?tab=security`}>run {started.number}</Link>{P.t4}</p>}
           {(st.runs ?? []).length > 0 && (
-            <ul className="plain" aria-label="Latest Inspections">
+            <ul className="plain" aria-label="Latest security scans">
               {(st.runs ?? []).map((r) => (
                 <li key={r.id}><Link href={`/runs/${r.id}?tab=security`}>{terms().say("{Run}")} {r.number}</Link> <Chip>{r.status}</Chip> <SpanFaintSmall>at {r.sha.slice(0, 8)}, {ago(r.created_at)}</SpanFaintSmall></li>
               ))}

@@ -121,12 +121,12 @@ func (d *pdfDoc) init() {
 	p.AddUTF8FontFromBytes("Go", "I", goitalic.TTF)
 	p.AddUTF8FontFromBytes("Mono", "", gomono.TTF)
 	r := d.r
-	title := fmt.Sprintf("Debrief: %s run #%d", r.Project, r.Run.Number)
+	title := fmt.Sprintf("Test report: %s run #%d", r.Project, r.Run.Number)
 	p.SetTitle(pdfText(title), true)
 	p.SetSubject("Test results report", true)
 	p.SetAuthor(pdfText(nonEmpty(r.Install.Name, "Launchway")), true)
 	p.SetCreator("Launchway", true)
-	p.SetKeywords("test report, accessible version: the HTML export of the same Debrief", true)
+	p.SetKeywords("test report, accessible version: the HTML export of the same test report", true)
 	p.SetCreationDate(timeOf(r.Generated))
 	p.AliasNbPages("{nb}")
 	p.SetFooterFunc(func() {
@@ -179,7 +179,7 @@ func (d *pdfDoc) cover() {
 	p.SetX(margin)
 	p.SetFont("Go", "B", 32)
 	p.SetTextColor(255, 255, 255)
-	p.CellFormat(bodyW, 16, "Debrief", "", 1, "L", false, 0, "")
+	p.CellFormat(bodyW, 16, "Test report", "", 1, "L", false, 0, "")
 	p.SetX(margin)
 	p.SetFont("Go", "", 13)
 	p.CellFormat(bodyW, 7, "Test results report", "", 1, "L", false, 0, "")
@@ -332,7 +332,7 @@ func (d *pdfDoc) failures() {
 	d.text(10, "", ink, fmt.Sprintf("%s.", plural(len(r.Failures), "failing test", "failing tests")))
 	for i, f := range r.Failures {
 		if i >= maxFail {
-			d.text(10, "I", muted, fmt.Sprintf("%d more failures are in the HTML and JSON exports and in the live Debrief.", len(r.Failures)-maxFail))
+			d.text(10, "I", muted, fmt.Sprintf("%d more failures are in the HTML and JSON exports and in the live test report.", len(r.Failures)-maxFail))
 			break
 		}
 		if p.GetY() > 245 {
@@ -392,7 +392,7 @@ func (d *pdfDoc) failures() {
 			d.mono(f.Output, 12, 2000, codeBg)
 		}
 		for _, a := range f.Attachments {
-			d.text(9, "", muted, fmt.Sprintf("Attachment: %s (%s), in the live Debrief and the HTML export.", a.Name, a.Kind))
+			d.text(9, "", muted, fmt.Sprintf("Attachment: %s (%s), in the live test report and the HTML export.", a.Name, a.Kind))
 		}
 	}
 }

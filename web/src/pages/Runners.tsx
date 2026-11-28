@@ -71,7 +71,7 @@ export function RunnersPage() {
     try { await what(); load(true); } catch (err) { setError(err); }
   };
   const revoke = (r: Runner) => {
-    const reason = window.prompt(terms().say(`Revoke {runner} ${r.name} (${r.id})? It is refused at once, everywhere; the steps it holds run again elsewhere.\n\nWhy? (kept in the audit trail)`));
+    const reason = window.prompt(terms().say(`Revoke {runner} ${r.name} (${r.id})? It is refused at once, everywhere; the steps it holds run again elsewhere.\n\nWhy? (kept in the audit log)`));
     if (reason === null) return;
     act(() => api.revokeRunner(r.id, reason));
   };

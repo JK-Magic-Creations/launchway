@@ -28,7 +28,7 @@ export function DebriefView({ runId, version, openCase }: { runId: string; versi
     return () => { alive = false; };
   }, [runId, version]);
   if (error) return <ErrorBox error={error} />;
-  if (!d) return <DivLoading>Loading the Debrief…</DivLoading>;
+  if (!d) return <DivLoading>Loading the test report…</DivLoading>;
   if (d.summary.total === 0) return <Empty title="No test results to report">{d.notes[0] ?? terms().say(P.t0)}</Empty>;
   return (
     <div className="debrief">

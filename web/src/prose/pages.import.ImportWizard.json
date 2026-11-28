@@ -5,7 +5,7 @@
  "t3": "The importer tells the format from the name, so give the name the file had.",
  "t4": "Run beside the old system: switch off the steps that push, release or deploy until ",
  "t5": "The proposed Launchway pipeline",
- "t6": "A name only. The value is never read or shown; create it in the Station's secret store.",
+ "t6": "A name only. The value is never read or shown; create it in the runner's secret store.",
  "t7": "(untick to write the commands out as steps)",
  "t8": "Image for steps that named none",
  "t9": "docker.io/library/ubuntu:24.04",

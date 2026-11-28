@@ -112,7 +112,7 @@ var credentialRules = []credentialRule{
 	{match: baseIn("auth.json"), content: regexp.MustCompile(`(-oauth|-token|http-basic|bearer)`), why: "a Composer auth.json with a token"},
 	{match: inDir(".docker", "config.json"), content: regexp.MustCompile(`"(auth|identitytoken|registrytoken)"\s*:\s*"[^"]`), why: "a Docker config with registry credentials"},
 	{match: inDir(".aws", "credentials", "config"), content: regexp.MustCompile(`(?i)(aws_secret_access_key|aws_session_token)` + val), why: "AWS credentials"},
-	{match: inDir(".cargo", "credentials", "credentials.toml"), content: regexp.MustCompile(`(?m)^\s*token\s*=`), why: "a Cargo registry token"},
+	{match: inDir(".cargo", "credentials", "credentials.toml"), content: regexp.MustCompile(`(?m)^\s*token\s*=`), why: "an artifacts registry token"},
 	{match: baseIn("credentials.json"), content: regexp.MustCompile(`"(private_key|client_secret|refresh_token|access_token)"`), why: "a credentials file"},
 	{match: either(baseIn("kubeconfig"), globIn("*.kubeconfig"), inDir(".kube", "config")), content: regexp.MustCompile(`(?m)^\s*(token|client-key-data|password|auth-provider)\b`), why: "a kubeconfig with a token or key"},
 }

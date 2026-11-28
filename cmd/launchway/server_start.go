@@ -61,8 +61,8 @@ func readServerSetup(args []string) (*serverSetup, error) {
 	}
 	cfg := su.cfg
 	if cfg.MultiBase {
-		return nil, fmt.Errorf("%s: multi_base is on, and this server does not yet know which Base a request is for (the wall's Stage 8): "+
-			"it would answer every request from the default Base. Use `launchway bases` for the maintenance commands, or turn multi_base off", *cfgPath)
+		return nil, fmt.Errorf("%s: multi_base is on, and this server does not yet know which Organization a request is for (the wall's Stage 8): "+
+			"it would answer every request from the default Organization. Use `launchway bases` for the maintenance commands, or turn multi_base off", *cfgPath)
 	}
 	if su.secretStores, err = secrets.Open(cfg.Runner.Secrets); err != nil {
 		return nil, fmt.Errorf("%s: runner.secrets: %w", *cfgPath, err)
@@ -281,7 +281,7 @@ func startBuiltinRunner(runnerCtx, ctx context.Context, cfg *config.Config, ln n
 	go func() {
 		defer close(done)
 		if err := r.Run(runnerCtx); err != nil && runnerCtx.Err() == nil {
-			log.Error("the built-in Station stopped", "err", err)
+			log.Error("the built-in runner stopped", "err", err)
 		}
 	}()
 	return done, nil

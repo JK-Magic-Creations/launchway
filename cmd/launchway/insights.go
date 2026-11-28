@@ -35,8 +35,8 @@ func cmdInsights(args []string) error {
 func (cl *client) insights(args []string) error {
 	fs := flag.NewFlagSet("insights", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, insightsUsage) }
-	flight := fs.String("flight", "", "one Flight")
-	squadron := fs.String("squadron", "", "one Squadron")
+	flight := fs.String("flight", "", "one Repository")
+	squadron := fs.String("squadron", "", "one Project")
 	from := fs.String("from", "", "start of the period (default 30 days before the end)")
 	to := fs.String("to", "", "end of the period (default now)")
 	branch := fs.String("branch", "", "count only runs of this branch")

@@ -315,7 +315,7 @@ func (cl *client) protectedBranches(args []string) error {
 		}
 		fmt.Fprintln(cl.out, "Protected branches (direct pushes from administrators only, never deleted): "+strings.Join(out.Patterns, ", "))
 		for _, w := range out.PipelineWriters {
-			fmt.Fprintf(cl.out, "Pipelines admitted to %s: Flights %s may change only %s\n", w.Branch, strings.Join(w.Projects, ", "), strings.Join(w.Files, ", "))
+			fmt.Fprintf(cl.out, "Pipelines admitted to %s: Repositories %s may change only %s\n", w.Branch, strings.Join(w.Projects, ", "), strings.Join(w.Files, ", "))
 		}
 	})
 }
@@ -398,7 +398,7 @@ func (cl *client) protectedTags(args []string) error {
 	asJSON := fs.Bool("json", false, "print as JSON")
 	removeAll := fs.Bool("clear", false, "remove the protection")
 	var rules tagRuleFlag
-	fs.Var(&rules, "rule", "a protected tag: PATTERN[:create=admin|operator,change=none|admin,pipelines=FLIGHT|FLIGHT] (repeat; replaces the rules)")
+	fs.Var(&rules, "rule", "a protected tag: PATTERN[:create=admin|operator,change=none|admin,pipelines=REPOSITORY|REPOSITORY] (repeat; replaces the rules)")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -438,7 +438,7 @@ func (cl *client) protectedTags(args []string) error {
 			}
 			line := fmt.Sprintf("%s: the %s role may make one; %s", r.Pattern, r.CreateRole, change)
 			if len(r.Pipelines) > 0 {
-				line += "; Flights admitted to make one: " + strings.Join(r.Pipelines, ", ")
+				line += "; Repositories admitted to make one: " + strings.Join(r.Pipelines, ", ")
 			}
 			fmt.Fprintln(cl.out, line)
 		}

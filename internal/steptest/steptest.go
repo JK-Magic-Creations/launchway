@@ -257,7 +257,7 @@ func (r *Report) check(m *stepkit.Manifest, before, after map[string]string) {
 	}
 	if len(outside) > 0 && !r.Sandboxed {
 		r.Problems = append(r.Problems, "the step changed files its manifest does not list under permissions.write: "+strings.Join(first(outside, 5), ", ")+
-			" (a Station would not let it: the workspace is read-only except what is listed)")
+			" (a runner would not let it: the workspace is read-only except what is listed)")
 	}
 }
 

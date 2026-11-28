@@ -10,7 +10,7 @@ import { ago } from "../format";
 import { terms } from "../terms";
 import { SpanFaint } from "../kit/bits";
 
-const KIND: Record<string, string> = { project: "Pipelines", repository: "Repositories", folder: "Folders", run: "Sorties", pull: "Pull requests", person: "People" };
+const KIND: Record<string, string> = { project: "Pipelines", repository: "Repositories", folder: "Folders", run: "Flights", pull: "Pull requests", person: "People" };
 
 type Found = Omit<DoItem, "group"> & { group: string };
 

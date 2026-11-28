@@ -166,14 +166,14 @@ func ScopeFor(l Level, name string) (string, error) {
 		if name == "" || name == DefaultOrg {
 			return DefaultOrg, nil
 		}
-		return "", variableProblem("there is one Wing, %s", DefaultOrg)
+		return "", variableProblem("there is one Group, %s", DefaultOrg)
 	case LevelUnit, LevelProject:
 		if !variableScopeRe.MatchString(name) {
 			return "", variableProblem("say which %s: its name is lower-case letters, digits and -", l)
 		}
 		return name, nil
 	}
-	return "", variableProblem("%q is not a level; the levels are installation, organization, unit and Flight", string(l))
+	return "", variableProblem("%q is not a level; the levels are installation, organization, unit and Repository", string(l))
 }
 
 // CheckKey checks the names of a key.

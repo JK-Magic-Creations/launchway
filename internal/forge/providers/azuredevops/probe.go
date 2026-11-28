@@ -57,7 +57,7 @@ func (p *Provider) Probe(ctx context.Context) (Report, error) {
 			}
 		}
 	}
-	read := Check{Feature: "Choose a repository and run its Sorties", Needs: "Scopes Project and team (read) and Code (read); the Readers role on the project", OK: r.Repositories > 0}
+	read := Check{Feature: "Choose a repository and run its Flights", Needs: "Scopes Project and team (read) and Code (read); the Readers role on the project", OK: r.Repositories > 0}
 	if !read.OK {
 		read.Detail = "the token reaches no repository of the allowed organizations; widen the owners list, grant the token's owner the Read permission, or check its organization is selected on the token"
 	}

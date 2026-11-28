@@ -858,7 +858,7 @@ func (s *Server) addReleaseAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.RunID == "" {
-		writeErr(w, http.StatusBadRequest, "say which Sortie the files come from: {\"run_id\": \"...\", \"files\": [{\"artifact\": \"...\", \"path\": \"...\"}], \"images\": true}")
+		writeErr(w, http.StatusBadRequest, "say which Flight the files come from: {\"run_id\": \"...\", \"files\": [{\"artifact\": \"...\", \"path\": \"...\"}], \"images\": true}")
 		return
 	}
 	if p, err := s.Engine.RunProject(in.RunID); err != nil || p != rel.Project {

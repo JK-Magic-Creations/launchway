@@ -2,7 +2,7 @@
 #
 #   test: { uses: launchway/python-test, with: { coverage_minimum: 80 } }
 template: python-test
-description: "Maneuver: install dependencies and run pytest with a Tests and a Coverage report"
+description: "Step template: install dependencies and run pytest with a Tests and a Coverage report"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   python_version: { type: string, default: "3.13", description: "The Python version of the image: the python image tag" }

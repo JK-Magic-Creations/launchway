@@ -30,11 +30,11 @@ const rolloutUsage = `Usage:
   launchway rollout scale    RUN DEPLOYMENT --replicas N --reason TEXT [--object KIND/NS/NAME]
   launchway rollout promote|promote-full|abort|retry RUN DEPLOYMENT --reason TEXT
 
-RUN is a Sortie's ID (run_...), DEPLOYMENT a deployment's (dep_...; launchway runs show lists them).
+RUN is a Flight's ID (run_...), DEPLOYMENT a deployment's (dep_...; launchway runs show lists them).
 pause, resume, restart and scale act on the delivery's workload (found from the tree unless --object
-is given) when its Airfield allows; promote, promote-full, abort and retry are commands to the rollout.
-Every control needs a reason, which is kept in the Logbook. Roles: the tree and manifests need
-the viewer right; logs and controls the operator right on the Airfield.
+is given) when its environment allows; promote, promote-full, abort and retry are commands to the rollout.
+Every control needs a reason, which is kept in the audit log. Roles: the tree and manifests need
+the viewer right; logs and controls the operator right on the environment.
 `
 
 func cmdRollout(args []string) error {
@@ -60,7 +60,7 @@ func (cl *client) rollout(args []string) error {
 	}
 	fs := flag.NewFlagSet("rollout "+cmd, flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")
-	reason := fs.String("reason", "", "why; required for a control, kept in the Logbook")
+	reason := fs.String("reason", "", "why; required for a control, kept in the audit log")
 	object := fs.String("object", "", "the workload, Kind/namespace/name")
 	replicas := fs.Int("replicas", 0, "for scale: the new count")
 	pod := fs.String("pod", "", "logs of a pod")
@@ -108,13 +108,13 @@ func (cl *client) rollout(args []string) error {
 		return cl.rolloutLogs(base, logFlags{*pod, *rs, *role, *job, *container, *previous, *tail, *follow})
 	case "promote", "promote-full", "abort", "retry":
 		if strings.TrimSpace(*reason) == "" {
-			return usageErr("say why: --reason \"...\" (kept in the Logbook)")
+			return usageErr("say why: --reason \"...\" (kept in the audit log)")
 		}
 		var out map[string]any
 		if err := cl.call("POST", base+"/"+cmd, map[string]string{"comment": *reason}, &out); err != nil {
 			return err
 		}
-		fmt.Fprintf(cl.out, "Asked for %s; a launch Station carries it out.\n", cmd)
+		fmt.Fprintf(cl.out, "Asked for %s; a launch runner carries it out.\n", cmd)
 		return nil
 	}
 	return cl.rolloutWorkload(cmd, base, *object, *reason, *replicas)
@@ -163,7 +163,7 @@ func (cl *client) rolloutLogs(base string, f logFlags) error {
 // rolloutWorkload pauses, resumes, restarts or scales the delivery's workload.
 func (cl *client) rolloutWorkload(cmd, base, object, reason string, replicas int) error {
 	if strings.TrimSpace(reason) == "" {
-		return usageErr("say why: --reason \"...\" (kept in the Logbook)")
+		return usageErr("say why: --reason \"...\" (kept in the audit log)")
 	}
 	obj := object
 	if obj == "" {
@@ -255,7 +255,7 @@ func (cl *client) followLogs(path string) error {
 }
 
 func (cl *client) printRollout(v *api.TreeView, tree bool) {
-	fmt.Fprintf(cl.out, "%s in %s (application %s, Airfield %s)%s\n", v.Deployment, v.Environment, v.Application, v.Target, map[bool]string{true: ", Launch over", false: ""}[v.Closed])
+	fmt.Fprintf(cl.out, "%s in %s (application %s, environment %s)%s\n", v.Deployment, v.Environment, v.Application, v.Target, map[bool]string{true: ", Launch over", false: ""}[v.Closed])
 	if ro := v.Tree.Rollout; ro != nil {
 		fmt.Fprintf(cl.out, "%s %s: %s", ro.Kind, ro.Name, nonEmptyStr(ro.Phase, "-"))
 		if ro.Paused {

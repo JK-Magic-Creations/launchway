@@ -29,7 +29,7 @@ export function PullRunLine({ runId, head }: { runId: string | undefined; head: 
   return (
     <section className="pr-runline" aria-label={terms().say("Latest {run}")}>
       <div className="pr-runline-head"><span>{terms().say("Latest {run}:")} <Link href={`/runs/${line.run}`}>#{line.number} of {line.project}</Link> <SpanFaint>{line.now}</SpanFaint></span></div>
-      <LaunchLine stations={toStations(line.stations)} label={`The pipeline's launch line for run #${line.number}`} />
+      <LaunchLine stations={toStations(line.stations)} label={`The pipeline's delivery path for Flight #${line.number}`} />
     </section>
   );
 }

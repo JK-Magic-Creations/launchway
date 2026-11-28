@@ -111,7 +111,7 @@ function Needs({ data, now, reload, extra }: { data: HomeAnswer; now: number; re
           <div className="acts"><LinkButton href={a.href} sm>{a.button}</LinkButton></div>
         </div>
       ))}
-      {list.length === 0 && extra.length === 0 && <p className="sh-b faint">Nothing needs you. A failure that a newer Sortie is already retrying is not listed; it is under Running now.</p>}
+      {list.length === 0 && extra.length === 0 && <p className="sh-b faint">Nothing needs you. A failure that a newer Flight is already retrying is not listed; it is under Running now.</p>}
       {list.slice(0, more ? list.length : 5).map((n) => <NeedRow key={n.key} n={n} now={now} onSet={(h) => act(() => organizeApi.dismiss(n.key, h), `Set aside${h ? ` for ${h} hours` : ""}.`)} />)}
       {list.length > 5 && <p className="sh-b"><BtnSm aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Show fewer" : `Show ${list.length - 5} more`}</BtnSm></p>}
       {showSet && data.dismissed.map((n) => <NeedRow key={n.key} n={n} now={now} setAside onSet={() => act(() => organizeApi.restore(n.key), "Brought back.")} />)}
@@ -145,12 +145,12 @@ function Running({ data, now }: { data: HomeAnswer; now: number }) {
   return (
     <div className="sheet">
       <div className="sh-h"><h2 id="hm-running">Running now {list.length > 0 && <span className="vchip run">{list.length}</span>}</h2></div>
-      {list.length === 0 ? <p className="sh-b faint">Nothing is running. Start a Sortie from a pipeline, or push a change.</p> : (
+      {list.length === 0 ? <p className="sh-b faint">Nothing is running. Start a Flight from a pipeline, or push a change.</p> : (
         <ul className="hm-cards" aria-live="off">
           {list.slice(0, 12).map((r) => <RunCard key={r.id} r={r} now={now} />)}
         </ul>
       )}
-      {list.length > 12 && <p className="sh-b small faint">and {list.length - 12} more in <a href="/activity?attention=running" onClick={onLink}>Sorties</a>.</p>}
+      {list.length > 12 && <p className="sh-b small faint">and {list.length - 12} more in <a href="/activity?attention=running" onClick={onLink}>Flights</a>.</p>}
     </div>
   );
 }

@@ -84,7 +84,7 @@ export function Home({ me, projects, runs, runners, environments, applications, 
       {next.item && <ErrorBoundary name="The next step" resetKey={next.item.href}><NextStepCard item={next.item} done={next.done} total={next.total} /></ErrorBoundary>}
       {finished && <div className="callout callout-ok guided-allset" role="status"><strong>You are all set up.</strong> {terms().say("{Projects}, a {runner}, a first {run} and an {environment} are in place.")}</div>}
 
-      <ErrorBoundary name="The Tower cards"><Suspense fallback={<div aria-busy="true" style={{ minHeight: 420 }} />}><HomeSections onCount={setServerNeeds} extra={extra} /></Suspense></ErrorBoundary>
+      <ErrorBoundary name="The home cards"><Suspense fallback={<div aria-busy="true" style={{ minHeight: 420 }} />}><HomeSections onCount={setServerNeeds} extra={extra} /></Suspense></ErrorBoundary>
       <ErrorBoundary name="The work in progress"><Suspense fallback={null}><HomeWork /></Suspense></ErrorBoundary>
 
       <ErrorBoundary name="Changes on their way"><ChangesOnTheirWay lines={lines} runs={runs} now={now} /></ErrorBoundary>

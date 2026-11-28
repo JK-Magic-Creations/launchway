@@ -38,11 +38,11 @@ const podsUsage = `Usage:
   launchway exec          RUN DEPLOYMENT --pod P --debug IMAGE [--container TARGET] [--reason TEXT] [-- COMMAND...]
   launchway port-forward  RUN DEPLOYMENT --pod P [LOCAL:]PORT [--reason TEXT]
 
-Logs, events and describe need the operator right on the Airfield, or a grant of access.view.
+Logs, events and describe need the operator right on the environment, or a grant of access.view.
 exec, --debug and port-forward are off for everyone until an administrator grants access.shell,
-access.debug or access.forward for the Airfield (workload_access in the server's configuration);
-on a production Airfield the grant must name it, and a reason is required. A shell and a debug
-container are recorded unless the server says otherwise, and every session is in the Logbook.
+access.debug or access.forward for the environment (workload_access in the server's configuration);
+on a production environment the grant must name it, and a reason is required. A shell and a debug
+container are recorded unless the server says otherwise, and every session is in the audit log.
 port-forward listens on 127.0.0.1 only and carries one session for all its connections.
 `
 
@@ -184,8 +184,8 @@ func (cl *client) execSession(kind string, args []string) error {
 	pod := fs.String("pod", "", "the pod")
 	container := fs.String("container", "", "the container (with --debug: the container to share processes with)")
 	readOnly := fs.Bool("read-only", false, "watch only: what you type is not sent")
-	reason := fs.String("reason", "", "why; required on a production Airfield, kept in the Logbook")
-	debug := fs.String("debug", "", "add a debug container running this image (it must be one the Airfield allows)")
+	reason := fs.String("reason", "", "why; required on a production environment, kept in the audit log")
+	debug := fs.String("debug", "", "add a debug container running this image (it must be one the environment allows)")
 	pos, err := parseArgs(fs, flagArgs)
 	if err != nil {
 		return err
@@ -347,7 +347,7 @@ func parsePortSpec(s string) (local, remote int, err error) {
 func (cl *client) portForward(args []string) error {
 	fs := flag.NewFlagSet("port-forward", flag.ContinueOnError)
 	pod := fs.String("pod", "", "the pod")
-	reason := fs.String("reason", "", "why; required on a production Airfield, kept in the Logbook")
+	reason := fs.String("reason", "", "why; required on a production environment, kept in the audit log")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err

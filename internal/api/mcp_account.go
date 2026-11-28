@@ -27,11 +27,11 @@ func addAccountTools(srv *mcp.Server, c *mcpCall) {
 			out, err := workCall(ctx, c, "get_person_profile", http.MethodGet, "/api/v1/people/"+url.PathEscape(in.Name), nil)
 			return out, err
 		})
-	addTool(srv, c, &mcp.Tool{Name: "get_squadron_team", Annotations: readOnly("A Squadron's team"),
-		Description: "A Squadron's people and groups by role, the repositories behind its Flights and its Flights, for those who may see the Squadron's Flights."},
+	addTool(srv, c, &mcp.Tool{Name: "get_squadron_team", Annotations: readOnly("A Project's team"),
+		Description: "A Project's people and groups by role, the repositories behind its Repositories and its Repositories, for those who may see the Project's Repositories."},
 		mcpCallTimeout, func(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in unitNameIn) (workOut, error) {
 			if in.Name == "" {
-				return nil, errors.New("say which Squadron")
+				return nil, errors.New("say which Project")
 			}
 			return workCall(ctx, c, "get_squadron_team", http.MethodGet, "/api/v1/units/"+url.PathEscape(in.Name)+"/team", nil)
 		})

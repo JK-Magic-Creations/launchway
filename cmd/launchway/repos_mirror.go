@@ -47,7 +47,7 @@ const reposMirrorUsage = `Usage:
 A credential is the name of an environment variable of the SERVER or the path of a file on the server
 that holds the token; the token itself is never given here, stored in a repository's record or shown.
 An internal address is refused unless the server's forge.mirror_allow lists it. Changes need the admin
-role on the repository (sync: operator) and are recorded in the audit trail.
+role on the repository (sync: operator) and are recorded in the audit log.
 `
 
 type mirrorView struct {
@@ -236,7 +236,7 @@ func (cl *client) mirrorAdd(args []string) error {
 		return err
 	}
 	return cl.print(out, *asJSON, func() {
-		fmt.Fprintf(cl.out, "%s is now a %s mirror of %s (%s). The first Sortie starts at once; see launchway repos mirror status %s.\n",
+		fmt.Fprintf(cl.out, "%s is now a %s mirror of %s (%s). The first Flight starts at once; see launchway repos mirror status %s.\n",
 			out.Repository, out.Direction, out.URL, out.ID, out.Repository)
 	})
 }

@@ -292,7 +292,7 @@ func suggestQuarantine(suite, name string) string {
 		test = suite + "::" + name
 	}
 	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(test)
-	return fmt.Sprintf("- test: \"%s\"\n  owner: your-name\n  expires: YYYY-MM-DD   # at most a year ahead\n  reason: flaky; see the Debrief", q)
+	return fmt.Sprintf("- test: \"%s\"\n  owner: your-name\n  expires: YYYY-MM-DD   # at most a year ahead\n  reason: flaky; see the test report", q)
 }
 
 type testName struct{ Suite, Name, File, Variant string }

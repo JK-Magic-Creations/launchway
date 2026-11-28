@@ -89,9 +89,9 @@ func BuildSteps(in InjectInput) (*Injection, error) {
 	}
 	sort.Strings(ids)
 	gate := &pipeline.Step{
-		ID: GateStepID, Kind: pipeline.KindGate, Description: "The Inspection's verdict, from what the checks found", Needs: ids,
+		ID: GateStepID, Kind: pipeline.KindGate, Description: "The security scan's verdict, from what the checks found", Needs: ids,
 		Gate:  &pipeline.Gate{Policy: policy},
-		Added: &pipeline.Added{By: pipeline.AddedByStandingOrders, Check: "", Why: "the verdict of the Standing orders in force for this repository"},
+		Added: &pipeline.Added{By: pipeline.AddedByStandingOrders, Check: "", Why: "the verdict of the policies in force for this repository"},
 	}
 	out.Steps = append(out.Steps, gate)
 	return &out, nil

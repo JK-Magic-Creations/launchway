@@ -152,7 +152,7 @@ func Discover(fsys fs.FS, parsers []Parser, lim Limits) (Result, error) {
 // Coming lists the ecosystems that are designed but not built. They are shown
 // as coming, never as available.
 func Coming() []string {
-	return []string{"Maven and Gradle", "Cargo", ".NET (NuGet)", "Helm chart dependencies", "Terraform providers"}
+	return []string{"Maven and Gradle", "Artifacts", ".NET (NuGet)", "Helm chart dependencies", "Terraform providers"}
 }
 
 // Available lists the ecosystems that work today.

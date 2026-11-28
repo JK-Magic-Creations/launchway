@@ -69,7 +69,7 @@ var Kinds = []KindInfo{
 	{RunFixed, "A run of yours that failed is fixed", InApp, Mine, false},
 	{DeployFinished, "A deployment you approved finished", InApp, Mine, false},
 	{DeployRolledBack, "A deployment you approved was rolled back", InApp, Mine, false},
-	{ReleasePublished, "A release is published in a Flight you watch", InApp, Activity, false},
+	{ReleasePublished, "A release is published in a Repository you watch", InApp, Activity, false},
 }
 
 // Info returns a kind's description.

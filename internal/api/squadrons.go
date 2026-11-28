@@ -58,7 +58,7 @@ func (s *Server) mayManage(r *http.Request) bool {
 	return s.authorize(identityFrom(r), auth.Administer, "")
 }
 
-const manageWhy = "Making and changing Squadrons is for people who administer every Flight today. Ask one of them, or ask for the admin role."
+const manageWhy = "Making and changing Projects is for people who administer every Repository today. Ask one of them, or ask for the admin role."
 
 // flightRow is one Flight on a Squadron page.
 type flightRow struct {
@@ -181,7 +181,7 @@ func (s *Server) unitCreate(w http.ResponseWriter, r *http.Request) {
 	if lay, err := st.Levels(); err == nil {
 		for _, u := range lay.Units {
 			if strings.EqualFold(u.Name, in.Name) {
-				writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("A Squadron called %s already exists.", u.Name), "next": "Choose another name, or open the one that exists."})
+				writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("A Project called %s already exists.", u.Name), "next": "Choose another name, or open the one that exists."})
 				return
 			}
 		}
@@ -239,7 +239,7 @@ func (s *Server) unitShow(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if u == nil {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", name))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
 		return
 	}
 	flights := by[name]
@@ -487,7 +487,7 @@ func (s *Server) unitAddProject(w http.ResponseWriter, r *http.Request) {
 		found = found || u.Name == unit
 	}
 	if !found {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", unit))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", unit))
 		return
 	}
 	addr, branch := strings.TrimSpace(in.Repo), strings.TrimSpace(in.Branch)
@@ -523,7 +523,7 @@ func (s *Server) unitAddProject(w http.ResponseWriter, r *http.Request) {
 		name = flightNameFrom(nzs(in.Repository, addr))
 	}
 	if !settings.ValidName(name) {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("%q cannot name a Flight: use letters, digits, '.', '_' and '-', starting with a letter or a digit.", name))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("%q cannot name a Repository: use letters, digits, '.', '_' and '-', starting with a letter or a digit.", name))
 		return
 	}
 	if other := s.flightsByAddress()[normAddress(addr)]; other != "" {
@@ -535,19 +535,19 @@ func (s *Server) unitAddProject(w http.ResponseWriter, r *http.Request) {
 		spec["branch"] = branch
 	}
 	raw, _ := json.Marshal(spec)
-	setAudit(r, "project/"+name, "in Squadron "+unit)
-	res, err := st.Apply(identityFrom(r).User, []settings.Change{{Kind: projectKind(), Name: name, Action: engine.ConfigUpdate, Unit: unit, Spec: raw, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "added to the Squadron " + unit}})
+	setAudit(r, "project/"+name, "in Project "+unit)
+	res, err := st.Apply(identityFrom(r).User, []settings.Change{{Kind: projectKind(), Name: name, Action: engine.ConfigUpdate, Unit: unit, Spec: raw, IfVersion: 0, ManagedBy: engine.ManagedByAPI, Comment: "added to the Project " + unit}})
 	if err != nil {
 		var ie *settings.InvalidError
 		if strings.Contains(err.Error(), "version") || strings.Contains(err.Error(), "exists") {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("A Flight called %s already exists.", name), "next": "Choose another name."})
+			writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("A Repository called %s already exists.", name), "next": "Choose another name."})
 			return
 		}
 		_ = ie
 		s.configFail(w, err)
 		return
 	}
-	prop := pipelineProposal{State: "starter", Starter: pipeline.Starter(name), Note: "The repository has no pipeline file yet (or it cannot be read until the Flight exists). Open the pipeline editor to commit this starter."}
+	prop := pipelineProposal{State: "starter", Starter: pipeline.Starter(name), Note: "The repository has no pipeline file yet (or it cannot be read until the Repository exists). Open the pipeline editor to commit this starter."}
 	if s.Projects != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		if f, err := s.Projects.ReadPipelineFile(ctx, name, ""); err == nil && f.Exists {
@@ -778,7 +778,7 @@ func (s *Server) unitOrganize(w http.ResponseWriter, r *http.Request) {
 	}
 	user := identityFrom(r).User
 	for _, f := range res.Moved {
-		s.record(&engine.AuditEntry{At: s.Now().UnixMilli(), User: user, Source: s.clientAddr(r), RequestID: reqID(r), Action: "project.moved", Outcome: "ok", Target: f, Detail: "organized into Squadrons"})
+		s.record(&engine.AuditEntry{At: s.Now().UnixMilli(), User: user, Source: s.clientAddr(r), RequestID: reqID(r), Action: "project.moved", Outcome: "ok", Target: f, Detail: "organized into Projects"})
 	}
 	writeJSON(w, http.StatusOK, res)
 }

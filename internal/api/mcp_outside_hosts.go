@@ -27,10 +27,10 @@ func addOutsideHostTools(srv *mcp.Server, c *mcpCall) {
 		Description: "Administrators only. The connections to outside Git hosts (a host that keeps the code while Launchway runs the pipelines): name, kind, base_url, where the credential is read from (never the credential), the owners allowed, and what the host can and cannot do."},
 		mcpCallTimeout, listOutsideHosts)
 	addTool(srv, c, &mcp.Tool{Name: "add_outside_host", Annotations: changes("Connect an outside Git host", false, false),
-		Description: "Administrators only. Connect a Git host Launchway does not host (kind github, gitlab, gitea, forgejo, bitbucket, bitbucket-datacenter or plain (any Git server over https, base_url required, a token or a user name and password as the credential, followed by polling): the public service, or a self-managed install through base_url). The credential is a reference: credential_env (the NAME of an environment variable of the server) or credential_file (an absolute path), or sealed:NAME for a token kept sealed; never the token. webhook_secret_env or webhook_secret_file names the secret that signs the host's webhooks. owners limits which owners or groups Flights may use. An internal address is refused unless the server allows it (forge.mirror_allow). Audited."},
+		Description: "Administrators only. Connect a Git host Launchway does not host (kind github, gitlab, gitea, forgejo, bitbucket, bitbucket-datacenter or plain (any Git server over https, base_url required, a token or a user name and password as the credential, followed by polling): the public service, or a self-managed install through base_url). The credential is a reference: credential_env (the NAME of an environment variable of the server) or credential_file (an absolute path), or sealed:NAME for a token kept sealed; never the token. webhook_secret_env or webhook_secret_file names the secret that signs the host's webhooks. owners limits which owners or groups Repositories may use. An internal address is refused unless the server allows it (forge.mirror_allow). Audited."},
 		mcpCallTimeout, addOutsideHost)
 	addTool(srv, c, &mcp.Tool{Name: "remove_outside_host", Annotations: changes("Remove an outside Git host connection", true, true),
-		Description: "Administrators only. Forget a connection to an outside Git host. Refused while a Flight still keeps its code on it. Audited."},
+		Description: "Administrators only. Forget a connection to an outside Git host. Refused while a Repository still keeps its code on it. Audited."},
 		mcpCallTimeout, removeOutsideHost)
 	addTool(srv, c, &mcp.Tool{Name: "test_outside_host", Annotations: readOnly("Test an outside Git host connection"),
 		Description: "Administrators only. Ask the host who the credential is, when the token expires (when the host says), and which of the permissions each feature needs it has and lacks, in plain words. Reads only; audited."},
@@ -39,19 +39,19 @@ func addOutsideHostTools(srv *mcp.Server, c *mcpCall) {
 		Description: "Administrators only. The repositories the connection's credential reaches (narrowed to the allowed owners), with a text search on the path and a cursor for the next page."},
 		mcpCallTimeout, listOutsideHostRepositories)
 	addTool(srv, c, &mcp.Tool{Name: "list_outside_host_webhooks", Annotations: readOnly("List the webhooks made on an outside Git host"),
-		Description: "Administrators only. The webhooks Launchway made on the host's repositories through the connection: for each repository, whether it works (state active: a signed delivery arrived; waiting: made, nothing arrived yet; polling: could not be made, with the reason, and the Flight is polled instead; orphan: to be removed), when it was made, first proved and last re-keyed. Never a secret."},
+		Description: "Administrators only. The webhooks Launchway made on the host's repositories through the connection: for each repository, whether it works (state active: a signed delivery arrived; waiting: made, nothing arrived yet; polling: could not be made, with the reason, and the Repository is polled instead; orphan: to be removed), when it was made, first proved and last re-keyed. Never a secret."},
 		mcpCallTimeout, listOutsideHostWebhooks)
-	addTool(srv, c, &mcp.Tool{Name: "setup_project_outside_webhook", Annotations: changes("Make a Flight's webhook on its outside host again, or change its secret", false, true),
-		Description: "Administrators only. Make the webhook of a Flight's outside repository again (after giving the token the permission, or setting the server's public address), or with rekey true change its secret now (it is changed on a schedule anyway). Returns the webhook's status. Audited."},
+	addTool(srv, c, &mcp.Tool{Name: "setup_project_outside_webhook", Annotations: changes("Make a Repository's webhook on its outside host again, or change its secret", false, true),
+		Description: "Administrators only. Make the webhook of a Repository's outside repository again (after giving the token the permission, or setting the server's public address), or with rekey true change its secret now (it is changed on a schedule anyway). Returns the webhook's status. Audited."},
 		mcpCallTimeout, setupProjectOutsideWebhook)
-	addTool(srv, c, &mcp.Tool{Name: "get_project_outside", Annotations: readOnly("Get a Flight's outside repository"),
-		Description: "Administrators only. The repository on an outside Git host a Flight is attached to, its two report switches, and what that host cannot do (with the reason and what to do instead)."},
+	addTool(srv, c, &mcp.Tool{Name: "get_project_outside", Annotations: readOnly("Get a Repository's outside repository"),
+		Description: "Administrators only. The repository on an outside Git host a Repository is attached to, its two report switches, and what that host cannot do (with the reason and what to do instead)."},
 		mcpCallTimeout, getProjectOutside)
-	addTool(srv, c, &mcp.Tool{Name: "set_project_outside", Annotations: changes("Attach a Flight to an outside repository", false, true),
-		Description: "Administrators only. Attach a Flight (project) to a repository on an outside Git host through a connection, and set whether it writes a commit status for each Sortie (report_statuses) and one updated summary comment on pull requests (report_comment). Audited."},
+	addTool(srv, c, &mcp.Tool{Name: "set_project_outside", Annotations: changes("Attach a Repository to an outside repository", false, true),
+		Description: "Administrators only. Attach a Repository (project) to a repository on an outside Git host through a connection, and set whether it writes a commit status for each Flight (report_statuses) and one updated summary comment on pull requests (report_comment). Audited."},
 		mcpCallTimeout, setProjectOutside)
-	addTool(srv, c, &mcp.Tool{Name: "detach_project_outside", Annotations: changes("Detach a Flight from an outside repository", true, true),
-		Description: "Administrators only. Stop using the outside connection for a Flight; its Git address is kept. Audited."},
+	addTool(srv, c, &mcp.Tool{Name: "detach_project_outside", Annotations: changes("Detach a Repository from an outside repository", true, true),
+		Description: "Administrators only. Stop using the outside connection for a Repository; its Git address is kept. Audited."},
 		mcpCallTimeout, detachProjectOutside)
 }
 
@@ -76,7 +76,7 @@ type addOutsideHostIn struct {
 	CredentialFile    string   `json:"credential_file,omitempty" jsonschema:"the absolute path of a file on the server that holds the token, or sealed:NAME"`
 	WebhookSecretEnv  string   `json:"webhook_secret_env,omitempty" jsonschema:"the NAME of an environment variable that holds the webhook secret"`
 	WebhookSecretFile string   `json:"webhook_secret_file,omitempty" jsonschema:"the absolute path of a file that holds the webhook secret"`
-	Owners            []string `json:"owners,omitempty" jsonschema:"owners or groups Flights may use through this connection; empty is every owner the credential reaches"`
+	Owners            []string `json:"owners,omitempty" jsonschema:"owners or groups Repositories may use through this connection; empty is every owner the credential reaches"`
 }
 
 func addOutsideHost(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in addOutsideHostIn) (hosts.View, error) {
@@ -132,7 +132,7 @@ func listOutsideHostRepositories(ctx context.Context, c *mcpCall, _ *mcp.CallToo
 }
 
 type projectOutsideIn struct {
-	Project string `json:"project" jsonschema:"the Flight (project) name"`
+	Project string `json:"project" jsonschema:"the Repository (project) name"`
 }
 
 func getProjectOutside(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in projectOutsideIn) (hosts.FlightView, error) {
@@ -142,10 +142,10 @@ func getProjectOutside(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, 
 }
 
 type setProjectOutsideIn struct {
-	Project        string `json:"project" jsonschema:"the Flight (project) name"`
-	Connection     string `json:"connection,omitempty" jsonschema:"the connection (list_outside_hosts); with repository, attaches or moves the Flight"`
+	Project        string `json:"project" jsonschema:"the Repository (project) name"`
+	Connection     string `json:"connection,omitempty" jsonschema:"the connection (list_outside_hosts); with repository, attaches or moves the Repository"`
 	Repository     string `json:"repository,omitempty" jsonschema:"owner/name on the host"`
-	ReportStatuses *bool  `json:"report_statuses,omitempty" jsonschema:"write a commit status for each Sortie"`
+	ReportStatuses *bool  `json:"report_statuses,omitempty" jsonschema:"write a commit status for each Flight"`
 	ReportComment  *bool  `json:"report_comment,omitempty" jsonschema:"write one summary comment on pull requests, edited in place"`
 }
 
@@ -170,7 +170,7 @@ func listOutsideHostWebhooks(ctx context.Context, c *mcpCall, _ *mcp.CallToolReq
 }
 
 type setupOutsideWebhookIn struct {
-	Project string `json:"project" jsonschema:"the Flight (project) name"`
+	Project string `json:"project" jsonschema:"the Repository (project) name"`
 	Rekey   bool   `json:"rekey,omitempty" jsonschema:"change the webhook's secret now"`
 }
 

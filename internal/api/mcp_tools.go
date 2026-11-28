@@ -52,7 +52,7 @@ const (
 // runBrief is a run in a list.
 type runBrief struct {
 	ID        string `json:"id" jsonschema:"the run's ID, for the other tools"`
-	Number    int    `json:"number" jsonschema:"the run's number within its Flight"`
+	Number    int    `json:"number" jsonschema:"the run's number within its Repository"`
 	Project   string `json:"project"`
 	Status    string `json:"status" jsonschema:"queued, running, succeeded, failed or canceled"`
 	Event     string `json:"event" jsonschema:"what started it: push, manual, draft, pull_request, schedule, webhook or rerun"`
@@ -212,7 +212,7 @@ func addTool[In, Out any](srv *mcp.Server, c *mcpCall, t *mcp.Tool, timeout time
 // (the schemas are cached), and lets the tools close over the caller.
 func (s *Server) mcpServerFor(c *mcpCall) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "launchway", Title: "Launchway", Version: s.Version,
-		Description: "Build and delivery: Flights, pipelines, runs, tests, findings, artifacts and deployments"},
+		Description: "Build and delivery: Repositories, pipelines, runs, tests, findings, artifacts and deployments"},
 		&mcp.ServerOptions{
 			Instructions: mcpInstructions,
 			SchemaCache:  mcpSchemas,
@@ -240,47 +240,47 @@ func (s *Server) mcpServerFor(c *mcpCall) *mcp.Server {
 // ---- reading ----
 
 func addReadTools(srv *mcp.Server, c *mcpCall) {
-	addTool(srv, c, &mcp.Tool{Name: "list_projects", Annotations: readOnly("List Flights"),
-		Description: "List the Flights (Git repositories with a pipeline) this token may see, with each one's latest Sortie and whether this token may start runs there. Start here."},
+	addTool(srv, c, &mcp.Tool{Name: "list_projects", Annotations: readOnly("List Repositories"),
+		Description: "List the Repositories (Git repositories with a pipeline) this token may see, with each one's latest Flight and whether this token may start runs there. Start here."},
 		mcpCallTimeout, listProjects)
-	addTool(srv, c, &mcp.Tool{Name: "get_project", Annotations: readOnly("Get a Flight"),
-		Description: "One Flight in detail: its branches and tags, the inputs a run of it takes at a ref, and its pipeline file at that ref (the default branch if none is given). Read this before starting a Sortie or changing a pipeline."},
+	addTool(srv, c, &mcp.Tool{Name: "get_project", Annotations: readOnly("Get a Repository"),
+		Description: "One Repository in detail: its branches and tags, the inputs a run of it takes at a ref, and its pipeline file at that ref (the default branch if none is given). Read this before starting a Flight or changing a pipeline."},
 		mcpCallTimeout, getProject)
 	addTool(srv, c, &mcp.Tool{Name: "list_runs", Annotations: readOnly("List runs"),
-		Description: "List runs, newest first, optionally of one Flight and with one status. Pages with next_cursor."},
+		Description: "List runs, newest first, optionally of one Repository and with one status. Pages with next_cursor."},
 		mcpCallTimeout, listRuns)
-	addTool(srv, c, &mcp.Tool{Name: "get_run", Annotations: readOnly("Get a Sortie"),
-		Description: "A Sortie's state: every step's status and duration, and in words why it is waiting, why it failed and what can be done next. Failed steps carry the last lines of their output."},
+	addTool(srv, c, &mcp.Tool{Name: "get_run", Annotations: readOnly("Get a Flight"),
+		Description: "A Flight's state: every step's status and duration, and in words why it is waiting, why it failed and what can be done next. Failed steps carry the last lines of their output."},
 		mcpCallTimeout, getRun)
-	addTool(srv, c, &mcp.Tool{Name: "wait_for_run", Annotations: readOnly("Wait for a Sortie"),
-		Description: "Wait until a Sortie finishes (or, with until=waiting, until it waits for an approval), at most timeout_seconds (default 60, at most 600), sending progress notifications as steps change. Returns the run as get_run does, with timed_out true if it is still going; call again to keep waiting."},
+	addTool(srv, c, &mcp.Tool{Name: "wait_for_run", Annotations: readOnly("Wait for a Flight"),
+		Description: "Wait until a Flight finishes (or, with until=waiting, until it waits for an approval), at most timeout_seconds (default 60, at most 600), sending progress notifications as steps change. Returns the run as get_run does, with timed_out true if it is still going; call again to keep waiting."},
 		(maxWaitSeconds+30)*time.Second, waitForRun)
 	addTool(srv, c, &mcp.Tool{Name: "get_step_log", Annotations: readOnly("Read a step's log"),
-		Description: "Read part of one step's log, never all of it: the last lines (mode tail, the default), the first lines or the lines after a sequence number (mode head with after_seq), or the lines that contain a text (mode search). At most 500 lines and 64 KiB. Secrets were masked by the Station."},
+		Description: "Read part of one step's log, never all of it: the last lines (mode tail, the default), the first lines or the lines after a sequence number (mode head with after_seq), or the lines that contain a text (mode search). At most 500 lines and 64 KiB. Secrets were masked by the runner."},
 		mcpCallTimeout, getStepLog)
 	addTool(srv, c, &mcp.Tool{Name: "get_test_results", Annotations: readOnly("Get test results"),
-		Description: "A Sortie's test results from its test reports: the totals, and the results themselves, failed ones by default, with their messages; include_details adds traces and captured output for up to 10."},
+		Description: "A Flight's test results from its test reports: the totals, and the results themselves, failed ones by default, with their messages; include_details adds traces and captured output for up to 10."},
 		mcpCallTimeout, getTestResults)
 	addTool(srv, c, &mcp.Tool{Name: "get_security_findings", Annotations: readOnly("Get security findings"),
-		Description: "A Sortie's security findings (from SARIF reports) and SBOMs: counts by severity and whether each is new, still there or fixed since the previous Sortie, then the findings, most severe first. Secrets that scanners found are never shown, only where they are."},
+		Description: "A Flight's security findings (from SARIF reports) and SBOMs: counts by severity and whether each is new, still there or fixed since the previous Flight, then the findings, most severe first. Secrets that scanners found are never shown, only where they are."},
 		mcpCallTimeout, getFindings)
 	addTool(srv, c, &mcp.Tool{Name: "list_artifacts", Annotations: readOnly("List artifacts"),
-		Description: "The artifacts a Sortie's steps kept, with their files and sizes."},
+		Description: "The artifacts a Flight's steps kept, with their files and sizes."},
 		mcpCallTimeout, listArtifacts)
 	addTool(srv, c, &mcp.Tool{Name: "read_artifact_file", Annotations: readOnly("Read an artifact file"),
 		Description: "Read part of one file of an artifact as text: at most max_bytes (default 16 KiB, at most 64 KiB) from offset. A binary file is reported as such, without its bytes."},
 		mcpCallTimeout, readArtifactFile)
 	addTool(srv, c, &mcp.Tool{Name: "list_images", Annotations: readOnly("List images"),
-		Description: "Container images: those a Sortie's image steps built (run_id), or those built anywhere this token can see with a repository, digest or tag. Each with its digest, tags, whether it was pushed and signed."},
+		Description: "Container images: those a Flight's image steps built (run_id), or those built anywhere this token can see with a repository, digest or tag. Each with its digest, tags, whether it was pushed and signed."},
 		mcpCallTimeout, listImages)
 	addTool(srv, c, &mcp.Tool{Name: "get_deployments", Annotations: readOnly("Get deployments"),
-		Description: "Airfields and what is deployed in each, recent deployments, and, for one deployment of a Sortie (run_id and deployment), which rollout commands (promote, promote-full, abort, retry) are possible now and why not."},
+		Description: "Environments and what is deployed in each, recent deployments, and, for one deployment of a Flight (run_id and deployment), which rollout commands (promote, promote-full, abort, retry) are possible now and why not."},
 		mcpCallTimeout, getDeployments)
 	addTool(srv, c, &mcp.Tool{Name: "list_approvals", Annotations: readOnly("List approvals"),
-		Description: "Approval steps waiting for a person's decision, in the Flights this token may see."},
+		Description: "Approval steps waiting for a person's decision, in the Repositories this token may see."},
 		mcpCallTimeout, listApprovals)
 	addTool(srv, c, &mcp.Tool{Name: "validate_pipeline", Annotations: readOnly("Validate a pipeline"),
-		Description: "Check pipeline YAML with the server's own validator without running it. Returns every problem with its line, column, path and the text of that line, or, if it is valid, the steps and the order they run in. With Flight, templates from shared libraries are expanded and deploy Airfields checked, as a run of that Flight would."},
+		Description: "Check pipeline YAML with the server's own validator without running it. Returns every problem with its line, column, path and the text of that line, or, if it is valid, the steps and the order they run in. With Repository, templates from shared libraries are expanded and deploy environments checked, as a run of that Repository would."},
 		mcpCallTimeout, validatePipeline)
 	addTool(srv, c, &mcp.Tool{Name: "get_pipeline_reference", Annotations: readOnly("Pipeline reference"),
 		Description: "The pipeline format: every key, what it means and worked examples. Read it before writing or changing a pipeline. The same text is the resource launchway://docs/pipeline-reference."},
@@ -353,8 +353,8 @@ func (c *mcpCall) projectBrief(p projectView, role string) projectBrief {
 }
 
 type getProjectIn struct {
-	Project string `json:"project" jsonschema:"the Flight's name"`
-	Ref     string `json:"ref,omitempty" jsonschema:"a branch or tag; default the Flight's default branch"`
+	Project string `json:"project" jsonschema:"the Repository's name"`
+	Ref     string `json:"ref,omitempty" jsonschema:"a branch or tag; default the Repository's default branch"`
 	// PipelineFile picks the pipeline whose inputs are shown.
 	PipelineFile string `json:"pipeline_file,omitempty" jsonschema:"the key of one of the repository's other pipelines, to show its inputs; default the default pipeline"`
 }
@@ -420,7 +420,7 @@ func getProject(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in getP
 // ---- runs ----
 
 type listRunsIn struct {
-	Project string `json:"project,omitempty" jsonschema:"only this Flight's runs"`
+	Project string `json:"project,omitempty" jsonschema:"only this Repository's runs"`
 	Status  string `json:"status,omitempty" jsonschema:"only runs with this status: queued, running, succeeded, failed or canceled"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"how many, at most 50; default 20"`
 	Cursor  string `json:"cursor,omitempty" jsonschema:"next_cursor of the previous page"`
@@ -596,7 +596,7 @@ func (c *mcpCall) describeRun(d *engine.RunDetail) runOut {
 		actions = append(actions, "wait_for_run run_id="+id)
 	}
 	if d.NeedsNewerServer {
-		sum = append(sum, "This Sortie uses features this server does not know; a newer server carries it on.")
+		sum = append(sum, "This Flight uses features this server does not know; a newer server carries it on.")
 	}
 	if d.Draft {
 		sum = append(sum, "It is a draft run of uncommitted pipeline text: steps with a when run only if its event names draft, and nothing is deployed.")
@@ -858,7 +858,7 @@ func listArtifacts(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in r
 			out.Summary += ": " + a.Problem
 		}
 	case len(out.Artifacts) == 0:
-		out.Summary = "This Sortie kept no artifacts."
+		out.Summary = "This Flight kept no artifacts."
 	default:
 		out.Summary = fmt.Sprintf("%d artifacts.", len(out.Artifacts))
 	}
@@ -941,7 +941,7 @@ type imagesIn struct {
 	Repository string `json:"repository,omitempty" jsonschema:"or: images pushed to this repository (host/path)"`
 	Digest     string `json:"digest,omitempty" jsonschema:"or: the image with this digest"`
 	Tag        string `json:"tag,omitempty" jsonschema:"only images with this tag"`
-	Project    string `json:"project,omitempty" jsonschema:"only images built by this Flight"`
+	Project    string `json:"project,omitempty" jsonschema:"only images built by this Repository"`
 	Limit      int    `json:"limit,omitempty" jsonschema:"at most 50; default 20"`
 }
 
@@ -969,7 +969,7 @@ func listImages(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in imag
 		}
 	}
 	if len(q) == 1 {
-		return imagesOut{}, errors.New("say which images: run_id, or a repository, digest, tag or Flight")
+		return imagesOut{}, errors.New("say which images: run_id, or a repository, digest, tag or Repository")
 	}
 	var hits []engine.ImageHit
 	if err := c.apiJSON(ctx, "list_images", http.MethodGet, "/api/v1/images?"+q.Encode(), nil, &hits); err != nil {
@@ -985,7 +985,7 @@ func listImages(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in imag
 
 type deploymentsIn struct {
 	Environment string `json:"environment,omitempty" jsonschema:"only this environment"`
-	Project     string `json:"project,omitempty" jsonschema:"only deployments of this Flight"`
+	Project     string `json:"project,omitempty" jsonschema:"only deployments of this Repository"`
 	Service     string `json:"service,omitempty" jsonschema:"only deployments of this service"`
 	RunID       string `json:"run_id,omitempty" jsonschema:"with deployment: the commands possible on that deployment now"`
 	Deployment  string `json:"deployment,omitempty" jsonschema:"a deployment's ID (dep_…), from this tool or get_run"`
@@ -1149,7 +1149,7 @@ func listApprovals(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ li
 
 type validateIn struct {
 	Text    string `json:"text" jsonschema:"the pipeline YAML"`
-	Project string `json:"project,omitempty" jsonschema:"check as a run of this Flight would: templates expanded, environments checked"`
+	Project string `json:"project,omitempty" jsonschema:"check as a run of this Repository would: templates expanded, environments checked"`
 }
 
 type problemOut struct {
@@ -1175,7 +1175,7 @@ type validateOut struct {
 	Steps    []validStep  `json:"steps,omitempty"`
 	Order    [][]string   `json:"order,omitempty" jsonschema:"steps in each list run in parallel, after the lists before"`
 	Expanded bool         `json:"templates_expanded" jsonschema:"whether uses steps were expanded from their libraries"`
-	Warnings []string     `json:"warnings,omitempty" jsonschema:"valid, but will not work as written for the Flight: for example, a pull-request filter by target branch in a Flight with no forge connection"`
+	Warnings []string     `json:"warnings,omitempty" jsonschema:"valid, but will not work as written for the Repository: for example, a pull-request filter by target branch in a Repository with no forge connection"`
 }
 
 func validatePipeline(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in validateIn) (validateOut, error) {
@@ -1228,7 +1228,7 @@ func validatePipeline(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, i
 	out.Order = got.Levels
 	out.Summary = fmt.Sprintf("Valid: %d steps in %d stages.", len(out.Steps), len(out.Order))
 	if !got.Expanded && strings.Contains(in.Text, "uses:") {
-		out.Summary += " Steps that use templates were not expanded; pass Flight to check them against the libraries."
+		out.Summary += " Steps that use templates were not expanded; pass Repository to check them against the libraries."
 	}
 	return out, nil
 }

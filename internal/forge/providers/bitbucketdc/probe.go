@@ -61,7 +61,7 @@ func (p *Provider) Probe(ctx context.Context) (Report, error) {
 	r.Repositories = read
 	write, wrepos, wok := p.level(ctx, "REPO_WRITE")
 	admin, _, aok := p.level(ctx, "REPO_ADMIN")
-	r.Checks = append(r.Checks, Check{Feature: "Choose a repository and run its Sorties", Needs: "Project read and repository read", OK: read > 0,
+	r.Checks = append(r.Checks, Check{Feature: "Choose a repository and run its Flights", Needs: "Project read and repository read", OK: read > 0,
 		Detail: map[bool]string{true: "", false: "the token reaches no repository of the allowed projects; widen the owner list or grant it a repository"}[read > 0]})
 	for _, f := range []struct{ feature, needs string }{
 		{"Commit statuses on each run", "Repository read (the host's build status call needs only that)"},

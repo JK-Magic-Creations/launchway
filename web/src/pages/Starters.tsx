@@ -10,7 +10,7 @@ import { prose } from "../prose";
 import { BtnSm, DivLoading, DivPage, PSub, SpanFaint, ThCol, ThRow } from "../kit/bits";
 const P = await prose("pages.Starters");
 
-const FLIGHT = "flight plan";
+const REPOSITORY = "flight plan";
 
 /** The starters that ship with Launchway: ready-made pipelines (flight plans) and building blocks (step
  * templates), each with its inputs, an example file, what it runs, and a way to use it. */
@@ -22,10 +22,10 @@ export function StartersPage() {
   const [q, setQ] = useState("");
   useEffect(() => { configApi.templates("launchway").then(setData).catch(setError); }, []);
   const shown = useMemo(() => (data?.templates ?? []).filter((t) =>
-    (kind === "all" || (kind === "flight") === (t.kind === FLIGHT)) &&
+    (kind === "all" || (kind === "flight") === (t.kind === REPOSITORY)) &&
     (q.trim() === "" || (t.name + " " + (t.description ?? "")).toLowerCase().includes(q.trim().toLowerCase()))), [data, kind, q]);
-  const flights = shown.filter((t) => t.kind === FLIGHT);
-  const steps = shown.filter((t) => t.kind !== FLIGHT);
+  const flights = shown.filter((t) => t.kind === REPOSITORY);
+  const steps = shown.filter((t) => t.kind !== REPOSITORY);
   return (
     <DivPage>
       <header className="page-head">
@@ -69,7 +69,7 @@ function Group({ title, blurb, items }: { title: string; blurb: string; items: T
 }
 
 function plain(desc?: string) {
-  const d = (desc ?? "").replace(/^(Flight plan|Maneuver|Step template):\s*/, "");
+  const d = (desc ?? "").replace(/^(Pipeline template|Step template):\s*/, "");
   return d.charAt(0).toUpperCase() + d.slice(1);
 }
 

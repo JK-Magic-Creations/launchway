@@ -211,7 +211,7 @@ func (s *Service) Remove(ctx context.Context, name string) (View, error) {
 		return View{}, err
 	}
 	if len(used) > 0 {
-		return View{}, fmt.Errorf("%w: %d Flights keep their code on %s; detach them first", forge.ErrInvalid, len(used), name)
+		return View{}, fmt.Errorf("%w: %d Repositories keep their code on %s; detach them first", forge.ErrInvalid, len(used), name)
 	}
 	return s.view(c), s.st.DeleteConnection(ctx, c.ID)
 }

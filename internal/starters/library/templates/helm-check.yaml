@@ -2,7 +2,7 @@
 #
 #   chart: { uses: launchway/helm-check }
 template: helm-check
-description: "Maneuver: helm lint, helm template and helm package for a chart"
+description: "Step template: helm lint, helm template and helm package for a chart"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   chart: { type: string, default: ".", description: "The chart's directory, relative to the working directory" }

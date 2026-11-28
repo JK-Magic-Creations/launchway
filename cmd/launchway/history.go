@@ -20,20 +20,20 @@ const historyUsage = `Usage:
   launchway history archive logs RUN STEP [--attempt N] [--grep TEXT] [--limit N]   a step's log from the bundle
   launchway history archive fetch RUN [--raw] [--out FILE]   the bundle itself: NDJSON lines, or --raw the gzip file
   launchway history search-logs TEXT [--flight F] [--branch B] [--days N] [--max-runs N] [--max-matches N]
-                                                      lines in the logs of recent Sorties that contain TEXT
+                                                      lines in the logs of recent Flights that contain TEXT
   launchway history keep RUN [--off]                  keep a run for good (never pruned), or stop keeping it
   launchway history preview [--json]                  what pruning would remove now, without removing anything
   launchway history policy get [--json]               how long runs and audit entries are kept, and whether they are archived
   launchway history policy set [--run-days N] [--archive auto|on|off] [--audit-days N] [--pruning on|off]   change it (administrators)
-  launchway history policy set --flight F --run-days N   let a Flight keep its Sorties longer (0 removes it)
+  launchway history policy set --flight F --run-days N   let a Repository keep its Flights longer (0 removes it)
 
 Filters: --flight, --status, --branch, --tag, --actor, --commit PREFIX, --pipeline-file, --from DATE, --to DATE,
---limit N. A date is 2026-11-01 or an RFC 3339 time. Searching the logs reads only the Flights you may read and stops at
-its bounds (7 days by default, 50 Sorties, 200 matches).
+--limit N. A date is 2026-11-01 or an RFC 3339 time. Searching the logs reads only the Repositories you may read and stops at
+its bounds (7 days by default, 50 Flights, 200 matches).
 `
 
 const auditUsage = `Usage:
-  launchway audit export [--from DATE] [--to DATE] [--out FILE]   the audit trail as NDJSON, oldest first (administrators)
+  launchway audit export [--from DATE] [--to DATE] [--out FILE]   the audit log as NDJSON, oldest first (administrators)
   launchway audit verify [--json]                                   check the trail's hash chain; names the first entry that breaks it
 
 Each exported entry carries the hash of the entry before it and its own. A trail that was changed, or had an entry
@@ -129,7 +129,7 @@ type runFilters struct {
 
 func addRunFilters(fs *flag.FlagSet, limit int) runFilters {
 	return runFilters{
-		flight: fs.String("flight", "", "only this Flight's runs"), status: fs.String("status", "", "only runs with this status"),
+		flight: fs.String("flight", "", "only this Repository's runs"), status: fs.String("status", "", "only runs with this status"),
 		branch: fs.String("branch", "", "only runs on this branch"), tag: fs.String("tag", "", "only runs of this tag"),
 		actor:  fs.String("actor", "", "only runs started by this person or service account"),
 		commit: fs.String("commit", "", "only runs of a commit that begins with this"),
@@ -157,8 +157,8 @@ func (cl *client) list(args []string) error {
 	f := addRunFilters(fs, 20)
 	project := fs.String("project", "", "the same as --flight")
 	lane := fs.String("lane", "", "only runs in the lane of this name")
-	needs := fs.Bool("needs-attention", false, "only the Sorties that need a person (the Tower's rule)")
-	running := fs.Bool("running", false, "only Sorties in progress")
+	needs := fs.Bool("needs-attention", false, "only the Flights that need a person (the home's rule)")
+	running := fs.Bool("running", false, "only Flights in progress")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
@@ -335,7 +335,7 @@ func (cl *client) streamTo(path, file string) error {
 
 func (cl *client) historySearchLogs(args []string) error {
 	fs := flag.NewFlagSet("history search-logs", flag.ContinueOnError)
-	flight := fs.String("flight", "", "only this Flight's runs")
+	flight := fs.String("flight", "", "only this Repository's runs")
 	branch := fs.String("branch", "", "only runs on this branch")
 	days := fs.Int("days", 0, "how far back to look (default 7, at most 30)")
 	maxRuns := fs.Int("max-runs", 0, "how many runs to search (default 50, at most 200)")
@@ -393,7 +393,7 @@ func (cl *client) historySearchLogs(args []string) error {
 
 func (cl *client) historyKeep(args []string) error {
 	fs := flag.NewFlagSet("history keep", flag.ContinueOnError)
-	off := fs.Bool("off", false, "stop keeping the Sortie")
+	off := fs.Bool("off", false, "stop keeping the Flight")
 	pos, err := parseArgs(fs, args)
 	if err != nil || len(pos) != 1 {
 		return usageErr("launchway history keep RUN [--off]")
@@ -439,7 +439,7 @@ func (cl *client) historyPolicy(args []string) error {
 		return cl.print(p, *asJSON, func() { cl.printHistoryPolicy(p) })
 	case "set":
 		fs := flag.NewFlagSet("history policy set", flag.ContinueOnError)
-		flight := fs.String("flight", "", "a Flight to give its own, longer retention")
+		flight := fs.String("flight", "", "a Repository to give its own, longer retention")
 		runDays := fs.Int("run-days", -1, "days a finished run is kept")
 		auditDays := fs.Int("audit-days", -1, "days audit entries are kept")
 		archive := fs.String("archive", "", "auto, on or off")
@@ -485,12 +485,12 @@ func (cl *client) printHistoryPolicy(p historyPolicyView) {
 	if p.ArchiveActive {
 		on = "on"
 	}
-	fmt.Fprintf(cl.out, "Finished Sorties are kept %d days; archive %s (%s now); audit entries are kept %d days.\n", p.RunDays, p.Archive, on, p.AuditDays)
+	fmt.Fprintf(cl.out, "Finished Flights are kept %d days; archive %s (%s now); audit entries are kept %d days.\n", p.RunDays, p.Archive, on, p.AuditDays)
 	if !p.Pruning {
 		fmt.Fprintln(cl.out, "Pruning is OFF: nothing is removed. See launchway history preview, then turn it on with --pruning on.")
 	}
 	for _, o := range p.Overrides {
-		fmt.Fprintf(cl.out, "  %s keeps its Sorties %d days\n", o.Project, o.RunDays)
+		fmt.Fprintf(cl.out, "  %s keeps its Flights %d days\n", o.Project, o.RunDays)
 	}
 }
 
@@ -537,16 +537,16 @@ func (cl *client) auditVerify(args []string) error {
 	}
 	err := cl.print(chk, *asJSON, func() {
 		if chk.OK {
-			fmt.Fprintf(cl.out, "The audit trail is whole: %d entries, %d chained, %d not chained yet.\n", chk.Entries, chk.Chained, chk.Pending)
+			fmt.Fprintf(cl.out, "The audit log is whole: %d entries, %d chained, %d not chained yet.\n", chk.Entries, chk.Chained, chk.Pending)
 			if chk.Head != nil {
 				fmt.Fprintf(cl.out, "Head: entry %d, %s (write it down somewhere else to notice a trail that was cut short)\n", chk.Head.ID, chk.Head.Hash)
 			}
 			return
 		}
-		fmt.Fprintf(cl.out, "The audit trail is broken at entry %d: %s\n", chk.Break.ID, chk.Break.Reason)
+		fmt.Fprintf(cl.out, "The audit log is broken at entry %d: %s\n", chk.Break.ID, chk.Break.Reason)
 	})
 	if err == nil && !chk.OK {
-		return apiErr("the audit trail does not verify")
+		return apiErr("the audit log does not verify")
 	}
 	return err
 }
@@ -581,7 +581,7 @@ func (cl *client) historyPreview(args []string) error {
 		if p.Runs.AtLeast {
 			more = " or more"
 		}
-		fmt.Fprintf(cl.out, "Sorties older than %d days that nothing protects: %d%s", p.Runs.RunDays, p.Runs.Count, more)
+		fmt.Fprintf(cl.out, "Flights older than %d days that nothing protects: %d%s", p.Runs.RunDays, p.Runs.Count, more)
 		if p.Runs.Count > 0 {
 			fmt.Fprintf(cl.out, ", the oldest from %s; archived first: %v", time.UnixMilli(p.Runs.Oldest).Format(time.DateOnly), p.Runs.Archive)
 		}

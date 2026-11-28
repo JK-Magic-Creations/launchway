@@ -4,7 +4,7 @@
 #
 # Runs helm lint --strict, renders the chart with its own values, packages it (the artifact chart) and scans for secrets. Publishing the package to a chart repository is coming.
 template: helm-chart
-description: "Flight plan: a Helm chart: lint, render, package"
+description: "Pipeline template: a Helm chart: lint, render, package"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   chart: { type: string, default: ".", description: "The chart's directory, relative to the working directory" }

@@ -115,7 +115,7 @@ function EmergencyDialog({ v, d, plan, onClose, reload }: { v: TreeView; d: Depl
       // The rollout stops first, so that nothing goes on while the revert is made; a refusal there does not stop the return.
       if (rolling) { try { await api.command(v.run, v.deployment, "abort", `emergency return: ${reason}`); } catch { /* the return is what counts */ } }
       const r = await rollbackApi.request(v.project, { environment: v.environment, service: plan.service, to: target?.deployment, reason: `Emergency: ${reason}`, queue: true });
-      announce(`Return to base started: run ${r.number}.`);
+      announce(`Roll back started: run ${r.number}.`);
       reload();
       navigate(`/runs/${r.id}`);
     } catch (e) { setError(e); setBusy(false); }
@@ -134,7 +134,7 @@ function EmergencyDialog({ v, d, plan, onClose, reload }: { v: TreeView; d: Depl
         </LabelField>
         <ErrorBox error={error} />
         <div className="lw-btns">
-          <button type="submit" className="btn btn-danger" disabled={!ok || busy}>{busy ? "Working…" : "Abort and return"}</button>
+          <button type="submit" className="btn btn-danger" disabled={!ok || busy}>{busy ? "Working…" : "Emergency rollback and return"}</button>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
         </div>
       </form>

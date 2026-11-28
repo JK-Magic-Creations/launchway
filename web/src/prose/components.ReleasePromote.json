@@ -1,5 +1,5 @@
 {
- "t0": "Nothing is built again: the Sortie starts at this release's tag with its version and, where it has one, its image digest.",
+ "t0": "Nothing is built again: the Flight starts at this release's tag with its version and, where it has one, its image digest.",
  "t1": "(a comment helps the next person)",
  "t2": "Override what stops it, and say why (an administrator's decision, recorded in the ",
  "t3": "For example: customer outage, fix approved by the on-call lead",

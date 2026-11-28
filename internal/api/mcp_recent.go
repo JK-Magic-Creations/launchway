@@ -20,7 +20,7 @@ type recentOut struct {
 
 func addRecentTool(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "recent", Annotations: readOnly("What I was working on"),
-		Description: "What the person this token stands for opened and did lately (Sorties, pipelines, repositories, pull requests, settings pages), with the exact address of each and, for a Sortie, what changed since they were there. It is that person's own trail only, never another user's, and leaves out anything they can no longer see."},
+		Description: "What the person this token stands for opened and did lately (Flights, pipelines, repositories, pull requests, settings pages), with the exact address of each and, for a Flight, what changed since they were there. It is that person's own trail only, never another user's, and leaves out anything they can no longer see."},
 		mcpCallTimeout, recent)
 }
 

@@ -41,7 +41,7 @@ const (
 var clientUsage = themed(`Usage:
   launchway login --server URL              store an API token for the server (read from
                   [--allow-http]            LAUNCHWAY_TOKEN, or typed or piped in)
-  launchway runs start <Flight> [--ref R] [-i name=value ...] [--wait] [--timeout D] [--json]
+  launchway runs start <Repository> [--ref R] [-i name=value ...] [--wait] [--timeout D] [--json]
   launchway runs list [--flight F] [--status S] [--branch B] [--tag T] [--actor A] [--commit PREFIX]
                       [--pipeline-file F] [--from DATE] [--to DATE] [--lane NAME] [--limit N] [--json]
   launchway runs show <run-id> [--json]
@@ -52,9 +52,9 @@ var clientUsage = themed(`Usage:
   launchway runs resume <run-id> [--wait] [--timeout D] [--json]       the same {run} goes on, running its failed steps again
   launchway runs rerun <run-id> [--from STEP]... [--failed] [--plan] [--wait] [--timeout D] [--json]
                                                           a new {run} from those steps (or the failed ones), reusing the rest
-  launchway runs queue [Flight] [--json]          runs held back by limits, in order, with why; next|hold|release <run-id> moves one
+  launchway runs queue [Repository] [--json]          runs held back by limits, in order, with why; next|hold|release <run-id> moves one
   launchway runs trust <run-id> [--comment text]   approve a restricted run (a pull request from an automation account): Run with secrets
-  launchway runs lanes <Flight> [--json]          each lane: the {run} that holds it, and the {runs} waiting
+  launchway runs lanes <Repository> [--json]          each lane: the {run} that holds it, and the {runs} waiting
   launchway runs tests <run-id> [--all | --status S] [--tag T] [--json]   failures first, with messages
   launchway runs coverage <run-id> [--files] [--json]
   launchway runs usage <run-id> [--step NAME] [--json]
@@ -273,7 +273,7 @@ func (cl *client) call(method, path string, body, v any) error {
 				names = append(names, n)
 			}
 			sort.Strings(names)
-			msg = "the Sortie's inputs have problems:"
+			msg = "the Flight's inputs have problems:"
 			for _, n := range names {
 				msg += fmt.Sprintf("\n  %s: %s", n, e.Fields[n])
 			}
@@ -447,7 +447,7 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 
 func (cl *client) start(args []string) error {
 	fs := flag.NewFlagSet("runs start", flag.ContinueOnError)
-	ref := fs.String("ref", "", "the branch or tag to run; default the Flight's default branch")
+	ref := fs.String("ref", "", "the branch or tag to run; default the Repository's default branch")
 	var inputs multi
 	fs.Var(&inputs, "i", "an input value, name=value; give it once for each input (a list: name=a,b,c)")
 	wait := fs.Bool("wait", false, "wait for the run to finish, and exit with its outcome")
@@ -458,7 +458,7 @@ func (cl *client) start(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("say which Flight: launchway runs start <Flight> [--ref R] [-i name=value ...] [--wait]")
+		return usageErr("say which Repository: launchway runs start <Repository> [--ref R] [-i name=value ...] [--wait]")
 	}
 	vals := map[string]string{}
 	for _, kv := range inputs {
@@ -703,7 +703,7 @@ type logLine struct {
 func (cl *client) logs(args []string) error {
 	fs := flag.NewFlagSet("runs logs", flag.ContinueOnError)
 	step := fs.String("step", "", "only this step")
-	follow := fs.Bool("follow", false, "keep printing new lines until the Sortie finishes")
+	follow := fs.Bool("follow", false, "keep printing new lines until the Flight finishes")
 	service := fs.String("service", "", "print this service container's output instead of the steps'")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
@@ -812,7 +812,7 @@ func (cl *client) lanes(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("say which Flight: launchway runs lanes <Flight> [--json]")
+		return usageErr("say which Repository: launchway runs lanes <Repository> [--json]")
 	}
 	type ref struct {
 		ID     string `json:"id"`
@@ -832,7 +832,7 @@ func (cl *client) lanes(args []string) error {
 			fmt.Fprintln(cl.out, "No lane is held and no run is waiting for one.")
 		}
 		for _, l := range lanes {
-			holder := "no Sortie holds it"
+			holder := "no Flight holds it"
 			if l.Holder != nil {
 				holder = fmt.Sprintf("held by run #%d (%s)", l.Holder.Number, l.Holder.Status)
 			}

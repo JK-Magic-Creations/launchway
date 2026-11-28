@@ -488,7 +488,7 @@ func (s *Service) prepare(c Change) (engine.ConfigWrite, *engine.ConfigObject, e
 	case !ValidName(c.Name):
 		return w, nil, invalid(fmt.Errorf("%q: names are letters, digits, '.', '_' and '-', starting with a letter or digit, at most 100", c.Name))
 	case c.Unit != "" && !k.Levels:
-		return w, nil, invalid(fmt.Errorf("a %s belongs to the whole Base, not to a Squadron", strings.ToLower(k.Title)))
+		return w, nil, invalid(fmt.Errorf("a %s belongs to the whole Organization, not to a Project", strings.ToLower(k.Title)))
 	case k.Singleton != "" && (c.Action == engine.ConfigDelete || c.Action == engine.ConfigRestore):
 		return w, nil, invalid(fmt.Errorf("the %s cannot be deleted; change it instead", strings.ToLower(k.Title)))
 	case len(c.Comment) > 500:
@@ -571,10 +571,10 @@ func checkOwn(k *Kind, v any) error {
 
 func checkPattern(p string) error {
 	if p == "" {
-		return errors.New("an empty Flight pattern")
+		return errors.New("an empty Repository pattern")
 	}
 	if _, err := pathMatch(p, ""); err != nil {
-		return fmt.Errorf("%q is not a valid Flight pattern", p)
+		return fmt.Errorf("%q is not a valid Repository pattern", p)
 	}
 	return nil
 }

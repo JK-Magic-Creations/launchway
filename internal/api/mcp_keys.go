@@ -41,13 +41,13 @@ func addKeyTools(srv *mcp.Server, c *mcpCall) {
 		Description: "The deploy keys of one repository (its administrators only): name, fingerprint, whether the key may push, expiry, last use."},
 		mcpCallTimeout, listDeployKeys)
 	addTool(srv, c, &mcp.Tool{Name: "list_notifications", Annotations: readOnly("List notifications"),
-		Description: "The log of notifications Launchway sent or tried to send (an approval waiting, a failed Sortie or deployment, a rollback): channel, event, status (sent, pending a retry, or failed), attempts and why one failed. Never an address or key of a channel."},
+		Description: "The log of notifications Launchway sent or tried to send (an approval waiting, a failed Flight or deployment, a rollback): channel, event, status (sent, pending a retry, or failed), attempts and why one failed. Never an address or key of a channel."},
 		mcpCallTimeout, listNotifications)
 	addTool(srv, c, &mcp.Tool{Name: "get_protected_branches", Annotations: readOnly("Get the protected branches of a repository"),
 		Description: "The branch names and patterns (such as main or release/*) that take no direct push except from the repository's administrators and cannot be deleted."},
 		mcpCallTimeout, getProtectedBranches)
 	addTool(srv, c, &mcp.Tool{Name: "get_protected_tags", Annotations: readOnly("Get the protected tags of a repository"),
-		Description: "The tag patterns (such as v*) of a repository that are protected: for each, who may make a matching tag, who may move or delete one (by default nobody) and the Flights named to make one."},
+		Description: "The tag patterns (such as v*) of a repository that are protected: for each, who may make a matching tag, who may move or delete one (by default nobody) and the Repositories named to make one."},
 		mcpCallTimeout, getProtectedTags)
 	if c.mayOperate {
 		addTool(srv, c, &mcp.Tool{Name: "add_deploy_key", Annotations: changes("Add a deploy key to a repository", false, false),
@@ -57,7 +57,7 @@ func addKeyTools(srv *mcp.Server, c *mcpCall) {
 			Description: "Repository administrators only. Delete a deploy key by ID; it stops working at once. Audited."},
 			mcpCallTimeout, deleteDeployKey)
 		addTool(srv, c, &mcp.Tool{Name: "set_protected_tags", Annotations: changes("Set the protected tags of a repository", false, true),
-			Description: "Repository administrators only. Replace the repository's protected tag rules: a pattern such as v*, who may make a matching tag (admin by default, or operator), who may move or delete one (nobody by default, or admin) and the Flights whose own credential may make one. An empty list removes the protection. Audited."},
+			Description: "Repository administrators only. Replace the repository's protected tag rules: a pattern such as v*, who may make a matching tag (admin by default, or operator), who may move or delete one (nobody by default, or admin) and the Repositories whose own credential may make one. An empty list removes the protection. Audited."},
 			mcpCallTimeout, setProtectedTags)
 		addTool(srv, c, &mcp.Tool{Name: "set_protected_branches", Annotations: changes("Set the protected branches of a repository", false, true),
 			Description: "Repository administrators only. Replace the repository's protected branch patterns (an empty list removes the protection). Audited."},
@@ -210,7 +210,7 @@ type protectedOut struct {
 // pipelineWriter admits a pipeline to a protected branch, for exactly some files.
 type pipelineWriter struct {
 	Branch   string   `json:"branch" jsonschema:"the protected branch or pattern the rule covers, such as main"`
-	Projects []string `json:"projects" jsonschema:"Flight names or patterns whose deploy steps are admitted, such as mcp-*"`
+	Projects []string `json:"projects" jsonschema:"Repository names or patterns whose deploy steps are admitted, such as mcp-*"`
 	Files    []string `json:"files" jsonschema:"the files the pipeline may change, relative to the repository's root; ** matches any number of directories"`
 }
 
@@ -244,7 +244,7 @@ type tagRule struct {
 	Pattern    string   `json:"pattern" jsonschema:"the tags the rule covers, such as v* or release-*"`
 	CreateRole string   `json:"create_role,omitempty" jsonschema:"who may make a matching tag: admin (the default) or operator"`
 	ChangeRole string   `json:"change_role,omitempty" jsonschema:"who may move or delete a matching tag: empty for nobody (the default) or admin"`
-	Pipelines  []string `json:"pipelines,omitempty" jsonschema:"Flight names or patterns whose own credential may make a matching tag"`
+	Pipelines  []string `json:"pipelines,omitempty" jsonschema:"Repository names or patterns whose own credential may make a matching tag"`
 }
 
 type protectedTagsOut struct {

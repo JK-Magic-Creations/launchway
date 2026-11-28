@@ -124,7 +124,7 @@ export function TokensPage() {
               <input value={projects} placeholder={terms().say(P.t4)} onChange={(e) => setProjects(e.target.value)} />
             </LabelField>
             <LabelField>
-              <span>Repositories</span>
+              <span>Hosted repositories</span>
               <input value={repos} list="token-repos" placeholder="none, or: acme/shop, acme/*" aria-describedby="token-repos-help" onChange={(e) => setRepos(e.target.value)} />
               <datalist id="token-repos">{choices.map((c) => <option key={c} value={c} />)}</datalist>
             </LabelField>

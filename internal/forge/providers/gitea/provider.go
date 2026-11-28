@@ -49,7 +49,7 @@ func Additions() []forge.Addition {
 		{Key: forge.AdditionAutoMerge, Title: "Merge when checks succeed", Drivable: true,
 			What: "The host merges a pull request by itself once its required checks pass (a scheduled merge); Launchway schedules it for a write-back pull request (write_back.merge: auto) and can cancel it"},
 		{Key: "branch_protection", Title: "Branch protection rules", What: "The host enforces who may push or merge, required approvals and required status checks; Launchway reads them to refuse a direct write and its statuses can be made required"},
-		{Key: "status_page", Title: "Statuses on the pull request", What: "Each Sortie and failed step appears as a commit status on the pull request, with a link back to the Sortie"},
+		{Key: "status_page", Title: "Statuses on the pull request", What: "Each Flight and failed step appears as a commit status on the pull request, with a link back to the Flight"},
 	}
 }
 
