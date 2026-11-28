@@ -4,7 +4,7 @@
 #
 # ansible-lint is GPL-3.0 and runs here as a tool; nothing of it is shipped by Launchway.
 template: ansible-lint
-description: "Maneuver: ansible-lint over the playbooks and roles"
+description: "Step template: ansible-lint over the playbooks and roles"
 params:
   image: { type: string, default: "localhost/ansible-ee:2.19", description: "The execution image; it holds ansible-lint (packaging/ansible-ee)" }
   paths: { type: string, default: ".", description: "What to lint, separated by spaces" }

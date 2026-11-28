@@ -43,8 +43,8 @@ func TestBadgesShowOnlyStatusAndOnlyWhenSwitchedOn(t *testing.T) {
 		t.Fatalf("switch on: %d %s", r.status, r.body)
 	}
 	// No runs yet, then the last run on the branch asked for.
-	if r := anon("pay-ship/status.svg"); r.status != 200 || !strings.Contains(string(r.body), "no Sorties") || r.header.Get("Content-Type") != "image/svg+xml; charset=utf-8" {
-		t.Fatalf("no Sorties: %d %s %v", r.status, r.body, r.header)
+	if r := anon("pay-ship/status.svg"); r.status != 200 || !strings.Contains(string(r.body), "no Flights") || r.header.Get("Content-Type") != "image/svg+xml; charset=utf-8" {
+		t.Fatalf("no Flights: %d %s %v", r.status, r.body, r.header)
 	}
 	mk := func(branch, status string) {
 		t.Helper()
@@ -63,7 +63,7 @@ func TestBadgesShowOnlyStatusAndOnlyWhenSwitchedOn(t *testing.T) {
 	mk("main", "failed")
 	mk("main", "succeeded")
 	mk("dev", "failed")
-	for path, want := range map[string]string{"pay-ship/status.svg": "passing", "pay-ship/status.svg?branch=main": "passing", "pay-ship/status.svg?branch=dev": "failing", "pay-ship/status.svg?branch=other": "no Sorties"} {
+	for path, want := range map[string]string{"pay-ship/status.svg": "passing", "pay-ship/status.svg?branch=main": "passing", "pay-ship/status.svg?branch=dev": "failing", "pay-ship/status.svg?branch=other": "no Flights"} {
 		if r := anon(path); r.status != 200 || !strings.Contains(string(r.body), ": "+want+`"`) {
 			t.Errorf("%s: %d %s, want %s", path, r.status, r.body, want)
 		}
@@ -133,7 +133,7 @@ func TestBadgesOfAPublicRepositoryNeedNoSwitch(t *testing.T) {
 	if r := ada.do("PATCH", api+"/repositories/acme/hub", `{"visibility":"public"}`); r.status != 200 {
 		t.Fatalf("make public: %d %s", r.status, r.body)
 	}
-	if r := get(); r.status != 200 || !strings.Contains(string(r.body), "no Sorties") {
+	if r := get(); r.status != 200 || !strings.Contains(string(r.body), "no Flights") {
 		t.Fatalf("a public repository's badge: %d %s", r.status, r.body)
 	}
 	if r := ada.do("PATCH", api+"/repositories/acme/hub", `{"visibility":"private"}`); r.status != 200 {

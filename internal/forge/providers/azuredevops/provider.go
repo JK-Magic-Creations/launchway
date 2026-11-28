@@ -29,7 +29,7 @@ func Capabilities() forge.Capabilities {
 		Workaround: "Use an HTTPS address for the webhook, give the subscription the connection's webhook secret, and keep polling on (it is the fallback when a hook is missed); nothing in a payload is trusted without asking the host again"}
 	c[forge.CapProposalRef] = forge.Declaration{Support: forge.None,
 		Reason:     "the reference names no ref that publishes a pull request's head; Launchway reads a pull request's head commit from the API",
-		Workaround: "Nothing to do: Sorties for pull requests start from the commit the host names, and a pull request from a fork is read but its head is not fetched with the mirror"}
+		Workaround: "Nothing to do: Flights for pull requests start from the commit the host names, and a pull request from a fork is read but its head is not fetched with the mirror"}
 	c[forge.CapReleases] = forge.Declaration{Support: forge.None,
 		Reason:     "Git on Azure DevOps has no release object: it has tags (the product's \"releases\" belong to its pipelines, not to Git)",
 		Workaround: "Cut the release in Launchway: the annotated tag is made on the host, and the release page with its notes and files stays in Launchway, which serves the files"}
@@ -55,11 +55,11 @@ func Capabilities() forge.Capabilities {
 func Additions() []forge.Addition {
 	return []forge.Addition{
 		{Key: forge.AdditionAutoMerge, Title: "Auto-complete", Drivable: true,
-			What: "The host completes a pull request itself once every required policy passes; Launchway sets it on a write-back pull request (write_back.merge: auto) with the merge strategy of the Flight; cancelling it is done on the host"},
+			What: "The host completes a pull request itself once every required policy passes; Launchway sets it on a write-back pull request (write_back.merge: auto) with the merge strategy of the Repository; cancelling it is done on the host"},
 		{Key: "branch_policies", Title: "Branch policies", What: "The host can require a minimum number of approvers, named reviewers, a passing build validation or a status check before a pull request completes; set on the host, and Launchway reads them to refuse a direct write"},
 		{Key: "required_reviewers", Title: "Required reviewers", What: "The host adds reviewers to each pull request by path or rule and blocks completion without their approval; set up on the host"},
 		{Key: "build_validation", Title: "Build validation", What: "A branch policy can run a build for each pull request and block completion until it passes; Launchway's own statuses can stand in as a status check policy"},
-		{Key: "pull_request_statuses", Title: "Statuses on the pull request", What: "Each Sortie and failed step appears as a status on the commit and on the pull request, with a link back to the Sortie"},
+		{Key: "pull_request_statuses", Title: "Statuses on the pull request", What: "Each Flight and failed step appears as a status on the commit and on the pull request, with a link back to the Flight"},
 	}
 }
 

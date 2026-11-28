@@ -94,7 +94,7 @@ func TestMCPTransportRefusals(t *testing.T) {
 		t.Fatalf("a bad token: %d %v %s", r.status, r.header, r.body)
 	}
 	if entries, _ := e.eng.AuditLog(engine.AuditFilter{Action: "token.use", Limit: 5}); len(entries) == 0 || entries[0].Outcome != "denied" {
-		t.Fatalf("the bad token is not in the audit trail: %+v", entries)
+		t.Fatalf("the bad token is not in the audit log: %+v", entries)
 	}
 	otto := e.signIn(t, "otto")
 	session := otto.cookieValue(e.srv.URL, sessionCookie)

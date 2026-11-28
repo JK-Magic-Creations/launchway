@@ -68,7 +68,7 @@ func Open() (*Step, error) {
 		return nil, fmt.Errorf("the inputs file is not the contract's document: %w", err)
 	}
 	if doc.Contract > Contract {
-		return nil, fmt.Errorf("the Station speaks contract %d; this kit speaks %d: update the kit", doc.Contract, Contract)
+		return nil, fmt.Errorf("the runner speaks contract %d; this kit speaks %d: update the kit", doc.Contract, Contract)
 	}
 	s := &Step{inputs: doc.Inputs, outputs: map[string]any{}, outPath: os.Getenv("LAUNCHWAY_STEP_OUTPUTS")}
 	if p := os.Getenv("LAUNCHWAY_STEP_RESULTS"); p != "" {

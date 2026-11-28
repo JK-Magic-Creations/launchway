@@ -14,9 +14,9 @@ const policyUsage = `Usage:
   launchway policy list [--json]                the policies in force, their sources and recent verdicts
   launchway policy run <run-id> [--json]        a run's policy decisions, rule by rule
   launchway waivers list [--project P] [--active] [--json]
-  launchway waivers grant <Flight> --policy P --rule R --reason "..." --expires 72h
+  launchway waivers grant <Repository> --policy P --rule R --reason "..." --expires 72h
                   [--run RUN] [--environment E] [--finding FINGERPRINT] [--json]
-  launchway waivers revoke <Flight> <waiver-id> [--reason "..."]
+  launchway waivers revoke <Repository> <waiver-id> [--reason "..."]
 `
 
 // ---- policies ----
@@ -170,7 +170,7 @@ func (cl *client) policyRun(args []string) error {
 	}
 	return cl.print(out, *asJSON, func() {
 		if len(out.Decisions) == 0 {
-			fmt.Fprintln(cl.out, "No policy judged this Sortie.")
+			fmt.Fprintln(cl.out, "No policy judged this Flight.")
 		}
 		for _, d := range out.Decisions {
 			where := "run start"
@@ -258,7 +258,7 @@ func (w waiverView) line() string {
 
 func (cl *client) waiverList(args []string) error {
 	fs := flag.NewFlagSet("waivers list", flag.ContinueOnError)
-	project := fs.String("project", "", "only this Flight's waivers")
+	project := fs.String("project", "", "only this Repository's waivers")
 	active := fs.Bool("active", false, "only waivers in force")
 	asJSON := fs.Bool("json", false, "print as JSON")
 	if _, err := parseArgs(fs, args); err != nil {
@@ -293,8 +293,8 @@ func (cl *client) waiverGrant(args []string) error {
 	rule := fs.String("rule", "", "the rule of the policy")
 	reason := fs.String("reason", "", "why (required; recorded and shown wherever the verdict is)")
 	expires := fs.Duration("expires", 0, "how long it lasts, such as 72h (required)")
-	run := fs.String("run", "", "only for this Sortie")
-	env := fs.String("environment", "", "only for this Airfield (deploy rules)")
+	run := fs.String("run", "", "only for this Flight")
+	env := fs.String("environment", "", "only for this environment (deploy rules)")
 	finding := fs.String("finding", "", "only for this finding's fingerprint (the findings rule)")
 	asJSON := fs.Bool("json", false, "print as JSON")
 	pos, err := parseArgs(fs, args)
@@ -302,7 +302,7 @@ func (cl *client) waiverGrant(args []string) error {
 		return err
 	}
 	if len(pos) != 1 || *pol == "" || *rule == "" || *reason == "" || *expires <= 0 {
-		return usageErr("launchway waivers grant <Flight> --policy P --rule R --reason \"...\" --expires 72h [--run RUN] [--environment E] [--finding F]")
+		return usageErr("launchway waivers grant <Repository> --policy P --rule R --reason \"...\" --expires 72h [--run RUN] [--environment E] [--finding F]")
 	}
 	hours := int((*expires + time.Hour - 1) / time.Hour)
 	body := map[string]any{"policy": *pol, "rule": *rule, "reason": *reason, "expires_in_hours": hours, "run": *run, "environment": *env, "finding": *finding}
@@ -321,7 +321,7 @@ func (cl *client) waiverRevoke(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway waivers revoke <Flight> <waiver-id> [--reason \"...\"]")
+		return usageErr("launchway waivers revoke <Repository> <waiver-id> [--reason \"...\"]")
 	}
 	var w waiverView
 	if err := cl.call("POST", "/api/v1/projects/"+url.PathEscape(pos[0])+"/waivers/"+url.PathEscape(pos[1])+"/revoke", map[string]string{"reason": *reason}, &w); err != nil {

@@ -14,7 +14,7 @@ import (
 
 const variablesUsage = `Usage:
   launchway variables list      LEVEL [--environment E] [--json]   the variables at a level, with what each inherits
-  launchway variables effective FLIGHT [--environment E] [--json] every variable in effect for a Flight, with its chain
+  launchway variables effective REPOSITORY [--environment E] [--json] every variable in effect for a Repository, with its chain
   launchway variables run       RUN [--json]                       the variables a run used, as recorded
   launchway variables set    NAME LEVEL --type T --value V [--of KIND] [--environment E] [--description D]
   launchway variables delete NAME LEVEL [--environment E]
@@ -26,8 +26,8 @@ Types: string, number, boolean, list (a,b,c or a JSON list), map (JSON), secret
 (store:key#field, a reference and never the secret) and connection (a name, with --of).
 Use --json-value to give the value as JSON. The nearest setting wins: a nearer level
 overrides a wider one, and a lock set at a level beats everything below it.
-Setting needs an operator of the Flight, or an administrator of the Squadron, the Wing
-or the Base; locking needs the level's administrator. Changes are audited.
+Setting needs an operator of the Repository, or an administrator of the Project, the Group
+or the Organization; locking needs the level's administrator. Changes are audited.
 `
 
 func cmdVariables(args []string) error {
@@ -70,10 +70,10 @@ type levelFlags struct {
 func addLevelFlags(fs *flag.FlagSet) levelFlags {
 	return levelFlags{
 		installation: fs.Bool("installation", false, "the whole installation"),
-		organization: fs.Bool("organization", false, "the Wing (organization)"),
-		unit:         fs.String("unit", "", "a Squadron (unit), by name"),
-		project:      fs.String("project", "", "a Flight, by name"),
-		env:          fs.String("environment", "", "only for this Airfield"),
+		organization: fs.Bool("organization", false, "the Group (organization)"),
+		unit:         fs.String("unit", "", "a Project (unit), by name"),
+		project:      fs.String("project", "", "a Repository, by name"),
+		env:          fs.String("environment", "", "only for this environment"),
 	}
 }
 
@@ -125,14 +125,14 @@ func (cl *client) variablesList(args []string) error {
 
 func (cl *client) variablesEffective(args []string) error {
 	fs := flag.NewFlagSet("variables effective", flag.ContinueOnError)
-	env := fs.String("environment", "", "for this Airfield")
+	env := fs.String("environment", "", "for this environment")
 	asJSON := fs.Bool("json", false, "print as JSON")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway variables effective FLIGHT [--environment E] [--json]")
+		return usageErr("launchway variables effective REPOSITORY [--environment E] [--json]")
 	}
 	path := "/api/v1/projects/" + url.PathEscape(pos[0]) + "/variables"
 	if *env != "" {
@@ -343,7 +343,7 @@ func (cl *client) variablesRun(args []string) error {
 	}
 	return cl.print(out, *asJSON, func() {
 		if len(out.Variables) == 0 {
-			fmt.Fprintln(cl.out, "This Sortie used no variables.")
+			fmt.Fprintln(cl.out, "This Flight used no variables.")
 		}
 		v := settings.VariableView{Variables: nil}
 		for _, r := range out.Variables {

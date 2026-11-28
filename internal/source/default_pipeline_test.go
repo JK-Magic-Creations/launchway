@@ -14,17 +14,17 @@ func TestDefaultPipelineSaysWhereItCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "flight plan of its unit infra") {
+	if !strings.Contains(text, "pipeline template of its unit infra") {
 		t.Errorf("the text does not say so:\n%s", text)
 	}
 	if _, err := pipeline.Parse([]byte(text)); err != nil {
 		t.Fatal(err)
 	}
 	p := &project{Project: Project{Pipeline: pp}}
-	if n := p.note(fromServer); !strings.Contains(n, "flight plan of the unit infra ran") {
+	if n := p.note(fromServer); !strings.Contains(n, "pipeline template of the unit infra ran") {
 		t.Errorf("note: %s", n)
 	}
-	if n := p.note(fromFile); !strings.Contains(n, "in place of the flight plan of the unit infra") {
+	if n := p.note(fromFile); !strings.Contains(n, "in place of the pipeline template of the unit infra") {
 		t.Errorf("note: %s", n)
 	}
 	pp.Default = ""

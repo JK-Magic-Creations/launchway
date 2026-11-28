@@ -24,7 +24,7 @@ body{margin:0 auto;max-width:60rem;padding:1.5rem 1rem;background:var(--bg);colo
 h1{font-size:1.5rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%;margin:.5rem 0 1rem}
 th,td{border-bottom:1px solid var(--line);padding:.35rem .5rem;text-align:left}th{color:var(--mut);font-weight:600}.n{text-align:right}
 svg{max-width:100%;height:auto}.mut{color:var(--mut)}</style></head><body>`)
-	scope := "every Flight"
+	scope := "every Repository"
 	if r.Project != "" {
 		scope = r.Project
 	}
@@ -33,7 +33,7 @@ svg{max-width:100%;height:auto}.mut{color:var(--mut)}</style></head><body>`)
 	b.WriteString("<h2>The four delivery measures</h2><table><thead><tr><th>Measure</th><th class=\"n\">Value</th></tr></thead><tbody>")
 	fmt.Fprintf(&b, "<tr><td>Launches</td><td class=\"n\">%d</td></tr>", m.Launches)
 	fmt.Fprintf(&b, "<tr><td>Frequency (successful launches a week)</td><td class=\"n\">%.2f</td></tr>", m.FrequencyPerWeek)
-	fmt.Fprintf(&b, "<tr><td>Lead time, median, merge to Airfield (%d launches measured)</td><td class=\"n\">%s</td></tr>", m.LeadTimeCount, spanText(m.LeadTimeMedianSec))
+	fmt.Fprintf(&b, "<tr><td>Lead time, median, merge to environment (%d launches measured)</td><td class=\"n\">%s</td></tr>", m.LeadTimeCount, spanText(m.LeadTimeMedianSec))
 	fmt.Fprintf(&b, "<tr><td>Change failure rate (%d of %d)</td><td class=\"n\">%.0f%%</td></tr>", m.Failures, m.Launches, m.ChangeFailureRate*100)
 	fmt.Fprintf(&b, "<tr><td>Time to restore, median (%d restored, %d not yet)</td><td class=\"n\">%s</td></tr></tbody></table>", m.RestoreCount, m.Unrestored, spanText(m.RestoreMedianSec))
 	// A chart of launches per period, and its table.
@@ -53,7 +53,7 @@ svg{max-width:100%;height:auto}.mut{color:var(--mut)}</style></head><body>`)
 			fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" fill="var(--bar)"/>`, x, h-hh, bw, hh)
 			fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" fill="var(--bad)"/>`, x, h-hh-fh, bw, fh)
 		}
-		b.WriteString(`</svg><p class="mut">Blue: launches that succeeded. Red: launches that failed or were returned to base.</p>`)
+		b.WriteString(`</svg><p class="mut">Blue: launches that succeeded. Red: launches that failed or were rolled back.</p>`)
 		b.WriteString(`<table><caption class="mut">The same data as a table</caption><thead><tr><th>From</th><th class="n">Launches</th><th class="n">Failed</th><th class="n">Median lead time</th></tr></thead><tbody>`)
 		for _, s := range r.Series {
 			fmt.Fprintf(&b, "<tr><td>%s</td><td class=\"n\">%d</td><td class=\"n\">%d</td><td class=\"n\">%s</td></tr>", day(s.From.UnixMilli()), s.Launches, s.Failures, spanText(s.LeadTimeMedianSec))
@@ -76,8 +76,8 @@ svg{max-width:100%;height:auto}.mut{color:var(--mut)}</style></head><body>`)
 		}
 		b.WriteString("</tbody></table>")
 	}
-	table("By Airfield", r.ByAirfield)
-	table("By Flight", r.ByProject)
+	table("By environment", r.ByAirfield)
+	table("By Repository", r.ByProject)
 	b.WriteString("<h2>What shipped</h2>")
 	if len(r.Shipped) == 0 {
 		b.WriteString("<p>No release was published in this period.</p>")

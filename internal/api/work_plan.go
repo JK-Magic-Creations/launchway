@@ -353,7 +353,7 @@ func (s *Server) workInbox(w http.ResponseWriter, r *http.Request) {
 		s.failWork(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": es, "unread": unread, "email": "mentions and comments are in your notices (the inbox at /api/v1/inbox), which can come by e-mail per your choices; other entries appear here and on the Tower"})
+	writeJSON(w, http.StatusOK, map[string]any{"entries": es, "unread": unread, "email": "mentions and comments are in your notices (the inbox at /api/v1/inbox), which can come by e-mail per your choices; other entries appear here and on the home"})
 }
 
 func (s *Server) workInboxRead(w http.ResponseWriter, r *http.Request) {

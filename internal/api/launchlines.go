@@ -366,7 +366,7 @@ func waitReason(st *engine.StepView, deps map[string]engine.DeploymentView, d *e
 	case "lock":
 		return "Waiting for another deployment to leave " + st.Environment
 	case "observe":
-		return "Waiting for a deploy Station to report on " + st.Environment
+		return "Waiting for a deploy runner to report on " + st.Environment
 	case "verify":
 		return "Waiting for a person to confirm the result"
 	}
@@ -378,7 +378,7 @@ func runningReason(st *engine.StepView, deps map[string]engine.DeploymentView, d
 		return dep.Detail
 	}
 	if st.Status == engine.StepLeasedS {
-		return "A Station has taken " + st.ID + " and is starting it"
+		return "A runner has taken " + st.ID + " and is starting it"
 	}
 	return st.ID + " is running"
 }
@@ -397,17 +397,17 @@ func (b *stationBuild) firstWith(status engine.StepStatus) *engine.StepView {
 func holdingReason(st *engine.StepView, d *engine.RunDetail) string {
 	switch {
 	case st.Attempt > 1 && st.FailureCause == "infrastructure":
-		return "Holding: retrying on another Station, attempt " + strconv.Itoa(st.Attempt) + ", after the last one stopped responding"
+		return "Queued: retrying on another runner, attempt " + strconv.Itoa(st.Attempt) + ", after the last one stopped responding"
 	case st.Attempt > 1 && st.FailureCause != "":
-		return "Holding: retrying " + st.ID + ", attempt " + strconv.Itoa(st.Attempt)
+		return "Queued: retrying " + st.ID + ", attempt " + strconv.Itoa(st.Attempt)
 	case st.WaitingFor != "":
-		return "Holding: " + st.WaitingFor
+		return "Queued: " + st.WaitingFor
 	case d.PoolHint != "":
-		return "Holding: " + d.PoolHint
+		return "Queued: " + d.PoolHint
 	case d.RunnerHint != "":
-		return "Holding: " + d.RunnerHint
+		return "Queued: " + d.RunnerHint
 	}
-	return "Holding: waiting for a Station to pick up " + st.ID
+	return "Queued: waiting for a runner to pick up " + st.ID
 }
 
 func verifiedFrom(ss []Station, d *engine.RunDetail) Station {

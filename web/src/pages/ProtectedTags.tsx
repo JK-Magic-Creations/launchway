@@ -42,10 +42,10 @@ export function ProtectedTags({ repo }: { repo: HostedRepo }) {
                 <option value="">Nobody</option>
                 <option value="admin">Administrators of the repository</option>
               </select></LabelField>
-            <LabelField><span>Flights that may make one</span>
+            <LabelField><span>Repositories that may make one</span>
               <input value={texts[r.pattern] ?? r.pipelines.join(", ")} placeholder="ship-*, release"
                 onChange={(e) => { setTexts({ ...texts, [r.pattern]: e.target.value }); patch(i, { pipelines: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) }); }} />
-              <small>Flight names or patterns whose credential may make a matching tag. They can never move or delete one.</small></LabelField>
+              <small>Repository names or patterns whose credential may make a matching tag. They can never move or delete one.</small></LabelField>
             <div><button type="button" className="btn btn-danger-outline btn-sm" onClick={() => { setRules(rules.filter((_, j) => j !== i)); setSaved(false); }}>Remove the rule for {r.pattern}</button></div>
           </fieldset>
         ))}

@@ -173,7 +173,7 @@ func (e *Engine) AddReleaseCargo(ctx context.Context, releaseID, runID, artifact
 		return nil, err
 	}
 	if sha != "" && (len(r.SHA) < 7 || !hasPrefix(sha, r.SHA) && !hasPrefix(r.SHA, sha)) {
-		return nil, fmt.Errorf("%w: the Sortie ran at commit %s, not the release's commit %s; assets must come from the commit being released", ErrConflict, releaseSHA(sha), releaseSHA(r.SHA))
+		return nil, fmt.Errorf("%w: the Flight ran at commit %s, not the release's commit %s; assets must come from the commit being released", ErrConflict, releaseSHA(sha), releaseSHA(r.SHA))
 	}
 	f, err := e.OpenArtifactFile(ctx, runID, artifactID, path, 0)
 	if err != nil {

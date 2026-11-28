@@ -23,22 +23,22 @@ import (
 
 func addConfigTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "get_config_overview", Annotations: readOnly("Get the configuration overview"),
-		Description: "The kinds of configuration objects this installation keeps in its database (Flights, libraries, Airfields, Station pools, role bindings, policies, policy sources, health sources, AI models, secret stores, units, installation settings), what the levels are called here, and whether this server keeps configuration in the database."},
+		Description: "The kinds of configuration objects this installation keeps in its database (Repositories, libraries, environments, runner pools, role bindings, policies, policy sources, health sources, AI models, secret stores, units, installation settings), what the levels are called here, and whether this server keeps configuration in the database."},
 		mcpCallTimeout, getConfigOverview)
 	if !c.mayAdminister {
 		return
 	}
 	addTool(srv, c, &mcp.Tool{Name: "list_config", Annotations: readOnly("List configuration objects"),
-		Description: "List the configuration objects of one kind, with their versions. kind is one of projects, libraries, Airfields, runner-pools, role-bindings, policies, policy-sources, health-sources, models, secret-stores, units, installation, organization. With deleted true, list the deleted ones, which can be restored."},
+		Description: "List the configuration objects of one kind, with their versions. kind is one of projects, libraries, environments, runner-pools, role-bindings, policies, policy-sources, health-sources, models, secret-stores, units, installation, organization. With deleted true, list the deleted ones, which can be restored."},
 		mcpCallTimeout, listConfig)
 	addTool(srv, c, &mcp.Tool{Name: "get_config", Annotations: readOnly("Get a configuration object"),
 		Description: "One configuration object: its spec (the settings, with the keys the configuration file uses), version, who last changed it and who manages it (api, terraform, import)."},
 		mcpCallTimeout, getConfig)
 	addTool(srv, c, &mcp.Tool{Name: "put_config", Annotations: changes("Create or replace a configuration object", true, true),
-		Description: "Administrators only. Create or replace one configuration object: the whole spec replaces the old one. The change is checked by the rules the configuration file is checked by (every problem is listed), recorded in the object's history and the audit trail, and takes effect on every server within seconds. Pass version (from get_config) to refuse the change if somebody else changed the object meanwhile; version -1 means it must not exist yet. Use validate_config first to check without changing."},
+		Description: "Administrators only. Create or replace one configuration object: the whole spec replaces the old one. The change is checked by the rules the configuration file is checked by (every problem is listed), recorded in the object's history and the audit log, and takes effect on every server within seconds. Pass version (from get_config) to refuse the change if somebody else changed the object meanwhile; version -1 means it must not exist yet. Use validate_config first to check without changing."},
 		mcpCallTimeout, putConfig)
 	addTool(srv, c, &mcp.Tool{Name: "delete_config", Annotations: changes("Delete a configuration object", true, true),
-		Description: "Administrators only. Delete one configuration object. It is kept and can be brought back with restore_config. Refused if something still depends on it (a pool a Flight uses, say) or if it would leave the configuration invalid."},
+		Description: "Administrators only. Delete one configuration object. It is kept and can be brought back with restore_config. Refused if something still depends on it (a pool a Repository uses, say) or if it would leave the configuration invalid."},
 		mcpCallTimeout, deleteConfig)
 	addTool(srv, c, &mcp.Tool{Name: "restore_config", Annotations: changes("Restore a configuration object", false, true),
 		Description: "Administrators only. Bring a deleted configuration object back as it was."},
@@ -52,8 +52,8 @@ func addConfigTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "apply_config", Annotations: changes("Apply several configuration changes", true, true),
 		Description: "Administrators only. Make several configuration changes together, all or none (what a wizard does): each is {kind, name, action (put, delete or restore), unit, spec, version}. Validate first with validate_config."},
 		mcpCallTimeout, applyConfig)
-	addTool(srv, c, &mcp.Tool{Name: "get_effective_config", Annotations: readOnly("Get a Flight's effective configuration"),
-		Description: "What applies to a Flight, setting by setting, and where each comes from (the Base, the Wing, a Squadron, the Flight)."},
+	addTool(srv, c, &mcp.Tool{Name: "get_effective_config", Annotations: readOnly("Get a Repository's effective configuration"),
+		Description: "What applies to a Repository, setting by setting, and where each comes from (the Organization, the Group, a Project, the Repository)."},
 		mcpCallTimeout, getEffectiveConfig)
 	addTool(srv, c, &mcp.Tool{Name: "export_config", Annotations: readOnly("Export the configuration"),
 		Description: "The whole configuration as YAML text, for backup, review or Git. import_config reads it back."},
@@ -65,7 +65,7 @@ func addConfigTools(srv *mcp.Server, c *mcpCall) {
 		Description: "The imports of configuration so far, the first start's import of the configuration file among them, with what each changed."},
 		mcpCallTimeout, listConfigImports)
 	addTool(srv, c, &mcp.Tool{Name: "check_repository", Annotations: changes("Check a Git repository", false, true),
-		Description: "Read a repository as the server would, keeping nothing: whether it can be reached, its branches and default branch, and whether a branch has a pipeline file. Use it before creating a Flight. The server contacts the address (an internal address or a path on the server is refused unless allowed), so this is audited and limited, and is not a read-only call."},
+		Description: "Read a repository as the server would, keeping nothing: whether it can be reached, its branches and default branch, and whether a branch has a pipeline file. Use it before creating a Repository. The server contacts the address (an internal address or a path on the server is refused unless allowed), so this is audited and limited, and is not a read-only call."},
 		mcpCallTimeout, checkRepository)
 	addTool(srv, c, &mcp.Tool{Name: "check_signin", Annotations: changes("Check sign-in settings", false, true),
 		Description: "Check sign-in answers (issuer, client_id, redirect_url, client_secret_env, groups, first administrators) against the identity provider and list every problem. The server contacts the address, so an address inside its own network is refused unless an administrator allowed the host; the call is audited and limited."},
@@ -84,7 +84,7 @@ type kindIn struct {
 
 type nameIn struct {
 	Kind string `json:"kind" jsonschema:"the kind, as for list_config"`
-	Name string `json:"name" jsonschema:"the object's name; the Base settings are named installation, the Wing default"`
+	Name string `json:"name" jsonschema:"the object's name; the Organization settings are named installation, the Group default"`
 }
 
 func needKind(k string) error {
@@ -128,7 +128,7 @@ func getConfig(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in nameI
 type putIn struct {
 	Kind          string `json:"kind" jsonschema:"the kind, as for list_config"`
 	Name          string `json:"name" jsonschema:"the object's name"`
-	Unit          string `json:"unit,omitempty" jsonschema:"the Squadron (unit) the object belongs to or is defined at; empty is the Wing"`
+	Unit          string `json:"unit,omitempty" jsonschema:"the Project (unit) the object belongs to or is defined at; empty is the Group"`
 	Spec          any    `json:"spec" jsonschema:"the object's settings, with the keys the configuration file uses (get_config shows an example)"`
 	Version       int64  `json:"version,omitempty" jsonschema:"the version you read; the change is refused if the object has moved on; -1 means it must not exist yet"`
 	Overwrite     bool   `json:"overwrite,omitempty" jsonschema:"replace the object whatever version it is at (the last writer wins); only when you mean to discard what somebody else may have changed. Without it, changing an object that exists needs version"`
@@ -186,7 +186,7 @@ type lifecycleIn struct {
 	Version       int64  `json:"version,omitempty" jsonschema:"the version you read with get_config; refused if the object has moved on. Required unless overwrite is true"`
 	Overwrite     bool   `json:"overwrite,omitempty" jsonschema:"act whatever version the object is at (the last writer wins)"`
 	Comment       string `json:"comment,omitempty" jsonschema:"why, for the history"`
-	ForceInUse    bool   `json:"force_in_use,omitempty" jsonschema:"delete even though active runs depend on it (Flight, environment, Ramp); recorded in the history and the audit trail"`
+	ForceInUse    bool   `json:"force_in_use,omitempty" jsonschema:"delete even though active runs depend on it (Repository, environment, runner pool); recorded in the history and the audit log"`
 	TakeOwnership bool   `json:"take_ownership,omitempty" jsonschema:"change an object that Terraform or Git manages, and become its owner; recorded"`
 }
 
@@ -263,7 +263,7 @@ type changeIn struct {
 	Action        string `json:"action,omitempty" jsonschema:"put (the default), delete or restore"`
 	ForceInUse    bool   `json:"force_in_use,omitempty" jsonschema:"for delete: even though active runs depend on the object"`
 	TakeOwnership bool   `json:"take_ownership,omitempty" jsonschema:"change an object that Terraform or Git manages, and become its owner; recorded"`
-	Unit          string `json:"unit,omitempty" jsonschema:"the Squadron (unit); empty is the Wing"`
+	Unit          string `json:"unit,omitempty" jsonschema:"the Project (unit); empty is the Group"`
 	Spec          any    `json:"spec,omitempty" jsonschema:"the settings, for put"`
 	Version       int64  `json:"version,omitempty" jsonschema:"the version expected; -1 means it must not exist yet"`
 	Comment       string `json:"comment,omitempty"`
@@ -282,13 +282,13 @@ func applyConfig(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in cha
 }
 
 type effectiveIn struct {
-	Project string `json:"project" jsonschema:"the Flight's name"`
+	Project string `json:"project" jsonschema:"the Repository's name"`
 }
 
 func getEffectiveConfig(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in effectiveIn) (obj, error) {
 	var out obj
 	if in.Project == "" {
-		return out, errors.New("say which Flight")
+		return out, errors.New("say which Repository")
 	}
 	err := c.apiJSON(ctx, "get_effective_config", http.MethodGet, apiPath("/api/v1/config/effective/%s", in.Project), nil, &out)
 	return out, err

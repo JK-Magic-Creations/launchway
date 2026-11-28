@@ -26,7 +26,7 @@ var LevelOrder = []string{LevelInstallation, LevelOrganization, LevelUnit, Level
 
 // DefaultWords are the words people read for the levels.
 var DefaultWords = map[string]string{
-	LevelInstallation: "Base", LevelOrganization: "Wing", LevelUnit: "Squadron", LevelProject: "Project", LevelFile: "repository file",
+	LevelInstallation: "Base", LevelOrganization: "Group", LevelUnit: "Project", LevelProject: "Project", LevelFile: "repository file",
 }
 
 // What the gate does with a finding it cannot compare.
@@ -106,7 +106,7 @@ func CheckKey(id string) string { return "check." + id }
 func KeyName(key string) string {
 	switch key {
 	case KeyOff:
-		return "the switch that turns Standing orders off"
+		return "the switch that turns policies off"
 	case KeyFailOn:
 		return "the severity that blocks"
 	case KeyRequireFix:
@@ -114,7 +114,7 @@ func KeyName(key string) string {
 	case KeyDefaultBranch:
 		return "what findings on the default branch do"
 	case KeyIncomplete:
-		return "what an Inspection that did not finish does"
+		return "what a security scan that did not finish does"
 	case KeyAllow:
 		return "the list of allowed licenses"
 	case KeyDeny:
@@ -182,7 +182,7 @@ func (s Settings) Problems(now time.Time, allowLocks bool) []string {
 		}
 	}
 	if s.Off != nil && *s.Off && len(strings.TrimSpace(s.OffReason)) < minReasonLen {
-		add("off: switching Standing orders off needs a reason of at least %d characters, so the next person knows why.", minReasonLen)
+		add("off: switching policies off needs a reason of at least %d characters, so the next person knows why.", minReasonLen)
 	}
 	if v := s.Gate.FailOn; v != "" {
 		switch v {

@@ -54,7 +54,7 @@ const noProject = "-"
 // Check does.
 func Compose(boot *config.Config, objs []engine.ConfigObject) (*config.Config, *Layout, error) {
 	c := Bootstrap(boot)
-	lay := &Layout{Levels: DefaultLevels, Terms: Terms{Set: TermSets[0], Overrides: map[string]string{}}, ProjectUnit: map[string]string{}, Units: []UnitView{}}
+	lay := &Layout{Levels: DefaultLevels, Terms: Terms{Overrides: map[string]string{}}, ProjectUnit: map[string]string{}, Units: []UnitView{}}
 	live := make([]engine.ConfigObject, 0, len(objs))
 	for _, o := range objs {
 		// Objects of a kind this version does not know were written by a

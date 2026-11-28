@@ -68,6 +68,6 @@ func (sb *Sandbox) Describe() string {
 
 // ErrUnsandboxed is why the host executor refuses a custom step.
 func errHostCannotSandbox(name string) error {
-	return fmt.Errorf("the custom step %s asks to run in a sandbox (no network unless it lists hosts, a read-only workspace, only the secrets it names), and the host executor runs steps as plain processes of the Station, which cannot enforce that. "+
+	return fmt.Errorf("the custom step %s asks to run in a sandbox (no network unless it lists hosts, a read-only workspace, only the secrets it names), and the host executor runs steps as plain processes of the runner, which cannot enforce that. "+
 		"Run it on a runner with the podman, docker or kubernetes executor, or let this runner run steps that are not sandboxed (the runner's allow_unsandboxed_steps setting)", name)
 }

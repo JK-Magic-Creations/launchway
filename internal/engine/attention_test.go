@@ -42,8 +42,8 @@ func TestAttentionSupersededRule(t *testing.T) {
 		{"same pull request is superseded", []AttentionRun{pr(1, RunFailed, 7, "ana", 1), pr(2, RunRunning, 7, "ana", 2)}, nil, 1},
 		{"someone else's feature branch does not matter", []AttentionRun{run(1, RunFailed, "feat-x", 1)}, nil, 0},
 		{"someone else's pull request does not matter", []AttentionRun{pr(1, RunFailed, 7, "bob", 1)}, nil, 0},
-		{"a canceled newer Sortie does not clear it", []AttentionRun{run(1, RunFailed, "main", 1), run(2, RunCanceled, "main", 2)}, []string{"failed:r1"}, 0},
-		{"manual re-run of the same Sortie running", []AttentionRun{run(1, RunFailed, "main", 1), func() AttentionRun { r := run(2, RunRunning, "main", 2); r.RerunOf = "r1"; return r }()}, nil, 1},
+		{"a canceled newer Flight does not clear it", []AttentionRun{run(1, RunFailed, "main", 1), run(2, RunCanceled, "main", 2)}, []string{"failed:r1"}, 0},
+		{"manual re-run of the same Flight running", []AttentionRun{run(1, RunFailed, "main", 1), func() AttentionRun { r := run(2, RunRunning, "main", 2); r.RerunOf = "r1"; return r }()}, nil, 1},
 		{"a draft is nobody's", []AttentionRun{func() AttentionRun { r := run(1, RunFailed, "main", 1); r.Event = "draft"; return r }()}, nil, 0},
 		{"three failures in a row say so", []AttentionRun{run(1, RunFailed, "main", 1), run(2, RunFailed, "main", 2), run(3, RunFailed, "main", 3)}, []string{"failed:r3"}, 0},
 	}
@@ -117,7 +117,7 @@ func TestAttentionStuckAndDecisions(t *testing.T) {
 	}
 	res = ComputeAttention(AttentionInput{Runs: append(runs, slow, q), Now: 140 * ms})
 	if len(res.Needs) != 2 {
-		t.Fatalf("a slow and a long-queued Sortie are stuck: %+v", res.Needs)
+		t.Fatalf("a slow and a long-queued Flight are stuck: %+v", res.Needs)
 	}
 	// A paused Sortie is waiting for a person, not stuck.
 	res = ComputeAttention(AttentionInput{Runs: append(runs, slow), Now: 400 * ms, Approvals: []Approval{{RunID: "r10", Project: "api", RunNumber: 10, StepID: "go"}}})

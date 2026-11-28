@@ -49,7 +49,7 @@ func (s *Store) AnsibleInputs(ctx context.Context, env string) (hostsParam, know
 		return "", "", err
 	}
 	if len(hosts) == 0 {
-		return "", "", fmt.Errorf("the Airfield %s has no fleet inventory", env)
+		return "", "", fmt.Errorf("the environment %s has no fleet inventory", env)
 	}
 	return AnsibleInputs(hosts)
 }

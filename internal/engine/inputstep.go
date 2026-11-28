@@ -57,7 +57,7 @@ func (e *Engine) Answer(runID, stepID string, who Decider, values map[string]str
 		// answer it unless the installation lets people approve their own runs. A step that names nobody may be
 		// answered by anyone who may operate the Flight, the starter included.
 		if def.Approvers.Restricts() && who.Actor == c.st.Trigger.Actor && !c.st.selfApproval(c.e) {
-			return fmt.Errorf("%w: %s started this Sortie, so someone else must answer %s", ErrForbidden, who.Actor, stepID)
+			return fmt.Errorf("%w: %s started this Flight, so someone else must answer %s", ErrForbidden, who.Actor, stepID)
 		}
 		answers, err := def.Answers(values)
 		if err != nil {
@@ -84,7 +84,7 @@ func (e *Engine) InputStep(runID, stepID string) (*pipeline.Step, error) {
 		return nil, err
 	}
 	if def == nil || !def.IsInput() {
-		return nil, fmt.Errorf("%w: %s is not an input step of this Sortie", ErrNotFound, stepID)
+		return nil, fmt.Errorf("%w: %s is not an input step of this Flight", ErrNotFound, stepID)
 	}
 	return def, nil
 }

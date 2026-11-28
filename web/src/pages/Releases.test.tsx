@@ -41,13 +41,13 @@ describe("releases", () => {
     expect(screen.getByRole("button", { name: "Bad signature" })).toBeTruthy();
   }, 20000);
 
-  it("shows a published release as fixed: no editing, its Cargo with checksums and where each came from", async () => {
+  it("shows a published release as fixed: no editing, its artifacts with checksums and where each came from", async () => {
     await open("/deployments/releases/shop-api/1.4.0");
     await screen.findByText(/never change/, {}, { timeout: 8000 });
     expect(screen.queryByRole("button", { name: /Edit the notes/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Publish$/ })).toBeNull();
     expect(screen.getByRole("link", { name: "shop-api-linux-amd64" })).toBeTruthy();
-    expect(screen.getAllByText(/Sortie #7 at 01234567, added by ann/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Flight #7 at 01234567, added by ann/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /^Withdraw$/ })).toBeTruthy();
   }, 20000);
 
@@ -87,7 +87,7 @@ describe("releases", () => {
     expect(screen.getByRole("button", { name: /Make it a candidate/ })).toBeTruthy();
   }, 20000);
 
-  it("offers each Airfield's promotion only where the server said it may, ", async () => {
+  it("offers each environment's promotion only where the server said it may, ", async () => {
     await open("/deployments/releases/matrix");
     expect((await screen.findAllByRole("button", { name: /Promote 1\.4\.0/ }, { timeout: 8000 })).length).toBe(1);
     expect(screen.getAllByRole("button", { name: /Promote 5\.1\.0/ }).length).toBeGreaterThan(0);

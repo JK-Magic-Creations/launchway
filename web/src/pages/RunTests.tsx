@@ -82,11 +82,11 @@ export function TestsTab({ run, version, step, onStep }: {
   return (
     <>
       <div className="dview chips" role="group" aria-label="How to read the results">
-        <button type="button" className={"chip" + (view === "debrief" ? " chip-on" : "")} aria-pressed={view === "debrief"} onClick={() => chooseView("debrief")}>Debrief</button>
+        <button type="button" className={"chip" + (view === "debrief" ? " chip-on" : "")} aria-pressed={view === "debrief"} onClick={() => chooseView("debrief")}>Test report</button>
         <button type="button" className={"chip" + (view === "results" ? " chip-on" : "")} aria-pressed={view === "results"} onClick={() => chooseView("results")}>All results</button>
       </div>
       {view === "debrief"
-        ? <Suspense fallback={<div className="loading">Loading the Debrief…</div>}><DebriefView runId={run.id} version={version} openCase={(id) => { chooseView("results"); openCase(id); }} /></Suspense>
+        ? <Suspense fallback={<div className="loading">Loading the test report…</div>}><DebriefView runId={run.id} version={version} openCase={(id) => { chooseView("results"); openCase(id); }} /></Suspense>
         : <TestsView run={run} tests={tests} version={version} step={step} onStep={onStep} openCase={openCase} />}
     </>
   );

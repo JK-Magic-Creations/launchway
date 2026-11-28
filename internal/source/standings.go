@@ -69,8 +69,8 @@ func (m *Manager) inspect(ctx context.Context, nr *engine.NewRun) {
 	}
 	q, note, err := h.i.Inspect(ctx, req, nr.Pipeline)
 	if err != nil {
-		m.log.Error("the Inspection could not be added to a run", "project", nr.Project, "sha", nr.Trigger.SHA, "err", err)
-		nr.Note = strings.TrimSpace(nr.Note + " The Inspection could not be added: " + err.Error())
+		m.log.Error("the security scan could not be added to a run", "project", nr.Project, "sha", nr.Trigger.SHA, "err", err)
+		nr.Note = strings.TrimSpace(nr.Note + " The security scan could not be added: " + err.Error())
 		return
 	}
 	nr.Pipeline = q

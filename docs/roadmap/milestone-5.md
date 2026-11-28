@@ -18,7 +18,7 @@ Milestone 5 connects code, dependencies, images and deployments in one graph kep
 
 - A new advisory arrives; Launchway lists the services affected and who owns each.
 - You search for a function across every repository you can see.
-- Automatic patching is switched on for one zone; a Maintenance arrives as a change, passes its tests and rolls out.
+- Automatic patching is switched on for one zone; a dependency updates arrives as a change, passes its tests and rolls out.
 - An agent asks which services use a library and gets an answer from the graph, not from reading files.
 
 ## How it fits together
@@ -59,7 +59,7 @@ One connected picture of code, dependencies, images and deployments.
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-The starting point already works: findings and components recorded for every Sortie. Components are recorded as bills of materials and findings are kept with the Sortie.
+The starting point already works: findings and components recorded for every Flight. Components are recorded as bills of materials and findings are kept with the Flight.
 
 [Read the documentation](../guide/security-findings.md)
 
@@ -69,7 +69,7 @@ The starting point already works: findings and components recorded for every Sor
 
 Link every deployed image back to its commit, its components and its findings, including on hosts Launchway only observes. On the main branch. The first slice is in: facts are keyed by image digest and by deployment, and one question can span repositories, packages, images and deployments (see the graph guide). Hosts Launchway only observes, and a continuous observer, are still to come.
 
-**Depends on:** Built-in Depot.
+**Depends on:** Built-in artifacts.
 
 [Area page](software-graph.md)
 
@@ -117,7 +117,7 @@ Each component, service and repository has an owner, and findings go to that own
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Search symbols and text across every repository, hosted or connected, filtered by what you may see. Results include pipelines, templates and steps. The search runs inside Launchway with no search cluster: an index step on a Station builds a compact index per repository and commit, kept in the blob store with its record in the database; the server narrows candidates with it and confirms every hit against the commit, so a result is never wrong about the text it shows. Exact text, regular expressions, file names and symbols, filtered by Squadron, repository, language, path and kind. It indexes the default branch, release tags and the commit each Airfield runs, so you can search the code that runs in prod. Rights are checked at query time; a repository you may not read is never opened or counted. Repositories pushed since their last index are searched live with the existing bounded search and marked so.
+Search symbols and text across every repository, hosted or connected, filtered by what you may see. Results include pipelines, templates and steps. The search runs inside Launchway with no search cluster: an index step on a runner builds a compact index per repository and commit, kept in the blob store with its record in the database; the server narrows candidates with it and confirms every hit against the commit, so a result is never wrong about the text it shows. Exact text, regular expressions, file names and symbols, filtered by Project, repository, language, path and kind. It indexes the default branch, release tags and the commit each environment runs, so you can search the code that runs in prod. Rights are checked at query time; a repository you may not read is never opened or counted. Repositories pushed since their last index are searched live with the existing bounded search and marked so.
 
 **Depends on:** Search inside a repository; One graph from code to hardware
 
@@ -127,7 +127,7 @@ Search symbols and text across every repository, hosted or connected, filtered b
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Definitions, references and call information, for people and for agents. Gives agents the context they need without sending whole repositories. An indexer step per language writes an open, language-neutral code index for a commit, stored as Cargo keyed by repository and commit. The code browser and the pull request show definitions, references and callers from it; where no index exists, search-based answers are shown and marked approximate. Symbols that cross repositories resolve through the graph's package nodes to the exact version a lock file names. A pull request lists the callers of each changed function in other repositories and which of them run in each Airfield. The Wingman reads the same answers through the agent endpoint, with every answer citing repository, commit and line.
+Definitions, references and call information, for people and for agents. Gives agents the context they need without sending whole repositories. An indexer step per language writes an open, language-neutral code index for a commit, stored as artifacts keyed by repository and commit. The code browser and the pull request show definitions, references and callers from it; where no index exists, search-based answers are shown and marked approximate. Symbols that cross repositories resolve through the graph's package nodes to the exact version a lock file names. A pull request lists the callers of each changed function in other repositories and which of them run in each environment. The assistant reads the same answers through the agent endpoint, with every answer citing repository, commit and line.
 
 **Depends on:** Code search across repositories
 
@@ -147,7 +147,7 @@ Answer AI questions from a graph of code and deployments instead of pasting file
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-From an advisory, see which deployed services and Airfields are affected and who owns them. The list becomes a set of proposed fixes. Built: for a package, the versions in use with known advisories, what uses each and the deployments that run them, on request, from the same vulnerability data Maintenance uses; impact from a repository, package, component, base image, machine or platform, grouped by owner. Not yet: started by a new advisory without anyone asking, and turned into a set of proposed fixes.
+From an advisory, see which deployed services and environments are affected and who owns them. The list becomes a set of proposed fixes. Built: for a package, the versions in use with known advisories, what uses each and the deployments that run them, on request, from the same vulnerability data dependency updates uses; impact from a repository, package, component, base image, machine or platform, grouped by owner. Not yet: started by a new advisory without anyone asking, and turned into a set of proposed fixes.
 
 **Depends on:** What is deployed where.
 
@@ -169,7 +169,7 @@ Patch as a normal change, with checks and a controlled rollout.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Flight launches, until Overwatch sees the fixed version healthy in every affected Airfield. The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and Overwatch has passed, in each Airfield where the vulnerable one ran. Production may require a person; a Hold stops the Launch and never the Return to base.
+Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Repository launches, until post-launch watch sees the fixed version healthy in every affected environment. The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Hold stops the Launch and never the roll back.
 
 **Depends on:** What is deployed where.
 
@@ -179,7 +179,7 @@ Off by default and turned on per zone: updates open as changes, pass tests and c
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Launchway finds outdated and vulnerable dependencies in a repository and proposes the updates as ordinary reviewable pull requests, so no outside update robot is needed. Available for Go modules, npm, Python manifests, container base images, and the workflow files a repository still carries. Known vulnerabilities are matched against OSV data (a mirror directory works offline), security fixes come first and are not held back, other versions wait three days after release, and a limit keeps a burst of pull requests from flooding the pipeline. Lock files are written by the ecosystem's own tool in a step container, never on the server. Launchway's own repository uses it. Coming, not available yet: Maven and Gradle, Cargo, .NET, Helm charts and Terraform providers; changelog excerpts in the pull request; settings edited in the web interface (today they are the repository's file and the levels' settings); automatic merging.
+Launchway finds outdated and vulnerable dependencies in a repository and proposes the updates as ordinary reviewable pull requests, so no outside update robot is needed. Available for Go modules, npm, Python manifests, container base images, and the workflow files a repository still carries. Known vulnerabilities are matched against OSV data (a mirror directory works offline), security fixes come first and are not held back, other versions wait three days after release, and a limit keeps a burst of pull requests from flooding the pipeline. Lock files are written by the ecosystem's own tool in a step container, never on the server. Launchway's own repository uses it. Coming, not available yet: Maven and Gradle, artifacts, .NET, Helm charts and Terraform providers; changelog excerpts in the pull request; settings edited in the web interface (today they are the repository's file and the levels' settings); automatic merging.
 
 **Depends on:** Pull requests on the built-in host.
 
@@ -191,7 +191,7 @@ Launchway finds outdated and vulnerable dependencies in a repository and propose
 
 When an update changes a dependency, the lock file is rebuilt in an isolated container and the result is verified before the pull request is opened. The container has no secrets and no route to your network, so an update cannot reach anything it should not.
 
-**Depends on:** Built-in Maintenance.
+**Depends on:** Built-in dependency updates.
 
 [Area page](software-graph.md)
 
@@ -241,7 +241,7 @@ Every link says where it was found, how sure Launchway is and offers the fix rig
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-When a library changes it is built and published first, and each application that uses it is built after, once, in order. Go, npm, Maven, Gradle, Python and base images first. Built: the rebuild set after a push, and triggers on results made from the graph, off until a Flight asks and each allowed by the Flight depended on. Not yet: starting the downstream builds by itself without those triggers, and batching (see Limits on build storms).
+When a library changes it is built and published first, and each application that uses it is built after, once, in order. Go, npm, Maven, Gradle, Python and base images first. Built: the rebuild set after a push, and triggers on results made from the graph, off until a Repository asks and each allowed by the Repository depended on. Not yet: starting the downstream builds by itself without those triggers, and batching (see Limits on build storms).
 
 [Read the documentation](../guide/software-graph.md) · [Area page](dependency-order.md)
 
@@ -273,7 +273,7 @@ Repositories are ordered providers first, cycles are shown with their path, and 
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A Formation is a release unit of applications, databases and configuration that are delivered together in the right order. No new kind of object: a Formation is a plan with members. Built: a Formation of releases of several Flights, promoted all or nothing to begin with, one after another, in an order you write or the graph's dependency order, with a report of what launched. Not yet: one Clearance, one watch and one way back for the whole Formation (see One go or no-go, one watch, one way back), and databases and configuration as members.
+A release group is a release unit of applications, databases and configuration that are delivered together in the right order. No new kind of object: a release group is a plan with members. Built: a release group of releases of several Repositories, promoted all or nothing to begin with, one after another, in an order you write or the graph's dependency order, with a report of what launched. Not yet: one Clearance, one watch and one way back for the whole release group (see One go or no-go, one watch, one way back), and databases and configuration as members.
 
 [Read the documentation](../guide/promoting-releases.md) · [Area page](dependency-order.md)
 
@@ -281,9 +281,9 @@ A Formation is a release unit of applications, databases and configuration that 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Formation has one decision, one timeline and one watch, and returns to the stable state in reverse order. If part of a Formation fails, the others return to the stable state. One Clearance card lists every member with its digest, its difference against what runs now, its Preflight verdict and the order of the way back; one Go covers the set of digests and is voided by a change to any member, and the person who gives it wrote none of the members. Members launch in graph order or the written order, a database change first and only its expand half. Each member keeps its own Overwatch and the Formation adds a joint proof, such as checkout success at the edge or contract tests between members; the Formation passes only when all pass. On a fail, members already launched return in reverse order, each taking its lock in that order, never blocked; the expand half of a database change stays and is named as safe for both versions. One Formation record links the member Launches, the Clearance, the joint verdict and the return.
+A release group has one decision, one timeline and one watch, and returns to the stable state in reverse order. If part of a release group fails, the others return to the stable state. One Clearance card lists every member with its digest, its difference against what runs now, its checks verdict and the order of the way back; one Go covers the set of digests and is voided by a change to any member, and the person who gives it wrote none of the members. Members launch in graph order or the written order, a database change first and only its expand half. Each member keeps its own post-launch watch and the release group adds a joint proof, such as checkout success at the edge or contract tests between members; the release group passes only when all pass. On a fail, members already launched return in reverse order, each taking its lock in that order, never blocked; the expand half of a database change stays and is named as safe for both versions. One release group record links the member Launches, the Clearance, the joint verdict and the return.
 
-**Depends on:** Formations: things that go together; Database first, then the application
+**Depends on:** Release groups: things that go together; Database first, then the application
 
 [Area page](dependency-order.md)
 
@@ -291,7 +291,7 @@ A Formation has one decision, one timeline and one watch, and returns to the sta
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Formation expands the database first, deploys services in dependency order and finishes the contract step later. Builds on database change delivery.
+A release group expands the database first, deploys services in dependency order and finishes the contract step later. Builds on database change delivery.
 
 [Area page](dependency-order.md)
 
@@ -307,7 +307,7 @@ One change that spans several repositories is tracked, tested and merged togethe
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Trunk-based, short-lived branches with pull requests, the long-lived develop-and-release flow, release branches, tag-based library releases, forks, pull-request promotion and monorepos each come as a Flight plan. Each says what it implies for branches, triggers, versions, Airfields and fixes.
+Trunk-based, short-lived branches with pull requests, the long-lived develop-and-release flow, release branches, tag-based library releases, forks, pull-request promotion and monorepos each come as a pipeline template. Each says what it implies for branches, triggers, versions, environments and fixes.
 
 [Area page](dependency-order.md)
 

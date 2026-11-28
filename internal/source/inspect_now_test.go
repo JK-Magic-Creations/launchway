@@ -16,7 +16,7 @@ type fakeInspector struct{ none bool }
 
 func (f fakeInspector) Inspect(_ context.Context, _ InspectRequest, p *pipeline.Pipeline) (*pipeline.Pipeline, string, error) {
 	if f.none {
-		return p, "Standing orders are switched off for this installation.", nil
+		return p, "Policies are switched off for this installation.", nil
 	}
 	q := p.Clone()
 	err := q.AppendSteps([]*pipeline.Step{

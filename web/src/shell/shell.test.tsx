@@ -17,9 +17,9 @@ const ctx = (m = me()) => ({ me: m, facts: NO_FACTS });
 describe("the do bar's search", () => {
   const items = doItems(ctx(), [project({ name: "shop-api", last_run: run({ status: "failed", number: 7, id: "run_7" }) }), project({ name: "shop-web" })]);
   it("offers the actions and wizards that exist, and nothing for a person who may not configure", () => {
-    expect(searchItems(items, "").map((i) => i.label)).toContain("Add a Flight");
+    expect(searchItems(items, "").map((i) => i.label)).toContain("Add a Repository");
     const viewer = doItems(ctx(me({ admin: false })), []);
-    expect(viewer.map((i) => i.label)).not.toContain("Add a Flight");
+    expect(viewer.map((i) => i.label)).not.toContain("Add a Repository");
     expect(viewer.map((i) => i.label)).toContain("Decide what is waiting");
   });
   it("finds a project by name and the failed run of one", () => {
@@ -29,7 +29,7 @@ describe("the do bar's search", () => {
     expect(items.some((i) => i.id === "why-shop-web")).toBe(false);
   });
   it("finds every page of every area, the soon pages marked", () => {
-    const hits = searchItems(items, "hold");
+    const hits = searchItems(items, "freeze");
     expect(hits[0]).toMatchObject({ href: "/changes/freezes" });
     expect(hits[0].label).toContain("(soon)");
   });
@@ -121,7 +121,7 @@ describe("the launcher", () => {
     render(<Launcher ctx={ctx()} onClose={() => {}} />);
     expect(screen.getByRole("dialog", { name: "All areas" })).toBeInTheDocument();
     for (const s of SECTIONS) expect(screen.getByText(s.promise)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Hold windows (soon)" })).toHaveAttribute("href", "/changes/freezes");
+    expect(screen.getByRole("link", { name: "Freeze windows (soon)" })).toHaveAttribute("href", "/changes/freezes");
   });
 });
 

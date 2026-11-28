@@ -282,7 +282,7 @@ func (b *dbuild) failures() error {
 	b.shown = counted
 	if len(b.shown) > o.MaxFailures {
 		b.shown = b.shown[:o.MaxFailures]
-		r.Notes = append(r.Notes, fmt.Sprintf("The Debrief shows the first %d of %d failing tests in full; the Tests tab lists them all.", o.MaxFailures, len(counted)))
+		r.Notes = append(r.Notes, fmt.Sprintf("The test report shows the first %d of %d failing tests in full; the Tests tab lists them all.", o.MaxFailures, len(counted)))
 	}
 	keys := make([]string, 0, len(b.shown))
 	for _, f := range b.shown {

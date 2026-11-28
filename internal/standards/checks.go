@@ -256,7 +256,7 @@ var checks = []Check{
 		Why:    "The operating system packages in an image are as much a part of what you ship as your own code.",
 		Detect: dockerfiles, Report: ReportFindings, Outputs: []string{".standing/image-scan.sarif"},
 		Default: Advise, Gates: true, Budget: 10 * time.Minute, Restricted: true, Fix: "dependency-bump",
-		Unavailable: "it needs the image a pipeline step built; the image step already scans what it builds, and Standing orders will take that over when the Flight plans call the Inspection",
+		Unavailable: "it needs the image a pipeline step built; the image step already scans what it builds, and policies will take that over when the pipeline templates call the security scan",
 	},
 }
 

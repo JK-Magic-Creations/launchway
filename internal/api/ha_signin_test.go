@@ -89,6 +89,6 @@ func TestSignInAcrossServers(t *testing.T) {
 	// Both servers wrote to the same audit trail.
 	entries := a.auditEntries(t)
 	if len(entries) < 6 {
-		t.Fatalf("audit trail %+v", entries)
+		t.Fatalf("audit log %+v", entries)
 	}
 }

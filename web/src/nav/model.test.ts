@@ -6,7 +6,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({ ...NO_FACTS, ...over });
 
 describe("sections", () => {
   it("has the eleven areas, in the order of a change's journey", () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(["Tower", "Code", "Work", "Pipelines", "Depot", "Launches", "Radar", "Changes", "Activity", "Library", "Settings"]);
+    expect(SECTIONS.map((s) => s.label)).toEqual(["Home", "Code", "Work", "Pipelines", "Artifacts", "Launches", "Monitoring", "Changes", "Activity", "Library", "Settings"]);
   });
   it("groups them: Home, then build, then run and watch, then elsewhere", () => {
     expect(SECTIONS.map((s) => s.group)).toEqual([0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
@@ -112,7 +112,7 @@ describe("old addresses", () => {
     expect(redirectFor("/components")).toBe("/depot/components");
     expect(redirectFor("/policy/")).toBe("/settings/rules");
   });
-  it("keeps every old Images address working: it is the Depot now", () => {
+  it("keeps every old Images address working: it is the artifacts now", () => {
     expect(redirectFor("/images")).toBe("/depot");
     expect(redirectFor("/images/", "?q=app")).toBe("/depot?q=app");
     expect(redirectFor("/images/components", "?name=x")).toBe("/depot/components?name=x");
@@ -121,12 +121,12 @@ describe("old addresses", () => {
     expect(redirectFor("/images/digest/sha256:ab")).toBe("/depot/digest/sha256:ab");
     expect(redirectFor("/images/charts")).toBe("/depot/charts");
   });
-  it("makes the Depot one area with its sections as tabs, and a trail for each page", () => {
+  it("makes the artifacts one area with its sections as tabs, and a trail for each page", () => {
     expect(sectionOf("/depot/store")).toBe("images");
     expect(tabOn("/depot/components")).toBe("components");
     expect(tabOn("/depot/store/shop")).toBe("store");
     expect(section("images").tabs.map((t) => t.label)).toEqual(["Images", "Components", "Built-in store"]);
-    expect(breadcrumbs("/depot/store/shop").map((c) => c.label)).toEqual(["Depot", "Built-in store", "shop"]);
+    expect(breadcrumbs("/depot/store/shop").map((c) => c.label)).toEqual(["Artifacts", "Built-in store", "shop"]);
     expect(breadcrumbs("/depot/digest/sha256:abcdef").map((c) => c.href)).toEqual(["/depot", "/depot", undefined]);
   });
   it("leaves current addresses alone", () => {
@@ -144,11 +144,11 @@ describe("titles", () => {
     expect(pageTitle("/projects/shop-api")).toBe("shop-api · Launchway");
     expect(pageTitle("/nope")).toBe("Launchway");
   });
-  it("reads Sorties, the Sortie, then Launch on a Launch page, and the Sortie alone otherwise", () => {
+  it("reads Flights, the Flight, then Launch on a Launch page, and the Flight alone otherwise", () => {
     history.replaceState(null, "", "/runs/run_abcdef123?launch=dep_1&tab=logs");
-    expect(breadcrumbs("/runs/run_abcdef123").map((c) => c.label)).toEqual(["Activity", "Sorties", "Sortie run_abcd", "Launch"]);
+    expect(breadcrumbs("/runs/run_abcdef123").map((c) => c.label)).toEqual(["Activity", "Flights", "Flight run_abcd", "Launch"]);
     expect(breadcrumbs("/runs/run_abcdef123")[2].href).toBe("/runs/run_abcdef123");
     history.replaceState(null, "", "/runs/run_abcdef123");
-    expect(breadcrumbs("/runs/run_abcdef123").map((c) => c.label)).toEqual(["Activity", "Sorties", "Sortie run_abcd"]);
+    expect(breadcrumbs("/runs/run_abcdef123").map((c) => c.label)).toEqual(["Activity", "Flights", "Flight run_abcd"]);
   });
 });

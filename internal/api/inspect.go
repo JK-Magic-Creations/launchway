@@ -179,7 +179,7 @@ func (s *Server) inspectTreeH(w http.ResponseWriter, r *http.Request) {
 	}
 	var ans inspect.Answer
 	if err := json.Unmarshal(raw, &ans); err != nil || ans.Tree == nil {
-		writeErr(w, http.StatusBadGateway, "the launch Station's answer could not be read")
+		writeErr(w, http.StatusBadGateway, "the launch runner's answer could not be read")
 		return
 	}
 	v := TreeView{Tree: ans.Tree, Actions: ans.Actions, Run: t.RunID, Deployment: t.Deployment, Project: t.Project, Environment: t.Environment,
@@ -222,7 +222,7 @@ func (s *Server) inspectManifestH(w http.ResponseWriter, r *http.Request) {
 	}
 	var ans inspect.Answer
 	if err := json.Unmarshal(raw, &ans); err != nil {
-		writeErr(w, http.StatusBadGateway, "the launch Station's answer could not be read")
+		writeErr(w, http.StatusBadGateway, "the launch runner's answer could not be read")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": obj, "yaml": ans.Text})
@@ -269,7 +269,7 @@ func (s *Server) inspectLogsH(w http.ResponseWriter, r *http.Request) {
 	}
 	var ans inspect.Answer
 	if err := json.Unmarshal(raw, &ans); err != nil {
-		writeErr(w, http.StatusBadGateway, "the launch Station's answer could not be read")
+		writeErr(w, http.StatusBadGateway, "the launch runner's answer could not be read")
 		return
 	}
 	if ans.Lines == nil {
@@ -395,7 +395,7 @@ func (s *Server) inspectControlH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Reason == "" {
-		writeErr(w, http.StatusBadRequest, "say why: a control action needs a reason, which is kept in the Logbook")
+		writeErr(w, http.StatusBadRequest, "say why: a control action needs a reason, which is kept in the audit log")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), askTimeout+5*time.Second)
@@ -407,7 +407,7 @@ func (s *Server) inspectControlH(w http.ResponseWriter, r *http.Request) {
 	}
 	var ans inspect.Answer
 	if err := json.Unmarshal(raw, &ans); err != nil {
-		writeErr(w, http.StatusBadGateway, "the launch Station's answer could not be read")
+		writeErr(w, http.StatusBadGateway, "the launch runner's answer could not be read")
 		return
 	}
 	code := http.StatusOK

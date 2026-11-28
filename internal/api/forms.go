@@ -150,7 +150,7 @@ func identityOf(ctx context.Context) *identity {
 func (s *Server) gitSource(kind string) pipeline.SourceFunc {
 	return func(ctx context.Context, q pipeline.SourceQuery) ([]pipeline.Option, error) {
 		if s.Projects == nil {
-			return nil, fmt.Errorf("no Flights are configured")
+			return nil, fmt.Errorf("no Repositories are configured")
 		}
 		refs, err := s.Projects.Refs(ctx, q.Scope)
 		if err != nil {
@@ -170,7 +170,7 @@ func (s *Server) gitSource(kind string) pipeline.SourceFunc {
 
 func (s *Server) depotImages(ctx context.Context, q pipeline.SourceQuery) ([]pipeline.Option, error) {
 	if s.Registry == nil || s.Registry.Svc == nil {
-		return nil, fmt.Errorf("the Depot is off on this server")
+		return nil, fmt.Errorf("the artifacts is off on this server")
 	}
 	repos, err := s.Registry.Svc.ListRepositories(ctx, q.Scope, nil)
 	if err != nil {
@@ -185,7 +185,7 @@ func (s *Server) depotImages(ctx context.Context, q pipeline.SourceQuery) ([]pip
 
 func (s *Server) depotTags(ctx context.Context, q pipeline.SourceQuery) ([]pipeline.Option, error) {
 	if s.Registry == nil || s.Registry.Svc == nil {
-		return nil, fmt.Errorf("the Depot is off on this server")
+		return nil, fmt.Errorf("the artifacts is off on this server")
 	}
 	// Only the repositories of this project: the form was allowed for the project, not for the whole Depot.
 	repos, err := s.Registry.Svc.ListRepositories(ctx, q.Scope, nil)
@@ -198,7 +198,7 @@ func (s *Server) depotTags(ctx context.Context, q pipeline.SourceQuery) ([]pipel
 		found = found || repo.Name == image
 	}
 	if !found {
-		return nil, fmt.Errorf("%q is not a repository of this Flight's Depot", clip(image, 60))
+		return nil, fmt.Errorf("%q is not a repository of this Repository's artifacts", clip(image, 60))
 	}
 	images, err := s.Registry.Svc.Images(ctx, image)
 	if err != nil {
@@ -296,7 +296,7 @@ func (s *Server) lookupSource(ref, key string) pipeline.SourceFunc {
 	return func(ctx context.Context, q pipeline.SourceQuery) ([]pipeline.Option, error) {
 		id := identityOf(ctx)
 		if id == nil || !s.authorize(id, auth.Operate, q.Scope) {
-			return nil, fmt.Errorf("%w: "+"this list is made by a step that runs code; you need the operator role on this Flight to see it", pipeline.ErrRefused)
+			return nil, fmt.Errorf("%w: "+"this list is made by a step that runs code; you need the operator role on this Repository to see it", pipeline.ErrRefused)
 		}
 		step := q.Params["step"]
 		pl, err := s.Projects.FormPipeline(ctx, q.Scope, ref, key)
@@ -335,7 +335,7 @@ func (s *Server) lookupSource(ref, key string) pipeline.SourceFunc {
 			switch {
 			case flight >= maxLookupsPerFlight:
 				f.mu.Unlock()
-				return nil, fmt.Errorf("%w: "+"too many lists of this Flight are being prepared; try again in a moment", pipeline.ErrRefused)
+				return nil, fmt.Errorf("%w: "+"too many lists of this Repository are being prepared; try again in a moment", pipeline.ErrRefused)
 			case person >= maxLookupsPerPerson, now.Sub(f.lastStart[id.User]) < lookupEvery:
 				f.mu.Unlock()
 				return nil, pipeline.ErrPreparing // asked again at once; the form tries again

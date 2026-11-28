@@ -41,7 +41,7 @@ so that a person can write the steps.
    `launchway validate` is not written. Old files are left exactly as they are.
 4. **Fix what needs a person.** Create the secrets it names (names only: the importer never reads a value), name an image where it
    used the default, rewrite the lines marked `NEEDS A PERSON`. In the web interface the same steps are a wizard: **Import an existing pipeline**
-   on a new or empty Flight, with the old and the new text side by side, and a pull request at the end.
+   on a new or empty Repository, with the old and the new text side by side, and a pull request at the end.
 5. **Run old and new side by side.** See below.
 6. **Switch.** Turn delivery on, then retire the old files.
 
@@ -51,7 +51,7 @@ A dry import (`--dry`, or the switch in the wizard) marks every step that delive
 deploys, or targets an environment) as not yet enabled. The pipeline gets one input, `enable_delivery`, which is `false` by default; every
 delivering step is written with `when: { input: enable_delivery }`, so it is skipped. Builds, tests, scans and reports run as they would.
 
-Commit the pipeline next to the old files. Every push now starts a Sortie in Launchway while the old system keeps doing what it did. Compare
+Commit the pipeline next to the old files. Every push now starts a Flight in Launchway while the old system keeps doing what it did. Compare
 what each side says about the same commit: which steps passed, how long they took, which tests failed, what the reports hold. Differences are
 the findings you have not dealt with yet, or a command that behaves differently in a container image from the old machine.
 
@@ -66,7 +66,7 @@ and delete the old files. To go back, set it to `false` again.
 - **Needs a person.** It was not converted. The finding gives the reason and the next step. Where a step could not be converted, the proposal contains a
   line that prints `NEEDS A PERSON` and fails, so that a half-converted pipeline never passes by accident.
 
-Secrets and variables are recorded by name only. Where a script reads a secret, the proposal asks a Station's secret store for it by that name; you create
+Secrets and variables are recorded by name only. Where a script reads a secret, the proposal asks a runner's secret store for it by that name; you create
 the secret there. Where a job is plainly the standard test job of a language (setup of the toolchain and one standard test command), the proposal uses the
 built-in template for it, which also records test and coverage reports; the finding says so.
 
@@ -103,7 +103,7 @@ Where it lives: a file with a pipeline { ... } block at the top (its name usuall
 | matrix { axes { axis } } | The matrix became for_each; each axis is also an environment variable of the same name | Nothing. |
 | sh and echo | Commands carry over | Nothing. |
 | dir and withEnv | The directory and the variables wrap the commands inside | Nothing. |
-| archiveArtifacts | The files became cargo of the step | Nothing. |
+| archiveArtifacts | The files became artifacts of the step | Nothing. |
 | junit | The test results became a tests report of the step | Nothing. |
 | checkout scm | Launchway checks the repository out before the first step | Nothing. |
 
@@ -111,9 +111,9 @@ Where it lives: a file with a pipeline { ... } block at the top (its name usuall
 
 | In the old file | What the importer does | What you do |
 |---|---|---|
-| agent any, agent none | No agent label is carried: Launchway runs each step in a container image on a Station it chooses | Name the image the steps need |
-| agent { label '...' } | The agent label … is not carried: Launchway chooses the Station by its own configuration | Name the image the step needs, or use the runner key of the step to pick a Station |
-| environment { NAME = credentials('id') } and withCredentials | The credential … is read by name from a secret store, as the variable …; no value was copied. If it was a user name and password, the old system also set a _USR and a _PSW variable, which are not set here | Create the secret (or one for the user name and one for the password) in the Station's store |
+| agent any, agent none | No agent label is carried: Launchway runs each step in a container image on a runner it chooses | Name the image the steps need |
+| agent { label '...' } | The agent label … is not carried: Launchway chooses the runner by its own configuration | Name the image the step needs, or use the runner key of the step to pick a runner |
+| environment { NAME = credentials('id') } and withCredentials | The credential … is read by name from a secret store, as the variable …; no value was copied. If it was a user name and password, the old system also set a _USR and a _PSW variable, which are not set here | Create the secret (or one for the user name and one for the password) in the runner's store |
 | options { timeout(...) } and a timeout step | The time limit applies to each step of the job, instead of to the whole pipeline or the block it wrapped | Check the limit is long enough for one step |
 | options { retry(n) } and a retry step | The step is retried as a whole, not just the block it wrapped | Check that running the whole step again is safe |
 | `buildDiscarder`, timestamps, ansiColor | The option … is not carried: log retention is the server's policy and logs are timestamped by default | Nothing |
@@ -136,9 +136,9 @@ Where it lives: a file with a pipeline { ... } block at the top (its name usuall
 | tools { maven '...', jdk '...' } | The tools … are installations named in the old server's settings | Choose an image that has them (for example a maven or JDK image) and set it on the step |
 | when { expression { ... } }, not, equals, environment | The condition `…` is program code or a negation, which Launchway does not run, so the step always runs | Write the test as a when: filter, or inside the script |
 | post { changed, fixed, regression, unstable, aborted } | The post condition … compares with earlier runs or the unstable state, which has no equivalent | Write the step by hand if it still matters |
-| bat and powershell | Windows commands cannot run in a Linux container image | Rewrite the command for sh, or run it on a Station that runs Windows |
+| bat and powershell | Windows commands cannot run in a Linux container image | Rewrite the command for sh, or run it on a runner that runs Windows |
 | script { ... } (Groovy code) | The block is Groovy code, which is not run here; its text is kept as a comment in the script | Rewrite it as shell commands |
-| stash and unstash | Passing files between stages with stash is not carried | Keep the files as cargo of the first step (artifacts) and fetch them in the next |
+| stash and unstash | Passing files between stages with stash is not carried | Keep the files as artifacts of the first step and fetch them in the next |
 | A step from a plug-in | The step … comes from a plug-in that Launchway does not know | Replace it with the command it runs, or ask a person to decide |
 | Other Groovy expressions in strings | The expression `…` is Groovy code and was left as written, so the command will not run as it is | Replace it with a shell expression or an input |
 
@@ -168,7 +168,7 @@ Where it lives: .github/workflows/*.yml, and the same layout in a self-hosted fo
 | working-directory on a step | The directory change wraps that step's commands | Nothing. |
 | actions/checkout | Launchway checks the repository out before the first step | Nothing. |
 | setup-go, setup-node, setup-python, setup-java, setup-dotnet, setup-ruby | The toolchain version became the image of the step (…) | Nothing. |
-| actions/upload-artifact | The files became cargo (artifacts) of the step; retention-days became retain | Nothing. |
+| actions/upload-artifact | The files became artifacts of the step; retention-days became retain | Nothing. |
 | actions/download-artifact | The download became a fetch of the step that keeps the artifact | Nothing. |
 
 ### Hosted workflow files: Converts with a difference
@@ -176,13 +176,13 @@ Where it lives: .github/workflows/*.yml, and the same layout in a self-hosted fo
 | In the old file | What the importer does | What you do |
 |---|---|---|
 | on: pull_request | Pull requests run at the pull request's head commit, filtered by the branch they target; the event types (opened, synchronize, ...) are not carried, because a run starts when a pull request opens or its head moves | Nothing, unless you relied on the other types (labeled, closed): use a webhook trigger for those |
-| A dispatch input of type environment | The input … was written as a plain text input, but it no longer lists the old system's environments | Make it a choice input listing your Airfields (environments) if the pipeline should offer them |
+| A dispatch input of type environment | The input … was written as a plain text input, but it no longer lists the old system's environments | Make it a choice input listing your environments (environments) if the pipeline should offer them |
 | branches-ignore, tags-ignore, paths-ignore on push or negated patterns | Launchway cannot exclude branches or tags by pattern, so … was not carried; path exclusions use paths_ignore, which cannot be combined with paths | List the branches or tags that should run instead of the ones that should not |
 | concurrency with cancel-in-progress | Cancelling older runs became supersede: true, which cancels older runs of the same branch, not runs that share the group name | Check that cancelling by branch is what the old group name meant |
 | permissions (token scopes) | Token scopes are not carried: a Launchway step holds no repository token unless it is given a secret | If a step pushes, comments or releases, give it a named secret and use it in the script |
 | defaults.run (working-directory, shell) | The default working directory was applied to each command; the default shell is not carried because steps run with sh -e | Check the commands run under sh, or use an image with bash |
-| runs-on (a hosted runner label) | The runner label … is not carried (this holds for every job that names it): Launchway chooses the Station by its own configuration and runs steps in a container image | Name the image the job needs; to pick a Station use the runner key of the step |
-| environment (deployment target and its protection rules) | The job deploys to the environment …, so it is marked as delivering. The reviewers and wait timers set on that environment in the old system were not read | Add an approval step before it, or protect the Airfield; see the approvals guide |
+| runs-on (a hosted runner label) | The runner label … is not carried (this holds for every job that names it): Launchway chooses the runner by its own configuration and runs steps in a container image | Name the image the job needs; to pick a runner use the runner key of the step |
+| environment (deployment target and its protection rules) | The job deploys to the environment …, so it is marked as delivering. The reviewers and wait timers set on that environment in the old system were not read | Add an approval step before it, or protect the environment; see the approvals guide |
 | services (containers beside the job) | The service … runs beside the step, but it is reached at localhost, not by its service name | Change the host name your tests use from the service name to localhost |
 | shell: bash, sh | The commands run with sh -e, not … | Check the script for bash-only syntax |
 | $GITHUB_OUTPUT | The file for step outputs was replaced by $LAUNCHWAY_OUTPUTS; later steps of the same job cannot read it, only steps that need this one | Read values in other steps as $LAUNCHWAY_NEEDS_&lt;STEP&gt;_&lt;NAME&gt; |
@@ -193,7 +193,7 @@ Where it lives: .github/workflows/*.yml, and the same layout in a self-hosted fo
 | A setup action reading the version from a file or a range | The version is written into the image tag (…) instead of being read from a file at run time | Update the tag when the file changes, or keep the image tag in a pipeline variable |
 | actions/cache, cache/restore, cache/save | The cache for … is kept by Launchway between runs, keyed by the files named in the key; where entries can be read follows Launchway's rules for branches and pull requests | Check the key files and paths |
 | docker/build-push-action | The image build became an image step, which scans and records provenance as well; it pushes to Launchway's built-in registry, not the registry named in the old file | Check the tags, and name another registry in the step if you push elsewhere |
-| `docker/setup-buildx-action`, docker/setup-qemu-action | Not needed: image steps build with the Station's builder, and platforms are a setting of the image step | Nothing |
+| `docker/setup-buildx-action`, docker/setup-qemu-action | Not needed: image steps build with the runner's builder, and platforms are a setting of the image step | Nothing |
 | A third-party action with a known command | The step runs the third-party program …; the command … does the same job and was written in its place | Make sure the command is installed in the step's image |
 
 ### Hosted workflow files: Needs a person
@@ -203,10 +203,10 @@ Where it lives: .github/workflows/*.yml, and the same layout in a self-hosted fo
 | on: pull_request_target | This trigger runs with secrets against code from a pull request. Launchway does not run untrusted pull request code with secrets | Decide what must run on a pull request from a fork; see the pull request trust guide, then add a pull_request trigger by hand |
 | Other events (release, issues, workflow_run, workflow_call, merge_group, ...) | The event … starts the old workflow but has no trigger in the pipeline file | Use a webhook trigger or a result trigger (see the triggers guide), or start the pipeline by hand |
 | concurrency without cancelling (runs take turns) | The old file made runs wait for each other; the pipeline file was written without a rule for that | Add a lane to the pipeline (see the pipeline reference, Lane) if runs must not overlap |
-| runs-on a Windows or macOS machine | The job asks for …, and Launchway steps run in Linux container images | Run it on a Station with that operating system, or drop it from the pipeline |
+| runs-on a Windows or macOS machine | The job asks for …, and Launchway steps run in Linux container images | Run it on a runner with that operating system, or drop it from the pipeline |
 | if: with any other expression | The condition `…` is an expression, and Launchway has no expression language, so the job now always runs | Express it as a when: filter (branch, tag, event, changed, input) or move the test into the script |
 | Job outputs | The job passes values to later jobs through outputs: (…), which has no direct form | Write name=value lines to the file in $LAUNCHWAY_OUTPUTS and read $LAUNCHWAY_NEEDS_&lt;STEP&gt;_&lt;NAME&gt; in the later job |
-| container options, volumes, ports, credentials | The container settings … were not carried | Set what you need in the step's container: env, cpu, memory; registry credentials belong in the Station's configuration |
+| container options, volumes, ports, credentials | The container settings … were not carried | Set what you need in the step's container: env, cpu, memory; registry credentials belong in the runner's configuration |
 | matrix include entries that add extra values | An include entry adds the values … to existing combinations, which Launchway cannot express | Write the extra values into the commands, or add the combination as a whole entry with every key |
 | A matrix built from an expression (fromJSON) | The matrix is made at run time by an expression, which Launchway does not evaluate | Write the lists in the file, or make a list input and loop over it |
 | A job that calls a reusable workflow (uses:) | The job calls the workflow …, which holds the real steps | Import that workflow file as well and copy its steps here, or write a template (see libraries) |
@@ -219,7 +219,7 @@ Where it lives: .github/workflows/*.yml, and the same layout in a self-hosted fo
 | secrets.GITHUB_TOKEN | The old system made a token for each run, and Launchway does not | Create an access token for the repository and give it to the step as a named secret |
 | Two setup actions in one job | The job sets up … as well as another toolchain, and a Launchway step runs in one image | Use an image that has both, or split the job in two steps |
 | A cache of a directory outside the workspace | The cache path … is outside the workspace, and Launchway keeps only paths below it | Make the tool use a directory below the workspace and cache that |
-| docker/login-action | A registry login for … is not copied: Launchway logs in to registries from the Station's configuration | Add the registry and its credentials to the Station's image settings (names of secrets only in the pipeline) |
+| docker/login-action | A registry login for … is not copied: Launchway logs in to registries from the runner's configuration | Add the registry and its credentials to the runner's image settings (names of secrets only in the pipeline) |
 | docker/metadata-action | Tags and labels worked out by this step were not carried | Write the tags on the image step: a commit tag with {run: sha}, a fixed tag, or a version from an input |
 | Any other action | This step runs a third-party program (…) that Launchway does not know | Replace it with the command it runs or one of the built-in templates (launchway templates list), or ask a person to decide |
 
@@ -239,7 +239,7 @@ Where it lives: a config.yml in a dot-directory at the top of the repository. Im
 | executors and executor: references | The named executor was read and its image and variables written into the job | Nothing. |
 | run (command, name, environment, working_directory) | Commands carry over; environment and working_directory wrap that command | Nothing. |
 | checkout | Launchway checks the repository out before the first step | Nothing. |
-| store_artifacts and store_test_results | The files became cargo of the step; test results became a tests report | Nothing. |
+| store_artifacts and store_test_results | The files became artifacts of the step; test results became a tests report | Nothing. |
 | A command defined in the file (commands:) | The command's steps were written into the job at the place it was called | Nothing. |
 | environment on a job | Variables carry over as the environment of the step | Nothing. |
 | filters with branches only and ignore (plain names) | The branch names became a when: filter | Nothing. |
@@ -254,8 +254,8 @@ Where it lives: a config.yml in a dot-directory at the top of the repository. Im
 | docker (the other images are services) | The image … runs as a service beside the step, reached at localhost, not by its name | Change the host name your tests use to localhost |
 | resource_class | The machine size … is not carried | Set cpu and memory on the step's container if the job needs them |
 | restore_cache and save_cache | The cache for … is kept by Launchway between runs; the key's &#123;&#123; checksum "file" &#125;&#125; became a file list, and other parts of the key were dropped | Check the key files and paths |
-| persist_to_workspace and attach_workspace | Files passed to later jobs became cargo that those jobs fetch, kept under the name …, instead of a shared workspace | Check the paths the later jobs read |
-| setup_remote_docker | Not needed: image steps build with the Station's builder | Replace docker build and docker push in the script with an image step |
+| persist_to_workspace and attach_workspace | Files passed to later jobs became artifacts that those jobs fetch, kept under the name …, instead of a shared workspace | Check the paths the later jobs read |
+| setup_remote_docker | Not needed: image steps build with the runner's builder | Replace docker build and docker push in the script with an image step |
 | parallelism | The job became a loop of … members, and the old index and total variables are set as environment variables | Check how the tests are split between members |
 | working_directory on a job | The job's directory … is written as a directory change for each command; the old default was a path in the home directory | Check relative paths |
 
@@ -263,7 +263,7 @@ Where it lives: a config.yml in a dot-directory at the top of the repository. Im
 
 | In the old file | What the importer does | What you do |
 |---|---|---|
-| machine, macos, windows executors | The job runs on …, and Launchway steps run in Linux container images | Choose an image, or run it on a Station of that kind |
+| machine, macos, windows executors | The job runs on …, and Launchway steps run in Linux container images | Choose an image, or run it on a runner of that kind |
 | run with when: on_fail or always, background, no_output_timeout | The step setting … is not carried | Move the command to a step of its own with an upstream condition, or add // true and a timeout in the script |
 | A cache of a directory outside the workspace | The cache path … is outside the workspace, and Launchway keeps only paths below it | Make the tool use a directory below the workspace and cache that |
 | A command or job with parameters | The parameter … is filled in when the old system runs the job, and is left as written | Write the values in place, or use run inputs |
@@ -298,7 +298,7 @@ Where it lives: a file named .*-ci.yml at the top of the repository. Import it w
 | parallel: matrix | The matrix became for_each; each key is also an environment variable | Nothing. |
 | extends, YAML anchors, merge keys and !reference | Templates, anchors and references were resolved and written out in full | Nothing. |
 | include: local | The included file … was read and merged | Nothing. |
-| artifacts (paths, name, expire_in, when) | The files became cargo of the step, and jobs that need this one fetch them | Nothing. |
+| artifacts (paths, name, expire_in, when) | The files became artifacts of the step, and jobs that need this one fetch them | Nothing. |
 | artifacts:reports junit and coverage_report | Test and coverage reports became reports of the step | Nothing. |
 
 ### Stage-based pipeline file: Converts with a difference
@@ -314,9 +314,9 @@ Where it lives: a file named .*-ci.yml at the top of the repository. Import it w
 | parallel: N | The job became a loop of … members; the script gets CI_NODE_INDEX and CI_NODE_TOTAL as variables, as before | Check the numbering (it starts at 1 in both) |
 | cache (paths, key, key:files) | The cache for … is kept between runs by Launchway under its own rules for branches and pull requests | Check the key files and paths |
 | cache with untracked, policy or fallback keys | The cache setting … was not carried; Launchway restores before and saves after every successful step | Nothing, unless a pull-only cache mattered |
-| environment (name, url, action, on_stop) | The job deploys to the environment …, so it is marked as delivering; protection and review rules of the old environment were not read | Add an approval, or protect the Airfield |
+| environment (name, url, action, on_stop) | The job deploys to the environment …, so it is marked as delivering; protection and review rules of the old environment were not read | Add an approval, or protect the environment |
 | workflow:rules | Pipeline-level rules decide when a pipeline starts; the triggers below were written from the jobs' own rules, or as every branch and tag push | Check the on: section |
-| tags (runner tags) | Runner tags … are not carried; Launchway chooses the Station by its own configuration | Use the runner key of the step to pick a Station |
+| tags (runner tags) | Runner tags … are not carried; Launchway chooses the runner by its own configuration | Use the runner key of the step to pick a runner |
 
 ### Stage-based pipeline file: Needs a person
 
@@ -332,10 +332,10 @@ Where it lives: a file named .*-ci.yml at the top of the repository. Import it w
 | parallel: matrix with several entries | Several matrix entries each make their own combinations, which one loop cannot hold | Write one step for each entry |
 | include: remote, project, template, component | The include … is not in these files and is never fetched here | Copy its content into the repository and add it to the files you import, or write a template |
 | artifacts with exclude, expose_as, untracked, other reports | The artifact setting … is not carried | Convert scanner reports to SARIF and list them under reports: findings |
-| environment action: stop | A job that stops an environment has no equivalent step kind | Use a Return to base step, or run the clean-up by hand |
+| environment action: stop | A job that stops an environment has no equivalent step kind | Use a roll back step, or run the clean-up by hand |
 | trigger (child and downstream pipelines) | The job starts another pipeline, which has no equivalent in a pipeline file | Import the other pipeline, or start it with a webhook |
 | coverage (a regular expression on the log) | Reading a coverage number from the log is not carried | Write a coverage report file and list it under reports: coverage |
-| secrets (from a vault) | The job reads secrets … from a vault by a provider block, which Launchway does not run | Create the secrets in the Station's store and name them under the step's secrets |
+| secrets (from a vault) | The job reads secrets … from a vault by a provider block, which Launchway does not run | Create the secrets in the runner's store and name them under the step's secrets |
 | resource_group | Jobs that must not run at the same time (…) are not carried | Add a lane to the pipeline if whole runs must take turns |
 | Any other job keyword | The keyword … is not carried | Check what it did in the old file and write it by hand |
 
@@ -359,7 +359,7 @@ Where it lives: a file named *-pipelines.yml at the top of the repository. Impor
 | script, bash | Commands carry over; workingDirectory and env wrap that step's commands | Nothing. |
 | checkout | Launchway checks the repository out before the first step | Nothing. |
 | NodeTool, UsePythonVersion, GoTool and similar version tasks | The version became the step's image (…) | Nothing. |
-| PublishBuildArtifacts, PublishPipelineArtifact, publish, download | The files became cargo of the step, and a download became a fetch | Nothing. |
+| PublishBuildArtifacts, PublishPipelineArtifact, publish, download | The files became artifacts of the step, and a download became a fetch | Nothing. |
 | PublishTestResults, PublishCodeCoverageResults | Test and coverage results became reports of the step | Nothing. |
 | continueOnError and timeoutInMinutes | On a job, they carried over as on_failure: continue and a time limit; on a step they are not carried | Nothing. |
 
@@ -370,13 +370,13 @@ Where it lives: a file named *-pipelines.yml at the top of the repository. Impor
 | trigger exclude lists and batch | Launchway cannot exclude branches or tags by pattern, so … was not carried; path exclusions use paths_ignore | List the branches or tags that should run instead of the ones that should not |
 | No trigger section | The old system runs on every branch when a file has no trigger section, so every branch push was written as a trigger | Narrow the branches if you do not want that |
 | pr | Pull requests run at their head commit, filtered by the branch they target; pr: none turns them off, and autoCancel and drafts are not carried | Check the branch list |
-| pool (vmImage, name) | The pool … is not carried: Launchway chooses the Station by its own configuration and runs steps in a container image | Name the image the job needs |
+| pool (vmImage, name) | The pool … is not carried: Launchway chooses the runner by its own configuration and runs steps in a container image | Name the image the job needs |
 | container and services (container resources) | The container … became the step's image or a service; services are reached at localhost, not by their resource name | Change the host name your tests use to localhost |
 | $(Build.SourceVersion), $(Build.BuildId) and other predefined variables | The variable … was replaced by … | Check the value reads the same where you use it |
 | $(name) of a variable that is not in the file | The script reads …, which is not set in the file; it was probably a secret variable set in the old system, so it was read by name from a secret store | Create the secret in Launchway (names only), or set the variable if it is not a secret |
 | Cache task | The cache for … is kept by Launchway between runs; the key's file names became a file list, and other parts of the key were dropped | Check the key files and paths |
 | Docker task (build, push, buildAndPush) | The image build became an image step; it pushes to Launchway's built-in registry, not the service connection the old file named | Check the tags, and name another registry in the step if you push elsewhere |
-| deployment jobs with an environment and runOnce | The deployment to environment … became an ordinary step marked as delivering; approvals and checks set on the environment in the old system were not read | Add an approval step or protect the Airfield |
+| deployment jobs with an environment and runOnce | The deployment to environment … became an ordinary step marked as delivering; approvals and checks set on the environment in the old system were not read | Add an approval step or protect the environment |
 
 ### Tasks-and-stages pipeline file: Needs a person
 
@@ -401,9 +401,9 @@ These notes come from the writer that makes the Launchway file, whatever the sou
 |---|---|---|
 | A job that is the standard job of a language | Step … uses the built-in template launchway/… instead of your own commands: it runs the standard commands and also records test and coverage reports | Compare its log with the old job's. To keep your own commands, write the step by hand (the wizard has a switch) or use the template's test_command setting |
 | A job with no image | The steps … name no container image, so they run in … instead of a hosted runner's machine image, which has many tools installed | Name an image that has the tools the commands need (set image: on the step), or install them in the script |
-| A secret used by name | Secret … is read from the Station's secret store %q by name, instead of from the old system's own storage; no value was copied | Create the secret in the store under this name (names only here; the value is never in these files) |
+| A secret used by name | Secret … is read from the runner's secret store %q by name, instead of from the old system's own storage; no value was copied | Create the secret in the store under this name (names only here; the value is never in these files) |
 | A step that delivers, in a dry import | Step … delivers (…) and is switched off by the dry import: it is skipped until the input enable_delivery is true | Compare results with the old system first, then set the default of the input enable_delivery to true |
-| Pushing an image | Step … pushes the image to repository … of Launchway's built-in registry instead of the registry the old file named | To push elsewhere, name a registry your Stations list in the step's tags (registry:) |
+| Pushing an image | Step … pushes the image to repository … of Launchway's built-in registry instead of the registry the old file named | To push elsewhere, name a registry your runners list in the step's tags (registry:) |
 | A script that uses bash features | Step … runs with sh -e in Launchway but the old file used bash features, so a line may fail instead of running as before | Use an image that has bash and write bash -c '...' around the script, or rewrite the lines for sh |
 | A matrix value Launchway cannot loop over | The matrix key … has a name or a value that Launchway's loops do not allow (letters, digits and . _ + - only), so the job is written without it | Rename the value, or write one step for each combination |
 | A dependency on a job that was not found | The job needs …, which is not in the files that were read (needed by …) | Add the file that defines it, or remove the dependency |

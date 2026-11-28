@@ -2,7 +2,7 @@
 #
 #   scan: { uses: launchway/iac-scan }
 template: iac-scan
-description: "Maneuver: misconfiguration scan of infrastructure code with trivy config; SARIF findings"
+description: "Step template: misconfiguration scan of infrastructure code with trivy config; SARIF findings"
 params:
   image: { type: string, default: "docker.io/aquasec/trivy:0.58.1", description: "An image with trivy, pinned" }
   severity: { type: string, default: "HIGH,CRITICAL", description: "The severities reported" }

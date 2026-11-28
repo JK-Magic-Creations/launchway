@@ -140,7 +140,7 @@ func TestAutoscalerFollowsTheLoad(t *testing.T) {
 	src.set("default", Load{Queued: 6, Busy: 2})
 	step(time.Second)
 	if got := api.replicas["ci/deployments/stations"]; got != 8 {
-		t.Fatalf("after the burst: %d Stations, want 8 (busy + queued)", got)
+		t.Fatalf("after the burst: %d runners, want 8 (busy + queued)", got)
 	}
 	src.set("default", Load{Queued: 0, Busy: 3})
 	step(time.Minute)
@@ -149,7 +149,7 @@ func TestAutoscalerFollowsTheLoad(t *testing.T) {
 	}
 	step(6 * time.Minute)
 	if got := api.replicas["ci/deployments/stations"]; got != 3 {
-		t.Fatalf("after the window: %d, want 3 (the busy Stations)", got)
+		t.Fatalf("after the window: %d, want 3 (the busy runners)", got)
 	}
 	src.set("default", Load{})
 	step(6 * time.Minute)
@@ -170,7 +170,7 @@ func TestRestartDoesNotScaleDownAtOnce(t *testing.T) {
 	a.now = func() time.Time { return clock }
 	a.Tick(context.Background())
 	if got := api.replicas["ci/deployments/stations"]; got != 9 {
-		t.Fatalf("a fresh server removed Stations at once: %d", got)
+		t.Fatalf("a fresh server removed runners at once: %d", got)
 	}
 	clock = clock.Add(6 * time.Minute)
 	a.Tick(context.Background())

@@ -5,7 +5,7 @@ import { diagnose, logTail } from "./diagnose";
 import { setTerms, resetTerms } from "../terms";
 import { afterEach, beforeEach } from "vitest";
 // These tests are about behavior and read the plain words: the plain business set. The themed words have their own tests (themed.test.tsx).
-beforeEach(() => setTerms({ set: "business" }));
+beforeEach(() => setTerms({}));
 afterEach(() => resetTerms());
 
 const dep = (over: Partial<DeploymentView> = {}): DeploymentView => ({
@@ -49,7 +49,7 @@ describe("diagnose", () => {
   });
   it("says no runner serves the target when nothing observes it", () => {
     const d = diagnose(dep({ phase: "unobserved", observer: undefined }), undefined, undefined, 1);
-    expect(d.headline).toContain("No deploy runner serves target argocd/x");
+    expect(d.headline).toContain("No launch runner serves target argocd/x");
   });
   it("reports drift of a deployed application", () => {
     const d = diagnose(dep({ verdict: "deployed", phase: "healthy" }), { deployment: "d1", observed_at: 5, observed_by: "r", drift: "out_of_sync" }, undefined, 9);

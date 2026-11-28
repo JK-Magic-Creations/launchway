@@ -25,7 +25,7 @@ func (s *Server) envRefusal(id *identity, project, env string) string {
 	if id.limit(s.cur().Policy.RoleOnEnvironment(id.User, id.Groups, project, env), project) >= auth.Operator {
 		return ""
 	}
-	return fmt.Sprintf("you need the operator role on %s in Airfield %s to do this", project, env)
+	return fmt.Sprintf("you need the operator role on %s in environment %s to do this", project, env)
 }
 
 // deploymentAccess checks the caller's role on a deployment's environment;
@@ -67,7 +67,7 @@ func (s *Server) command(action string) http.HandlerFunc {
 			return
 		}
 		if action == "promote-full" && strings.TrimSpace(in.Comment) == "" {
-			writeErr(w, http.StatusBadRequest, "promote full skips the remaining steps and checks of the rollout: say why in the comment, which is kept in the Logbook")
+			writeErr(w, http.StatusBadRequest, "promote full skips the remaining steps and checks of the rollout: say why in the comment, which is kept in the audit log")
 			return
 		}
 		cmd, err := s.Engine.RequestCommand(engine.CommandRequest{Run: r.PathValue("id"), Deployment: dep, Action: action,

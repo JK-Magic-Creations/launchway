@@ -17,14 +17,14 @@ func TestDecide(t *testing.T) {
 		{"below the minimum comes up", 0, 0, 0, 2, 10, 2, 2, 0, 0},
 		{"quiet but inside the window: hold", 0, 1, 7, 2, 10, 7, 7, 0, 0},
 		{"quiet for the window: down to the minimum", 0, 0, 7, 2, 10, 2, 2, 0, 0},
-		{"down stops at the busy Stations", 0, 5, 9, 2, 10, 3, 5, 0, 0},
+		{"down stops at the busy runners", 0, 5, 9, 2, 10, 3, 5, 0, 0},
 		{"down follows the peak, not the dip", 1, 1, 8, 2, 10, 5, 5, 0, 0},
 		{"above the maximum comes down to it", 0, 0, 14, 2, 10, 14, 10, 0, 0},
-		{"above the maximum keeps busy Stations", 0, 12, 14, 2, 10, 2, 12, 0, 0},
+		{"above the maximum keeps busy runners", 0, 12, 14, 2, 10, 2, 12, 0, 0},
 		{"min equals max", 9, 1, 3, 3, 3, 3, 3, 0, 0},
 		{"exactly enough", 2, 3, 5, 2, 10, 5, 5, 0, 0},
 		{"waiting steps are divided by the concurrency", 8, 1, 1, 1, 10, 5, 5, 2, 2},
-		{"busy Stations with free slots take the waiting steps", 2, 3, 3, 1, 10, 3, 3, 3, 2},
+		{"busy runners with free slots take the waiting steps", 2, 3, 3, 1, 10, 3, 3, 3, 2},
 		{"concurrency rounds up", 3, 0, 1, 1, 10, 2, 2, 0, 2},
 	}
 	for _, c := range cases {

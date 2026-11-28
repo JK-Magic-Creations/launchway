@@ -98,7 +98,7 @@ func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
 	if hook != nil {
 		var err error
 		if secret, err = hook.Secret.Read(); err != nil {
-			s.Log.Error("reading a Flight's Git webhook secret", "project", name, "err", err)
+			s.Log.Error("reading a Repository's Git webhook secret", "project", name, "err", err)
 			hook = nil
 		}
 	}
@@ -139,7 +139,7 @@ func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Projects.PollNow(name)
 	s.record(&engine.AuditEntry{At: s.Now().UnixMilli(), User: who, Source: s.clientAddr(r), RequestID: reqID(r), Action: "webhook.git", Project: name,
-		Target: clip(delivery, maxTarget), Outcome: "ok", Detail: "event " + clip(event, 60) + ": polling the Flight now"})
+		Target: clip(delivery, maxTarget), Outcome: "ok", Detail: "event " + clip(event, 60) + ": polling the Repository now"})
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "polling"})
 }
 

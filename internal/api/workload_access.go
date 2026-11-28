@@ -174,7 +174,7 @@ func (s *Server) askAnswer(w http.ResponseWriter, r *http.Request, t engine.Insp
 	}
 	var ans inspect.Answer
 	if err := json.Unmarshal(raw, &ans); err != nil {
-		writeErr(w, http.StatusBadGateway, "the launch Station's answer could not be read")
+		writeErr(w, http.StatusBadGateway, "the launch runner's answer could not be read")
 		return nil, false
 	}
 	return &ans, true
@@ -234,7 +234,7 @@ func (s *Server) openSessionH(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	if auth.IsProduction(t.Target, s.envProtected(t.Environment)) && in.Reason == "" {
-		writeErr(w, http.StatusBadRequest, "say why: a session on a production Airfield needs a reason, which is kept in the Logbook")
+		writeErr(w, http.StatusBadRequest, "say why: a session on a production environment needs a reason, which is kept in the audit log")
 		return
 	}
 	if in.Pod == "" {
@@ -352,7 +352,7 @@ func startDetail(sid string, in sessionIn, req inspect.SessionRequest, airfield 
 	if len(req.Command) > 0 {
 		what += " command " + strings.Join(req.Command, " ")
 	}
-	return fmt.Sprintf("session %s: %s in Airfield %s; read-only %t; recorded %t; reason: %s", sid, what, airfield, req.ReadOnly, record, in.Reason)
+	return fmt.Sprintf("session %s: %s in environment %s; read-only %t; recorded %t; reason: %s", sid, what, airfield, req.ReadOnly, record, in.Reason)
 }
 
 // finishSession ends a session if it has not ended, and writes its end in

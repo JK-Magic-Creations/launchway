@@ -153,7 +153,7 @@ func (s *Store) CreateAgent(ctx context.Context, c Caller, in NewAgent) (*Agent,
 		return nil, "", invalid("an agent names the projects it may work in; there is no default of all of them")
 	}
 	if slices.Contains(projects, "*") && in.Scope.Kind != ScopeInstallation {
-		return nil, "", invalid("only an agent registered at Base may work in every project")
+		return nil, "", invalid("only an agent registered at Organization may work in every project")
 	}
 	types, err := checkNames("types", in.Types, 10)
 	if err != nil {

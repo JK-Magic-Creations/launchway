@@ -55,7 +55,7 @@ Usage:
   launchway runner   --server URL --token T     run a {runner} with the shared token (no identity)
   launchway run      [--file F] [--executor E]  run this directory's pipeline on this machine
                      [-i name=value ...]
-  launchway validate [file] [--project P]       check a pipeline file (with --project, the server checks it for that Flight too)
+  launchway validate [file] [--project P]       check a pipeline file (with --project, the server checks it for that Repository too)
   launchway init     [--write] [--force]         propose the pipeline file for this repository from what it holds
   launchway import   pipeline [--from FORMAT|auto] [--dir .] [--write] [--report FILE]  turn the pipeline files of another system into a Launchway pipeline, with a report of what needs a person
   launchway graph    [file]                     print a pipeline's graph as JSON; or ask the software graph (launchway graph impact|order|where|needs|spec ...)
@@ -67,7 +67,7 @@ Usage:
   launchway approvals list|approve|reject       approvals waiting for a decision, and deciding them
   launchway notifications [--limit N]           the log of notifications sent, retried or failed
   launchway deployments options|rollback|review  send a service back after a deployment succeeded ({rollback}); review {emergency_rollbacks}
-  launchway release list|show|next|create|publish|promote|...  releases: version, notes, assets, promotion across Airfields, freezes, the report
+  launchway release list|show|next|create|publish|promote|...  releases: version, notes, assets, promotion across environments, freezes, the report
   launchway rollout  status|tree|manifest|logs|pause|resume|restart|scale|promote|abort ...  look into a delivery and steer it
   launchway pods     logs|events|describe ...      the pods of a delivery
   launchway exec     RUN DEPLOYMENT --pod P        a shell (or --debug IMAGE: a debug container) in a pod, if granted
@@ -86,23 +86,23 @@ Usage:
   launchway encryption init|status|rotate|rewrap     the root key and encryption at rest (launchway encryption, for more)
   launchway config   list|get|set|create|delete|restore|history|export|import|apply ...
                                                 configuration kept in the database (launchway config, for more)
-  launchway pipelines <Flight> [--ref B]        the pipeline files of a Flight's repository, and their problems
+  launchway pipelines <Repository> [--ref B]        the pipeline files of a Repository's repository, and their problems
   launchway projects|libraries|environments|policies|runner-pools|role-bindings|policy-sources|units|secret-stores ...
                                                 the same commands for one kind of object
   launchway run-limits get|set                         the longest run timeout a pipeline may ask for
   launchway debrief  show|summary|export <run-id>   the report of a run's tests: read it, or export it as html, pdf, json or junit
-  launchway insights [--flight F|--squadron S]    {run} success, duration, holding pattern time, slowest and flakiest steps, tests, delivery measures
-  launchway tests    flaky|timings|split <Flight>   flaky tests, typical durations, and a balanced split of tests for N shards
+  launchway insights [--flight F|--squadron S]    {run} success, duration, queue time, slowest and flakiest steps, tests, delivery measures
+  launchway tests    flaky|timings|split <Repository>   flaky tests, typical durations, and a balanced split of tests for N shards
   launchway caches   list|delete|policy         build caches: what is kept, deleting, how much is kept
   launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
-  launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
+  launchway audit    export|verify               the audit log as NDJSON, and a check of its hash chain
   launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
   launchway toggles list|get|create|set|rules|history|revert|keys|safeguards|plan|apply  feature toggles: roll a feature out to a share of users without a deployment
   launchway events   list|show|replay            what reached the server and what was decided about it; start one again
   launchway event-sources list|create|change|delete|test   incoming webhook sources: a signed address that starts a run
-  launchway squadrons list|create|show|candidates|add-flight|move|organize   Squadrons (folders of Flights): make, fill, move, organize
-  launchway run-triggers list|create|delete|allow|allowed|revoke   start a run when another Flight's run or launch ends
-  launchway standards show|set|explain|coverage|profile  the Standing orders every repository has: checks, gates, settings by level
+  launchway squadrons list|create|show|candidates|add-flight|move|organize   Projects (folders of Repositories): make, fill, move, organize
+  launchway run-triggers list|create|delete|allow|allowed|revoke   start a run when another Repository's run or launch ends
+  launchway standards show|set|explain|coverage|profile  the policies every repository has: checks, gates, settings by level
   launchway findings list|show|accept|reopen|export|inspect  what the checks found: the backlog, decisions, a run's verdict
   launchway state    list|show|versions|lock|unlock|pull|push|rollback   built-in Terraform/OpenTofu state
   launchway configuration overview|report|rerun-failed   Ansible and plan reports, drift, hosts to run again
@@ -113,7 +113,7 @@ Usage:
   launchway repos    list|get|create|update|delete|deploy-keys|hooks|protected-branches|protected-tags|download|settings   hosted Git repositories (installation setting forge.hosting)
   launchway repos    connection|import|import-all|verify|mirror  bring repositories in from other servers, keep them in step
   launchway pr       list|view|create|checkout|diff|comment|review|merge|close|reopen|edit|revert|apply|settings|rules   pull requests and code review on hosted repositories
-  launchway fleet    probe|run                  deliver a deploy step's fleet: block to hosts over SSH, from a Station
+  launchway fleet    probe|run                  deliver a deploy step's fleet: block to hosts over SSH, from a runner
   launchway deps     list|check|update|ignore   what a repository depends on, what is newer or vulnerable
   launchway updates  preview|run|settings   Launchway's own dependency updates, proposed as pull requests
   launchway work     items|board|sprints|milestones|agents ...   work tracking: items, boards, sprints, roadmap, agents
@@ -122,11 +122,11 @@ Usage:
   launchway signing  keys|verify|installation-key     your signing keys, and whether commits and tags are verified
   launchway inbox    list|count|read|done             your one inbox: notices, work entries, pull requests waiting on you
   launchway notices  prefs|set|watch|quiet|digest|mail how and when you are told, by e-mail or in the inbox
-  launchway attention [--json]                          what needs you: the Tower's rule, for a script or an agent
+  launchway attention [--json]                          what needs you: the home's rule, for a script or an agent
   launchway organize list|folder|move|label|export|import     folders, labels and layouts shared by level
   launchway recent [--limit N] [--clear|--pause|--resume]   what you opened and did lately (yours alone)
   launchway steps    list|get                   the custom steps of the server's libraries: what each takes, gives and may do, and who uses it
-  launchway step     new|test|validate          custom steps: write one in Go, Python, TypeScript or shell, run it as a Station would, check it
+  launchway step     new|test|validate          custom steps: write one in Go, Python, TypeScript or shell, run it as a runner would, check it
   launchway version
 
 The pipeline file defaults to .launchway/pipeline.yaml. runner and run take
@@ -394,7 +394,7 @@ func cmdServer(args []string) error {
 		tokenAt = "LAUNCHWAY_RUNNER_TOKEN"
 	}
 	signIn := signInBanner(cfg, authOpts != nil)
-	fmt.Fprintf(os.Stderr, "\n  Launchway %s is listening on %s (%s)\n  %d Flight(s), data in %s, %s\n  Station token for other machines: %s\n\n",
+	fmt.Fprintf(os.Stderr, "\n  Launchway %s is listening on %s (%s)\n  %d Repository(s), data in %s, %s\n  runner token for other machines: %s\n\n",
 		version, listening(ln.Addr()), signIn, len(projects), cfg.Data, describeDatabase(cfg.DatabaseAddr()), tokenAt)
 
 	<-ctx.Done()
@@ -427,7 +427,7 @@ func shutdown(hs *http.Server, srv *api.Server, drain time.Duration, stopRunner 
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := hs.Shutdown(ctx); err != nil {
-		return fmt.Errorf("requests still in flight after %s were cut off: %w", shutdownTimeout, err)
+		return fmt.Errorf("requests still in progress after %s were cut off: %w", shutdownTimeout, err)
 	}
 	return nil
 }
@@ -534,12 +534,12 @@ type runnerOptions struct {
 // the --config file, then the defaults.
 func runnerArgs(args []string) (*runnerOptions, error) {
 	fs := flag.NewFlagSet("runner", flag.ContinueOnError)
-	cfgPath := fs.String("config", "", "YAML file of Station settings, the same as runner: in the server's configuration plus server, name and data")
+	cfgPath := fs.String("config", "", "YAML file of runner settings, the same as runner: in the server's configuration plus server, name and data")
 	server := fs.String("server", "", "server URL (or LAUNCHWAY_SERVER)")
-	token := fs.String("token", "", "the shared Station token or a deploy pool's (or LAUNCHWAY_RUNNER_TOKEN)")
-	join := fs.String("join", "", "a join token, to enrol this Station once and get an identity of its own (or LAUNCHWAY_JOIN)")
-	labels := fs.String("labels", "", "labels this Station has, separated by commas, such as arm64,gpu")
-	name := fs.String("name", "", "a name for this Station (default: the host name)")
+	token := fs.String("token", "", "the shared runner token or a deploy pool's (or LAUNCHWAY_RUNNER_TOKEN)")
+	join := fs.String("join", "", "a join token, to enrol this runner once and get an identity of its own (or LAUNCHWAY_JOIN)")
+	labels := fs.String("labels", "", "labels this runner has, separated by commas, such as arm64,gpu")
+	name := fs.String("name", "", "a name for this runner (default: the host name)")
 	data := fs.String("data", "", "directory for workspaces (default launchway-runner)")
 	conc := fs.Int("concurrency", 0, "steps to run at once (default 2)")
 	exe := fs.String("executor", "", "auto (the default), container, podman, docker, host or kubernetes")
@@ -609,7 +609,7 @@ func cmdRunner(args []string) error {
 	}
 	reportLimits, err := o.Reports.Limits()
 	if err != nil {
-		return fmt.Errorf("settings of the Station: %w", err)
+		return fmt.Errorf("settings of the runner: %w", err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -631,7 +631,7 @@ func cmdRunner(args []string) error {
 	if _, host := ex.(*executor.Host); host && ident != nil && o.Executor != "host" {
 		// An enrolled runner runs other people's code: never on the host
 		// without being told to.
-		return errors.New("no Podman or Docker was found, and an enrolled Station does not fall back to running steps directly on this host; install one, or choose executor: host explicitly")
+		return errors.New("no Podman or Docker was found, and an enrolled runner does not fall back to running steps directly on this host; install one, or choose executor: host explicitly")
 	}
 	if err := checkExecutor(ctx, ex); err != nil {
 		return err
@@ -729,7 +729,7 @@ func cmdRun(args []string) error {
 	exe := fs.String("executor", "auto", "auto, container, podman, docker, host or kubernetes")
 	k8s := k8sFlags(fs)
 	secretsConfig := secretsFlag(fs)
-	imagesConfig := fs.String("images-config", "", "a file with the Station's images: section (builders and registries), for image steps")
+	imagesConfig := fs.String("images-config", "", "a file with the runner's images: section (builders and registries), for image steps")
 	unsandboxed := fs.Bool("allow-unsandboxed-steps", false, "let the host executor run custom steps although it cannot enforce their sandbox (no network, a read-only workspace)")
 	var given multi
 	fs.Var(&given, "i", "an input value, name=value; once for each input (the others take their defaults)")
@@ -770,7 +770,7 @@ func cmdRun(args []string) error {
 		for _, s := range p.Steps {
 			if s.IsImage() {
 				return fmt.Errorf("step %s builds an image: give the builders and registries to use with --images-config FILE "+
-					"(an images: section, as in a Station's configuration)", s.ID)
+					"(an images: section, as in a runner's configuration)", s.ID)
 			}
 		}
 	}
@@ -940,7 +940,7 @@ func setProxy(srv *api.Server, cfg *config.Config, log *slog.Logger) error {
 		return err
 	}
 	if cfg.Server.TrustProxy && len(ranges) == 0 {
-		log.Warn("server.trust_proxy is on without server.trusted_proxies, so the forwarding headers (and with them the client address that token source-address limits and the Logbook use) are believed from every address that reaches this server. Set server.trusted_proxies to the address ranges of your proxies, for example `server: {trusted_proxies: [10.0.0.0/8]}` (Helm: server.trustedProxies); the older trust_proxy then no longer widens it")
+		log.Warn("server.trust_proxy is on without server.trusted_proxies, so the forwarding headers (and with them the client address that token source-address limits and the audit log use) are believed from every address that reaches this server. Set server.trusted_proxies to the address ranges of your proxies, for example `server: {trusted_proxies: [10.0.0.0/8]}` (Helm: server.trustedProxies); the older trust_proxy then no longer widens it")
 	}
 	srv.TrustedProxies, srv.ClientAddrHeader = ranges, cfg.Server.ClientAddressHeader
 	srv.AdminTokenMakesServiceTokens = cfg.Auth.Tokens.ServiceAccountsFromTokens

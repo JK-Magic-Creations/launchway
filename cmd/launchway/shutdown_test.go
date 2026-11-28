@@ -113,13 +113,13 @@ func TestShutdownDrainsGracefully(t *testing.T) {
 	time.Sleep(300 * time.Millisecond) // the server is now waiting for the slow request
 	select {
 	case err := <-done:
-		t.Fatalf("shutdown finished with a request in flight: %v", err)
+		t.Fatalf("shutdown finished with a request in progress: %v", err)
 	default:
 	}
 	sendBody.Write([]byte("  a: {image: x, run: a}\n"))
 	sendBody.Close()
 	if code := <-slow; code != 200 {
-		t.Fatalf("the request in flight got %d", code)
+		t.Fatalf("the request in progress got %d", code)
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)

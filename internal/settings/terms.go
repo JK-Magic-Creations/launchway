@@ -6,43 +6,42 @@ import (
 	"strings"
 )
 
-// Terms are the words Launchway shows for its own concepts: a chosen set and
-// the single words an installation renamed. They are display labels only. API
+// Terms are the words Launchway shows for its own concepts: the
+// single words an installation renamed. They are display labels only. API
 // paths, JSON fields, pipeline keys, CLI commands, configuration kind names,
 // audit actions and database columns keep their plain forms, so nothing a
 // script depends on is ever a label.
 //
-// The two built-in sets (aviation, the default, and business) and every word
-// live in ONE table, vocabulary.go; the web app receives it in the overview and
+// Every word lives in ONE table, vocabulary.go; the web app receives it in the overview and
 // the command line and the sentences the server builds read it through Words.
 type Terms struct {
-	// Set is "aviation" (the default, also when empty) or "business".
-	Set string `yaml:"set" json:"set"`
+	// Set is no longer used: there is one set of words. The values "aviation" and
+	// "business" an older configuration file holds are accepted and ignored.
+	Set string `yaml:"set,omitempty" json:"set,omitempty"`
 	// Overrides rename single terms: the key is a term (see TermKeys), the
 	// value its new singular label. A key followed by _plural renames the
 	// plural, for the words that have one.
 	Overrides map[string]string `yaml:"overrides" json:"overrides"`
 }
 
-// TermSets are the built-in sets, the first being the default.
-var TermSets = []string{"aviation", "business"}
+// legacyTermSets are the values of the retired terms.set setting, accepted and ignored.
+var legacyTermSets = []string{"aviation", "business"}
 
-// termLevels are the four level words of each set, singular and plural, read from the vocabulary table.
-func termLevels(set string) Levels {
-	lv := func(key string) LevelName {
+// termLevels are the four level words, from the table.
+func termLevels() Levels {
+	l := func(key string) LevelName {
 		w, _ := VocabularyWord(key)
-		f := w.forms(set)
-		return LevelName{f.One, f.plural()}
+		return LevelName{Singular: w.Word.One, Plural: w.Word.plural()}
 	}
-	return Levels{Installation: lv("installation"), Organisation: lv("organization"), Unit: lv("unit"), Project: lv("project")}
+	return Levels{Installation: l("installation"), Organisation: l("organization"), Unit: l("unit"), Project: l("project")}
 }
 
 // maxTermLen is the longest label.
 const maxTermLen = 40
 
 func (t Terms) check() error {
-	if t.Set != "" && !slices.Contains(TermSets, t.Set) {
-		return fmt.Errorf("terms.set %q: one of %s", t.Set, strings.Join(TermSets, ", "))
+	if t.Set != "" && !slices.Contains(legacyTermSets, t.Set) {
+		return fmt.Errorf("terms.set %q: no longer used (there is one set of words); remove it", t.Set)
 	}
 	for k, v := range t.Overrides {
 		base := strings.TrimSuffix(k, "_plural")
@@ -57,13 +56,9 @@ func (t Terms) check() error {
 }
 
 // levelsFor resolves the level names: a legacy levels entry the installation
-// set, else the override, else the chosen set's word.
+// set, else the override, else the word.
 func (t Terms) levelsFor(explicit Levels) Levels {
-	set := t.Set
-	if set == "" {
-		set = TermSets[0]
-	}
-	d := termLevels(set)
+	d := termLevels()
 	pick := func(key string, ex, def LevelName) LevelName {
 		out := def
 		if ex.Singular != "" {
@@ -101,11 +96,9 @@ func pluralOf(s string) string {
 	return s + "s"
 }
 
-// normal fills the set and an empty map, so the overview always says which set is in effect.
+// normal fills an empty map, so the overview always carries one.
 func (t Terms) normal() Terms {
-	if t.Set == "" {
-		t.Set = TermSets[0]
-	}
+	t.Set = ""
 	if t.Overrides == nil {
 		t.Overrides = map[string]string{}
 	}

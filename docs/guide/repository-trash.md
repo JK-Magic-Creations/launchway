@@ -6,7 +6,7 @@ Deleting a repository moves it to the trash. It is no longer served or listed an
 
 ## See what is in the trash
 
-The **Deleted repositories** page (under Settings) lists the deleted repositories you administer; an administrator of every Flight sees all of them. Each row says who deleted it, when, and on which day it goes for good. On the command line:
+The **Deleted repositories** page (under Settings) lists the deleted repositories you administer; an administrator of every Repository sees all of them. Each row says who deleted it, when, and on which day it goes for good. On the command line:
 
 ```sh
 launchway repos trash
@@ -28,13 +28,13 @@ If another repository took the address in the meantime, the restore is refused i
 launchway repos restore rep_8d1f --name shop-old
 ```
 
-Restoring under another owner needs an administrator of every Flight. Restores are in the Logbook as `repository.restore`.
+Restoring under another owner needs an administrator of every Repository. Restores are in the audit log as `repository.restore`.
 
 ## Removal for good
 
-A deleted repository is removed for good when its retention ends. The retention is the hosting setting `trash_retention_days` (default 30 days; change it with `launchway repos settings --trash-days 60`). A background worker does it, on every server, and writes a `repository.purge` line to the Logbook for each repository, under the user `system`.
+A deleted repository is removed for good when its retention ends. The retention is the hosting setting `trash_retention_days` (default 30 days; change it with `launchway repos settings --trash-days 60`). A background worker does it, on every server, and writes a `repository.purge` line to the audit log for each repository, under the user `system`.
 
-An administrator of every Flight may remove one at once. The address it had must be typed to confirm, because nothing can bring it back:
+An administrator of every Repository may remove one at once. The address it had must be typed to confirm, because nothing can bring it back:
 
 ```sh
 launchway repos purge rep_8d1f --confirm acme/shop

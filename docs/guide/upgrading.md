@@ -3,16 +3,16 @@
 An upgrade is **change the version, nothing else**. That holds for `helm upgrade`, for a GitOps controller
 (Argo CD or Flux, one application or an app-of-apps layout), for Launchway delivering itself, and for
 re-running `launchway install`; and for the image and the chart arriving together or one after the other.
-A Return to base (rollback) works too. This page says how that is arranged, what Launchway checks for you, and what
+A roll back (rollback) works too. This page says how that is arranged, what Launchway checks for you, and what
 you will see when something is not as expected.
 
 The release gate that proves it is in [Releasing](../development/releasing.md): `make test-upgrade`
-upgrades the previous release to this one by each method on a throwaway cluster, returns to base, and fails the
+upgrades the previous release to this one by each method on a throwaway cluster, rolls back, and fails the
 release if anything needed a manual step.
 
 > **Verified** by that gate, from the previous release (commit `093664b`, image `0.1.0`) to this one
 > (`0.2.0`): `helm upgrade`, a simulated GitOps controller (single application, app-of-apps where the
-> child syncs before the parent, image first, chart first) and Return to base before and after sealing. The
+> child syncs before the parent, image first, chart first) and roll back before and after sealing. The
 > GitOps controller in those cells is a script that renders with `helm template` and applies in the
 > order Argo CD does (hooks first, then the rest, then prune); a real Argo CD was exercised by
 > the deploy step's own tests, not by this matrix. The network plugin was kind's default, which
@@ -24,11 +24,11 @@ Words change on screens, in help and in the documentation; no stored name change
 
 | Before | Now (default words) | Plain words | Permanent name, unchanged |
 |---|---|---|---|
-| Project | Flight | Codebase | `project` |
-| Squadron (an optional group) | Squadron (a named folder of Flights, always shown) | Team | `unit` |
-| Flight line | Ramp | Runner group | `runner_group` (kind `runner-pools`) |
+| Project | Repository | Codebase | `project` |
+| Project (an optional group) | Project (a named folder of Repositories, always shown) | Team | `unit` |
+| Runner pool | Runner pool | Runner pool | `runner_group` (kind `runner-pools`) |
 
-API paths, configuration kinds, command-line flags, file keys, Terraform resources, tokens and the database keep their names; a Flight's page is still `/projects/NAME`. An installation that renamed its levels in Settings keeps its own words.
+API paths, configuration kinds, command-line flags, file keys, Terraform resources, tokens and the database keep their names; a Repository's page is still `/projects/NAME`. An installation that renamed its levels in Settings keeps its own words.
 
 ## What an upgrade does
 
@@ -36,16 +36,16 @@ API paths, configuration kinds, command-line flags, file keys, Terraform resourc
   so a controller that renders on every sync never replaces a key.
 - **The root key is made once**, by the chart's install hook Job (`launchway bootstrap-secrets`, a
   `pre-install` and `pre-upgrade` hook, which Argo CD runs as PreSync): the `<release>-launchway-root-key`
-  Secret if it is absent. A second sync says "already present" and changes nothing. The Station (runner) token, the
+  Secret if it is absent. A second sync says "already present" and changes nothing. The runner token, the
   bundled database's password and the setup code follow the same rule. Ones you gave are never touched.
   **Copy the root key out of the cluster** and keep it with your other secrets; nothing recovers it.
 - **The previous chart's Secrets are kept.** The previous chart rendered the database password and the
-  Station token itself, so a release owned them and would have deleted them when the new chart stopped
+  Runner token itself, so a release owned them and would have deleted them when the new chart stopped
   rendering them. The hook Job marks the existing ones `helm.sh/resource-policy: keep` and
   `argocd.argoproj.io/sync-options: Prune=false` (annotations only; the data is never touched).
 - **Existing secrets are sealed after the rollout.** The new servers start with the key and keep reading what
   is in the clear. They seal it once no server of the previous release has been seen for 45 seconds, so an
-  old server never reads a sealed value and a rolling update, Pathfinder (canary) or Argo Rollout has **no window** of
+  old server never reads a sealed value and a rolling update, canary or Argo Rollout has **no window** of
   failing sign-in or webhooks, however long it takes. Watch it with `launchway doctor encryption`
   ("waiting for older servers", then "complete").
 - **The schema is additive.** The previous build runs against the new schema.
@@ -60,7 +60,7 @@ The image and the chart are one release, but each may arrive first.
 | Pair | What happens |
 |---|---|
 | this chart, this image | everything works |
-| this chart, the previous image | the chart notices from `image.tag` (or `image.bootstrap`) that the image predates the secrets bootstrap, and renders **no hook Job, no key mount and no encryption Airfield (environment)**: the previous image runs as it always did |
+| this chart, the previous image | the chart notices from `image.tag` (or `image.bootstrap`) that the image predates the secrets bootstrap, and renders **no hook Job, no key mount and no encryption environment**: the previous image runs as it always did |
 | the previous chart, this image | the server starts **not encrypted at rest**, creates no key (it would not know where to keep it) and says so |
 | a tag outside the chart's range | the render fails, with a sentence |
 
@@ -106,8 +106,8 @@ keys keep their types: `server.replicas: many` still fails.
 
 **strictValues.** `strictValues: true` makes unknown keys fail the render. Use it in `helm lint`, in the CI of your
 own values and while typing them (`make chart-lint` and the installer's own render do); leave it `false` in what
-a GitOps controller renders, so a Return to base still renders. Releases **before this one** have a closed schema:
-returning to base to one of them needs the keys that only a newer chart knows removed first.
+a GitOps controller renders, so a roll back still renders. Releases **before this one** have a closed schema:
+Rolling back to one of them needs the keys that only a newer chart knows removed first.
 
 ## Network policies
 
@@ -137,7 +137,7 @@ route kinds, Secret) unless the step sets `sync.leftovers: warn`. Nothing is del
 
 Change the image tag (and digest) and the chart pin; that is all. When one deployment changes an Argo CD
 application's **own manifest** (its chart pin, applied by a parent application) and its **values**, the launch
-Station does not write one commit: it writes the manifest first, asks the parent to refresh, **waits until
+Runner does not write one commit: it writes the manifest first, asks the parent to refresh, **waits until
 the cluster shows the new pin in the application's spec**, and only then writes the values. The step log says
 which mode is in use: *CONTROLLER-ORDERED*, or *FALLBACK, two commits with a pause*. If the parent never applies the
 pin, the step fails and **the values are not written**. A child that syncs before the parent, with new values
@@ -145,9 +145,9 @@ and the old chart, is harmless anyway: the previous chart refuses values only th
 applied) until the parent applies the pin.
 
 If you apply it by hand, change the chart pin first, wait until the parent has applied it, then the image. Never the
-other way round in one commit. Return to base in the reverse order.
+other way round in one commit. Roll back in the reverse order.
 
-## Returning to base {#rolling-back}
+## Rolling back {#rolling-back}
 
 **Before sealing finishes** (`launchway doctor encryption` has not said "complete"): put the previous image and chart
 back, by any method. Nothing was changed that the previous release cannot read. No manual step.
@@ -182,7 +182,7 @@ cannot be read without it.
 | `YOUR INSTALLATION IS NOT ENCRYPTED AT REST YET: apply the chart that belongs to this image ...` | the new image is running under the previous chart: apply the chart, then restart the servers |
 | `this server was rendered by an older chart: encryption and network settings from the new chart are not applied yet` | the same cause |
 | `stored secrets are still in the clear and servers of an older release may be running: sealing them waits` | normal during a rollout; sealing starts 45 seconds after the last old server stops |
-| `cannot be opened with this server's key (was the sealing key changed?): not a sealed value` (in the previous release's log) | you returned to base after sealing: restore the dump, above |
+| `cannot be opened with this server's key (was the sealing key changed?): not a sealed value` (in the previous release's log) | you rolled back after sealing: restore the dump, above |
 | `this cluster already has network policy in place: ...` | let one system be the authority; the installer left the chart's off |
 | `Network policy: WARNING ...` from `launchway doctor network` | the same, for an installation that exists |
 | `the Secret X exists but has no "root.key" key` | a Secret you made under the name the chart uses has no such key: add it, or delete the Secret so a new one is made |

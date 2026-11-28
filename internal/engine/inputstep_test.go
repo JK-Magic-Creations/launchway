@@ -120,7 +120,7 @@ steps:
   ship: {image: x, run: s, needs: ask}
 `)
 	if _, err := e.Answer(id, "ask", Decider{Actor: "dana"}, nil); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("the person who started the Sortie answered a gated step: %v", err)
+		t.Fatalf("the person who started the Flight answered a gated step: %v", err)
 	}
 	if _, err := e.Answer(id, "ask", Decider{Actor: "sam"}, nil); err != nil {
 		t.Fatal(err)

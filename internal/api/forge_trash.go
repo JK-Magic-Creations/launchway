@@ -88,7 +88,7 @@ func (s *Server) restoreTrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Owner != "" && in.Owner != t.Home && !s.authorize(id, auth.Administer, "") {
-		writeErr(w, http.StatusForbidden, "only admins of every Flight may restore a repository under another owner")
+		writeErr(w, http.StatusForbidden, "only admins of every Repository may restore a repository under another owner")
 		return
 	}
 	setAudit(r, t.Path, "restore from the trash")

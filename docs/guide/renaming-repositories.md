@@ -10,7 +10,7 @@ The address the repository had keeps working until another repository is made, r
 
 - **Git over HTTPS and SSH.** A clone, fetch or push through the old address is served from the repository where it is now, and the client is told: pushes and SSH sessions print "This repository moved from acme/shop to acme/store" with the command to change the remote. Credentials are checked against the repository where it is now.
 - **The API and web pages** answer `308` with the new address, the rest of the path and the query kept, so a bookmark or a script that follows redirects arrives. Only someone who may read the repository at its new address gets the redirect; anyone else gets the answer for an address that is not there, so an old address never tells a stranger where a private repository went.
-- **A Flight whose address is the old clone address** still reads the repository, and releases still tag it.
+- **A Repository whose address is the old clone address** still reads the repository, and releases still tag it.
 
 A repository renamed twice answers at both old addresses.
 
@@ -22,4 +22,4 @@ What does not move is access: who may read, operate or administer a repository i
 
 ## When the old address stops answering
 
-When another repository takes the address (a new one, a restore from the trash, or a rename into it), the old address belongs to that repository from that moment: it is not mapped any more. Tokens, Flights and clones that still use the old address then reach the other repository, or are refused, as for any other address.
+When another repository takes the address (a new one, a restore from the trash, or a rename into it), the old address belongs to that repository from that moment: it is not mapped any more. Tokens, Repositories and clones that still use the old address then reach the other repository, or are refused, as for any other address.

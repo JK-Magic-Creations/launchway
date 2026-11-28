@@ -112,7 +112,7 @@ func checkProjectPipeline(cat *catalog, p *Project) error {
 	switch {
 	case pp.Detect:
 		if pp.Library != "" || pp.Template != "" {
-			return fmt.Errorf("project %s: pipeline.detect chooses the flight plan itself, so it takes no library or template", p.Name)
+			return fmt.Errorf("project %s: pipeline.detect chooses the pipeline template itself, so it takes no library or template", p.Name)
 		}
 		return nil
 	case pp.Library == starters.Name:
@@ -198,7 +198,7 @@ func configuredText(project string, pp *ProjectPipeline) (string, error) {
 			"# in the repository always takes this one's place.\n"
 	} else if pp.Default != "" {
 		head = "# The repository has no .launchway/pipeline.yaml, so this project runs the\n" +
-			"# flight plan of its " + levelWord(pp.Default) + ", set on the server. A file in the\n" +
+			"# pipeline template of its " + levelWord(pp.Default) + ", set on the server. A file in the\n" +
 			"# repository takes its place.\n"
 	}
 	return head + string(out), nil
@@ -231,14 +231,14 @@ func (p *project) note(from pipelineSource) string {
 	case p.Pipeline == nil:
 		return ""
 	case from == fromServer && p.Pipeline.Detect:
-		return "(the repository has no .launchway/pipeline.yaml, so the flight plan that fits what it holds ran: " + p.Pipeline.what() + ")"
+		return "(the repository has no .launchway/pipeline.yaml, so the pipeline template that fits what it holds ran: " + p.Pipeline.what() + ")"
 	case from == fromServer && p.Pipeline.Default != "":
-		return fmt.Sprintf("(the repository has no .launchway/pipeline.yaml, so the flight plan of the %s ran: %s)",
+		return fmt.Sprintf("(the repository has no .launchway/pipeline.yaml, so the pipeline template of the %s ran: %s)",
 			levelWord(p.Pipeline.Default), p.Pipeline.what())
 	case from == fromServer:
 		return fmt.Sprintf("(the repository has no .launchway/pipeline.yaml, so the pipeline configured on the server ran: %s)", p.Pipeline.what())
 	case p.Pipeline.Default != "":
-		return "(the repository's own .launchway/pipeline.yaml ran, in place of the flight plan of the " + levelWord(p.Pipeline.Default) + ")"
+		return "(the repository's own .launchway/pipeline.yaml ran, in place of the pipeline template of the " + levelWord(p.Pipeline.Default) + ")"
 	default:
 		return "(the repository's own .launchway/pipeline.yaml ran, in place of the pipeline configured on the server)"
 	}
@@ -598,7 +598,7 @@ func levelWord(level string) string {
 // what names the configured pipeline for a message.
 func (pp *ProjectPipeline) what() string {
 	if pp.Detect {
-		return "the flight plan found by looking at the repository"
+		return "the pipeline template found by looking at the repository"
 	}
 	return fmt.Sprintf("%s@%s, template %s", pp.Library, pp.Version, pp.Template)
 }

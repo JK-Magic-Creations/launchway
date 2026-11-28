@@ -86,5 +86,5 @@ as it exists.
 
 - API: `GET .../pulls/{number}/conflicts`, `POST .../pulls/{number}/conflicts/resolve`.
 - MCP: `list_pull_conflicts`, `resolve_pull_conflicts`.
-- Logbook: `pull.resolve_conflicts`.
+- Audit log: `pull.resolve_conflicts`.
 - Not built yet: the editor page in the web interface.

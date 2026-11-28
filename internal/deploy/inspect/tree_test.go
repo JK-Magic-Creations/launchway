@@ -63,7 +63,7 @@ func TestTreeScopeAndLeftovers(t *testing.T) {
 	}
 	for _, bad := range []string{"ConfigMap/shop/someone-elses", "ConfigMap/other/elsewhere", "Namespace//shop"} {
 		if _, ok := ids[bad]; ok {
-			t.Errorf("%s is not this release's, or not in the Airfield's namespaces", bad)
+			t.Errorf("%s is not this release's, or not in the environment's namespaces", bad)
 		}
 	}
 	if n := ids["ConfigMap/shop/shop-old-config"]; n.Change != ChangeLeftover {

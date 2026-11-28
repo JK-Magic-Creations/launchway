@@ -8,7 +8,7 @@
 # Pull-request and draft runs never push, whatever push says. The tag comes from the commit's time and id, so the same commit always gets the same tag.
 # Outputs: tag, digest, image.
 template: image-build
-description: "Maneuver: build, scan, SBOM, sign and push one image from a Dockerfile"
+description: "Step template: build, scan, SBOM, sign and push one image from a Dockerfile"
 params:
   image_repository: { type: string, default: "launchway/app", description: "The image's repository in the registry, without the host: team/app" }
   registry: { type: string, default: "launchway", description: "The registry to push to: launchway is the registry built into this server, or a name the runner's configuration lists" }

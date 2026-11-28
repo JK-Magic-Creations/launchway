@@ -5,7 +5,7 @@
 #
 # Runs the same checks as go-service without the image. The tests run once for each version in test_versions (a matrix): each is its own step, test[go=1.26], with its own log, cache and test report.
 template: go-library
-description: "Flight plan: a Go library or command-line tool with no image: tests on every Go version you list"
+description: "Pipeline template: a Go library or command-line tool with no image: tests on every Go version you list"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   go_version: { type: string, default: "1.27", description: "The Go version of the image: the golang image tag; the repository's go.mod may ask for a newer one and Go fetches it" }

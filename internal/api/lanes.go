@@ -51,7 +51,7 @@ func briefLane(l *engine.LaneInfo) *laneBrief {
 }
 
 type listLanesIn struct {
-	Project string `json:"project" jsonschema:"the Flight"`
+	Project string `json:"project" jsonschema:"the Repository"`
 }
 
 type laneListBrief struct {
@@ -72,7 +72,7 @@ func addLaneTools(srv *mcp.Server, c *mcpCall) {
 	addRunTriggerTools(srv, c)
 	addGraphFollowTools(srv, c) // result triggers made from the software graph (graph_follow.go)
 	addTool(srv, c, &mcp.Tool{Name: "list_lanes", Annotations: readOnly("List lanes"),
-		Description: "A Flight's lanes that have a Sortie going or runs waiting: for each, the Sortie that holds it and the Sorties waiting for it, in the order they start. A pipeline's lane makes its Sorties take turns; cancel_run cancels a waiting run."},
+		Description: "A Repository's lanes that have a Flight going or runs waiting: for each, the Flight that holds it and the Flights waiting for it, in the order they start. A pipeline's lane makes its Flights take turns; cancel_run cancels a waiting run."},
 		mcpCallTimeout, listLanes)
 }
 

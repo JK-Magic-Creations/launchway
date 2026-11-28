@@ -328,7 +328,7 @@ func Resolve(in ResolveInput) Effective {
 		case !c.Available():
 			ec.Reason = "not available yet: " + c.Unavailable
 		case e.Off.V:
-			ec.Reason = "Standing orders are switched off"
+			ec.Reason = "Policies are switched off"
 		case !applies:
 			ec.Reason = "nothing in the repository makes it apply"
 		case st.V == Off:

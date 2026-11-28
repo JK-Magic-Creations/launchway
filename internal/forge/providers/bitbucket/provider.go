@@ -23,7 +23,7 @@ func Capabilities() forge.Capabilities {
 	}
 	c[forge.CapProposalRef] = forge.Declaration{Support: forge.None,
 		Reason:     "the host publishes no ref for a pull request's head; Launchway reads a pull request's head commit from the API and fetches it by its hash",
-		Workaround: "Nothing to do: Sorties for pull requests start from the commit the host names"}
+		Workaround: "Nothing to do: Flights for pull requests start from the commit the host names"}
 	c[forge.CapReleases] = forge.Declaration{Support: forge.None,
 		Reason:     "Bitbucket has no release object: it has tags and a list of downloadable files per repository, and neither carries release notes",
 		Workaround: "Cut the release in Launchway: the tag is made on Bitbucket, and the release page with its notes and files stays in Launchway, which serves the files"}
@@ -53,7 +53,7 @@ func Additions() []forge.Addition {
 	return []forge.Addition{
 		{Key: "merge_checks", Title: "Merge checks", What: "The host can require passing builds, approvals, resolved comments and no requested changes before a pull request merges; set them in the repository's branch restrictions"},
 		{Key: "default_reviewers", Title: "Default reviewers", What: "The host adds reviewers to each new pull request by rule; set up on the host"},
-		{Key: "build_statuses", Title: "Builds on the pull request", What: "Each Sortie and failed step appears as a build status on the pull request, with a link back to the Sortie"},
+		{Key: "build_statuses", Title: "Builds on the pull request", What: "Each Flight and failed step appears as a build status on the pull request, with a link back to the Flight"},
 	}
 }
 

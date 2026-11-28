@@ -259,7 +259,7 @@ func (s *Server) deployAccessInput(w http.ResponseWriter, r *http.Request) {
 	case sem <- struct{}{}:
 		defer func() { <-sem }()
 	default:
-		writeErr(w, http.StatusTooManyRequests, "this Station already has as many input polls open as it may")
+		writeErr(w, http.StatusTooManyRequests, "this runner already has as many input polls open as it may")
 		return
 	}
 	ctx, cancel := s.longLived(r)

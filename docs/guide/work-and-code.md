@@ -15,9 +15,9 @@ commits, and pushes to a hosted repository. It finds item names in three forms:
 
 | Form | Names |
 |---|---|
-| `#12` | Item 12 of the Flight (codebase) the pull request or push is in |
-| `PAY-12` | The item with that prefix and number, in whichever Flight owns the prefix |
-| `acme/shop#12` | Item 12 of that Flight |
+| `#12` | Item 12 of the Repository the pull request or push is in |
+| `PAY-12` | The item with that prefix and number, in whichever Repository owns the prefix |
+| `acme/shop#12` | Item 12 of that Repository |
 
 A bare number glued to a word (`C#12`) is not a reference. Names that match no item are reported as
 unknown and ignored.
@@ -48,27 +48,27 @@ Add a link yourself with `link_work_code` or `POST /api/v1/work/items/{ref}/code
 its reference). Linking again updates the title and state instead of adding a second link.
 
 and, once a pull request has merged, the **delivery status**: one sentence and a line for each
-Airfield (environment). For example:
+Environment. For example:
 
 > Merged, on dev since 14:02, not yet on prod.
 
-or *Merged, not yet on any Airfield.* or *Merged, on dev since 14:02, on prod since 16:40.* Times are
+or *Merged, not yet on any environment.* or *Merged, on dev since 14:02, on prod since 16:40.* Times are
 in UTC.
 
 ### Where the fix is running
 
 This is read from real deployments, never from what the item says. The merge records the commit that
-carries the change. For each Airfield, Launchway looks at its successful deployments and asks whether
+carries the change. For each environment, Launchway looks at its successful deployments and asks whether
 the commit the deployment ran **is that commit or a descendant of it** in the repository's history. If it
 is, the fix is running there, since the earliest such deployment, and the line links the deployment, the
-run and the version. If no deployment holds the commit, the Airfield is listed as not yet running it.
-A deployment of an older commit does not count, and a revert or a Return to base (rollback) to an older commit stops it
+run and the version. If no deployment holds the commit, the environment is listed as not yet running it.
+A deployment of an older commit does not count, and a revert or a roll back (rollback) to an older commit stops it
 counting.
 
-If no Airfield is configured the answer says so rather than guessing. The status reads the list of
-Airfields in the order they are set up; the `environments` setting in the [work
-settings](../reference/work-format.md#settings) records which Airfields a level means to show, but today the view lists every
-Airfield of the installation.
+If no environment is configured the answer says so rather than guessing. The status reads the list of
+Environments in the order they are set up; the `environments` setting in the [work
+settings](../reference/work-format.md#settings) records which environments a level means to show, but today the view lists every
+Environment of the installation.
 
 Items without a merged change show no delivery status: there is nothing to deliver yet.
 
@@ -91,14 +91,14 @@ These are the limits on the rule, all enforced by the server:
 | Case | What happens |
 |---|---|
 | An item that is already done or won't do | Left alone |
-| An item in another Flight | **Never closed unless the person who merged may change work there**; otherwise it is linked and the answer says "another Flight: you may not close its work" |
+| An item in another Repository | **Never closed unless the person who merged may change work there**; otherwise it is linked and the answer says "another Repository: you may not close its work" |
 | Merged by an agent | **An agent's merge never finishes work.** The item moves to In review and waits for a person |
 | A commit straight to the default branch | A person's commit with a closing word closes like a merge; an agent's is only linked |
 | A pull request closed without merging | Nothing is closed; the link shows it was closed |
 | The workflow has no such state | The first done state is used |
 
-Closing across Flights asks the **person's own** role: the person who merged needs a role that lets them
-change work in the other Flight through a binding that names them. Bindings granted to a group do not yet
+Closing across Repositories asks the **person's own** role: the person who merged needs a role that lets them
+change work in the other Repository through a binding that names them. Bindings granted to a group do not yet
 allow it (see [what is not built](#what-is-not-built)).
 
 Every move made this way is in the item's history, as made by the person who merged, through Git.
@@ -121,10 +121,10 @@ The MCP tool is `release_notes`. The same function is called by each, so a relea
 
 ## What is not built
 
-- Closing work in another Flight with a role granted to a **group** is not yet allowed; only a
+- Closing work in another Repository with a role granted to a **group** is not yet allowed; only a
   binding that names the person works.
 - A failed delivery of an agent's change does not yet count toward
   [the pause rule](working-with-agents.md#pause); a revert does.
-- The delivery status reads every Airfield of the installation; the work setting `environments`
+- The delivery status reads every environment of the installation; the work setting `environments`
   does not narrow it yet.
 - Releases with tags, signed evidence and drafts are not part of work tracking; release notes are a list.

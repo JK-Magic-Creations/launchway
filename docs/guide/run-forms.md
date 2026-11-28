@@ -1,6 +1,6 @@
 # Run forms
 
-The inputs of a pipeline are its form. Everything a person, a script or an agent gives a Sortie (run) when it starts is declared once, in the pipeline, and the server works the form out for everyone who asks: the web form, `launchway runs form`, the API and the MCP tools all call the same functions, so none of them knows a rule the others do not. The aim is a form you could build in a web app, written as a few lines of YAML: nobody types a tag or a branch name when they can pick one, and where free text is needed it is checked.
+The inputs of a pipeline are its form. Everything a person, a script or an agent gives a Flight (run) when it starts is declared once, in the pipeline, and the server works the form out for everyone who asks: the web form, `launchway runs form`, the API and the MCP tools all call the same functions, so none of them knows a rule the others do not. The aim is a form you could build in a web app, written as a few lines of YAML: nobody types a tag or a branch name when they can pick one, and where free text is needed it is checked.
 
 ## A first form
 
@@ -35,7 +35,7 @@ steps:
     run: echo "deploying $LAUNCHWAY_INPUT_SERVICE $LAUNCHWAY_INPUT_VERSION to $LAUNCHWAY_INPUT_AIRFIELD"
 ```
 
-The person picks a service from the Depot, then a version: the list of versions is the tags of that service's repository, newest version first, and it is looked up again when they change the service. They pick an Airfield from the ones they may launch to. Only when it is `production` does the form ask for a ticket, and the ticket must look like one.
+The person picks a service from the artifacts, then a version: the list of versions is the tags of that service's repository, newest version first, and it is looked up again when they change the service. They pick an environment from the ones they may launch to. Only when it is `production` does the form ask for a ticket, and the ticket must look like one.
 
 ## Two languages, and no third
 
@@ -57,17 +57,17 @@ A field is hidden when its `when` is false, and a hidden field takes its default
 
 ## Field types and checks
 
-`string`, `choice`, `boolean`, `number`, `list`, `date` and `datetime`, with `label`, `description`, `placeholder`, `required`, `default`, `pattern` with its `message`, `min` and `max` for numbers, `min_length` and `max_length` for text, `min_items` and `max_items` for lists and for a choice with `multiple: true`. A free-text field exists only where you declare a `string`, and it is always checked: by its pattern, by its length, and by the server again when the Sortie starts. See [the inputs reference](../reference/pipeline.md#inputs) for every key.
+`string`, `choice`, `boolean`, `number`, `list`, `date` and `datetime`, with `label`, `description`, `placeholder`, `required`, `default`, `pattern` with its `message`, `min` and `max` for numbers, `min_length` and `max_length` for text, `min_items` and `max_items` for lists and for a choice with `multiple: true`. A free-text field exists only where you declare a `string`, and it is always checked: by its pattern, by its length, and by the server again when the Flight starts. See [the inputs reference](../reference/pipeline.md#inputs) for every key.
 
 ## Where options come from
 
-`options_from` names a source: the branches or tags of the repository (`git.branches`, `git.tags`, with a glob in `match` and `semver: "true"` for versions), the Depot (`depot.images`, `depot.tags`), the Airfields you may launch to (`airfields`), Station pools (`stations`) or your own code (`lookup`). See [Options from a lookup](../reference/pipeline.md#options-from-a-lookup).
+`options_from` names a source: the branches or tags of the repository (`git.branches`, `git.tags`, with a glob in `match` and `semver: "true"` for versions), the artifacts (`depot.images`, `depot.tags`), the environments you may launch to (`airfields`), runner pools (`stations`) or your own code (`lookup`). See [Options from a lookup](../reference/pipeline.md#options-from-a-lookup).
 
-The server asks for the person who is filling in the form, so a list holds only what that person may see. An answer is kept for ten seconds (set `ttl`), identical questions share one call, a slow source fails its own field after five seconds and not the form, and a source that keeps failing is left alone for a minute. When a Sortie starts, each value must still be one of the options, unless the input says `allow_custom: true`, in which case a typed value is accepted and must match the `pattern`.
+The server asks for the person who is filling in the form, so a list holds only what that person may see. An answer is kept for ten seconds (set `ttl`), identical questions share one call, a slow source fails its own field after five seconds and not the form, and a source that keeps failing is left alone for a minute. When a Flight starts, each value must still be one of the options, unless the input says `allow_custom: true`, in which case a typed value is accepted and must match the `pattern`.
 
 ## Code behind a form
 
-When no source has what you need, write the source. A lookup step is a small script in any image, run on a Station and never in the server:
+When no source has what you need, write the source. A lookup step is a small script in any image, run on a runner and never in the server:
 
 ```yaml
 pipeline: deploy-to-cluster
@@ -97,11 +97,11 @@ steps:
     run: echo "deploying to $LAUNCHWAY_INPUT_CLUSTER/$LAUNCHWAY_INPUT_NAMESPACE"
 ```
 
-The contract is small. The step gets the answers of the inputs it lists under `reads` as `LAUNCHWAY_INPUT_<NAME>` and writes `options=` followed by a JSON list of `{"value": …, "label": …, "description": …}`, or of plain text, to `$LAUNCHWAY_OUTPUTS`. It has a timeout (30 seconds by default, two minutes at most), a list of at most 1 MiB, and no secrets. A Sortie never runs it, and only someone with the operator role on the Flight can have a list made: it runs code, so a read-only person sees the field as unavailable. The Sortie it starts gets no secrets, starts no result triggers and sends no notices; at most 3 are open for a Flight and 2 for a person, and the list is made again only when an answer the step reads changes. The form starts a Sortie of its own that runs this one step, keeps its result under the answers it read, and shows "preparing the list" while a Station works. A form that asks for a list that is still being prepared asks again; it never blocks.
+The contract is small. The step gets the answers of the inputs it lists under `reads` as `LAUNCHWAY_INPUT_<NAME>` and writes `options=` followed by a JSON list of `{"value": …, "label": …, "description": …}`, or of plain text, to `$LAUNCHWAY_OUTPUTS`. It has a timeout (30 seconds by default, two minutes at most), a list of at most 1 MiB, and no secrets. A Flight never runs it, and only someone with the operator role on the Repository can have a list made: it runs code, so a read-only person sees the field as unavailable. The Flight it starts gets no secrets, starts no result triggers and sends no notices; at most 3 are open for a Repository and 2 for a person, and the list is made again only when an answer the step reads changes. The form starts a Flight of its own that runs this one step, keeps its result under the answers it read, and shows "preparing the list" while a runner works. A form that asks for a list that is still being prepared asks again; it never blocks.
 
-## Asking while a Sortie runs
+## Asking while a Flight runs {#asking-while-a-sortie-runs}
 
-A step of `kind: input` asks named people for answers in the middle of a Sortie, with the same fields, lookups and checks:
+A step of `kind: input` asks named people for answers in the middle of a Flight, with the same fields, lookups and checks:
 
 ```yaml
 pipeline: release
@@ -131,7 +131,7 @@ steps:
     run: echo release
 ```
 
-Like an approval, a step that names who answers (`approvers`) is not answered by whoever started the Sortie, unless the installation lets people approve their own runs; a step that names nobody can be answered by anyone with the operator role. It waits on the same screen as an approval and sends the same notices. Answer it in the web interface, with `launchway runs answer <run-id> <step> -i tag=v1.1.0`, with `POST /api/v1/runs/{id}/steps/{step}/answer` or with the MCP tool `answer_input`. The answers are the step's outputs and are in the Logbook with who answered. When nobody answers in time, `on_timeout: fail` fails the step and `on_timeout: default` goes on with the fields' defaults (every required field then needs one).
+Like an approval, a step that names who answers (`approvers`) is not answered by whoever started the Flight, unless the installation lets people approve their own runs; a step that names nobody can be answered by anyone with the operator role. It waits on the same screen as an approval and sends the same notices. Answer it in the web interface, with `launchway runs answer <run-id> <step> -i tag=v1.1.0`, with `POST /api/v1/runs/{id}/steps/{step}/answer` or with the MCP tool `answer_input`. The answers are the step's outputs and are in the audit log with who answered. When nobody answers in time, `on_timeout: fail` fails the step and `on_timeout: default` goes on with the fields' defaults (every required field then needs one).
 
 ## The form as an API
 
@@ -143,7 +143,7 @@ The form is data, and the server is its controller. Nothing is decided only in t
 | `GET /api/v1/projects/{name}/inputs/schema?ref=` | A JSON Schema of the values |
 | `POST /api/v1/projects/{name}/inputs/resolve` | Given the answers so far, which fields are shown, what each holds, its options (page one field with `field`, `search` and `cursor`), what is missing or wrong, and what will run |
 | `POST /api/v1/projects/{name}/inputs/validate` | Every check a start makes, without starting; the values it would use |
-| `POST /api/v1/projects/{name}/runs` | Submits the form: starts the Sortie, with the same checks again |
+| `POST /api/v1/projects/{name}/runs` | Submits the form: starts the Flight, with the same checks again |
 | `POST /api/v1/runs/{id}/steps/{step}/inputs/resolve` | `resolve` for an input step that waits |
 | `POST /api/v1/runs/{id}/steps/{step}/answer` | Submits the answers of an input step |
 
@@ -156,8 +156,8 @@ The calls are stateless, check the caller's permissions, and send only the optio
 3. `resolve_form` with `inputs: { service: "shop/api" }`. `version` now lists the tags, newest first; the agent picks `v1.10.0` from them, because anything else is refused.
 4. `resolve_form` with `service`, `version` and `airfield: production`. `ticket` is now shown and required.
 5. `validate_form` with all the answers and `ticket: "fix it"`. It answers `valid: false` and `ticket: "Use a ticket such as OPS-12"`. The agent corrects it.
-6. `validate_form` again: `valid: true`, with the values the Sortie will use. Then `start_run` with the same `inputs`.
+6. `validate_form` again: `valid: true`, with the values the Flight will use. Then `start_run` with the same `inputs`.
 
 ## What this slice does not do
 
-Some of what a form could be is not built yet: sections, columns and a step-by-step wizard (fields are one list, shown or hidden); asking for a lookup of a repository other than the pipeline's own, Helm charts, Kubernetes clusters, users and groups, work items, files in a path, Cargo and secret names as built-in sources (write them as a [lookup step](#code-behind-a-form) for now); a check of one field by your own code before the form is sent; key-value lists and file upload; and forms kept as their own versioned objects that several pipelines use. The form definition and the calls above are the model they will fit into.
+Some of what a form could be is not built yet: sections, columns and a step-by-step wizard (fields are one list, shown or hidden); asking for a lookup of a repository other than the pipeline's own, Helm charts, Kubernetes clusters, users and groups, work items, files in a path, artifacts and secret names as built-in sources (write them as a [lookup step](#code-behind-a-form) for now); a check of one field by your own code before the form is sent; key-value lists and file upload; and forms kept as their own versioned objects that several pipelines use. The form definition and the calls above are the model they will fit into.

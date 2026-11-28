@@ -8,7 +8,7 @@ behind it.
 |---|---|
 | [Pipeline file](pipeline.md) | every key of `.launchway/pipeline.yaml` and of library templates |
 | [Server configuration](server-config.md) | every setting of `launchway.yaml` |
-| [Station (runner) configuration](runner-config.md) | every setting of `runner.yaml` |
+| [runner configuration](runner-config.md) | every setting of `runner.yaml` |
 | [Helm values](helm-values.md) | every value of the Helm chart |
 | [Command line](cli.md) | every command and flag of `launchway` |
 | [HTTP API](http-api.md) | every route, who may call it, and what it returns |
@@ -19,10 +19,10 @@ behind it.
 | [Archive format](archive-format.md) | the document that stores another server's issues and comments read-only in a repository |
 | [Work formats](work-format.md) | the stories file, promoting an archive, and the settings that configure work at a level |
 | [Work queries](work-queries.md) | the query language of work search, views and boards |
-| [Events and audit actions](events.md) | the Sortie (run) event log, the live stream and the Logbook |
+| [Events and audit actions](events.md) | the Flight (run) event log, the live stream and the audit log |
 | [Expressions](expressions.md) | the two expression languages (CEL decides, expr produces values), the shared names and helpers, and the limits |
 | [Roles and permissions](roles.md) | what viewers, operators and admins may do |
 | [Policy rules](policy-rules.md) | the policy rule catalog |
 | [Vocabulary](vocabulary.md) | the words Launchway uses for its own concepts, and the rules for using them |
 | [Environment variables](environment-variables.md) | what Launchway reads, and what steps receive |
-| [Metrics](metrics.md) | every metric the servers and Stations serve: name, type, labels, meaning |
+| [Metrics](metrics.md) | every metric the servers and runners serve: name, type, labels, meaning |

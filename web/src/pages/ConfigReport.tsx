@@ -166,7 +166,7 @@ export function ConfigReportPage({ run, step }: { run: string; step: string }) {
     <DivPage>
       <PageHead eyebrow={<>{project ? <Link href={`/projects/${encodeURIComponent(project)}/configuration`}>{project}</Link> : "Configuration"} · <Link href={`/runs/${encodeURIComponent(run)}`}>run {rep?.report.run_number ?? ""}</Link></>}
         title={<>{rep?.report.kind === "plan" ? "Plan" : "Ansible run"}: {step}</>}
-        sentence={rep ? <>{rep.report.environment ? <>Airfield <Mono>{rep.report.environment}</Mono>. </> : null}Commit <Mono>{rep.report.commit.slice(0, 8)}</Mono>.</> : undefined} />
+        sentence={rep ? <>{rep.report.environment ? <>Environment <Mono>{rep.report.environment}</Mono>. </> : null}Commit <Mono>{rep.report.commit.slice(0, 8)}</Mono>.</> : undefined} />
       <ErrorBox error={error} />
       {!rep && !error && <DivLoading>Loading…</DivLoading>}
       {rep?.report.status === "unreadable" && <div className="callout callout-bad" role="alert">The report could not be read: {rep.report.recap}</div>}

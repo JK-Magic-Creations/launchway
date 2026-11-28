@@ -16,18 +16,18 @@ command line, the MCP server and the planned Terraform provider name them. For t
   someone else changed the object meanwhile. A change with no version replaces whatever is there.
 - **Checks.** A change is checked as part of the whole configuration, by the rules the configuration
   file has always been held to (one validator): two changes that are each valid but not together,
-  such as deleting an Airfield (environment) a pool still serves, cannot both be made. Every problem is listed.
+  such as deleting an environment a pool still serves, cannot both be made. Every problem is listed.
 - **History.** Every change is recorded with who made it, when, the action, the settings before and
   after, and an optional comment. History is never rewritten.
 - **Deleting is reversible.** A deleted object is kept and `restore` brings it back as it was. The
-  Base settings, the Wing and the step resources cannot be deleted; change them.
+  Organization settings, the Group and the step resources cannot be deleted; change them.
 - **Managed by.** `managed_by` says who owns an object: `api` (the UI, the CLI, MCP or a direct
   call), `import`, `terraform` or `git` (a tool says which with the header `X-Launchway-Manager`, and
   only with an API token: a signed-in browser is always the web UI). The label is enforced, not
   advisory: an object that Terraform or Git manages is read-only to everyone else, because the next
   run of the tool would undo their change. Whoever really needs to change it sends `take_ownership`
   (`--take-ownership`, or the confirmation in the web UI): it makes them the owner and is recorded in
-  the object's history and the Logbook. Sending the header alone never changes who owns an
+  the object's history and the audit log. Sending the header alone never changes who owns an
   object; claiming one the UI manages needs `take_ownership` too.
 - **Units.** Objects that can be defined at a level carry a `unit`; empty is the organization. A
   project's `unit` is the unit it belongs to.
@@ -35,7 +35,7 @@ command line, the MCP server and the planned Terraform provider name them. For t
   `launchway config set project NAME -f project.yaml --unit platform` attaches (or moves) a project,
   and `--unit ""` takes it out of its unit; over the API it is the `unit` in the body of
   `PUT /api/v1/config/{kind}/{name}`. Moving a project changes which roles, libraries, policies,
-  Airfields (environments), Ramps (Station (runner) pools) and secret stores defined at a Squadron apply to it, from the next Sortie (run); its
+  Environments, runner pools and secret stores defined at a Project apply to it, from the next Flight (run); its
   runs, repository and history stay where they are. Changing it needs an administrator of the installation.
 
 ## The kinds
@@ -82,9 +82,9 @@ pipeline:
   supersede: true
 ```
 
-## A flight plan for every repository
+## A pipeline template for every repository {#a-flight-plan-for-every-repository}
 
-An organization or a unit may name a library template (its **flight plan**, the ready-made pipeline; the setting is `default_pipeline`, and keeps that name in files, the API and the CLI) that every project under it runs where its
+An organization or a unit may name a library template (its **pipeline template**, the ready-made pipeline; the setting is `default_pipeline`, and keeps that name in files, the API and the CLI) that every project under it runs where its
 repository has no `.launchway/pipeline.yaml`: the same standard checks for each repository, with no
 file in any of them, and a repository created tomorrow is covered the day it is added. The setting
 `default_pipeline` takes the same keys as a project's `pipeline` (`library`, `version`, `template`,
@@ -104,32 +104,32 @@ default_pipeline:
   supersede: true
 ```
 
-Which pipeline a Flight (codebase) runs, first match first:
+Which pipeline a Repository runs, first match first:
 
 1. the repository's own `.launchway/pipeline.yaml` at the commit;
 2. the project's own `pipeline`;
-3. the Flight plan of the Flight's unit;
-4. the Flight plan of the Wing.
+3. the pipeline template of the Repository's unit;
+4. the pipeline template of the Group.
 
-A level that has no flight plan of its own to name can let the repository choose one: `default_pipeline: { detect: true }` runs, where
+A level that has no pipeline template of its own to name can let the repository choose one: `default_pipeline: { detect: true }` runs, where
 a repository has no pipeline file, the [starter](../guide/starters.md) that fits what the repository holds (`go.mod`: `go-service` or
 `go-library`, and so on); a repository where nothing fits has no pipeline, as before. `library: launchway` names a starter directly
 (`library: launchway, template: go-service`); it has one version and needs no `version`. The run says "No pipeline file: using
 launchway/go-service because go.mod was found", and can add that file to the repository as a pull request.
 
-A project changes the flight plan it gets, without leaving it, with `default_pipeline` on the project:
-`enabled: false` runs no flight plan (a repository file still runs), and `with` gives other values for
-some of the template's parameters; the rest stay as the Flight plan sets them. The Flight plan is checked
+A project changes the pipeline template it gets, without leaving it, with `default_pipeline` on the project:
+`enabled: false` runs no pipeline template (a repository file still runs), and `with` gives other values for
+some of the template's parameters; the rest stay as the pipeline template sets them. The pipeline template is checked
 with the rest of the configuration: a library or template that does not exist is refused when you
-save. Every Sortie (run) records where its pipeline came from: the Sortie page and the push decisions say "the
-flight plan of the Wing ran", and the Sortie keeps the pipeline text it amounts to.
+save. Every Flight (run) records where its pipeline came from: the Flight page and the push decisions say "the
+Pipeline template of the Group ran", and the Flight keeps the pipeline text it amounts to.
 
-## Where Cargo (artifacts) are kept, and the MCP endpoint {#where-artifacts-are-kept-and-the-mcp-endpoint}
+## Where artifacts are kept, and the MCP endpoint {#where-artifacts-are-kept-and-the-mcp-endpoint}
 
 `installation` holds `artifacts.store` (`database`, `filesystem` or `s3`), `artifacts.dir`,
 `artifacts.s3` and `artifacts.database`, and the whole `mcp:` section (`enabled`, `allowed_origins`,
 `requests_per_minute`, `concurrent`, `total`, `oauth`). The MCP settings apply at once, including
-turning the endpoint off and on. The Cargo store is chosen when a server starts, so a change to
+turning the endpoint off and on. The artifacts store is chosen when a server starts, so a change to
 it takes effect when each server next restarts; copy the artifacts first with `launchway blobs
 copy`. Object-store credentials are never stored: servers read them from the environment.
 
@@ -151,7 +151,7 @@ holds, at version 0.
 
 `token_file`, `secret_file`, `hmac_secret_file`, `ca_file` and `artifacts.dir` name files and directories on the
 server host, and a repository address that is a path on the server (or a `file:` address) reads one. They are the
-operator's to set, not an API administrator's: the admin role on every Flight is not a login on the server, but
+operator's to set, not an API administrator's: the admin role on every Repository is not a login on the server, but
 a server that reads whatever file such a setting names would turn it into one (its own service-account token, for
 one). So they are set in the bootstrap file, and local repository paths also need `egress.allow_local` there. The
 first start's import brings them into the database; the API, the web UI, the CLI, MCP and Terraform keep what is
@@ -171,7 +171,7 @@ with no differences applies nothing; nothing is write-only (secrets are referenc
 
 `launchway config export` writes objects as configuration text: the sections a configuration file
 has (`projects:`, `environments:`, `runner_pools:`, `policy:` and so on) and, for what the file has
-no place for (units, secret stores, step resources, named role bindings, anything defined at a Squadron),
+no place for (units, secret stores, step resources, named role bindings, anything defined at a Project),
 an `objects:` list. `launchway config import` reads the same text, plans, and applies on request. An
 older server that still runs from a file can use an export with the `objects:` list removed.
 

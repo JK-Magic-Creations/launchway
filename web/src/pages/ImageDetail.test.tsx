@@ -15,7 +15,7 @@ import { api } from "../api";
 import { ImageDetailPage } from "./ImageDetail";
 import { setTerms, resetTerms } from "../terms";
 // These tests are about behavior and read the plain words: the plain business set. The themed words have their own tests (themed.test.tsx).
-beforeEach(() => setTerms({ set: "business" }));
+beforeEach(() => setTerms({}));
 afterEach(() => resetTerms());
 
 const D = "sha256:" + "a".repeat(64);
@@ -32,11 +32,11 @@ describe("the image page", () => {
     show();
     expect(await screen.findByText("3 critical or high findings.")).toBeInTheDocument();
     expect(screen.getByText("Critical")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "run #4" })).toHaveAttribute("href", "/runs/run_1");
+    expect(screen.getByRole("link", { name: "Flight #4" })).toHaveAttribute("href", "/runs/run_1");
   });
   it("is honest about a digest no run built", async () => {
     vi.mocked(api.images).mockResolvedValue({ hits: [] });
     show();
-    expect(await screen.findByText("No run built this digest")).toBeInTheDocument();
+    expect(await screen.findByText("No Flight built this digest")).toBeInTheDocument();
   });
 });

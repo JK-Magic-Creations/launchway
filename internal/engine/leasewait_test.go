@@ -40,7 +40,7 @@ func waitingCount(t *testing.T, e *Engine, n int) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("%d Stations are not waiting", n)
+	t.Fatalf("%d runners are not waiting", n)
 }
 
 // A step queued while a Station waits reaches it at once, far sooner than the sweep.
@@ -64,10 +64,10 @@ func TestLeaseWakeIsNotLost(t *testing.T) {
 			t.Fatalf("%v %v", r.j, r.err)
 		}
 		if d := time.Since(start); d > time.Second {
-			t.Fatalf("the step waited %s for a Station that was asleep", d)
+			t.Fatalf("the step waited %s for a runner that was asleep", d)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the Station slept through a queued step")
+		t.Fatal("the runner slept through a queued step")
 	}
 }
 
@@ -90,7 +90,7 @@ func TestOnlyMatchingStationsAreWoken(t *testing.T) {
 	a, b, c := register(e, elsewhere), register(e, RunnerInfo{ID: "m1"}), register(e, RunnerInfo{ID: "m2"})
 	e.wakeLeases(&wakeHint{Project: "demo", N: 1})
 	if got := wokenOf(e, a, b, c); got[0] || !got[1] || got[2] {
-		t.Fatalf("woken %v, want only the first Station that may take it", got)
+		t.Fatalf("woken %v, want only the first runner that may take it", got)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestFruitlessWakeIsPassedOnAFewTimes(t *testing.T) {
 		}
 	}
 	if looked != leaseHops+1 {
-		t.Fatalf("%d Stations looked, want %d", looked, leaseHops+1)
+		t.Fatalf("%d runners looked, want %d", looked, leaseHops+1)
 	}
 }
 
@@ -197,10 +197,10 @@ func TestWorkQueuedOnAnotherServerIsFound(t *testing.T) {
 	select {
 	case j := <-got:
 		if j == nil {
-			t.Fatal("the Station got nothing")
+			t.Fatal("the runner got nothing")
 		}
 	case <-time.After(recheckEvery + 3*time.Second):
-		t.Fatal("the Station on the other server slept through queued work")
+		t.Fatal("the runner on the other server slept through queued work")
 	}
 }
 
@@ -244,7 +244,7 @@ func TestNoStationStarves(t *testing.T) {
 	}
 	for i := 0; i < stations; i++ {
 		if per[string(rune('a'+i))] == 0 {
-			t.Fatalf("a Station took no step: %v", per)
+			t.Fatalf("a runner took no step: %v", per)
 		}
 	}
 }

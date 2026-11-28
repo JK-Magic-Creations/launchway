@@ -221,7 +221,7 @@ func TestRegistryManagementAPI(t *testing.T) {
 	}
 	for _, want := range []string{"registry.image_delete", "registry.policy", "registry.gc_run", "registry.push"} {
 		if !seen[want] {
-			t.Errorf("audit trail has no %s", want)
+			t.Errorf("audit log has no %s", want)
 		}
 	}
 }

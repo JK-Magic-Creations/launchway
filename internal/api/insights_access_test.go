@@ -38,6 +38,6 @@ func TestInsightsObeyPermissions(t *testing.T) {
 		}
 	}
 	if got := e.signIn(t, "ada").statusOf("GET", e.srv.URL+"/api/v1/insights?flight=pay-api&squadron=x", ""); got != 400 {
-		t.Errorf("a Flight and a Squadron together gave %d, want 400", got)
+		t.Errorf("a Repository and a Project together gave %d, want 400", got)
 	}
 }

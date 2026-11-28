@@ -203,7 +203,7 @@ func TestArtifactRoundTrip(t *testing.T) {
 		t.Fatalf("listed %+v, %v", list, err)
 	}
 	if sum, _ := e.Summary(id); sum.Artifacts != 1 {
-		t.Fatalf("run summary counts %d artifacts", sum.Artifacts)
+		t.Fatalf("Test report counts %d artifacts", sum.Artifacts)
 	}
 }
 

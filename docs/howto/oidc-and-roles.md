@@ -1,15 +1,15 @@
 # Sign-in with OpenID Connect and roles
 
 This guide turns on sign-in through your organization's OpenID Connect provider, grants roles per
-Flight (codebase) with access bindings, and covers API tokens, sessions and the Logbook. It is for the
+Repository with access bindings, and covers API tokens, sessions and the audit log. It is for the
 operator of a Launchway server.
 
 > **Verified** on 2026-11-19 against commit f717337: Dex v2.45.0 in a container (static client and
 > static users with groups) against a server on PostgreSQL 17; sign-in with headless Chromium
 > (Playwright 1.65), directly and through an nginx TLS proxy; an admin, a viewer with an operator
-> binding on some Flights, and a person with no binding; `403` and `404` answers; API tokens made,
+> binding on some Repositories, and a person with no binding; `403` and `404` answers; API tokens made,
 > limited, used by `launchway login` and `launchway runs`, and revoked; the limit on failed
-> attempts (`429`); sign-out; the Logbook. **Not verified:** other providers (Keycloak, Okta,
+> attempts (`429`); sign-out; the audit log. **Not verified:** other providers (Keycloak, Okta,
 > Entra ID, Authentik); environment-limited bindings in action on a real deployment (only that
 > the configuration is accepted and checked).
 
@@ -155,23 +155,23 @@ are different issuers.
 
 | Role | May |
 |---|---|
-| `viewer` | see Flights, runs, logs, pipeline files, approvals and Stations (runners); use the Playground and the editor |
+| `viewer` | see Repositories, runs, logs, pipeline files, approvals and runners; use the Playground and the editor |
 | `operator` | also start, cancel, resume and re-run runs, approve and reject, save pipelines, and start draft runs if `drafts.allow` is `operator` |
-| `admin` | also read the Logbook, start draft runs if `drafts.allow` is `admin`, save a pipeline that has problems, and waive a policy's rule if `policy.waivers.allow` is `admin` |
+| `admin` | also read the audit log, start draft runs if `drafts.allow` is `admin`, save a pipeline that has problems, and waive a policy's rule if `policy.waivers.allow` is `admin` |
 
 Each entry in `access` grants a `role` to one `group` or one `user`:
 
-- on the Flights matching one of `projects` (patterns: `*` any characters but `/`, `?` one
-  character, `[...]`), or on every Flight if there is no `projects`;
+- on the Repositories matching one of `projects` (patterns: `*` any characters but `/`, `?` one
+  character, `[...]`), or on every Repository if there is no `projects`;
 - where several entries match, the highest role wins;
 - someone matching none can sign in, but sees nothing;
-- The Logbook and everyone's API tokens need `admin` from an entry without `projects`.
+- The audit log and everyone's API tokens need `admin` from an entry without `projects`.
 
-### Limit a binding to Airfields (environments) {#limit-a-binding-to-environments}
+### Limit a binding to environments {#limit-a-binding-to-environments}
 
 An entry may also list `environments`. It then grants its role on deployments (promote, abort,
-retry, and approvals that name a deployment) in those Airfields only; on its Flights it grants
-as usual otherwise. An entry without `environments` covers every Airfield.
+retry, and approvals that name a deployment) in those environments only; on its Repositories it grants
+as usual otherwise. An entry without `environments` covers every environment.
 
 ```yaml
 auth:
@@ -193,7 +193,7 @@ Open `https://launchway.example.com/` and sign in. Then open
 ```
 
 If `groups` is empty, the provider did not send groups under `groups_claim`: fix the claim mapping
-at the provider, then sign in again. The Logbook records each sign-in with the groups it
+at the provider, then sign in again. The audit log records each sign-in with the groups it
 received (`groups: everyone`, or `no groups`).
 
 To check sign-in from a script, drive a headless browser. This Playwright script signs in to Dex's
@@ -216,14 +216,14 @@ await browser.close();
 
 ## What people without a role see
 
-Rights are checked by the server, whatever the UI shows. A Flight or run you may not see answers
+Rights are checked by the server, whatever the UI shows. A Repository or run you may not see answers
 `404`, exactly as if it did not exist; one you may see but not change answers `403`. With the
 configuration above:
 
 | Who | Request | Answer |
 |---|---|---|
 | bob (viewer on `app`) | start a run of `app` | `403` `{"error":"you need the operator role on app to do this"}` |
-| bob (operator on `payments-api`) | start a run of `payments-api` | `201` and the Sortie (run) |
+| bob (operator on `payments-api`) | start a run of `payments-api` | `201` and the Flight (run) |
 | bob | `GET /api/v1/audit` | `403` `{"error":"only admins of every project may do this"}` |
 | carol (no binding) | `GET /api/v1/projects/app` | `404` `{"error":"not found: project app"}` |
 | nobody signed in | `GET /api/v1/projects` | `401` `{"error":"sign in first, or send a valid API token"}` |
@@ -251,7 +251,7 @@ Scripts and the [command line](../reference/cli.md) use API tokens, sent as
 Open **API tokens** in the UI, give the token a name and an expiry, and optionally limit it:
 
 - to a **role** no higher than your highest: a viewer token of an admin reads and changes nothing;
-- to **Flights**, by names or patterns such as `pay-*`: elsewhere it is as if they did not exist.
+- to **Repositories**, by names or patterns such as `pay-*`: elsewhere it is as if they did not exist.
 
 The token is shown once; only its SHA-256 is stored. Every token expires: by default after 90
 days, at most after `auth.tokens.max_days` (default 365, up to 3650). A token acts as you, with
@@ -292,14 +292,14 @@ launchway runs list
 launchway runs start payments-api --ref main --wait --timeout 10m
 ```
 
-A token limited to `payments-*` gets `launchway: not found: project app` for any other Flight.
+A token limited to `payments-*` gets `launchway: not found: project app` for any other Repository.
 `launchway login` refuses a plain `http://` address that is not on your own machine unless you add
 `--allow-http`. In scripts, `LAUNCHWAY_SERVER` and `LAUNCHWAY_TOKEN` override what it stored.
 
 ### Revoke tokens
 
 Revoke your own tokens on the **API tokens** page (`DELETE /api/v1/tokens/{id}`). The page shows
-when and from which address each token was last used. Admins of every Flight see everyone's
+when and from which address each token was last used. Admins of every Repository see everyone's
 tokens there and may revoke any (`GET /api/v1/admin/tokens`, `DELETE /api/v1/admin/tokens/{id}`).
 A revoked token gets `401` at once.
 
@@ -333,14 +333,14 @@ A request that changes something and is authenticated by the session cookie must
 
 The UI sends the header. Requests with an API token need not.
 
-## the Logbook
+## the audit log {#the-logbook}
 
 Every change made by someone signed in (allowed or refused), every refused token (`token.use`),
 every webhook call, every waiver, and every sign-in, failed sign-in and sign-out is recorded with
-its time, user, address, action, Flight, target, outcome (`ok`, `denied` or `failed`) and a short
+its time, user, address, action, Repository, target, outcome (`ok`, `denied` or `failed`) and a short
 detail. Secrets, tokens, session ids and pipeline text are never in it.
 
-Admins of every Flight read it on the **Audit trail** page, or:
+Admins of every Repository read it on the **Audit log** page, or:
 
 ```sh
 curl -s -H "Authorization: Bearer $LAUNCHWAY_TOKEN" \

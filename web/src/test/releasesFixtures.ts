@@ -79,7 +79,7 @@ export const freezes = () => [{ id: "frz_1", airfield: "prod", from: T + day, to
 
 export const formations = (): Formation[] => [
   { id: "frm_1", name: "autumn launch", state: "partial", created_at: T - 3 * day, order_source: "explicit", airfield: "prod", members: [
-    { release_id: "rel_1", project: "shop-api", version: "1.4.0", position: 0, state: "launched" }, { release_id: "rel_9", project: "shop-web", version: "5.1.0", position: 1, state: "failed", detail: "the Sortie failed" },
+    { release_id: "rel_1", project: "shop-api", version: "1.4.0", position: 0, state: "launched" }, { release_id: "rel_9", project: "shop-web", version: "5.1.0", position: 1, state: "failed", detail: "the Flight failed" },
     { release_id: "rel_10", project: "shop-docs", version: "2.0.0", position: 2, state: "not_started", detail: "an earlier release of the formation failed" }] },
   { id: "frm_2", name: "winter launch", state: "planned", created_at: T - day, order_source: "explicit", members: [
     { release_id: "rel_1", project: "shop-api", version: "1.4.0", position: 0, state: "waiting" }, { release_id: "rel_9", project: "shop-web", version: "5.1.0", position: 1, state: "waiting" }] },

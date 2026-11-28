@@ -198,7 +198,7 @@ func (r *Registry) CreateBase(_ context.Context, nb NewBase) (Base, error) {
 	}
 	handle := strings.ToLower(strings.TrimSpace(nb.Handle))
 	if !handleRe.MatchString(handle) || reserved[handle] {
-		return Base{}, fmt.Errorf("%w: that label cannot be used for a Base", ErrConflict)
+		return Base{}, fmt.Errorf("%w: that label cannot be used for an Organization", ErrConflict)
 	}
 	host := strings.ToLower(strings.TrimSpace(nb.Host))
 	raw := make([]byte, 16)
@@ -215,7 +215,7 @@ func (r *Registry) CreateBase(_ context.Context, nb NewBase) (Base, error) {
 		return err
 	})
 	if IsConflict(err) {
-		return Base{}, fmt.Errorf("%w: that label cannot be used for a Base", ErrConflict)
+		return Base{}, fmt.Errorf("%w: that label cannot be used for an Organization", ErrConflict)
 	}
 	return b, err
 }
@@ -226,7 +226,7 @@ func (r *Registry) SetStatus(_ context.Context, id BaseID, status string) error 
 		return fmt.Errorf("%w: status %q", ErrConflict, status)
 	}
 	if id == DefaultBaseID && status != "active" {
-		return fmt.Errorf("%w: the default Base cannot be suspended", ErrConflict)
+		return fmt.Errorf("%w: the default Organization cannot be suspended", ErrConflict)
 	}
 	return r.env.doGlobal(true, func(q Querier) error {
 		res, err := q.Exec(`UPDATE bases SET status = ? WHERE id = ?`, status, string(id))

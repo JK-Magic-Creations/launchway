@@ -136,7 +136,7 @@ func TestOutsideHostReporterFollowsTheHub(t *testing.T) {
 		t.Fatalf("comments %v", h.Comments)
 	}
 	for _, c := range h.Comments {
-		if !strings.Contains(c, "Sortie #4 failed") || !strings.Contains(c, "Failed: test") {
+		if !strings.Contains(c, "Flight #4 failed") || !strings.Contains(c, "Failed: test") {
 			t.Errorf("summary %q", c)
 		}
 	}

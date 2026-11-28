@@ -90,6 +90,6 @@ func TestPerStepExecutorOnAPrivateHostedRepositoryNeedsNoCredentials(t *testing.
 		found = found || n == ".launchway"
 	}
 	if !found {
-		t.Errorf("the Station's copy was not made from the checkout of the hosted repository: %v", ex.seen)
+		t.Errorf("the runner's copy was not made from the checkout of the hosted repository: %v", ex.seen)
 	}
 }

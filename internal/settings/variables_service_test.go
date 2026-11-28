@@ -62,7 +62,7 @@ func TestSetAtTheBaseOverrideAtAProjectLockAndRefuse(t *testing.T) {
 	}
 	v, _ = s.View(ctx, LevelProject, "cart", "", nil)
 	e = entryNamed(t, v, "replicas")
-	if e.Display != "1" || e.Locked == nil || e.CanOverride || !strings.Contains(e.Blocked, "locked by the base (fleet rule). Only an administrator of every Flight can change it.") {
+	if e.Display != "1" || e.Locked == nil || e.CanOverride || !strings.Contains(e.Blocked, "locked by the organization (fleet rule). Only an administrator of every Repository can change it.") {
 		t.Fatalf("%+v", e)
 	}
 	if e.Chain[1].Ignored == "" {
@@ -70,7 +70,7 @@ func TestSetAtTheBaseOverrideAtAProjectLockAndRefuse(t *testing.T) {
 	}
 	// A new override below the lock is refused with a message that names it.
 	_, err = s.Set(ctx, "bo", setIn(LevelProject, "cart", "replicas", "production", VarNumber, "5"))
-	if !errors.Is(err, engine.ErrConflict) || !strings.Contains(err.Error(), "locked by the base") {
+	if !errors.Is(err, engine.ErrConflict) || !strings.Contains(err.Error(), "locked by the organization") {
 		t.Fatalf("%v", err)
 	}
 	_, err = s.Set(ctx, "bo", setIn(LevelUnit, "pay", "replicas", "", VarNumber, "5"))
@@ -118,7 +118,7 @@ func TestBindGivesAPipelineWhatIsInEffectAndTheRunRecordsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, n := vars["registry"], vars["replicas"]
-	if r.Text != "harbor" || !r.Locked || r.LockedBy != "the wing (audited)" || r.Source != "the wing" || n.Text != "9" || n.Source != "flight cart for production" {
+	if r.Text != "harbor" || !r.Locked || r.LockedBy != "the group (audited)" || r.Source != "the group" || n.Text != "9" || n.Source != "repository cart for production" {
 		t.Fatalf("%+v %+v", r, n)
 	}
 	// Recording a run keeps what it used, and a re-run reads the original's.

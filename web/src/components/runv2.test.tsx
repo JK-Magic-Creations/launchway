@@ -11,7 +11,7 @@ import { explainFailure } from "../guided/derive";
 import { setTerms, resetTerms } from "../terms";
 import { afterEach, beforeEach } from "vitest";
 // These tests are about behavior and read the plain words: the plain business set. The themed words have their own tests (themed.test.tsx).
-beforeEach(() => setTerms({ set: "business" }));
+beforeEach(() => setTerms({}));
 afterEach(() => resetTerms());
 
 const NOW = 100_000;
@@ -40,12 +40,12 @@ describe("every wait says why", () => {
     expect(whyWaiting(r, r.step_list[0], NOW)?.text).toContain("Trying again in 30s (attempt 2 of 4) after timeout");
   });
   it("an approval says what it asks and by when", () => {
-    setTerms({ set: "aviation" });
+    setTerms({});
     const r = detail([s("gate", { status: "waiting", kind: "approval", message: "Release 3.2?", deadline: 5 })]);
     const w = whyWaiting(r, r.step_list[0], NOW)!;
     expect(w.kind).toBe("person");
     expect(w.text).toContain("Release 3.2?");
-    expect(w.text).toContain("Say Go or No-go before");
+    expect(w.text).toContain("Say Approve or Reject before");
   });
   it("a deploy waiting for the lock says why a lock exists", () => {
     const r = detail([s("ship", { status: "waiting", kind: "deploy", wait_kind: "lock", environment: "prod" })], { deployments: [dep()] });
@@ -58,7 +58,7 @@ describe("every wait says why", () => {
   it("a deploy nobody observes says what to check, never a bare waiting", () => {
     const r = detail([s("ship", { status: "waiting", kind: "deploy", wait_kind: "observe", environment: "prod" })], { deployments: [dep()] });
     const t = whyWaiting(r, r.step_list[0], NOW)!.text;
-    expect(t).toContain("No deploy runner has reported yet");
+    expect(t).toContain("No launch runner has reported yet");
     expect(t).toContain("home");
   });
   it("gives nothing for a step that runs or ended", () => {
@@ -76,10 +76,10 @@ describe("every wait says why", () => {
 
 describe("the run's sentence", () => {
   it("says where a failed run stopped, and where a running one is, with why it waits", () => {
-    expect(runSentence(detail([s("test", { status: "failed", exit_code: 1 })], { status: "failed" }), NOW)).toBe("Run #97 stopped at test.");
+    expect(runSentence(detail([s("test", { status: "failed", exit_code: 1 })], { status: "failed" }), NOW)).toBe("Flight #97 stopped at test.");
     const r = detail([s("ship", { status: "waiting", kind: "deploy", wait_kind: "lock", environment: "prod" })]);
-    expect(runSentence(r, NOW)).toMatch(/^Run #97 is waiting\. ship: Waiting for prod's lock/);
-    expect(runSentence(detail([s("a", { status: "succeeded" })], { status: "succeeded" }), NOW)).toBe("Run #97 finished. Everything passed.");
+    expect(runSentence(r, NOW)).toMatch(/^Flight #97 is waiting\. ship: Waiting for prod's lock/);
+    expect(runSentence(detail([s("a", { status: "succeeded" })], { status: "succeeded" }), NOW)).toBe("Flight #97 finished. Everything passed.");
   });
 });
 
@@ -109,7 +109,7 @@ describe("the run header and its density", () => {
   );
   it("Summary shows the sentence and the band, and says what it hides", () => {
     render(base("summary"));
-    expect(screen.getByText("Run #97 stopped at test.")).toBeInTheDocument();
+    expect(screen.getByText("Flight #97 stopped at test.")).toBeInTheDocument();
     expect(screen.getByText("Took")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Run details" })).not.toBeInTheDocument();
     expect(screen.getByText(/Choose Everything/)).toBeInTheDocument();

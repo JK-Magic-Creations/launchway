@@ -41,7 +41,7 @@ var featureTitles = map[forge.Capability]string{
 	forge.CapRepositories: "List and choose repositories",
 	forge.CapRepoCreate:   "Create repositories",
 	forge.CapContent:      "Read code",
-	forge.CapEvents:       "Start a Sortie on a push, tag or pull request",
+	forge.CapEvents:       "Start a Flight on a push, tag or pull request",
 	forge.CapAccess:       "Check a person's access",
 	forge.CapProposals:    "Pull requests",
 	forge.CapProposalRef:  "Fetch a pull request head by a ref",

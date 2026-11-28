@@ -117,7 +117,7 @@ func TestFindingsNewExistingFixed(t *testing.T) {
 		}
 	}
 	if sum, _ := e.Summary(second); sum.Findings == nil || sum.Findings.Total != 2 {
-		t.Fatalf("run summary %+v", sum.Findings)
+		t.Fatalf("Test report %+v", sum.Findings)
 	}
 }
 

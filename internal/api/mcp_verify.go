@@ -17,14 +17,14 @@ import (
 
 func addVerifyTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "get_verification", Annotations: readOnly("Get verifications"),
-		Description: "A Sortie's verifications (verify steps): for each, what it watches, its outcome (running, passed, failed or inconclusive) and why, each metric's and log query's outcome, how many intervals were judged, and whether a person marked it. With step, only that verify step."},
+		Description: "A Flight's verifications (verify steps): for each, what it watches, its outcome (running, passed, failed or inconclusive) and why, each metric's and log query's outcome, how many intervals were judged, and whether a person marked it. With step, only that verify step."},
 		mcpCallTimeout, getVerification)
 	addDeliveryTools(srv, c)
 }
 
 func addVerifyChangeTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "mark_verification", Annotations: changes("Mark a verification", true, false),
-		Description: "Mark a verification passed or failed, with a reason, as a person may on the Sortie page: while it runs or waits after an inconclusive verdict. Failed acts as the step says (abort or roll back); passed lets the steps after it run. The person who started the run may not be allowed to on a protected Airfield."},
+		Description: "Mark a verification passed or failed, with a reason, as a person may on the Flight page: while it runs or waits after an inconclusive verdict. Failed acts as the step says (abort or roll back); passed lets the steps after it run. The person who started the run may not be allowed to on a protected environment."},
 		mcpCallTimeout, markVerification)
 }
 
@@ -112,7 +112,7 @@ type markIn struct {
 	RunID   string `json:"run_id" jsonschema:"the run's ID (run_…)"`
 	Step    string `json:"step" jsonschema:"the verify step"`
 	Outcome string `json:"outcome" jsonschema:"passed or failed"`
-	Reason  string `json:"reason" jsonschema:"why, kept with the verification and in the audit trail"`
+	Reason  string `json:"reason" jsonschema:"why, kept with the verification and in the audit log"`
 }
 
 func markVerification(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in markIn) (okOut, error) {

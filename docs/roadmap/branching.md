@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Branching patterns · <a href="../roadmap-list.html">as a list</a></p>
 
-Launchway supports every major way teams branch and release, recognizes the one a repository already uses, and lets a team move to another step by step without rewriting its pipelines. **Status:** branch rules, protected tags, the merge queue, forks and triggers on branches, tags and paths are **available today** (see [pull requests](../guide/pull-requests.md) and [forks](../guide/forks.md)); patterns as Flight plans, branch roles and recognition are planned in [Milestone 3](milestone-3.md).
+Launchway supports every major way teams branch and release, recognizes the one a repository already uses, and lets a team move to another step by step without rewriting its pipelines. **Status:** branch rules, protected tags, the merge queue, forks and triggers on branches, tags and paths are **available today** (see [pull requests](../guide/pull-requests.md) and [forks](../guide/forks.md)); patterns as pipeline templates, branch roles and recognition are planned in [Milestone 3](milestone-3.md).
 
 ## Branches have roles
 
@@ -18,7 +18,7 @@ A pattern is data, not a pipeline. Pipelines say what to do for a role, so chang
 
 ## The patterns, as equals
 
-Planned, each as a Flight plan: trunk-based development with short-lived branches; a main branch with feature branches and pull requests; release branches cut from main with fixes carried back; a long-lived integration branch with release and hotfix branches; a branch per Airfield (environment); forks with pull requests from outside contributors; many Flights in one repository; many repositories released together; tag-based releases for libraries and tools; and promotion by pull request. None is forced.
+Planned, each as a pipeline template: trunk-based development with short-lived branches; a main branch with feature branches and pull requests; release branches cut from main with fixes carried back; a long-lived integration branch with release and hotfix branches; a branch per environment; forks with pull requests from outside contributors; many Repositories in one repository; many repositories released together; tag-based releases for libraries and tools; and promotion by pull request. None is forced.
 
 ## Recognized from history
 

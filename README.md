@@ -12,25 +12,25 @@
 
 **Build and test**
 
-- **Pipelines as a graph.** Steps that can run together are drawn side by side. A failed Sortie (run) says
+- **Pipelines as a graph.** Steps that can run together are drawn side by side. A failed Flight (run) says
   which step failed and why, in plain words, and you can re-run from any step. ([Pipelines](docs/guide/pipelines.md))
 - **Shared pipelines.** Keep templates in a library in Git, pin a version, and give each one typed
   inputs; start a new repository from a ready-made starter. ([Libraries](docs/guide/libraries.md), [starters](docs/guide/starters.md))
-- **Fast repeat runs.** Build caches shared by every Station, scoped so a pull request cannot poison the
+- **Fast repeat runs.** Build caches shared by every runner, scoped so a pull request cannot poison the
   main branch. ([Build caches](docs/guide/build-caches.md))
-- **Debriefs.** Every Sortie gets a Debrief (run summary): test results, coverage and flaky tests, for
-  that Sortie and over time. ([Debrief](docs/guide/debrief.md), [test results](docs/guide/test-reports.md))
-- **Security on by default.** Scans for vulnerabilities and leaked secrets, Standing orders (policies) that
-  can block a merge or a Launch, and Maintenance (dependency updates) that opens the update pull requests for you.
-  ([Security findings](docs/guide/security-findings.md), [Standing orders](docs/guide/standing-orders.md),
-  [Maintenance](docs/guide/dependency-updates.md))
+- **Test reports.** Every Flight gets a test report: test results, coverage and flaky tests, for
+  that Flight and over time. ([test report](docs/guide/debrief.md), [test results](docs/guide/test-reports.md))
+- **Security on by default.** Scans for vulnerabilities and leaked secrets, policies that
+  can block a merge or a Launch, and dependency updates that opens the update pull requests for you.
+  ([Security findings](docs/guide/security-findings.md), [policies](docs/guide/standing-orders.md),
+  [dependency updates](docs/guide/dependency-updates.md))
 - **Bring your pipelines.** The importer turns an existing pipeline file into a Launchway one.
   ([Move your pipelines](docs/guide/move-your-pipelines.md))
 
 **Deliver**
 
 - **Delivery you can check.** Launches are verified against your metrics and logs, wait for Clearances
-  when you ask them to, and can return to base (roll back) on their own when something is wrong.
+  when you ask them to, and can roll back on their own when something is wrong.
   ([Deployments](docs/guide/deployments.md), [verification](docs/guide/verification.md))
 - **Switches.** A Switch (feature toggle) turns a feature on or off without a new Launch: rules, segments,
   percentage rollouts, schedules, approvals and history, with Go and JavaScript SDKs and OpenFeature providers. ([Switches](docs/guide/feature-toggles.md))
@@ -52,12 +52,12 @@
 - **One capability, every way in.** The web interface, the HTTP API, the command line and the MCP
   server do the same things, so an AI assistant can work with Launchway too. ([Agents](docs/guide/agents.md))
 - **Runs where you run.** One program and a database, on a laptop, a single server or Kubernetes, with
-  Stations that only ever connect out. ([Install](docs/howto/install-in-ten-minutes.md))
+  Runners that only ever connect out. ([Install](docs/howto/install-in-ten-minutes.md))
 - **Accessible.** The web interface is built and tested for WCAG 2.2 level AA.
 
-| Home | A pull request | A failed Sortie |
+| Home | A pull request | A failed Flight |
 |---|---|---|
-| [![Home: what needs you and the changes on their way](docs/images/tour/home-light.png)](docs/demo.md) | [![A pull request that cannot merge yet, with its checks](docs/images/tour/pull-request-light.png)](docs/demo.md) | [![A failed Sortie: what went wrong and how to continue](docs/images/tour/run-failed-light.png)](docs/demo.md) |
+| [![Home: what needs you and the changes on their way](docs/images/tour/home-light.png)](docs/demo.md) | [![A pull request that cannot merge yet, with its checks](docs/images/tour/pull-request-light.png)](docs/demo.md) | [![A failed Flight: what went wrong and how to continue](docs/images/tour/run-failed-light.png)](docs/demo.md) |
 
 The pictures come from a demo server with made-up data; [see them all](docs/demo.md).
 
@@ -95,4 +95,4 @@ Launchway is free software under the [GNU Affero General Public License, version
 
 ## Words
 
-Launchway's own words (Base, Wing, Squadron, Wingman, Clearance, Logbook and the rest) are listed in the [vocabulary](docs/reference/vocabulary.md); every one can be renamed. These are ordinary words used descriptively. Launchway is not affiliated with or endorsed by any military service.
+Launchway's own words (Organization, Group, Project, assistant, Clearance, audit log and the rest) are listed in the [vocabulary](docs/reference/vocabulary.md); every one can be renamed. These are ordinary words used descriptively. Launchway is not affiliated with or endorsed by any military service.

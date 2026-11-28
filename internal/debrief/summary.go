@@ -60,7 +60,7 @@ func Markdown(r *Report) string {
 		fmt.Fprintf(&b, "**%s** (%d)\n\n", title, len(fs))
 		for i, f := range fs {
 			if i == 10 {
-				fmt.Fprintf(&b, "- and %d more in the Debrief\n", len(fs)-10)
+				fmt.Fprintf(&b, "- and %d more in the test report\n", len(fs)-10)
 				break
 			}
 			name := f.Name
@@ -117,7 +117,7 @@ func Markdown(r *Report) string {
 		b.WriteString("\n\n")
 	}
 	if r.Run.Link != "" {
-		fmt.Fprintf(&b, "[Open the Debrief](%s)\n", r.Run.Link)
+		fmt.Fprintf(&b, "[Open the test report](%s)\n", r.Run.Link)
 	}
 	return b.String()
 }

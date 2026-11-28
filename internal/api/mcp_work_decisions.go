@@ -26,7 +26,7 @@ type decisionSupersedeIn struct {
 func (i decisionSupersedeIn) itemRef() string { return i.Item }
 
 type decisionListIn struct {
-	Scope      string `json:"scope,omitempty" jsonschema:"only this level: Flight:owner/name, unit:NAME, organization or installation"`
+	Scope      string `json:"scope,omitempty" jsonschema:"only this level: Repository:owner/name, unit:NAME, organization or installation"`
 	Repository string `json:"repository,omitempty" jsonschema:"only the decisions of this repository (owner/name): its own and those tied to its code"`
 	Status     string `json:"status,omitempty" jsonschema:"proposed, accepted or superseded"`
 }

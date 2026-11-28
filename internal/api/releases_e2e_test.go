@@ -334,7 +334,7 @@ func TestPromotionUsesTheExactDigestAndTheChecklist(t *testing.T) {
 		gotInputs = detail.TriggerDetail.Inputs
 	}
 	if gotInputs["digest"] != shipDigest || gotInputs["airfield"] != "dev" || gotInputs["release"] != "2.0.0" {
-		t.Fatalf("the Sortie was given %v: build once, promote the same thing", gotInputs)
+		t.Fatalf("the Flight was given %v: build once, promote the same thing", gotInputs)
 	}
 	// Promoting again while it runs there is refused only when it is healthy; the checklist of prod now waits for a clearance.
 	if got := e.otto.do("POST", e.url("/releases/2.0.0/clearances"), `{"airfield":"prod"}`); got.status != 403 {
@@ -382,7 +382,7 @@ func TestPromotionUsesTheExactDigestAndTheChecklist(t *testing.T) {
 		}
 	}
 	if len(audit.Entries) < 4 || overrides != 1 {
-		t.Fatalf("the audit trail has %d promotions, %d with the override reason", len(audit.Entries), overrides)
+		t.Fatalf("the audit log has %d promotions, %d with the override reason", len(audit.Entries), overrides)
 	}
 }
 

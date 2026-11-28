@@ -40,11 +40,11 @@ func TestCodeCommitResultsGoToTheOneUpdatedComment(t *testing.T) {
 	if via := s.StatusVia(ctx, "shop"); via != hosts.ViaComment {
 		t.Fatalf("via %s", via)
 	}
-	r := forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: h.Branch("feature"), State: forge.Passing, Summary: "Sortie #1 passed"}
-	if via, err := s.ReportResult(ctx, "shop", r, 1, "Sortie #1 is running"); err != nil || via != hosts.ViaComment {
+	r := forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: h.Branch("feature"), State: forge.Passing, Summary: "Flight #1 passed"}
+	if via, err := s.ReportResult(ctx, "shop", r, 1, "Flight #1 is running"); err != nil || via != hosts.ViaComment {
 		t.Fatalf("%v %v", via, err)
 	}
-	if via, err := s.ReportResult(ctx, "shop", r, 1, "Sortie #1 passed"); err != nil || via != hosts.ViaComment {
+	if via, err := s.ReportResult(ctx, "shop", r, 1, "Flight #1 passed"); err != nil || via != hosts.ViaComment {
 		t.Fatalf("%v %v", via, err)
 	}
 	posted := 0

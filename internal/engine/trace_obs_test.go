@@ -43,7 +43,7 @@ steps:
 `, Trigger{Event: "push", Branch: "main", SHA: "0123456789abcdef"})
 	j := take(t, e)
 	if j.Traceparent == "" {
-		t.Fatal("the Station was given no trace context while tracing is on")
+		t.Fatal("the runner was given no trace context while tracing is on")
 	}
 	if !strings.Contains(j.Traceparent, trace.RunTraceID(id)) {
 		t.Fatalf("the trace context %q is not the run's trace", j.Traceparent)

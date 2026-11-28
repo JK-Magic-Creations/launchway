@@ -129,8 +129,8 @@ export function NotificationSettingsPage() {
             </li>
           ))}
         </ul>
-        <form className="inputs-form" aria-label="Watch a repository or Flight" onSubmit={(e) => { e.preventDefault(); void save({ watches: [{ scope: scope.trim(), level }] }, `Saved: ${scope}`).then(() => setScope("")); }}>
-          <LabelField><span>Repository or Flight</span><input value={scope} placeholder={P.t10} onChange={(e) => setScope(e.target.value)} /></LabelField>
+        <form className="inputs-form" aria-label="Watch a repository or Repository" onSubmit={(e) => { e.preventDefault(); void save({ watches: [{ scope: scope.trim(), level }] }, `Saved: ${scope}`).then(() => setScope("")); }}>
+          <LabelField><span>Repository or Repository</span><input value={scope} placeholder={P.t10} onChange={(e) => setScope(e.target.value)} /></LabelField>
           <LabelField><span>Level</span><select value={level} onChange={(e) => setLevel(e.target.value as Watch["level"])}>{LEVELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></LabelField>
           <div><button type="submit" className="btn" disabled={!scope.trim()}>Save choice</button></div>
         </form>

@@ -98,7 +98,7 @@ func (s *Server) unitTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	flights := by[name]
 	if unit == nil || len(flights) == 0 && !s.mayManage(r) {
-		writeErr(w, http.StatusNotFound, "There is no Squadron called "+name+".")
+		writeErr(w, http.StatusNotFound, "There is no Project called "+name+".")
 		return
 	}
 	if flights == nil {

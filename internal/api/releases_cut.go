@@ -37,7 +37,7 @@ func (s *Server) attachCargoOf(ctx context.Context, rel *engine.Release, runID, 
 			}
 		}
 		if runID == "" {
-			return fmt.Errorf("no Sortie of %s succeeded at commit %s, so there is nothing built to attach: run the pipeline on that commit first", rel.Project, rel.SHA[:8])
+			return fmt.Errorf("no Flight of %s succeeded at commit %s, so there is nothing built to attach: run the pipeline on that commit first", rel.Project, rel.SHA[:8])
 		}
 	}
 	arts, err := s.Engine.RunArtifacts(runID)

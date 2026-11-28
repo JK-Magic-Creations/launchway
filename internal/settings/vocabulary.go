@@ -16,14 +16,14 @@ import (
 //
 //	UPDATE_VOCABULARY=1 go test ./internal/settings -run TestVocabularyMirrors
 //
-// To add a word: add a Word below (key neutral and permanent, both sets, a plain
+// To add a word: add a Word below (key neutral and permanent, the word, its plain
 // meaning), run the command above, then `scripts/vocabulary-fix --docs` and
 // `make vocabulary`. A key is never renamed or reused: it is how a word is found
 // by code. Words are display labels only; flags, API fields, enum values, URLs and
-// file names never change with a set or a rename.
+// file names never change with a rename.
 
-// Forms are the shapes of one word in one set. One and Many are capitalized as a
-// name ("Sortie", "Sorties"); the verb forms are lower case ("launch", "launched",
+// Forms are the shapes of one word. One and Many are capitalized as a
+// name ("Flight", "Flights"); the verb forms are lower case ("launch", "launched",
 // "launching") and exist only for a word used as a verb.
 type Forms struct {
 	One   string `json:"one"`
@@ -33,12 +33,13 @@ type Forms struct {
 	Doing string `json:"doing,omitempty"`
 }
 
-// Word is one concept: its stable key, its word in each built-in set and a plain
-// meaning for tooltips and the vocabulary page.
+// Word is one concept: its stable key, the word Launchway shows, and the plain
+// meaning of that word (the same word, except for the three theme words Flight,
+// Launch and Clearance, whose plain meaning is run, deploy and approval).
 type Word struct {
 	Key        string   `json:"key"`
 	Group      string   `json:"group"`
-	Aviation   Forms    `json:"aviation"`
+	Word       Forms    `json:"word"`
 	Plain      Forms    `json:"plain"`
 	Meaning    string   `json:"meaning"`
 	Renameable bool     `json:"renameable"`
@@ -59,129 +60,131 @@ func fv(one, many, do, did, doing string) Forms {
 // vocabulary is the table. Order is the order of the Words page.
 var vocabulary = []Word{
 	// levels
-	{Key: "installation", Group: "levels", Aviation: fv("Base", "Bases", "", "", ""), Plain: fv("Installation", "Installations", "", "", ""),
+	{Key: "installation", Group: "levels", Word: fv("Organization", "Organizations", "", "", ""), Plain: fv("Organization", "Organizations", "", "", ""),
 		Meaning: "The whole installation, and every customer's own walled-off space on the hosted service: the top level.", Renameable: true,
-		MustNotBe: []string{"tenant", "workspace", "account", "instance", "organization (for the top level)"}},
-	{Key: "organization", Group: "levels", Aviation: fv("Wing", "Wings", "", "", ""), Plain: fv("Organization", "Organizations", "", "", ""),
-		Meaning: "The group that owns the Squadrons: the second level.", Renameable: true, Identifier: "organization (kind name today: organisation)",
-		MustNotBe: []string{"org", "organisation", "company (in product text)", "tenant"}},
-	{Key: "unit", Group: "levels", Aviation: fv("Squadron", "Squadrons", "", "", ""), Plain: fv("Team", "Teams", "", "", ""),
-		Meaning: "A named folder of Flights with its own people, settings, measures and cards: the third level.", Renameable: true,
-		MustNotBe: []string{"Flight (word retired)", "group", "namespace", "workspace", "team (when the default words are in effect)"}},
-	{Key: "project", Group: "levels", Aviation: fv("Flight", "Flights", "", "", ""), Plain: fv("Codebase", "Codebases", "", "", ""),
-		Meaning: "One repository and its pipelines: the fourth level.", Renameable: true,
-		MustNotBe: []string{"Flight (word retired)", "repo (as the level)", "app (that is an application, a deployed thing)"}},
+		MustNotBe: []string{"tenant", "workspace", "account", "instance", "Base (word retired)"}},
+	{Key: "organization", Group: "levels", Word: fv("Group", "Groups", "", "", ""), Plain: fv("Group", "Groups", "", "", ""),
+		Meaning: "A set of Projects that share people and settings: the second level.", Renameable: true, Identifier: "organization (kind name today: organisation)",
+		MustNotBe: []string{"org", "organisation", "company (in product text)", "tenant", "Wing (word retired)"}},
+	{Key: "unit", Group: "levels", Word: fv("Project", "Projects", "", "", ""), Plain: fv("Project", "Projects", "", "", ""),
+		Meaning: "A named folder of Repositories and pipelines with its own people, settings, measures and cards: the third level.", Renameable: true,
+		MustNotBe: []string{"Squadron (word retired)", "folder", "namespace", "workspace", "team"}},
+	{Key: "project", Group: "levels", Word: fv("Repository", "Repositories", "", "", ""), Plain: fv("Repository", "Repositories", "", "", ""),
+		Meaning: "One repository and its pipelines: the fourth level. Its pipelines can be assigned to a Project.", Renameable: true,
+		MustNotBe: []string{"Flight (that word now means a pipeline run)", "repo (as the level)", "app (that is an application, a deployed thing)", "codebase"}},
 
 	// work
-	{Key: "runner", Group: "work", Aviation: f("Station"), Plain: f("Runner"),
-		Meaning: "A machine or service that does the work of a pipeline's steps.", Renameable: true, MustNotBe: []string{"agent (for a Station)", "worker", "node"}},
-	{Key: "runner_group", Group: "work", Aviation: f("Ramp"), Plain: f("Ramp"),
-		Meaning: "A group of runners that share a purpose, such as every runner that can build images.", Renameable: true, MustNotBe: []string{"Ramp (renamed Ramp)", "Ramp (in text a person reads)", "fleet"}},
-	{Key: "run", Group: "work", Aviation: fv("Sortie", "Sorties", "", "", ""), Plain: f("Run"),
-		Meaning: "One execution of a pipeline, from the first step to the last.", Renameable: true, MustNotBe: []string{"build (for any run)", "job (for a whole run)", "execution"}},
-	{Key: "queue", Group: "work", Aviation: f("Holding pattern"), Plain: f("Queue"),
-		Meaning: "Where runs wait until a runner or a slot is free, and the reason each one is waiting.", Renameable: true, MustNotBe: []string{"backlog"}},
-	{Key: "run_log", Group: "work", Aviation: f("Flight recorder"), Plain: f("Run log"),
-		Meaning: "The recorded output of every step of a run, kept so you can read what happened.", Renameable: true, MustNotBe: []string{"console output"}},
-	{Key: "debrief", Group: "work", Aviation: f("Debrief"), Plain: f("Run summary"),
-		Meaning: "The report of a run's tests: what passed, what failed and why, which are flaky, and its exports.", Renameable: true, MustNotBe: []string{"post-mortem (for every run)"}},
-	{Key: "schedule", Group: "work", Aviation: f("Patrol"), Plain: f("Scheduled run"),
-		Meaning: "A run that starts by itself at set times, such as every night.", Renameable: true, MustNotBe: []string{"cron job (in text a person reads)"}},
+	{Key: "runner", Group: "work", Word: f("Runner"), Plain: f("Runner"),
+		Meaning: "A machine or service that does the work of a pipeline's steps.", Renameable: true, MustNotBe: []string{"Station (word retired)", "agent (for a runner)", "worker", "node"}},
+	{Key: "runner_group", Group: "work", Word: f("Runner pool"), Plain: f("Runner pool"),
+		Meaning: "A group of runners that share a purpose, such as every runner that can build images.", Renameable: true, MustNotBe: []string{"Ramp (word retired)", "runner group", "fleet"}},
+	{Key: "run", Group: "work", Word: fv("Flight", "Flights", "", "", ""), Plain: f("Run"),
+		Meaning: "One execution of a pipeline, from the first step to the last. Written Flight #42, a pipeline run.", Renameable: true, MustNotBe: []string{"Sortie (word retired)", "build (for any run)", "job (for a whole run)", "execution"}},
+	{Key: "queue", Group: "work", Word: f("Queue"), Plain: f("Queue"),
+		Meaning: "Where flights wait until a runner or a slot is free, and the reason each one is waiting.", Renameable: true, MustNotBe: []string{"Holding pattern (word retired)", "backlog"}},
+	{Key: "run_log", Group: "work", Word: fv("Logs", "Logs", "", "", ""), Plain: fv("Logs", "Logs", "", "", ""),
+		Meaning: "The recorded output of every step of a flight, kept so you can read what happened.", Renameable: true, MustNotBe: []string{"Flight recorder (word retired)", "console output"}},
+	{Key: "debrief", Group: "work", Word: f("Test report"), Plain: f("Test report"),
+		Meaning: "The report of a flight's tests: what passed, what failed and why, which are flaky, and its exports.", Renameable: true, MustNotBe: []string{"Debrief (word retired)", "post-mortem (for every run)"}},
+	{Key: "schedule", Group: "work", Word: f("Schedule"), Plain: f("Schedule"),
+		Meaning: "A flight that starts by itself at set times, such as every night.", Renameable: true, MustNotBe: []string{"Patrol (word retired)", "cron job (in text a person reads)"}},
 
 	// delivery
-	{Key: "deploy", Group: "delivery", Aviation: fv("Launch", "Launches", "launch", "launched", "launching"), Plain: fv("Deploy", "Deploys", "deploy", "deployed", "deploying"),
-		Meaning: "Put a version of your software into an environment, such as testing or production.", Renameable: true, MustNotBe: []string{"release (for the act of putting live)", "push to production"}},
-	{Key: "environment", Group: "delivery", Aviation: f("Airfield"), Plain: f("Environment"),
-		Meaning: "A place your software runs, such as development, testing or production.", Renameable: true, MustNotBe: []string{"stage (for a place)", "target"}},
-	{Key: "rollback", Group: "delivery", Aviation: fv("Return to base", "Returns to base", "return to base", "returned to base", "returning to base"), Plain: fv("Rollback", "Rollbacks", "roll back", "rolled back", "rolling back"),
-		Meaning: "Go back to the previous working version after a deploy.", Renameable: true, MustNotBe: []string{"revert (for a deployment)", "undo"}},
-	{Key: "emergency_rollback", Group: "delivery", Aviation: fv("Abort", "Aborts", "abort", "aborted", "aborting"), Plain: fv("Emergency rollback", "Emergency rollbacks", "roll back immediately", "rolled back immediately", "rolling back immediately"),
-		Meaning: "Go back at once, skipping the checks and waits, when production is hurt.", Renameable: true, MustNotBe: []string{"panic button", "kill (for a deployment)"}},
-	{Key: "canary", Group: "delivery", Aviation: f("Pathfinder"), Plain: f("Canary"),
-		Meaning: "A small first share of traffic or machines that gets the new version before everyone, to catch problems early.", Renameable: true, MustNotBe: []string{"test group"}},
-	{Key: "post_deploy_watch", Group: "delivery", Aviation: f("Overwatch"), Plain: f("Post-deploy watch"),
-		Meaning: "The time after a deploy when Launchway keeps watching health signals and can go back by itself.", Renameable: true, MustNotBe: []string{"soak (for the watch)"}},
-	{Key: "toggle", Group: "delivery", Aviation: f("Switch"), Plain: f("Feature toggle"),
-		Meaning: "A setting that turns a feature on or off without a new deploy.", Renameable: true, MustNotBe: []string{"feature flag (in text a person reads)"}},
-	{Key: "kill_switch", Group: "delivery", Aviation: f("Master switch"), Plain: f("Kill switch"),
-		Meaning: "A switch that turns a feature off for everyone at once.", Renameable: true, MustNotBe: []string{"kill (for the act)"}},
-	{Key: "release_unit", Group: "delivery", Aviation: f("Formation"), Plain: f("Release group"),
-		Meaning: "Several things that are released together and move as one.", Renameable: true, MustNotBe: []string{"bundle"}},
-	{Key: "preflight", Group: "delivery", Aviation: f("Preflight"), Plain: f("Checks"),
-		Meaning: "The checks made before a run, a merge or a deploy.", Renameable: true, MustNotBe: []string{"pre-checks", "gate checks"}},
-	{Key: "checklist", Group: "delivery", Aviation: f("Checklist"), Plain: f("Checklist"),
+	{Key: "deploy", Group: "delivery", Word: fv("Launch", "Launches", "launch", "launched", "launching"), Plain: fv("Deploy", "Deploys", "deploy", "deployed", "deploying"),
+		Meaning: "Put a version of your software into an environment, such as testing or production. A launch is a deployment.", Renameable: true, MustNotBe: []string{"release (for the act of putting live)", "push to production"}},
+	{Key: "environment", Group: "delivery", Word: f("Environment"), Plain: f("Environment"),
+		Meaning: "A place your software runs, such as development, testing or production.", Renameable: true, MustNotBe: []string{"Airfield (word retired)", "stage (for a place)", "target"}},
+	{Key: "rollback", Group: "delivery", Word: fv("Rollback", "Rollbacks", "roll back", "rolled back", "rolling back"), Plain: fv("Rollback", "Rollbacks", "roll back", "rolled back", "rolling back"),
+		Meaning: "Go back to the previous working version after a launch.", Renameable: true, MustNotBe: []string{"Return to base (word retired)", "revert (for a deployment)", "undo"}},
+	{Key: "emergency_rollback", Group: "delivery", Word: fv("Emergency rollback", "Emergency rollbacks", "roll back immediately", "rolled back immediately", "rolling back immediately"), Plain: fv("Emergency rollback", "Emergency rollbacks", "roll back immediately", "rolled back immediately", "rolling back immediately"),
+		Meaning: "Go back at once, skipping the checks and waits, when production is hurt.", Renameable: true, MustNotBe: []string{"Abort (word retired)", "panic button", "kill (for a deployment)"}},
+	{Key: "canary", Group: "delivery", Word: f("Canary"), Plain: f("Canary"),
+		Meaning: "A small first share of traffic or machines that gets the new version before everyone, to catch problems early.", Renameable: true, MustNotBe: []string{"Pathfinder (word retired)", "test group"}},
+	{Key: "post_deploy_watch", Group: "delivery", Word: f("Post-launch watch"), Plain: f("Post-launch watch"),
+		Meaning: "The time after a launch when Launchway keeps watching health signals and can go back by itself.", Renameable: true, MustNotBe: []string{"Overwatch (word retired)", "soak (for the watch)"}},
+	{Key: "toggle", Group: "delivery", Word: f("Feature toggle"), Plain: f("Feature toggle"),
+		Meaning: "A setting that turns a feature on or off without a new launch.", Renameable: true, MustNotBe: []string{"feature flag (in text a person reads)"}},
+	{Key: "kill_switch", Group: "delivery", Word: f("Kill switch"), Plain: f("Kill switch"),
+		Meaning: "A switch that turns a feature off for everyone at once.", Renameable: true, MustNotBe: []string{"Master switch (word retired)", "kill (for the act)"}},
+	{Key: "release_unit", Group: "delivery", Word: f("Release group"), Plain: f("Release group"),
+		Meaning: "Several things that are released together and move as one.", Renameable: true, MustNotBe: []string{"Formation (word retired)", "bundle"}},
+	{Key: "preflight", Group: "delivery", Word: f("Checks"), Plain: f("Checks"),
+		Meaning: "The checks made before a flight, a merge or a launch.", Renameable: true, MustNotBe: []string{"Preflight (word retired)", "pre-checks", "gate checks"}},
+	{Key: "checklist", Group: "delivery", Word: f("Checklist"), Plain: f("Checklist"),
 		Meaning: "The list of things that must be true before a change goes on.", Renameable: true, MustNotBe: []string{"gate list"}},
-	{Key: "clearance", Group: "delivery", Aviation: f("Clearance"), Plain: f("Approval"),
-		Meaning: "A person decides whether a change may go on, by saying Go or No-go.", Renameable: true, MustNotBe: []string{"sign-off", "gate (for the thing a person gives)"}},
-	{Key: "go", Group: "delivery", Aviation: f("Go"), Plain: f("Approve"),
-		Meaning: "The recorded answer that lets the run continue. The button says Approve in both sets.", Renameable: true},
-	{Key: "no_go", Group: "delivery", Aviation: f("No-go"), Plain: f("Reject"),
-		Meaning: "The recorded answer that fails the step. The button says Reject in both sets.", Renameable: true, MustNotBe: []string{"nogo", "no go", "NoGo"}},
-	{Key: "hold", Group: "delivery", Aviation: f("Hold"), Plain: f("Freeze"),
-		Meaning: "A time when changes may not go out.", Renameable: true, MustNotBe: []string{"blackout", "code freeze (use freeze in the plain set)"}},
-	{Key: "flight_plan", Group: "delivery", Aviation: f("Flight plan"), Plain: f("Pipeline template"),
-		Meaning: "A complete, ready-made pipeline for a kind of Flight, with a few things to fill in.", Renameable: true,
-		MustNotBe: []string{"blueprint", "boilerplate"}},
-	{Key: "maneuver", Group: "delivery", Aviation: f("Maneuver"), Plain: f("Step template"),
+	{Key: "clearance", Group: "delivery", Word: f("Clearance"), Plain: f("Approval"),
+		Meaning: "A person decides whether a change may go on, by approving or rejecting it. A clearance is an approval.", Renameable: true, MustNotBe: []string{"sign-off", "gate (for the thing a person gives)"}},
+	{Key: "go", Group: "delivery", Word: f("Approve"), Plain: f("Approve"),
+		Meaning: "The recorded answer that lets the flight continue.", Renameable: true, MustNotBe: []string{"Go (word retired)"}},
+	{Key: "no_go", Group: "delivery", Word: f("Reject"), Plain: f("Reject"),
+		Meaning: "The recorded answer that fails the step.", Renameable: true, MustNotBe: []string{"No-go (word retired)", "nogo", "no go", "NoGo"}},
+	{Key: "hold", Group: "delivery", Word: f("Freeze"), Plain: f("Freeze"),
+		Meaning: "A time when changes may not go out.", Renameable: true, MustNotBe: []string{"Hold (word retired)", "blackout", "code freeze"}},
+	{Key: "flight_plan", Group: "delivery", Word: f("Pipeline template"), Plain: f("Pipeline template"),
+		Meaning: "A complete, ready-made pipeline for a kind of repository, with a few things to fill in.", Renameable: true,
+		MustNotBe: []string{"Flight plan (word retired)", "blueprint", "boilerplate"}},
+	{Key: "maneuver", Group: "delivery", Word: f("Step template"), Plain: f("Step template"),
 		Meaning: "A reusable step, or a few steps, that a pipeline uses by name: build an image, deliver to an environment.", Renameable: true,
-		MustNotBe: []string{"macro", "action (that is another product's word)", "module"}},
-	{Key: "hangar", Group: "delivery", Aviation: f("Hangar"), Plain: f("Template library"),
-		Meaning: "The library of Flight plans and Maneuvers that ships with Launchway, and the page that shows it.", Renameable: true,
-		MustNotBe: []string{"marketplace", "store"}},
-	{Key: "payload", Group: "delivery", Aviation: f("Payload"), Plain: f("Contents"),
+		MustNotBe: []string{"Maneuver (word retired)", "macro", "action (that is another product's word)", "module"}},
+	{Key: "hangar", Group: "delivery", Word: f("Library"), Plain: f("Library"),
+		Meaning: "The library of pipeline templates and step templates that ships with Launchway, and the page that shows it.", Renameable: true,
+		MustNotBe: []string{"Hangar (word retired)", "marketplace", "store"}},
+	{Key: "payload", Group: "delivery", Word: f("Contents"), Plain: f("Contents"),
 		Meaning: "What a change delivers.", Renameable: true, MustNotBe: []string{"delivery contents", "manifest (that is a file)"}},
-	{Key: "in_flight", Group: "delivery", Aviation: f("In flight"), Plain: f("In progress"),
-		Meaning: "A change on its way to production.", Renameable: true},
-	{Key: "launch_line", Group: "delivery", Aviation: f("Launch line"), Plain: f("Launch line"),
-		Meaning: "The path a change travels, from commit to production. Named after the product, so the same in both sets.", Renameable: true,
-		MustNotBe: []string{"pipeline view (a pipeline is the definition; the launch line is the path of one change)"}},
+	{Key: "in_flight", Group: "delivery", Word: f("In progress"), Plain: f("In progress"),
+		Meaning: "A change on its way to production.", Renameable: true, MustNotBe: []string{"In flight (word retired)"}},
+	{Key: "launch_line", Group: "delivery", Word: f("Delivery path"), Plain: f("Delivery path"),
+		Meaning: "The path a change travels, from commit to production.", Renameable: true,
+		MustNotBe: []string{"Launch line (word retired)", "pipeline view (a pipeline is the definition; the delivery path is the path of one change)"}},
 
 	// platform
-	{Key: "home", Group: "platform", Aviation: f("Tower"), Plain: f("Home"),
-		Meaning: "The first page: what needs you now, and a map of everything Launchway holds.", Renameable: true, MustNotBe: []string{"dashboard (for the first page)"}},
-	{Key: "monitoring", Group: "platform", Aviation: f("Radar"), Plain: fv("Monitoring", "Monitoring", "", "", ""),
-		Meaning: "Health, metrics and the map of how services talk to each other.", Renameable: true, MustNotBe: []string{"observability (in screens)"}},
-	{Key: "notifications", Group: "platform", Aviation: fv("Comms", "Comms", "", "", ""), Plain: fv("Notifications", "Notifications", "", "", ""),
-		Meaning: "Messages Launchway sends when something needs attention, and where they go.", Renameable: true},
-	{Key: "registry", Group: "platform", Aviation: f("Depot"), Plain: f("Registry"),
-		Meaning: "Launchway's built-in store for container images and charts.", Renameable: true, MustNotBe: []string{"repository (for the store)"}},
-	{Key: "artifact", Group: "platform", Aviation: fv("Cargo", "Cargo", "", "", ""), Plain: f("Artifact"),
-		Meaning: "A file or image a pipeline builds and keeps, such as a package or container image.", Renameable: true, MustNotBe: []string{"build output"}},
-	{Key: "standards", Group: "platform", Aviation: fv("Standing orders", "Standing orders", "", "", ""), Plain: fv("Standards", "Standards", "", "", ""),
-		Meaning: "The checks every repository gets without asking, and the gates that block a change that introduces a serious problem.", Renameable: true, MustNotBe: []string{"compliance rules", "default policy"}},
-	{Key: "scan", Group: "platform", Aviation: f("Inspection"), Plain: f("Security scan"),
-		Meaning: "The stage Standing orders add to every run: the security checks, then one verdict on what the change introduces.", Renameable: true, MustNotBe: []string{"scan job"}},
-	{Key: "dependency_updates", Group: "platform", Aviation: fv("Maintenance", "Maintenance", "", "", ""), Plain: fv("Dependency updates", "Dependency updates", "", "", ""),
-		Meaning: "Proposed updates to the libraries a Flight uses, opened as pull requests.", Renameable: true},
-	{Key: "chaos_test", Group: "platform", Aviation: f("Drill"), Plain: f("Chaos test"),
-		Meaning: "A planned failure, such as stopping a service, to prove the system recovers.", Renameable: true},
-	{Key: "learn", Group: "platform", Aviation: f("Flight school"), Plain: f("Learn"),
-		Meaning: "Short lessons that teach Launchway by doing.", Renameable: true},
-	{Key: "first_run", Group: "platform", Aviation: f("In-processing"), Plain: f("Setup"),
-		Meaning: "The guided setup the first time Launchway starts.", Renameable: true},
-	{Key: "guide", Group: "platform", Aviation: f("Wingman"), Plain: f("Guide"),
-		Meaning: "The helper panel beside every page: where you are and what you can do next.", Renameable: true, MustNotBe: []string{"assistant", "copilot", "chatbot", "bot"}},
-	{Key: "logbook", Group: "platform", Aviation: f("Logbook"), Plain: f("Audit trail"),
-		Meaning: "The append-only record of who did what, and when.", Renameable: true, MustNotBe: []string{"audit log"}},
+	{Key: "home", Group: "platform", Word: f("Home"), Plain: f("Home"),
+		Meaning: "The first page: what needs you now, and a map of everything Launchway holds.", Renameable: true, MustNotBe: []string{"Tower (word retired)", "dashboard (for the first page)"}},
+	{Key: "monitoring", Group: "platform", Word: fv("Monitoring", "Monitoring", "", "", ""), Plain: fv("Monitoring", "Monitoring", "", "", ""),
+		Meaning: "Health, metrics and the map of how services talk to each other.", Renameable: true, MustNotBe: []string{"Radar (word retired)", "observability (in screens)"}},
+	{Key: "notifications", Group: "platform", Word: fv("Notifications", "Notifications", "", "", ""), Plain: fv("Notifications", "Notifications", "", "", ""),
+		Meaning: "Messages Launchway sends when something needs attention, and where they go.", Renameable: true, MustNotBe: []string{"Comms (word retired)"}},
+	{Key: "registry", Group: "platform", Word: fv("Artifacts", "Artifacts", "", "", ""), Plain: fv("Artifacts", "Artifacts", "", "", ""),
+		Meaning: "Launchway's built-in store for container images, packages and charts.", Renameable: true, MustNotBe: []string{"Depot (word retired)", "registry (in screens)", "repository (for the store)"}},
+	{Key: "artifact", Group: "platform", Word: f("Artifact"), Plain: f("Artifact"),
+		Meaning: "A file or image a pipeline builds and keeps, such as a package or container image.", Renameable: true, MustNotBe: []string{"Cargo (word retired)", "build output"}},
+	{Key: "standards", Group: "platform", Word: fv("Policies", "Policies", "", "", ""), Plain: fv("Policies", "Policies", "", "", ""),
+		Meaning: "The checks every repository gets without asking, and the gates that block a change that introduces a serious problem.", Renameable: true, MustNotBe: []string{"Standing orders (word retired)", "compliance rules", "default policy"}},
+	{Key: "scan", Group: "platform", Word: f("Security scan"), Plain: f("Security scan"),
+		Meaning: "The stage the policies add to every flight: the security checks, then one verdict on what the change introduces.", Renameable: true, MustNotBe: []string{"Inspection (word retired)", "scan job"}},
+	{Key: "dependency_updates", Group: "platform", Word: fv("Dependency updates", "Dependency updates", "", "", ""), Plain: fv("Dependency updates", "Dependency updates", "", "", ""),
+		Meaning: "Proposed updates to the libraries a repository uses, opened as pull requests.", Renameable: true, MustNotBe: []string{"Maintenance (word retired)"}},
+	{Key: "chaos_test", Group: "platform", Word: f("Chaos test"), Plain: f("Chaos test"),
+		Meaning: "A planned failure, such as stopping a service, to prove the system recovers.", Renameable: true, MustNotBe: []string{"Drill (word retired)"}},
+	{Key: "learn", Group: "platform", Word: f("Learn"), Plain: f("Learn"),
+		Meaning: "Short lessons that teach Launchway by doing.", Renameable: true, MustNotBe: []string{"Flight school (word retired)"}},
+	{Key: "first_run", Group: "platform", Word: f("Setup"), Plain: f("Setup"),
+		Meaning: "The guided setup the first time Launchway starts.", Renameable: true, MustNotBe: []string{"In-processing (word retired)"}},
+	{Key: "guide", Group: "platform", Word: f("Assistant"), Plain: f("Assistant"),
+		Meaning: "The helper panel beside every page: where you are and what you can do next.", Renameable: true, MustNotBe: []string{"Wingman (word retired)", "guide", "copilot", "chatbot", "bot"}},
+	{Key: "logbook", Group: "platform", Word: f("Audit log"), Plain: f("Audit log"),
+		Meaning: "The append-only record of who did what, and when.", Renameable: true, MustNotBe: []string{"Logbook (word retired)", "audit trail"}},
+	{Key: "site_agent", Group: "platform", Word: f("Site agent"), Plain: f("Site agent"),
+		Meaning: "The small program Launchway runs inside a customer's own network, so the customer's systems never open a port to it.", Renameable: true, MustNotBe: []string{"Detachment (word retired)", "delegate", "remote agent", "connector"}},
 
 	// roles
-	{Key: "owner", Group: "roles", Aviation: f("Commander"), Plain: f("Owner"),
-		Meaning: "Can do everything, including who may do what. Today the stored role is admin; there is no owner role.", Renameable: true},
-	{Key: "approver", Group: "roles", Aviation: f("Controller"), Plain: f("Approver"),
-		Meaning: "Decides whether a change may go on. Today the stored role is operator; there is no approver role yet.", Renameable: true},
-	{Key: "developer", Group: "roles", Aviation: f("Pilot"), Plain: f("Developer"),
-		Meaning: "Writes code and starts runs. Today the stored role is operator; there is no developer role.", Renameable: true},
-	{Key: "viewer", Group: "roles", Aviation: f("Observer"), Plain: f("Viewer"),
-		Meaning: "Can read everything and change nothing. The stored role is viewer, as the word says.", Renameable: true},
+	{Key: "owner", Group: "roles", Word: f("Owner"), Plain: f("Owner"),
+		Meaning: "Can do everything, including who may do what. Today the stored role is admin; there is no owner role.", Renameable: true, MustNotBe: []string{"Commander (word retired)"}},
+	{Key: "approver", Group: "roles", Word: f("Approver"), Plain: f("Approver"),
+		Meaning: "Decides whether a change may go on. Today the stored role is operator; there is no approver role yet.", Renameable: true, MustNotBe: []string{"Controller (word retired)"}},
+	{Key: "developer", Group: "roles", Word: f("Developer"), Plain: f("Developer"),
+		Meaning: "Writes code and starts flights. Today the stored role is operator; there is no developer role.", Renameable: true, MustNotBe: []string{"Pilot (word retired)"}},
+	{Key: "viewer", Group: "roles", Word: f("Viewer"), Plain: f("Viewer"),
+		Meaning: "Can read everything and change nothing. The stored role is viewer, as the word says.", Renameable: true, MustNotBe: []string{"Observer (word retired)"}},
 
-	// statuses: the plain word is always shown beside the themed one; not renameable
-	{Key: "queued", Group: "statuses", Aviation: f("Holding"), Plain: f("Queued"), Meaning: "Waiting for a runner or a free slot."},
-	{Key: "running", Group: "statuses", Aviation: f("Airborne"), Plain: f("Running"), Meaning: "Working right now."},
-	{Key: "succeeded", Group: "statuses", Aviation: f("Mission complete"), Plain: f("Succeeded"), Meaning: "Finished, and everything passed."},
-	{Key: "failed", Group: "statuses", Aviation: f("Failed"), Plain: f("Failed"), Meaning: "Finished, and something did not pass."},
-	{Key: "canceled", Group: "statuses", Aviation: f("Scrubbed"), Plain: f("Canceled"), Meaning: "Stopped on purpose before it finished."},
-	{Key: "rolled_back", Group: "statuses", Aviation: f("Returned to base"), Plain: f("Rolled back"), Meaning: "Went back to the previous version."},
-	{Key: "waiting", Group: "statuses", Aviation: f("Waiting"), Plain: f("Waiting"), Meaning: "Paused until a person decides or a condition is met."},
+	// statuses: not renameable
+	{Key: "queued", Group: "statuses", Word: f("Queued"), Plain: f("Queued"), Meaning: "Waiting for a runner or a free slot.", MustNotBe: []string{"Holding (word retired)"}},
+	{Key: "running", Group: "statuses", Word: f("Running"), Plain: f("Running"), Meaning: "Working right now.", MustNotBe: []string{"Airborne (word retired)"}},
+	{Key: "succeeded", Group: "statuses", Word: f("Succeeded"), Plain: f("Succeeded"), Meaning: "Finished, and everything passed.", MustNotBe: []string{"Mission complete (word retired)"}},
+	{Key: "failed", Group: "statuses", Word: f("Failed"), Plain: f("Failed"), Meaning: "Finished, and something did not pass."},
+	{Key: "canceled", Group: "statuses", Word: f("Canceled"), Plain: f("Canceled"), Meaning: "Stopped on purpose before it finished.", MustNotBe: []string{"Scrubbed (word retired)"}},
+	{Key: "rolled_back", Group: "statuses", Word: f("Rolled back"), Plain: f("Rolled back"), Meaning: "Went back to the previous version.", MustNotBe: []string{"Returned to base (word retired)"}},
+	{Key: "waiting", Group: "statuses", Word: f("Waiting"), Plain: f("Waiting"), Meaning: "Paused until a person decides or a condition is met."},
 }
 
 // Vocabulary returns the table (a copy).
@@ -208,12 +211,9 @@ var TermKeys = func() []string {
 	return out
 }()
 
-func (w Word) forms(set string) Forms {
-	if set == "business" {
-		return w.Plain
-	}
-	return w.Aviation
-}
+// theme reports whether the word is one of the theme words (Flight, Launch, Clearance): the ones that read as
+// names and are always shown with their plain meaning where they are first introduced.
+func (w Word) theme() bool { return w.Word.One != w.Plain.One }
 
 func (f Forms) plural() string {
 	if f.Many != "" {
@@ -222,30 +222,23 @@ func (f Forms) plural() string {
 	return pluralOf(f.One)
 }
 
-// Words resolves words for one set with the installation's renames: the Go
-// equivalent of the web helper. The zero value is the default set.
+// Words resolves words with the installation's renames: the Go equivalent of the
+// web helper. The zero value is the default words.
 type Words struct{ t Terms }
 
 // Words is the helper for these terms.
 func (t Terms) Words() Words { return Words{t: t} }
 
-// DefaultWords is the helper for the default (aviation) set.
+// DefaultWords is the helper for the default words.
 func DefaultWords() Words { return Words{} }
 
-func (w Words) set() string {
-	if w.t.Set == "" {
-		return TermSets[0]
-	}
-	return w.t.Set
-}
-
-// One is the word as a name, singular: "Sortie". An unknown key is returned readably.
+// One is the word as a name, singular: "Flight". An unknown key is returned readably.
 func (w Words) One(key string) string {
 	if v := w.t.Overrides[key]; v != "" {
 		return v
 	}
 	if d, ok := VocabularyWord(key); ok {
-		return d.forms(w.set()).One
+		return d.Word.One
 	}
 	k := strings.ReplaceAll(key, "_", " ")
 	if k == "" {
@@ -254,7 +247,7 @@ func (w Words) One(key string) string {
 	return strings.ToUpper(k[:1]) + k[1:]
 }
 
-// Many is the plural: "Sorties".
+// Many is the plural: "Flights".
 func (w Words) Many(key string) string {
 	if v := w.t.Overrides[key+"_plural"]; v != "" {
 		return v
@@ -263,12 +256,12 @@ func (w Words) Many(key string) string {
 		return pluralOf(v)
 	}
 	if d, ok := VocabularyWord(key); ok {
-		return d.forms(w.set()).plural()
+		return d.Word.plural()
 	}
 	return pluralOf(w.One(key))
 }
 
-// Plain is the plain word of the key whatever set is in use ("Run"), for a tooltip or a confirmation.
+// Plain is the plain word of the key  ("Run"), for a tooltip or a confirmation.
 func (w Words) Plain(key string) string {
 	if d, ok := VocabularyWord(key); ok {
 		return d.Plain.One
@@ -280,7 +273,7 @@ func (w Words) Plain(key string) string {
 // A word with no verb form gives its name, lower-cased.
 func (w Words) Verb(key, form string) string {
 	if d, ok := VocabularyWord(key); ok {
-		fm := d.forms(w.set())
+		fm := d.Word
 		var v string
 		switch form {
 		case "does":
@@ -303,12 +296,12 @@ func (w Words) Verb(key, form string) string {
 	return strings.ToLower(w.One(key))
 }
 
-// mid is a word in the middle of a sentence. Product words stay capitalized as
-// names in the aviation set; the plain set reads as ordinary English, except
-// the level words, which stay names in both.
+// mid is a word in the middle of a sentence. The level words and the theme words
+// (Flight, Launch, Clearance) stay capitalized as names; every other word reads as
+// ordinary English.
 func (w Words) mid(key, s string) string {
 	d, ok := VocabularyWord(key)
-	if w.set() == "aviation" || (ok && d.Group == "levels") || s == "" {
+	if (ok && (d.Group == "levels" || d.theme())) || s == "" {
 		return s
 	}
 	if strings.ContainsAny(s[1:], "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
@@ -322,7 +315,7 @@ var articleHole = regexp.MustCompile(`\b([Aa])n? (\{[A-Za-z_]+(?::\w+)?\})`)
 // Say fills a sentence: {run} {runs} {Run} {deploy:do} {deploy:did} {deploy:doing} {run:plain}.
 // An unknown name is left as written, so a sentence with braces for another reason survives.
 func (w Words) Say(text string) string {
-	// "a {environment}" becomes "an Airfield" or "a Station": the article follows the word that is shown.
+	// "a {environment}" becomes "an Environment" or "a Runner": the article follows the word that is shown.
 	text = articleHole.ReplaceAllStringFunc(text, func(all string) string {
 		m := articleHole.FindStringSubmatch(all)
 		out, ok := w.fill(m[2][1 : len(m[2])-1])
@@ -405,12 +398,12 @@ func WebVocabulary() []Word {
 	return out
 }
 
-// current holds the words of the installation this process serves, set whenever its configuration is composed,
+// current holds the words of the installation this process serves, recorded whenever its configuration is composed,
 // so a sentence built far from the settings (an API error, a notification) can say its words the way the
-// installation chose them. Before any configuration is read it is the default set.
+// installation chose them. Before any configuration is read it is the default words.
 var current atomic.Pointer[Words]
 
-// SetCurrentTerms records the installation's chosen set and renames.
+// SetCurrentTerms records the installation's renames.
 func SetCurrentTerms(t Terms) { w := t.Words(); current.Store(&w) }
 
 // CurrentWords is the helper for the installation's words.

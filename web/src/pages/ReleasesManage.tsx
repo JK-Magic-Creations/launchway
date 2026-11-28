@@ -19,7 +19,7 @@ import { DivFaintSmall, DivLoading, DivPage, SpanFaint, SpanHidden, ThCol, ThRow
 const P = await prose("pages.ReleasesManage");
 
 const relHref = (project: string, version: string) => `/deployments/releases/${encodeURIComponent(project)}/${encodeURIComponent(version)}`;
-const HEALTH: Record<string, { tone?: Tone; word: string }> = { healthy: { tone: "ok", word: "healthy" }, failed: { tone: "bad", word: "failed" }, returned: { tone: "warn", word: "returned to base" } };
+const HEALTH: Record<string, { tone?: Tone; word: string }> = { healthy: { tone: "ok", word: "healthy" }, failed: { tone: "bad", word: "failed" }, returned: { tone: "warn", word: "Rolled back" } };
 
 /** Release by Airfield: which version is where, since when, by whom and how it is, with what to promote next. */
 export function ReleaseMatrixPage() {
@@ -75,12 +75,12 @@ function CellView({ c, project, now, latest, mayPromote, mayReturn, onPromote, o
   return (
     <div className="rel-cell">
       {c.version && <span className="v">{c.release_id ? <a href={relHref(project, c.version)} onClick={onLink}>{c.version}</a> : c.version}{" "}{h && <Chip tone={h.tone}>{h.word}</Chip>}</span>}
-      {c.version && <span className="m">since {ago(c.since ?? 0, now)} <SpanFaint>({clock(c.since ?? 0)})</SpanFaint>{c.by ? ` by ${c.by}` : ""}{c.run && <> · <EntityLink kind="run" name={`Sortie #${c.run_number}`} id={c.run} /></>}</span>}
+      {c.version && <span className="m">since {ago(c.since ?? 0, now)} <SpanFaint>({clock(c.since ?? 0)})</SpanFaint>{c.by ? ` by ${c.by}` : ""}{c.run && <> · <EntityLink kind="run" name={`Flight #${c.run_number}`} id={c.run} /></>}</span>}
       {!c.release_id && c.version && <span className="m">{terms().say(P.t3)}</span>}
       {c.launching && <span className="m"><Chip tone="run">launching {c.launching.version}</Chip> since {ago(c.launching.since, now)}</span>}
       <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {mayPromote && latest && c.version !== latest && !c.launching && <Button sm onClick={() => onPromote(latest)}>Promote {latest}<SpanHidden> to {c.airfield}</SpanHidden></Button>}
-        {mayReturn && c.version && !c.launching && <Button sm onClick={onReturn}>Return to base<SpanHidden> {project} in {c.airfield}</SpanHidden></Button>}
+        {mayReturn && c.version && !c.launching && <Button sm onClick={onReturn}>Roll back<SpanHidden> {project} in {c.airfield}</SpanHidden></Button>}
       </span>
     </div>
   );
@@ -134,7 +134,7 @@ export function ReleaseCalendarPage() {
         <Sheet title={`Start a ${hold}`}>
           <form className="rel-inline" onSubmit={(e) => { e.preventDefault(); if (to && reason.trim()) make(); }}>
             <label>For<select value={project} onChange={(e) => setProject(e.target.value)}>{mayFreezeAll && <option value="">{terms().say("Every {project}")}</option>}{projects.map((p) => <option key={p}>{p}</option>)}</select></label>
-            <label>In<input type="text" value={airfield} onChange={(e) => setAirfield(e.target.value)} placeholder="every Airfield" /></label>
+            <label>In<input type="text" value={airfield} onChange={(e) => setAirfield(e.target.value)} placeholder="every environment" /></label>
             <label>Until<input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} required /></label>
             <label>Why<input type="text" value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} /></label>
             <Button kind="pri" type="submit" disabled={!to || !reason.trim()}>Start the {hold}</Button>
@@ -146,7 +146,7 @@ export function ReleaseCalendarPage() {
       {(freezes.data ?? []).filter((f) => !f.canceled && f.to > now).length > 0 && (
         <Sheet title={`Current and coming ${terms().plural("hold").toLowerCase()}`}>
           <ul className="rowlist">{(freezes.data ?? []).filter((f) => !f.canceled && f.to > now).map((f) => (
-            <li key={f.id}><div className="main"><div className="nm">{f.project || terms().say("Every {project}")} · {f.airfield || "every Airfield"}</div><div className="sb">{f.reason} · until {clock(f.to)}</div></div>
+            <li key={f.id}><div className="main"><div className="nm">{f.project || terms().say("Every {project}")} · {f.airfield || "every environment"}</div><div className="sb">{f.reason} · until {clock(f.to)}</div></div>
               {(f.project ? me?.roles[f.project] === "admin" || me?.admin : me?.admin) && <div className="cell"><Button sm onClick={async () => { try { await releasesApi.cancelFreeze(f.id); freezes.reload(); data.reload(); } catch (e) { setError(e); } }}>End it<SpanHidden> ({f.reason})</SpanHidden></Button></div>}</li>))}</ul>
         </Sheet>
       )}
@@ -158,7 +158,7 @@ const MEMBER: Record<string, { tone?: Tone; word: string }> = { waiting: { word:
 
 /** Formations: releases of several projects promoted together in an explicit order. */
 export function ReleaseFormationsPage() {
-  useCrumbLabel("Formations");
+  useCrumbLabel("Release groups");
   const me = useMe();
   const data = useLoad<Formation[]>(useCallback((b: boolean) => releasesApi.formations(b), []), 5000);
   const mx = useLoad(useCallback((b: boolean) => releasesApi.matrix(b), []), 0);
@@ -174,7 +174,7 @@ export function ReleaseFormationsPage() {
   };
   return (
     <DivPage>
-      <PageHead eyebrow="Deployments · Releases" title="Formations"
+      <PageHead eyebrow="Deployments · Releases" title="Release groups"
         sentence={terms().say(P.t8)} />
       <ReleasesNav path={P.t9} />
       <ErrorBox error={data.error} />
@@ -190,7 +190,7 @@ export function ReleaseFormationsPage() {
           {f.order_source === "dependencies" && <p className="faint small">{P.t11}</p>}
           {f.state === "planned" && any && (
             <div className="rel-inline">
-              <label>Promote to<select value={airfield[f.id] ?? ""} onChange={(e) => setAirfield({ ...airfield, [f.id]: e.target.value })}><option value="">Choose an Airfield</option>{(mx.data?.airfields ?? []).map((a) => <option key={a}>{a}</option>)}</select></label>
+              <label>Promote to<select value={airfield[f.id] ?? ""} onChange={(e) => setAirfield({ ...airfield, [f.id]: e.target.value })}><option value="">Choose an environment</option>{(mx.data?.airfields ?? []).map((a) => <option key={a}>{a}</option>)}</select></label>
               <Button kind="pri" disabled={!airfield[f.id]} onClick={async () => { setError(null); try { await releasesApi.promoteFormation(f.name, airfield[f.id]); data.reload(); } catch (e) { setError(e); } }}>Promote the formation</Button>
             </div>
           )}
@@ -279,10 +279,10 @@ function ReportBody({ rep }: { rep: Report }) {
         </Sheet>
       )}
       {Object.keys(rep.by_airfield).length > 0 && (
-        <Sheet title="By Airfield">
+        <Sheet title="By environment">
           <div className="rel-table-wrap"><table className="rel-table">
-            <caption className="visually-hidden">Measures by Airfield</caption>
-            <thead><tr><ThCol>Airfield</ThCol><ThCol className="n">Launches</ThCol><ThCol className="n">Failed</ThCol><ThCol className="n">Failure rate</ThCol><ThCol className="n">Median lead time</ThCol><ThCol className="n">Median time to restore</ThCol></tr></thead>
+            <caption className="visually-hidden">Measures by environment</caption>
+            <thead><tr><ThCol>Environment</ThCol><ThCol className="n">Launches</ThCol><ThCol className="n">Failed</ThCol><ThCol className="n">Failure rate</ThCol><ThCol className="n">Median lead time</ThCol><ThCol className="n">Median time to restore</ThCol></tr></thead>
             <tbody>{Object.entries(rep.by_airfield).sort().map(([k, x]) => <tr key={k}><td>{k}</td><td className="n">{x.launches}</td><td className="n">{x.failures}</td><td className="n">{pct(x.change_failure_rate)}</td><td className="n">{hours(x.lead_time_median_s)}</td><td className="n">{hours(x.time_to_restore_median_s)}</td></tr>)}</tbody></table></div>
         </Sheet>
       )}
@@ -293,7 +293,7 @@ function ReportBody({ rep }: { rep: Report }) {
             <thead><tr><ThCol>Release</ThCol><ThCol>Published</ThCol><ThCol>Reached</ThCol><ThCol className="n">Failures</ThCol><ThCol className="n">Returns</ThCol></tr></thead>
             <tbody>{rep.shipped.map((s) => (
               <tr key={s.release.id}><td><a href={relHref(s.release.project, s.release.version)} onClick={onLink}>{s.release.project} {s.release.version}</a></td><td>{day(s.release.published_at ?? 0)} by {s.release.published_by}</td>
-                <td>{s.reached.length === 0 ? "no Airfield yet" : s.reached.map((a) => `${a.airfield} ${day(a.at)}${a.lead_seconds ? ` (lead ${hours(a.lead_seconds)})` : ""}`).join("; ")}</td><td className="n">{s.failures}</td><td className="n">{s.returns}</td></tr>))}</tbody></table></div>
+                <td>{s.reached.length === 0 ? "no environment yet" : s.reached.map((a) => `${a.airfield} ${day(a.at)}${a.lead_seconds ? ` (lead ${hours(a.lead_seconds)})` : ""}`).join("; ")}</td><td className="n">{s.failures}</td><td className="n">{s.returns}</td></tr>))}</tbody></table></div>
         )}
       </Sheet>
     </>

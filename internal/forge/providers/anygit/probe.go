@@ -20,7 +20,7 @@ func (p *Provider) Probe(ctx context.Context) (forge.HostReport, error) {
 	}
 	r := forge.HostReport{Account: w.Principal.Login, RateRemaining: -1}
 	for _, c := range []struct{ feature, needs, detail string }{
-		{"Choose a repository and run its Sorties (checkout, polling)", "read (clone and fetch) on the repository", "Not checked here: a Git server lists no repositories, so the credential is proved when you enter a repository's path (git ls-remote)"},
+		{"Choose a repository and run its Flights (checkout, polling)", "read (clone and fetch) on the repository", "Not checked here: a Git server lists no repositories, so the credential is proved when you enter a repository's path (git ls-remote)"},
 		{"Tags (pushed with Git)", "write (push) of tags on the repository", notChecked},
 		{"File changes and write-back (pushed with Git)", "write (push) to the branch, or to a new branch, on the repository", notChecked},
 	} {

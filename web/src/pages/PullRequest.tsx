@@ -279,7 +279,7 @@ export function PullRequestPage({ path, number }: { path: string; number: number
         {pull.reverts ? <span>It reverts <Link href={pullHref(path, pull.reverts)}>#{pull.reverts}</Link>.</span> : null}
         <Link href={pullHref(path)}>All pull requests</Link>
       </div>
-      <LaunchLine stations={stations(pull)} label={`Where pull request #${pull.number} is on the launch line`} />
+      <LaunchLine stations={stations(pull)} label={`Where pull request #${pull.number} is on the delivery path`} />
       <PullRunLine runId={pull.linked_runs[pull.linked_runs.length - 1]} head={pull.head_sha} />
       {checks && <Suspense fallback={null}><PullChecks data={checks} /></Suspense>}
       <ErrorBox error={error} />

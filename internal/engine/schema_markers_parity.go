@@ -7,7 +7,7 @@ var schemaMarkersTagRules = schemaMarker{
 }
 
 var schemaMarkersBadges = schemaMarker{
-	schema: schemaBadges, feature: "Flight badges, old repository addresses, hosting settings",
+	schema: schemaBadges, feature: "Repository badges, old repository addresses, hosting settings",
 	tables: []string{"flight_badges", "repo_aliases", "hosting_settings"},
 }
 

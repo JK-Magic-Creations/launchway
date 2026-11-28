@@ -1,6 +1,6 @@
 # Event sources
 
-An event source is an address other systems call to start a Sortie (run). Use one when a system that is not a Git host
+An event source is an address other systems call to start a Flight (run). Use one when a system that is not a Git host
 (a release tool, a ticket system, a monitoring alert, another team's service) should start a pipeline, with values
 taken from what it sends. Unlike a [webhook trigger](triggers.md#webhooks), which a pipeline file declares and the
 server's configuration secures, an event source is made in Launchway, keeps its own sealed signing secret, can check
@@ -49,10 +49,10 @@ The refused call is still an event, shown as not verified, so an attempt to gues
    says which input.
 5. **Dedupe key.** An expr expression; a second call with the same key within a week is *duplicate*, and its reason names
    the first event. A call that could not start a run does not use up its key.
-6. **Window.** With `--debounce N` the Sortie starts once N seconds pass with no new call, using the newest; with
+6. **Window.** With `--debounce N` the Flight starts once N seconds pass with no new call, using the newest; with
    `--batch N` it starts N seconds after the first call, using the newest. The calls folded in say so.
 7. **Start.** A run with event `webhook`, the source's name as its webhook and `source:<name>` as its actor, subject
-   to the pipeline's lane and the installation's limits like any Sortie.
+   to the pipeline's lane and the installation's limits like any Flight.
 
 Every step ends in a decision with its reason on the [Events](events.md) page.
 
@@ -79,14 +79,14 @@ launchway event-sources test payments deploy-request --body sample.json
 ```
 
 shows whether the body would be accepted, the inputs the run would get, and the dedupe key, and records and starts
-nothing. The page for the Flight (codebase) in the web interface has the same button.
+nothing. The page for the Repository in the web interface has the same button.
 
 ## Safety
 
-- The secret is never shown again, never in a list, a log, an event or the Logbook (`event_source.*`).
+- The secret is never shown again, never in a list, a log, an event or the audit log (`event_source.*`).
 - The body is kept in the event with credential-looking values removed, cut at 16 KiB. Do not send secrets on
   purpose.
-- A source can start only what a person who may operate the Flight could start, and only the pipeline at its `ref`.
+- A source can start only what a person who may operate the Repository could start, and only the pipeline at its `ref`.
 - Delete a source and calls to its address are answered not found at once; its events stay.
 
 ## Feed a source from a broker, a stream, a bucket or the clock
@@ -121,7 +121,7 @@ network around the server, the cloud's metadata address) only if `forge.adapter_
 again at the moment of each connection. Credentials are never sent without TLS unless the source says
 `--setting allow_insecure=true`. A refusal by the service is shown as its status code only, never its words. On a hosted
 installation no adapter runs on the server and making one is refused: a customer's systems are reached from a
-Detachment.
+Site agent.
 
 Credentials are given as `--secret`; they are sealed under the root key, never shown again and never in a list, a log or
 an event. Settings are shown. The body of a message that is not JSON arrives as `{"text": "..."}`; its origin's own
@@ -142,7 +142,7 @@ message cannot hold a source. MQTT has no message ID, so a redelivered message c
 body if repeats matter. An S3 source lists at most every 30 seconds. Order is whatever the origin keeps (marked in the kind's
 description); no global order is promised.
 
-Adapters run in the server process today and connect outward only. A Detachment that hosts them near what they read is
+Adapters run in the server process today and connect outward only. A site agent that hosts them near what they read is
 the intended home, and the loop that runs an adapter needs nothing from the server but the function that delivers a message.
 
 ### Add an adapter

@@ -273,7 +273,7 @@ func yamlMessage(err error) string {
 // never set from a file.
 func ExportFile(s Settings) []byte {
 	var b strings.Builder
-	b.WriteString("# Standing orders for this repository. Read from the default branch.\n# What the levels above lock cannot be weakened here; the settings page shows what applies.\nversion: 1\n")
+	b.WriteString("# policies for this repository. Read from the default branch.\n# What the levels above lock cannot be weakened here; the settings page shows what applies.\nversion: 1\n")
 	if s.Off != nil {
 		fmt.Fprintf(&b, "off: %v\n", *s.Off)
 		if s.OffReason != "" {

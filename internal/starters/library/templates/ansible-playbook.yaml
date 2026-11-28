@@ -12,10 +12,10 @@
 #
 # Safe by default: lint advises, the check run changes nothing, and the apply waits for Clearance where the environment is protected. To run on the hosts that failed, give the pipeline an input named limit and pass limit: { input: limit }.
 template: ansible-playbook
-description: "Flight plan: lint, check-mode run, Clearance where protected, then apply a playbook"
+description: "Pipeline template: lint, check-mode run, Clearance where protected, then apply a playbook"
 params:
   image: { type: string, default: "localhost/ansible-ee:2.19", description: "The execution image (packaging/ansible-ee)" }
-  environment: { type: string, default: "", description: "The Airfield this is for, as the Configuration page names it" }
+  environment: { type: string, default: "", description: "The environment this is for, as the Configuration page names it" }
   playbook: { type: string, default: "site.yml", description: "The playbook" }
   inventory: { type: string, default: "inline", description: "An inventory in the repository, or inline" }
   hosts: { type: string, default: "", description: "With inline: name=address[:port], separated by commas" }

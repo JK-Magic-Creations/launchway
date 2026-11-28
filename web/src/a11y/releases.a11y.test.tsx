@@ -46,7 +46,7 @@ describe.each(["light", "dark"])("releases, %s theme", (theme) => {
   it("the page says what it is", async () => {
     await open("/deployments/releases/matrix");
     expect(await screen.findByText("Where each release is", { selector: "h1" }, { timeout: 8000 })).toBeTruthy();
-    expect(screen.getAllByText(/Return to base/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Roll back/).length).toBeGreaterThan(0);
   }, 20000);
 
   it("the promote dialog with its checklist", async () => {

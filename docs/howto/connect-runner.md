@@ -1,43 +1,43 @@
-# Connect a Station (runner) {#connect-a-runner}
+# Connect a runner {#connect-a-runner}
 
-This guide connects a [Station](../glossary.md#runner) on another machine, or in another Kubernetes
-cluster, to a Launchway server, so that steps run where the Station is. It is for operators. It also
-covers where the Station token comes from, the executors, health checks, what the network must allow,
-and deploy Stations with Ramp (Station (runner) pool) tokens.
+This guide connects a [runner](../glossary.md#runner) on another machine, or in another Kubernetes
+cluster, to a Launchway server, so that steps run where the runner is. It is for operators. It also
+covers where the runner token comes from, the executors, health checks, what the network must allow,
+and deploy runners with runner pool tokens.
 
 > **Verified** on 2026-11-19 against commit f717337: a server built from a clean clone, with its
-> built-in Station turned off, on SQLite on this machine; a second process, `launchway runner` with
+> built-in runner turned off, on SQLite on this machine; a second process, `launchway runner` with
 > the Podman executor and a `runner.yaml`, connected to it and ran a two-step pipeline; its
-> `/healthz` and `/readyz`; the token read from the server's data directory; a Station stopped with
-> SIGTERM leaving the Station list at once; a wrong token's log message; two Stations in a kind
+> `/healthz` and `/readyz`; the token read from the server's data directory; a runner stopped with
+> SIGTERM leaving the runner list at once; a wrong token's log message; two runners in a kind
 > cluster (Kubernetes executor, the manifest below with other namespace names) connecting out to that
-> server, with four Sorties (runs) spread over them and the Station on the machine; the trailing-newline token
-> mistake and its fix. **Not verified:** the Docker and host executors, a Station on another physical
-> machine or behind a real firewall or proxy, HTTPS to the server, a deploy Station with a pool token
+> server, with four Flights (runs) spread over them and the runner on the machine; the trailing-newline token
+> mistake and its fix. **Not verified:** the Docker and host executors, a runner on another physical
+> machine or behind a real firewall or proxy, HTTPS to the server, a deploy runner with a pool token
 > (described from the code and the chart).
 >
-> Join tokens (below) were added when Station identities were merged; that section was not run for this guide, and comes from [Stations on other machines and clusters](../guide/runner-identity.md) and its tests.
+> Join tokens (below) were added when runner identities were merged; that section was not run for this guide, and comes from [runners on other machines and clusters](../guide/runner-identity.md) and its tests.
 
 ## What you need
 
-- A Launchway server that the Station can reach over HTTP or HTTPS, such as
+- A Launchway server that the runner can reach over HTTP or HTTPS, such as
   `https://launchway.example.com`. See [Install on one server](install-single-server.md) or
   [Install on Kubernetes](install-kubernetes.md).
-- The Station token of that server (below).
-- On the Station's machine: the `launchway` binary or the container image, Git, and for container
+- The runner token of that server (below).
+- On the runner's machine: the `launchway` binary or the container image, Git, and for container
   steps Podman or Docker. For the Kubernetes executor: a namespace for step pods and credentials
   that may manage pods there.
 
 > [!CAUTION]
-> A Station with the **shared Station token** has no identity of its own: the server cannot tell such
-> Stations apart, trusts the Station ID each one gives, and anyone who holds the token can take the
-> work of the pool it serves, with that Flight's checkout and the secrets its steps ask for from
-> the Station's own stores. Enrol Stations with a **join token** instead, give each pool the Flights (codebase)
-> it serves, and set the Station's own `accept:` limits. See
-> [Stations on other machines and clusters](../guide/runner-identity.md). Connect Stations only to
-> servers you run and trust, and only Stations you run and trust to your server.
+> A runner with the **shared runner token** has no identity of its own: the server cannot tell such
+> Runners apart, trusts the runner ID each one gives, and anyone who holds the token can take the
+> work of the pool it serves, with that Repository's checkout and the secrets its steps ask for from
+> the runner's own stores. Enrol runners with a **join token** instead, give each pool the Repositories
+> it serves, and set the runner's own `accept:` limits. See
+> [runners on other machines and clusters](../guide/runner-identity.md). Connect runners only to
+> servers you run and trust, and only runners you run and trust to your server.
 
-## How a Station connects {#how-a-runner-connects}
+## How a runner connects {#how-a-runner-connects}
 
 ```mermaid
 sequenceDiagram
@@ -53,22 +53,22 @@ sequenceDiagram
   R->>S: Step finished
 ```
 
-The Station makes every connection itself. The server never connects to a Station, so the Station can
-sit behind NAT or a firewall that allows nothing in. While a step runs, the Station holds it on a
-lease and renews it; if the Station disappears, the step runs again elsewhere.
+The runner makes every connection itself. The server never connects to a runner, so the runner can
+sit behind NAT or a firewall that allows nothing in. While a step runs, the runner holds it on a
+lease and renews it; if the runner disappears, the step runs again elsewhere.
 
-## Find the Station token {#find-the-runner-token}
+## Find the runner token {#find-the-runner-token}
 
-The server prints where its Station token is when it starts:
+The server prints where its runner token is when it starts:
 
 ```text
   Runner token for other machines: /var/lib/launchway/runner-token
 ```
 
-- **Set by you.** If the server has `LAUNCHWAY_RUNNER_TOKEN` in its Airfield (environment), that is the token,
+- **Set by you.** If the server has `LAUNCHWAY_RUNNER_TOKEN` in its environment, that is the token,
   and the line says `LAUNCHWAY_RUNNER_TOKEN`.
 - **Generated.** Otherwise the first server to start generates one and stores it in the database,
-  so that every server sharing the database accepts the same Stations. Each server also writes it to
+  so that every server sharing the database accepts the same runners. Each server also writes it to
   `runner-token` in its data directory, readable only by the server's user.
 - **With the Helm chart**, it is in the Secret `<release>-launchway-runner-token` (`launchway-runner-token`
   for a release called `launchway`), key `token`, unless you named your own with
@@ -81,17 +81,17 @@ kubectl -n launchway get secret launchway-runner-token -o jsonpath='{.data.token
 Treat the token as a password. Anyone who has it can take steps, with their checkouts, from the
 server.
 
-## Install the Station service on Linux {#install-the-runner-service-on-linux}
+## Install the runner service on Linux {#install-the-runner-service-on-linux}
 
 On Debian, Ubuntu, RHEL and compatible systems with systemd, a release's `install.sh` installs the
-Station as a service. It downloads the binary and `SHA256SUMS`, checks the binary's checksum and,
+Runner as a service. It downloads the binary and `SHA256SUMS`, checks the binary's checksum and,
 when [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) is installed, the
 signature on `SHA256SUMS`, and stops before installing anything if either does not match. Then it
 creates the unprivileged system user `launchway-runner`, writes `/etc/launchway/runner.yaml`
 (readable by root and that user) and `/etc/launchway/runner.env` (the credentials, root only), and
 installs and starts a hardened systemd unit.
 
-Make a join token on the Stations page (**Add a Station**, which also shows these commands with the
+Make a join token on the runners page (**Add a runner**, which also shows these commands with the
 server's own version), then on the machine:
 
 ```sh
@@ -99,9 +99,9 @@ curl -fsSLO https://github.com/JK-Magic-Creations/launchway/releases/download/v1
 sudo sh install.sh --version v1.4.0 --server https://launchway.example.com --join lwj_…
 ```
 
-The Station enrols on its first start: `install.sh` hands the join token to `launchway Station
---join` through `LAUNCHWAY_JOIN` in `runner.env`, and the Station keeps its identity in
-`/var/lib/launchway-runner`. A release whose Station cannot enrol is refused. Use the same version as
+The runner enrols on its first start: `install.sh` hands the join token to `launchway Station
+--join` through `LAUNCHWAY_JOIN` in `runner.env`, and the runner keeps its identity in
+`/var/lib/launchway-runner`. A release whose runner cannot enrol is refused. Use the same version as
 the server (see [versions and support](https://github.com/JK-Magic-Creations/launchway/blob/main/SUPPORT.md)).
 
 To check `install.sh` itself before running it, download it with `SHA256SUMS` and
@@ -112,8 +112,8 @@ Other options (`sh install.sh --help` lists them all):
 
 | Option | What it does |
 |---|---|
-| `--token-file FILE` | use the shared Station token or a Ramp's token from a file instead of `--join` |
-| `--name NAME`, `--concurrency N` | the Station's name (default: the host name) and how many steps it runs at once |
+| `--token-file FILE` | use the shared runner token or a runner pool's token from a file instead of `--join` |
+| `--name NAME`, `--concurrency N` | the runner's name (default: the host name) and how many steps it runs at once |
 | `--executor podman` or `docker` | run steps in containers; see the sandbox below |
 | `--proxy URL`, `--no-proxy LIST` | an HTTP proxy for the server, Git and secret stores |
 | `--ca-file FILE` | trust a private CA (or a proxy that inspects TLS) as well as the system's |
@@ -147,16 +147,16 @@ release; where they are served is announced with the release.
 
 ### The service's sandbox
 
-The unit runs the Station as `launchway-runner` with no capabilities, `NoNewPrivileges`,
+The unit runs the runner as `launchway-runner` with no capabilities, `NoNewPrivileges`,
 `ProtectSystem=strict` (it can write only `/var/lib/launchway-runner`), `ProtectHome`, `PrivateTmp`,
 `PrivateDevices` and the kernel and control-group protections. With the default host executor,
-steps run inside that sandbox: they cannot use `sudo` or write outside the Station's state
+steps run inside that sandbox: they cannot use `sudo` or write outside the runner's state
 directory. `--executor podman` adds a drop-in that relaxes what rootless Podman needs (its setuid
 helpers, user namespaces, `/dev/fuse`, a delegated cgroup); `--executor docker` adds the user to the
 `docker` group, which is as good as root on that machine. The full list is in
 [the packaging guide](https://github.com/JK-Magic-Creations/launchway/blob/main/packaging/README.md#the-runners-systemd-unit).
 
-Alpine and other OpenRC systems are not supported by the installer or the packages; run the Station
+Alpine and other OpenRC systems are not supported by the installer or the packages; run the runner
 image there. There is no Windows build.
 
 > **Verified** with `make test-install`: `install.sh` (with a shared token and with a join token),
@@ -165,7 +165,7 @@ image there. There is no Windows build.
 > uninstall. Releases are not published yet, so the download from GitHub was not; the test serves
 > a locally built, key-signed release instead.
 
-## Run a Station by hand {#run-a-runner-by-hand}
+## Run a runner by hand {#run-a-runner-by-hand}
 
 Write a `runner.yaml`. It takes the same settings as `runner:` in the server's configuration, plus
 where the server is. Unknown settings are refused. The token is never in the file.
@@ -179,7 +179,7 @@ concurrency: 2                # steps at once
 executor: podman              # auto, container, podman, docker, host or kubernetes
 ```
 
-Start it with the token in the Airfield:
+Start it with the token in the environment:
 
 ```sh
 export LAUNCHWAY_RUNNER_TOKEN="$(cat runner-token)"
@@ -199,42 +199,42 @@ launchway runner --server https://launchway.example.com --token "$LAUNCHWAY_RUNN
 
 A flag wins over `LAUNCHWAY_SERVER` and `LAUNCHWAY_RUNNER_TOKEN`, which win over the file. Prefer
 the environment variable to `--token`, which other users of the machine can see in the process list.
-The Station appears on the server's **Stations** page, and in `GET /api/v1/runners`:
+The runner appears on the server's **runners** page, and in `GET /api/v1/runners`:
 
 ```text
 {"id":"runner-build-2","name":"build-2","executor":"container (podman)","version":"f717337","online":true,...}
 ```
 
-New Sorties may now go to it. All of a Sortie's steps go to the Station that took its first step, as
-long as that Station is seen, because they share its workspace; a busy Station leaves new runs to an
+New Flights may now go to it. All of a Flight's steps go to the runner that took its first step, as
+long as that runner is seen, because they share its workspace; a busy runner leaves new runs to an
 idle one.
 
 Run it as a service (a systemd unit, for example) so that it restarts. On SIGTERM it stops its
 steps, hands them back to be run again elsewhere, and tells the server it is leaving, so it leaves
-the Station list at once. A Station that vanishes without that is listed as offline after two minutes
+the runner list at once. A runner that vanishes without that is listed as offline after two minutes
 and forgotten after a day.
 
 ## Choose an executor
 
 | Executor | Steps run | Use it when |
 |---|---|---|
-| `podman`, `docker` | In containers of the step's `image`, with that program | The machine has it. Each Sortie's containers share a workspace. |
+| `podman`, `docker` | In containers of the step's `image`, with that program | The machine has it. Each Flight's containers share a workspace. |
 | `container` | Like the above, with Podman or Docker, whichever is installed | You do not mind which. |
-| `auto` (default) | In containers if Podman or Docker is installed, otherwise on the host | Trying it out. Name the executor for real Stations, so a missing Podman fails loudly. |
-| `host` | Directly on the machine, as the Station's user, without containers | Only for pipelines you trust completely: a step can do anything that user can. |
-| `kubernetes` | In a pod for each step in a namespace, through the Kubernetes API | The Station is in or near a cluster. |
+| `auto` (default) | In containers if Podman or Docker is installed, otherwise on the host | Trying it out. Name the executor for real runners, so a missing Podman fails loudly. |
+| `host` | Directly on the machine, as the runner's user, without containers | Only for pipelines you trust completely: a step can do anything that user can. |
+| `kubernetes` | In a pod for each step in a namespace, through the Kubernetes API | The runner is in or near a cluster. |
 
 The Kubernetes executor reads the usual kubeconfig, or the in-cluster configuration in a pod. Name
 the context and namespace with `kubernetes.context` and `kubernetes.namespace` in `runner.yaml`, or
 `--k8s-context` and `--k8s-namespace`. Step pods meet Pod Security `restricted` unless you turn that
 off with `kubernetes.restricted: false` or `--k8s-unrestricted`. The other settings are in
-[Station configuration](../reference/runner-config.md).
+[runner configuration](../reference/runner-config.md).
 
-## Run a Station in another cluster {#run-a-runner-in-another-cluster}
+## Run a runner in another cluster {#run-a-runner-in-another-cluster}
 
-The `launchway-runner` chart installs only Stations, connecting out to a server in another namespace,
-cluster or machine. It shares its Station configuration, least-privilege RBAC and Pod Security
-settings with the main chart, and can also install a deploy Station, proxy/CA settings and
+The `launchway-runner` chart installs only runners, connecting out to a server in another namespace,
+cluster or machine. It shares its runner configuration, least-privilege RBAC and Pod Security
+settings with the main chart, and can also install a deploy runner, proxy/CA settings and
 NetworkPolicies.
 
 ```sh
@@ -248,7 +248,7 @@ helm install runners deploy/helm/launchway-runner -n launchway-runner \
   --set runner.kubernetes.createNamespace=true
 ```
 
-To enrol each Station with its own identity instead, create a Secret holding a join token and set
+To enrol each runner with its own identity instead, create a Secret holding a join token and set
 `runner.join.existingSecret` (and optionally `runner.join.existingSecretKey`, default `token`)
 instead of `token.existingSecret`:
 
@@ -267,79 +267,79 @@ From a release, install the chart archive instead of the directory:
 (checked as [Verifying downloads](../security/verify-downloads.md) describes). Its image is
 `ghcr.io/jk-magic-creations/launchway-runner`, with the chart's version as the tag.
 
-The chart creates the step namespace with Pod Security `restricted` and gives the Stations exactly
+The chart creates the step namespace with Pod Security `restricted` and gives the runners exactly
 the Kubernetes executor's permissions there. `runner.labels` and `runner.accept` set identity labels
 and runner-side work limits. See [the chart and deployment guide](https://github.com/JK-Magic-Creations/launchway/blob/main/deploy/README.md#runners-in-another-cluster)
-for deploy Stations, image builders and signing, verification health sources, proxies, CA bundles,
+for deploy runners, image builders and signing, verification health sources, proxies, CA bundles,
 and NetworkPolicy examples. Its values are checked by `values.schema.json`.
 
 > [!WARNING]
 > Create the token Secret with `--from-literal=token="$(cat runner-token)"`, as above, not with
 > `--from-file`. The `runner-token` file ends with a newline, which `--from-file` keeps, and the
-> Station then cannot send it: its log repeats
+> Runner then cannot send it: its log repeats
 > `could not reach the server; retrying err="... invalid header field value for \"Authorization\""`
 > and the pods never become ready.
 
-A Station with a wrong token logs
+A runner with a wrong token logs
 `could not reach the server; retrying err="lease: a valid runner token is required (HTTP 401)"` and
 keeps retrying.
 
 ## Health checks
 
-With `--health-listen ADDRESS`, a Station serves three endpoints (so does a Station that serves Argo CD targets):
+With `--health-listen ADDRESS`, a runner serves three endpoints (so does a runner that serves Argo CD targets):
 
 - `/healthz` answers `ok` while the process is up;
-- `/livez` answers `ok` while the loop that takes work from the server has polled within the last five minutes. A Station that is up but stuck answers 503 and the reason; a loop waiting for a free place is not stuck while the work that holds the places is within its time. The Station itself logs the stacks of its goroutines at error level and exits with an error when this has lasted, so that its supervisor starts it again;
-- `/readyz` answers `ok` while the server has answered the Station within the last two minutes.
+- `/livez` answers `ok` while the loop that takes work from the server has polled within the last five minutes. A runner that is up but stuck answers 503 and the reason; a loop waiting for a free place is not stuck while the work that holds the places is within its time. The runner itself logs the stacks of its goroutines at error level and exits with an error when this has lasted, so that its supervisor starts it again;
+- `/readyz` answers `ok` while the server has answered the runner within the last two minutes.
 
-A Station also logs one line every ten minutes (`idle: 12 polls, last work 3m ago (...)`), so that a quiet log is never ambiguous.
+A runner also logs one line every ten minutes (`idle: 12 polls, last work 3m ago (...)`), so that a quiet log is never ambiguous.
 
 ```sh
 curl -s http://127.0.0.1:8081/readyz
 ```
 
-Use `/livez` and `/readyz` for liveness and readiness probes (the charts do). A Station that cannot reach the server is not ready, so a
-rollout of Stations that cannot work stops instead of replacing working ones.
+Use `/livez` and `/readyz` for liveness and readiness probes (the charts do). A runner that cannot reach the server is not ready, so a
+rollout of runners that cannot work stops instead of replacing working ones.
 
 ## What the network must allow
 
-A Station needs only outbound connections:
+A runner needs only outbound connections:
 
 - to the server's URL (HTTPS, or HTTP inside a trusted network);
-- to the Git host, to clone each Sortie's commit and any [libraries](../glossary.md#library);
+- to the Git host, to clone each Flight's commit and any [libraries](../glossary.md#library);
 - to the image registries its steps use (through Podman, Docker or the cluster's nodes);
 - with the Kubernetes executor, to the Kubernetes API;
 - to its secret stores, such as Vault or OpenBao.
 
-Nothing needs to reach the Station. Its health port is for local probes only. Behind a load balancer,
-a Station may talk to any of the servers.
+Nothing needs to reach the runner. Its health port is for local probes only. Behind a load balancer,
+a runner may talk to any of the servers.
 
-## Enrol a Station with a join token {#enrol-a-runner-with-a-join-token}
+## Enrol a runner with a join token {#enrol-a-runner-with-a-join-token}
 
-A Station enrolled with a join token has an identity of its own: a key that never leaves it, a place
-in a pool, and leases that belong to it. This is the better way to connect a Station than the shared
-token. Make a join token on the Stations page (**Add a Station**), or:
+A runner enrolled with a join token has an identity of its own: a key that never leaves it, a place
+in a pool, and leases that belong to it. This is the better way to connect a runner than the shared
+token. Make a join token on the runners page (**Add a runner**), or:
 
 ```sh
 launchway runners join-token --pool web --ttl 1h
 ```
 
-It is shown once. On the Station's machine:
+It is shown once. On the runner's machine:
 
 ```sh
 launchway runner --server https://launchway.example.com --join lwj_… --config /etc/launchway/runner.yaml
 ```
 
-The Station registers its public key, gets a Station ID, and from then on starts without the join
+The runner registers its public key, gets a runner ID, and from then on starts without the join
 token. In Kubernetes with the chart, put a join token in a Secret and set `runner.join.existingSecret`.
-The pools, the Station's own `accept:` limits, revoking and rotating keys are described in
-[Stations on other machines and clusters](../guide/runner-identity.md).
+The pools, the runner's own `accept:` limits, revoking and rotating keys are described in
+[runners on other machines and clusters](../guide/runner-identity.md).
 
-## Deploy Stations and Ramps {#deploy-runners-and-runner-pools}
+## Deploy runners and runner pools {#deploy-runners-and-runner-pools}
 
-Deploy steps are done only by [deploy Stations](../glossary.md#deploy-runner): `launchway runner` with
+Deploy steps are done only by [deploy runners](../glossary.md#deploy-runner): `launchway runner` with
 a `deploy:` section, in or near the cluster that Argo CD manages, holding the token of a
-[Ramp](../glossary.md#runner-pool). The shared Station token cannot take deploy work. The
+[runner pool](../glossary.md#runner-pool). The shared runner token cannot take deploy work. The
 server lists its pools, each with a token of its own (at least 32 characters, different from the
 shared token and every other pool's) and the targets it may serve:
 
@@ -354,16 +354,16 @@ runner_pools:
 Make a pool token with `openssl rand -hex 24`, and give it to every server in the variable the pool
 names.
 
-The deploy Station then starts with that pool's token in `LAUNCHWAY_RUNNER_TOKEN` and a file with
+The deploy runner then starts with that pool's token in `LAUNCHWAY_RUNNER_TOKEN` and a file with
 `server:` and a `deploy:` section naming its targets, Applications and GitOps repositories. The Helm
 chart can run one in the servers' own cluster (`delivery.deployRunner`, see
 [Install on Kubernetes](install-kubernetes.md#deploy-runner)); the
-[Station configuration reference](../reference/runner-config.md#deploy) has a complete deploy Station
-file. A deploy Station can also enrol with a join token for a deploy pool that sets `require_identity`.
+[runner configuration reference](../reference/runner-config.md#deploy) has a complete deploy runner
+file. A deploy runner can also enrol with a join token for a deploy pool that sets `require_identity`.
 
 ## What next
 
-- [Station configuration](../reference/runner-config.md) for every setting.
-- [Secrets](secrets.md) for the Station's secret stores.
-- [Trust model](../security/trust-model.md) for what a Station can see.
+- [runner configuration](../reference/runner-config.md) for every setting.
+- [Secrets](secrets.md) for the runner's secret stores.
+- [Trust model](../security/trust-model.md) for what a runner can see.
 - [Troubleshooting](troubleshooting.md).

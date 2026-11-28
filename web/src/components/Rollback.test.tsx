@@ -16,7 +16,7 @@ import { RollbackControl } from "./Rollback";
 import { NeedsReview, RolledBackLine } from "./RollbackRun";
 import { setTerms, resetTerms } from "../terms";
 // These tests are about behavior and read the plain words: the plain business set. The themed words have their own tests (themed.test.tsx).
-beforeEach(() => setTerms({ set: "business" }));
+beforeEach(() => setTerms({}));
 afterEach(() => resetTerms());
 
 const unit = { project: "shop", service: "shop", environment: "dev" };
@@ -67,10 +67,10 @@ describe("the rollback control follows what the server reports", () => {
   });
 
   it("offers no working button when it is not available, and says why and what would help", () => {
-    const a: ServerAction = { name: "rollback", available: false, who: "operator", reason: "no deploy Station is serving target cluster-a right now", would_help: "start or repair the deploy runner" };
+    const a: ServerAction = { name: "rollback", available: false, who: "operator", reason: "no deploy runner is serving target cluster-a right now", would_help: "start or repair the deploy runner" };
     render(<RollbackControl action={a} unit={unit} />);
     expect(screen.getByRole("button", { name: "Roll back" })).toBeDisabled();
-    expect(screen.getByText(/no deploy Station is serving target cluster-a/)).toBeInTheDocument();
+    expect(screen.getByText(/no deploy runner is serving target cluster-a/)).toBeInTheDocument();
     expect(screen.getByText(/[Ss]tart or repair the deploy runner/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Roll back:/ })).not.toBeInTheDocument();
   });
@@ -90,8 +90,8 @@ describe("the rollback control follows what the server reports", () => {
 describe("links and review", () => {
   it("says on the original run that a rollback undid it", () => {
     render(<RolledBackLine run={{ rolled_back_by: [{ id: "run_rb", number: 9, actor: "ann", reason: "checkout fails" }] } as unknown as RunDetail} />);
-    expect(screen.getByRole("status").textContent).toMatch(/Rolled back later by run #9 \(ann: checkout fails\)/);
-    expect(screen.getByRole("link", { name: "run #9" })).toHaveAttribute("href", "/runs/run_rb");
+    expect(screen.getByRole("status").textContent).toMatch(/Rolled back later by Flight #9 \(ann: checkout fails\)/);
+    expect(screen.getByRole("link", { name: "Flight #9" })).toHaveAttribute("href", "/runs/run_rb");
   });
 
   const item = (acknowledge: ServerAction): ReviewItem => ({ run: "run_rb", number: 9, project: "shop", environment: "prod", service: "shop", from_version: "1.4.0", to_version: "1.3.2",

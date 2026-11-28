@@ -29,13 +29,13 @@
     {
       "key": "installation",
       "group": "levels",
-      "aviation": {
-        "one": "Base",
-        "many": "Bases"
+      "word": {
+        "one": "Organization",
+        "many": "Organizations"
       },
       "plain": {
-        "one": "Installation",
-        "many": "Installations"
+        "one": "Organization",
+        "many": "Organizations"
       },
       "meaning": "The whole installation, and every customer's own walled-off space on the hosted service: the top level.",
       "renameable": true
@@ -43,50 +43,50 @@
     {
       "key": "organization",
       "group": "levels",
-      "aviation": {
-        "one": "Wing",
-        "many": "Wings"
+      "word": {
+        "one": "Group",
+        "many": "Groups"
       },
       "plain": {
-        "one": "Organization",
-        "many": "Organizations"
+        "one": "Group",
+        "many": "Groups"
       },
-      "meaning": "The group that owns the Squadrons: the second level.",
+      "meaning": "A set of Projects that share people and settings: the second level.",
       "renameable": true
     },
     {
       "key": "unit",
       "group": "levels",
-      "aviation": {
-        "one": "Squadron",
-        "many": "Squadrons"
+      "word": {
+        "one": "Project",
+        "many": "Projects"
       },
       "plain": {
-        "one": "Team",
-        "many": "Teams"
+        "one": "Project",
+        "many": "Projects"
       },
-      "meaning": "A named folder of Flights with its own people, settings, measures and cards: the third level.",
+      "meaning": "A named folder of Repositories and pipelines with its own people, settings, measures and cards: the third level.",
       "renameable": true
     },
     {
       "key": "project",
       "group": "levels",
-      "aviation": {
-        "one": "Flight",
-        "many": "Flights"
+      "word": {
+        "one": "Repository",
+        "many": "Repositories"
       },
       "plain": {
-        "one": "Codebase",
-        "many": "Codebases"
+        "one": "Repository",
+        "many": "Repositories"
       },
-      "meaning": "One repository and its pipelines: the fourth level.",
+      "meaning": "One repository and its pipelines: the fourth level. Its pipelines can be assigned to a Project.",
       "renameable": true
     },
     {
       "key": "runner",
       "group": "work",
-      "aviation": {
-        "one": "Station"
+      "word": {
+        "one": "Runner"
       },
       "plain": {
         "one": "Runner"
@@ -97,11 +97,11 @@
     {
       "key": "runner_group",
       "group": "work",
-      "aviation": {
-        "one": "Ramp"
+      "word": {
+        "one": "Runner pool"
       },
       "plain": {
-        "one": "Ramp"
+        "one": "Runner pool"
       },
       "meaning": "A group of runners that share a purpose, such as every runner that can build images.",
       "renameable": true
@@ -109,68 +109,70 @@
     {
       "key": "run",
       "group": "work",
-      "aviation": {
-        "one": "Sortie",
-        "many": "Sorties"
+      "word": {
+        "one": "Flight",
+        "many": "Flights"
       },
       "plain": {
         "one": "Run"
       },
-      "meaning": "One execution of a pipeline, from the first step to the last.",
+      "meaning": "One execution of a pipeline, from the first step to the last. Written Flight #42, a pipeline run.",
       "renameable": true
     },
     {
       "key": "queue",
       "group": "work",
-      "aviation": {
-        "one": "Holding pattern"
+      "word": {
+        "one": "Queue"
       },
       "plain": {
         "one": "Queue"
       },
-      "meaning": "Where runs wait until a runner or a slot is free, and the reason each one is waiting.",
+      "meaning": "Where flights wait until a runner or a slot is free, and the reason each one is waiting.",
       "renameable": true
     },
     {
       "key": "run_log",
       "group": "work",
-      "aviation": {
-        "one": "Flight recorder"
+      "word": {
+        "one": "Logs",
+        "many": "Logs"
       },
       "plain": {
-        "one": "Run log"
+        "one": "Logs",
+        "many": "Logs"
       },
-      "meaning": "The recorded output of every step of a run, kept so you can read what happened.",
+      "meaning": "The recorded output of every step of a flight, kept so you can read what happened.",
       "renameable": true
     },
     {
       "key": "debrief",
       "group": "work",
-      "aviation": {
-        "one": "Debrief"
+      "word": {
+        "one": "Test report"
       },
       "plain": {
-        "one": "Run summary"
+        "one": "Test report"
       },
-      "meaning": "The report of a run's tests: what passed, what failed and why, which are flaky, and its exports.",
+      "meaning": "The report of a flight's tests: what passed, what failed and why, which are flaky, and its exports.",
       "renameable": true
     },
     {
       "key": "schedule",
       "group": "work",
-      "aviation": {
-        "one": "Patrol"
+      "word": {
+        "one": "Schedule"
       },
       "plain": {
-        "one": "Scheduled run"
+        "one": "Schedule"
       },
-      "meaning": "A run that starts by itself at set times, such as every night.",
+      "meaning": "A flight that starts by itself at set times, such as every night.",
       "renameable": true
     },
     {
       "key": "deploy",
       "group": "delivery",
-      "aviation": {
+      "word": {
         "one": "Launch",
         "many": "Launches",
         "do": "launch",
@@ -184,14 +186,14 @@
         "did": "deployed",
         "doing": "deploying"
       },
-      "meaning": "Put a version of your software into an environment, such as testing or production.",
+      "meaning": "Put a version of your software into an environment, such as testing or production. A launch is a deployment.",
       "renameable": true
     },
     {
       "key": "environment",
       "group": "delivery",
-      "aviation": {
-        "one": "Airfield"
+      "word": {
+        "one": "Environment"
       },
       "plain": {
         "one": "Environment"
@@ -202,12 +204,12 @@
     {
       "key": "rollback",
       "group": "delivery",
-      "aviation": {
-        "one": "Return to base",
-        "many": "Returns to base",
-        "do": "return to base",
-        "did": "returned to base",
-        "doing": "returning to base"
+      "word": {
+        "one": "Rollback",
+        "many": "Rollbacks",
+        "do": "roll back",
+        "did": "rolled back",
+        "doing": "rolling back"
       },
       "plain": {
         "one": "Rollback",
@@ -216,18 +218,18 @@
         "did": "rolled back",
         "doing": "rolling back"
       },
-      "meaning": "Go back to the previous working version after a deploy.",
+      "meaning": "Go back to the previous working version after a launch.",
       "renameable": true
     },
     {
       "key": "emergency_rollback",
       "group": "delivery",
-      "aviation": {
-        "one": "Abort",
-        "many": "Aborts",
-        "do": "abort",
-        "did": "aborted",
-        "doing": "aborting"
+      "word": {
+        "one": "Emergency rollback",
+        "many": "Emergency rollbacks",
+        "do": "roll back immediately",
+        "did": "rolled back immediately",
+        "doing": "rolling back immediately"
       },
       "plain": {
         "one": "Emergency rollback",
@@ -242,8 +244,8 @@
     {
       "key": "canary",
       "group": "delivery",
-      "aviation": {
-        "one": "Pathfinder"
+      "word": {
+        "one": "Canary"
       },
       "plain": {
         "one": "Canary"
@@ -254,32 +256,32 @@
     {
       "key": "post_deploy_watch",
       "group": "delivery",
-      "aviation": {
-        "one": "Overwatch"
+      "word": {
+        "one": "Post-launch watch"
       },
       "plain": {
-        "one": "Post-deploy watch"
+        "one": "Post-launch watch"
       },
-      "meaning": "The time after a deploy when Launchway keeps watching health signals and can go back by itself.",
+      "meaning": "The time after a launch when Launchway keeps watching health signals and can go back by itself.",
       "renameable": true
     },
     {
       "key": "toggle",
       "group": "delivery",
-      "aviation": {
-        "one": "Switch"
+      "word": {
+        "one": "Feature toggle"
       },
       "plain": {
         "one": "Feature toggle"
       },
-      "meaning": "A setting that turns a feature on or off without a new deploy.",
+      "meaning": "A setting that turns a feature on or off without a new launch.",
       "renameable": true
     },
     {
       "key": "kill_switch",
       "group": "delivery",
-      "aviation": {
-        "one": "Master switch"
+      "word": {
+        "one": "Kill switch"
       },
       "plain": {
         "one": "Kill switch"
@@ -290,8 +292,8 @@
     {
       "key": "release_unit",
       "group": "delivery",
-      "aviation": {
-        "one": "Formation"
+      "word": {
+        "one": "Release group"
       },
       "plain": {
         "one": "Release group"
@@ -302,19 +304,19 @@
     {
       "key": "preflight",
       "group": "delivery",
-      "aviation": {
-        "one": "Preflight"
+      "word": {
+        "one": "Checks"
       },
       "plain": {
         "one": "Checks"
       },
-      "meaning": "The checks made before a run, a merge or a deploy.",
+      "meaning": "The checks made before a flight, a merge or a launch.",
       "renameable": true
     },
     {
       "key": "checklist",
       "group": "delivery",
-      "aviation": {
+      "word": {
         "one": "Checklist"
       },
       "plain": {
@@ -326,44 +328,44 @@
     {
       "key": "clearance",
       "group": "delivery",
-      "aviation": {
+      "word": {
         "one": "Clearance"
       },
       "plain": {
         "one": "Approval"
       },
-      "meaning": "A person decides whether a change may go on, by saying Go or No-go.",
+      "meaning": "A person decides whether a change may go on, by approving or rejecting it. A clearance is an approval.",
       "renameable": true
     },
     {
       "key": "go",
       "group": "delivery",
-      "aviation": {
-        "one": "Go"
+      "word": {
+        "one": "Approve"
       },
       "plain": {
         "one": "Approve"
       },
-      "meaning": "The recorded answer that lets the run continue. The button says Approve in both sets.",
+      "meaning": "The recorded answer that lets the flight continue.",
       "renameable": true
     },
     {
       "key": "no_go",
       "group": "delivery",
-      "aviation": {
-        "one": "No-go"
+      "word": {
+        "one": "Reject"
       },
       "plain": {
         "one": "Reject"
       },
-      "meaning": "The recorded answer that fails the step. The button says Reject in both sets.",
+      "meaning": "The recorded answer that fails the step.",
       "renameable": true
     },
     {
       "key": "hold",
       "group": "delivery",
-      "aviation": {
-        "one": "Hold"
+      "word": {
+        "one": "Freeze"
       },
       "plain": {
         "one": "Freeze"
@@ -374,20 +376,20 @@
     {
       "key": "flight_plan",
       "group": "delivery",
-      "aviation": {
-        "one": "Flight plan"
+      "word": {
+        "one": "Pipeline template"
       },
       "plain": {
         "one": "Pipeline template"
       },
-      "meaning": "A complete, ready-made pipeline for a kind of Flight, with a few things to fill in.",
+      "meaning": "A complete, ready-made pipeline for a kind of repository, with a few things to fill in.",
       "renameable": true
     },
     {
       "key": "maneuver",
       "group": "delivery",
-      "aviation": {
-        "one": "Maneuver"
+      "word": {
+        "one": "Step template"
       },
       "plain": {
         "one": "Step template"
@@ -398,20 +400,20 @@
     {
       "key": "hangar",
       "group": "delivery",
-      "aviation": {
-        "one": "Hangar"
+      "word": {
+        "one": "Library"
       },
       "plain": {
-        "one": "Template library"
+        "one": "Library"
       },
-      "meaning": "The library of Flight plans and Maneuvers that ships with Launchway, and the page that shows it.",
+      "meaning": "The library of pipeline templates and step templates that ships with Launchway, and the page that shows it.",
       "renameable": true
     },
     {
       "key": "payload",
       "group": "delivery",
-      "aviation": {
-        "one": "Payload"
+      "word": {
+        "one": "Contents"
       },
       "plain": {
         "one": "Contents"
@@ -422,8 +424,8 @@
     {
       "key": "in_flight",
       "group": "delivery",
-      "aviation": {
-        "one": "In flight"
+      "word": {
+        "one": "In progress"
       },
       "plain": {
         "one": "In progress"
@@ -434,20 +436,20 @@
     {
       "key": "launch_line",
       "group": "delivery",
-      "aviation": {
-        "one": "Launch line"
+      "word": {
+        "one": "Delivery path"
       },
       "plain": {
-        "one": "Launch line"
+        "one": "Delivery path"
       },
-      "meaning": "The path a change travels, from commit to production. Named after the product, so the same in both sets.",
+      "meaning": "The path a change travels, from commit to production.",
       "renameable": true
     },
     {
       "key": "home",
       "group": "platform",
-      "aviation": {
-        "one": "Tower"
+      "word": {
+        "one": "Home"
       },
       "plain": {
         "one": "Home"
@@ -458,8 +460,9 @@
     {
       "key": "monitoring",
       "group": "platform",
-      "aviation": {
-        "one": "Radar"
+      "word": {
+        "one": "Monitoring",
+        "many": "Monitoring"
       },
       "plain": {
         "one": "Monitoring",
@@ -471,9 +474,9 @@
     {
       "key": "notifications",
       "group": "platform",
-      "aviation": {
-        "one": "Comms",
-        "many": "Comms"
+      "word": {
+        "one": "Notifications",
+        "many": "Notifications"
       },
       "plain": {
         "one": "Notifications",
@@ -485,21 +488,22 @@
     {
       "key": "registry",
       "group": "platform",
-      "aviation": {
-        "one": "Depot"
+      "word": {
+        "one": "Artifacts",
+        "many": "Artifacts"
       },
       "plain": {
-        "one": "Registry"
+        "one": "Artifacts",
+        "many": "Artifacts"
       },
-      "meaning": "Launchway's built-in store for container images and charts.",
+      "meaning": "Launchway's built-in store for container images, packages and charts.",
       "renameable": true
     },
     {
       "key": "artifact",
       "group": "platform",
-      "aviation": {
-        "one": "Cargo",
-        "many": "Cargo"
+      "word": {
+        "one": "Artifact"
       },
       "plain": {
         "one": "Artifact"
@@ -510,13 +514,13 @@
     {
       "key": "standards",
       "group": "platform",
-      "aviation": {
-        "one": "Standing orders",
-        "many": "Standing orders"
+      "word": {
+        "one": "Policies",
+        "many": "Policies"
       },
       "plain": {
-        "one": "Standards",
-        "many": "Standards"
+        "one": "Policies",
+        "many": "Policies"
       },
       "meaning": "The checks every repository gets without asking, and the gates that block a change that introduces a serious problem.",
       "renameable": true
@@ -524,34 +528,34 @@
     {
       "key": "scan",
       "group": "platform",
-      "aviation": {
-        "one": "Inspection"
+      "word": {
+        "one": "Security scan"
       },
       "plain": {
         "one": "Security scan"
       },
-      "meaning": "The stage Standing orders add to every run: the security checks, then one verdict on what the change introduces.",
+      "meaning": "The stage the policies add to every flight: the security checks, then one verdict on what the change introduces.",
       "renameable": true
     },
     {
       "key": "dependency_updates",
       "group": "platform",
-      "aviation": {
-        "one": "Maintenance",
-        "many": "Maintenance"
+      "word": {
+        "one": "Dependency updates",
+        "many": "Dependency updates"
       },
       "plain": {
         "one": "Dependency updates",
         "many": "Dependency updates"
       },
-      "meaning": "Proposed updates to the libraries a Flight uses, opened as pull requests.",
+      "meaning": "Proposed updates to the libraries a repository uses, opened as pull requests.",
       "renameable": true
     },
     {
       "key": "chaos_test",
       "group": "platform",
-      "aviation": {
-        "one": "Drill"
+      "word": {
+        "one": "Chaos test"
       },
       "plain": {
         "one": "Chaos test"
@@ -562,8 +566,8 @@
     {
       "key": "learn",
       "group": "platform",
-      "aviation": {
-        "one": "Flight school"
+      "word": {
+        "one": "Learn"
       },
       "plain": {
         "one": "Learn"
@@ -574,8 +578,8 @@
     {
       "key": "first_run",
       "group": "platform",
-      "aviation": {
-        "one": "In-processing"
+      "word": {
+        "one": "Setup"
       },
       "plain": {
         "one": "Setup"
@@ -586,11 +590,11 @@
     {
       "key": "guide",
       "group": "platform",
-      "aviation": {
-        "one": "Wingman"
+      "word": {
+        "one": "Assistant"
       },
       "plain": {
-        "one": "Guide"
+        "one": "Assistant"
       },
       "meaning": "The helper panel beside every page: where you are and what you can do next.",
       "renameable": true
@@ -598,20 +602,32 @@
     {
       "key": "logbook",
       "group": "platform",
-      "aviation": {
-        "one": "Logbook"
+      "word": {
+        "one": "Audit log"
       },
       "plain": {
-        "one": "Audit trail"
+        "one": "Audit log"
       },
       "meaning": "The append-only record of who did what, and when.",
       "renameable": true
     },
     {
+      "key": "site_agent",
+      "group": "platform",
+      "word": {
+        "one": "Site agent"
+      },
+      "plain": {
+        "one": "Site agent"
+      },
+      "meaning": "The small program Launchway runs inside a customer's own network, so the customer's systems never open a port to it.",
+      "renameable": true
+    },
+    {
       "key": "owner",
       "group": "roles",
-      "aviation": {
-        "one": "Commander"
+      "word": {
+        "one": "Owner"
       },
       "plain": {
         "one": "Owner"
@@ -622,8 +638,8 @@
     {
       "key": "approver",
       "group": "roles",
-      "aviation": {
-        "one": "Controller"
+      "word": {
+        "one": "Approver"
       },
       "plain": {
         "one": "Approver"
@@ -634,20 +650,20 @@
     {
       "key": "developer",
       "group": "roles",
-      "aviation": {
-        "one": "Pilot"
+      "word": {
+        "one": "Developer"
       },
       "plain": {
         "one": "Developer"
       },
-      "meaning": "Writes code and starts runs. Today the stored role is operator; there is no developer role.",
+      "meaning": "Writes code and starts flights. Today the stored role is operator; there is no developer role.",
       "renameable": true
     },
     {
       "key": "viewer",
       "group": "roles",
-      "aviation": {
-        "one": "Observer"
+      "word": {
+        "one": "Viewer"
       },
       "plain": {
         "one": "Viewer"
@@ -658,8 +674,8 @@
     {
       "key": "queued",
       "group": "statuses",
-      "aviation": {
-        "one": "Holding"
+      "word": {
+        "one": "Queued"
       },
       "plain": {
         "one": "Queued"
@@ -670,8 +686,8 @@
     {
       "key": "running",
       "group": "statuses",
-      "aviation": {
-        "one": "Airborne"
+      "word": {
+        "one": "Running"
       },
       "plain": {
         "one": "Running"
@@ -682,8 +698,8 @@
     {
       "key": "succeeded",
       "group": "statuses",
-      "aviation": {
-        "one": "Mission complete"
+      "word": {
+        "one": "Succeeded"
       },
       "plain": {
         "one": "Succeeded"
@@ -694,7 +710,7 @@
     {
       "key": "failed",
       "group": "statuses",
-      "aviation": {
+      "word": {
         "one": "Failed"
       },
       "plain": {
@@ -706,8 +722,8 @@
     {
       "key": "canceled",
       "group": "statuses",
-      "aviation": {
-        "one": "Scrubbed"
+      "word": {
+        "one": "Canceled"
       },
       "plain": {
         "one": "Canceled"
@@ -718,8 +734,8 @@
     {
       "key": "rolled_back",
       "group": "statuses",
-      "aviation": {
-        "one": "Returned to base"
+      "word": {
+        "one": "Rolled back"
       },
       "plain": {
         "one": "Rolled back"
@@ -730,7 +746,7 @@
     {
       "key": "waiting",
       "group": "statuses",
-      "aviation": {
+      "word": {
         "one": "Waiting"
       },
       "plain": {

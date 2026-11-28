@@ -8,7 +8,7 @@ const ERRORS: Record<string, string> = {
   expired: "The sign-in took too long or was started in another browser. Please try again.",
   state: "The sign-in could not be matched to this browser. Please try again.",
   provider: "The sign-in provider did not sign you in.",
-  failed: "The sign-in provider's answer could not be accepted. If this keeps happening, ask your administrator to look at the audit trail.",
+  failed: "The sign-in provider's answer could not be accepted. If this keeps happening, ask your administrator to look at the audit log.",
   unavailable: "Launchway could not record the sign-in. Please try again shortly.",
 };
 

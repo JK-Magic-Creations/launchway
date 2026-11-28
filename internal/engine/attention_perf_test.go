@@ -55,7 +55,7 @@ func TestAttentionAndSearchAtScale(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("seeded %d Sorties of %d pipelines", n, projects)
+	t.Logf("seeded %d Flights of %d pipelines", n, projects)
 	t.Logf("machine factor %.2f (1 = the reference machine), limits %v", testlib.MachineFactor(), testlib.Scaled(300*time.Millisecond))
 	start := time.Now()
 	runs, deps, err := e.AttentionFacts(nil)

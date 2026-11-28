@@ -38,7 +38,7 @@ Today a dry import writes every delivering step behind one input, `enable_delive
 
 ## What comes across
 
-Planned: pipelines and jobs, conditions and passed values, variables and the names of secrets, templates, packaged steps and shared libraries, triggers and Patrols (schedules), run forms, Airfields (environments), approvals that become Clearances, deployments that become Launch steps, and policies and freezes that become Standing orders and Holds. The repository itself can come first, with its issues, pull requests and releases, and Switches can come across from another service with a dry run.
+Planned: pipelines and jobs, conditions and passed values, variables and the names of secrets, templates, packaged steps and shared libraries, triggers and schedules, run forms, environments, approvals that become Clearances, deployments that become Launch steps, and policies and freezes that become policies and Holds. The repository itself can come first, with its issues, pull requests and releases, and Switches can come across from another service with a dry run.
 
 ## What it will not do
 

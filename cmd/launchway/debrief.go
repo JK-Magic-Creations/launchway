@@ -22,9 +22,9 @@ const debriefUsage = `Usage:
   launchway debrief summary <run-id>                            the short form (Markdown) for a pull request comment
   launchway debrief export <run-id> --format html|pdf|json|junit [--out FILE]
                                                                 a self-contained report to keep or send
-  launchway tests flaky <Flight> [--limit N] [--json]           tests whose history shows them flaky, with a quarantine entry to copy
-  launchway tests timings <Flight> [--limit N] [--json]         each test's typical duration, slowest first
-  launchway tests split <Flight> --shards N [--shard I] [--json]
+  launchway tests flaky <Repository> [--limit N] [--json]           tests whose history shows them flaky, with a quarantine entry to copy
+  launchway tests timings <Repository> [--limit N] [--json]         each test's typical duration, slowest first
+  launchway tests split <Repository> --shards N [--shard I] [--json]
                                                                 a balanced split of the tests for N shards; --shard I prints only
                                                                 the names of shard I (from 0), one per line, for a test tool's arguments
 `
@@ -90,7 +90,7 @@ func (cl *client) debriefShow(args []string) error {
 		return err
 	}
 	return cl.print(r, *asJSON, func() {
-		fmt.Fprintf(cl.out, "Debrief of %s run #%d (%s, %s)\n%s\n\n", r.Project, r.Run.Number, r.Run.Branch, short8(r.Run.SHA), debrief.Headline(&r))
+		fmt.Fprintf(cl.out, "Test report of %s run #%d (%s, %s)\n%s\n\n", r.Project, r.Run.Number, r.Run.Branch, short8(r.Run.SHA), debrief.Headline(&r))
 		s := r.Summary
 		fmt.Fprintf(cl.out, "%d tests: %d passed, %d failed, %d errored, %d skipped, %d flaky, %d quarantined; %s; pass rate %.1f%%\n",
 			s.Total, s.Passed, s.Failed, s.Errored, s.Skipped, s.Flaky, s.Quarantined, time.Duration(s.DurationMs)*time.Millisecond, s.PassRate)
@@ -206,7 +206,7 @@ func (cl *client) testsFlaky(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("say which Flight: launchway tests flaky <Flight>")
+		return usageErr("say which Repository: launchway tests flaky <Repository>")
 	}
 	var fl engine.FlakyList
 	if err := cl.call("GET", "/api/v1/projects/"+url.PathEscape(pos[0])+"/tests/flaky?limit="+strconv.Itoa(*limit), nil, &fl); err != nil {
@@ -240,7 +240,7 @@ func (cl *client) testsTimings(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("say which Flight: launchway tests timings <Flight>")
+		return usageErr("say which Repository: launchway tests timings <Repository>")
 	}
 	var tl engine.TimingList
 	if err := cl.call("GET", "/api/v1/projects/"+url.PathEscape(pos[0])+"/tests/timings?limit="+strconv.Itoa(*limit), nil, &tl); err != nil {
@@ -277,7 +277,7 @@ func (cl *client) testsSplit(args []string) error {
 		return err
 	}
 	if len(pos) != 1 || *shards < 1 {
-		return usageErr("say the Flight and the shards: launchway tests split <Flight> --shards N")
+		return usageErr("say the Repository and the shards: launchway tests split <Repository> --shards N")
 	}
 	var ts engine.TestShards
 	if err := cl.call("GET", "/api/v1/projects/"+url.PathEscape(pos[0])+"/tests/shards?count="+strconv.Itoa(*shards), nil, &ts); err != nil {

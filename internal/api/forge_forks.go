@@ -183,7 +183,7 @@ func (s *Server) forkRepo(w http.ResponseWriter, r *http.Request) {
 		in.Owner = id.User
 	}
 	if !s.mayMakeUnder(id, in.Owner, orName(in.Name, parent.Name)) {
-		writeErr(w, http.StatusForbidden, fmt.Sprintf("you need the admin role on %s to make a fork there (an administrator of every Flight may fork anywhere; an installation can bind people to their own space, %s/*)", repoSubject(in.Owner, orName(in.Name, parent.Name)), id.User))
+		writeErr(w, http.StatusForbidden, fmt.Sprintf("you need the admin role on %s to make a fork there (an administrator of every Repository may fork anywhere; an installation can bind people to their own space, %s/*)", repoSubject(in.Owner, orName(in.Name, parent.Name)), id.User))
 		return
 	}
 	setAudit(r, parent.Path, "fork to "+repoSubject(in.Owner, orName(in.Name, parent.Name)))
@@ -361,7 +361,7 @@ func (s *Server) useTemplate(w http.ResponseWriter, r *http.Request) {
 		in.Owner = id.User
 	}
 	if !s.mayMakeUnder(id, in.Owner, in.Name) {
-		writeErr(w, http.StatusForbidden, fmt.Sprintf("you need the admin role on %s to make a repository there (an administrator of every Flight may anywhere; an installation can bind people to their own space, %s/*)", repoSubject(in.Owner, in.Name), id.User))
+		writeErr(w, http.StatusForbidden, fmt.Sprintf("you need the admin role on %s to make a repository there (an administrator of every Repository may anywhere; an installation can bind people to their own space, %s/*)", repoSubject(in.Owner, in.Name), id.User))
 		return
 	}
 	setAudit(r, tpl.Path, "from template to "+repoSubject(in.Owner, in.Name))

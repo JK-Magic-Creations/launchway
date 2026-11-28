@@ -131,7 +131,7 @@ func (e events) Mode() forge.EventMode { return forge.EventsPolling }
 
 // Verify refuses every delivery: a plain Git server sends none Launchway can check.
 func (e events) Verify(*http.Request, []byte) ([]forge.Event, error) {
-	return nil, fmt.Errorf("%w: a plain Git server sends no webhook of a format Launchway checks; this connection is followed by polling, and a push can ask for a poll at once through the Flight's git-hook address", forge.ErrInvalid)
+	return nil, fmt.Errorf("%w: a plain Git server sends no webhook of a format Launchway checks; this connection is followed by polling, and a push can ask for a poll at once through the Repository's git-hook address", forge.ErrInvalid)
 }
 
 // Poll finds nothing of its own: there are no pull requests to see, and pushes

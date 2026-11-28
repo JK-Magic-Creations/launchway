@@ -55,7 +55,7 @@ func (s *Server) StartOutsidePolls(ctx context.Context) {
 func (s *Server) pollQuietFlights(ctx context.Context, cursors *sync.Map, quiet time.Duration) {
 	flights, err := s.Hosts.QuietFlights(ctx, s.Now().Add(-quiet))
 	if err != nil {
-		s.Log.Warn("listing the Flights to poll", "err", err)
+		s.Log.Warn("listing the Repositories to poll", "err", err)
 		return
 	}
 	for _, f := range flights {

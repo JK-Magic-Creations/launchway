@@ -45,7 +45,7 @@ func cmdInit(args []string) error {
 	}
 	d := starters.Detect(files, read)
 	if d == nil {
-		fmt.Println("Nothing here says what kind of Flight this is (no go.mod, pyproject.toml, package.json, pom.xml, build.gradle, Chart.yaml, Dockerfile or index.html at the top).")
+		fmt.Println("Nothing here says what kind of Repository this is (no go.mod, pyproject.toml, package.json, pom.xml, build.gradle, Chart.yaml, Dockerfile or index.html at the top).")
 		fmt.Println("Write a pipeline by hand: https://jk-magic-creations.github.io/launchway/tutorials/first-pipeline, or run it from a subdirectory.")
 		return cliErr{1, ""}
 	}
@@ -94,7 +94,7 @@ func proposal(project string, d *starters.Detection) string {
 		name = "my-project"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s: made by launchway init because %s.\n# Every input of the flight plan has a default; see what it runs with: launchway validate --resolved\n", name, d.Because)
+	fmt.Fprintf(&b, "# %s: made by launchway init because %s.\n# Every input of the pipeline template has a default; see what it runs with: launchway validate --resolved\n", name, d.Because)
 	fmt.Fprintf(&b, "pipeline: %s\non:\n  push: { branches: [main] }\n  pull_request: {}\nsupersede: true\nsteps:\n  ci:\n    uses: launchway/%s\n", name, d.Flight)
 	if len(d.With) > 0 {
 		keys := make([]string, 0, len(d.With))

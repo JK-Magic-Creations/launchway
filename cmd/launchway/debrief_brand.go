@@ -14,7 +14,7 @@ import (
 func setDebrief(srv *api.Server, cfg *config.Config, log *slog.Logger) {
 	name, logo, floor, err := cfg.DebriefBrand()
 	if err != nil {
-		log.Error("the Debrief branding in the configuration was not used; exports are neutral", "err", err)
+		log.Error("the test report branding in the configuration was not used; exports are neutral", "err", err)
 		name, logo, floor = "", "", 0
 	}
 	srv.SetDebrief(api.DebriefSettings{Name: name, Logo: logo, ChangeFloor: floor})

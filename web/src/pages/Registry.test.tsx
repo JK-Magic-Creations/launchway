@@ -73,6 +73,6 @@ describe("the registry page", () => {
       return real(input, init);
     }));
     open("/depot/store");
-    expect(await screen.findByText("The built-in Depot is off", {}, { timeout: 8000 })).toBeTruthy();
+    expect(await screen.findByText("The built-in artifacts is off", {}, { timeout: 8000 })).toBeTruthy();
   });
 });

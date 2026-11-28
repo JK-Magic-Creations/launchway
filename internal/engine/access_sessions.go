@@ -91,7 +91,7 @@ func (e *Engine) checkSessionLimits(rq InspectRequest, now int64) error {
 		return fmt.Errorf("%w: you already have %d sessions open; close one first", ErrConflict, mine)
 	}
 	if onTarget >= MaxAirfieldSessions {
-		return fmt.Errorf("%w: this Airfield already has %d sessions open", ErrConflict, onTarget)
+		return fmt.Errorf("%w: this environment already has %d sessions open", ErrConflict, onTarget)
 	}
 	return nil
 }

@@ -4,7 +4,7 @@ This page lists the messages Launchway gives when something is wrong, grouped by
 with what each means and what to do. It is for operators and for anyone running pipelines.
 
 > **Verified** on 2026-11-19 against commit f717337: every message in a `text` block below was
-> reproduced on a server (SQLite and PostgreSQL 17), a Station (runner), `launchway run` or the command line,
+> reproduced on a server (SQLite and PostgreSQL 17), a runner, `launchway run` or the command line,
 > with Dex and OpenBao in containers, and is quoted as it appeared (paths and names shortened to
 > examples). **Not verified:** messages marked "from the code", which are quoted from the source
 > without being reproduced.
@@ -13,7 +13,7 @@ with what each means and what to do. It is for operators and for anyone running 
 
 - Access to the server's log (`journalctl -u launchway`, `podman logs launchway`, or
   `kubectl logs`). Many answers to callers are short on purpose; the log has the details.
-- For sign-in problems: an admin who can read the [audit trail](oidc-and-roles.md#the-logbook).
+- For sign-in problems: an admin who can read the [audit log](oidc-and-roles.md#the-logbook).
 
 ## The server does not start
 
@@ -73,7 +73,7 @@ launchway: launchway.yaml: auth.oidc.client_secret_env: the environment variable
 ```
 
 Every problem in the `auth` section is listed at once. The last one means the service was started
-without its Airfield (environment) file, or the variable has another name.
+without its environment file, or the variable has another name.
 
 ### The database does not answer
 
@@ -108,14 +108,14 @@ launchway: listen tcp 127.0.0.1:8080: bind: address already in use
 Another process (perhaps another Launchway) listens there. Stop it, or change `listen` or
 `--listen`.
 
-### A Ramp's token is missing or weak {#a-runner-pools-token-is-missing-or-weak}
+### A runner pool's token is missing or weak {#a-runner-pools-token-is-missing-or-weak}
 
 ```text
 launchway: launchway.yaml: runner_pools: prod-deployers: the variable POOL_TOKEN is not set
 launchway: launchway.yaml: runner_pools: prod-deployers: the token is shorter than 32 characters; make a long random one, for example with: openssl rand -hex 24
 ```
 
-Each deploy Ramp (Station (runner) pool) needs its own long random token, given in the variable or file named.
+Each deploy runner pool needs its own long random token, given in the variable or file named.
 
 ### A secret store is configured wrongly
 
@@ -155,7 +155,7 @@ nothing needs restarting once the provider answers.
 ### The sign-in page says the provider's answer could not be accepted
 
 The browser comes back to the sign-in page with "The sign-in provider's answer could not be
-accepted. If this keeps happening, ask your administrator to look at the Logbook." The audit
+accepted. If this keeps happening, ask your administrator to look at the audit log." The audit
 trail has an `auth.sign_in` entry with outcome `failed`, and the log the reason, for example:
 
 ```text
@@ -173,7 +173,7 @@ The other messages on that page:
 |---|---|
 | The sign-in took too long or was started in another browser. | more than the allowed time passed, or the browser lost the sign-in cookie; try again |
 | The sign-in could not be matched to this browser. | the `state` did not match; try again from the start |
-| The sign-in provider did not sign you in. | the provider sent an error back; its reason is in the Logbook |
+| The sign-in provider did not sign you in. | the provider sent an error back; its reason is in the audit log |
 | Launchway could not record the sign-in. | the database did not accept the session; check `/readyz` |
 
 ### Someone signs in but sees nothing
@@ -185,7 +185,7 @@ The other messages on that page:
 ```
 
 Empty `groups` means the provider sent none under `groups_claim`. Fix the claim mapping at the
-provider, then sign in again; the Logbook's `auth.sign_in` entries say `groups: ...` or
+provider, then sign in again; the audit log's `auth.sign_in` entries say `groups: ...` or
 `no groups`. With Dex, static users get groups only from v2.45 on (v2.41 ignored them). If groups
 are there but `roles` is empty, no entry in `auth.access` matches them, or a `user:` binding uses
 another form of the name than the `user` shown (Dex, for example, gives the email address).
@@ -205,8 +205,8 @@ another form of the name than the `user` shown (Dex, for example, gives the emai
 | Status | Message | Means and what to do |
 |---|---|---|
 | 401 | `sign in first, or send a valid API token` | no session, or the token is unknown, revoked or expired; sign in, or make a new token |
-| 403 | `you need the operator role on app to do this` | you may see the Flight (codebase), not change it |
-| 403 | `only admins of every project may do this` | The Logbook and everyone's tokens need `admin` from a binding without `projects` |
+| 403 | `you need the operator role on app to do this` | you may see the Repository, not change it |
+| 403 | `only admins of every project may do this` | The audit log and everyone's tokens need `admin` from a binding without `projects` |
 | 403 | `you have no access to any project` | you have no role anywhere |
 | 404 | `not found: project app` or `not found: run run_...` | it does not exist, or you may not see it: the answer is the same on purpose |
 | 403 | `this request did not come from Launchway's own pages (the X-Launchway-CSRF header is missing)` | a request with the session cookie that changes something must send `X-Launchway-CSRF: 1` |
@@ -251,7 +251,7 @@ Seen when the command line is pointed at a server without sign-in with any `LAUN
 such a server has no API tokens, so the command line cannot be used there. Use the UI, or turn on
 sign-in.
 
-## Stations do not take work {#runners-do-not-take-work}
+## Runners do not take work {#runners-do-not-take-work}
 
 ```text
 launchway: a server URL (--server, LAUNCHWAY_SERVER or server: in --config) and a token (--token or LAUNCHWAY_RUNNER_TOKEN) are required
@@ -265,23 +265,23 @@ WARN could not reach the server; retrying err="lease: a valid runner token is re
 ```
 
 The server was reached, but the token is wrong. Despite the words "could not reach", retrying will
-not help: give the Station the server's current token. The Station keeps retrying, up to every 30
+not help: give the runner the server's current token. The runner keeps retrying, up to every 30
 seconds, and its `/readyz` stays `503` with `the server has not answered yet`.
 
 ```text
 WARN could not reach the server; retrying err="Post \"http://127.0.0.1:8080/api/runner/v1/lease\": dial tcp 127.0.0.1:8080: connect: connection refused" in=1s
 ```
 
-The server is down or the address is wrong. Through HTTPS with a private CA, give the Station the
+The server is down or the address is wrong. Through HTTPS with a private CA, give the runner the
 CA (for example with `SSL_CERT_FILE`).
 
 ```text
 launchway: unknown executor foo; use auto, container, podman, docker, host or kubernetes
 ```
 
-See the [Station configuration reference](../reference/runner-config.md).
+See the [runner configuration reference](../reference/runner-config.md).
 
-A Station that is not seen for a while is shown offline under **Stations**, and the steps it held
+A runner that is not seen for a while is shown offline under **runners**, and the steps it held
 are run again elsewhere.
 
 ## A pipeline is refused
@@ -332,11 +332,11 @@ secret REGISTRY_PASSWORD (bao:apps/demo/registry#password): this runner has no s
 
 | Reason | What to do |
 |---|---|
-| no secret store called | the Station that took the step does not have that store; configure it on every Station that may take the step |
-| does not allow Flight or key | widen the store's `projects` or `keys`, if this Flight should read it |
+| no secret store called | the runner that took the step does not have that store; configure it on every runner that may take the step |
+| does not allow Repository or key | widen the store's `projects` or `keys`, if this Repository should read it |
 | no secret at, no field | write the secret, or fix `key` or `field` |
 | permission denied | the token's policy or the Kubernetes role does not cover the path |
-| refused the kubernetes login | the role's bound service account or namespace does not match the Station's; a wrong `auth_path` gave this message too |
+| refused the kubernetes login | the role's bound service account or namespace does not match the runner's; a wrong `auth_path` gave this message too |
 
 A store that does not answer is asked again for 30 seconds, then the step is handed back to be
 run again later:
@@ -346,7 +346,7 @@ Secret store down is unavailable (vault did not answer: Get "http://127.0.0.1:82
 secret X (down:apps/a/b#f): vault did not answer: Get "http://127.0.0.1:8200/v1/secret/data/apps/a/b": dial tcp 127.0.0.1:8200: connect: connection refused. The step will be run again.
 ```
 
-Draft and pull-request runs may not read secrets unless the Flight allows it:
+Draft and pull-request runs may not read secrets unless the Repository allows it:
 
 ```text
 not run: this is a draft run, and draft runs of imgapp may not read secrets (the step asks for REGISTRY_PASSWORD). Save the pipeline and run it from its branch, or ask an administrator to set drafts.secrets: true for the project
@@ -362,7 +362,7 @@ A run with image steps shows:
 This run builds images, so all its steps wait for a runner that can build them, and none has been seen in the last 2 minutes. A runner builds images when its configuration names image builders (images.builders).
 ```
 
-No connected Station has `images.builders` in its configuration. Configure one; see
+No connected runner has `images.builders` in its configuration. Configure one; see
 [Build and sign an image](../tutorials/build-and-sign-image.md).
 
 ## A step is waiting for room {#a-step-is-waiting-for-room}
@@ -374,31 +374,31 @@ waiting for room in the step namespace: this Sortie's steps test hold 8Gi memory
 On Kubernetes each step has a pod of its own, and the pod exists only while the step runs. Read the message from the
 start:
 
-- **"this Sortie's steps ... hold ..."** names the steps of this same Sortie that are running and hold room. They are
+- **"this Flight's steps ... hold ..."** names the steps of this same Flight that are running and hold room. They are
   progressing and release it when they end; the step starts then. It is not a deadlock.
 - **"the namespace allows ... and ... is reserved in all"** is the step namespace's quota, and what every pod in it
-  has reserved (requests, not use). Other Sorties hold the rest. `kubectl -n <step namespace> get pods -l
+  has reserved (requests, not use). Other Flights hold the rest. `kubectl -n <step namespace> get pods -l
   launchway.dev/pod=step` lists the step pods; the annotation `launchway.dev/step` says which step each is.
 - **"this pod needs ... more"** is the step's own container plus the helper and any services, so a step with a
   service asks for more than its `resources:` says.
 - **"nothing ran out of memory"**: this is a wait for reserved room, not a kill. A step killed for memory says
   so in its own failure ("killed because it used more memory than its limit").
 - **"can never start"** is a step whose pod is larger than the whole quota. It fails at once; ask for less or raise the quota.
-- A pod of this Sortie's that no step runs in (an attempt whose lease was lost, or a Station that stopped) is removed
+- A pod of this Flight's that no step runs in (an attempt whose lease was lost, or a runner that stopped) is removed
   before a retry makes its pod; the step's log says `Released pod ... no longer holds a lease`. If the room is still
-  held, wait for the pod's own Station (it removes its pods when they are no longer used) or for `max_pod_age`.
+  held, wait for the pod's own runner (it removes its pods when they are no longer used) or for `max_pod_age`.
 
 The wait ends by itself when room appears, or fails after `queues.max_wait` (see
-[Holding patterns](../guide/queues.md)).
+[queues](../guide/queues.md)).
 
 ## A tool says "No user exists for uid 1000"
 
 The OpenSSH client (and so `git` over ssh), and some other tools and language runtimes, look the current user up in
 `/etc/passwd` and stop when there is no entry. The Kubernetes executor runs steps as a numeric user (1000 by default) that
-most images do not list. Stations from this version on give that user an entry (`launchway`, home `/home/launchway/user`)
+most images do not list. Runners from this version on give that user an entry (`launchway`, home `/home/launchway/user`)
 through an init container in each step image, and say so at the start of each step: `Running as launchway (uid 1000,
 gid 1000)`. If your step shows `Running as uid 1000, gid 1000, with no account entry`, the operator set
-`kubernetes.user_entry: false`; if it shows nothing like that, the Station is older than this fix: upgrade it. If the step
+`kubernetes.user_entry: false`; if it shows nothing like that, the runner is older than this fix: upgrade it. If the step
 fails to start and names the init container, see [The step's user](../reference/runner-config.md#the-steps-user).
 
 ## Deploy steps fail
@@ -407,22 +407,22 @@ fails to start and names the init container, see [The step's user](../reference/
 deploy-prod: project other may not deploy to prod (see the environment's projects in the server's configuration)
 ```
 
-The Sortie (run) is refused with `422` before it starts. Add the Flight to the Airfield's `projects`,
+The Flight (run) is refused with `422` before it starts. Add the Repository to the environment's `projects`,
 if it should deploy there.
 
 ```text
 no deploy runner serving target prod-cluster took the step within 15m
 ```
 
-The wait for a Station is its own: `queues.deploy_pickup_wait` (default 15 minutes, `off` waits for
-ever). The step's time limit starts when a Station takes it, so a step that waited a long time still
-has all of its time. While it waits, the Sortie page and `runs show` say which pool serves the target
-and when a Station of it last asked for work.
+The wait for a runner is its own: `queues.deploy_pickup_wait` (default 15 minutes, `off` waits for
+ever). The step's time limit starts when a runner takes it, so a step that waited a long time still
+has all of its time. While it waits, the Flight page and `runs show` say which pool serves the target
+and when a runner of it last asked for work.
 
-No deploy Station of a pool serving that target is connected. Start one with the pool's token and a
+No deploy runner of a pool serving that target is connected. Start one with the pool's token and a
 `deploy:` section listing the target; see [Deploy with approval](../tutorials/deploy-with-approval.md).
 
-## A policy blocks a Sortie {#a-policy-blocks-a-run}
+## A policy blocks a Flight {#a-policy-blocks-a-run}
 
 ```text
 the run was refused when it started: blocked by policy: policy pinned-images (enforce), rule step_images: step hello: docker.io/library/alpine:3.22 (not pinned by digest); step publish: docker.io/library/alpine:3.22 (not pinned by digest); needs every step and container image pinned by digest (name@sha256:…). Grant a waiver or change what was found, then resume the run
@@ -439,9 +439,9 @@ pipeline, or have someone allowed by `policy.waivers.allow` grant a waiver, then
 ```
 
 Every webhook caller that cannot prove itself gets this `404`, whatever the reason: no such
-Flight, no `git_webhook` or `webhooks` entry for it, a trigger the configuration does not list, a
-wrong secret or token, or a bad signature. The Logbook (`webhook.git`, `webhook.run`) says
-which. Check the Flight name in the URL, the secret's variable on the server, and for a Git host
+Repository, no `git_webhook` or `webhooks` entry for it, a trigger the configuration does not list, a
+wrong secret or token, or a bad signature. The audit log (`webhook.git`, `webhook.run`) says
+which. Check the Repository name in the URL, the secret's variable on the server, and for a Git host
 the `kind` (which header it checks).
 
 ## The container image misbehaves
@@ -451,18 +451,18 @@ level=WARN msg="polling a project" project=app err="fetching /repos/app: fatal: 
 ```
 
 The image has no shell, and Git needs one to read a repository from a local path. Use an
-`https://` or SSH URL for `repo`. Starting a run of such a Flight answers
+`https://` or SSH URL for `repo`. Starting a run of such a Repository answers
 `something went wrong on the server; its log has the details`.
 
-Every step fails at once when the server's built-in Station runs in the image:
+Every step fails at once when the server's built-in runner runs in the image:
 
 ```text
 Could not run the step: fork/exec /bin/sh: no such file or directory
 ```
 
-In the image the built-in Station picks the `host` executor (`executor=host` in the
+In the image the built-in runner picks the `host` executor (`executor=host` in the
 `runner started` line), and the image has no shell. Set `runner: { enabled: false }` and connect
-[Stations](connect-runner.md) on other machines.
+[runners](connect-runner.md) on other machines.
 
 ## What next
 

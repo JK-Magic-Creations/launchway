@@ -30,7 +30,7 @@ The software graph (what depends on what, what runs where, what it needs):
                                     what is affected if this changes: the closure with the way to each thing,
                                     grouped by owner, with the deployments that run affected digests
   launchway graph where REF [--json]
-                                    where is this running: the Airfields and digests of the deployments a
+                                    where is this running: the environments and digests of the deployments a
                                     repository, package, commit or image reaches
   launchway graph contents REF [--json]
                                     what is in this: for a deployment or an image, the images, base images,

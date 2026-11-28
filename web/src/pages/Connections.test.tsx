@@ -89,7 +89,7 @@ const attached = { project: "shop", connection: "acme-gh", repository: "acme/app
   additions: [{ key: "auto_merge", title: "Auto-merge", what: "The host merges a pull request once its checks pass", drivable: true }],
   unsupported: { rules: { support: "none", reason: "Launchway only reads branch protection through a connection", workaround: "Change it on the host." } } };
 
-describe("the code host of a Flight", () => {
+describe("the code host of a Repository", () => {
   it("shows the repository, the webhook address with a copy button, the last delivery and what the host cannot do", async () => {
     serve((_m, u) => (u.endsWith("/outside-host-matrix") ? { body: { features: [], kinds: [{ kind: "github", label: "GitHub", change: "pull request", capabilities: {} }] } } : u.includes("/projects/shop/outside") ? { body: attached } : { body: [] }));
     const { container } = render(<ProjectOutsidePage name="shop" />);

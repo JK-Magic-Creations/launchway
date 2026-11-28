@@ -9,7 +9,7 @@ import { Home, type HomeProps } from "./Home";
 import { setTerms, resetTerms } from "../terms";
 import { beforeEach } from "vitest";
 // These tests are about behavior and read the plain words: the plain business set. The themed words have their own tests (themed.test.tsx).
-beforeEach(() => setTerms({ set: "business" }));
+beforeEach(() => setTerms({}));
 afterEach(() => resetTerms());
 
 const props = (over: Partial<HomeProps> = {}): HomeProps => ({
@@ -23,15 +23,15 @@ const answer = (over: Partial<HomeAnswer> = {}): HomeAnswer => ({
 });
 const stubHome = (a: HomeAnswer) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(a), { status: 200, headers: { "Content-Type": "application/json" } })));
 afterEach(() => vi.unstubAllGlobals());
-const failedNeed = { key: "failed:run_412", kind: "failed" as const, tone: "bad" as const, project: "shop-api", title: "Sortie #412 of shop-api failed on main", why: "It is the latest result on main, the default branch; nothing newer has run.", do: "See what went wrong, then fix it or run it again.", since: 9_000, href: "/runs/run_412" };
+const failedNeed = { key: "failed:run_412", kind: "failed" as const, tone: "bad" as const, project: "shop-api", title: "Flight #412 of shop-api failed on main", why: "It is the latest result on main, the default branch; nothing newer has run.", do: "See what went wrong, then fix it or run it again.", since: 9_000, href: "/runs/run_412" };
 
 describe("Home on a new installation", () => {
   it("asks for the first thing and nothing else", async () => {
     stubHome(answer({ counts: { projects: 0, needs: 0 } }));
     render(<Home {...props()} />);
-    expect(screen.getByRole("heading", { name: "Add your first Codebase" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Add your first Repository" })).toBeInTheDocument();
     expect(screen.getByText("0 of 5 essentials done")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add a Codebase" })).toHaveAttribute("href", "/projects/new");
+    expect(screen.getByRole("link", { name: "Add a Repository" })).toHaveAttribute("href", "/projects/new");
     expect(await screen.findByText(/Nothing needs you\./)).toBeInTheDocument();
     expect(screen.queryByText("Latest runs")).not.toBeInTheDocument();
   });
@@ -39,7 +39,7 @@ describe("Home on a new installation", () => {
     render(<Home {...props()} />);
     const list = screen.getByRole("region", { name: /Setup checklist/i });
     expect(within(list).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Add your first Codebase", "Choose who does the work", "See your first run pass", "Create an environment", "Turn on sign-in",
+      "Add your first Repository", "Choose who does the work", "See your first Flight pass", "Create an environment", "Turn on sign-in",
     ]);
   });
 });
@@ -47,8 +47,8 @@ describe("Home on a new installation", () => {
 describe("Home as setup progresses", () => {
   it("folds what is done into one line and moves the card on", () => {
     render(<Home {...props({ projects: [project()], runners: [runner()] })} />);
-    expect(screen.getByRole("heading", { name: "See your first run pass" })).toBeInTheDocument();
-    expect(screen.getByText(/Done: Add your first Codebase, Choose who does the work/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "See your first Flight pass" })).toBeInTheDocument();
+    expect(screen.getByText(/Done: Add your first Repository, Choose who does the work/)).toBeInTheDocument();
     expect(screen.getByText("2 of 5 essentials done")).toBeInTheDocument();
   });
   it("does not walk a person who is not an administrator through setup", () => {
@@ -71,7 +71,7 @@ describe("Home on a busy installation", () => {
     applications: applications([environment({ services: [{ project: "shop-api", service: "api", waiting: [], last: { id: "d", run_id: "run_1", run_number: 1, project: "shop-api", step: "d", environment: "staging", service: "api", target: "t", application: "shop-api-prod", mode: "argocd", version: "1", changed: true, phase: "degraded", detail: "", opened_at: 1, holding: false, observed_at: 5, snapshot: { app: { found: true, sync: "Synced", health: "Degraded", source: 0, automated: false } } } }] })]),
   });
   it("shows what needs attention, each saying why it is there and what to do", async () => {
-    stubHome(answer({ needs: [failedNeed, { ...failedNeed, key: "decision:run_9/gate", kind: "decision", tone: "warn", title: "Waiting for a decision: Release?", why: "Sortie #9 is paused until someone says Go or No-go.", do: "Review it and decide.", href: "/runs/run_9?step=gate" }] }));
+    stubHome(answer({ needs: [failedNeed, { ...failedNeed, key: "decision:run_9/gate", kind: "decision", tone: "warn", title: "Waiting for a decision: Release?", why: "Flight #9 is paused until someone says Go or reject.", do: "Review it and decide.", href: "/runs/run_9?step=gate" }] }));
     render(<Home {...busy()} />);
     const list = (await screen.findByRole("heading", { name: /Needs you/ })).closest(".sheet") as HTMLElement;
     expect(await within(list).findByText(/latest result on main, the default branch/)).toBeInTheDocument();
@@ -80,12 +80,12 @@ describe("Home on a busy installation", () => {
     const buttons = within(list).getAllByRole("link").filter((a) => a.classList.contains("btn")).map((a) => a.textContent);
     expect(buttons).toEqual(expect.arrayContaining(["Look into it", "Open runners"]));
   });
-  it("does not list a failure that a newer Sortie is already retrying: it is under Running now", async () => {
+  it("does not list a failure that a newer Flight is already retrying: it is under Running now", async () => {
     stubHome(answer({ needs: [], running: [{ id: "run_413", project: "shop-api", number: 413, branch: "main", status: "running", step: "unit-tests", started_at: 5_000, created_at: 4_000, actor: "Priya", mine: true, retry_of: 412 }] }));
     render(<Home {...busy()} />);
     expect(await screen.findByText("Retrying #412")).toBeInTheDocument();
     const need = (await screen.findByRole("heading", { name: /Needs you/ })).closest(".sheet") as HTMLElement;
-    expect(within(need).queryByText(/Sortie #412/)).not.toBeInTheDocument();
+    expect(within(need).queryByText(/Flight #412/)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Running now/ })).toBeInTheDocument();
   });
   it("links every name it mentions", () => {
@@ -94,7 +94,7 @@ describe("Home on a busy installation", () => {
   });
   it("shows the latest three runs", () => {
     render(<Home {...busy()} />);
-    expect(within(screen.getByRole("region", { name: "Latest runs" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(screen.getByRole("region", { name: "Latest Flights" })).getAllByRole("listitem")).toHaveLength(2);
   });
 });
 
@@ -116,7 +116,7 @@ describe("Home, v2", () => {
     render(<Home {...base()} lines={[line()]} images={2} />);
     expect(await screen.findByRole("heading", { level: 1, name: "1 thing needs you" })).toBeInTheDocument();
     const need = (await screen.findByRole("heading", { name: /Needs you/ })).closest(".sheet") as HTMLElement;
-    expect(await within(need).findByRole("link", { name: /Sortie #412 of shop-api failed on main/ })).toHaveAttribute("href", "/runs/run_412");
+    expect(await within(need).findByRole("link", { name: /Flight #412 of shop-api failed on main/ })).toHaveAttribute("href", "/runs/run_412");
     expect(within(need).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/runs/run_412");
   });
   it("is calm when the only failure is being retried: All clear", async () => {
@@ -124,7 +124,7 @@ describe("Home, v2", () => {
     render(<Home {...base()} lines={[line()]} images={2} />);
     expect(await screen.findByRole("heading", { level: 1, name: "All clear" })).toBeInTheDocument();
   });
-  it("draws each recent change as a launch line with one sentence", () => {
+  it("draws each recent change as a delivery path with one sentence", () => {
     render(<Home {...base()} lines={[line()]} images={2} />);
     const sheet = screen.getByRole("heading", { name: "Changes on their way" }).closest("section")!;
     expect(within(sheet).getByRole("list", { name: /Tests failed/ })).toBeInTheDocument();
@@ -141,12 +141,12 @@ describe("Home, v2", () => {
     render(<Home {...base()} lines={[line()]} images={7} />);
     const strip = screen.getByRole("region", { name: "Explore" });
     expect(within(strip).getByRole("link", { name: /Images/ })).toHaveTextContent("7");
-    expect(within(strip).getByRole("link", { name: /Code/ })).toHaveTextContent("1Codebase");
+    expect(within(strip).getByRole("link", { name: /Code/ })).toHaveTextContent("1Repository");
     expect(within(strip).getByRole("link", { name: /Pipelines/ })).toHaveTextContent("1 stopped");
     expect(within(strip).getByRole("link", { name: /Waiting/ })).toHaveTextContent("Nothing waits");
     expect(within(strip).getByRole("link", { name: /Traffic/ })).toHaveTextContent("Coming");
   });
-  it("has a Squadrons tile that counts them and says which need a look", () => {
+  it("has a Projects tile that counts them and says which need a look", () => {
     const sq = (name: string, needs: number) => ({ name, display_name: name, flights: 2, needs, failing: 0, running: 0 });
     const tiles = exploreTiles({ projects: [], applications: [], environments: [], approvals: [], images: 0, squadrons: [sq("payments", 1), sq("shop", 0)] });
     const tile = tiles.find((t) => t.key === "squadrons")!;
