@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 const maxDashboardWidgets = 24
@@ -49,27 +50,37 @@ type WidgetDef struct {
 	Tall     bool           `json:"tall,omitempty"`
 	// Multiple lets a layout hold several of the widget, each with its own settings: the second is "note-2".
 	Multiple bool `json:"multiple,omitempty"`
+	// Views are the views the widget may be drawn in besides its own, and Filters the filters a layout item may set
+	// (settings view, filter_project, filter_branch): a shipped widget is customized, not forked.
+	Views []string `json:"views,omitempty"`
+	// Levels are the levels the widget supports: home, project, application, environment, repository, pipeline (see
+	// dashboard_scope.go). A widget with none is for Home only. At a narrower level it shows more detail.
+	Levels  []string `json:"levels,omitempty"`
+	Filters []string `json:"filters,omitempty"`
+	// Custom is the definition of a custom widget (see dashboard_custom.go); nil for a shipped one.
+	Custom *CustomWidget `json:"custom,omitempty"`
 }
 
 var allScopes = []string{scopeMine, scopeProjects, scopeAll}
 
 // DashboardCatalog lists the widgets, in the order the catalog panel shows them.
 var DashboardCatalog = withSettings([]WidgetDef{
-	{ID: "needs", View: "list", Title: "Needs you", Summary: "What waits on a decision or has failed, one action each.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home"},
+	{ID: "needs", View: "list", Title: "Needs you", Summary: "What waits on a decision or has failed, one action each.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project"}, Levels: []string{"home", "project"}},
 	{ID: "clearances", View: "number", Title: "{Clearances} waiting on me", Summary: "{Clearances} that wait on this person.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/approvals"},
-	{ID: "running", View: "list", Title: "{Runs} in the air", Summary: "{Runs} that are running or waiting, with their progress.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home"},
-	{ID: "failed", View: "list", Title: "Failed {runs}", Summary: "{Runs} that failed and are not being retried.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/runs"},
-	{ID: "changes", View: "line-of-changes", Title: "Changes on their way", Summary: "The three most relevant changes: waiting on me, then failed, then furthest along.", Sizes: []string{"l"}, Scopes: allScopes, Source: "GET /api/v1/launch-lines"},
-	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "Deployments a week, lead time and change failure rate.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights"},
+	{ID: "running", View: "list", Title: "{Runs} in the air", Summary: "{Runs} that are running or waiting, with their progress.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
+	{ID: "failed", View: "list", Title: "Failed {runs}", Summary: "{Runs} that failed and are not being retried.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/runs", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
+	{ID: "changes", View: "line-of-changes", Title: "Changes on their way", Summary: "The three most relevant changes: waiting on me, then failed, then furthest along.", Sizes: []string{"l"}, Scopes: allScopes, Source: "GET /api/v1/launch-lines", Levels: []string{"home", "project", "application", "repository", "pipeline"}},
+	{ID: "launches", View: "list", Title: "Latest {Deploys}", Summary: "The latest {Deploys}, each with its {environment} and version, and a way back where one is offered.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/deployments", Views: []string{"list", "number"}, Filters: []string{"project"}, Levels: []string{"home", "project", "application", "environment"}},
+	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "The four DORA measures: {deploys} frequency, lead time for changes, change failure rate and time to restore, each with its rating and its trend against the period before.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights", Filters: []string{"project"}, Levels: []string{"home", "project", "application", "environment"}},
 	{ID: "projects", View: "table", Title: "My {units}", Summary: "The {units} of {projects} with their health.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Tall: true},
 	{ID: "security", View: "number", Title: "Security findings", Summary: "Findings of the latest run of each pipeline, by severity.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/projects"},
 	{ID: "queue", View: "number", Title: "{Queue} and {runners}", Summary: "{Runs} waiting for a {runner}, and how busy the {runners} are.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/runners"},
 	{ID: "prs", View: "list", Title: "Open pull requests", Summary: "Pull requests that wait on this person.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/pulls/inbox"},
-	{ID: "activity", View: "list", Title: "Recent activity", Summary: "{Runs} that finished lately.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home"},
+	{ID: "activity", View: "list", Title: "Recent activity", Summary: "{Runs} that finished lately.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
 	{ID: "work", View: "list", Title: "My work items", Summary: "Your open work items, the unread entries of your work inbox, and what agents did for you.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/work/home"},
-	{ID: "note", View: "text", Title: "Note", Summary: "Text with links, for example a team's runbook. Written in Markdown; only safe formatting is shown.", Sizes: []string{"s", "m", "l"}, Source: "its own settings", Multiple: true,
+	{ID: "note", View: "text", Title: "Note", Summary: "Text with links, for example a team's runbook. Written in Markdown; only safe formatting is shown.", Sizes: []string{"s", "m", "l"}, Source: "its own settings", Multiple: true, Levels: []string{"home", "project", "application", "environment", "repository", "pipeline"},
 		Settings: textSettings("title", "Title", "line", 80, "text", "Text", "textarea", 4000)},
-	{ID: "pinned", View: "link", Title: "Pinned", Summary: "A link to a filtered list or any view of a page, kept on Home.", Sizes: []string{"s", "m"}, Source: "its own settings", Multiple: true,
+	{ID: "pinned", View: "link", Title: "Pinned", Summary: "A link to a filtered list or any view of a page, kept on Home.", Sizes: []string{"s", "m"}, Source: "its own settings", Multiple: true, Levels: []string{"home", "project", "application", "environment", "repository", "pipeline"},
 		Settings: textSettings("title", "Title", "line", 80, "href", "Address on this server, such as /pipelines?result=bad", "address", 300)},
 	{ID: "project", View: "list", Title: "One {project}", Summary: "The status of a single {project}: its latest result, what runs, what needs a look.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/home", Multiple: true,
 		Settings: textSettings("project", "{Project}", "project", 100)},
@@ -131,6 +142,17 @@ func widgetDef(id string) *WidgetDef {
 	return nil
 }
 
+// defFor finds the definition of a layout item: a shipped widget, or a custom one the resolver knows.
+func defFor(id string, res resolver) *WidgetDef {
+	if customIDRe.MatchString(id) {
+		if res == nil {
+			return nil
+		}
+		return res(id)
+	}
+	return defOfItem(id)
+}
+
 var instanceRe = regexp.MustCompile(`^[a-z]+(-[a-z0-9]{1,8})?$`)
 
 // defOfItem finds the catalog definition of a layout item: its id is the widget's id, or, for a widget that may be
@@ -149,10 +171,13 @@ func defOfItem(id string) *WidgetDef {
 
 // dropUnknown leaves out the widgets of a stored layout that the catalog no longer knows, so one widget taken out of a
 // newer or older server never makes the rest of a person's Home unreadable.
-func dropUnknown(l DashboardLayout) DashboardLayout {
+func dropUnknown(l DashboardLayout) DashboardLayout { return dropUnknownWith(l, nil) }
+
+// dropUnknownWith is dropUnknown for a person who may also use custom widgets (res says which).
+func dropUnknownWith(l DashboardLayout, res resolver) DashboardLayout {
 	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
 	for _, it := range l.Widgets {
-		if defOfItem(it.ID) != nil {
+		if defFor(it.ID, res) != nil {
 			out.Widgets = append(out.Widgets, it)
 		}
 	}
@@ -164,6 +189,23 @@ func cleanSettings(d *WidgetDef, id string, in map[string]any) (map[string]any, 
 	props, _ := d.Settings["properties"].(map[string]any)
 	var out map[string]any
 	for k, v := range in {
+		if k == "view" || strings.HasPrefix(k, "filter_") {
+			// What a shipped widget lets a person change without making a copy: how it is drawn, and what it is narrowed to.
+			t, isText := v.(string)
+			switch {
+			case k == "view" && len(d.Views) > 0, strings.HasPrefix(k, "filter_") && slices.Contains(d.Filters, strings.TrimPrefix(k, "filter_")):
+				if !isText || (t != "" && k == "view" && !slices.Contains(d.Views, t)) || (t != "" && k != "view" && !filterRe.MatchString(t)) {
+					return nil, "the setting " + quote(k) + " of the widget " + quote(id) + " is not one it takes"
+				}
+				if t != "" {
+					if out == nil {
+						out = map[string]any{}
+					}
+					out[k] = t
+				}
+			}
+			continue
+		}
 		p, ok := props[k].(map[string]any)
 		if !ok || k == "scope" {
 			continue // not a setting of this widget: left out
@@ -210,9 +252,9 @@ func defaultDashboard(role string) DashboardLayout {
 		}
 		// The widths of the approved design.
 		switch id {
-		case "changes":
+		case "changes", "metrics":
 			it.Size = "l"
-		case "metrics", "projects", "prs", "activity", "running":
+		case "projects", "prs", "activity", "running":
 			it.Size = "m"
 		}
 		l.Widgets = append(l.Widgets, it)
@@ -222,14 +264,21 @@ func defaultDashboard(role string) DashboardLayout {
 
 // checkDashboard says what is wrong with a layout, or "" when it is fit to keep. It returns the layout cleaned: a
 // scope left out is filled in for a widget that has one.
-func checkDashboard(l DashboardLayout) (DashboardLayout, string) {
+func checkDashboard(l DashboardLayout) (DashboardLayout, string) { return checkLayout(l, nil) }
+
+// checkDashboardFor is checkDashboard for a person, who may also use the custom widgets they can see.
+func (s *Server) checkDashboardFor(id *identity, l DashboardLayout) (DashboardLayout, string) {
+	return checkLayout(l, s.resolverFor(id))
+}
+
+func checkLayout(l DashboardLayout, res resolver) (DashboardLayout, string) {
 	if len(l.Widgets) > maxDashboardWidgets {
 		return l, "a dashboard holds at most 24 widgets"
 	}
 	seen := map[string]bool{}
 	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
 	for _, it := range l.Widgets {
-		d := defOfItem(it.ID)
+		d := defFor(it.ID, res)
 		switch {
 		case d == nil:
 			return l, "there is no widget called " + quote(it.ID) + "; GET /api/v1/dashboard/widgets lists them"
@@ -281,7 +330,7 @@ func quote(s string) string {
 var dashRoleRe = regexp.MustCompile(`^[a-z][a-z-]{1,30}$`)
 
 func (s *Server) dashboardRoutes() []route {
-	return []route{
+	return append(append(s.sharedRoutes(), s.customRoutes()...), []route{
 		{"GET /api/v1/dashboard/widgets", signedIn, "", s.dashboardWidgets},
 		{"GET /api/v1/me/dashboard", signedIn, "", s.myDashboardGet},
 		{"PUT /api/v1/me/dashboard", signedIn, "prefs.dashboard.set", s.myDashboardSet},
@@ -289,7 +338,7 @@ func (s *Server) dashboardRoutes() []route {
 		{"GET /api/v1/dashboards/roles/{role}", administer, "", s.roleDashboardGet},
 		{"PUT /api/v1/dashboards/roles/{role}", administer, "dashboard.role.set", s.roleDashboardSet},
 		{"DELETE /api/v1/dashboards/roles/{role}", administer, "dashboard.role.reset", s.roleDashboardReset},
-	}
+	}...)
 }
 
 func (s *Server) dashboardWidgets(w http.ResponseWriter, r *http.Request) {
@@ -297,7 +346,21 @@ func (s *Server) dashboardWidgets(w http.ResponseWriter, r *http.Request) {
 	for _, d := range DashboardRoles {
 		roles = append(roles, map[string]string{"id": d.ID, "title": d.Title})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"widgets": DashboardCatalog, "roles": roles, "max_widgets": maxDashboardWidgets})
+	level := r.URL.Query().Get("scope")
+	if level != "" && !slices.Contains(dashLevels, level) {
+		writeErr(w, http.StatusBadRequest, "the scope is one of "+strings.Join(dashLevels, ", "))
+		return
+	}
+	widgets := []WidgetDef{}
+	for _, d := range DashboardCatalog {
+		if level == "" || supportsLevel(&d, level) {
+			widgets = append(widgets, d)
+		}
+	}
+	for _, c := range s.visibleCustom(identityFrom(r)) { // custom widgets are entries of the catalog too, at every level
+		widgets = append(widgets, customDef(c))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"widgets": widgets, "roles": roles, "max_widgets": maxDashboardWidgets})
 }
 
 // roleDefault is the layout of a role: the one an administrator set, else the built-in one.
@@ -310,7 +373,7 @@ func (s *Server) roleDefault(role string) (DashboardLayout, bool, error) {
 	if json.Unmarshal([]byte(doc), &l) != nil {
 		return defaultDashboard(role), false, nil
 	}
-	if c, bad := checkDashboard(dropUnknown(l)); bad == "" { // a widget removed from the catalog since is dropped, not shown broken
+	if c, bad := checkLayout(dropUnknownWith(l, s.orgResolver()), s.orgResolver()); bad == "" { // a widget removed from the catalog since is dropped, not shown broken
 		return c, true, nil
 	}
 	return defaultDashboard(role), false, nil
@@ -332,7 +395,8 @@ func (s *Server) dashboardAnswer(w http.ResponseWriter, id *identity, role strin
 		s.fail(w, err)
 		return
 	}
-	out := map[string]any{"role": role, "default": def, "layout": def, "customized": false}
+	res := s.resolverFor(id)
+	out := map[string]any{"role": role, "default": def, "layout": def, "customized": false, "following": nil}
 	doc, ok, err := s.Engine.DashboardGet(dashUserKind, id.User)
 	if err != nil {
 		s.fail(w, err)
@@ -341,10 +405,13 @@ func (s *Server) dashboardAnswer(w http.ResponseWriter, id *identity, role strin
 	if ok {
 		var l DashboardLayout
 		if json.Unmarshal([]byte(doc), &l) == nil {
-			if c, bad := checkDashboard(dropUnknown(l)); bad == "" {
+			if c, bad := checkLayout(dropUnknownWith(l, res), res); bad == "" {
 				out["layout"], out["customized"] = c, true
 			}
 		}
+	} else if sh := s.following(id, res); sh != nil {
+		// Following a Project's layout: what the Project shares now, until the person arranges their own.
+		out["layout"], out["following"] = sh.Layout, map[string]any{"project": sh.Project, "name": sh.Name, "by": sh.By, "at": sh.At}
 	} else if mig := s.migratedPanels(id.User, def); len(mig.Widgets) > len(def.Widgets) {
 		// What the person kept on the old Home (notes, saved views, a pinned project) moves into their own layout once.
 		if b, err := json.Marshal(mig); err == nil && s.Engine.DashboardPut(dashUserKind, id.User, string(b), id.User) == nil {
@@ -352,20 +419,33 @@ func (s *Server) dashboardAnswer(w http.ResponseWriter, id *identity, role strin
 			s.forgetOldPanels(id.User)
 		}
 	}
+	out["shared"] = s.sharedOffers(id)
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) myDashboardGet(w http.ResponseWriter, r *http.Request) {
+	if c, ok := s.readScope(w, r, identityFrom(r), true); !ok {
+		return
+	} else if !c.home() {
+		s.scopedMine(w, r, identityFrom(r), c)
+		return
+	}
 	s.dashboardAnswer(w, identityFrom(r), r.URL.Query().Get("role"))
 }
 
 func (s *Server) myDashboardSet(w http.ResponseWriter, r *http.Request) {
+	if c, ok := s.readScope(w, r, identityFrom(r), true); !ok {
+		return
+	} else if !c.home() {
+		s.scopedMine(w, r, identityFrom(r), c)
+		return
+	}
 	id := identityFrom(r)
 	var in DashboardLayout
 	if !decodeSmall(w, r, &in) {
 		return
 	}
-	l, bad := checkDashboard(in)
+	l, bad := s.checkDashboardFor(id, in)
 	if bad != "" {
 		writeErr(w, http.StatusBadRequest, bad)
 		return
@@ -375,20 +455,38 @@ func (s *Server) myDashboardSet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.dashboardAnswer(w, id, r.URL.Query().Get("role"))
-}
-
-func (s *Server) myDashboardReset(w http.ResponseWriter, r *http.Request) {
-	id := identityFrom(r)
-	if err := s.Engine.DashboardDelete(dashUserKind, id.User); err != nil {
+	// Arranging a Home of their own ends following a Project's: what they kept is theirs now.
+	if err := s.Engine.DashboardDelete(store.DashboardFollow, id.User); err != nil {
 		s.fail(w, err)
 		return
 	}
 	s.dashboardAnswer(w, id, r.URL.Query().Get("role"))
 }
 
+func (s *Server) myDashboardReset(w http.ResponseWriter, r *http.Request) {
+	if c, ok := s.readScope(w, r, identityFrom(r), true); !ok {
+		return
+	} else if !c.home() {
+		s.scopedMine(w, r, identityFrom(r), c)
+		return
+	}
+	id := identityFrom(r)
+	if err := s.Engine.DashboardDelete(dashUserKind, id.User); err != nil {
+		s.fail(w, err)
+		return
+	}
+	_ = s.Engine.DashboardDelete(store.DashboardFollow, id.User)
+	s.dashboardAnswer(w, id, r.URL.Query().Get("role"))
+}
+
 func (s *Server) roleDashboardGet(w http.ResponseWriter, r *http.Request) {
 	role := r.PathValue("role")
+	if c, ok := s.readScope(w, r, identityFrom(r), false); !ok {
+		return
+	} else if !c.home() && dashRole(role) {
+		s.scopedRole(w, r, role, c)
+		return
+	}
 	if !dashRoleRe.MatchString(role) || !dashRole(role) {
 		writeErr(w, http.StatusNotFound, "there is no role called "+quote(role)+"; the roles are developer, team-lead, approver and administrator")
 		return
@@ -403,6 +501,12 @@ func (s *Server) roleDashboardGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) roleDashboardSet(w http.ResponseWriter, r *http.Request) {
 	role := r.PathValue("role")
+	if c, ok := s.readScope(w, r, identityFrom(r), false); !ok {
+		return
+	} else if !c.home() && dashRole(role) {
+		s.scopedRole(w, r, role, c)
+		return
+	}
 	if !dashRole(role) {
 		writeErr(w, http.StatusNotFound, "there is no role called "+quote(role)+"; the roles are developer, team-lead, approver and administrator")
 		return
@@ -411,7 +515,7 @@ func (s *Server) roleDashboardSet(w http.ResponseWriter, r *http.Request) {
 	if !decodeSmall(w, r, &in) {
 		return
 	}
-	l, bad := checkDashboard(in)
+	l, bad := checkLayout(in, s.orgResolver())
 	if bad != "" {
 		writeErr(w, http.StatusBadRequest, bad)
 		return
@@ -427,6 +531,12 @@ func (s *Server) roleDashboardSet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) roleDashboardReset(w http.ResponseWriter, r *http.Request) {
 	role := r.PathValue("role")
+	if c, ok := s.readScope(w, r, identityFrom(r), false); !ok {
+		return
+	} else if !c.home() && dashRole(role) {
+		s.scopedRole(w, r, role, c)
+		return
+	}
 	if !dashRole(role) {
 		writeErr(w, http.StatusNotFound, "there is no role called "+quote(role))
 		return

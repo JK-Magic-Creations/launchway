@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	rls "github.com/jk-magic-creations/launchway/internal/release"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
@@ -60,6 +61,9 @@ type InsightsDelivery struct {
 	ChangeFailureRate float64 `json:"change_failure_rate"`
 	RestoreMedianSec  float64 `json:"time_to_restore_median_s"`
 	Unrestored        int     `json:"unrestored"`
+	// Scope says which Launches are counted: production (those to protected environments), or all environments when the
+	// installation has no protected one.
+	Scope string `json:"scope"`
 	// Series are the same measures over time (Branch does not apply: deliveries are not of a branch).
 	Series []InsightDeliveryPoint `json:"series"`
 }
@@ -168,13 +172,27 @@ func (e *Engine) insightsDelivery(q InsightsQuery, set map[string]bool) (*Insigh
 		}
 	}
 	visible := func(p string) bool { return set == nil || set[p] }
-	rep, err := e.BuildReleaseReport(project, q.From, q.To, visible)
+	// The delivery measures are production's: the Launches to environments held protected. Only an installation with no
+	// protected environment counts them all, and says so.
+	prod := map[string]bool{}
+	for _, en := range e.Environments() {
+		if en.Protected {
+			prod[en.Name] = true
+		}
+	}
+	var keep func(rls.Launch) bool
+	scope := "all environments"
+	if len(prod) > 0 {
+		scope = "production"
+		keep = func(l rls.Launch) bool { return prod[l.Airfield] }
+	}
+	rep, err := e.buildReleaseReport(project, q.From, q.To, visible, keep)
 	if err != nil {
 		return nil, err
 	}
 	m := rep.Measures
 	d := &InsightsDelivery{Launches: m.Launches, Failures: m.Failures, FrequencyPerWeek: m.FrequencyPerWeek, LeadTimeMedianSec: m.LeadTimeMedianSec,
-		ChangeFailureRate: m.ChangeFailureRate, RestoreMedianSec: m.RestoreMedianSec, Unrestored: m.Unrestored, Series: []InsightDeliveryPoint{}}
+		ChangeFailureRate: m.ChangeFailureRate, RestoreMedianSec: m.RestoreMedianSec, Unrestored: m.Unrestored, Series: []InsightDeliveryPoint{}, Scope: scope}
 	for _, p := range rep.Series {
 		d.Series = append(d.Series, InsightDeliveryPoint{At: p.From.UnixMilli(), Launches: p.Launches, Failures: p.Failures,
 			LeadTimeMedianSec: p.LeadTimeMedianSec, RestoreMedianSec: p.RestoreMedianSec})

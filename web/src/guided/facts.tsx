@@ -4,6 +4,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Approval, type EnvironmentView, type Me, type Project, type RunSummary, type Runner } from "../api";
+import { useLivePoll } from "../homeLive";
 import { configApi, type LibraryInfo } from "../configApi";
 import { NO_FACTS, type Facts } from "../nav/model";
 import { applications, type AppRow } from "./derive";
@@ -50,9 +51,9 @@ export function InstallationProvider({ me, approvals, children }: { me: Me; appr
   }, [me.runners]);
   useEffect(() => {
     load(false);
-    const t = window.setInterval(() => load(true), 15000);
-    return () => window.clearInterval(t);
   }, [load]);
+  // Read again the moment a Flight or a Launch changes; every 15 seconds only while the live channel is not to be had.
+  useLivePoll(["run", "launch"], useCallback(() => load(true), [load]), 15000);
   const reload = useCallback(() => load(true), [load]);
 
   const value = useMemo<Installation>(() => {

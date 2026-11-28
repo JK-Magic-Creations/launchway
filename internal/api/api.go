@@ -899,6 +899,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "streaming is not supported")
 		return
 	}
+	if r.URL.Query().Get("notices") == "1" {
+		s.noticeStream(w, r) // small change notices for Home (home_live.go)
+		return
+	}
 	id := identityFrom(r)
 	runID := r.URL.Query().Get("run")
 	runProject := ""
