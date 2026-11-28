@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { homeSentence, onTheirWay } from "./needs";
 import { count, needLook } from "../../format";
-import { needTitle } from "./widgets";
+import { needTitle } from "../../dash/widgets/needs";
 
 describe("the sentence under the title of Home", () => {
   it("says both counts, each in the right number", () => {

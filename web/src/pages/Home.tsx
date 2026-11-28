@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Me } from "../api";
-import { baseId, dashboardApi, settingFields, type Catalog, type DashboardLayout, type Following, type SharedOffer, type WidgetDef, type WidgetSize } from "../api/dashboard";
+import { baseId, dashboardApi, settingFields, type Catalog, type DashboardItem, type DashboardLayout, type Following, type SharedOffer, type WidgetDef, type WidgetSize } from "../api/dashboard";
 import { useMe } from "../auth";
 import { Link } from "../components/ui";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -19,9 +19,15 @@ import { flushSave, queueSave } from "./home/saver";
 import { homeSentence, onTheirWay, useNeeds } from "./home/needs";
 import { SettingsDialog } from "./home/SettingsDialog";
 import { Toasts } from "../dash/toast";
-import { rendererOf } from "./home/widgets";
+import { rendererOf, scopeOf } from "./home/widgets";
+import { whenForgotten } from "../dash/api";
+import type { Context, Period } from "../dash/contract";
+import { Grid } from "../dash/Grid";
+import { registry } from "../dash/registry";
+import { Shell } from "../dash/Shell";
 import { leadProjects, ShareDialog, SharedBanner } from "./home/Shared";
 import "./home/home.css";
+import "../dash/dash.css";
 
 const WidgetEditor = lazy(() => import("./home/WidgetEditor").then((m) => ({ default: m.WidgetEditor })));
 
@@ -83,6 +89,11 @@ export function Home({ me }: { me: Me }) {
   const needsScope = layout && catalog ? (needsItem?.scope ?? catalog.widgets.find((d) => d.id === "needs")?.scopes?.[0] ?? "all") : null;
   const lines = useLaunchLines(30);
   const needs = useNeeds(needsScope, needsItem, me, now, lines);
+  // The sentence reads the answer the Needs you widget reads; when an action there forgets it, the sentence reads again.
+  const reloadNeeds = needs.reload;
+  useEffect(() => whenForgotten(reloadNeeds), [reloadNeeds]);
+  const [period, setPeriod] = useState<Period>(30);
+  const local = useMemo(() => ({ installation: inst, lines }), [inst, lines]);
 
   // The catalog and the person's arrangement; an administrator editing a role's default sees that role's.
   useEffect(() => {
@@ -124,6 +135,13 @@ export function Home({ me }: { me: Me }) {
   if (error && !layout) return <DivPage><p role="alert" className="callout">{error} <button type="button" className="btn btn-sm" onClick={() => load(target)}>Try again</button></p></DivPage>;
   if (!layout || !catalog) return <DivPage><DivLoading>Loading…</DivLoading></DivPage>;
 
+  const sizeOf = (item: DashboardItem) => { const d = defs.get(baseId(item.id)); return d && !d.sizes.includes(item.size) ? d.sizes[0] : item.size; };
+  // What a widget on the shared shell is asked: for now the viewing it had as its own scope (until the page has one control), the filters of its item, a period the page holds.
+  const ctxOf = (item: DashboardItem, def: WidgetDef, follows?: boolean): Context => ({
+    level: "home", viewing: follows ? scopeOf(item, def) : "all", period, viewer: me, now, local,
+    repository: typeof item.settings?.filter_project === "string" ? item.settings.filter_project : undefined,
+    branch: typeof item.settings?.filter_branch === "string" ? item.settings.filter_branch : undefined,
+  });
   const place = (id: string) => `${layout.widgets.findIndex((w) => w.id === id) + 1} of ${layout.widgets.length}`;
   const move = (id: string, to: number | -1 | 1, relative?: boolean) => {
     const next = relative ? moveBy(layout, id, to as -1 | 1) : moveTo(layout, id, to);
@@ -139,7 +157,8 @@ export function Home({ me }: { me: Me }) {
       setLayout(l); setCustomized(false); announce(target === "me" ? "Home is back to the default of your role." : "The default is back to the built-in one.");
     } catch { setError("It could not be reset. Try again."); }
   };
-  const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && rendererOf(w.id, baseId(w.id)) && (editing || !gone.has(w.id)));
+  const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && (registry.has(baseId(w.id)) || rendererOf(w.id, baseId(w.id))) && (editing || !gone.has(w.id)));
+  const hasPeriod = visible.some((w) => registry.get(baseId(w.id))?.controls?.period);
   // The header counts what the Needs you card counts, and the changes the card of changes would show; until both answers are in, a calm general line.
   const sentence = !needs.data || !lines ? "Here is what needs you, and what is on its way." : homeSentence(needs.total, onTheirWay(lines));
   const useShared = (project: string, mode: "adopt" | "follow") => {
@@ -160,7 +179,10 @@ export function Home({ me }: { me: Me }) {
   return (
     <div className={"page home" + (editing ? " editing" : "")}>
       <PageHead eyebrow={me.user ? `Hello, ${me.user}` : undefined} title={terms().say("{Home}")} sentence={sentence}
-        actions={editing ? done : <button type="button" className="btn" onClick={() => setEditing(true)} data-act="customize"><Icon name="edit" size="s" />Customize</button>} />
+        actions={<>
+          {hasPeriod && <label className="hbar-sel">Period <select value={period} onChange={(e) => setPeriod(Number(e.target.value) as Period)}>{[7, 30, 90].map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>}
+          {editing ? done : <button type="button" className="btn" onClick={() => setEditing(true)} data-act="customize"><Icon name="edit" size="s" />Customize</button>}
+        </>} />
       <ErrorBoundary name="The repositories without a pipeline"><HostedWithoutPipelines projects={inst.projects.length} admin={!!me.admin} /></ErrorBoundary>
       {error && <p role="alert" className="callout">{error}</p>}
       {!editing && <SharedBanner offers={offers} following={following} customized={customized} busy={busy} onUse={useShared} onStop={stopFollowing} onArrange={() => setEditing(true)} />}
@@ -185,15 +207,17 @@ export function Home({ me }: { me: Me }) {
       )}
 
       {visible.length === 0 && <p className="wempty">{editing ? "Nothing is here. Add a widget." : "Nothing is on your Home. Choose Customize to add widgets."}</p>}
-      <div className="hgrid">
-        {visible.map((item) => {
+      <Grid items={visible} sizeOf={sizeOf}>
+        {(item, span) => {
           const def = defs.get(baseId(item.id)) as WidgetDef;
-          const size = def.sizes.includes(item.size) ? item.size : def.sizes[0];
+          const size = sizeOf(item);
           const title = terms().say(def.title);
+          const w = registry.get(baseId(item.id));
           return (
             // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- while arranging, a widget is a draggable item moved with the arrow keys (the buttons in it do the same)
             <section key={item.id} data-widget={item.id} aria-labelledby={"w-" + item.id}
-              className={`w ${size}${def.tall ? " tall" : ""}${dragging === item.id ? " drag" : ""}${over === item.id ? " over" : ""}${gone.has(item.id) ? " gone" : ""}`}
+              style={{ gridColumn: `span ${span}` }}
+              className={`w ${size}${dragging === item.id ? " drag" : ""}${over === item.id ? " over" : ""}${gone.has(item.id) ? " gone" : ""}`}
               {...(editing ? { tabIndex: 0, draggable: true } : {})}
               aria-describedby={editing ? "hint-" + item.id : undefined}
               onDragStart={(e) => { setDragging(item.id); e.dataTransfer.setData("text/plain", item.id); e.dataTransfer.effectAllowed = "move"; }}
@@ -220,13 +244,16 @@ export function Home({ me }: { me: Me }) {
                 </div>
               )}
               <ErrorBoundary name={`The ${title.toLowerCase()} widget`} resetKey={item.id}>
-                {rendererOf(item.id, baseId(item.id))!({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g), needs })}
+                {w ? (
+                  <Shell def={w} id={item.id} size={size} settings={item.settings} ctx={ctxOf(item, def, w.controls?.viewing)}
+                    scope={w.controls?.viewing && def.scopes.length > 0 ? { value: scopeOf(item, def), options: def.scopes, onChange: (s) => save(setScopeOf(layout, item.id, s)) } : undefined} />
+                ) : rendererOf(item.id, baseId(item.id))!({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g) })}
               </ErrorBoundary>
               {editing && gone.has(item.id) && <p className="wmuted wgone">Nothing to show for you now, so this is hidden when you are done.</p>}
             </section>
           );
-        })}
-      </div>
+        }}
+      </Grid>
 
       <Toasts />
       {sharing && <ShareDialog projects={leads} offers={offers} onClose={() => setSharing(false)}

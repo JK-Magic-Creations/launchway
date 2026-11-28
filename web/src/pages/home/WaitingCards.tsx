@@ -8,7 +8,7 @@ import { announce } from "../../kit/announce";
 import { onLink } from "../../router";
 import { terms } from "../../terms";
 import { Card } from "./Card";
-import { Confirm } from "./CardActions";
+import { Confirm } from "../../dash/RowActions";
 import { evidenceOf, tapsFor } from "./oneTap";
 import type { WidgetProps } from "./widgets";
 
