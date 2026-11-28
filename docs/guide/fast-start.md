@@ -101,8 +101,8 @@ digest never matches a pod made for another digest.
 | `runner_pools[].release_first` | `false` | The Ramp gives steps on the lane a Station first |
 | `queues.release_first_max_wait` | `2m` | A build that waited this long counts as urgent too |
 
-They are written in the Station's file (see [the Station's settings](/reference/runner-config)), and in the chart as
-`runner.warm.*` and `runner.kubernetes.urgentPriorityClassName` (see [chart values](/reference/helm-values)).
+They are written in the Station's file (see [the Station's settings](../reference/runner-config.md)), and in the chart as
+`runner.warm.*` and `runner.kubernetes.urgentPriorityClassName` (see [chart values](../reference/helm-values.md)).
 
 ## What it measured
 
