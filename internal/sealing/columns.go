@@ -154,6 +154,9 @@ var ExplainedColumns = func() map[string]string {
 // explained is ExplainedColumns as written: a column and the reason.
 var explained = []struct{ column, why string }{
 	// Hashes of random values, or of public content: a fast hash is right for 256 random bits, and nothing can be recovered from it.
+	{"audit.hash", "the SHA-256 of an audit entry and the previous hash (the tamper-evident chain): public content, nothing secret"},
+	{"audit.prev_hash", "the previous audit entry's chain hash: public content, nothing secret"},
+	{"run_archive.bundle_key", "the object-store key of a Flight's archive bundle (a path, not a credential)"},
 	{"graph_nodes.key", "the natural key of a node (a repository path, a package name, an image name): an identifier"},
 	{"graph_overrides.from_key", "a repository path: an identifier"},
 	{"graph_overrides.to_key", "a repository path: an identifier"},

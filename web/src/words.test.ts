@@ -34,7 +34,7 @@ describe("the words of the levels and parts", () => {
   }
   it("catches the words it is for", () => {
     const hit = (s: string) => visibleText(`const a = "${s}";`).some((x) => WORDS.some((re) => re.test(x)));
-    for (const s of ["Organisation", "Organization", "the Installation", "Project", "Assistant", "Audit log", "Flight", "Clearance"]) expect(hit(s), s).toBe(true);
+    for (const s of ["Organisation", "Organization", "the Installation", "Squadron", "Wingman", "Logbook", "Sortie", "Clearance"]) expect(hit(s), s).toBe(true);
     expect(hit("organisation")).toBe(false); // the kind name, a plain form that stays
   });
   it("lists the words in the module itself", () => {
