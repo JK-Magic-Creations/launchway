@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 )
 
@@ -99,6 +100,12 @@ func (s *Server) oauthIdentity(r *http.Request, raw string) (*identity, error) {
 		s.tokenDenied(r, true, "", "", "an OAuth access token that does not check out: "+clip(err.Error(), 200))
 		return nil, nil
 	}
+	return s.oauthPerson(claims, client)
+}
+
+// oauthPerson is the identity of a person whose provider access token checked out: their groups from the token or, if
+// it has none, from their latest sign-in.
+func (s *Server) oauthPerson(claims *auth.Claims, client string) (*identity, error) {
 	groups := claims.Groups
 	profile := engine.Profile{Name: claims.Name, Email: claims.Email, Verified: claims.EmailVerified}
 	if groups == nil {
