@@ -1482,18 +1482,11 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 // migrateOne applies the next migration, if this build knows one the
 // database lacks, and returns its number; 0 if there was none to apply.
 func migrateOne(d *dbx, known int) (int, error) {
-	tx, err := d.Begin()
+	tx, err := beginMigration(d)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	if d.pg {
-		// A migration that must wait for another connection's lock on its table fails after ten seconds, saying so,
-		// instead of hanging the start for as long as that connection keeps the lock (the repair does the same).
-		if _, err := tx.Exec(`SET LOCAL lock_timeout = '10s'`); err != nil {
-			return 0, err
-		}
-	}
 	info, err := readSchema(tx)
 	if err != nil {
 		return 0, err
@@ -1507,11 +1500,7 @@ func migrateOne(d *dbx, known int) (int, error) {
 			continue
 		}
 		if _, err := tx.Exec(stmt); err != nil {
-			if strings.Contains(err.Error(), "lock timeout") || strings.Contains(err.Error(), "55P03") {
-				err = fmt.Errorf("another connection holds a lock on a table this migration changes (waited 10 seconds); "+
-					"stop the other servers and start this one again: %w", err)
-			}
-			return 0, fmt.Errorf("migration %d: %w\n%s", i+1, err, strings.TrimSpace(stmt))
+			return 0, fmt.Errorf("migration %d: %w\n%s", i+1, lockTimeoutHint(err), strings.TrimSpace(stmt))
 		}
 	}
 	for key, v := range map[string]int{"schema_version": i + 1, "schema_min": max(info.Minimum, minimumFor(i+1))} {
