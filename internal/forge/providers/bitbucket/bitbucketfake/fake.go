@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/forge/hookfake"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -36,8 +37,10 @@ type Host struct {
 	*httptest.Server
 	mu         sync.Mutex
 	Violations []string
-	Requests   []string
-	Writes     int
+	// Hooks is the repository's webhooks (see hooks.go).
+	Hooks    hookfake.List
+	Requests []string
+	Writes   int
 	// Write: the account has write permission on the repository.
 	Write bool
 	// NoAccount: the token is a repository access token and has no user.
@@ -178,6 +181,9 @@ type routeFn func(r *http.Request, sub string, q url.Values, in map[string]any, 
 
 func (h *Host) route(r *http.Request, path string, q url.Values, in map[string]any, raw []byte) (int, any, string) {
 	m := r.Method
+	if code, out, bad, ok := h.hookRoute(m, path, in); ok {
+		return code, out, bad
+	}
 	switch {
 	case m == "GET" && path == "/2.0/user":
 		if h.NoAccount {

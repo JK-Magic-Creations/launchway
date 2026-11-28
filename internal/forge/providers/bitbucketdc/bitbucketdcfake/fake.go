@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/forge/hookfake"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,8 +41,10 @@ type Host struct {
 	*httptest.Server
 	mu         sync.Mutex
 	Violations []string
-	Requests   []string
-	Writes     int
+	// Hooks is the repository's webhooks (see hooks.go).
+	Hooks    hookfake.List
+	Requests []string
+	Writes   int
 	// Key and Slug name the one repository (ACME/app unless made with NewFor).
 	Key, Slug string
 	// Write and Admin: the token holds repository write and admin permission.
@@ -225,6 +228,9 @@ type routeFn func(r *http.Request, sub string, in map[string]any, raw []byte) (i
 
 func (h *Host) route(r *http.Request, path string, in map[string]any, raw []byte) (int, any, string) {
 	q := r.URL.Query()
+	if code, out, bad, ok := h.hookRoute(r.Method, path, in); ok {
+		return code, out, bad
+	}
 	switch {
 	case r.Method == "GET" && path == "/rest/api/latest/application-properties":
 		return 200, map[string]any{"version": "10.2.0", "buildNumber": "10002000", "buildDate": "1", "displayName": "Bitbucket"}, ""

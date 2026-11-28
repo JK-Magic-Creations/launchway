@@ -263,7 +263,8 @@ ALLOWED_LICENSES := Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT,ISC,MPL-2.0,Unlicen
 license-check: tools
 	$(TOOLS)/go-licenses check ./cmd/launchway --allowed_licenses=$(ALLOWED_LICENSES) \
 		--ignore github.com/jk-magic-creations/launchway \
-		--ignore github.com/in-toto/attestation --ignore github.com/in-toto/in-toto-golang
+		--ignore github.com/in-toto/attestation --ignore github.com/in-toto/in-toto-golang \
+		--ignore github.com/eclipse/paho.mqtt.golang # dual-licensed EPL-2.0 or EDL-1.0; we use it under the EDL-1.0, which is the BSD-3-Clause text
 
 # shellcheck on the packaging, release and test scripts, always the pinned version in a container, so a
 # hosted runner's own (newer) shellcheck cannot report findings that a laptop does not.

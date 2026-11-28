@@ -38,6 +38,12 @@ func addOutsideHostTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "list_outside_host_repositories", Annotations: readOnly("List repositories on an outside Git host"),
 		Description: "Administrators only. The repositories the connection's credential reaches (narrowed to the allowed owners), with a text search on the path and a cursor for the next page."},
 		mcpCallTimeout, listOutsideHostRepositories)
+	addTool(srv, c, &mcp.Tool{Name: "list_outside_host_webhooks", Annotations: readOnly("List the webhooks made on an outside Git host"),
+		Description: "Administrators only. The webhooks Launchway made on the host's repositories through the connection: for each repository, whether it works (state active: a signed delivery arrived; waiting: made, nothing arrived yet; polling: could not be made, with the reason, and the Flight is polled instead; orphan: to be removed), when it was made, first proved and last re-keyed. Never a secret."},
+		mcpCallTimeout, listOutsideHostWebhooks)
+	addTool(srv, c, &mcp.Tool{Name: "setup_project_outside_webhook", Annotations: changes("Make a Flight's webhook on its outside host again, or change its secret", false, true),
+		Description: "Administrators only. Make the webhook of a Flight's outside repository again (after giving the token the permission, or setting the server's public address), or with rekey true change its secret now (it is changed on a schedule anyway). Returns the webhook's status. Audited."},
+		mcpCallTimeout, setupProjectOutsideWebhook)
 	addTool(srv, c, &mcp.Tool{Name: "get_project_outside", Annotations: readOnly("Get a Flight's outside repository"),
 		Description: "Administrators only. The repository on an outside Git host a Flight is attached to, its two report switches, and what that host cannot do (with the reason and what to do instead)."},
 		mcpCallTimeout, getProjectOutside)
@@ -155,4 +161,21 @@ func detachProjectOutside(ctx context.Context, c *mcpCall, _ *mcp.CallToolReques
 		return removeConnectionOut{}, err
 	}
 	return removeConnectionOut{Removed: in.Project}, nil
+}
+
+func listOutsideHostWebhooks(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in outsideHostNameIn) (forge.Page[hosts.HookStatus], error) {
+	var out forge.Page[hosts.HookStatus]
+	err := c.apiJSON(ctx, "list_outside_host_webhooks", http.MethodGet, apiPath("/api/v1/outside-hosts/%s/webhooks", in.Name), nil, &out)
+	return out, err
+}
+
+type setupOutsideWebhookIn struct {
+	Project string `json:"project" jsonschema:"the Flight (project) name"`
+	Rekey   bool   `json:"rekey,omitempty" jsonschema:"change the webhook's secret now"`
+}
+
+func setupProjectOutsideWebhook(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in setupOutsideWebhookIn) (hosts.HookStatus, error) {
+	var out hosts.HookStatus
+	err := c.apiJSON(ctx, "setup_project_outside_webhook", http.MethodPost, apiPath("/api/v1/projects/%s/outside/webhook", in.Project), map[string]any{"rekey": in.Rekey}, &out)
+	return out, err
 }

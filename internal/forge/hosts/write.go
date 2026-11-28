@@ -16,6 +16,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/store"
+	engstore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // CloneAuth is what a Station needs to check out the Flight's repository: the
@@ -255,12 +256,24 @@ func (s *Service) Webhook(ctx context.Context, name string, r *http.Request) (De
 	if err != nil {
 		return Delivery{}, err
 	}
-	if c.WebhookSecret.IsZero() {
-		return Delivery{}, ErrNoSecret
-	}
-	secret, err := c.WebhookSecret.Resolve()
-	if err != nil {
-		return Delivery{}, err
+	// A hook Launchway made names itself in the address and has secrets of its own (the current, and for a few minutes
+	// after a re-key the one before); a connection's own secret (set by hand on the host) is the other way in.
+	var secrets []string
+	var hook engstore.HookRow
+	hookID := r.URL.Query().Get("hook")
+	if hookID != "" {
+		if hook, secrets, err = s.hookSecrets(ctx, c.ID, hookID); err != nil {
+			return Delivery{}, err
+		}
+	} else {
+		if c.WebhookSecret.IsZero() {
+			return Delivery{}, ErrNoSecret
+		}
+		one, err := c.WebhookSecret.Resolve()
+		if err != nil {
+			return Delivery{}, err
+		}
+		secrets = []string{one}
 	}
 	// The body is read once, so that what is remembered of a delivery is what the signature covers: a digest of the
 	// verified body and the event kind. The host's own delivery id is not signed by most hosts, so it is only a hint
@@ -269,10 +282,21 @@ func (s *Service) Webhook(ctx context.Context, name string, r *http.Request) (De
 	if err != nil || len(body) > maxHookBody {
 		return Delivery{}, errors.New("the webhook body cannot be read or is too large")
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	evs, err := p.Events().Verify(r, []byte(secret))
+	var evs []forge.Event
+	for _, secret := range secrets {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		if evs, err = p.Events().Verify(r, []byte(secret)); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return Delivery{}, err
+	}
+	if hookID != "" {
+		// A signed delivery, a test one too, is the proof that the hook works.
+		if _, err := engstore.MarkHookVerified(ctx, s.st.DB(), hook.ID, msOf(s.now())); err != nil {
+			return Delivery{}, err
+		}
 	}
 	d := Delivery{Fresh: true, Events: evs}
 	if e, ok := entryOf(c.Kind); ok && e.DeliveryHeader != "" {

@@ -356,7 +356,7 @@ func cmdServer(args []string) error {
 			stop()
 		}
 	}()
-	mgr.Start(ctx)
+	startSources(ctx, cfg, mgr, srv)
 	mgr.WatchPolicySources(ctx)
 	startNotifications(ctx, eng, srv, eff, log)
 	if store.Available() {

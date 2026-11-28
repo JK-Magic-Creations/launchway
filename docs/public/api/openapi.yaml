@@ -959,7 +959,7 @@ paths:
             x-launchway-access: runner
     /api/runner/v1/warm:
         post:
-            description: 'The images worth keeping ready on a Station that has warm.images on: {"images": [{"ref", "why"}]}, those that waiting steps need (why: queued or upcoming) and its pool''s most used (popular), at most the limit it sends. See [Fast start](/guide/fast-start).'
+            description: 'The images worth keeping ready on a Station that has warm.images on: {"images": [{"ref", "why"}]}, those that waiting steps need (why: queued or upcoming) and its pool''s most used (popular), at most the limit it sends. See [Fast start](../guide/fast-start.md).'
             operationId: post_api_runner_v1_warm
             responses:
                 "200":
@@ -2859,6 +2859,29 @@ paths:
             tags:
                 - environments
             x-launchway-access: signed-in
+    /api/v1/event-source-kinds:
+        get:
+            description: 'What can feed an event source besides a signed call: each kind with its summary and its settings (name, help, required, secret, default). Reads no connection.'
+            operationId: get_api_v1_event_source_kinds
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'What can feed an event source besides a signed call: each kind with its summary and its settings (name, help, required, secret, default).'
+            tags:
+                - event-source-kinds
+            x-launchway-access: signed-in
     /api/v1/events:
         get:
             description: 'The event log: what the server received (pushes, pull requests, schedule firings, webhook calls, runs started by hand, other Flights'' results), newest first, limited to the Flights the caller may read. Each event has its id, project, at, source, verified, summary, payload as kept (credential-looking values removed), and decisions: for each trigger judged, the decision (started, held, waiting, filtered, superseded, skipped, duplicate, refused or error), the reason in words and the run_number it started. Filters: project, source, decision, verified (yes or no), ref, since and before (Unix milliseconds or RFC 3339), limit (100 by default, at most 500). See [Events](../guide/events.md).'
@@ -4695,6 +4718,37 @@ paths:
             tags:
                 - outside-hosts
             x-launchway-access: public
+    /api/v1/outside-hosts/{name}/webhooks:
+        get:
+            description: 'The webhooks Launchway made on the connection''s repositories: state (active, waiting, polling, orphan), mode (webhook or polling), reason when polled, events, and the times it was made, first proved and last re-keyed. Never a secret.'
+            operationId: get_api_v1_outside_hosts_name_webhooks
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The webhooks Launchway made on the connection''s repositories: state (active, waiting, polling, orphan), mode (webhook or polling), reason when polled, events, and the times it was made, first proved and last re-keyed.'
+            tags:
+                - outside-hosts
+            x-launchway-access: admin
     /api/v1/owners/{owner}/activity:
         get:
             description: The same feed over every repository of the owner that the caller may read; a repository the caller cannot read adds nothing and is not named. Same parameters.
@@ -6223,6 +6277,39 @@ paths:
                 - projects
             x-launchway-access: admin
             x-launchway-audit: project.outside_attach
+    /api/v1/projects/{name}/outside/webhook:
+        post:
+            description: '{"rekey"}: make the Flight''s webhook on its outside host again, or with rekey change its secret now. Answers the webhook''s status.'
+            operationId: post_api_v1_projects_name_outside_webhook
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"rekey"}: make the Flight''s webhook on its outside host again, or with rekey change its secret now.'
+            tags:
+                - projects
+            x-launchway-access: admin
+            x-launchway-audit: project.outside_webhook
     /api/v1/projects/{name}/pipeline:
         get:
             description: 'The pipeline file at the tip of ?ref= (default: the default branch).'

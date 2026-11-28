@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/forge/hookfake"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,8 @@ type Host struct {
 	// AutoMerge is the pull requests that have the host's auto-merge on, by number, with the merge method.
 	AutoMerge map[int]string
 	Assets    map[int64][]byte
+	// Hooks is the repository's webhooks (see hooks.go).
+	Hooks hookfake.List
 }
 
 // Status is one commit status the fake received.
@@ -147,6 +150,9 @@ func (h *Host) id() int64 { h.nextID++; return h.nextID }
 
 func (h *Host) route(r *http.Request, path string, in map[string]any, raw []byte) (int, any, bool) {
 	m := r.Method
+	if code, out, ok := h.hookRoute(m, path, in); ok {
+		return code, out, true
+	}
 	if m == "GET" && path == "/api/v3/user" {
 		return 200, map[string]any{"login": "svc-launchway", "name": "Launchway service"}, true
 	}

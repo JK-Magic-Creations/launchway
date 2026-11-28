@@ -115,6 +115,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/encryption/root-key-copy` | — | — | — | exempt: whether a recovery copy of the root key was taken is shown in the browser guide; the audit trail records it for every interface |
 | `POST /api/v1/encryption/root-key-copy` | — | — | — | exempt: taking a copy of the root key asks a person to type their password and a code again; a token or agent must never be able to export the key (the server's own console has launchway encryption) |
 | `GET /api/v1/environments` | `list_config (kind environments)` | `environments list` | `launchway_environment` | equal |
+| `GET /api/v1/event-source-kinds` | `list_event_source_kinds` | `event-sources kinds` | `not needed by terraform` | equal |
 | `GET /api/v1/events` | `list_events` | `events list` | `not needed by terraform` | equal |
 | `GET /api/v1/events/{id}` | `get_event` | `events show` | `not needed by terraform` | equal |
 | `POST /api/v1/events/{id}/replay` | `replay_event` | `events replay` | `not needed by terraform` | equal |
@@ -185,6 +186,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/outside-hosts/{name}/repositories` | `list_outside_host_repositories` | `repos host repositories` | — | equal |
 | `POST /api/v1/outside-hosts/{name}/test` | `test_outside_host` | `repos host test` | — | equal |
 | `POST /api/v1/outside-hosts/{name}/webhook` | — | — | — | exempt: the outside Git host calls it, proving itself with the connection's webhook secret; a person or agent never does |
+| `GET /api/v1/outside-hosts/{name}/webhooks` | `list_outside_host_webhooks` | `repos host webhooks` | — | equal |
 | `GET /api/v1/owners/{owner}/activity` | `get_owner_activity` | `repos activity` | — | equal |
 | `GET /api/v1/owners/{owner}/fork-settings` | `fork_settings` | `repos fork-settings` | — | equal |
 | `PUT /api/v1/owners/{owner}/fork-settings` | `fork_settings` | `repos fork-settings` | — | equal |
@@ -232,6 +234,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `DELETE /api/v1/projects/{name}/outside` | `detach_project_outside` | `repos outside detach` | — | equal |
 | `GET /api/v1/projects/{name}/outside` | `get_project_outside` | `repos outside show` | — | equal |
 | `PUT /api/v1/projects/{name}/outside` | `set_project_outside` | `repos outside attach` | — | equal |
+| `POST /api/v1/projects/{name}/outside/webhook` | `setup_project_outside_webhook` | `repos outside webhook` | — | equal |
 | `GET /api/v1/projects/{name}/pipeline` | `get_project` | `config get projects` | — | equal |
 | `POST /api/v1/projects/{name}/pipeline` | — | — | — | gap: the pipeline editor commits to Git; agents and the CLI edit the file in the repository and check it with validate_pipeline and launchway validate |
 | `GET /api/v1/projects/{name}/pipelines` | `get_project` | `pipelines` | — | equal |

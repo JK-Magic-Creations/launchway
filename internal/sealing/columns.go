@@ -90,6 +90,16 @@ var (
 		Writers: []string{"internal/engine/eventsources.go"},
 		Why:     "the secrets that sign calls to a project's event sources",
 	}
+	eventSourceConfigColumn = Column{
+		Table: "event_sources", Column: "config_sealed", Key: "id", Purpose: keyring.PurposeSecrets,
+		Writers: []string{"internal/store/event_adapters.go"},
+		Why:     "the credentials of the queue, stream or bucket that feeds an event source",
+	}
+	outsideHooksColumn = Column{
+		Table: "outside_hooks", Column: "secret_sealed", Key: "id", Purpose: keyring.PurposeSecrets,
+		Writers: []string{"internal/store/outside_hooks.go"},
+		Why:     "the secrets with which outside Git hosts sign (or present) the deliveries of the webhooks Launchway made on them",
+	}
 	stateColumn = Column{
 		Table: "tf_state_versions", Column: "sealed", Key: "id", Purpose: keyring.PurposeSecrets,
 		Writers: []string{"internal/cac/tfstate/store.go"},
@@ -126,7 +136,7 @@ var (
 // same change. TestSchemaSecretColumnsAreRegistered fails on a column whose
 // name looks like it holds a secret and that is neither here nor explained in
 // ExplainedColumns.
-var Registry = []Column{webhooksColumn, webhookURLColumn, eventSourcesColumn, totpColumn, hostKeysColumn, metaColumn, stateColumn, signingColumn}
+var Registry = []Column{webhooksColumn, webhookURLColumn, eventSourcesColumn, eventSourceConfigColumn, outsideHooksColumn, totpColumn, hostKeysColumn, metaColumn, stateColumn, signingColumn}
 
 // ExplainedColumns lists columns whose names look like they hold a secret, and why
 // they do not: a hash of a random value (a fast hash is right for 256 random
@@ -267,6 +277,12 @@ func (s *Service) InstallationSigning() *Box { return &Box{s, signingColumn} }
 
 // EventSources is the box of event sources' signing secrets.
 func (s *Service) EventSources() *Box { return &Box{s, eventSourcesColumn} }
+
+// EventSourceConfigs is the box of the credentials that feed event sources (event_sources.config_sealed).
+func (s *Service) EventSourceConfigs() *Box { return &Box{s, eventSourceConfigColumn} }
+
+// OutsideHooks is the box of the secrets of webhooks made on outside Git hosts.
+func (s *Service) OutsideHooks() *Box { return &Box{s, outsideHooksColumn} }
 
 // Enabled says whether new values can be sealed.
 func (b *Box) Enabled() bool { return b.s.Encrypted() }

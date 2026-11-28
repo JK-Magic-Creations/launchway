@@ -154,6 +154,7 @@ func startOutsideHosts(ctx context.Context, cfg *config.Config, eng *engine.Engi
 	}
 	srv.StartOutsideReports(ctx)
 	srv.StartOutsidePolls(ctx)
+	srv.StartOutsideHooks(ctx)
 	log.Info("connections to outside Git hosts are available")
 	return nil
 }
