@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/pulls"
 	"github.com/jk-magic-creations/launchway/internal/forge/store"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Storage is what the provider needs of the repository storage.
@@ -279,6 +280,11 @@ func (r repos) Create(ctx context.Context, n forge.NewRepository) (forge.Reposit
 		} else if c >= m {
 			return forge.Repository{}, fmt.Errorf("%w (%d)", ErrQuota, m)
 		}
+	}
+	if max, err := r.p.st.Rows().RepositoryRoom(r.p.st.Scope(ctx)); errors.Is(err, istore.ErrRepositoryCeiling) {
+		return forge.Repository{}, fmt.Errorf("%w (%d)", ErrQuota, max)
+	} else if err != nil {
+		return forge.Repository{}, err
 	}
 	if !r.p.rateOK() {
 		return forge.Repository{}, ErrRateLimited

@@ -78,6 +78,13 @@ func baseAware(pattern string) bool {
 		// Git over HTTP: the repository is found in the Organization the address names, so a clone, a fetch, a push and a
 		// ref listing against another Organization's repository is answered as one that does not exist.
 		return true
+	case path == "/api/runner/v2/join", path == "/api/runner/v2/token", path == "/api/runner/v2/rotate", path == "/api/runner/v1/lease":
+		// A runner enrols in, and gets its tokens from, the Organization whose address it was given; it leases work of that
+		// Organization only (and, until the run engine moves, that is none for any but the default one).
+		return true
+	case path == "/api/v1/runner-join-tokens" || strings.HasPrefix(path, "/api/v1/runner-join-tokens/"),
+		path == "/api/v1/runners/{id}/revoke", path == "/api/v1/runners/{id}/rotate":
+		return true
 	case path == "/api/v1/repositories", path == "/api/v1/repositories/{owner}/{name}":
 		return true
 	case path == "/api/v1/repository-trash" || strings.HasPrefix(path, "/api/v1/repository-trash/"):

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/ids"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/runnerauth"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Runner identities (schema 20). A person makes a join token for a pool;
@@ -96,6 +98,23 @@ type RunnerIdentity struct {
 	publicKey string
 }
 
+// RunnerAuthority is the Runners' identities of one Organization: its join tokens, enrolled runners, access tokens and used
+// assertions. A runner enrolled in one Organization is known to that Organization only. The Engine's own methods of the same
+// names act for the Organization the server runs on (the default one).
+type RunnerAuthority struct {
+	e  *Engine
+	sc store.Scope
+}
+
+// RunnerAuthorityOf is the Runners' identities of the Organization sc, a Scope from Bases() (or the one a request was
+// resolved to).
+func (e *Engine) RunnerAuthorityOf(sc store.Scope) *RunnerAuthority {
+	return &RunnerAuthority{e: e, sc: sc}
+}
+
+// live is the authority of the Organization the server runs on.
+func (e *Engine) liveAuthority() *RunnerAuthority { return e.RunnerAuthorityOf(e.scope0()) }
+
 // identityError refuses identity calls on a build that does not know them.
 func (e *Engine) identityError() error {
 	if !e.knows(schemaIdentity) {
@@ -104,9 +123,15 @@ func (e *Engine) identityError() error {
 	return nil
 }
 
+// CreateJoinToken makes a join token for a pool of the Organization the server runs on (see RunnerAuthority).
+func (e *Engine) CreateJoinToken(spec JoinTokenSpec, actor string) (string, *JoinToken, error) {
+	return e.liveAuthority().CreateJoinToken(spec, actor)
+}
+
 // CreateJoinToken makes a join token for a pool. The secret is returned
 // once; only its hash is kept.
-func (e *Engine) CreateJoinToken(spec JoinTokenSpec, actor string) (string, *JoinToken, error) {
+func (a *RunnerAuthority) CreateJoinToken(spec JoinTokenSpec, actor string) (string, *JoinToken, error) {
+	e := a.e
 	if err := e.identityError(); err != nil {
 		return "", nil, err
 	}
@@ -136,40 +161,32 @@ func (e *Engine) CreateJoinToken(spec JoinTokenSpec, actor string) (string, *Joi
 	t := &JoinToken{ID: ids.New("join"), Pool: pool.Name, Labels: sortedLabels(spec.Labels), Description: spec.Description,
 		MaxUses: spec.MaxUses, Ephemeral: spec.Ephemeral, CreatedBy: actor, CreatedAt: now.UnixMilli(),
 		ExpiresAt: now.Add(spec.TTL).UnixMilli(), State: "active"}
-	unlock := e.writeLock()
-	defer unlock()
-	_, err := e.db.Exec(`INSERT INTO runner_join_tokens(id, hash, pool, labels, description, max_uses, ephemeral, created_by, created_at, expires_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, t.ID, runnerauth.Hash(secret), t.Pool, labelText(t.Labels), t.Description, t.MaxUses,
-		boolInt(t.Ephemeral), actor, t.CreatedAt, t.ExpiresAt)
+	err := e.wall.runners.CreateJoinToken(a.sc, runnerauth.Hash(secret), store.JoinTokenRow{ID: t.ID, Pool: t.Pool, Labels: labelText(t.Labels), Description: t.Description,
+		MaxUses: t.MaxUses, Ephemeral: t.Ephemeral, CreatedBy: actor, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt})
 	if err != nil {
 		return "", nil, err
 	}
 	return secret, t, nil
 }
 
+// JoinTokens lists the join tokens made in the last 30 days of the Organization the server runs on, newest first.
+func (e *Engine) JoinTokens() ([]JoinToken, error) { return e.liveAuthority().JoinTokens() }
+
 // JoinTokens lists the join tokens made in the last 30 days, newest first.
-func (e *Engine) JoinTokens() ([]JoinToken, error) {
+func (a *RunnerAuthority) JoinTokens() ([]JoinToken, error) {
+	e := a.e
 	if !e.knows(schemaIdentity) {
 		return []JoinToken{}, nil
 	}
-	rows, err := e.db.Query(`SELECT id, pool, labels, description, max_uses, uses, ephemeral, created_by, created_at, expires_at,
-		last_used_at, revoked_by, revoked_at FROM runner_join_tokens WHERE created_at >= ? ORDER BY created_at DESC LIMIT 500`,
-		e.now().Add(-30*24*time.Hour).UnixMilli())
+	rows, err := e.wall.runners.JoinTokens(a.sc, e.now().Add(-30*24*time.Hour).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	now := e.now().UnixMilli()
 	out := []JoinToken{}
-	for rows.Next() {
-		var t JoinToken
-		var labels string
-		var eph int
-		if err := rows.Scan(&t.ID, &t.Pool, &labels, &t.Description, &t.MaxUses, &t.Uses, &eph, &t.CreatedBy, &t.CreatedAt,
-			&t.ExpiresAt, &t.LastUsedAt, &t.RevokedBy, &t.RevokedAt); err != nil {
-			return nil, err
-		}
-		t.Labels, t.Ephemeral = splitLabels(labels), eph != 0
+	for _, r := range rows {
+		t := JoinToken{ID: r.ID, Pool: r.Pool, Description: r.Description, MaxUses: r.MaxUses, Uses: r.Uses, Ephemeral: r.Ephemeral, CreatedBy: r.CreatedBy,
+			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, LastUsedAt: r.LastUsedAt, RevokedBy: r.RevokedBy, RevokedAt: r.RevokedAt, Labels: splitLabels(r.Labels)}
 		switch {
 		case t.RevokedAt != 0:
 			t.State = "revoked"
@@ -182,26 +199,29 @@ func (e *Engine) JoinTokens() ([]JoinToken, error) {
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+// RevokeJoinToken stops a join token of the Organization the server runs on from enrolling more runners.
+func (e *Engine) RevokeJoinToken(id, actor string) (*JoinToken, error) {
+	return e.liveAuthority().RevokeJoinToken(id, actor)
 }
 
 // RevokeJoinToken stops a join token from enrolling more runners. Runners
 // it enrolled keep their identities.
-func (e *Engine) RevokeJoinToken(id, actor string) (*JoinToken, error) {
+func (a *RunnerAuthority) RevokeJoinToken(id, actor string) (*JoinToken, error) {
+	e := a.e
 	if err := e.identityError(); err != nil {
 		return nil, err
 	}
-	unlock := e.writeLock()
-	res, err := e.db.Exec(`UPDATE runner_join_tokens SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at = 0`,
-		e.now().UnixMilli(), actor, id)
-	unlock()
+	err := e.wall.runners.RevokeJoinToken(a.sc, id, actor, e.now().UnixMilli())
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("%w: no join token %s that is not already revoked", ErrNotFound, id)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, fmt.Errorf("%w: no join token %s that is not already revoked", ErrNotFound, id)
-	}
-	list, err := e.JoinTokens()
+	list, err := a.JoinTokens()
 	if err != nil {
 		return nil, err
 	}
@@ -222,11 +242,16 @@ type JoinRequest struct {
 	Facts     RunnerInfo // name, executor, version, labels, OS, arch
 }
 
+// Join enrols a runner in the Organization the server runs on (see RunnerAuthority).
+func (e *Engine) Join(req JoinRequest) (*RunnerIdentity, error) { return e.liveAuthority().Join(req) }
+
 // Join enrols a runner: it uses up one use of the join token, and records
 // an identity with a new ID and the runner's public key, in one
 // transaction, so that a token is never used more often than it allows
-// whichever servers the runners reach.
-func (e *Engine) Join(req JoinRequest) (*RunnerIdentity, error) {
+// whichever servers the runners reach. A join token is the Organization's
+// own: another Organization's token is as unknown as one that never was.
+func (a *RunnerAuthority) Join(req JoinRequest) (*RunnerIdentity, error) {
+	e := a.e
 	if err := e.identityError(); err != nil {
 		return nil, err
 	}
@@ -245,41 +270,25 @@ func (e *Engine) Join(req JoinRequest) (*RunnerIdentity, error) {
 		return nil, fmt.Errorf("%w: a name, hostname, version, OS, architecture or executor is too long", ErrInvalid)
 	}
 	now := e.now().UnixMilli()
-	unlock := e.writeLock()
-	defer unlock()
-	tx, err := e.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	var tokID, pool, labels, by string
-	var eph int
-	err = tx.QueryRow(`UPDATE runner_join_tokens SET uses = uses + 1, last_used_at = ?
-		WHERE hash = ? AND revoked_at = 0 AND expires_at > ? AND uses < max_uses
-		RETURNING id, pool, labels, ephemeral, created_by`, now, runnerauth.Hash(req.Token), now).
-		Scan(&tokID, &pool, &labels, &eph, &by)
-	if errors.Is(err, sql.ErrNoRows) {
+	var id *RunnerIdentity
+	_, err = e.wall.runners.Enrol(a.sc, runnerauth.Hash(req.Token), now, func(t store.JoinTokenRow) (store.RunnerIdentityRow, error) {
+		p, ok := e.live().pools[t.Pool]
+		if !ok {
+			return store.RunnerIdentityRow{}, fmt.Errorf("%w: the join token is for pool %s, which this server's configuration no longer has", ErrForbidden, t.Pool)
+		}
+		id = &RunnerIdentity{ID: ids.New("rnr"), Name: nonEmpty(f.Name, req.Hostname), Pool: t.Pool, Kind: p.Kind,
+			KeyCreatedAt: now, JoinToken: t.ID, EnrolledBy: t.CreatedBy, EnrolledAt: now,
+			Labels: sortedLabels(append(splitLabels(t.Labels), f.Labels...)), Hostname: req.Hostname, OS: f.OS, Arch: f.Arch,
+			Version: f.Version, Executor: f.Executor, Ephemeral: t.Ephemeral, LastSeen: now, publicKey: req.PublicKey}
+		id.KeyFingerprint = runnerauth.Fingerprint(req.PublicKey)
+		return store.RunnerIdentityRow{ID: id.ID, Name: id.Name, Pool: id.Pool, PublicKey: req.PublicKey, KeyCreatedAt: now, JoinToken: t.ID, EnrolledBy: t.CreatedBy,
+			EnrolledAt: now, Labels: labelText(id.Labels), Hostname: id.Hostname, OS: id.OS, Arch: id.Arch, Version: id.Version, Executor: id.Executor,
+			Ephemeral: id.Ephemeral, LastSeen: now}, nil
+	})
+	if errors.Is(err, store.ErrJoinToken) {
 		return nil, ErrBadJoinToken
 	}
 	if err != nil {
-		return nil, err
-	}
-	p, ok := e.live().pools[pool]
-	if !ok {
-		return nil, fmt.Errorf("%w: the join token is for pool %s, which this server's configuration no longer has", ErrForbidden, pool)
-	}
-	id := &RunnerIdentity{ID: ids.New("rnr"), Name: nonEmpty(f.Name, req.Hostname), Pool: pool, Kind: p.Kind,
-		KeyCreatedAt: now, JoinToken: tokID, EnrolledBy: by, EnrolledAt: now,
-		Labels: sortedLabels(append(splitLabels(labels), f.Labels...)), Hostname: req.Hostname, OS: f.OS, Arch: f.Arch,
-		Version: f.Version, Executor: f.Executor, Ephemeral: eph != 0, LastSeen: now, publicKey: req.PublicKey}
-	id.KeyFingerprint = runnerauth.Fingerprint(req.PublicKey)
-	if _, err := tx.Exec(`INSERT INTO runner_identities(id, name, pool, public_key, key_created_at, join_token, enrolled_by, enrolled_at,
-		labels, hostname, os, arch, version, executor, ephemeral, last_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id.ID, id.Name, id.Pool, req.PublicKey, now, tokID, by, now, labelText(id.Labels), id.Hostname, id.OS, id.Arch,
-		id.Version, id.Executor, eph, now); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return id, nil
@@ -312,44 +321,46 @@ type AccessGrant struct {
 	Rotate bool
 }
 
+// IssueAccessToken checks an assertion of a runner of the Organization the server runs on (see RunnerAuthority).
+func (e *Engine) IssueAccessToken(assertion string) (*AccessGrant, error) {
+	return e.liveAuthority().IssueAccessToken(assertion)
+}
+
 // IssueAccessToken checks an assertion signed by a runner's key and gives
 // the runner a new access token. Each assertion is accepted once, by any
 // server: its ID is kept until no clock within runnerauth.MaxSkew could
 // accept it.
-func (e *Engine) IssueAccessToken(assertion string) (*AccessGrant, error) {
-	id, c, err := e.checkAssertion(assertion, runnerauth.AudienceToken)
+func (a *RunnerAuthority) IssueAccessToken(assertion string) (*AccessGrant, error) {
+	e := a.e
+	id, c, err := a.checkAssertion(assertion, runnerauth.AudienceToken)
 	if err != nil {
 		return nil, err
 	}
 	now := e.now()
 	g := &AccessGrant{Token: runnerauth.NewSecret(runnerauth.AccessPrefix), ExpiresAt: now.Add(runnerauth.AccessTTL).UnixMilli(), Runner: id,
 		Rotate: id.RotateAsked != 0 || now.Sub(time.UnixMilli(id.KeyCreatedAt)) > RotateEvery}
-	unlock := e.writeLock()
-	defer unlock()
-	tx, err := e.db.Begin()
+	err = e.wall.runners.IssueAccessToken(a.sc, c.Issuer+"/"+c.ID, runnerauth.KeepJTIUntil(c).UnixMilli(), runnerauth.Hash(g.Token), id.ID, g.ExpiresAt, now.UnixMilli())
+	if errors.Is(err, store.ErrReplayed) {
+		return nil, fmt.Errorf("%w: %w", ErrForbidden, ErrReplay)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	if err := useAssertion(tx, c); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`INSERT INTO runner_access_tokens(hash, runner, expires_at) VALUES(?,?,?)`,
-		runnerauth.Hash(g.Token), id.ID, g.ExpiresAt); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`UPDATE runner_identities SET last_seen = ? WHERE id = ?`, now.UnixMilli(), id.ID); err != nil {
-		return nil, err
-	}
-	return g, tx.Commit()
+	return g, nil
+}
+
+// RotateRunnerKey moves a runner of the Organization the server runs on to a new key (see RunnerAuthority).
+func (e *Engine) RotateRunnerKey(assertion, newKey, proof string) (*RunnerIdentity, error) {
+	return e.liveAuthority().RotateRunnerKey(assertion, newKey, proof)
 }
 
 // RotateRunnerKey moves a runner to a new key. The assertion is signed by
 // the old key and names the new one; proof is signed by the new key. The
 // runner's access tokens end, so that from now on only the new key gets it
 // any: it asks for a new one at once.
-func (e *Engine) RotateRunnerKey(assertion, newKey, proof string) (*RunnerIdentity, error) {
-	id, c, err := e.checkAssertion(assertion, runnerauth.AudienceRotate)
+func (a *RunnerAuthority) RotateRunnerKey(assertion, newKey, proof string) (*RunnerIdentity, error) {
+	e := a.e
+	id, c, err := a.checkAssertion(assertion, runnerauth.AudienceRotate)
 	if err != nil {
 		return nil, err
 	}
@@ -367,30 +378,13 @@ func (e *Engine) RotateRunnerKey(assertion, newKey, proof string) (*RunnerIdenti
 		return nil, fmt.Errorf("%w: the new key is the old one", ErrInvalid)
 	}
 	now := e.now().UnixMilli()
-	unlock := e.writeLock()
-	defer unlock()
-	tx, err := e.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	if err := useAssertion(tx, c); err != nil {
-		return nil, err
-	}
-	// Only from the key that was checked: two rotations at once cannot
-	// both win.
-	res, err := tx.Exec(`UPDATE runner_identities SET public_key = ?, key_created_at = ?, rotate_asked = 0, last_seen = ?
-		WHERE id = ? AND public_key = ? AND revoked_at = 0`, newKey, now, now, id.ID, id.publicKey)
-	if err != nil {
-		return nil, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	err = e.wall.runners.RotateKey(a.sc, c.Issuer+"/"+c.ID, runnerauth.KeepJTIUntil(c).UnixMilli(), id.ID, id.publicKey, newKey, now)
+	switch {
+	case errors.Is(err, store.ErrReplayed):
+		return nil, fmt.Errorf("%w: %w", ErrForbidden, ErrReplay)
+	case errors.Is(err, store.ErrConflict):
 		return nil, fmt.Errorf("%w: the runner's key changed meanwhile, or it was revoked", ErrForbidden)
-	}
-	if _, err := tx.Exec(`DELETE FROM runner_access_tokens WHERE runner = ?`, id.ID); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
+	case err != nil:
 		return nil, err
 	}
 	id.publicKey, id.KeyCreatedAt, id.RotateAsked = newKey, now, 0
@@ -398,10 +392,11 @@ func (e *Engine) RotateRunnerKey(assertion, newKey, proof string) (*RunnerIdenti
 	return id, nil
 }
 
-// checkAssertion finds the runner an assertion names and checks it against
-// the runner's key; useAssertion, in the transaction that acts on it,
+// checkAssertion finds the runner an assertion names, in the Organization, and checks it against
+// the runner's key; the store, in the transaction that acts on it,
 // makes sure it is used only once.
-func (e *Engine) checkAssertion(assertion, audience string) (*RunnerIdentity, runnerauth.Claims, error) {
+func (a *RunnerAuthority) checkAssertion(assertion, audience string) (*RunnerIdentity, runnerauth.Claims, error) {
+	e := a.e
 	if err := e.identityError(); err != nil {
 		return nil, runnerauth.Claims{}, err
 	}
@@ -409,7 +404,7 @@ func (e *Engine) checkAssertion(assertion, audience string) (*RunnerIdentity, ru
 	if err != nil {
 		return nil, c, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	id, err := e.RunnerIdentity(c.Issuer)
+	id, err := a.RunnerIdentity(c.Issuer)
 	if errors.Is(err, ErrNotFound) {
 		return nil, c, fmt.Errorf("%w: no runner %s is enrolled", ErrForbidden, c.Issuer)
 	}
@@ -432,35 +427,27 @@ func (e *Engine) checkAssertion(assertion, audience string) (*RunnerIdentity, ru
 	return id, c, nil
 }
 
-func useAssertion(tx *txx, c runnerauth.Claims) error {
-	res, err := tx.Exec(`INSERT INTO runner_assertions(id, expires_at) VALUES(?,?) ON CONFLICT(id) DO NOTHING`,
-		c.Issuer+"/"+c.ID, runnerauth.KeepJTIUntil(c).UnixMilli())
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %w", ErrForbidden, ErrReplay)
-	}
-	return nil
+// RunnerByAccessToken finds the runner an access token of the Organization the server runs on belongs to.
+func (e *Engine) RunnerByAccessToken(token string) (*RunnerIdentity, error) {
+	return e.liveAuthority().RunnerByAccessToken(token)
 }
 
 // RunnerByAccessToken finds the runner an access token belongs to. It
 // reads the database every time, so a revocation or a rotation on any
-// server is seen at once.
-func (e *Engine) RunnerByAccessToken(token string) (*RunnerIdentity, error) {
+// server is seen at once. A token another Organization gave is unknown here.
+func (a *RunnerAuthority) RunnerByAccessToken(token string) (*RunnerIdentity, error) {
+	e := a.e
 	if !e.knows(schemaIdentity) {
 		return nil, ErrNotFound
 	}
-	var runner string
-	err := e.db.QueryRow(`SELECT runner FROM runner_access_tokens WHERE hash = ? AND expires_at > ?`,
-		runnerauth.Hash(token), e.now().UnixMilli()).Scan(&runner)
-	if errors.Is(err, sql.ErrNoRows) {
+	runner, err := e.wall.runners.RunnerOfAccessToken(a.sc, runnerauth.Hash(token), e.now().UnixMilli())
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	id, err := e.RunnerIdentity(runner)
+	id, err := a.RunnerIdentity(runner)
 	if err != nil {
 		return nil, err
 	}
@@ -470,68 +457,65 @@ func (e *Engine) RunnerByAccessToken(token string) (*RunnerIdentity, error) {
 	return id, nil
 }
 
-const identityCols = `id, name, pool, public_key, key_created_at, join_token, enrolled_by, enrolled_at, labels, hostname, os, arch,
-	version, executor, ephemeral, last_seen, revoked_at, revoked_by, revoke_reason, rotate_asked`
-
-func (e *Engine) scanIdentity(sc interface{ Scan(...any) error }) (*RunnerIdentity, error) {
-	var id RunnerIdentity
-	var labels string
-	var eph int
-	if err := sc.Scan(&id.ID, &id.Name, &id.Pool, &id.publicKey, &id.KeyCreatedAt, &id.JoinToken, &id.EnrolledBy, &id.EnrolledAt,
-		&labels, &id.Hostname, &id.OS, &id.Arch, &id.Version, &id.Executor, &eph, &id.LastSeen, &id.RevokedAt, &id.RevokedBy,
-		&id.RevokeReason, &id.RotateAsked); err != nil {
-		return nil, err
-	}
-	id.Labels, id.Ephemeral = splitLabels(labels), eph != 0
+func (e *Engine) identityOf(r store.RunnerIdentityRow) *RunnerIdentity {
+	id := RunnerIdentity{ID: r.ID, Name: r.Name, Pool: r.Pool, publicKey: r.PublicKey, KeyCreatedAt: r.KeyCreatedAt, JoinToken: r.JoinToken, EnrolledBy: r.EnrolledBy,
+		EnrolledAt: r.EnrolledAt, Labels: splitLabels(r.Labels), Hostname: r.Hostname, OS: r.OS, Arch: r.Arch, Version: r.Version, Executor: r.Executor,
+		Ephemeral: r.Ephemeral, LastSeen: r.LastSeen, RevokedAt: r.RevokedAt, RevokedBy: r.RevokedBy, RevokeReason: r.RevokeReason, RotateAsked: r.RotateAsked}
 	id.KeyFingerprint = runnerauth.Fingerprint(id.publicKey)
 	id.Kind = PoolBuild
 	if p, ok := e.live().pools[id.Pool]; ok {
 		id.Kind = p.Kind
 	}
-	return &id, nil
+	return &id
 }
 
 // RunnerIdentity reads an enrolled runner.
-func (e *Engine) RunnerIdentity(runnerID string) (*RunnerIdentity, error) {
-	if err := e.identityError(); err != nil {
+func (a *RunnerAuthority) RunnerIdentity(runnerID string) (*RunnerIdentity, error) {
+	if err := a.e.identityError(); err != nil {
 		return nil, err
 	}
-	id, err := e.scanIdentity(e.db.QueryRow(`SELECT `+identityCols+` FROM runner_identities WHERE id = ?`, runnerID))
-	if errors.Is(err, sql.ErrNoRows) {
+	r, err := a.e.wall.runners.Identity(a.sc, runnerID)
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, fmt.Errorf("%w: runner %s", ErrNotFound, runnerID)
 	}
-	return id, err
+	if err != nil {
+		return nil, err
+	}
+	return a.e.identityOf(r), nil
 }
 
 // RunnerIdentities lists enrolled runners, those revoked in the last 30
 // days included.
-func (e *Engine) RunnerIdentities() ([]*RunnerIdentity, error) {
-	if !e.knows(schemaIdentity) {
+func (a *RunnerAuthority) RunnerIdentities() ([]*RunnerIdentity, error) {
+	if !a.e.knows(schemaIdentity) {
 		return nil, nil
 	}
-	rows, err := e.db.Query(`SELECT `+identityCols+` FROM runner_identities WHERE revoked_at = 0 OR revoked_at >= ? ORDER BY enrolled_at DESC`,
-		e.now().Add(-30*24*time.Hour).UnixMilli())
+	rows, err := a.e.wall.runners.Identities(a.sc, a.e.now().Add(-30*24*time.Hour).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []*RunnerIdentity
-	for rows.Next() {
-		id, err := e.scanIdentity(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, id)
+	for _, r := range rows {
+		out = append(out, a.e.identityOf(r))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-// identityUsable refuses a runner whose identity has been revoked.
+// RunnerIdentity reads an enrolled runner of the Organization the server runs on.
+func (e *Engine) RunnerIdentity(runnerID string) (*RunnerIdentity, error) {
+	return e.liveAuthority().RunnerIdentity(runnerID)
+}
+
+// RunnerIdentities lists the enrolled runners of the Organization the server runs on.
+func (e *Engine) RunnerIdentities() ([]*RunnerIdentity, error) {
+	return e.liveAuthority().RunnerIdentities()
+}
+
+// identityUsable refuses a runner whose identity has been revoked (of the Organization the server runs on).
 func (e *Engine) identityUsable(runnerID string) error {
-	var revoked int64
-	err := e.db.QueryRow(`SELECT revoked_at FROM runner_identities WHERE id = ?`, runnerID).Scan(&revoked)
+	revoked, err := e.wall.runners.RevokedAt(e.scope0(), runnerID)
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, store.ErrNotFound):
 		return fmt.Errorf("%w: no runner %s is enrolled", ErrForbidden, runnerID)
 	case err != nil:
 		return err
@@ -541,59 +525,62 @@ func (e *Engine) identityUsable(runnerID string) error {
 	return nil
 }
 
+// AskRotation asks a runner of the Organization the server runs on to move to a new key.
+func (e *Engine) AskRotation(runnerID string) (*RunnerIdentity, error) {
+	return e.liveAuthority().AskRotation(runnerID)
+}
+
 // AskRotation asks a runner to move to a new key. Its access tokens end,
 // so it asks for a new one at its next request, and the answer tells it to
 // rotate.
-func (e *Engine) AskRotation(runnerID string) (*RunnerIdentity, error) {
-	if err := e.identityError(); err != nil {
+func (a *RunnerAuthority) AskRotation(runnerID string) (*RunnerIdentity, error) {
+	if err := a.e.identityError(); err != nil {
 		return nil, err
 	}
-	unlock := e.writeLock()
-	res, err := e.db.Exec(`UPDATE runner_identities SET rotate_asked = ? WHERE id = ? AND revoked_at = 0`, e.now().UnixMilli(), runnerID)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n == 0 {
-			err = fmt.Errorf("%w: no enrolled runner %s that is not revoked", ErrNotFound, runnerID)
-		}
+	err := a.e.wall.runners.AskRotation(a.sc, runnerID, a.e.now().UnixMilli())
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("%w: no enrolled runner %s that is not revoked", ErrNotFound, runnerID)
 	}
-	if err == nil {
-		_, err = e.db.Exec(`DELETE FROM runner_access_tokens WHERE runner = ?`, runnerID)
-	}
-	unlock()
 	if err != nil {
 		return nil, err
 	}
-	return e.RunnerIdentity(runnerID)
+	return a.RunnerIdentity(runnerID)
+}
+
+// RevokeRunner revokes an identity of the Organization the server runs on (see RunnerAuthority).
+func (e *Engine) RevokeRunner(runnerID, actor, reason string) (int, error) {
+	return e.liveAuthority().RevokeRunner(runnerID, actor, reason)
 }
 
 // RevokeRunner revokes an identity: its access tokens end at once, and
 // every server refuses its next request. The steps it holds are taken from
 // it and queued again as new attempts, so that whatever it still sends
 // about them is refused, and the runs it held may go to other runners at
-// once. It returns how many steps were taken back.
-func (e *Engine) RevokeRunner(runnerID, actor, reason string) (int, error) {
+// once. It returns how many steps were taken back. The runs and leases are the
+// Organization the server runs on's until the run engine moves (stage S2): another
+// Organization's runner holds none.
+func (a *RunnerAuthority) RevokeRunner(runnerID, actor, reason string) (int, error) {
+	e := a.e
 	if err := e.identityError(); err != nil {
 		return 0, err
 	}
-	now := e.now().UnixMilli()
+	err := e.wall.runners.RevokeIdentity(a.sc, runnerID, actor, reason, e.now().UnixMilli())
+	if errors.Is(err, store.ErrNotFound) {
+		return 0, fmt.Errorf("%w: no enrolled runner %s that is not already revoked", ErrNotFound, runnerID)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if a.sc != e.scope0() {
+		return 0, nil
+	}
 	unlock := e.writeLock()
 	tx, err := e.db.Begin()
 	if err != nil {
 		unlock()
 		return 0, err
 	}
-	res, err := tx.Exec(`UPDATE runner_identities SET revoked_at = ?, revoked_by = ?, revoke_reason = ? WHERE id = ? AND revoked_at = 0`,
-		now, actor, reason, runnerID)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n == 0 {
-			err = fmt.Errorf("%w: no enrolled runner %s that is not already revoked", ErrNotFound, runnerID)
-		}
-	}
-	if err == nil {
-		_, err = tx.Exec(`DELETE FROM runner_access_tokens WHERE runner = ?`, runnerID)
-	}
-	if err == nil {
-		_, err = tx.Exec(`DELETE FROM runners WHERE id = ?`, runnerID)
-	}
+	_, err = tx.Exec(`DELETE FROM runners WHERE id = ?`, runnerID)
 	if err == nil {
 		err = e.notifyOthers(tx, note{Kind: noteWake})
 	}
@@ -658,11 +645,7 @@ func (e *Engine) takeLeasesFrom(runnerID, reason string) (int, error) {
 func (e *Engine) LeaseHolder(leaseID string) (runner, target, runID string, enrolled bool, err error) {
 	q := `SELECT l.runner, '', l.run_id, 0 FROM leases l WHERE l.id = ?`
 	switch {
-	case e.knows(schemaIdentity):
-		q = `SELECT l.runner, COALESCE(s.target, ''), l.run_id, CASE WHEN i.id IS NULL THEN 0 ELSE 1 END FROM leases l
-			LEFT JOIN steps s ON s.run_id = l.run_id AND s.step_id = l.step_id
-			LEFT JOIN runner_identities i ON i.id = l.runner WHERE l.id = ?`
-	case e.knows(schemaDeploy):
+	case e.knows(schemaIdentity), e.knows(schemaDeploy):
 		q = `SELECT l.runner, COALESCE(s.target, ''), l.run_id, 0 FROM leases l
 			LEFT JOIN steps s ON s.run_id = l.run_id AND s.step_id = l.step_id WHERE l.id = ?`
 	}
@@ -671,23 +654,24 @@ func (e *Engine) LeaseHolder(leaseID string) (runner, target, runID string, enro
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", "", false, ErrLeaseLost
 	}
-	return runner, target, runID, enr != 0, err
+	if err == nil && e.knows(schemaIdentity) {
+		// Leases are the Organization the server runs on's (stage S2), and so are the runners that hold them.
+		enrolled, err = e.wall.runners.IsEnrolled(e.scope0(), runner)
+	}
+	return runner, target, runID, enrolled, err
 }
 
 // pruneIdentities forgets assertion IDs and access tokens that can no
-// longer be used.
+// longer be used, in every Organization.
 func (e *Engine) pruneIdentities() {
 	if !e.knows(schemaIdentity) {
 		return
 	}
-	unlock := e.writeLock()
-	defer unlock()
 	now := e.now().UnixMilli()
-	if _, err := e.db.Exec(`DELETE FROM runner_assertions WHERE expires_at < ?`, now); err != nil {
-		e.log.Error("forgetting old runner assertions", "err", err)
-	}
-	if _, err := e.db.Exec(`DELETE FROM runner_access_tokens WHERE expires_at < ?`, now); err != nil {
-		e.log.Error("forgetting expired runner access tokens", "err", err)
+	if err := e.wall.registry.ForEachBase(context.Background(), func(sc store.Scope) error {
+		return e.wall.runners.Prune(sc, now)
+	}); err != nil {
+		e.log.Error("forgetting old runner credentials", "err", err)
 	}
 }
 
@@ -758,18 +742,19 @@ func (e *Engine) RunInfosFor(r RunnerInfo, list []string) ([]RunInfo, error) {
 	return out, nil
 }
 
-// IsEnrolled reports whether a runner ID belongs to an enrolled runner. A
+// IsEnrolled reports whether a runner ID belongs to an enrolled runner of the Organization the server runs on. A
 // database error is returned, not read as "not enrolled": callers use this to
 // refuse impersonation and must fail closed.
 func (e *Engine) IsEnrolled(runnerID string) (bool, error) {
-	if !e.knows(schemaIdentity) {
+	return e.liveAuthority().IsEnrolled(runnerID)
+}
+
+// IsEnrolled is Engine.IsEnrolled for the Organization of the authority.
+func (a *RunnerAuthority) IsEnrolled(runnerID string) (bool, error) {
+	if !a.e.knows(schemaIdentity) {
 		return false, nil
 	}
-	var n int
-	if err := e.db.QueryRow(`SELECT COUNT(*) FROM runner_identities WHERE id = ?`, runnerID).Scan(&n); err != nil {
-		return false, err
-	}
-	return n > 0, nil
+	return a.e.wall.runners.IsEnrolled(a.sc, runnerID)
 }
 
 // KnowsIdentities reports whether this build enrols runners.

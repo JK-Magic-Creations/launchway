@@ -114,7 +114,7 @@ var allowedImports = map[string][]string{
 	"internal/forge/webhooks":                              {"internal/ids", "internal/verify", "internal/metrics"},
 	"internal/forge/hosting":                               {"internal/auth", "internal/blobstore", "internal/egress", "internal/engine", "internal/forge", "internal/forge/egress", "internal/forge/githttp", "internal/forge/mirror", "internal/forge/providers/launchway", "internal/forge/pulls", "internal/forge/refrules", "internal/forge/sshkeys", "internal/forge/storage", "internal/forge/store", "internal/forge/webhooks", "internal/gitexec", "internal/sealing", "internal/forge/forks", "internal/store"},
 	"internal/forge/mirror":                                {"internal/forge", "internal/forge/egress", "internal/forge/storage", "internal/forge/store", "internal/gitexec", "internal/ids", "internal/redact", "internal/metrics"},
-	"internal/forge/providers/launchway":                   {"internal/forge", "internal/forge/pulls", "internal/forge/store"},
+	"internal/forge/providers/launchway":                   {"internal/forge", "internal/forge/pulls", "internal/forge/store", "internal/store"},
 	"internal/forge/providers/plain":                       {"internal/forge", "internal/forge/store", "internal/gitexec", "internal/source"},
 	"internal/forge/storage":                               {"internal/blobstore", "internal/engine", "internal/gitexec", "internal/store"},
 	"internal/forge/storagespike":                          {},

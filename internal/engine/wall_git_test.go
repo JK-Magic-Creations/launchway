@@ -254,7 +254,7 @@ func TestGitHostingTablesUnderTheApplicationRole(t *testing.T) {
 			t.Errorf("%s: %d rows are visible to a connection that set no Organization (%v)", table, n, err)
 		}
 		err := env.Do(tb.a, false, func(q *store.Q) error {
-			if err := q.QueryRow(`SELECT count(*) FROM `+table).Scan(&n); err != nil {
+			if err := q.QueryRow(`SELECT count(*) FROM ` + table).Scan(&n); err != nil {
 				return err
 			}
 			if n != 1 && table != "forge_repositories" && table != "repo_aliases" {
@@ -277,5 +277,96 @@ func TestGitHostingTablesUnderTheApplicationRole(t *testing.T) {
 	})
 	if err == nil {
 		t.Error("a key was planted into B from inside A's transaction")
+	}
+}
+
+// The Runners' identities and the limits of one Organization are not another's, and the same secret hashes can exist in
+// two Organizations without one being the other.
+func TestRunnerIdentitiesAndLimitsAreSeparateInEachOrganization(t *testing.T) {
+	e := openMulti(t, testdb.New(t), newClock())
+	tb := newTwoBases(t, e)
+	ra, lim := e.wall.runners, store.NewLimits(e.StoreEnv())
+	for _, c := range []struct {
+		sc     store.Scope
+		canary string
+	}{{tb.a, "AAA"}, {tb.b, "BBB"}} {
+		// The same hash (the same join secret, by chance or by theft) is a token of each Organization on its own.
+		if err := ra.CreateJoinToken(c.sc, "samehash", store.JoinTokenRow{ID: "join_" + c.canary, Pool: "default", MaxUses: 1, CreatedBy: "ada", CreatedAt: 1, ExpiresAt: 1 << 40}); err != nil {
+			t.Fatalf("join token in %s: %v", c.canary, err)
+		}
+	}
+	mint := func(canary string) func(store.JoinTokenRow) (store.RunnerIdentityRow, error) {
+		return func(t store.JoinTokenRow) (store.RunnerIdentityRow, error) {
+			return store.RunnerIdentityRow{ID: "rnr_" + canary, Name: canary, Pool: t.Pool, PublicKey: "key-" + canary, JoinToken: t.ID, EnrolledAt: 2, KeyCreatedAt: 2}, nil
+		}
+	}
+	if id, err := ra.Enrol(tb.a, "samehash", 5, mint("AAA")); err != nil || id.JoinToken != "join_AAA" {
+		t.Fatalf("enrolling in A: %+v %v", id, err)
+	}
+	// A's token is used up and says so only to A; B's is untouched.
+	if _, err := ra.Enrol(tb.a, "samehash", 6, mint("AA2")); !errors.Is(err, store.ErrJoinToken) {
+		t.Errorf("A's used-up token: %v", err)
+	}
+	if _, err := ra.Enrol(tb.c, "samehash", 6, mint("CCC")); !errors.Is(err, store.ErrJoinToken) {
+		t.Errorf("a token in the empty Organization: %v", err)
+	}
+	if id, err := ra.Enrol(tb.b, "samehash", 7, mint("BBB")); err != nil || id.JoinToken != "join_BBB" {
+		t.Fatalf("enrolling in B: %+v %v", id, err)
+	}
+	for _, c := range []struct {
+		sc    store.Scope
+		other string
+	}{{tb.a, "rnr_BBB"}, {tb.b, "rnr_AAA"}, {tb.c, "rnr_AAA"}} {
+		if _, err := ra.Identity(c.sc, c.other); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("reading %s from another Organization: %v", c.other, err)
+		}
+		if ok, _ := ra.IsEnrolled(c.sc, c.other); ok {
+			t.Errorf("%s is enrolled in another Organization", c.other)
+		}
+		if err := ra.RevokeIdentity(c.sc, c.other, "x", "y", 9); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("revoking %s from another Organization: %v", c.other, err)
+		}
+	}
+	// An access token (the same hash in both) belongs to the runner of the Organization that gave it.
+	for _, c := range []struct {
+		sc     store.Scope
+		canary string
+	}{{tb.a, "AAA"}, {tb.b, "BBB"}} {
+		if err := ra.IssueAccessToken(c.sc, "rnr_"+c.canary+"/a1", 1<<40, "tokhash", "rnr_"+c.canary, 1<<40, 10); err != nil {
+			t.Fatalf("access token in %s: %v", c.canary, err)
+		}
+		if got, err := ra.RunnerOfAccessToken(c.sc, "tokhash", 11); err != nil || got != "rnr_"+c.canary {
+			t.Errorf("the access token of %s: %q %v", c.canary, got, err)
+		}
+	}
+	if _, err := ra.RunnerOfAccessToken(tb.c, "tokhash", 11); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("an access token in the empty Organization: %v", err)
+	}
+	// The same assertion id is used once in each Organization, and twice in none.
+	if err := ra.IssueAccessToken(tb.a, "rnr_AAA/a1", 1<<40, "t2", "rnr_AAA", 1<<40, 12); !errors.Is(err, store.ErrReplayed) {
+		t.Errorf("a replayed assertion: %v", err)
+	}
+	// Limits: each Organization has its own; none is the default.
+	if err := lim.Set(tb.a, store.BaseLimits{Weight: 4, MaxRunning: 2, MaxRepos: 1}, "op", 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := lim.Of(tb.a); err != nil || v.Weight != 4 || v.MaxRepos != 1 {
+		t.Errorf("A's limits: %+v %v", v, err)
+	}
+	if v, err := lim.Of(tb.b); err != nil || v.Weight != 1 || v.MaxRepos != 0 {
+		t.Errorf("B's limits are the defaults: %+v %v", v, err)
+	}
+	// A's ceiling on repositories counts A's repositories only.
+	f := e.ForgeRows()
+	fillForge(t, f, tb.a, "AAA") // two repositories: the ceiling of one is already reached
+	fillForge(t, f, tb.b, "BBB")
+	if _, err := f.RepositoryRoom(tb.a); !errors.Is(err, store.ErrRepositoryCeiling) {
+		t.Errorf("A is at its ceiling: %v", err)
+	}
+	if _, err := f.RepositoryRoom(tb.b); err != nil {
+		t.Errorf("B has no ceiling: %v", err)
+	}
+	if _, err := f.RepositoryRoom(tb.c); err != nil {
+		t.Errorf("the empty Organization has no ceiling: %v", err)
 	}
 }

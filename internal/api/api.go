@@ -411,11 +411,25 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) {
 		Runner      engine.RunnerInfo `json:"runner"`
 		WaitSeconds int               `json:"wait_seconds"`
 	}
-	if !decode(w, r, &in) || s.refusePools(w, r) || s.claimsEnrolled(w, r, in.Runner) {
+	if !decode(w, r, &in) {
+		return
+	}
+	wait := time.Duration(min(max(in.WaitSeconds, 0), 50)) * time.Second
+	if !s.liveRequest(r) {
+		// A runner enrolled in another Organization is known (its token was found there) and has no work: the queue, the
+		// runs and the leases are the default Organization's until the run engine moves (stage S2), and no Organization
+		// leases what is not its own. It is told as a runner with nothing to do is, after the wait it asked for.
+		select {
+		case <-time.After(wait):
+		case <-r.Context().Done():
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if s.refusePools(w, r) || s.claimsEnrolled(w, r, in.Runner) {
 		return
 	}
 	info := s.callerInfo(r, in.Runner)
-	wait := time.Duration(min(max(in.WaitSeconds, 0), 50)) * time.Second
 	ctx, cancel := s.longLived(r)
 	defer cancel()
 	job, err := s.Engine.Lease(ctx, info, wait)

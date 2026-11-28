@@ -48,7 +48,7 @@ func (s *Server) runnerAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if strings.HasPrefix(got, runnerauth.AccessPrefix) {
-			id, err := s.Engine.RunnerByAccessToken(got)
+			id, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).RunnerByAccessToken(got)
 			switch {
 			case errors.Is(err, engine.ErrRunnerRevoked):
 				s.runnerDenied(r, "", "a revoked runner's access token")
@@ -73,6 +73,12 @@ func (s *Server) runnerAuth(next http.HandlerFunc) http.HandlerFunc {
 				ctx = context.WithValue(ctx, poolKey{}, pool)
 			}
 			next(w, r.WithContext(ctx))
+			return
+		}
+		if !s.liveRequest(r) {
+			// The shared runner token and the pools' tokens are the installation's (the server's file), and serve the
+			// Organization the server runs on. Another Organization's runners enrol with its own join tokens.
+			writeErr(w, http.StatusUnauthorized, "a valid {runner} token is required")
 			return
 		}
 		shared := s.RunnerToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.RunnerToken)) == 1
@@ -280,7 +286,7 @@ func (s *Server) runnerJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := in.Facts
-	id, err := s.Engine.Join(engine.JoinRequest{Token: in.JoinToken, PublicKey: in.PublicKey, Proof: in.Proof, Hostname: in.Hostname,
+	id, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).Join(engine.JoinRequest{Token: in.JoinToken, PublicKey: in.PublicKey, Proof: in.Proof, Hostname: in.Hostname,
 		Facts: engine.RunnerInfo{Name: f.Name, OS: f.OS, Arch: f.Arch, Version: f.Version, Executor: f.Executor, Features: f.Features, Labels: f.Labels}})
 	if err != nil {
 		if errors.Is(err, engine.ErrNeedsNewer) {
@@ -314,7 +320,7 @@ func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	g, err := s.Engine.IssueAccessToken(in.Assertion)
+	g, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).IssueAccessToken(in.Assertion)
 	if err != nil {
 		s.assertionFailed(w, r, in.Assertion, err)
 		return
@@ -337,7 +343,7 @@ func (s *Server) runnerRotate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	id, err := s.Engine.RotateRunnerKey(in.Assertion, in.PublicKey, in.Proof)
+	id, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).RotateRunnerKey(in.Assertion, in.PublicKey, in.Proof)
 	if err != nil {
 		s.assertionFailed(w, r, in.Assertion, err)
 		return
@@ -468,7 +474,7 @@ func (s *Server) listJoinTokens(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, s.manageRefusal())
 		return
 	}
-	list, err := s.Engine.JoinTokens()
+	list, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).JoinTokens()
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -502,7 +508,7 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 		}
 		ttl = d
 	}
-	secret, t, err := s.Engine.CreateJoinToken(engine.JoinTokenSpec{Pool: in.Pool, Labels: in.Labels, Description: in.Description,
+	secret, t, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).CreateJoinToken(engine.JoinTokenSpec{Pool: in.Pool, Labels: in.Labels, Description: in.Description,
 		MaxUses: in.MaxUses, TTL: ttl, Ephemeral: in.Ephemeral}, id.User)
 	if err != nil {
 		s.fail(w, err)
@@ -518,7 +524,7 @@ func (s *Server) revokeJoinToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, s.manageRefusal())
 		return
 	}
-	t, err := s.Engine.RevokeJoinToken(r.PathValue("id"), id.User)
+	t, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).RevokeJoinToken(r.PathValue("id"), id.User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -538,7 +544,7 @@ func (s *Server) revokeRunner(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	n, err := s.Engine.RevokeRunner(r.PathValue("id"), id.User, clip(in.Reason, 200))
+	n, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).RevokeRunner(r.PathValue("id"), id.User, clip(in.Reason, 200))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -552,7 +558,7 @@ func (s *Server) rotateRunner(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, s.manageRefusal())
 		return
 	}
-	id, err := s.Engine.AskRotation(r.PathValue("id"))
+	id, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).AskRotation(r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return

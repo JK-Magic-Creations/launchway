@@ -855,3 +855,29 @@ func (f *Forge) DeleteRepoRows(sc Scope, repoID string) (bool, error) {
 	})
 	return removed, err
 }
+
+// ErrRepositoryCeiling is what making a repository gives when the Organization has as many as its limits allow.
+var ErrRepositoryCeiling = errors.New("the Organization has as many repositories as its limits allow")
+
+// RepositoryRoom says whether the Organization may have one more live repository: with no ceiling (the default) it
+// may; with one, it may while it has fewer. The count is the Organization's own.
+func (f *Forge) RepositoryRoom(sc Scope) (max int, err error) {
+	err = f.env.Do(sc, false, func(q *Q) error {
+		var have int
+		e := q.QueryRow(`SELECT max_repos FROM base_limits WHERE base_id = ?`, q.Base()).Scan(&max)
+		if isNoRows(e) || (e == nil && max == 0) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		if e := q.QueryRow(`SELECT count(*) FROM forge_repositories WHERE base_id = ? AND path NOT LIKE ?`, q.Base(), TrashPrefix+"%").Scan(&have); e != nil {
+			return e
+		}
+		if have >= max {
+			return ErrRepositoryCeiling
+		}
+		return nil
+	})
+	return max, err
+}

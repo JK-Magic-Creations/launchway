@@ -89,6 +89,12 @@ var Tables = []Table{
 	{Name: "repo_trash", Class: Scoped},
 	{Name: "ssh_keys", Class: Scoped},
 
+	// Base, Stage S5: the Runners' identities (schema 81).
+	{Name: "runner_join_tokens", Class: Scoped},
+	{Name: "runner_identities", Class: Scoped},
+	{Name: "runner_access_tokens", Class: Scoped},
+	{Name: "runner_assertions", Class: Scoped},
+
 	// Base, Stage S5: an Organization's ceilings and its weight in the share of the Runners (schema 81).
 	{Name: "base_limits", Class: Scoped},
 
@@ -205,11 +211,7 @@ var Tables = []Table{
 	{Name: "target_observers", Class: Pending, Stage: "S4", Why: "target"},
 
 	// Pending S5: Stations, caches, blobs.
-	{Name: "runners", Class: Pending, Stage: "S5", Why: "none: every runner serves the installation"},
-	{Name: "runner_join_tokens", Class: Pending, Stage: "S5", Why: "pool; hash unique installation-wide"},
-	{Name: "runner_identities", Class: Pending, Stage: "S5", Why: "pool"},
-	{Name: "runner_access_tokens", Class: Pending, Stage: "S5", Why: "hash"},
-	{Name: "runner_assertions", Class: Pending, Stage: "S5", Why: "assertion id"},
+	{Name: "runners", Class: Pending, Stage: "S5", Why: "the scheduler's roster of the Organization the server runs on (base_id is there, unused until the run engine moves)"},
 	{Name: "caches", Class: Pending, Stage: "S5", Why: "project name and scope"},
 	{Name: "cache_policy", Class: Pending, Stage: "S5", Why: "project name"},
 	{Name: "cache_usage", Class: Pending, Stage: "S5", Why: "project name"},

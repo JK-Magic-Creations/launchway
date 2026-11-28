@@ -161,6 +161,27 @@ func TestTheSameRepositoryNamesInTwoOrganizationsAreTwoRepositories(t *testing.T
 		t.Errorf("repository ids: %q %q", a, b)
 	}
 
+	// The packs of each Organization are stored under a prefix of its own, and no key is under another's.
+	for _, base := range []string{"acme", "bravo"} {
+		rows, err := g.eng.Database().Query(t.Context(), `SELECT blob_key FROM repo_packs WHERE repo_id = ?`, idOf(base))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for rows.Next() {
+			var key string
+			_ = rows.Scan(&key)
+			n++
+			if !strings.HasPrefix(key, "bases/"+string(g.scope[base].ID())+"/forge/") {
+				t.Errorf("%s's pack is stored at %q, not under its own prefix", base, key)
+			}
+		}
+		rows.Close()
+		if n == 0 {
+			t.Errorf("%s has no pack row", base)
+		}
+	}
+
 	// B's repository, asked for by A: the answer of a repository that is nowhere.
 	for _, p := range []string{"/api/v1/repositories/bravo-only/vault"} {
 		code, body := g.as(t, "acme", "GET", p, "")
@@ -389,4 +410,19 @@ func TestGitOverSSHResolvesTheOrganizationFromTheUserName(t *testing.T) {
 		t.Errorf("the empty Organization's keys: %+v %v", ks, err)
 	}
 	var _ = forge.Private
+}
+
+// An Organization's ceiling on repositories counts its own and stops it alone.
+func TestAnOrganizationsRepositoryCeilingStopsThatOrganizationOnly(t *testing.T) {
+	g := newWallGit(t)
+	if err := store.NewLimits(g.eng.StoreEnv()).Set(g.scope["empty"], store.BaseLimits{Weight: 1, MaxRepos: 1}, "operator", 1); err != nil {
+		t.Fatal(err)
+	}
+	g.mustAs(t, "empty", "POST", "/api/v1/repositories", `{"owner":"ops","name":"one"}`)
+	if code, body := g.as(t, "empty", "POST", "/api/v1/repositories", `{"owner":"ops","name":"two"}`); code != 409 || !strings.Contains(body, "(1)") {
+		t.Errorf("a second repository over a ceiling of one: %d %s", code, body)
+	}
+	for _, n := range []string{"one", "two", "three"} {
+		g.mustAs(t, "acme", "POST", "/api/v1/repositories", `{"owner":"ops","name":"`+n+`"}`)
+	}
 }

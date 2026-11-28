@@ -154,4 +154,26 @@ var contractGitTables = []rebuild{
 			`CREATE UNIQUE INDEX ssh_keys_base_fingerprint ON ssh_keys(base_id, fingerprint)`,
 			`CREATE INDEX ssh_keys_base_owner ON ssh_keys(base_id, kind, owner)`,
 			`CREATE INDEX ssh_keys_base_repo ON ssh_keys(base_id, repo_id)`}},
+	{name: "runner_join_tokens", key: "id", columns: []string{
+		"id           TEXT    NOT NULL", "hash         TEXT    NOT NULL", "pool         TEXT    NOT NULL", "labels       TEXT    NOT NULL DEFAULT ''",
+		"description  TEXT    NOT NULL DEFAULT ''", "max_uses     INTEGER NOT NULL DEFAULT 1", "uses         INTEGER NOT NULL DEFAULT 0",
+		"ephemeral    INTEGER NOT NULL DEFAULT 0", "created_by   TEXT    NOT NULL", "created_at   {{BIG}} NOT NULL", "expires_at   {{BIG}} NOT NULL",
+		"last_used_at {{BIG}} NOT NULL DEFAULT 0", "revoked_by   TEXT    NOT NULL DEFAULT ''", "revoked_at   {{BIG}} NOT NULL DEFAULT 0"},
+		indexes: []string{`CREATE UNIQUE INDEX runner_join_tokens_base_hash ON runner_join_tokens(base_id, hash)`}},
+	{name: "runner_identities", key: "id", columns: []string{
+		"id             TEXT    NOT NULL", "name           TEXT    NOT NULL", "pool           TEXT    NOT NULL", "public_key     TEXT    NOT NULL",
+		"key_created_at {{BIG}} NOT NULL", "join_token     TEXT    NOT NULL DEFAULT ''", "enrolled_by    TEXT    NOT NULL DEFAULT ''",
+		"enrolled_at    {{BIG}} NOT NULL", "labels         TEXT    NOT NULL DEFAULT ''", "hostname       TEXT    NOT NULL DEFAULT ''",
+		"os             TEXT    NOT NULL DEFAULT ''", "arch           TEXT    NOT NULL DEFAULT ''", "version        TEXT    NOT NULL DEFAULT ''",
+		"executor       TEXT    NOT NULL DEFAULT ''", "ephemeral      INTEGER NOT NULL DEFAULT 0", "last_seen      {{BIG}} NOT NULL DEFAULT 0",
+		"revoked_at     {{BIG}} NOT NULL DEFAULT 0", "revoked_by     TEXT    NOT NULL DEFAULT ''", "revoke_reason  TEXT    NOT NULL DEFAULT ''",
+		"rotate_asked   {{BIG}} NOT NULL DEFAULT 0"},
+		indexes: []string{`CREATE INDEX runner_identities_base_pool ON runner_identities(base_id, pool)`}},
+	{name: "runner_access_tokens", key: "hash", columns: []string{
+		"hash       TEXT    NOT NULL", "runner     TEXT    NOT NULL", "expires_at {{BIG}} NOT NULL"},
+		indexes: []string{`CREATE INDEX runner_access_tokens_base_runner ON runner_access_tokens(base_id, runner)`,
+			`CREATE INDEX runner_access_tokens_base_expires ON runner_access_tokens(base_id, expires_at)`}},
+	{name: "runner_assertions", key: "id", columns: []string{
+		"id         TEXT    NOT NULL", "expires_at {{BIG}} NOT NULL"},
+		indexes: []string{`CREATE INDEX runner_assertions_base_expires ON runner_assertions(base_id, expires_at)`}},
 }
