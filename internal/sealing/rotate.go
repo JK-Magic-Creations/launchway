@@ -30,6 +30,18 @@ func (s *Service) Rotate(ctx context.Context, data bool) (Rotation, error) {
 	if out.Keys, err = s.kr.RotateKEK(ctx); err != nil {
 		return out, err
 	}
+	// Every Organization's own key-encryption key too.
+	bases, err := s.kr.KeyStore().BasesWithKeys(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, org := range bases {
+		r, err := s.kr.RotateBaseKEK(ctx, org)
+		if err != nil {
+			return out, err
+		}
+		out.Keys.Rewrapped += r.Rewrapped
+	}
 	if !data {
 		return out, nil
 	}
@@ -39,6 +51,24 @@ func (s *Service) Rotate(ctx context.Context, data bool) (Rotation, error) {
 	res, err := s.Migrate(ctx, true)
 	out.Resealed = res.Resealed
 	return out, err
+}
+
+// RotateBase makes the next key-encryption key of one Organization (org as in a keyring Binding: the Organization's id)
+// and re-wraps that Organization's data keys under it. No other Organization's keys and no value are touched.
+func (s *Service) RotateBase(ctx context.Context, org string) (keyring.Rotation, error) {
+	if !s.Encrypted() {
+		return keyring.Rotation{}, keyring.ErrNoRootKey
+	}
+	return s.kr.RotateBaseKEK(ctx, org)
+}
+
+// ShredBase destroys an Organization's keys: what was sealed for it can never be opened again, in the database or in
+// any backup of it. The caller deletes the Organization's rows.
+func (s *Service) ShredBase(ctx context.Context, org string) (deks, keks int, err error) {
+	if !s.Encrypted() {
+		return 0, 0, keyring.ErrNoRootKey
+	}
+	return s.kr.ShredBase(ctx, org)
 }
 
 // Rewrap makes the configured root key the one that wraps the key-encryption

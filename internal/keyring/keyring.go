@@ -218,6 +218,9 @@ func (k *Keyring) installationID(ctx context.Context) (string, error) {
 	return id, err
 }
 
+// KeyStore is where this keyring keeps the keys of the Organizations.
+func (k *Keyring) KeyStore() KeyStore { return k.keys }
+
 // Installation is the installation's random id, bound into every sealed value.
 func (k *Keyring) Installation() string { return k.installation }
 
