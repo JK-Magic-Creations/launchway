@@ -17,14 +17,20 @@ import (
 // default Organization. Like the others it is one way (undone only from a backup), records itself (meta wall_keys_s3),
 // raises the lowest schema a build may run against and is safe to call again and from several servers at once.
 func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
+	return e.contractTables("wall_keys_s3", 7123404, contractGitTables, minSchema)
+}
+
+// contractTables rebuilds the tables so that their keys begin with base_id, once (recorded under the meta key), in one
+// transaction, raising the lowest schema a build may run against to minSchema.
+func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, minSchema int) error {
 	return e.doGlobal(true, func(q Querier) error {
 		if e.PG {
-			if _, err := q.Exec(`SELECT pg_advisory_xact_lock(7123404)`); err != nil {
+			if _, err := q.Exec(`SELECT pg_advisory_xact_lock(` + strconv.Itoa(lock) + `)`); err != nil {
 				return err
 			}
 		}
 		var v string
-		err := q.QueryRow(`SELECT value FROM meta WHERE key = 'wall_keys_s3'`).Scan(&v)
+		err := q.QueryRow(`SELECT value FROM meta WHERE key = ?`, metaKey).Scan(&v)
 		if err == nil && v == "composite" {
 			return nil
 		}
@@ -32,7 +38,7 @@ func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
 			return err
 		}
 		var names []string
-		for _, t := range contractGitTables {
+		for _, t := range tables {
 			names = append(names, t.name)
 		}
 		var grants []string
@@ -41,7 +47,7 @@ func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
 				return err
 			}
 		}
-		for _, t := range contractGitTables {
+		for _, t := range tables {
 			if err := t.checkColumns(q, e.PG); err != nil {
 				return err
 			}
@@ -61,9 +67,59 @@ func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
 			strconv.Itoa(max(have, minSchema))); err != nil {
 			return err
 		}
-		_, err = q.Exec(`INSERT INTO meta(key, value) VALUES('wall_keys_s3', 'composite') ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+		_, err = q.Exec(`INSERT INTO meta(key, value) VALUES(?, 'composite') ON CONFLICT(key) DO UPDATE SET value = excluded.value`, metaKey)
 		return err
 	})
+}
+
+// ContractGitRulesKeys is the fourth part of that step, for the tables schema 87 brought into stage S3 (the rules of a
+// repository's branches and tags, its webhooks and their deliveries). It is separate from ContractGitKeys so that a
+// database that was contracted by an earlier build gets these too. One way, recorded as meta wall_keys_s3_rules.
+func (e *Env) ContractGitRulesKeys(_ context.Context, minSchema int) error {
+	return e.contractTables("wall_keys_s3_rules", 7123405, contractGitRulesTables, minSchema)
+}
+
+// GitRulesKeysAreComposite says whether ContractGitRulesKeys has run.
+func (e *Env) GitRulesKeysAreComposite() (bool, error) {
+	var v string
+	err := e.DB.QueryRow(`SELECT value FROM meta WHERE key = 'wall_keys_s3_rules'`).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return v == "composite", err
+}
+
+// contractGitRulesTables are the tables ContractGitRulesKeys rebuilds.
+var contractGitRulesTables = []rebuild{
+	{name: "branch_rules", key: "id", columns: []string{
+		"id         TEXT    NOT NULL", "repo_id    TEXT    NOT NULL", "pattern    TEXT    NOT NULL", "push_role  TEXT    NOT NULL DEFAULT 'admin'",
+		"created_at {{BIG}} NOT NULL DEFAULT 0", "created_by TEXT    NOT NULL DEFAULT ''", "extra      TEXT    NOT NULL DEFAULT '{}'",
+		"required_approvals {{BIG}} NOT NULL DEFAULT 0", "approval_role TEXT NOT NULL DEFAULT 'operator'", "required_checks TEXT NOT NULL DEFAULT '[]'",
+		"require_up_to_date INTEGER NOT NULL DEFAULT 0", "require_resolved INTEGER NOT NULL DEFAULT 0", "no_self_approval INTEGER NOT NULL DEFAULT 1",
+		"require_signed INTEGER NOT NULL DEFAULT 0", "bypass_admins INTEGER NOT NULL DEFAULT 0"},
+		indexes: []string{`CREATE INDEX branch_rules_base_repo ON branch_rules(base_id, repo_id)`}},
+	{name: "branch_writers", key: "id", columns: []string{
+		"id         TEXT    NOT NULL", "repo_id    TEXT    NOT NULL", "branch     TEXT    NOT NULL", "projects   TEXT    NOT NULL", "files      TEXT    NOT NULL",
+		"created_at {{BIG}} NOT NULL", "created_by TEXT    NOT NULL DEFAULT ''"},
+		indexes: []string{`CREATE INDEX branch_writers_base_repo ON branch_writers(base_id, repo_id)`}},
+	{name: "tag_rules", key: "id", columns: []string{
+		"id          TEXT    NOT NULL", "repo_id     TEXT    NOT NULL", "pattern     TEXT    NOT NULL", "create_role TEXT    NOT NULL DEFAULT 'admin'",
+		"change_role TEXT    NOT NULL DEFAULT ''", "pipelines   TEXT    NOT NULL DEFAULT '[]'", "created_at  {{BIG}} NOT NULL DEFAULT 0", "created_by  TEXT    NOT NULL DEFAULT ''"},
+		indexes: []string{`CREATE UNIQUE INDEX tag_rules_base_repo_pattern ON tag_rules(base_id, repo_id, pattern)`}},
+	{name: "repo_webhooks", key: "id", columns: []string{
+		"id              TEXT    NOT NULL", "repo_id         TEXT    NOT NULL DEFAULT ''", "owner           TEXT    NOT NULL DEFAULT ''", "name            TEXT    NOT NULL",
+		"url             TEXT    NOT NULL", "events          TEXT    NOT NULL DEFAULT '[]'", "secret_sealed   TEXT    NOT NULL DEFAULT ''", "active          INTEGER NOT NULL DEFAULT 1",
+		"failures        INTEGER NOT NULL DEFAULT 0", "disabled_reason TEXT    NOT NULL DEFAULT ''", "disabled_at     {{BIG}} NOT NULL DEFAULT 0",
+		"created_at      {{BIG}} NOT NULL DEFAULT 0", "created_by      TEXT    NOT NULL DEFAULT ''"},
+		indexes: []string{`CREATE INDEX repo_webhooks_base_repo ON repo_webhooks(base_id, repo_id)`, `CREATE INDEX repo_webhooks_base_owner ON repo_webhooks(base_id, owner)`}},
+	{name: "repo_hook_deliveries", key: "id", columns: []string{
+		"id              TEXT    NOT NULL", "hook_id         TEXT    NOT NULL", "event           TEXT    NOT NULL", "payload         TEXT    NOT NULL",
+		"created_at      {{BIG}} NOT NULL", "test            INTEGER NOT NULL DEFAULT 0", "state           TEXT    NOT NULL DEFAULT 'pending'",
+		"attempts        INTEGER NOT NULL DEFAULT 0", "next_attempt_at {{BIG}} NOT NULL DEFAULT 0", "claimed_until   {{BIG}} NOT NULL DEFAULT 0",
+		"status          INTEGER NOT NULL DEFAULT 0", "duration_ms     {{BIG}} NOT NULL DEFAULT 0", "error           TEXT    NOT NULL DEFAULT ''",
+		"response        TEXT    NOT NULL DEFAULT ''", "redelivery_of   TEXT    NOT NULL DEFAULT ''"},
+		indexes: []string{`CREATE INDEX repo_hook_deliveries_base_hook ON repo_hook_deliveries(base_id, hook_id, created_at)`,
+			`CREATE INDEX repo_hook_deliveries_base_due ON repo_hook_deliveries(base_id, state, next_attempt_at)`}},
 }
 
 // GitKeysAreComposite says whether ContractGitKeys has run.
