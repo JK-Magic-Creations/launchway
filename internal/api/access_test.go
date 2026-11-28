@@ -758,7 +758,7 @@ func TestEveryRouteIsInThePermissionTable(t *testing.T) {
 			t.Errorf("route %q is not in the permission table in access_test.go; add a row saying who may call it", rt.pattern)
 		}
 		if strings.HasPrefix(rt.pattern, "POST ") || strings.HasPrefix(rt.pattern, "DELETE ") {
-			if rt.audit == "" && rt.access != public && rt.access != runnerOnly && rt.pattern != "POST /api/v1/validate" && rt.pattern != "POST /api/v1/import/pipeline" && rt.pattern != "POST /api/v1/config/validate" && !strings.HasPrefix(rt.pattern, "POST /api/v1/config/check/") && !strings.HasSuffix(rt.pattern, "/git-upload-pack") {
+			if rt.audit == "" && rt.access != public && rt.access != runnerOnly && rt.pattern != "POST /api/v1/validate" && rt.pattern != "POST /api/v1/import/pipeline" && rt.pattern != "POST /api/v1/config/validate" && !strings.HasPrefix(rt.pattern, "POST /api/v1/config/check/") && !strings.HasSuffix(rt.pattern, "/git-upload-pack") && !strings.HasSuffix(rt.pattern, "/inputs/resolve") && !strings.HasSuffix(rt.pattern, "/inputs/validate") {
 				t.Errorf("route %q changes something but records nothing in the audit trail", rt.pattern)
 			}
 		}

@@ -130,7 +130,7 @@ steps:
     run: echo release
 ```
 
-It waits on the same screen as an approval and sends the same notices. Answer it in the web interface, with `launchway runs answer <run-id> <step> -i tag=v1.1.0`, with `POST /api/v1/runs/{id}/steps/{step}/answer` or with the MCP tool `answer_input`. The answers are the step's outputs and are in the audit trail with who answered. When nobody answers in time, `on_timeout: fail` fails the step and `on_timeout: default` goes on with the fields' defaults (every required field then needs one).
+It waits on the same screen as an approval and sends the same notices. Answer it in the web interface, with `launchway runs answer <run-id> <step> -i tag=v1.1.0`, with `POST /api/v1/runs/{id}/steps/{step}/answer` or with the MCP tool `answer_input`. The answers are the step's outputs and are in the Logbook with who answered. When nobody answers in time, `on_timeout: fail` fails the step and `on_timeout: default` goes on with the fields' defaults (every required field then needs one).
 
 ## The form as an API
 
@@ -146,7 +146,7 @@ The form is data, and the server is its controller. Nothing is decided only in t
 | `POST /api/v1/runs/{id}/steps/{step}/inputs/resolve` | `resolve` for an input step that waits |
 | `POST /api/v1/runs/{id}/steps/{step}/answer` | Submits the answers of an input step |
 
-The calls are stateless, check the caller's permissions, and send only the options the caller may see. The MCP tools `get_form`, `resolve_form`, `validate_form`, `list_waiting_inputs` and `answer_input` are the same calls, and `start_run` with `inputs` submits a run form. `launchway runs form` is the same for the command line.
+The calls are stateless, check the caller's permissions, and send only the options the caller may see. The MCP tools `get_form`, `resolve_form`, `validate_form`, `list_waiting_inputs` and `answer_input` are the same calls, and `start_run` with `inputs` submits a start form. `launchway runs form` is the same for the command line.
 
 ### An agent fills a form
 
@@ -159,4 +159,4 @@ The calls are stateless, check the caller's permissions, and send only the optio
 
 ## What this slice does not do
 
-Some of what a form could be is not built yet: sections, columns and a step-by-step wizard (fields are one list, shown or hidden); asking for a lookup of a repository other than the pipeline's own, Helm charts, Kubernetes clusters, users and groups, work items, files in a path, artifacts and secret names as built-in sources (write them as a [lookup step](#code-behind-a-form) for now); a check of one field by your own code before the form is sent; key-value lists and file upload; and forms kept as their own versioned objects that several pipelines use. The form definition and the calls above are the model they will fit into.
+Some of what a form could be is not built yet: sections, columns and a step-by-step wizard (fields are one list, shown or hidden); asking for a lookup of a repository other than the pipeline's own, Helm charts, Kubernetes clusters, users and groups, work items, files in a path, Cargo and secret names as built-in sources (write them as a [lookup step](#code-behind-a-form) for now); a check of one field by your own code before the form is sent; key-value lists and file upload; and forms kept as their own versioned objects that several pipelines use. The form definition and the calls above are the model they will fit into.

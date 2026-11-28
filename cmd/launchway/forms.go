@@ -6,6 +6,7 @@ package main
 // are the server's and the same as the web form's.
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net/url"
@@ -15,8 +16,10 @@ import (
 
 const formUsage = `Usage:
   launchway runs form <Flight> [--ref R] [--pipeline FILE] [-i name=value ...] [--field NAME] [--search TEXT] [--validate] [--json]
-      work out the run form for the answers so far: the fields shown, what each holds, the options
+      work out the start form for the answers so far: the fields shown, what each holds, the options
       to pick from, what is missing or wrong. --validate runs every check a start would.
+  launchway runs form --run <run-id> --step <step> [-i name=value ...]    the same for an input step that waits
+  launchway runs form <Flight> --schema                                   the JSON Schema of the values
   launchway runs answer <run-id> <step> [-i name=value ...] [--json]
       answer an input step that waits (launchway approvals list shows them)
 `
@@ -61,17 +64,40 @@ func (cl *client) form(args []string) error {
 	field := fs.String("field", "", "list the options of this one field")
 	search := fs.String("search", "", "with --field: only options containing this text")
 	validate := fs.Bool("validate", false, "check the answers as a start would")
+	schema := fs.Bool("schema", false, "print the JSON Schema of the values")
+	runID := fs.String("run", "", "instead of a Flight: the Sortie whose waiting input step this is")
+	stepID := fs.String("step", "", "with --run: the input step")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
-		return usageErr("say which Flight\n\n%s", formUsage)
-	}
 	vals, err := inputPairs(inputs)
 	if err != nil {
 		return err
+	}
+	if *runID != "" {
+		if *stepID == "" || len(pos) != 0 {
+			return usageErr("--run takes --step and no Flight\n\n%s", formUsage)
+		}
+		var st formState
+		path := "/api/v1/runs/" + url.PathEscape(*runID) + "/steps/" + url.PathEscape(*stepID) + "/inputs/resolve"
+		if err := cl.call("POST", path, map[string]any{"inputs": vals, "field": *field, "search": *search}, &st); err != nil {
+			return err
+		}
+		return cl.print(st, *asJSON, func() { st.write(cl) })
+	}
+	if len(pos) != 1 {
+		return usageErr("say which Flight\n\n%s", formUsage)
+	}
+	if *schema {
+		var out map[string]any
+		if err := cl.call("GET", "/api/v1/projects/"+url.PathEscape(pos[0])+"/inputs/schema?ref="+url.QueryEscape(*ref)+"&pipeline_file="+url.QueryEscape(*file), nil, &out); err != nil {
+			return err
+		}
+		b, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Fprintln(cl.out, string(b))
+		return nil
 	}
 	body := map[string]any{"ref": *ref, "pipeline_file": *file, "inputs": vals, "field": *field, "search": *search}
 	base := "/api/v1/projects/" + url.PathEscape(pos[0]) + "/inputs/"

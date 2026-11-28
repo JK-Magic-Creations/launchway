@@ -58,6 +58,11 @@ func (s *Server) laterRoutes() []route {
 		{"GET /api/v1/ai/models", signedIn, "", s.listModels},
 		{"GET /api/v1/runs/{id}/steps/{step}/explanations", runRead, "", s.stepExplanations},
 		{"POST /api/v1/runs/{id}/steps/{step}/explain", runOperate, "step.explain", s.explainStep},
+		{"POST /api/v1/projects/{name}/inputs/resolve", projectRead, "", s.resolveInputs},
+		{"POST /api/v1/projects/{name}/inputs/validate", projectRead, "", s.validateInputs},
+		{"GET /api/v1/projects/{name}/inputs/schema", projectRead, "", s.inputsSchema},
+		{"POST /api/v1/runs/{id}/steps/{step}/inputs/resolve", runRead, "", s.resolveAnswer},
+		{"POST /api/v1/runs/{id}/steps/{step}/answer", runOperate, "input.answer", s.answerStep},
 
 		// Step resources (schema 22): anyone signed in reads the defaults
 		// and limits; an administrator changes them.

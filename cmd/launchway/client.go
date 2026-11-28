@@ -47,8 +47,7 @@ var clientUsage = themed(`Usage:
   launchway runs show <run-id> [--json]
   launchway runs logs <run-id> [step] [--step S] [--service NAME] [--follow]   --service: a service container's output
   launchway runs cancel <run-id>
-  launchway runs form <Flight> [-i name=value ...] [--validate]   the run form for the answers so far: fields, options, problems
-  launchway runs answer <run-id> <step> [-i name=value ...]       answer an input step that waits
+  launchway runs form|answer ...            the start form for the answers so far; answer an input step (see runs form --help)
   launchway approvals list|approve|reject          see launchway approvals
   launchway runs resume <run-id> [--wait] [--timeout D] [--json]       the same {run} goes on, running its failed steps again
   launchway runs rerun <run-id> [--from STEP]... [--failed] [--plan] [--wait] [--timeout D] [--json]

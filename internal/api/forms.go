@@ -18,6 +18,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/source"
 )
 
 // formsState is the server's option lookups, made once.
@@ -38,10 +39,25 @@ type lookupRun struct {
 // cannot fill the Stations.
 const maxLookupRuns = 4
 
+var formStates sync.Map // *Server → *formsState
+
+func (s *Server) fs() *formsState {
+	v, _ := formStates.LoadOrStore(s, &formsState{})
+	return v.(*formsState)
+}
+
+// startChecked starts a Sortie by hand after the choices whose options are looked up are checked against the options now.
+func (s *Server) startChecked(r *http.Request, rq source.StartRequest) (*engine.RunSummary, error) {
+	if errs := s.checkChoices(r.Context(), identityFrom(r), rq.Project, rq.Ref, rq.Pipeline, rq.Inputs); errs != nil {
+		return nil, errs
+	}
+	return s.Projects.StartRunWith(r.Context(), rq)
+}
+
 func (s *Server) formResolver() *pipeline.Resolver {
-	s.forms.once.Do(func() {
-		s.forms.lookups = map[string]*lookupRun{}
-		s.forms.resolver = pipeline.NewResolver(map[string]pipeline.SourceFunc{
+	s.fs().once.Do(func() {
+		s.fs().lookups = map[string]*lookupRun{}
+		s.fs().resolver = pipeline.NewResolver(map[string]pipeline.SourceFunc{
 			pipeline.SourceGitBranches: s.gitSource("branch"),
 			pipeline.SourceGitTags:     s.gitSource("tag"),
 			pipeline.SourceDepotImages: s.depotImages,
@@ -50,7 +66,7 @@ func (s *Server) formResolver() *pipeline.Resolver {
 			pipeline.SourceStations:    s.stationSource,
 		})
 	})
-	return s.forms.resolver
+	return s.fs().resolver
 }
 
 // formSources adds, to the resolver's sources, the lookup step of a pipeline.
@@ -133,7 +149,7 @@ func identityOf(ctx context.Context) *identity {
 func (s *Server) gitSource(kind string) pipeline.SourceFunc {
 	return func(ctx context.Context, q pipeline.SourceQuery) ([]pipeline.Option, error) {
 		if s.Projects == nil {
-			return nil, fmt.Errorf("no projects are configured")
+			return nil, fmt.Errorf("no Flights are configured")
 		}
 		refs, err := s.Projects.Refs(ctx, q.Scope)
 		if err != nil {
@@ -181,7 +197,7 @@ func (s *Server) depotTags(ctx context.Context, q pipeline.SourceQuery) ([]pipel
 		found = found || repo.Name == image
 	}
 	if !found {
-		return nil, fmt.Errorf("%q is not a repository of this project's Depot", clip(image, 60))
+		return nil, fmt.Errorf("%q is not a repository of this Flight's Depot", clip(image, 60))
 	}
 	images, err := s.Registry.Svc.Images(ctx, image)
 	if err != nil {
@@ -233,21 +249,21 @@ func (s *Server) lookupSource(ref, key string) pipeline.SourceFunc {
 		step := q.Params["step"]
 		answers, _ := json.Marshal(q.Inputs)
 		k := strings.Join([]string{q.Scope, ref, key, step, string(answers)}, "\x00")
-		s.forms.mu.Lock()
-		lr := s.forms.lookups[k]
+		s.fs().mu.Lock()
+		lr := s.fs().lookups[k]
 		if lr != nil && time.Since(lr.started) > 2*time.Minute+30*time.Second {
-			delete(s.forms.lookups, k) // too old to trust: ask again
+			delete(s.fs().lookups, k) // too old to trust: ask again
 			lr = nil
 		}
 		if lr == nil {
-			if len(s.forms.lookups) >= maxLookupRuns {
-				s.forms.mu.Unlock()
+			if len(s.fs().lookups) >= maxLookupRuns {
+				s.fs().mu.Unlock()
 				return nil, fmt.Errorf("too many lists are being prepared; try again in a moment")
 			}
 			lr = &lookupRun{started: time.Now()}
-			s.forms.lookups[k] = lr
+			s.fs().lookups[k] = lr
 		}
-		s.forms.mu.Unlock()
+		s.fs().mu.Unlock()
 		if lr.runID == "" {
 			actor := "lookup"
 			if id := identityOf(ctx); id != nil && id.User != "" {
@@ -255,14 +271,14 @@ func (s *Server) lookupSource(ref, key string) pipeline.SourceFunc {
 			}
 			run, err := s.Projects.StartLookup(ctx, q.Scope, ref, key, step, actor, q.Inputs)
 			if err != nil {
-				s.forms.mu.Lock()
-				delete(s.forms.lookups, k)
-				s.forms.mu.Unlock()
+				s.fs().mu.Lock()
+				delete(s.fs().lookups, k)
+				s.fs().mu.Unlock()
 				return nil, err
 			}
-			s.forms.mu.Lock()
+			s.fs().mu.Lock()
 			lr.runID = run
-			s.forms.mu.Unlock()
+			s.fs().mu.Unlock()
 			return nil, pipeline.ErrPreparing
 		}
 		d, err := s.Engine.GetRun(lr.runID)

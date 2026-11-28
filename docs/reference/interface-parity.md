@@ -224,6 +224,9 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/v1/projects/{name}/findings/{fingerprint}/reopen` | `reopen_finding` | `findings reopen` | `not needed by terraform` | equal |
 | `POST /api/v1/projects/{name}/git-hook` | — | — | — | exempt: called by Git hosts and other systems with their own proof, not by people |
 | `GET /api/v1/projects/{name}/inputs` | `get_project` | `projects get` | — | equal |
+| `POST /api/v1/projects/{name}/inputs/resolve` | `resolve_form` | `runs form` | — | equal |
+| `GET /api/v1/projects/{name}/inputs/schema` | `get_form` | `runs form` | — | equal |
+| `POST /api/v1/projects/{name}/inputs/validate` | `validate_form` | `runs form` | — | equal |
 | `GET /api/v1/projects/{name}/lanes` | `list_lanes` | `runs lanes` | `not needed by terraform` | equal |
 | `DELETE /api/v1/projects/{name}/outside` | `detach_project_outside` | `repos outside detach` | — | equal |
 | `GET /api/v1/projects/{name}/outside` | `get_project_outside` | `repos outside show` | — | equal |
@@ -517,9 +520,11 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/v1/runs/{id}/rerun` | `retry_run` | — | — | gap: launchway has no runs retry command yet |
 | `POST /api/v1/runs/{id}/resume` | `retry_run` | — | — | gap: launchway has no runs retry command yet |
 | `POST /api/v1/runs/{id}/review` | `review_rollback` | `deployments review` | — | equal |
+| `POST /api/v1/runs/{id}/steps/{step}/answer` | `answer_input` | `runs answer` | — | equal |
 | `POST /api/v1/runs/{id}/steps/{step}/approve` | `decide_approval` | — | — | gap: launchway has no approvals command yet |
 | `POST /api/v1/runs/{id}/steps/{step}/explain` | — | — | — | gap: AI explanations of a step are asked in the UI; no MCP tool or CLI yet |
 | `GET /api/v1/runs/{id}/steps/{step}/explanations` | — | — | — | gap: AI explanations of a step are read in the UI; no MCP tool or CLI yet |
+| `POST /api/v1/runs/{id}/steps/{step}/inputs/resolve` | `resolve_form` | `runs form` | — | equal |
 | `GET /api/v1/runs/{id}/steps/{step}/logs` | `get_step_log` | `runs logs` | — | equal |
 | `POST /api/v1/runs/{id}/steps/{step}/reject` | `decide_approval` | — | — | gap: launchway has no approvals command yet |
 | `GET /api/v1/runs/{id}/steps/{step}/verify/controls` | `get_verification` | `verifications show` | — | equal |
