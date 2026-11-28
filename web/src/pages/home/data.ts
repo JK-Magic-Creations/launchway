@@ -40,3 +40,14 @@ export function byScope<T>(scope: WidgetScope, me: Me, list: T[], project: (t: T
 
 /** Forgets the shared answers, so the next read asks the server (after the person changed something). */
 export function forgetHome(): void { recent.clear(); }
+
+/** What a person narrowed a shipped widget to (its settings view, filter_project and filter_branch), and how they want it drawn. */
+export function customization(item: { settings?: Record<string, unknown> }): { view: string; project: string; branch: string } {
+  const t = (k: string) => (typeof item.settings?.[k] === "string" ? (item.settings[k] as string) : "");
+  return { view: t("view"), project: t("filter_project"), branch: t("filter_branch") };
+}
+
+/** Keeps the rows that match the filters of the person's customization. */
+export function narrow<T>(c: { project: string; branch: string }, list: T[], project: (t: T) => string, branch?: (t: T) => string | undefined): T[] {
+  return list.filter((t) => (!c.project || project(t) === c.project) && (!c.branch || !branch || branch(t) === c.branch));
+}

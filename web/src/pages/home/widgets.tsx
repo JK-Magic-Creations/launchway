@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Me, RunSummary } from "../../api";
-import type { DashboardItem, WidgetDef, WidgetScope } from "../../api/dashboard";
+import { isCustom, type DashboardItem, type WidgetDef, type WidgetScope } from "../../api/dashboard";
 import { ago, duration } from "../../format";
 import { checklist, nextStep } from "../../guided/derive";
 import { useInstallation } from "../../guided/facts";
@@ -19,7 +19,8 @@ import { Card } from "./Card";
 import { Clearances } from "./Clearances";
 import { CancelFlight, RerunFailed } from "./CardActions";
 import { Launches } from "./Launches";
-import { byScope, forgetHome, inTeam, useHomeAnswer } from "./data";
+import { CustomWidgetCard } from "./Custom";
+import { byScope, customization, forgetHome, inTeam, narrow, useHomeAnswer } from "./data";
 
 const HomeWork = lazy(() => import("../../work/HomeWork"));
 
@@ -41,6 +42,9 @@ const KIND_WORD: Record<AttentionItem["kind"], () => string> = {
   failed: () => "Failed", decision: () => terms().say("{Clearance}"), deployment: () => "Needs a look", stuck: () => "Stuck",
 };
 
+/** The body of a list widget the person chose to see as a number. */
+const AsNumber = ({ n, what }: { n: number; what: string }) => <><div className="wbig">{n}</div><div className="wmuted">{what}</div></>;
+
 function Row({ state, children, aside }: { state?: State; children: ReactNode; aside?: ReactNode }) {
   return <li className="wrow">{state && <Status state={state} />}<div className="wtx">{children}</div>{aside && <div className="waside">{aside}</div>}</li>;
 }
@@ -59,7 +63,8 @@ export function Needs({ def, item, me, now, onScope }: WidgetProps) {
     return needsYou({ projects: inst.projects, approvals: inst.approvals, runners: inst.runners, applications: inst.applications, me }, lines, now).filter((n) => !/^(run|approval):/.test(n.key));
   }, [scope, me, inst.projects, inst.approvals, inst.runners, inst.applications, loaded, now]);
   if (error && !data) return <Card def={def} scope={scope} onScope={onScope}><Empty>This could not be loaded. It tries again in a moment.</Empty></Card>;
-  const list = data ? byScope(scope, me, data.needs, (n) => n.project) : [];
+  const cz = customization(item);
+  const list = data ? narrow(cz, byScope(scope, me, data.needs, (n) => n.project), (n) => n.project) : [];
   const setAside = data ? byScope(scope, me, data.dismissed, (n) => n.project) : [];
   const total = list.length + extra.length;
   // Set aside and snooze are personal: nothing changes for anyone else, and a newer failure brings the entry back by itself.
@@ -77,7 +82,7 @@ export function Needs({ def, item, me, now, onScope }: WidgetProps) {
   );
   return (
     <Card def={def} count={data ? total : null} scope={scope} onScope={onScope} href="/activity?attention=needs">
-      {!data ? <Loading /> : total === 0 && setAside.length === 0 ? <Empty>Nothing needs you.</Empty> : (
+      {!data ? <Loading /> : cz.view === "number" ? <AsNumber n={total} what="things need you" /> : total === 0 && setAside.length === 0 ? <Empty>Nothing needs you.</Empty> : (
         <>
           {total === 0 && <Empty>Nothing needs you.</Empty>}
           <ul className="wlist">
@@ -104,10 +109,11 @@ export function Running({ def, item, me, now, onScope }: WidgetProps) {
   const { data } = useHomeAnswer(scope);
   const inst = useInstallation();
   const byId = useMemo(() => new Map(inst.runs.map((r) => [r.id, r])), [inst.runs]);
-  const list = data ? byScope(scope, me, data.running, (r) => r.project) : [];
+  const cz = customization(item);
+  const list = data ? narrow(cz, byScope(scope, me, data.running, (r) => r.project), (r) => r.project, (r) => r.branch) : [];
   return (
     <Card def={def} count={data ? list.length : null} scope={scope} onScope={onScope} href="/activity?attention=running">
-      {!data ? <Loading /> : list.length === 0 ? <Empty>Nothing is in the air.</Empty> : (
+      {!data ? <Loading /> : cz.view === "number" ? <AsNumber n={list.length} what={terms().say("{runs} in the air")} /> : list.length === 0 ? <Empty>Nothing is in the air.</Empty> : (
         <ul className="wlist">
           {list.slice(0, 8).map((r) => {
             const pct = progress(byId.get(r.id));
@@ -131,10 +137,11 @@ export function Running({ def, item, me, now, onScope }: WidgetProps) {
 export function Failed({ def, item, me, now, onScope }: WidgetProps) {
   const scope = scopeOf(item, def);
   const { data } = useHomeAnswer(scope);
-  const list = data ? byScope(scope, me, data.needs.filter((n) => n.kind === "failed"), (n) => n.project) : [];
+  const cz = customization(item);
+  const list = data ? narrow(cz, byScope(scope, me, data.needs.filter((n) => n.kind === "failed"), (n) => n.project), (n) => n.project, (n) => n.branch) : [];
   return (
     <Card def={def} count={data ? list.length : null} scope={scope} onScope={onScope} href="/activity?attention=needs">
-      {!data ? <Loading /> : list.length === 0 ? <Empty>Nothing has failed.</Empty> : (
+      {!data ? <Loading /> : cz.view === "number" ? <AsNumber n={list.length} what={terms().say("failed {runs}")} /> : list.length === 0 ? <Empty>Nothing has failed.</Empty> : (
         <ul className="wlist">{list.slice(0, 6).map((n) => (
           <Row key={n.key} state="bad" aside={n.run_id ? <RerunFailed id={n.run_id} project={n.project} number={n.run_number ?? 0} me={me} /> : undefined}><a href={n.href} onClick={onLink}><b>{n.project}{n.run_number ? ` #${n.run_number}` : ""}</b></a><span className="wmuted">{n.branch ?? ""} · {ago(n.since, now)}</span></Row>
         ))}</ul>
@@ -292,10 +299,11 @@ export function PullRequests({ def, onScope }: WidgetProps) {
 export function Activity({ def, item, me, now, onScope }: WidgetProps) {
   const scope = scopeOf(item, def);
   const { data } = useHomeAnswer(scope);
-  const list = data ? byScope(scope, me, data.recent, (r) => r.project) : [];
+  const cz = customization(item);
+  const list = data ? narrow(cz, byScope(scope, me, data.recent, (r) => r.project), (r) => r.project, (r) => r.branch) : [];
   return (
     <Card def={def} count={null} scope={scope} onScope={onScope} href="/activity">
-      {!data ? <Loading /> : list.length === 0 ? <Empty>Nothing has finished lately.</Empty> : (
+      {!data ? <Loading /> : cz.view === "number" ? <AsNumber n={list.length} what={terms().say("{runs} finished lately")} /> : list.length === 0 ? <Empty>Nothing has finished lately.</Empty> : (
         <ul className="wlist">{list.slice(0, 8).map((r) => (
           <Row key={r.id} state={stateOf(r.status as RunSummary["status"])} aside={<span className="wmuted">{ago(r.finished_at, now)}</span>}>
             <a href={`/runs/${r.id}`} onClick={onLink}><b>{r.project} #{r.number}</b></a><span className="wmuted">{r.status === "failed" ? "failed" : "passed"}{r.branch ? ` on ${r.branch}` : ""}</span>
@@ -372,7 +380,14 @@ export function WorkItems({ def, onScope }: WidgetProps) {
 
 /** The body of each widget of the shipped catalog, by its id. A widget the page does not know is not drawn. */
 export const RENDERERS: Record<string, (p: WidgetProps) => ReactNode> = {
+  // A custom widget's id is its own (x-...), and the page draws every one of them the same way, from its definition.
+  custom: (p) => <CustomWidgetCard {...p} />,
   needs: (p) => <Needs {...p} />, clearances: (p) => <Clearances {...p} />, running: (p) => <Running {...p} />, failed: (p) => <Failed {...p} />,
   changes: (p) => <Changes {...p} />, launches: (p) => <Launches {...p} />, metrics: (p) => <Metrics {...p} />, projects: (p) => <Projects {...p} />, security: (p) => <Security {...p} />,
   queue: (p) => <Queue {...p} />, work: (p) => <WorkItems {...p} />, note: (p) => <Note {...p} />, pinned: (p) => <Pinned {...p} />, project: (p) => <OneProject {...p} />, prs: (p) => <PullRequests {...p} />, activity: (p) => <Activity {...p} />, setup: (p) => <Setup {...p} />,
 };
+
+/** What draws a layout item: a shipped widget's own body, or the generic one for a custom widget. */
+export function rendererOf(id: string, base: string): ((p: WidgetProps) => ReactNode) | undefined {
+  return isCustom(id) ? RENDERERS.custom : RENDERERS[base];
+}

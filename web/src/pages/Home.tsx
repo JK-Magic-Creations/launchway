@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Me } from "../api";
-import { baseId, dashboardApi, settingFields, type Catalog, type DashboardLayout, type WidgetDef, type WidgetSize } from "../api/dashboard";
+import { baseId, dashboardApi, settingFields, type Catalog, type DashboardLayout, type Following, type SharedOffer, type WidgetDef, type WidgetSize } from "../api/dashboard";
 import { useMe } from "../auth";
 import { Link } from "../components/ui";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -17,8 +17,11 @@ import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo
 import { flushSave, queueSave } from "./home/saver";
 import { SettingsDialog } from "./home/SettingsDialog";
 import { Toasts } from "./home/toast";
-import { RENDERERS } from "./home/widgets";
+import { rendererOf } from "./home/widgets";
+import { leadProjects, ShareDialog, SharedBanner } from "./home/Shared";
 import "./home/home.css";
+
+const WidgetEditor = lazy(() => import("./home/WidgetEditor").then((m) => ({ default: m.WidgetEditor })));
 
 const SIZE_WORD: Record<WidgetSize, string> = { s: "Small", m: "Wide", l: "Full width" };
 
@@ -58,6 +61,11 @@ export function Home({ me }: { me: Me }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [layout, setLayout] = useState<DashboardLayout | null>(null);
   const [customized, setCustomized] = useState(false);
+  const [following, setFollowing] = useState<Following | null>(null);
+  const [offers, setOffers] = useState<SharedOffer[]>([]);
+  const [sharing, setSharing] = useState(false);
+  const [making, setMaking] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [target, setTarget] = useState<Target>("me");
@@ -75,8 +83,8 @@ export function Home({ me }: { me: Me }) {
     return () => { live = false; };
   }, []);
   const load = useCallback((t: Target) => {
-    const p = t === "me" ? dashboardApi.mine(role).then((d) => ({ layout: d.layout, customized: d.customized })) : dashboardApi.role(t).then((d) => ({ layout: d.layout, customized: d.customized }));
-    p.then((d) => { setLayout(d.layout); setCustomized(d.customized); setError(""); }).catch(() => setError("Your Home could not be loaded."));
+    const p = t === "me" ? dashboardApi.mine(role).then((d) => ({ layout: d.layout, customized: d.customized, following: d.following, shared: d.shared })) : dashboardApi.role(t).then((d) => ({ layout: d.layout, customized: d.customized, following: null, shared: [] as SharedOffer[] }));
+    p.then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); setError(""); }).catch(() => setError("Your Home could not be loaded."));
   }, [role]);
   useEffect(() => { load("me"); }, [load]);
 
@@ -86,7 +94,7 @@ export function Home({ me }: { me: Me }) {
     setLayout(next);
     queueSave({
       layout: next, target,
-      run: () => (target === "me" ? dashboardApi.saveMine(role, next).then((d) => setCustomized(d.customized)) : dashboardApi.saveRole(target, next).then(() => setCustomized(true))),
+      run: () => (target === "me" ? dashboardApi.saveMine(role, next).then((d) => { setCustomized(d.customized); setFollowing(d.following); }) : dashboardApi.saveRole(target, next).then(() => setCustomized(true))),
       failed: () => setError("The change could not be kept. Try again."),
     });
   }, [role, target]);
@@ -123,9 +131,20 @@ export function Home({ me }: { me: Me }) {
       setLayout(l); setCustomized(false); announce(target === "me" ? "Home is back to the default of your role." : "The default is back to the built-in one.");
     } catch { setError("It could not be reset. Try again."); }
   };
-  const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && RENDERERS[baseId(w.id)] && (editing || !gone.has(w.id)));
+  const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && rendererOf(w.id, baseId(w.id)) && (editing || !gone.has(w.id)));
   const needsNow = inst.approvals.length;
   const sentence = needsNow > 0 ? (needsNow === 1 ? "One thing waits for your decision." : `${needsNow} things wait for your decision.`) : "Here is what needs you, and what is on its way.";
+  const useShared = (project: string, mode: "adopt" | "follow") => {
+    setBusy(true);
+    dashboardApi.use(project, mode, role).then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); announce(mode === "adopt" ? "A copy of the shared layout is now yours." : "You are following the shared layout."); })
+      .catch(() => setError("That layout could not be used.")).finally(() => setBusy(false));
+  };
+  const stopFollowing = () => {
+    setBusy(true);
+    dashboardApi.unfollow(role).then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); announce("You stopped following. What you see is now your own."); })
+      .catch(() => setError("It could not be changed.")).finally(() => setBusy(false));
+  };
+  const leads = leadProjects(me, inst.projects);
   const done = (
     <button type="button" className="btn btn-primary" onClick={() => { flushSave(); setEditing(false); setTarget("me"); if (target !== "me") load("me"); }}>Done</button>
   );
@@ -136,6 +155,7 @@ export function Home({ me }: { me: Me }) {
         actions={editing ? done : <button type="button" className="btn" onClick={() => setEditing(true)} data-act="customize"><Icon name="edit" size="s" />Customize</button>} />
       <ErrorBoundary name="The repositories without a pipeline"><HostedWithoutPipelines projects={inst.projects.length} admin={!!me.admin} /></ErrorBoundary>
       {error && <p role="alert" className="callout">{error}</p>}
+      {!editing && <SharedBanner offers={offers} following={following} customized={customized} busy={busy} onUse={useShared} onStop={stopFollowing} onArrange={() => setEditing(true)} />}
 
       {editing && (
         <section className="hbar" aria-label="Customize Home">
@@ -150,6 +170,7 @@ export function Home({ me }: { me: Me }) {
               </label>
             )}
             <button type="button" className="btn" onClick={() => setAdding(true)} disabled={notOnLayout(layout, catalog.widgets).length === 0 || layout.widgets.length >= catalog.max_widgets}><Icon name="plus" size="s" />Add widget</button>
+            {target === "me" && leads.length > 0 && <button type="button" className="btn" onClick={async () => { await flushSave(); setSharing(true); }}>Share with a {terms().say("{project}").toLowerCase()}</button>}
             <button type="button" className="btn" onClick={reset} disabled={target === "me" && !customized}>{target === "me" ? "Reset to my role's default" : "Reset to the built-in default"}</button>
           </div>
         </section>
@@ -184,14 +205,14 @@ export function Home({ me }: { me: Me }) {
                   <div role="group" aria-label={`Size of ${title}`} className="wsizes">
                     {def.sizes.map((s) => <button key={s} type="button" className="btn btn-sm" aria-pressed={size === s} aria-label={`${SIZE_WORD[s]}: ${title}`} title={SIZE_WORD[s]} onClick={() => save(resize(layout, item.id, s))}>{s.toUpperCase()}</button>)}
                   </div>
-                  {settingFields(def).length > 0 && <button type="button" className="btn btn-sm" aria-label={`Edit ${title}`} onClick={() => setEditId(item.id)}><Icon name="edit" size="s" /></button>}
+                  {(settingFields(def).length > 0 || (def.views?.length ?? 0) > 0 || (def.filters?.length ?? 0) > 0) && <button type="button" className="btn btn-sm" aria-label={`Edit ${title}`} onClick={() => setEditId(item.id)}><Icon name="edit" size="s" /></button>}
                   <button type="button" className="btn btn-sm" aria-label={`Move ${title} earlier`} onClick={() => move(item.id, -1, true)}>↑</button>
                   <button type="button" className="btn btn-sm" aria-label={`Move ${title} later`} onClick={() => move(item.id, 1, true)}>↓</button>
                   <button type="button" className="btn btn-sm" aria-label={`Remove ${title}`} onClick={() => { save(remove(layout, item.id)); announce(`${title} removed.`); }}><Icon name="x" size="s" /></button>
                 </div>
               )}
               <ErrorBoundary name={`The ${title.toLowerCase()} widget`} resetKey={item.id}>
-                {RENDERERS[baseId(item.id)]({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g) })}
+                {rendererOf(item.id, baseId(item.id))!({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g) })}
               </ErrorBoundary>
               {editing && gone.has(item.id) && <p className="wmuted wgone">Nothing to show for you now, so this is hidden when you are done.</p>}
             </section>
@@ -200,6 +221,8 @@ export function Home({ me }: { me: Me }) {
       </div>
 
       <Toasts />
+      {sharing && <ShareDialog projects={leads} offers={offers} onClose={() => setSharing(false)}
+        onShare={async (p, n) => { await dashboardApi.share(p, n, layout); load("me"); }} onUnshare={async (p) => { await dashboardApi.unshare(p); load("me"); }} />}
       {editId && (() => {
         const it = layout.widgets.find((w) => w.id === editId);
         const d = it && defs.get(baseId(it.id));
@@ -217,7 +240,14 @@ export function Home({ me }: { me: Me }) {
             ))}
             {notOnLayout(layout, catalog.widgets).length === 0 && <li className="wmuted">Every widget is already on your Home.</li>}
           </ul>
+          <div className="hset-a" style={{ padding: "0 16px 16px" }}><button type="button" className="btn" onClick={() => { setAdding(false); setMaking(true); }}>Make a widget…</button></div>
         </Dialog>
+      )}
+      {making && (
+        <Suspense fallback={null}>
+          <WidgetEditor projects={inst.projects} canOrg={!!me.admin} leads={leads} onClose={() => setMaking(false)}
+            onSaved={() => { dashboardApi.catalog().then(setCatalog, () => undefined); }} />
+        </Suspense>
       )}
     </div>
   );

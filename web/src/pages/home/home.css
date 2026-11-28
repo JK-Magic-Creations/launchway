@@ -80,3 +80,13 @@
 .hconfirm-a { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .htoast { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 40; max-width: 560px; margin-inline: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: var(--sheet); border: 1px solid var(--line-2); border-radius: var(--r2); padding: 10px 14px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
 .htoast > span:first-child { flex: 1 1 14rem; }
+
+/* custom widgets and shared layouts */
+.wtable { width: 100%; border-collapse: collapse; font-size: 13px; } .wtable th, .wtable td { text-align: left; padding: 4px 6px; border-top: 1px solid var(--line); } .wtable th { color: var(--ink-3); font-weight: 600; border-top: 0; }
+.hshared { background: var(--signal-wash); border: 1px solid var(--signal); border-radius: var(--r2); padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hshared p { margin: 0; flex: 1 1 18rem; }
+.hshared .hbar-a { margin-left: auto; }
+.hedit { width: min(640px, calc(100vw - 32px)); }
+.hedit form { padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; max-height: 75vh; overflow: auto; }
+.hedit fieldset { border: 1px solid var(--line); border-radius: var(--r1); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.hedit .hset-f { display: flex; flex-direction: column; gap: 4px; flex: 1 1 12rem; }
