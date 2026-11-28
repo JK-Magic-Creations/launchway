@@ -138,7 +138,7 @@ func (e *Engine) SuggestCauses(id string) ([]store.IncidentLink, error) {
 	}
 	sc, is := e.scope0(), e.Incidents()
 	if n.Repository != "" || n.Project != "" {
-		cs, err := e.Changes().List(sc, store.ChangeFilter{Project: onlyIf(n.Repository == "", n.Project), Environment: n.Environment, Since: n.OpenedAt - int64(change.CandidatesWithin/time.Millisecond), Limit: 200})
+		cs, err := e.Changes().List(sc, store.ChangeListFilter{Project: onlyIf(n.Repository == "", n.Project), Environment: n.Environment, Since: n.OpenedAt - int64(change.CandidatesWithin/time.Millisecond), Limit: 200})
 		if err != nil {
 			return nil, err
 		}

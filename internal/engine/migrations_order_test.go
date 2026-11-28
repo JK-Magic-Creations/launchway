@@ -98,6 +98,7 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 		schemaCMDBConnection,
 		schemaChangesIncidents,
 		schemaWallSettings,
+		schemaAppConfig,
 		schemaChanges,
 		schemaChangeClearance,
 		schemaIncidents,

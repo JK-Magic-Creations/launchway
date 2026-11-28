@@ -10,7 +10,7 @@ import (
 
 func changesOf(t *testing.T, e *Engine) []store.Change {
 	t.Helper()
-	cs, err := e.Changes().List(e.scope0(), store.ChangeFilter{})
+	cs, err := e.Changes().List(e.scope0(), store.ChangeListFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestChangeRecordsAreWalledPerBase(t *testing.T) {
 	_, got := cs.Get(tb.b, "chg_link")
 	_, control := cs.Get(tb.c, "chg_link")
 	sameError(t, "a change that is in another Organization", got, control)
-	if list, _ := cs.List(tb.c, store.ChangeFilter{}); len(list) != 0 {
+	if list, _ := cs.List(tb.c, store.ChangeListFilter{}); len(list) != 0 {
 		t.Errorf("an empty Organization sees changes: %+v", list)
 	}
 	if _, err := cs.Update(tb.c, "chg_1", 9, func(c *store.Change) error { c.State = store.ChangeCancelled; return nil }); !errors.Is(err, store.ErrNotFound) {

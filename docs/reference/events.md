@@ -97,7 +97,7 @@ and `deploy` holds the details. None of them holds a credential.
 | Type | Schema | Written when | Main fields in `data.deploy` |
 |---|---|---|---|
 | `deploy.waiting_lock` | 11 | a deploy step waits for its environment's lock | `environment`, `service`, `holder` (the deployment holding the lock: `deployment`, `run`, `number`, `step`, `version`) |
-| `deploy.waiting_change` | 82 | a deploy step waits for the Clearance its [change](../guide/changes.md) needs, holding no lock | `environment`, `service`, `change` (the change record's id), `needed` (how many Clearances) |
+| `deploy.waiting_change` | 83 | a deploy step waits for the Clearance its [change](../guide/changes.md) needs, holding no lock | `environment`, `service`, `change` (the change record's id), `needed` (how many Clearances) |
 | `deploy.opened` | 11 | a deploy step takes the lock and opens a deployment | `id` (`dep_...`), `environment`, `service`, `target`, `application`, `mode`, `version`, `previous`, `deadline` |
 | `deploy.action_done` | 11 | a launch runner finished an action: commit and sync, or revert | `action` (`apply` or `revert`), `outcome`, `facts` (`repo`, `branch`, `commit`, `changed`, `files`, `revert`, `reverted`, `sync`, `abort`) |
 | `deploy.observing` | 11 | the step waits for what launch runners observe | `until` (such as `healthy`), `commit`, `deadline` |
@@ -414,6 +414,19 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `variable.delete` | `DELETE /api/v1/variables/{name}` (also `launchway variables delete`) |
 | `variable.lock` | `PUT /api/v1/variables/{name}/lock` (also `launchway variables lock`); the detail is the reason |
 | `variable.unlock` | `DELETE /api/v1/variables/{name}/lock` (also `launchway variables unlock`) |
+| `config.approve` | A waiting configuration change approved |
+| `config.define` | A setting defined or changed; the detail is the reason |
+| `config.delivery_set` | A delivery of static settings set up; the detail names the runtime |
+| `config.import` | Configuration imported from a file or a ConfigMap; the detail names the format and whether it was applied (a name that looks like a secret is never imported as a value) |
+| `config.key_create` | An application key made; the target names the environment, never the key |
+| `config.key_revoke` | An application key revoked |
+| `config.key_rotate` | An application key rotated; the old one works until its expiry |
+| `config.reject` | A waiting configuration change turned down |
+| `config.retreat` | A value taken back to its safe value or the one before; never held for approval |
+| `config.revert` | A configuration change reverted |
+| `config.set` | A value set or unset; the detail is the reason |
+| `config.undefine` | A setting removed |
+| `config.withdraw` | A waiting configuration change taken back |
 | `toggle.apply` | A toggles file applied; the detail is the reason |
 | `toggle.approve` | A waiting change approved |
 | `toggle.create` | A toggle made; the detail is the reason |

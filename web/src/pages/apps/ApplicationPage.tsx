@@ -18,6 +18,7 @@ import { DivLoading } from "../../kit/bits";
 import "../../apps.css";
 import type { AppCtx } from "./ctx";
 import { ConfigTab, SecretsTab, TogglesTab } from "./DataTabs";
+import { AppConfigTab } from "./ConfigurationTab";
 import { AccessPane, HistoryPane } from "./HistoryAccess";
 import { applicationsHref, applicationsOf, isProduction } from "./model";
 import { CellPills, RuntimeMark, VersionMono } from "./parts";
@@ -104,7 +105,7 @@ export function ApplicationPage({ unit, repo, service }: { unit: string; repo: s
             {tab === "events" && <EventsPane ctx={ctx} />}
             {tab === "toggles" && <TogglesTab ctx={ctx} />}
             {tab === "secrets" && <SecretsTab ctx={ctx} />}
-            {tab === "configuration" && <ConfigTab ctx={ctx} />}
+            {tab === "configuration" && <><AppConfigTab ctx={ctx} /><ConfigTab ctx={ctx} /></>}
             {tab === "history" && <HistoryPane ctx={ctx} />}
             {tab === "metrics" && <MetricsPane ctx={ctx} />}
             {tab === "access" && <AccessPane ctx={ctx} />}

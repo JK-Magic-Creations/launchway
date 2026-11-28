@@ -94,6 +94,7 @@
         "guide/artifacts",
         "guide/variables",
         "guide/feature-toggles",
+        "guide/configuration-and-toggles",
         "guide/toggles-sdks",
         "guide/build-caches",
         "guide/history",

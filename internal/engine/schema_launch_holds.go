@@ -1,19 +1,19 @@
 package engine
 
-// Schema 84: freezes (docs/guide/changes.md). A freeze is a span of time in which Launches to an Environment (or to every
+// Schema 85: freezes (docs/guide/changes.md). A freeze is a span of time in which Launches to an Environment (or to every
 // Environment) wait, with the reason: a holiday, an audit, an event.
 
 // schemaChangeFreezes is the schema that brought it.
-const schemaChangeFreezes = 84
+const schemaChangeFreezes = 85
 
 func init() {
 	if len(migrations) != schemaChangeFreezes-1 {
-		panic("migration 84 must follow migrations 1 to 83")
+		panic("migration 85 must follow migrations 1 to 84")
 	}
 	migrations = append(migrations, changeFreezesMigration)
 }
 
-// 84: change_freezes holds each freeze: the Environment it is for ("" for every Environment), when it starts and ends (Unix
+// 85: change_freezes holds each freeze: the Environment it is for ("" for every Environment), when it starts and ends (Unix
 // milliseconds), and why.
 //
 //	Compatibility: additive: a new table, ignored by an older server.

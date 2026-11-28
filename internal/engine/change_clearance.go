@@ -595,7 +595,7 @@ func (e *Engine) OverdueReviews() ([]store.Change, error) {
 
 // openConflicts lists the other changes still going on to the same service in the same Environment.
 func (c *cmd) openConflicts(ch *store.Change, env Environment) ([]store.Change, error) {
-	open, err := c.e.Changes().List(c.e.scope0(), store.ChangeFilter{Environment: env.Name, Open: true, Limit: 50})
+	open, err := c.e.Changes().List(c.e.scope0(), store.ChangeListFilter{Environment: env.Name, Open: true, Limit: 50})
 	if err != nil {
 		return nil, err
 	}
@@ -665,7 +665,7 @@ func (e *Engine) changeApprovals() []Approval {
 	var out []Approval
 	pol, perr := e.changePolicy()
 	for _, state := range []string{store.ChangeAwaitingClearance, store.ChangeAwaitingCAB} {
-		list, err := cs.List(sc, store.ChangeFilter{State: state, Limit: 200})
+		list, err := cs.List(sc, store.ChangeListFilter{State: state, Limit: 200})
 		if err != nil {
 			e.log.Error("listing the changes waiting for a Clearance", "err", err)
 			return out

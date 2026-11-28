@@ -1,19 +1,19 @@
 package engine
 
-// Schema 81: change records (docs/guide/changes.md). Every Launch to an Environment that asks for one makes a change
+// Schema 82: change records (docs/guide/changes.md). Every Launch to an Environment that asks for one makes a change
 // record: what was launched, why, by whom, the evidence, and how it went.
 
 // schemaChanges is the schema that brought it.
-const schemaChanges = 81
+const schemaChanges = 82
 
 func init() {
 	if len(migrations) != schemaChanges-1 {
-		panic("migration 81 must follow migrations 1 to 80")
+		panic("migration 82 must follow migrations 1 to 81")
 	}
 	migrations = append(migrations, changesMigration)
 }
 
-// 81: changes holds one record per change, with its type, risk, state, who and what, the evidence as JSON and the
+// 82: changes holds one record per change, with its type, risk, state, who and what, the evidence as JSON and the
 // result; change_events is its timeline. The links of inventory_changes (the number a CMDB or a person gave a
 // change) are copied into changes, in the state recorded, so that the one table answers for both; the old table stays
 // where it is, unread, so that an older server still works.

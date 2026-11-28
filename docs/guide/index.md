@@ -19,6 +19,7 @@ key and setting see the [reference](../reference/index.md).
 | [Variables at levels](variables.md) | A variable set at a level, overridden by a nearer one, locked from above, and how a pipeline takes it |
 | [The built-in artifacts (registry)](registry.md) | Images and Helm charts stored in Launchway: who may push and pull, run credentials, quotas, retention, collection |
 | [Switches (feature toggles)](feature-toggles.md) | Toggles per environment with rules and percentages, safeguards, history and revert, SDK keys, the toggles file |
+| [Configuration and feature toggles](configuration-and-toggles.md) | Typed settings per application and environment, a Clearance for an advance and none for a retreat, delivery to Kubernetes, machines and functions, drift, and OpenFeature (OFREP and flagd) for any SDK |
 | [Toggle SDKs](toggles-sdks.md) | Reading toggles from Go and TypeScript, offline use, OpenFeature |
 | [Build caches](build-caches.md) | Keeping dependencies between runs, keys, who can read and write what, limits |
 | [Where artifacts are kept](../artifacts.md) | The database, filesystem and S3 stores, measurements, moving between them |

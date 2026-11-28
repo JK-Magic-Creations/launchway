@@ -19,6 +19,7 @@ type wallState struct {
 	config    *store.Config
 	variables *store.Variables
 	keys      *store.Keys
+	appconfig *store.AppConfig
 }
 
 // dbxConn lets the store run on the engine's database handle, so its
@@ -53,7 +54,7 @@ func (e *Engine) openWall(multi bool) error {
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
 	keys.Schema = func() int { return e.schema }
-	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys}
+	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys, appconfig: store.NewAppConfig(env)}
 	if !multi {
 		return nil
 	}

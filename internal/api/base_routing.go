@@ -72,6 +72,9 @@ func baseAware(pattern string) bool {
 		return true
 	case path == "/api/v1/config" || strings.HasPrefix(path, "/api/v1/config/"):
 		return true
+	case strings.HasPrefix(path, "/api/v1/projects/{name}/applications/{service}/config"), strings.HasPrefix(path, "/api/v1/projects/{name}/config-changes"),
+		strings.HasPrefix(path, "/ofrep/"), path == "/flagd/v1/flags":
+		return true // application configuration (schema 81) is kept per Organization; its toggles are not, and are not served in another Organization
 	case path == "/api/v1/variables" || strings.HasPrefix(path, "/api/v1/variables/"), path == "/api/v1/projects/{name}/variables":
 		return true
 	}

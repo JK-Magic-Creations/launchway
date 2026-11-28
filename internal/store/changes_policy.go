@@ -139,14 +139,14 @@ func (s *Changes) Approvals(sc Scope, changeID string) ([]Approval, error) {
 func (s *Changes) OverdueReviews(sc Scope, before int64) ([]Change, error) {
 	out := []Change{}
 	err := s.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+changeCols+` FROM changes WHERE base_id = ? AND change_type = 'emergency' AND receipt = 0 AND reviewed_at = 0 AND created_at < ?
+		rows, err := q.Query(`SELECT `+changeRecordCols+` FROM changes WHERE base_id = ? AND change_type = 'emergency' AND receipt = 0 AND reviewed_at = 0 AND created_at < ?
 			ORDER BY created_at, id`, q.Base(), before)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			c, err := scanChange(rows)
+			c, err := scanChangeRecord(rows)
 			if err != nil {
 				return err
 			}

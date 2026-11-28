@@ -165,8 +165,8 @@ type ChangeEvent struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// ChangeFilter narrows a list of changes; empty fields do not.
-type ChangeFilter struct {
+// ChangeListFilter narrows a list of changes; empty fields do not.
+type ChangeListFilter struct {
 	Project      string
 	Repositories []string // only changes of these Repositories (nil: any)
 	Environment  string
@@ -183,12 +183,12 @@ type Changes struct{ env *Env }
 // NewChanges returns the change store on the environment.
 func NewChanges(env *Env) *Changes { return &Changes{env: env} }
 
-const changeCols = `id, external_id, provider, project, repository, component_id, environment, service, tier, run_id, run_number, step_id, deployment_id,
+const changeRecordCols = `id, external_id, provider, project, repository, component_id, environment, service, tier, run_id, run_number, step_id, deployment_id,
 	version, previous_version, commit_sha, branch, summary, why, change_type, mode, receipt, state, risk_score, risk_level, risk_reasons,
 	starter, authors, approved_by, evidence, back_out, result, result_detail, rollback_run, source, created_by, created_at, updated_at, closed_at,
 	emergency_reason, emergency_by, reviewed_by, reviewed_at, review_note, template, needed`
 
-func scanChange(r Row) (Change, error) {
+func scanChangeRecord(r Row) (Change, error) {
 	var c Change
 	var receipt int
 	var reasons, authors, evidence string
@@ -268,15 +268,15 @@ func (s *Changes) Insert(sc Scope, c Change) (bool, error) {
 	inserted := false
 	err := s.env.Do(sc, true, func(q *Q) error {
 		var err error
-		inserted, err = insertChange(q, q.Base(), c)
+		inserted, err = insertChangeRecord(q, q.Base(), c)
 		return err
 	})
 	return inserted, err
 }
 
-func insertChange(q Querier, base string, c Change) (bool, error) {
+func insertChangeRecord(q Querier, base string, c Change) (bool, error) {
 	c.defaults()
-	res, err := q.Exec(`INSERT INTO changes(base_id, `+changeCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	res, err := q.Exec(`INSERT INTO changes(base_id, `+changeRecordCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT (base_id, id) DO NOTHING`,
 		base, c.ID, c.ExternalID, c.Provider, c.Project, c.Repository, c.ComponentID, c.Environment, c.Service, c.Tier, c.RunID, c.RunNumber, c.StepID,
 		c.DeploymentID, c.Version, c.PreviousVersion, c.CommitSHA, c.Branch, c.Summary, c.Why, c.Type, c.Mode, b2i(c.Receipt), c.State,
@@ -310,7 +310,7 @@ func (s *Changes) InsertIn(sc Scope, tx Querier, c Change) (bool, error) {
 	if err := s.bind(sc, tx); err != nil {
 		return false, err
 	}
-	return insertChange(tx, string(sc.id), c)
+	return insertChangeRecord(tx, string(sc.id), c)
 }
 
 // SetStateIn moves a change to a state in the caller's transaction, if it is in one of the states from.
@@ -358,7 +358,7 @@ func one(sc Scope, s *Changes, what, query string, args ...any) (Change, error) 
 	var c Change
 	err := s.env.Do(sc, false, func(q *Q) error {
 		var err error
-		c, err = scanChange(q.QueryRow(query, append([]any{q.Base()}, args...)...))
+		c, err = scanChangeRecord(q.QueryRow(query, append([]any{q.Base()}, args...)...))
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound(what)
 		}
@@ -369,23 +369,23 @@ func one(sc Scope, s *Changes, what, query string, args ...any) (Change, error) 
 
 // Get returns one change.
 func (s *Changes) Get(sc Scope, id string) (Change, error) {
-	return one(sc, s, "change "+id, `SELECT `+changeCols+` FROM changes WHERE base_id = ? AND id = ?`, id)
+	return one(sc, s, "change "+id, `SELECT `+changeRecordCols+` FROM changes WHERE base_id = ? AND id = ?`, id)
 }
 
 // ForStep returns the change a deploy step of a run made, or ErrNotFound.
 func (s *Changes) ForStep(sc Scope, runID, stepID string) (Change, error) {
-	return one(sc, s, "change for "+runID+"/"+stepID, `SELECT `+changeCols+` FROM changes WHERE base_id = ? AND run_id = ? AND step_id = ? AND source = 'launch'
+	return one(sc, s, "change for "+runID+"/"+stepID, `SELECT `+changeRecordCols+` FROM changes WHERE base_id = ? AND run_id = ? AND step_id = ? AND source = 'launch'
 		ORDER BY created_at DESC, id LIMIT 1`, runID, stepID)
 }
 
 // ForDeployment returns the change a deployment belongs to, or ErrNotFound.
 func (s *Changes) ForDeployment(sc Scope, deploymentID string) (Change, error) {
-	return one(sc, s, "change for "+deploymentID, `SELECT `+changeCols+` FROM changes WHERE base_id = ? AND deployment_id = ?
+	return one(sc, s, "change for "+deploymentID, `SELECT `+changeRecordCols+` FROM changes WHERE base_id = ? AND deployment_id = ?
 		ORDER BY created_at DESC, id LIMIT 1`, deploymentID)
 }
 
 // List lists changes, newest first.
-func (s *Changes) List(sc Scope, f ChangeFilter) ([]Change, error) {
+func (s *Changes) List(sc Scope, f ChangeListFilter) ([]Change, error) {
 	out := []Change{}
 	err := s.env.Do(sc, false, func(q *Q) error {
 		where, args := []string{}, []any{q.Base()}
@@ -425,13 +425,13 @@ func (s *Changes) List(sc Scope, f ChangeFilter) ([]Change, error) {
 		if len(where) > 0 {
 			extra = " AND " + strings.Join(where, " AND ")
 		}
-		rows, err := q.Query(`SELECT `+changeCols+` FROM changes WHERE base_id = ?`+extra+` ORDER BY created_at DESC, id LIMIT `+itoa(limit), args...)
+		rows, err := q.Query(`SELECT `+changeRecordCols+` FROM changes WHERE base_id = ?`+extra+` ORDER BY created_at DESC, id LIMIT `+itoa(limit), args...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			c, err := scanChange(rows)
+			c, err := scanChangeRecord(rows)
 			if err != nil {
 				return err
 			}
@@ -447,7 +447,7 @@ func (s *Changes) List(sc Scope, f ChangeFilter) ([]Change, error) {
 func (s *Changes) Update(sc Scope, id string, at int64, fn func(c *Change) error) (Change, error) {
 	var out Change
 	err := s.env.Do(sc, true, func(q *Q) error {
-		c, err := scanChange(q.QueryRow(`SELECT `+changeCols+` FROM changes WHERE base_id = ? AND id = ?`, q.Base(), id))
+		c, err := scanChangeRecord(q.QueryRow(`SELECT `+changeRecordCols+` FROM changes WHERE base_id = ? AND id = ?`, q.Base(), id))
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound("change " + id)
 		}

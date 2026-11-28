@@ -45,7 +45,7 @@ func (s *Server) mayReadChange(r *http.Request, c store.Change) bool {
 // the list; from and to (milliseconds) bound when they were made.
 func (s *Server) changesList(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := store.ChangeFilter{Project: q.Get("project"), Environment: q.Get("environment"), State: q.Get("state"),
+	f := store.ChangeListFilter{Project: q.Get("project"), Environment: q.Get("environment"), State: q.Get("state"),
 		Open: q.Get("open") == "1" || q.Get("open") == "true"}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
 	f.Since, _ = strconv.ParseInt(q.Get("from"), 10, 64)

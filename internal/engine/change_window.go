@@ -127,7 +127,7 @@ func (e *Engine) openHolds() {
 		return
 	}
 	holdsChecked.Store(e, now.UnixMilli())
-	list, err := e.Changes().List(e.scope0(), store.ChangeFilter{State: store.ChangeScheduled, Limit: 500})
+	list, err := e.Changes().List(e.scope0(), store.ChangeListFilter{State: store.ChangeScheduled, Limit: 500})
 	if err != nil {
 		e.log.Error("looking for held Launches", "err", err)
 		return

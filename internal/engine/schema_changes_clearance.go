@@ -1,20 +1,20 @@
 package engine
 
-// Schema 82: risk, types and Clearance for change records (docs/guide/changes.md). A change gets a score, a type, who must
+// Schema 83: risk, types and Clearance for change records (docs/guide/changes.md). A change gets a score, a type, who must
 // clear it and, for an emergency, its reason and its review. The Organization's change policy, the standard changes read
 // from Git and the Clearances given are kept in tables of their own.
 
 // schemaChangeClearance is the schema that brought it.
-const schemaChangeClearance = 82
+const schemaChangeClearance = 83
 
 func init() {
 	if len(migrations) != schemaChangeClearance-1 {
-		panic("migration 82 must follow migrations 1 to 81")
+		panic("migration 83 must follow migrations 1 to 82")
 	}
 	migrations = append(migrations, changeClearanceMigration)
 }
 
-// 82: changes gets the reason of an emergency, who declared it, its review, the standard change that matched and how many Clearances it
+// 83: changes gets the reason of an emergency, who declared it, its review, the standard change that matched and how many Clearances it
 // needs; risk_policies holds an Organization's change policy as JSON (its risk rules, thresholds and who clears); change_templates
 // holds the standard changes last read from Git; change_approvals holds each Clearance given or refused, one per person.
 //

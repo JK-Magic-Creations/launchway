@@ -179,6 +179,7 @@ func setupAuth(t *testing.T, o envOpts) *authEnv {
 	s.Settings = testSettings(t, eng)
 	s.Variables = testVariables(eng)
 	s.Toggles = testToggles(eng)
+	s.Config = testConfig(eng, s.Toggles)
 	redirect := o.redirectURL
 	if redirect == "" {
 		redirect = "http://" + srv.Listener.Addr().String() + "/auth/callback"

@@ -70,7 +70,7 @@ func (s *Server) changeCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc, cs := s.requestScope(r), s.Engine.Changes()
-	f := store.ChangeFilter{Project: q.Get("project"), Environment: q.Get("environment"), Repositories: only, Since: from, Until: to, Limit: 500}
+	f := store.ChangeListFilter{Project: q.Get("project"), Environment: q.Get("environment"), Repositories: only, Since: from, Until: to, Limit: 500}
 	inSpan, err := cs.List(sc, f)
 	if err != nil {
 		s.fail(w, err)

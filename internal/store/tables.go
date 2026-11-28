@@ -91,7 +91,7 @@ var Tables = []Table{
 	{Name: "inventory_changes", Class: Scoped},
 	{Name: "inventory_incidents", Class: Scoped},
 
-	// Base: change records (schema 81 on).
+	// Base: change records (schema 82 on).
 	{Name: "changes", Class: Scoped},
 	{Name: "change_events", Class: Scoped},
 	{Name: "risk_policies", Class: Scoped},
@@ -101,6 +101,12 @@ var Tables = []Table{
 	{Name: "incidents", Class: Scoped},
 	{Name: "incident_events", Class: Scoped},
 	{Name: "incident_changes", Class: Scoped},
+	// Base: application configuration (schema 81).
+	{Name: "appcfg_defs", Class: Scoped},
+	{Name: "appcfg_layers", Class: Scoped},
+	{Name: "appcfg_changes", Class: Scoped},
+	{Name: "appcfg_keys", Class: Scoped},
+	{Name: "appcfg_deliveries", Class: Scoped},
 
 	// Pending S2: the run engine.
 	{Name: "runs", Class: Pending, Stage: "S2", Why: "project name"},
