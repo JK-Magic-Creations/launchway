@@ -75,7 +75,12 @@ type Inspect struct {
 	Debug   bool `yaml:"debug"`
 	// DebugImages are the images a debug container may use, exactly as
 	// written; none means debug containers are refused.
+	// Each must be pinned by digest (name@sha256:...), so what runs next to a
+	// production container is the image that was reviewed.
 	DebugImages []string `yaml:"debug_images"`
+	// DebugAsRoot lets a debug container run as root; by default it must
+	// not (the pod refuses an image that would).
+	DebugAsRoot bool `yaml:"debug_as_root"`
 }
 
 // Kubernetes says how to reach a target's cluster. It must say so

@@ -56,6 +56,8 @@ type DebugSpec struct {
 	Target         string // the container whose processes it shares
 	Image          string
 	Command        []string
+	// AsRoot lets the container run as root; by default it must not.
+	AsRoot bool
 }
 
 // ClientPodAccess is PodAccess through the Kubernetes API.
@@ -117,10 +119,11 @@ func (c *ClientPodAccess) Debug(ctx context.Context, d DebugSpec, sio StreamIO, 
 	}
 	name := "debug-" + rand.String(5)
 	f := false
+	nonRoot := !d.AsRoot
 	pod.Spec.EphemeralContainers = append(pod.Spec.EphemeralContainers, corev1.EphemeralContainer{
 		EphemeralContainerCommon: corev1.EphemeralContainerCommon{
-			Name: name, Image: d.Image, Command: d.Command, Stdin: true, TTY: sio.TTY, ImagePullPolicy: corev1.PullIfNotPresent,
-			SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: &f, Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
+			Name: name, Image: d.Image, Command: d.Command, Stdin: true, StdinOnce: true, TTY: sio.TTY, ImagePullPolicy: corev1.PullIfNotPresent,
+			SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: &f, RunAsNonRoot: &nonRoot, Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
 		},
 		TargetContainerName: d.Target,
 	})

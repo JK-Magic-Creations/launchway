@@ -192,8 +192,9 @@ func TestExecReadOnlyDropsTyping(t *testing.T) {
 	end := runAsync(pods, r, SessionSpec{Kind: "exec", Pod: "p", Container: "c", ReadOnly: true, Idle: 300 * time.Millisecond, Max: time.Minute})
 	r.typed("rm -rf /\n")
 	e := <-end
-	if s, _, _ := r.text(); strings.Contains(s, "rm") || !strings.Contains(e.Reason, "idle") {
-		t.Fatalf("read-only let typing through (%q) or ended with %q", s, e.Reason)
+	// Nothing typed reaches the process: its input is closed from the start, so the shell ends at once.
+	if s, _, _ := r.text(); strings.Contains(s, "rm") || e.ExitCode == nil || e.BytesIn != 0 {
+		t.Fatalf("read-only let typing through (%q) or ended with %+v", s, e)
 	}
 }
 
@@ -345,4 +346,49 @@ func TestForwardTCPAndPortCheck(t *testing.T) {
 		t.Fatal("an unknown kind ran")
 	}
 	_ = errors.New
+}
+
+func TestForwardLargeBodyArrivesInParts(t *testing.T) {
+	var got int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		b, _ := io.ReadAll(req.Body)
+		got = len(b)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	pods, r := &fakePods{dial: srv.Listener.Addr().String()}, &fakeRelay{}
+	end := runAsync(pods, r, SessionSpec{Kind: "forward", Pod: "p", Port: 80, Mode: "http", Max: time.Minute})
+	body := bytes.Repeat([]byte("x"), 150_000)
+	for i, off := 0, 0; off < len(body); i, off = i+1, off+40_000 {
+		piece := body[off:min(off+40_000, len(body))]
+		q := &HTTPReq{ID: 5, Method: "POST", Path: "/up", Part: i, More: off+40_000 < len(body), Body: base64.StdEncoding.EncodeToString(piece)}
+		r.push(InFrame{Q: q})
+	}
+	waitFor(t, "answer", func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, o := range r.out {
+			if o.B != nil && o.B.End {
+				return true
+			}
+		}
+		return false
+	})
+	if got != 150_000 {
+		t.Fatalf("the pod got %d bytes", got)
+	}
+	// A body beyond the limit is refused, and a part out of order too.
+	r.push(InFrame{Q: &HTTPReq{ID: 6, Method: "POST", Path: "/up", Part: 1, More: true, Body: "eA=="}})
+	waitFor(t, "refusal", func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, o := range r.out {
+			if o.H != nil && o.H.ID == 6 && o.H.Status == 413 {
+				return true
+			}
+		}
+		return false
+	})
+	r.push(InFrame{Close: true})
+	<-end
 }

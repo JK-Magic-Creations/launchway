@@ -50,6 +50,13 @@ type HTTPReq struct {
 	Path    string              `json:"path"` // with the query, starting with /
 	Headers map[string][]string `json:"headers,omitempty"`
 	Body    string              `json:"body,omitempty"` // base64
+	// A request with a large body comes in several frames with the same ID:
+	// Part counts from 0 and More says another follows. Headers are in
+	// the first.
+	Part int  `json:"part,omitempty"`
+	More bool `json:"more,omitempty"`
+
+	raw []byte // the body once the parts are put together
 }
 
 // HTTPHead is the start of a pod's response.
@@ -103,6 +110,7 @@ type SessionSpec struct {
 	MaxBytes                  int64 // output and input together; 0 is DefaultMaxBytes
 	// Debug
 	Image, Target string
+	AsRoot        bool
 	// Forward
 	Port int
 	Mode string // http or tcp
@@ -113,6 +121,8 @@ type SessionEnd struct {
 	Reason   string `json:"reason"`
 	ExitCode *int   `json:"exit_code,omitempty"`
 	Bytes    int64  `json:"bytes"`
+	BytesIn  int64  `json:"bytes_in"`  // what the person sent
+	BytesOut int64  `json:"bytes_out"` // what the pod sent back
 }
 
 type runningSession struct {
@@ -121,6 +131,7 @@ type runningSession struct {
 	relay  Relay
 	cancel context.CancelCauseFunc
 	bytes  atomic.Int64
+	in     atomic.Int64 // of bytes, what came from the person
 	lastIn atomic.Int64 // Unix ns of the last input or traffic
 	sendMu sync.Mutex
 }
@@ -137,7 +148,12 @@ func (s *runningSession) send(f OutFrame) {
 	}
 }
 
-func (s *runningSession) count(n int) bool {
+// count adds what a session carries to its total and says whether it is
+// still within its limit; fromPerson says the bytes came from the person.
+func (s *runningSession) count(n int, fromPerson bool) bool {
+	if fromPerson {
+		s.in.Add(int64(n))
+	}
 	max := s.spec.MaxBytes
 	if max <= 0 {
 		max = DefaultMaxBytes
@@ -177,7 +193,7 @@ func newOutWriter(s *runningSession) *outWriter {
 }
 
 func (w *outWriter) Write(p []byte) (int, error) {
-	if !w.s.count(len(p)) {
+	if !w.s.count(len(p), false) {
 		return 0, errors.New("the session's byte limit was reached")
 	}
 	w.mu.Lock()
@@ -228,7 +244,7 @@ func RunSession(ctx context.Context, pa PodAccess, relay Relay, spec SessionSpec
 	default:
 		err = fmt.Errorf("unknown session kind %q", spec.Kind)
 	}
-	end := SessionEnd{Bytes: s.bytes.Load(), ExitCode: code, Reason: "the process ended"}
+	end := SessionEnd{Bytes: s.bytes.Load(), BytesIn: s.in.Load(), BytesOut: s.bytes.Load() - s.in.Load(), ExitCode: code, Reason: "the process ended"}
 	if spec.Kind == "forward" {
 		end.Reason = "the forward ended"
 	}
@@ -318,19 +334,22 @@ func (s *runningSession) runProcess(ctx context.Context) (*int, error) {
 			return // watching only: typing is dropped
 		}
 		b, err := base64.StdEncoding.DecodeString(in.I)
-		if err != nil || !s.count(len(b)) {
+		if err != nil || !s.count(len(b), true) {
 			return
 		}
 		_, _ = stdinW.Write(b)
 	})
 	go func() { <-ctx.Done(); _ = stdinW.Close() }()
+	if spec.ReadOnly {
+		_ = stdinW.Close() // a read-only session never has anything to read from: nothing typed can reach the process
+	}
 	sio := StreamIO{Stdin: stdinR, Stdout: out, TTY: spec.TTY, Resize: resize}
 	if !spec.TTY {
 		sio.Stderr = out
 	}
 	var err error
 	if spec.Kind == "debug" {
-		err = s.pa.Debug(ctx, DebugSpec{Namespace: spec.Namespace, Pod: spec.Pod, Target: spec.Target, Image: spec.Image, Command: spec.Command}, sio, func(name string) { s.send(OutFrame{C: name}) })
+		err = s.pa.Debug(ctx, DebugSpec{Namespace: spec.Namespace, Pod: spec.Pod, Target: spec.Target, Image: spec.Image, Command: spec.Command, AsRoot: spec.AsRoot}, sio, func(name string) { s.send(OutFrame{C: name}) })
 	} else {
 		err = s.pa.Exec(ctx, spec.Namespace, spec.Pod, spec.Container, spec.Command, sio)
 	}
@@ -370,12 +389,20 @@ func (s *runningSession) runForward(ctx context.Context) error {
 		return s.runTCP(ctx)
 	}
 	sem := make(chan struct{}, httpConcurrency)
+	parts := map[int64]*HTTPReq{}
 	s.watch(ctx, func(in InFrame) {
 		if in.Q == nil {
 			return
 		}
 		s.touch()
-		q := *in.Q
+		q, ok := assemble(parts, *in.Q)
+		if !ok {
+			if q.ID != 0 {
+				s.send(OutFrame{H: &HTTPHead{ID: q.ID, Status: http.StatusRequestEntityTooLarge}, E: "the request is not valid or too large"})
+				s.send(OutFrame{B: &HTTPBody{ID: q.ID, End: true}})
+			}
+			return
+		}
 		select {
 		case sem <- struct{}{}:
 			go func() { defer func() { <-sem }(); s.serveHTTP(ctx, q) }()
@@ -386,6 +413,42 @@ func (s *runningSession) runForward(ctx context.Context) error {
 	})
 	<-ctx.Done()
 	return nil
+}
+
+// assemble puts the parts of a request together. It returns the request and
+// true once it is whole; ok false with an ID says it was refused.
+func assemble(pending map[int64]*HTTPReq, q HTTPReq) (HTTPReq, bool) {
+	if !q.More && q.Part == 0 {
+		return q, true
+	}
+	cur := pending[q.ID]
+	if q.Part == 0 {
+		if len(pending) >= httpConcurrency*2 {
+			return HTTPReq{ID: q.ID}, false
+		}
+		cur = &q
+		pending[q.ID] = cur
+	} else if cur == nil || q.Part != cur.Part+1 {
+		delete(pending, q.ID)
+		return HTTPReq{ID: q.ID}, false
+	}
+	piece, err := base64.StdEncoding.DecodeString(q.Body)
+	if q.Part == 0 {
+		piece, err = base64.StdEncoding.DecodeString(cur.Body)
+		cur.Body = ""
+	}
+	if err != nil || len(cur.raw)+len(piece) > MaxHTTPRequest {
+		delete(pending, q.ID)
+		return HTTPReq{ID: q.ID}, false
+	}
+	cur.raw = append(cur.raw, piece...)
+	cur.Part = q.Part
+	if q.More {
+		return HTTPReq{}, false
+	}
+	delete(pending, q.ID)
+	cur.More = false
+	return *cur, true
 }
 
 // MaxForwardConns bounds the connections one tcp forward carries at once.
@@ -432,7 +495,7 @@ func (s *runningSession) runTCP(ctx context.Context) error {
 				if k > 0 {
 					s.touch()
 					out.flush() // keep the order of frames of different connections
-					if !s.count(k) {
+					if !s.count(k, false) {
 						return
 					}
 					s.send(OutFrame{O: base64.StdEncoding.EncodeToString(buf[:k]), N: n})
@@ -463,7 +526,7 @@ func (s *runningSession) runTCP(ctx context.Context) error {
 			return
 		}
 		b, err := base64.StdEncoding.DecodeString(in.I)
-		if err != nil || !s.count(len(b)) {
+		if err != nil || !s.count(len(b), true) {
 			return
 		}
 		if c := open(in.N); c != nil {
@@ -493,13 +556,16 @@ func (s *runningSession) serveHTTP(ctx context.Context, q HTTPReq) {
 		return
 	}
 	var body io.Reader
-	if q.Body != "" {
+	if q.Body != "" || q.raw != nil {
 		b, err := base64.StdEncoding.DecodeString(q.Body)
+		if q.raw != nil {
+			b, err = q.raw, nil
+		}
 		if err != nil || len(b) > MaxHTTPRequest {
 			fail(http.StatusBadRequest, "the request body is not valid or too large")
 			return
 		}
-		if !s.count(len(b)) {
+		if !s.count(len(b), true) {
 			return
 		}
 		body = strings.NewReader(string(b))
@@ -544,7 +610,7 @@ func (s *runningSession) serveHTTP(ctx context.Context, q HTTPReq) {
 		n, rerr := io.ReadFull(resp.Body, buf)
 		if n > 0 {
 			total += n
-			if total > MaxHTTPBody || !s.count(n) {
+			if total > MaxHTTPBody || !s.count(n, false) {
 				s.send(OutFrame{B: &HTTPBody{ID: q.ID, End: true, Truncated: true}})
 				return
 			}

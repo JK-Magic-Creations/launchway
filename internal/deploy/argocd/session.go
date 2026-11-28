@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/deploy/inspect"
@@ -85,7 +86,7 @@ func (a *Agent) Session(ctx context.Context, j *engine.InspectJob, relay inspect
 	if err != nil {
 		return "", err
 	}
-	spec, err := sessionSpec(j.Kind, req, pod, t.Inspect.DebugImages)
+	spec, err := sessionSpec(j.Kind, req, pod, t.Inspect.DebugImages, t.Inspect.DebugAsRoot)
 	if err != nil {
 		return "", err
 	}
@@ -99,9 +100,15 @@ func (a *Agent) Session(ctx context.Context, j *engine.InspectJob, relay inspect
 }
 
 // sessionSpec checks a request against the pod and the Airfield's limits.
-func sessionSpec(kind string, req SessionRequest, pod *inspect.Node, images []string) (inspect.SessionSpec, error) {
+func sessionSpec(kind string, req SessionRequest, pod *inspect.Node, images []string, asRoot bool) (inspect.SessionSpec, error) {
 	spec := inspect.SessionSpec{Kind: kind, Namespace: pod.Namespace, Pod: pod.Name, TTY: req.TTY, ReadOnly: req.ReadOnly, Cols: req.Cols, Rows: req.Rows,
 		Idle: time.Duration(req.IdleSeconds) * time.Second, Max: time.Duration(req.MaxSeconds) * time.Second, MaxBytes: req.MaxBytes}
+	if req.ReadOnly && (len(req.Command) > 0 || kind == engine.InspectDebug) {
+		// A command can do anything on its own, typed input or none: watching
+		// only means the default shell with nothing to read, never a command
+		// and never a debug container.
+		return spec, errors.New("a read-only session runs the default shell only: no command, no debug container")
+	}
 	if len(req.Command) > maxCommandArgs {
 		return spec, fmt.Errorf("a command has at most %d words", maxCommandArgs)
 	}
@@ -144,7 +151,10 @@ func sessionSpec(kind string, req SessionRequest, pod *inspect.Node, images []st
 		if !slices.Contains(images, req.Image) {
 			return spec, fmt.Errorf("the image %q is not one this Airfield allows for debug containers", req.Image)
 		}
-		spec.Image = req.Image
+		if !strings.Contains(req.Image, "@sha256:") {
+			return spec, fmt.Errorf("the image %q is not pinned by digest (name@sha256:...): pin it in inspect.debug_images", req.Image)
+		}
+		spec.Image, spec.AsRoot = req.Image, asRoot
 	case engine.InspectForward:
 		spec.Port, spec.Mode = req.Port, req.Mode
 		if spec.Mode == "" {
