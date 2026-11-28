@@ -13,6 +13,8 @@ import (
 type dashboardIn struct {
 	Action  string          `json:"action,omitempty" jsonschema:"get (default), widgets, set, reset, get_role, set_role, reset_role; shared, share, unshare, use, unfollow (layouts shared with a Project); custom_list, custom_create, custom_update, custom_delete, custom_data (custom widgets)"`
 	Project string          `json:"project,omitempty" jsonschema:"for shared, share, unshare and use: the Project whose shared layout it is"`
+	Scope   string          `json:"scope,omitempty" jsonschema:"a level below Home (project, application, environment, repository or pipeline) for get, set, reset, widgets, get_role, set_role and reset_role"`
+	ScopeID string          `json:"scope_id,omitempty" jsonschema:"with scope: what the layout is for, such as web or web/prod"`
 	Mode    string          `json:"mode,omitempty" jsonschema:"for use: adopt (a copy of your own) or follow (kept in sync until you arrange your own)"`
 	Name    string          `json:"name,omitempty" jsonschema:"for share: what the shared layout is called"`
 	ID      string          `json:"id,omitempty" jsonschema:"for custom_update, custom_delete and custom_data: the id of the custom widget (x-...)"`
@@ -34,25 +36,33 @@ func addDashboardTool(srv *mcp.Server, c *mcpCall) {
 func dashboard(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in dashboardIn) (dashboardOut, error) {
 	var method, path string
 	var body any
-	q := ""
+	q, sc := "", ""
 	if in.Role != "" {
 		q = "?role=" + url.QueryEscape(in.Role)
+	}
+	if in.Scope != "" {
+		sc = "scope=" + url.QueryEscape(in.Scope) + "&id=" + url.QueryEscape(in.ScopeID)
+		if q == "" {
+			q = "?" + sc
+		} else {
+			q += "&" + sc
+		}
 	}
 	switch in.Action {
 	case "", "get":
 		method, path = http.MethodGet, "/api/v1/me/dashboard"+q
 	case "widgets":
-		method, path = http.MethodGet, "/api/v1/dashboard/widgets"
+		method, path = http.MethodGet, "/api/v1/dashboard/widgets"+scopeQuery(in.Scope)
 	case "set":
 		method, path, body = http.MethodPut, "/api/v1/me/dashboard"+q, in.Layout
 	case "reset":
 		method, path = http.MethodDelete, "/api/v1/me/dashboard"+q
 	case "get_role":
-		method, path = http.MethodGet, "/api/v1/dashboards/roles/"+url.PathEscape(in.Role)
+		method, path = http.MethodGet, "/api/v1/dashboards/roles/"+url.PathEscape(in.Role)+scopeQuery(in.Scope)
 	case "set_role":
-		method, path, body = http.MethodPut, "/api/v1/dashboards/roles/"+url.PathEscape(in.Role), in.Layout
+		method, path, body = http.MethodPut, "/api/v1/dashboards/roles/"+url.PathEscape(in.Role)+scopeQuery(in.Scope), in.Layout
 	case "reset_role":
-		method, path = http.MethodDelete, "/api/v1/dashboards/roles/"+url.PathEscape(in.Role)
+		method, path = http.MethodDelete, "/api/v1/dashboards/roles/"+url.PathEscape(in.Role)+scopeQuery(in.Scope)
 	case "shared":
 		method, path = http.MethodGet, "/api/v1/projects/"+url.PathEscape(in.Project)+"/dashboard"
 	case "share":
@@ -85,4 +95,11 @@ func dashboard(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in dashb
 		return dashboardOut{}, err
 	}
 	return dashboardOut{Result: out}, nil
+}
+
+func scopeQuery(scope string) string {
+	if scope == "" {
+		return ""
+	}
+	return "?scope=" + url.QueryEscape(scope)
 }

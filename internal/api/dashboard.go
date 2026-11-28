@@ -52,7 +52,10 @@ type WidgetDef struct {
 	Multiple bool `json:"multiple,omitempty"`
 	// Views are the views the widget may be drawn in besides its own, and Filters the filters a layout item may set
 	// (settings view, filter_project, filter_branch): a shipped widget is customized, not forked.
-	Views   []string `json:"views,omitempty"`
+	Views []string `json:"views,omitempty"`
+	// Levels are the levels the widget supports: home, project, application, environment, repository, pipeline (see
+	// dashboard_scope.go). A widget with none is for Home only. At a narrower level it shows more detail.
+	Levels  []string `json:"levels,omitempty"`
 	Filters []string `json:"filters,omitempty"`
 	// Custom is the definition of a custom widget (see dashboard_custom.go); nil for a shipped one.
 	Custom *CustomWidget `json:"custom,omitempty"`
@@ -62,22 +65,22 @@ var allScopes = []string{scopeMine, scopeProjects, scopeAll}
 
 // DashboardCatalog lists the widgets, in the order the catalog panel shows them.
 var DashboardCatalog = withSettings([]WidgetDef{
-	{ID: "needs", View: "list", Title: "Needs you", Summary: "What waits on a decision or has failed, one action each.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project"}},
+	{ID: "needs", View: "list", Title: "Needs you", Summary: "What waits on a decision or has failed, one action each.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project"}, Levels: []string{"home", "project"}},
 	{ID: "clearances", View: "number", Title: "{Clearances} waiting on me", Summary: "{Clearances} that wait on this person.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/approvals"},
-	{ID: "running", View: "list", Title: "{Runs} in the air", Summary: "{Runs} that are running or waiting, with their progress.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}},
-	{ID: "failed", View: "list", Title: "Failed {runs}", Summary: "{Runs} that failed and are not being retried.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/runs", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}},
-	{ID: "changes", View: "line-of-changes", Title: "Changes on their way", Summary: "The three most relevant changes: waiting on me, then failed, then furthest along.", Sizes: []string{"l"}, Scopes: allScopes, Source: "GET /api/v1/launch-lines"},
-	{ID: "launches", View: "list", Title: "Latest {Deploys}", Summary: "The latest {Deploys}, each with its {environment} and version, and a way back where one is offered.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/deployments", Views: []string{"list", "number"}, Filters: []string{"project"}},
-	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "The four DORA measures: {deploys} frequency, lead time for changes, change failure rate and time to restore, each with its rating and its trend against the period before.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights", Filters: []string{"project"}},
+	{ID: "running", View: "list", Title: "{Runs} in the air", Summary: "{Runs} that are running or waiting, with their progress.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
+	{ID: "failed", View: "list", Title: "Failed {runs}", Summary: "{Runs} that failed and are not being retried.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/runs", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
+	{ID: "changes", View: "line-of-changes", Title: "Changes on their way", Summary: "The three most relevant changes: waiting on me, then failed, then furthest along.", Sizes: []string{"l"}, Scopes: allScopes, Source: "GET /api/v1/launch-lines", Levels: []string{"home", "project", "application", "repository", "pipeline"}},
+	{ID: "launches", View: "list", Title: "Latest {Deploys}", Summary: "The latest {Deploys}, each with its {environment} and version, and a way back where one is offered.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/deployments", Views: []string{"list", "number"}, Filters: []string{"project"}, Levels: []string{"home", "project", "application", "environment"}},
+	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "The four DORA measures: {deploys} frequency, lead time for changes, change failure rate and time to restore, each with its rating and its trend against the period before.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights", Filters: []string{"project"}, Levels: []string{"home", "project", "application", "environment"}},
 	{ID: "projects", View: "table", Title: "My {units}", Summary: "The {units} of {projects} with their health.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Tall: true},
 	{ID: "security", View: "number", Title: "Security findings", Summary: "Findings of the latest run of each pipeline, by severity.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/projects"},
 	{ID: "queue", View: "number", Title: "{Queue} and {runners}", Summary: "{Runs} waiting for a {runner}, and how busy the {runners} are.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/runners"},
 	{ID: "prs", View: "list", Title: "Open pull requests", Summary: "Pull requests that wait on this person.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/pulls/inbox"},
-	{ID: "activity", View: "list", Title: "Recent activity", Summary: "{Runs} that finished lately.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}},
+	{ID: "activity", View: "list", Title: "Recent activity", Summary: "{Runs} that finished lately.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
 	{ID: "work", View: "list", Title: "My work items", Summary: "Your open work items, the unread entries of your work inbox, and what agents did for you.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/work/home"},
-	{ID: "note", View: "text", Title: "Note", Summary: "Text with links, for example a team's runbook. Written in Markdown; only safe formatting is shown.", Sizes: []string{"s", "m", "l"}, Source: "its own settings", Multiple: true,
+	{ID: "note", View: "text", Title: "Note", Summary: "Text with links, for example a team's runbook. Written in Markdown; only safe formatting is shown.", Sizes: []string{"s", "m", "l"}, Source: "its own settings", Multiple: true, Levels: []string{"home", "project", "application", "environment", "repository", "pipeline"},
 		Settings: textSettings("title", "Title", "line", 80, "text", "Text", "textarea", 4000)},
-	{ID: "pinned", View: "link", Title: "Pinned", Summary: "A link to a filtered list or any view of a page, kept on Home.", Sizes: []string{"s", "m"}, Source: "its own settings", Multiple: true,
+	{ID: "pinned", View: "link", Title: "Pinned", Summary: "A link to a filtered list or any view of a page, kept on Home.", Sizes: []string{"s", "m"}, Source: "its own settings", Multiple: true, Levels: []string{"home", "project", "application", "environment", "repository", "pipeline"},
 		Settings: textSettings("title", "Title", "line", 80, "href", "Address on this server, such as /pipelines?result=bad", "address", 300)},
 	{ID: "project", View: "list", Title: "One {project}", Summary: "The status of a single {project}: its latest result, what runs, what needs a look.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/home", Multiple: true,
 		Settings: textSettings("project", "{Project}", "project", 100)},
@@ -343,8 +346,18 @@ func (s *Server) dashboardWidgets(w http.ResponseWriter, r *http.Request) {
 	for _, d := range DashboardRoles {
 		roles = append(roles, map[string]string{"id": d.ID, "title": d.Title})
 	}
-	widgets := append([]WidgetDef{}, DashboardCatalog...)
-	for _, c := range s.visibleCustom(identityFrom(r)) { // custom widgets are entries of the catalog too
+	level := r.URL.Query().Get("scope")
+	if level != "" && !slices.Contains(dashLevels, level) {
+		writeErr(w, http.StatusBadRequest, "the scope is one of "+strings.Join(dashLevels, ", "))
+		return
+	}
+	widgets := []WidgetDef{}
+	for _, d := range DashboardCatalog {
+		if level == "" || supportsLevel(&d, level) {
+			widgets = append(widgets, d)
+		}
+	}
+	for _, c := range s.visibleCustom(identityFrom(r)) { // custom widgets are entries of the catalog too, at every level
 		widgets = append(widgets, customDef(c))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"widgets": widgets, "roles": roles, "max_widgets": maxDashboardWidgets})
@@ -411,10 +424,22 @@ func (s *Server) dashboardAnswer(w http.ResponseWriter, id *identity, role strin
 }
 
 func (s *Server) myDashboardGet(w http.ResponseWriter, r *http.Request) {
+	if c, ok := s.readScope(w, r, identityFrom(r), true); !ok {
+		return
+	} else if !c.home() {
+		s.scopedMine(w, r, identityFrom(r), c)
+		return
+	}
 	s.dashboardAnswer(w, identityFrom(r), r.URL.Query().Get("role"))
 }
 
 func (s *Server) myDashboardSet(w http.ResponseWriter, r *http.Request) {
+	if c, ok := s.readScope(w, r, identityFrom(r), true); !ok {
+		return
+	} else if !c.home() {
+		s.scopedMine(w, r, identityFrom(r), c)
+		return
+	}
 	id := identityFrom(r)
 	var in DashboardLayout
 	if !decodeSmall(w, r, &in) {
@@ -439,6 +464,12 @@ func (s *Server) myDashboardSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) myDashboardReset(w http.ResponseWriter, r *http.Request) {
+	if c, ok := s.readScope(w, r, identityFrom(r), true); !ok {
+		return
+	} else if !c.home() {
+		s.scopedMine(w, r, identityFrom(r), c)
+		return
+	}
 	id := identityFrom(r)
 	if err := s.Engine.DashboardDelete(dashUserKind, id.User); err != nil {
 		s.fail(w, err)
@@ -450,6 +481,12 @@ func (s *Server) myDashboardReset(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) roleDashboardGet(w http.ResponseWriter, r *http.Request) {
 	role := r.PathValue("role")
+	if c, ok := s.readScope(w, r, identityFrom(r), false); !ok {
+		return
+	} else if !c.home() && dashRole(role) {
+		s.scopedRole(w, r, role, c)
+		return
+	}
 	if !dashRoleRe.MatchString(role) || !dashRole(role) {
 		writeErr(w, http.StatusNotFound, "there is no role called "+quote(role)+"; the roles are developer, team-lead, approver and administrator")
 		return
@@ -464,6 +501,12 @@ func (s *Server) roleDashboardGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) roleDashboardSet(w http.ResponseWriter, r *http.Request) {
 	role := r.PathValue("role")
+	if c, ok := s.readScope(w, r, identityFrom(r), false); !ok {
+		return
+	} else if !c.home() && dashRole(role) {
+		s.scopedRole(w, r, role, c)
+		return
+	}
 	if !dashRole(role) {
 		writeErr(w, http.StatusNotFound, "there is no role called "+quote(role)+"; the roles are developer, team-lead, approver and administrator")
 		return
@@ -488,6 +531,12 @@ func (s *Server) roleDashboardSet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) roleDashboardReset(w http.ResponseWriter, r *http.Request) {
 	role := r.PathValue("role")
+	if c, ok := s.readScope(w, r, identityFrom(r), false); !ok {
+		return
+	} else if !c.home() && dashRole(role) {
+		s.scopedRole(w, r, role, c)
+		return
+	}
 	if !dashRole(role) {
 		writeErr(w, http.StatusNotFound, "there is no role called "+quote(role))
 		return

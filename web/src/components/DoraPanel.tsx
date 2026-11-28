@@ -1,3 +1,4 @@
+import { terms } from "../terms";
 import { measures, type DeliveryLike, type Measure } from "../pages/home/dora";
 
 const ARROW = { better: "↑", worse: "↓", same: "→", "": "" } as const;
@@ -7,8 +8,8 @@ function Tile({ m, days }: { m: Measure; days: number }) {
   return (
     <div className="dora-t" role="group" aria-labelledby={id}>
       <div className="dora-h">
-        <span id={id} className="wmuted">{m.label}</span>
-        <button type="button" className="dora-i" aria-label={`How ${m.label.toLowerCase()} is measured`} title={m.how}>i</button>
+        <span id={id} className="wmuted">{terms().say(m.label)}</span>
+        <button type="button" className="dora-i" aria-label={`How ${terms().say(m.label).toLowerCase()} is measured`} title={terms().say(m.how)}>i</button>
       </div>
       {m.missing ? <div className="wempty">{m.missing}</div> : (
         <>

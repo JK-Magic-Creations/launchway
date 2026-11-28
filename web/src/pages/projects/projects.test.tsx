@@ -133,7 +133,7 @@ describe("a Project's page", () => {
     expect(screen.getByText("PCI scope")).toBeInTheDocument();
     expect(screen.getByText(/INC0098812/)).toBeInTheDocument();
     expect(screen.getByText("100% of 1 linked changes")).toBeInTheDocument();
-    expect(screen.getByText("Deploy frequency")).toBeInTheDocument();
+    expect(screen.getByText(/frequency/)).toBeInTheDocument();
     expect(screen.getByText("9")).toBeInTheDocument();
   });
 

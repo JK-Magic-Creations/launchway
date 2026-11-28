@@ -14,7 +14,7 @@ Each widget is one shared definition: a title, the sizes it takes, whether it ha
 | **Failed Flights** | Failures that nothing newer is retrying, each with **Re-run failed steps**. |
 | **Latest Launches** | The latest Launches with their environment and version, and **Roll back** where the server offers one. Not in any role's default: add it from the catalog. |
 | **Changes on their way** | Always the three most relevant: those that wait on you, then the failed ones, then the furthest along. The header says "3 of N", and **View all** opens the Flights list. |
-| **Delivery metrics** | Launches a week, lead time and change failure rate, from [Insights](measuring-delivery.md). Hidden until there is a Launch to measure. |
+| **Delivery metrics** | The four DORA measures from [Insights](measuring-delivery.md): Launch frequency, lead time for changes, change failure rate and time to restore. Each is a big number with its measure, a rating (Elite, High, Medium or Low by the DORA bands), an arrow against the period before, and a note (the **i** button) on how it is measured. Choose 7, 30 or 90 days. Where there is nothing to measure it says **Not enough data yet**; time to restore says what it needs (change and incident records) when Launches failed but no restore is recorded. On Team lead and Administrator Homes by default, and on a Project's page. |
 | **My Projects** | Your Repositories with their health, by Project. |
 | **Security findings** | The findings of the latest Flight of each pipeline, by severity. |
 | **Queue and Runners** | Flights waiting, and how many Runners answer. Hidden from people who may not see Runners. |
@@ -73,6 +73,10 @@ A widget is data. Choose **Add widget**, then **Make a widget…**, or use `laun
 - **A step that runs code**: a lookup step of a Repository's pipeline, the same kind of step a form uses to make an option list. It runs on a Runner as a Flight of its own, writes a JSON list of rows (`value`, `label`, `description`), gets no secrets, and is held to the caps of form lookups (a few at once for a Repository, two for a person, one a second). Making the widget and refreshing it need the operator role on the Repository; people who only read see the last list made. No code runs in the browser or in the server.
 
 Shipped widgets are customized, not copied: **Edit** on **Needs you**, **Flights in the air**, **Failed Flights**, **Recent activity** and **Latest Launches** lets you show them as a number and narrow them to one Project or branch.
+
+## The same widgets at every level
+
+Home is the widest level: everything you can see. A Project, an Application, one environment of an Application, a Repository and a Pipeline are narrower levels, and the same widgets work at each, showing more detail the narrower the level (the delivery metrics are the organization's on Home, a Project's on its page, and so on down to one environment's Launches). Each widget lists the levels it supports (`levels` in the catalog); `GET /api/v1/dashboard/widgets?scope=project` lists what a level can hold. A layout is kept for a person at each level: `GET`, `PUT` and `DELETE /api/v1/me/dashboard?scope=project&id=web`, `launchway dashboard show --scope project --id web`, and the MCP tool `dashboard` with `scope` and `scope_id`. An administrator sets the default of a role at a level with `PUT /api/v1/dashboards/roles/{role}?scope=project`. The Project's page uses its delivery metrics card today; the cards of the other levels join as their pages adopt the grid.
 
 ## Needs you
 

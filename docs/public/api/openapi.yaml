@@ -3472,7 +3472,7 @@ paths:
             x-launchway-access: signed-in
     /api/v1/dashboard/widgets:
         get:
-            description: 'Lists the widgets a Home dashboard holds: each one''s id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard.'
+            description: 'Lists the widgets a Home dashboard holds: each one''s id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard. ?scope= (home, project, application, environment, repository or pipeline) lists only the widgets that level supports.'
             operationId: get_api_v1_dashboard_widgets
             responses:
                 "200":
@@ -5586,7 +5586,7 @@ paths:
             x-launchway-access: signed-in
             x-launchway-audit: prefs.dashboard.reset
         get:
-            description: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator).'
+            description: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator). ?scope= and ?id= read, save (PUT) or reset (DELETE) the layout at a narrower level, such as ?scope=project&id=web.'
             operationId: get_api_v1_me_dashboard
             responses:
                 "200":

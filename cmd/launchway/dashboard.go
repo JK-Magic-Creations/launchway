@@ -11,7 +11,8 @@ import (
 
 const dashboardUsage = `usage: launchway dashboard <command>
 
-  show     [--role R]                 your Home widgets, and the default of your role
+  show     [--role R] [--scope L --id X]
+                                      your Home widgets, and the default of your role; with --scope project|application|environment|repository|pipeline and --id, the layout at that level (set, reset and widgets take the same flags)
   widgets                             the catalog: each widget's sizes, scopes and data source
   set      FILE [--role R]            replace your arrangement with a JSON document: {"widgets":[{"id":"needs","size":"m","scope":"mine"}]}
   reset    [--role R]                 go back to your role's default
@@ -39,6 +40,8 @@ func cmdDashboard(args []string) error {
 		cl := newClient(c, os.Stdout)
 		fs := flag.NewFlagSet("dashboard "+args[0], flag.ContinueOnError)
 		role := fs.String("role", "", "developer, team-lead, approver or administrator")
+		scope := fs.String("scope", "", "a level below Home: project, application, environment, repository or pipeline")
+		scopeID := fs.String("id", "", "with --scope: what the layout is for, such as web or web/prod")
 		follow := fs.Bool("follow", false, "use: keep the shared layout in sync instead of copying it")
 		name := fs.String("name", "", "shared share: what the shared layout is called")
 		rest, err := parseArgs(fs, args[1:])
@@ -48,6 +51,13 @@ func cmdDashboard(args []string) error {
 		q := ""
 		if *role != "" {
 			q = "?role=" + url.QueryEscape(*role)
+		}
+		if *scope != "" {
+			sep := "?"
+			if q != "" {
+				sep = "&"
+			}
+			q += sep + "scope=" + url.QueryEscape(*scope) + "&id=" + url.QueryEscape(*scopeID)
 		}
 		var out json.RawMessage
 		call := func(method, path string, body any) error {
@@ -70,6 +80,9 @@ func cmdDashboard(args []string) error {
 		case "show":
 			return call("GET", "/api/v1/me/dashboard"+q, nil)
 		case "widgets":
+			if *scope != "" {
+				return call("GET", "/api/v1/dashboard/widgets?scope="+url.QueryEscape(*scope), nil)
+			}
 			return call("GET", "/api/v1/dashboard/widgets", nil)
 		case "reset":
 			return call("DELETE", "/api/v1/me/dashboard"+q, nil)

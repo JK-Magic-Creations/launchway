@@ -51,7 +51,7 @@ export function measures(d: DeliveryLike | undefined | null, prev: DeliveryLike 
   const hasPrev = !!prev && prev.launches > 0;
   const base = (id: MeasureId, label: string, series: number[]): Measure => ({ id, label, value: "", unit: "", rating: "", trend: "", missing: "", how: HOW[id], series });
   const pts = d?.series ?? [];
-  const f = base("frequency", "Deploy frequency", pts.map((p) => p.launches));
+  const f = base("frequency", "{Deploy} frequency", pts.map((p) => p.launches));
   const l = base("lead", "Lead time for changes", pts.map((p) => p.lead_time_median_s));
   const c = base("failure", "Change failure rate", pts.map((p) => (p.launches ? p.failures / p.launches : 0)));
   const r = base("restore", "Time to restore", pts.map((p) => p.time_to_restore_median_s));
