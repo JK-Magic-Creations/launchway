@@ -12,6 +12,7 @@ type PoolLoad struct {
 	Pool   string
 	Queued int // steps waiting in the holding pattern for a Station of this pool
 	Busy   int // Stations holding at least one step
+	Leases int // steps Stations hold
 	Online int // Stations that reported in recently
 }
 
@@ -24,8 +25,12 @@ func (e *Engine) PoolLoads() ([]PoolLoad, error) {
 		}
 		return byPool[name]
 	}
-	if err := e.queuedByPool(get); err != nil {
+	queues, err := e.queueByPool()
+	if err != nil {
 		return nil, err
+	}
+	for pool, q := range queues {
+		get(pool).Queued = q.N
 	}
 	rows, err := store.StationsByPool(e.db, e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
@@ -40,6 +45,12 @@ func (e *Engine) PoolLoads() ([]PoolLoad, error) {
 	for _, r := range rows {
 		get(r.Pool).Busy = int(r.N)
 	}
+	if rows, err = store.LeasesByPool(e.db); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		get(r.Pool).Leases = int(r.N)
+	}
 	out := make([]PoolLoad, 0, len(byPool))
 	for _, l := range byPool {
 		out = append(out, *l)
@@ -48,33 +59,56 @@ func (e *Engine) PoolLoads() ([]PoolLoad, error) {
 	return out, nil
 }
 
-// queuedByPool counts the steps waiting for each pool. A run that asked for a pool waits for that one;
-// any other waits for every build pool that serves its Flight and event (the pools' own rules), so a
-// pool is never shown idle while work that only it may take is waiting.
-func (e *Engine) queuedByPool(get func(string) *PoolLoad) error {
+// PoolQueue is the steps that wait for a new Station of a pool and how long the oldest has waited.
+type PoolQueue struct {
+	N        int
+	OldestMS int64
+}
+
+// queueByPool counts the steps that call for a Station, by pool. A step does not count while it is a
+// retry that is not due, or while its Sortie is held by a live Station (only that Station takes it).
+// A step that asked for a pool waits for that pool. Any other waits for one pool, the first (by name)
+// of the build pools that serve its Flight and event: that is where the lease goes first, and counting
+// it for every pool that could take it would grow them all for one step.
+func (e *Engine) queueByPool() (map[string]PoolQueue, error) {
+	out := map[string]PoolQueue{}
+	add := func(pool string, n int64, oldest int64) {
+		q := out[pool]
+		q.N += int(n)
+		if oldest > 0 && (q.OldestMS == 0 || oldest < q.OldestMS) {
+			q.OldestMS = oldest
+		}
+		out[pool] = q
+	}
 	if !e.knows(schemaPools) {
 		rows, err := store.QueuedStepsAll(e.db)
 		for _, r := range rows {
-			get(DefaultPool).Queued += int(r.N)
+			add(DefaultPool, r.N, r.OldestMS)
 		}
-		return err
+		return out, err
 	}
-	combos, err := store.QueuedCombos(e.db, e.knows(schemaParity2))
+	f := store.QueuedFilter{StepPools: e.knows(schemaParity2), HeldSince: e.now().Add(-e.runnerTimeout).UnixMilli()}
+	if e.knows(schemaFlow) {
+		f.DueBy = e.now().UnixMilli()
+	}
+	combos, err := store.QueuedCombos(e.db, f)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	pools := e.Pools()
 	for _, c := range combos {
 		if c.Pool != "" {
-			get(c.Pool).Queued += int(c.N)
+			add(c.Pool, c.N, c.OldestMS)
 			continue
 		}
-		for _, p := range e.Pools() {
+		for _, p := range pools {
 			if p.Kind == PoolBuild && e.poolServes(p, c.Project, c.Event) == "" {
-				get(p.Name).Queued += int(c.N)
+				add(p.Name, c.N, c.OldestMS)
+				break
 			}
 		}
 	}
-	return nil
+	return out, nil
 }
 
 // stationScalingLock is the PostgreSQL advisory lock whose holder is the one server that changes

@@ -24,7 +24,7 @@ func (s engineSource) Loads(context.Context) (map[string]stationscale.Load, erro
 	}
 	out := make(map[string]stationscale.Load, len(rows))
 	for _, r := range rows {
-		out[r.Pool] = stationscale.Load{Queued: r.Queued, Busy: r.Busy}
+		out[r.Pool] = stationscale.Load{Queued: r.Queued, Busy: r.Busy, Leases: r.Leases}
 	}
 	return out, nil
 }
@@ -53,7 +53,7 @@ func startStationScaling(ctx context.Context, cfg *config.Config, eng *engine.En
 		if kind == "" {
 			kind = stationscale.KindDeployment
 		}
-		pools = append(pools, stationscale.Pool{Name: p.Name, Kind: kind, Target: p.Target, Min: p.Min, Max: p.Max})
+		pools = append(pools, stationscale.Pool{Name: p.Name, Kind: kind, Target: p.Target, Min: p.Min, Max: p.Max, Concurrency: p.Concurrency})
 	}
 	leader := eng.ScalingLeader()
 	a := stationscale.New(stationscale.Config{Namespace: ns, Interval: sc.IntervalOrDefault(), StableWindow: sc.StableWindowOrDefault(), Pools: pools},

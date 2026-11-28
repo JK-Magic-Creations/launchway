@@ -29,12 +29,6 @@ func poolCounts(q Queryer, query string, args ...any) ([]PoolCount, error) {
 	return out, rows.Err()
 }
 
-// QueuedStepsByPool counts steps waiting for a Station, by the pool their run asked for ("default" when it asked for none).
-func QueuedStepsByPool(q Queryer) ([]PoolCount, error) {
-	return poolCounts(q, `SELECT COALESCE(NULLIF(r.runner_pool, ''), 'default'), COUNT(*), COALESCE(MIN(s.queued_at), 0)
-		FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.status = 'queued' GROUP BY 1`)
-}
-
 // QueuedStepsAll counts queued steps when the database knows no pools yet.
 func QueuedStepsAll(q Queryer) ([]PoolCount, error) {
 	return poolCounts(q, `SELECT 'default', COUNT(*), COALESCE(MIN(queued_at), 0) FROM steps WHERE status = 'queued'`)
@@ -89,24 +83,45 @@ func BusyStationsByPool(q Queryer) ([]PoolCount, error) {
 		FROM leases l JOIN runners ru ON ru.id = l.runner GROUP BY 1`)
 }
 
-// QueuedCombo is a group of steps waiting for a Station: the same Flight, the same event that started
-// the run, and the same pool asked for ("" when the run asked for none).
+// QueuedCombo is a group of steps waiting for a new Station: the same Flight, the same event that
+// started the run, and the same pool asked for ("" when the run asked for none).
 type QueuedCombo struct {
-	Project string
-	Event   string
-	Pool    string
-	N       int64
+	Project  string
+	Event    string
+	Pool     string
+	N        int64
+	OldestMS int64 // the oldest queued_at in the group
 }
 
-// QueuedCombos counts the build steps waiting for a Station by Flight, event and pool asked for. With
-// stepPools, a step that has a Station of its own is counted under its own pool (schema 27).
-func QueuedCombos(q Queryer, stepPools bool) ([]QueuedCombo, error) {
+// QueuedFilter says which queued steps count as waiting for a Station.
+type QueuedFilter struct {
+	// StepPools counts a step that has a Station of its own under its own pool (schema 27).
+	StepPools bool
+	// DueBy, when not zero, leaves out retries not due yet (steps.not_before after it).
+	DueBy int64
+	// HeldSince, when not zero, leaves out steps of a Sortie held by a Station seen since then: only
+	// that Station takes them, so they never call for another.
+	HeldSince int64
+}
+
+// QueuedCombos counts the build steps waiting for a Station by Flight, event and pool asked for.
+func QueuedCombos(q Queryer, f QueuedFilter) ([]QueuedCombo, error) {
 	pool := `runs.runner_pool`
-	if stepPools {
+	if f.StepPools {
 		pool = `CASE WHEN s.own_workspace = 1 THEN s.runner_pool ELSE runs.runner_pool END`
 	}
-	rows, err := q.Query(`SELECT runs.project, runs.event, ` + pool + `, COUNT(*) FROM steps s
-		JOIN runs ON runs.id = s.run_id WHERE s.status = 'queued' AND s.target = '' GROUP BY 1, 2, 3`)
+	where, args := ``, []any{}
+	if f.DueBy != 0 {
+		where += ` AND s.not_before <= ?`
+		args = append(args, f.DueBy)
+	}
+	if f.HeldSince != 0 {
+		where += ` AND NOT (runs.runner <> '' AND o.last_seen >= ?)`
+		args = append(args, f.HeldSince)
+	}
+	rows, err := q.Query(`SELECT runs.project, runs.event, `+pool+`, COUNT(*), COALESCE(MIN(s.queued_at), 0) FROM steps s
+		JOIN runs ON runs.id = s.run_id LEFT JOIN runners o ON o.id = runs.runner
+		WHERE s.status = 'queued' AND s.target = ''`+where+` GROUP BY 1, 2, 3`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +129,7 @@ func QueuedCombos(q Queryer, stepPools bool) ([]QueuedCombo, error) {
 	var out []QueuedCombo
 	for rows.Next() {
 		var c QueuedCombo
-		if err := rows.Scan(&c.Project, &c.Event, &c.Pool, &c.N); err != nil {
+		if err := rows.Scan(&c.Project, &c.Event, &c.Pool, &c.N, &c.OldestMS); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

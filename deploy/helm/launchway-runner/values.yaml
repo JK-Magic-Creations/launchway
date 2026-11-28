@@ -285,9 +285,10 @@ runner:
   # -- Stations clone each Sortie's commit into this volume and copy it into the step pod.
   dataVolume:
     sizeLimit: 10Gi
-  # -- Time allowed for a Station to stop. On SIGTERM it stops its steps (10s grace each) and
-  # hands them back to be run again.
-  terminationGracePeriodSeconds: 60
+  # -- Time allowed for a Station to stop. On SIGTERM it takes no more steps, lets the running ones
+  # finish (heartbeats go on) for this long less 30 seconds, and only then stops the rest and
+  # hands them back to be run again. Long, so that scaling in never cuts a step off.
+  terminationGracePeriodSeconds: 3600
   nodeSelector: {}
   tolerations: []
   affinity: {}

@@ -191,6 +191,42 @@ subjects:
 {{- if or (($.autoscaling | default dict).enabled) ((($.queueScaling | default dict).keda | default dict).enabled) (($.stationScaling | default dict).enabled) -}}true{{- end -}}
 {{- end -}}
 
+{{/* The right a Station needs, when something scales the Stations, to mark its own pod busy or idle:
+     patch on pods in the release namespace. Takes root, r, name, sa. */}}
+{{- define "launchway.shared.podCostAccess" -}}
+{{- if include "launchway.shared.stationsScaled" .r | trim }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .name }}-pod-cost
+  namespace: {{ .root.Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list .root "runner") | nindent 4 }}
+rules:
+  # The pod-deletion-cost annotation of the Station's own pod. Pod names are not known in advance,
+  # so the right is for pods in this namespace, and only the patch verb.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .name }}-pod-cost
+  namespace: {{ .root.Release.Namespace }}
+  labels:
+    {{- include "launchway.componentLabels" (list .root "runner") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .name }}-pod-cost
+subjects:
+  - kind: ServiceAccount
+    name: {{ .sa }}
+    namespace: {{ .root.Release.Namespace }}
+{{- end }}
+{{- end -}}
+
 {{/* The build runners' Deployment and PodDisruptionBudget. The ConfigMap .name holds runner.yaml. */}}
 {{- define "launchway.shared.runnerDeployment" -}}
 {{- $root := .root -}}
@@ -285,6 +321,21 @@ spec:
                 secretKeyRef:
                   name: {{ .tokenSecret }}
                   key: {{ .tokenKey }}
+            {{- end }}
+            {{- /* A pod's termination grace period is its time to finish: steps running at SIGTERM may
+                   finish within it, less 30 seconds to hand back what is left and say goodbye. */}}
+            {{- if gt (int $r.terminationGracePeriodSeconds) 30 }}
+            - name: LAUNCHWAY_SHUTDOWN_GRACE
+              value: {{ printf "%ds" (sub (int $r.terminationGracePeriodSeconds) 30) | quote }}
+            {{- end }}
+            {{- if include "launchway.shared.stationsScaled" $r | trim }}
+            # Each Station marks its own pod busy or idle (pod-deletion-cost), so that scaling in removes idle pods first.
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: LAUNCHWAY_POD_DELETION_COST
+              value: "true"
             {{- end }}
             {{- with .env }}
             {{- toYaml . | nindent 12 }}

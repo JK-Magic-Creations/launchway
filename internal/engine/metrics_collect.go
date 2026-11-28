@@ -44,10 +44,8 @@ func (e *Engine) collectMetrics() {
 	if info, err := e.Schema(context.Background()); err == nil { //nolint:contextcheck // a scrape has no request context
 		metrics.SchemaVersion.Set(float64(info.Database))
 	}
-	if e.knows(schemaPools) {
-		fillQueue(store.QueuedStepsByPool(e.db))
-	} else {
-		fillQueue(store.QueuedStepsAll(e.db))
+	if q, err := e.queueByPool(); err == nil {
+		fillQueue(q)
 	}
 	metrics.StationsOnline.Reset()
 	if rows, err := store.StationsByPool(e.db, now-RunnerOffline.Milliseconds()); err == nil {
@@ -74,20 +72,17 @@ func (e *Engine) collectMetrics() {
 	}
 }
 
-func fillQueue(rows []store.PoolCount, err error) {
-	if err != nil {
-		return
-	}
+func fillQueue(by map[string]PoolQueue) {
 	metrics.QueueDepth.Reset()
 	metrics.QueueOldest.Reset()
 	now := time.Now().UnixMilli()
-	for _, r := range rows {
-		metrics.QueueDepth.Set(float64(r.N), r.Pool)
+	for pool, q := range by {
+		metrics.QueueDepth.Set(float64(q.N), pool)
 		age := 0.0
-		if r.OldestMS > 0 && now > r.OldestMS {
-			age = float64(now-r.OldestMS) / 1000
+		if q.OldestMS > 0 && now > q.OldestMS {
+			age = float64(now-q.OldestMS) / 1000
 		}
-		metrics.QueueOldest.Set(age, r.Pool)
+		metrics.QueueOldest.Set(age, pool)
 	}
 }
 

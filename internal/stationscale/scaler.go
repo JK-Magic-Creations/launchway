@@ -17,6 +17,8 @@ type Pool struct {
 	Target string // the workload's name
 	Min    int
 	Max    int
+	// Concurrency is the steps one Station takes at once (default 1).
+	Concurrency int
 }
 
 // Config is how the autoscaler runs.
@@ -28,7 +30,7 @@ type Config struct {
 }
 
 // Load is what the engine knows of one pool.
-type Load struct{ Queued, Busy int }
+type Load struct{ Queued, Busy, Leases int }
 
 // Source reads the engine's view of the pools and says whether this server leads.
 type Source interface {
@@ -66,11 +68,12 @@ type Autoscaler struct {
 	mu     sync.Mutex
 	status map[string]Status
 	window map[string]*Window
+	warned map[string]time.Time // when each pool last logged a warning (Tick only)
 }
 
 // New makes an autoscaler. It does nothing until Run.
 func New(cfg Config, src Source, kube Scaler, log *slog.Logger) *Autoscaler {
-	a := &Autoscaler{cfg: cfg, src: src, kube: kube, log: log, now: time.Now, status: map[string]Status{}, window: map[string]*Window{}}
+	a := &Autoscaler{cfg: cfg, src: src, kube: kube, log: log, now: time.Now, status: map[string]Status{}, window: map[string]*Window{}, warned: map[string]time.Time{}}
 	for _, p := range cfg.Pools {
 		a.window[p.Name] = &Window{Span: cfg.StableWindow}
 	}
@@ -127,6 +130,7 @@ func (a *Autoscaler) tickPool(ctx context.Context, p Pool, loads map[string]Load
 	cur, err := a.kube.Replicas(ctx, p.Kind, a.cfg.Namespace, p.Target)
 	if err != nil {
 		st.Error, st.Reason = err.Error(), "the replica count could not be read; nothing is changed"
+		a.warn(p, "could not read the replica count of the Station workload", err)
 		return
 	}
 	st.Current, st.Desired = cur, cur
@@ -141,8 +145,8 @@ func (a *Autoscaler) tickPool(ctx context.Context, p Pool, loads map[string]Load
 		// the first sample, so a restart never removes Stations at once.
 		w.Add(a.now(), cur)
 	}
-	peak := a.window[p.Name].Add(a.now(), Want(l.Queued, l.Busy, p.Min, p.Max))
-	d := Decide(Input{Queued: l.Queued, Busy: l.Busy, Current: cur, Min: p.Min, Max: p.Max, Peak: peak})
+	peak := a.window[p.Name].Add(a.now(), Want(l.Queued, l.Busy, l.Leases, p.Concurrency, p.Min, p.Max))
+	d := Decide(Input{Queued: l.Queued, Busy: l.Busy, Leases: l.Leases, Concurrency: p.Concurrency, Current: cur, Min: p.Min, Max: p.Max, Peak: peak})
 	st.Desired, st.Reason = d.Desired, d.Reason
 	if d.Desired == cur {
 		return
@@ -153,6 +157,7 @@ func (a *Autoscaler) tickPool(ctx context.Context, p Pool, loads map[string]Load
 	}
 	if err := a.kube.SetReplicas(ctx, p.Kind, a.cfg.Namespace, p.Target, d.Desired); err != nil {
 		st.Error, st.Reason = err.Error(), fmt.Sprintf("the change to %d Stations was refused: %v", d.Desired, err)
+		a.warn(p, "Kubernetes refused the change to the Station count; check the Role of the server's service account", err, "wanted", d.Desired)
 		return
 	}
 	dir := "up"
@@ -162,4 +167,16 @@ func (a *Autoscaler) tickPool(ctx context.Context, p Pool, loads map[string]Load
 	metrics.StationScalings.Inc(p.Name, dir)
 	st.Current = d.Desired
 	a.log.Info("Station pool scaled", "pool", p.Name, "target", p.Target, "from", cur, "to", d.Desired, "queued", l.Queued, "busy", l.Busy)
+}
+
+// warnEvery is the least time between two warnings about the same pool.
+const warnEvery = 5 * time.Minute
+
+// warn logs a problem with a pool, at most once every warnEvery: a refusal repeats every tick.
+func (a *Autoscaler) warn(p Pool, msg string, err error, more ...any) {
+	if last, ok := a.warned[p.Name]; ok && a.now().Sub(last) < warnEvery {
+		return
+	}
+	a.warned[p.Name] = a.now()
+	a.log.Warn(msg, append([]any{"pool", p.Name, "target", p.Target, "kind", p.Kind, "err", err}, more...)...)
 }

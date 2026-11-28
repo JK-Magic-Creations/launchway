@@ -4,10 +4,10 @@
 {{- $ss := .Values.runner.stationScaling -}}
 {{- $pools := list -}}
 {{- if .Values.runner.enabled -}}
-{{- $pools = append $pools (dict "name" ($ss.pool | default "default") "kind" "Deployment" "target" (printf "%s-runner" (include "launchway.fullname" .)) "min" (int $ss.minReplicas) "max" (int $ss.maxReplicas)) -}}
+{{- $pools = append $pools (dict "name" ($ss.pool | default "default") "kind" "Deployment" "target" (printf "%s-runner" (include "launchway.fullname" .)) "min" (int $ss.minReplicas) "max" (int $ss.maxReplicas) "concurrency" (int .Values.runner.concurrency)) -}}
 {{- end -}}
 {{- range $ss.extraPools | default list -}}
-{{- $pools = append $pools (dict "name" (toString .name) "kind" (.kind | default "Deployment") "target" (toString .target) "min" (int (.minReplicas | default 0)) "max" (int (.maxReplicas | default 1))) -}}
+{{- $pools = append $pools (dict "name" (toString .name) "kind" (.kind | default "Deployment") "target" (toString .target) "min" (int (.minReplicas | default 0)) "max" (int (.maxReplicas | default 1)) "concurrency" (int (.concurrency | default 1))) -}}
 {{- end -}}
 {{- toJson $pools -}}
 {{- end -}}

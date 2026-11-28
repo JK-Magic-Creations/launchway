@@ -30,6 +30,9 @@ type StationScalingPool struct {
 	Target string `yaml:"target"`
 	Min    int    `yaml:"min"`
 	Max    int    `yaml:"max"`
+	// Concurrency is the steps one of the pool's Stations takes at once (default 1): the count of
+	// Stations is the steps wanted divided by it.
+	Concurrency int `yaml:"concurrency"`
 }
 
 // IntervalOrDefault is the time between rounds.
@@ -84,6 +87,8 @@ func (s StationScalingConfig) Check() error {
 			return fmt.Errorf("%s: pool %s needs a target, the Deployment or StatefulSet that runs its Stations", where, p.Name)
 		case p.Kind != "" && p.Kind != "Deployment" && p.Kind != "StatefulSet":
 			return fmt.Errorf("%s: kind is Deployment or StatefulSet", where)
+		case p.Concurrency < 0:
+			return fmt.Errorf("%s: concurrency is at least 1", where)
 		case p.Min < 0 || p.Max < 1 || p.Min > p.Max:
 			return fmt.Errorf("%s: pool %s needs 0 <= min <= max and max of at least 1", where, p.Name)
 		}

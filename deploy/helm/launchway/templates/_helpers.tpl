@@ -221,7 +221,7 @@ owns may not appear in it.
 {{- $ss := .Values.runner.stationScaling -}}
 {{- $pools := list -}}
 {{- range (include "launchway.stationScalingPools" . | fromJsonArray) -}}
-{{- $pools = append $pools (dict "name" .name "kind" .kind "target" .target "min" (int64 .min) "max" (int64 .max)) -}}
+{{- $pools = append $pools (dict "name" .name "kind" .kind "target" .target "min" (int64 .min) "max" (int64 .max) "concurrency" (int64 .concurrency)) -}}
 {{- end -}}
 {{- $_ := set $config "station_scaling" (dict "enabled" true "namespace" .Release.Namespace "interval" (toString $ss.interval) "stable_window" (toString $ss.stableWindow) "pools" $pools) -}}
 {{- end -}}

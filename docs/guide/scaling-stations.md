@@ -10,17 +10,36 @@ because only one thing may set their replica count.
 
 ## The formula
 
-Both queue-driven options use the same idea: one Station for every step that is running and every step that
-is waiting.
+Both queue-driven options use the same idea: enough Stations for every step that is running and every step that
+is waiting, at the number of steps a Station takes at once (its concurrency).
 
 ```text
-wanted = busy Stations + waiting steps          (kept between the minimum and the maximum)
+wanted = ceil((running steps + waiting steps) / concurrency)      (never below the busy Stations,
+                                                                    kept between the minimum and the maximum)
 ```
+
+A step does not count as waiting while it is a retry that is not due yet, or while its Sortie is held by a live
+Station: only that Station takes it. A step that no pool was asked for counts for one pool, the first by name
+of those that serve its Flight and event. The `launchway_queue_depth` metric that the event-driven option reads is
+counted the same way.
 
 Scaling up is immediate. Scaling down is slower on purpose: Stations are removed only after the pool has
 needed fewer of them for a whole stable window (five minutes by default), and never below the number of Stations that
-are busy. A Station that scales in finishes or hands back its steps first, so give the Station Deployment a
-`terminationGracePeriodSeconds` long enough for a step.
+are busy.
+
+### Scaling in never cuts a step off
+
+Two things keep a step from being lost when a Station is removed:
+
+- **Idle pods go first.** When something scales the Stations, each Station marks its own pod with
+  `controller.kubernetes.io/pod-deletion-cost`: high while it holds a step, low when it is idle. The Deployment
+  removes the lowest cost first, so a busy Station is chosen only when every Station is busy. For this the chart gives
+  the Station pod its name through the downward API and a Role with the `patch` verb on pods in the release
+  namespace (only when a scaler is on).
+- **A stopping Station finishes its work.** On SIGTERM a Station takes no new step, but running steps carry on, with
+  heartbeats and logs, until they finish or until `runner.terminationGracePeriodSeconds` less 30 seconds has passed
+  (the default is 3600). Only then are the rest stopped and handed back to run again. A rolling update therefore
+  waits for busy Stations as long.
 
 ## Choose an option
 
@@ -73,8 +92,8 @@ Without the chart, set the same in the server's file; see [the server configurat
 - Down follows the largest wanted count of the stable window, and never goes below the busy Stations. A
   server that has just started counts the replicas it finds as the start of the window, so a restart never
   removes Stations at once.
-- With a waiting step that only one pool may take (its Flight is limited to that pool), that pool is the one
-  that grows. A step that several pools may take counts for each of them, so give the pools a maximum.
+- A waiting step counts for the one pool that serves it (see the formula), so a pool grows only for steps it can
+  take.
 
 ### Several servers
 
@@ -82,7 +101,9 @@ Every server runs the loop and keeps its own window, so each reports the same st
 the replica count: the holder of a PostgreSQL advisory lock taken on a connection of its own. If that server
 stops, the lock goes with its connection and another server takes over with its window already full, so
 the hand-over never scales down early. With the single-server SQLite database there is one server, which
-always leads.
+always leads. The lock belongs to a database session, so the servers must connect to PostgreSQL directly or through
+a connection proxy in session mode; a transaction-mode proxy (such as PgBouncer's default) gives the connection away and the
+lock with it, and then more than one server may believe it leads.
 
 ### What it needs: access
 
@@ -105,6 +126,13 @@ If you set `networkPolicy.enabled`, the chart also lets the servers reach the Ku
 `networkPolicy.runner.kubernetesAPI`. If you turn the autoscaler on without the chart, create the Role
 yourself, run the server with a service account token, and set `station_scaling.namespace`.
 
+### Turning it off, and removing a pool
+
+Turning scaling off makes the chart write `replicas` on the Stations' Deployment again, from `runner.replicas`. The
+count drops to that number at once and steps in flight are handed back. Before you turn it off, set `runner.replicas`
+to the current count, then lower it later. A pool you remove from `extraPools` is simply left alone: the workload keeps
+the last count the autoscaler set, and you scale it yourself from then on.
+
 ### Seeing what it does
 
 The pools listing (`GET /api/v1/runner-pools`) gives each pool a `scaling` object:
@@ -117,7 +145,8 @@ The pools listing (`GET /api/v1/runner-pools`) gives each pool a `scaling` objec
 
 `reason` says in a sentence why the count is what it is, for example `scaling up: 8 busy and 4 waiting need 12
 Stations` or `holding 12 Stations: the last stable window needed up to 12`. `error` is set when Kubernetes
-refused a read or a change; nothing is changed while it is.
+refused a read or a change; nothing is changed while it is, and the server logs a warning about it at most every
+five minutes.
 
 The metrics page lists `launchway_station_pool_desired_replicas`, `launchway_station_pool_replicas` and
 `launchway_station_pool_scalings_total{direction}`, by pool.

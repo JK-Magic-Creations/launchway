@@ -189,6 +189,7 @@ when `runner.stationScaling.enabled` is true.
 | `station_scaling.pools[].target` | text | none | The name of the workload that runs the pool's Stations |
 | `station_scaling.pools[].min` | integer | `0` | Fewest Stations |
 | `station_scaling.pools[].max` | integer | none | Most Stations; at least 1 |
+| `station_scaling.pools[].concurrency` | integer | `1` | Steps one of the pool's Stations takes at once. The wanted Station count is the steps running and waiting divided by it, rounded up. The chart sets it from `runner.concurrency` |
 
 ## Encryption
 

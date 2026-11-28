@@ -407,7 +407,7 @@ Kubernetes API.
 | `runner.secretStores` | map | `{}` | Secret stores runners may read, as [`secrets`](runner-config.md#secrets). Mount token or certificate files with `extraVolumes`. There is no `env` store unless you define one |
 | `runner.resources` | object | requests `100m` CPU, `128Mi` memory, `2Gi` ephemeral storage; limits `1Gi` memory, `12Gi` ephemeral storage | Keep the ephemeral-storage limit above `runner.dataVolume.sizeLimit` |
 | `runner.dataVolume.sizeLimit` | quantity | `10Gi` | Runners clone each run's commit here and copy it into the step pod |
-| `runner.terminationGracePeriodSeconds` | integer | `60` | On SIGTERM a runner stops its steps (10s grace each) and hands them back to run again |
+| `runner.terminationGracePeriodSeconds` | integer | `3600` | Time allowed for a Station to stop. On SIGTERM it takes no more steps and lets running steps finish, with heartbeats, for this long less 30 seconds (`LAUNCHWAY_SHUTDOWN_GRACE`); only then are the rest stopped and handed back to run again. Long on purpose, so scaling in does not cut a step off. A rolling update waits for busy Stations that long |
 | `runner.nodeSelector` | map | `{}` | |
 | `runner.tolerations` | list | `[]` | |
 | `runner.affinity` | map | `{}` | |
@@ -679,7 +679,7 @@ Metrics are served on a port of their own on every pod, never through the Ingres
 | `runner.stationScaling.interval` | duration | `15s` | How often every pool is looked at |
 | `runner.stationScaling.stableWindow` | duration | `5m` | How long the pool must need fewer Stations before any are removed |
 | `runner.stationScaling.pool` | string | `default` | The Station pool the chart's Stations belong to |
-| `runner.stationScaling.extraPools` | list | `[]` | More pools to scale, each `{ name, kind, target, minReplicas, maxReplicas }`: a Deployment or StatefulSet in the release namespace that you run yourself |
+| `runner.stationScaling.extraPools` | list | `[]` | More pools to scale, each `{ name, kind, target, minReplicas, maxReplicas, concurrency }`: a Deployment or StatefulSet in the release namespace that you run yourself |
 | `tracing.enabled` | boolean | `false` | Send traces over OTLP/HTTP (JSON encoding) to a collector. Written to the servers' configuration only when on, and to the Stations as environment variables |
 | `tracing.endpoint` | text | none | The collector's traces address, such as `https://collector.observability.svc:4318/v1/traces`. Allow it in the installation's `egress.allow` and in `networkPolicy.server.extraEgress` (and `networkPolicy.runner.extraEgress` for the Stations) |
 | `tracing.headers.existingSecret` | text | none | A Secret holding extra request headers as one value, `Name=value,Name2=value2` |

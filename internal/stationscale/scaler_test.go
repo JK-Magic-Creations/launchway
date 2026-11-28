@@ -230,3 +230,55 @@ func TestAutoscalerReportsErrorsAndChangesNothing(t *testing.T) {
 		t.Fatalf("status = %+v", s)
 	}
 }
+
+type countingHandler struct {
+	buf strings.Builder
+	mu  sync.Mutex
+}
+
+func (h *countingHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *countingHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r.Level == slog.LevelWarn {
+		h.buf.WriteString("w")
+	}
+	return nil
+}
+func (h *countingHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *countingHandler) WithGroup(string) slog.Handler      { return h }
+
+// A refused change is logged, but not on every tick.
+func TestRefusedChangeIsLoggedOncePerWindow(t *testing.T) {
+	h := &countingHandler{}
+	src := &fakeSource{loads: map[string]Load{"default": {Queued: 5}}, lead: true}
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","message":"scales is forbidden","code":403}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"kind":"Scale","apiVersion":"autoscaling/v1","metadata":{"name":"stations"},"spec":{"replicas":2}}`))
+	}))
+	defer refuse.Close()
+	c, _ := kubernetes.NewForConfig(&rest.Config{Host: refuse.URL, ContentConfig: rest.ContentConfig{ContentType: "application/json"}})
+	a := New(testConfig(), src, NewKubeScaler(c), slog.New(h))
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return clock }
+	for i := 0; i < 5; i++ {
+		clock = clock.Add(15 * time.Second)
+		a.Tick(context.Background())
+	}
+	if h.buf.String() != "w" {
+		t.Fatalf("warnings in the first minute = %d, want 1", len(h.buf.String()))
+	}
+	if s := a.Status()[0]; s.Error == "" || s.Current != 2 {
+		t.Fatalf("status = %+v", s)
+	}
+	clock = clock.Add(6 * time.Minute)
+	a.Tick(context.Background())
+	if len(h.buf.String()) != 2 {
+		t.Fatalf("warnings after the window = %d, want 2", len(h.buf.String()))
+	}
+}

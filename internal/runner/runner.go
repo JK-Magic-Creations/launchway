@@ -74,6 +74,11 @@ type Runner struct {
 	// heartbeats say they are alive. StatusEvery is how often the runner logs
 	// one line of what it has done; default 10m, negative: never.
 	StallAfter, StatusEvery time.Duration
+	// ShutdownGrace, when positive, lets running steps finish this long after a stop (graceful.go).
+	ShutdownGrace time.Duration
+	// BusyChange is told when this Station starts or stops holding steps. It must not block.
+	BusyChange func(busy bool)
+	busy       busyCount
 
 	spoolActive activeSteps   // steps this process is running
 	spoolKick   chan struct{} // asks the spool delivery to look now
@@ -157,7 +162,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	go r.vitals().report(gctx, r.Log, r.StatusEvery, "runner")
 	var wg sync.WaitGroup
 	loopDone := make(chan struct{})
-	go func() { defer close(loopDone); r.takeSteps(ctx, &wg) }()
+	go func() { defer close(loopDone); r.takeSteps(ctx, r.stepContext(ctx), &wg) }()
 	select {
 	case <-loopDone:
 		r.leave(&wg)
@@ -168,8 +173,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
-// takeSteps leases steps and starts them until ctx ends.
-func (r *Runner) takeSteps(ctx context.Context, wg *sync.WaitGroup) {
+// takeSteps leases steps and starts them until ctx ends. Steps run under stepCtx.
+func (r *Runner) takeSteps(ctx, stepCtx context.Context, wg *sync.WaitGroup) {
 	vl := r.vitals().loop("lease")
 	slots := make(chan struct{}, r.Concurrency)
 	backoff := time.Second
@@ -206,12 +211,14 @@ func (r *Runner) takeSteps(ctx context.Context, wg *sync.WaitGroup) {
 			continue
 		}
 		wg.Add(1)
+		r.holding(1)
 		end := r.vitals().begin("step "+job.StepID, time.Time{})
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
+			defer r.holding(-1)
 			defer end()
-			r.execute(ctx, job)
+			r.execute(stepCtx, job)
 		}()
 	}
 }

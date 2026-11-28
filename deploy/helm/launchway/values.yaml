@@ -767,7 +767,7 @@ runner:
     # -- The Station pool the chart's Stations belong to.
     pool: default
     # -- More pools to scale, each a Deployment or StatefulSet in the release namespace that you run yourself:
-    # [{ name: gpu, kind: Deployment, target: gpu-stations, minReplicas: 0, maxReplicas: 4 }]
+    # [{ name: gpu, kind: Deployment, target: gpu-stations, minReplicas: 0, maxReplicas: 4, concurrency: 1 }]
     extraPools: []
   # -- Steps each Station executes at once.
   concurrency: 2
@@ -953,9 +953,10 @@ runner:
   # -- Stations clone each Sortie's commit into this volume and copy it into the step pod.
   dataVolume:
     sizeLimit: 10Gi
-  # -- Time allowed for a Station to stop. On SIGTERM it stops its steps (10s grace each) and
-  # hands them back to be run again.
-  terminationGracePeriodSeconds: 60
+  # -- Time allowed for a Station to stop. On SIGTERM it takes no more steps, lets the running ones
+  # finish (heartbeats go on) for this long less 30 seconds, and only then stops the rest and
+  # hands them back to be run again. Long, so that scaling in never cuts a step off.
+  terminationGracePeriodSeconds: 3600
   nodeSelector: {}
   tolerations: []
   affinity: {}

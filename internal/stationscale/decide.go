@@ -10,11 +10,13 @@ import (
 
 // Input is what one decision knows about one pool.
 type Input struct {
-	Queued  int // steps waiting for a Station
-	Busy    int // Stations holding a step
-	Current int // replicas now
-	Min     int
-	Max     int
+	Queued      int // steps waiting for a new Station
+	Busy        int // Stations holding a step
+	Leases      int // steps Stations hold
+	Concurrency int // steps one Station takes at once (at least 1)
+	Current     int // replicas now
+	Min         int
+	Max         int
 	// Peak is the largest wanted count seen over the stable window, this tick included. Scaling
 	// down follows the peak, so a short lull never removes Stations a burst will need again.
 	Peak int
@@ -26,20 +28,24 @@ type Decision struct {
 	Reason  string
 }
 
-// Want is the count the work alone asks for: one Station for every busy one and every waiting step,
-// held between the pool's minimum and maximum.
-func Want(queued, busy, lo, hi int) int {
-	return min(max(busy+queued, lo), hi)
+// Want is the count the work alone asks for: enough Stations for every step that is running and every
+// step that waits, at the Stations' concurrency, and never fewer than the Stations that are busy; held
+// between the pool's minimum and maximum. It is the formula of the event-driven option too:
+// (waiting + running) / concurrency, rounded up.
+func Want(queued, busy, leases, concurrency, lo, hi int) int {
+	concurrency = max(concurrency, 1)
+	need := (queued + max(leases, busy) + concurrency - 1) / concurrency
+	return min(max(busy, need, lo), hi)
 }
 
 // Decide applies the rules. Up is immediate. Down follows the stable window's peak and never goes
 // below the Stations that are busy, so no step is cut off by a scale-in. The maximum caps every
 // scale-up; the only count above it that Decide leaves is the Stations still working.
 func Decide(in Input) Decision {
-	want := Want(in.Queued, in.Busy, in.Min, in.Max)
+	want := Want(in.Queued, in.Busy, in.Leases, in.Concurrency, in.Min, in.Max)
 	switch {
 	case want > in.Current:
-		return Decision{want, fmt.Sprintf("scaling up: %d busy and %d waiting need %d Stations", in.Busy, in.Queued, want)}
+		return Decision{want, fmt.Sprintf("scaling up: %d busy and %d waiting steps need %d Stations", in.Busy, in.Queued, want)}
 	case want == in.Current && in.Current >= in.Min && in.Current <= in.Max:
 		return Decision{in.Current, "steady"}
 	}
