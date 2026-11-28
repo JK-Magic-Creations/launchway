@@ -69,18 +69,17 @@ func TestUpgradeFromSchema65KeepsEverythingAndAddsTheTrashLedger(t *testing.T) {
 			t.Errorf("%s: %d, want %d", q, got, want)
 		}
 	}
+	// The removal below is the current build's, and the current schema adds base_id to the tables it works on.
+	cur.Close()
+	cur = mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 	// A repository that was in the trash before has no note: the trash shows it, and removing it for good works.
-	if err := store.MarkPurgeStarted(ctx, cur.Database(), "rep1", 5); err != nil {
+	if err := cur.ForgeRows().MarkPurgeStarted(cur.LiveScope(), "rep1", 5); err != nil {
 		t.Fatal(err)
 	}
-	if left, err := store.PurgingRepositories(ctx, cur.Database()); err != nil || !slices.Equal(left, []string{"rep1"}) {
+	if left, err := cur.ForgeRows().PurgingRepositories(cur.LiveScope()); err != nil || !slices.Equal(left, []string{"rep1"}) {
 		t.Fatalf("unfinished removals: %v %v", left, err)
 	}
-	// The removal of a later build also clears the tables of schema 67; this build of schema 66 has none, so they are made.
-	if _, err := cur.db.Exec(strings.ReplaceAll(overviewMigration.sql, "{{BIG}}", "BIGINT")); err != nil {
-		t.Fatal(err)
-	}
-	if removed, err := store.DeleteRepoRows(ctx, cur.Database(), "rep1", ".trash/"); err != nil || !removed {
+	if removed, err := cur.ForgeRows().DeleteRepoRows(cur.LiveScope(), "rep1"); err != nil || !removed {
 		t.Fatalf("removing the rows: %v %v", removed, err)
 	}
 	for _, q := range []string{`SELECT count(*) FROM forge_repositories`, `SELECT count(*) FROM pull_requests`, `SELECT count(*) FROM pull_comments`, `SELECT count(*) FROM repo_aliases`, `SELECT count(*) FROM repo_trash`} {
@@ -95,8 +94,8 @@ func TestUpgradeFromSchema65KeepsEverythingAndAddsTheTrashLedger(t *testing.T) {
 
 	older := mustOpenAs(t, addr, clk, schemaForkPulls, &syncBuffer{})
 	defer older.Close()
-	if oi, err := older.Schema(ctx); err != nil || oi.Database != 66 || oi.Code != 65 || !oi.Compatible() {
-		t.Fatalf("the build of schema 65 against schema 66: %+v %v", oi, err)
+	if oi, err := older.Schema(ctx); err != nil || oi.Database != schemaLast || oi.Code != 65 || !oi.Compatible() {
+		t.Fatalf("the build of schema 65 against the current schema: %+v %v", oi, err)
 	}
 }
 

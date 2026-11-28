@@ -268,7 +268,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.Handle("/", s.ui())
 	s.mux = mux
-	return s.requestIDs(s.requestMetrics(s.recoverer(s.hsts(securityHeaders(s.baseRouting(s.splitOrigin(s.registryMiddleware(s.gitAlias(routed(mux)))), s.splitOrigin(routed(mux))))))))
+	return s.requestIDs(s.requestMetrics(s.recoverer(s.hsts(securityHeaders(s.baseRouting(s.splitOrigin(s.registryMiddleware(s.gitAlias(routed(mux)))), s.splitOrigin(s.gitAlias(routed(mux)))))))))
 }
 
 // ---- shutting down ----
@@ -412,11 +412,11 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) {
 		Runner      engine.RunnerInfo `json:"runner"`
 		WaitSeconds int               `json:"wait_seconds"`
 	}
-	if !decode(w, r, &in) || s.refusePools(w, r) || s.claimsEnrolled(w, r, in.Runner) {
+	if !decode(w, r, &in) || s.noWorkHere(w, r, in.WaitSeconds) || s.refusePools(w, r) || s.claimsEnrolled(w, r, in.Runner) {
 		return
 	}
-	info := s.callerInfo(r, in.Runner)
 	wait := time.Duration(min(max(in.WaitSeconds, 0), 50)) * time.Second
+	info := s.callerInfo(r, in.Runner)
 	ctx, cancel := s.longLived(r)
 	defer cancel()
 	job, err := s.Engine.Lease(ctx, info, wait)

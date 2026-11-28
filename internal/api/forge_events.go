@@ -37,12 +37,21 @@ func (s *Server) afterPush(ctx context.Context, c gitCaller, repo forge.Reposito
 		}
 	}
 	s.pullsPushed(ctx, c, repo, updates)
+	if s.Engine.ScopeOf(ctx) != s.Engine.LiveScope() {
+		// What follows reads the installation's one set of Projects, work items and graph, which belong to the default
+		// Organization until the run engine moves (stage S2): a push to another Organization's repository must not
+		// poll its watchers, close its work items or add to its graph.
+		return
+	}
 	s.workOnPush(ctx, c, repo, updates)
 	s.pollWatchers(repo)
 	s.graphPushed(ctx, repo, updates)
 }
 
 func (s *Server) emitRefEvents(ctx context.Context, c gitCaller, repo forge.Repository, u githttp.RefUpdate) {
+	if s.Engine.ScopeOf(ctx) != s.Engine.LiveScope() {
+		return // webhooks are chosen by owner name, which is the default Organization's until they move (stage S3)
+	}
 	kind := "branch"
 	switch {
 	case strings.HasPrefix(u.Name, "refs/tags/"):
@@ -72,7 +81,7 @@ func (s *Server) emitRefEvents(ctx context.Context, c gitCaller, repo forge.Repo
 // emitRepository tells the webhooks that a repository was created, renamed or
 // deleted. changes carries what is useful to a receiver (renamed: the old path).
 func (s *Server) emitRepository(ctx context.Context, by string, repo forge.Repository, action string, changes map[string]string) {
-	if s.Forge == nil || s.Forge.Hooks == nil {
+	if s.Forge == nil || s.Forge.Hooks == nil || s.Engine.ScopeOf(ctx) != s.Engine.LiveScope() {
 		return
 	}
 	p := webhooks.Payload{Repository: s.hookRepo(repo), Sender: webhooks.Sender{Name: by}, Action: action, Changes: changes}

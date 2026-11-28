@@ -9,8 +9,10 @@ Organization behaves, and every installation today has exactly one.
 **Where it stands.** In progress. Stage 1 is built: the identity area (accounts, memberships,
 sessions, API tokens, one-time links, recovery codes) lives in `internal/store` and is walled. Stage 4 has
 moved the configuration (objects, history, imports, revisions), the variables and their audit, and the keys
-(data keys, and a key-encryption key for each Organization under the root key); the rest is registered as
-pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
+(data keys, and a key-encryption key for each Organization under the root key). Stage 3 has moved the Git hosting
+core (connections, repositories, events, delivery keys, the hooks on outside hosts, old addresses, the trash and SSH
+keys), and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
+Organization's limits; the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
 `/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
 answer not-found for any Organization but the server's own. The server still refuses to start with
 `multi_base: true`, until every route is scoped.
@@ -101,10 +103,10 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 
 `multi_base: true` in the bootstrap file (the default is `false`). It does two things at start:
 
-1. It makes the keys of the identity tables and of the configuration, variable and key tables begin with `base_id`, once, in one transaction (the
+1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 80 (the identity tables, then the configuration, variable and key tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 81 (the identity tables, then the configuration, variable and key tables, then the Git hosting and Runner identity tables, are rebuilt in the same step).
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
@@ -131,6 +133,36 @@ development and single-customer trials only; hosted installations use one host n
 A host name an Organization is given by name must be a plain domain name outside the wildcard domain (the label alone
 decides under it), and punycode (`xn--`) labels need an explicit `AllowIDN`. The reserved labels are
 `store.ReservedHandles()`.
+
+## Git hosting {#git}
+
+A repository belongs to the Organization whose address it was made at. Its ID is random and opaque, and its path (the
+owner and name) is unique within the Organization, so two Organizations can both have `ops/web`. Git over HTTP finds the
+repository in the Organization the host name (or the `/b/<label>/` path) names, and a clone, fetch, push or ref listing
+for another Organization's repository answers as one that does not exist, byte for byte. Git over SSH has no host name to
+route by, so the **user name** says which Organization: `git` is the default Organization (as it always was) and
+`git+<label>` is the one with that label. A key is looked up in that Organization only (the same public key can be
+registered in two, as two rows), an unknown, suspended or reserved label is refused as an unknown key is, and
+certificates from the installation's authorities are accepted for the default Organization only. The packs of an
+Organization other than the default one are stored under `bases/<its id>/` in the blob store, so that what an
+Organization stores can be listed, measured, exported and shredded by prefix, and nothing is shared between two.
+
+The tables that are keyed by a repository's ID and are not Organization tables yet (refs, packs, rules, pull requests,
+mirrors, webhooks) are reached only with an ID that the Organization's own lookup gave, so they cannot be reached from
+another; they move in the next change of this stage. What a push sets off beyond the repository (watching Projects,
+closing work items, the graph, owner-level webhooks) is done for the default Organization only until those move.
+
+## Runners {#runners}
+
+A join token, a runner's identity, its access tokens and the assertions it signed belong to the Organization whose
+address they were made at: another Organization's address does not know them, a join token cannot enrol a runner
+anywhere else, and the shared runner token and the pools' tokens (the installation's file) serve the default
+Organization only. A runner enrolled in an Organization leases that Organization's work only. The Flights (runs), steps and leases
+are the default Organization's until the Flight engine moves (stage S2), so another Organization's runner is known and is
+told there is no work, however much the default Organization has waiting. `base_limits` holds an Organization's weight in
+the share of the Runners, a ceiling on its running steps and one on its repositories (the repository ceiling is enforced
+now); `store.FairShare` divides places by weight, never gives an Organization more than it wants or than its ceiling, and
+leaves nothing idle while another waits.
 
 ## Keys {#keys}
 

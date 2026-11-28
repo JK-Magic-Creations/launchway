@@ -90,7 +90,7 @@ func (s *Store) Maintain(ctx context.Context, repo string, minPacks int) (bool, 
 	if _, err := s.git(ctx, dir, "", "index-pack", packPath); err != nil {
 		return false, err
 	}
-	np, err := putPack(ctx, s.o.Blobs, repo, packPath, !s.o.NoVerifyUpload)
+	np, err := putPack(ctx, s.o.DB.ScopeOf, s.o.Blobs, repo, packPath, !s.o.NoVerifyUpload)
 	if err != nil {
 		return false, err
 	}

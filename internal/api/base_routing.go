@@ -17,8 +17,8 @@ import (
 // active Organization gets one answer, whatever the reason (unknown, suspended, reserved, malformed, the bare domain):
 // the same status, headers and body for all of them.
 //
-// other is what an Organization other than the server's own is served by: the same routes without the container
-// registry and the Git address aliases, which are not Organization-scoped yet.
+// other is what an Organization other than the server's own is served by: the same routes and the Git address aliases,
+// without the container registry, which is not Organization-scoped yet.
 func (s *Server) baseRouting(next, other http.Handler) http.Handler {
 	if !s.Engine.Bases().Multi() {
 		return next
@@ -77,8 +77,34 @@ func baseAware(pattern string) bool {
 		return true // application configuration (schema 81) is kept per Organization; its toggles are not, and are not served in another Organization
 	case path == "/api/v1/variables" || strings.HasPrefix(path, "/api/v1/variables/"), path == "/api/v1/projects/{name}/variables":
 		return true
+	case isGitRoute(pattern):
+		// Git over HTTP: the repository is found in the Organization the address names, so a clone, a fetch, a push and a
+		// ref listing against another Organization's repository is answered as one that does not exist.
+		return true
+	case path == "/api/runner/v2/join", path == "/api/runner/v2/token", path == "/api/runner/v2/rotate", path == "/api/runner/v1/lease":
+		// A runner enrols in, and gets its tokens from, the Organization whose address it was given; it leases work of that
+		// Organization only (and, until the run engine moves, that is none for any but the default one).
+		return true
+	case path == "/api/v1/runner-join-tokens" || strings.HasPrefix(path, "/api/v1/runner-join-tokens/"),
+		path == "/api/v1/runners/{id}/revoke", path == "/api/v1/runners/{id}/rotate":
+		return true
+	case path == "/api/v1/repositories", path == "/api/v1/repositories/{owner}/{name}":
+		return true
+	case path == "/api/v1/repository-trash" || strings.HasPrefix(path, "/api/v1/repository-trash/"):
+		return true
+	case path == "/api/v1/user/ssh-keys" || strings.HasPrefix(path, "/api/v1/user/ssh-keys/"):
+		return true
+	case strings.HasPrefix(path, "/api/v1/repositories/{owner}/{name}/deploy-keys"):
+		return true
 	}
 	return false
+}
+
+// liveRequest says whether a request is for the Organization the server runs on (the default one): the jobs and the
+// installation's own lists that are not Organization-scoped yet (project watchers, token repository lists, work
+// items) are only touched for it.
+func (s *Server) liveRequest(r *http.Request) bool {
+	return s.baseScope(r) == s.Engine.LiveScope()
 }
 
 // baseGate refuses, with the uniform not-found answer, a request for another Organization on a route that is not

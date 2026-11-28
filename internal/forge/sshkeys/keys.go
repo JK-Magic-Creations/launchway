@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // DB is what the store needs of a database: the engine's Database satisfies it.
@@ -75,14 +76,30 @@ type NewKey struct {
 	Now time.Time
 }
 
-// Store is the keys' tables.
+// Store is the keys' tables. The keys act for the Organization the context belongs to (Database.ScopeOf), and a key is
+// looked up only there; the host keys are the server's own and belong to no Organization.
 type Store struct {
-	db  DB
-	now func() time.Time
+	db    DB
+	rows  *istore.Forge
+	scope func(ctx context.Context) istore.Scope
+	now   func() time.Time
+}
+
+// hosted is what a database gives the keys beside statements: the rows of the wall and the Organization of a context
+// (the engine's Database does).
+type hosted interface {
+	ForgeRows() *istore.Forge
+	ScopeOf(ctx context.Context) istore.Scope
 }
 
 // New makes a store over a database.
-func New(db DB) *Store { return &Store{db: db, now: time.Now} }
+func New(db DB) *Store {
+	h, ok := db.(hosted)
+	if !ok {
+		panic("the SSH key store needs a database that hosts the Git hosting rows (the engine's Database does)")
+	}
+	return &Store{db: db, rows: h.ForgeRows(), scope: h.ScopeOf, now: time.Now}
+}
 
 // SetClock replaces the clock; for tests.
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
@@ -128,8 +145,6 @@ func Parse(text string) (ssh.PublicKey, string, error) {
 	return key, comment, nil
 }
 
-const cols = `id, kind, owner, repo_id, name, key_type, public, fingerprint, can_write, groups, created_at, created_by, expires_at, last_used_at, last_used_from`
-
 func ms(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
@@ -143,21 +158,14 @@ func fromMS(v int64) time.Time {
 	return time.UnixMilli(v).UTC()
 }
 
-func scan(sc interface{ Scan(...any) error }) (Key, error) {
-	var k Key
-	var w int
-	var groups string
-	var created, exp, used int64
-	if err := sc.Scan(&k.ID, &k.Kind, &k.Owner, &k.RepoID, &k.Name, &k.Type, &k.PublicKey, &k.Fingerprint, &w, &groups, &created, &k.CreatedBy, &exp, &used, &k.LastUsedFrom); err != nil {
-		return k, err
-	}
-	k.CanWrite = w != 0
-	_ = json.Unmarshal([]byte(groups), &k.Groups)
-	k.CreatedAt, k.ExpiresAt, k.LastUsedAt = fromMS(created), fromMS(exp), fromMS(used)
-	return k, nil
+func keyOf(r istore.SSHKeyRow) Key {
+	k := Key{ID: r.ID, Kind: r.Kind, Owner: r.Owner, RepoID: r.RepoID, Name: r.Name, Type: r.KeyType, PublicKey: r.Public, Fingerprint: r.Fingerprint,
+		CanWrite: r.CanWrite, CreatedBy: r.CreatedBy, CreatedAt: fromMS(r.CreatedAt), ExpiresAt: fromMS(r.ExpiresAt), LastUsedAt: fromMS(r.LastUsedAt), LastUsedFrom: r.LastUsedFrom}
+	_ = json.Unmarshal([]byte(r.Groups), &k.Groups)
+	return k
 }
 
-// Add registers a key. A key already registered, as anyone's, is refused.
+// Add registers a key. A key already registered in the Organization, as anyone's, is refused.
 func (s *Store) Add(ctx context.Context, n NewKey) (Key, error) {
 	if n.Kind != User && n.Kind != Deploy {
 		return Key{}, fmt.Errorf("%w: unknown kind %q", ErrInvalid, n.Kind)
@@ -193,10 +201,10 @@ func (s *Store) Add(ctx context.Context, n NewKey) (Key, error) {
 	k := Key{ID: ids.New("key"), Kind: n.Kind, Owner: n.Owner, RepoID: n.RepoID, Name: n.Name, Type: pub.Type(),
 		Fingerprint: ssh.FingerprintSHA256(pub), PublicKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))),
 		CanWrite: n.CanWrite && n.Kind == Deploy, Groups: n.Groups, CreatedAt: now.UTC(), CreatedBy: n.CreatedBy, ExpiresAt: n.ExpiresAt.UTC()}
-	_, err = s.db.Exec(ctx, `INSERT INTO ssh_keys(`+cols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,'')`,
-		k.ID, k.Kind, k.Owner, k.RepoID, k.Name, k.Type, k.PublicKey, k.Fingerprint, b2i(k.CanWrite), string(groups), ms(now), k.CreatedBy, ms(k.ExpiresAt))
+	err = s.rows.AddSSHKey(s.scope(ctx), istore.SSHKeyRow{ID: k.ID, Kind: k.Kind, Owner: k.Owner, RepoID: k.RepoID, Name: k.Name, KeyType: k.Type, Public: k.PublicKey,
+		Fingerprint: k.Fingerprint, CanWrite: k.CanWrite, Groups: string(groups), CreatedAt: ms(now), CreatedBy: k.CreatedBy, ExpiresAt: ms(k.ExpiresAt)})
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+		if errors.Is(err, istore.ErrConflict) {
 			return Key{}, fmt.Errorf("%w: a key belongs to one owner, and %s is registered already", ErrExists, k.Fingerprint)
 		}
 		return Key{}, err
@@ -204,76 +212,57 @@ func (s *Store) Add(ctx context.Context, n NewKey) (Key, error) {
 	return k, nil
 }
 
-func b2i(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 // List returns a person's keys (kind User, owner) or a repository's deploy
 // keys (kind Deploy, owner = repository ID), oldest first.
 func (s *Store) List(ctx context.Context, kind, owner string) ([]Key, error) {
-	q, arg := `owner = ?`, owner
-	if kind == Deploy {
-		q = `repo_id = ?`
-	}
-	rows, err := s.db.Query(ctx, `SELECT `+cols+` FROM ssh_keys WHERE kind = ? AND `+q+` ORDER BY created_at, id`, kind, arg)
+	rows, err := s.rows.SSHKeysOf(s.scope(ctx), kind, owner)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Key{}
-	for rows.Next() {
-		k, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, k)
+	for _, r := range rows {
+		out = append(out, keyOf(r))
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func keyNotFound(err error) error {
+	if errors.Is(err, istore.ErrNotFound) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // Get returns a key by ID.
 func (s *Store) Get(ctx context.Context, id string) (Key, error) {
-	k, err := scan(s.db.QueryRow(ctx, `SELECT `+cols+` FROM ssh_keys WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return k, ErrNotFound
+	r, err := s.rows.SSHKey(s.scope(ctx), id)
+	if err != nil {
+		return Key{}, keyNotFound(err)
 	}
-	return k, err
+	return keyOf(r), nil
 }
 
 // ByFingerprint finds the key with a SHA256 fingerprint.
 func (s *Store) ByFingerprint(ctx context.Context, fp string) (Key, error) {
-	k, err := scan(s.db.QueryRow(ctx, `SELECT `+cols+` FROM ssh_keys WHERE fingerprint = ?`, fp))
-	if errors.Is(err, sql.ErrNoRows) {
-		return k, ErrNotFound
+	r, err := s.rows.SSHKeyByFingerprint(s.scope(ctx), fp)
+	if err != nil {
+		return Key{}, keyNotFound(err)
 	}
-	return k, err
+	return keyOf(r), nil
 }
 
 // Delete removes a key.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	res, err := s.db.Exec(ctx, `DELETE FROM ssh_keys WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return keyNotFound(s.rows.DeleteSSHKey(s.scope(ctx), id))
 }
 
 // DeleteForRepo removes a repository's deploy keys (when it is deleted).
 func (s *Store) DeleteForRepo(ctx context.Context, repoID string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM ssh_keys WHERE kind = ? AND repo_id = ?`, Deploy, repoID)
-	return err
+	return s.rows.DeleteDeployKeysOf(s.scope(ctx), repoID)
 }
 
 // Touch records that a key was used, from an address. It writes at most once
 // a minute per key.
 func (s *Store) Touch(ctx context.Context, id string, from string, now time.Time) error {
-	_, err := s.db.Exec(ctx, `UPDATE ssh_keys SET last_used_at = ?, last_used_from = ? WHERE id = ? AND last_used_at < ?`,
-		ms(now), from, id, ms(now.Add(-time.Minute)))
-	return err
+	return s.rows.TouchSSHKey(s.scope(ctx), id, from, ms(now), ms(now.Add(-time.Minute)))
 }

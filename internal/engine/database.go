@@ -21,6 +21,12 @@ type Database struct {
 // Database returns the engine's database.
 func (e *Engine) Database() *Database { return &Database{d: e.db, e: e} }
 
+// ForgeRows is the store of the Git hosting core (internal/store).
+func (db *Database) ForgeRows() *store.Forge { return db.e.ForgeRows() }
+
+// ScopeOf is the Organization the work of ctx is for (Engine.ScopeOf).
+func (db *Database) ScopeOf(ctx context.Context) store.Scope { return db.e.ScopeOf(ctx) }
+
 // KeyStore is where the keyring keeps the data keys and the Organizations' key-encryption keys (internal/store).
 func (db *Database) KeyStore() keyring.KeyStore { return keyStore{db.e.wall.keys} }
 
