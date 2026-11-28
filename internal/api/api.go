@@ -756,6 +756,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.presentRun(identityFrom(r), d)
+	d.Kept, _ = s.Engine.RunKept(r.Context(), d.ID)
 	writeJSON(w, http.StatusOK, d)
 }
 

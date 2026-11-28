@@ -77,3 +77,35 @@ func TestHistoryEndpoints(t *testing.T) {
 		t.Fatalf("export has %d entries: %s", n, body)
 	}
 }
+
+// The Flight's own JSON says whether it is kept, so a page can offer Keep or Unkeep without asking elsewhere.
+func TestRunSaysWhetherItIsKept(t *testing.T) {
+	e := setupStore(t)
+	id := e.start(t, "pipeline: kept\nsteps:\n  one:\n    run: echo hi\n")
+	kept := func() bool {
+		code, body := historyDo(t, e, "GET", "/api/v1/runs/"+id, "")
+		if code != 200 {
+			t.Fatalf("run %d %s", code, body)
+		}
+		var d struct {
+			Kept bool `json:"kept"`
+		}
+		if err := json.Unmarshal([]byte(body), &d); err != nil {
+			t.Fatal(err)
+		}
+		return d.Kept
+	}
+	if kept() {
+		t.Fatal("a new Flight is kept")
+	}
+	if code, body := historyDo(t, e, "PUT", "/api/v1/runs/"+id+"/keep", `{"kept":true}`); code != 200 {
+		t.Fatalf("keep %d %s", code, body)
+	}
+	if !kept() {
+		t.Fatal("a kept Flight does not say so")
+	}
+	historyDo(t, e, "PUT", "/api/v1/runs/"+id+"/keep", `{"kept":false}`)
+	if kept() {
+		t.Fatal("an unkept Flight still says kept")
+	}
+}
