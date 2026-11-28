@@ -1,6 +1,6 @@
 package api
 
-// The evidence pack of a Project: what an auditor asks for over a period, in one file (docs/guide/projects.md).
+// The evidence pack of a Squadron: what an auditor asks for over a period, in one file (docs/guide/projects.md).
 
 import (
 	"encoding/json"
@@ -17,7 +17,7 @@ const (
 	evidenceAuditCap = 20000
 )
 
-// GET /api/v1/units/{name}/evidence?from=&to=&format=zip|ndjson: for an administrator or the Project's owner. The
+// GET /api/v1/units/{name}/evidence?from=&to=&format=zip|ndjson: for an administrator or the Squadron's owner. The
 // period is the last 90 days unless given. The pack holds the inventory, the Launches with their Clearances, the
 // change records, the incidents, the dev access given on its Flights, its audit entries and the result of checking
 // the audit hash chain.
@@ -25,11 +25,11 @@ func (s *Server) unitEvidence(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	setAudit(r, "unit/"+name, "evidence pack")
 	if !s.unitExists(name) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", name))
 		return
 	}
 	if !s.mayEditProject(r, name) {
-		writeErr(w, http.StatusForbidden, "An evidence pack is for an administrator or the Project's owner (its ATC). Ask one of them.")
+		writeErr(w, http.StatusForbidden, "An evidence pack is for an administrator or the Squadron's owner (its ATC). Ask one of them.")
 		return
 	}
 	q := r.URL.Query()
@@ -165,7 +165,7 @@ func (s *Server) addApprovals(pack *inventory.Pack, runID string) {
 	}
 }
 
-// addAudit adds the audit entries about the Project and its Flights in the period, newest first, up to a bound.
+// addAudit adds the audit entries about the Squadron and its Flights in the period, newest first, up to a bound.
 func (s *Server) addAudit(pack *inventory.Pack, project string, flights map[string]bool, from, to int64) error {
 	seen := map[int64]bool{}
 	scopes := []string{}

@@ -18,11 +18,11 @@ func (m *Manager) provider(ctx context.Context) (Provider, store.Connection, err
 	return p, conn, err
 }
 
-// RecordChange ties a change record to a Project. With file set and a CMDB in charge, Launchway opens the change
+// RecordChange ties a change record to a Squadron. With file set and a CMDB in charge, Launchway opens the change
 // record in the CMDB first and keeps the number it is given; otherwise the number the person typed (or none) is kept.
 func (m *Manager) RecordChange(ctx context.Context, c store.ChangeLink, file bool, req ChangeRequest) (store.ChangeLink, error) {
 	if strings.TrimSpace(c.Project) == "" {
-		return c, errors.New("say which Project the change is for")
+		return c, errors.New("say which Squadron the change is for")
 	}
 	if _, err := m.Store.Service(m.Scope, c.Project); err != nil && !isNotFound(err) {
 		return c, err
@@ -38,7 +38,7 @@ func (m *Manager) RecordChange(ctx context.Context, c store.ChangeLink, file boo
 		}
 		svc, err := m.Store.Service(m.Scope, c.Project)
 		if err != nil || svc.CMDBID == "" {
-			return c, errors.New("the Project is not bound to an application service in the CMDB yet")
+			return c, errors.New("the Squadron is not bound to an application service in the CMDB yet")
 		}
 		req.ServiceID = svc.CMDBID
 		if c.ComponentID != "" {
@@ -55,10 +55,10 @@ func (m *Manager) RecordChange(ctx context.Context, c store.ChangeLink, file boo
 	return c, m.Store.AddChange(m.Scope, c)
 }
 
-// RecordIncident ties an incident to a Project, in the same two ways as RecordChange.
+// RecordIncident ties an incident to a Squadron, in the same two ways as RecordChange.
 func (m *Manager) RecordIncident(ctx context.Context, n store.Incident, file bool) (store.Incident, error) {
 	if strings.TrimSpace(n.Project) == "" || strings.TrimSpace(n.Title) == "" {
-		return n, errors.New("say which Project the incident is for and give it a title")
+		return n, errors.New("say which Squadron the incident is for and give it a title")
 	}
 	n.ID, n.Source = m.NewID("inc"), store.SourceManual
 	if n.OpenedAt == 0 {
@@ -77,7 +77,7 @@ func (m *Manager) RecordIncident(ctx context.Context, n store.Incident, file boo
 		}
 		svc, err := m.Store.Service(m.Scope, n.Project)
 		if err != nil || svc.CMDBID == "" {
-			return n, errors.New("the Project is not bound to an application service in the CMDB yet")
+			return n, errors.New("the Squadron is not bound to an application service in the CMDB yet")
 		}
 		req := IncidentRequest{ServiceID: svc.CMDBID, Title: n.Title, Severity: n.Severity, CausedBy: n.CausedBy}
 		if n.ComponentID != "" {
@@ -94,9 +94,9 @@ func (m *Manager) RecordIncident(ctx context.Context, n store.Incident, file boo
 	return n, m.Store.AddIncident(m.Scope, n)
 }
 
-// FailureRate is the share of a Project's changes that were followed by an incident the person tied to them, over the
-// period: the incidents whose caused_by names a change of the Project, over the changes. It is a count of what was
-// linked, so a Project that links nothing shows no rate rather than a good one.
+// FailureRate is the share of a Squadron's changes that were followed by an incident the person tied to them, over the
+// period: the incidents whose caused_by names a change of the Squadron, over the changes. It is a count of what was
+// linked, so a Squadron that links nothing shows no rate rather than a good one.
 type FailureRate struct {
 	Changes   int     `json:"changes"`
 	Caused    int     `json:"caused_incidents"`

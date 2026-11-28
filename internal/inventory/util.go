@@ -18,7 +18,7 @@ func stableHash(s string) string {
 
 var nonName = regexp.MustCompile(`[^a-z0-9]+`)
 
-// Slug makes a Project name from a service's name: lower-case letters, digits and hyphens.
+// Slug makes a Squadron name from a service's name: lower-case letters, digits and hyphens.
 func Slug(s string) string {
 	s = strings.Trim(nonName.ReplaceAllString(strings.ToLower(s), "-"), "-")
 	if len(s) > 60 {

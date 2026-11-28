@@ -1228,6 +1228,35 @@ token is offered the item routes only for the work it holds). The guides are [tr
 | `POST /api/v1/work/proposals/merge` | `signed-in` | `work.proposal_merge` | Joins proposed groups of one source into the group named in `into`. |
 | `POST /api/v1/work/health` | `signed-in` | `work.health` | Checks a hosted repository (`{repository}`) for a README, license, owners file, pipeline file, protected default branch and tests, and proposes what is missing as one group. |
 
+## Squadrons and the inventory {#squadrons-and-the-inventory}
+
+Squadrons as application services, their components, the CMDB connection, changes, incidents and the evidence pack; see [Squadrons as application services](../guide/projects.md).
+
+| Route | Access | Audit | What it does |
+|---|---|---|---|
+| `GET /api/v1/inventory` | `signed-in` | — | The Squadrons as application services: owner, support group, business application, CMDB id, PCI scope, how many Flights and components, health; the business applications; the CMDB connection; how many components no Squadron holds and how many differences wait. Makes the built-in inventory first when it is over ten minutes old. |
+| `GET /api/v1/units/{name}/inventory` | `signed-in` | — | One Squadron's inventory: facts, components (those of Flights the caller may read), the table of what is launched in each Airfield and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days. |
+| `PUT /api/v1/units/{name}/service` | `signed-in` | `inventory.service.set` | Sets `owner`, `support_group`, `business_application`, `cmdb_id`, `pci_scope` and `organization` (a field left out stays). An administrator or the Squadron's owner; `409` if another Squadron has the application service id. |
+| `GET /api/v1/inventory/components` | `signed-in` | — | The components with their Squadrons, home, CMDB id and allowed Airfields; `project` limits to one Squadron, `unassigned=1` to those no Squadron holds. |
+| `PUT /api/v1/inventory/components/{id}` | `signed-in` | `inventory.component.set` | Sets `cmdb_id` and `allowed_environments` (names or patterns; an empty list removes the limit). An administrator or the owner of its home Squadron. A Launch of its Flight to another Airfield fails at the deploy step. |
+| `POST /api/v1/inventory/components/{id}/assign` | `signed-in` | `inventory.component.assign` | `{"project", "home"}` puts a component under a Squadron. An administrator or that Squadron's owner. |
+| `POST /api/v1/inventory/components/{id}/unassign` | `signed-in` | `inventory.component.unassign` | `{"project"}` takes it out and keeps rules and files from putting it back. |
+| `GET /api/v1/inventory/components/{id}/suggestions` | `signed-in` | — | The Squadrons a component might belong to, best first, each with its reason. |
+| `GET /api/v1/inventory/rules` | `signed-in` | — | The assignment rules. |
+| `POST /api/v1/inventory/rules` | `admin` | `inventory.rule.add` | `{"kind": cmdb, topic or name, "pattern", "project"}`; evaluated at once. Answers the rule and what the refresh did. |
+| `DELETE /api/v1/inventory/rules/{id}` | `admin` | `inventory.rule.delete` | Stops a rule; what it assigned stays. |
+| `GET /api/v1/inventory/connection` | `admin` | — | The provider in charge, its settings (never its credentials), whether credentials are kept, and the last sync. |
+| `PUT /api/v1/inventory/connection` | `admin` | `inventory.connection.set` | `{"provider": builtin, servicenow, rest or code, "config", "secret"}`. Checked before it is saved (transforms compile, the address passes the egress allow-list); the secret is sealed under the root key. |
+| `POST /api/v1/inventory/sync` | `admin` | `inventory.sync` | Refreshes the built-in inventory and, with a CMDB in charge, reads it and creates what it lacks. Never overwrites; answers counts, notes and the differences left. |
+| `GET /api/v1/inventory/services` | `admin` | — | The application services the CMDB holds, each with the Squadron it is bound to. |
+| `POST /api/v1/inventory/import` | `admin` | `inventory.import` | `{"cmdb_id", "name"}` makes a Squadron from an application service and binds it. |
+| `GET /api/v1/inventory/conflicts` | `admin` | — | The differences a sync left alone (`all=1` includes the dealt-with). |
+| `POST /api/v1/inventory/conflicts/{id}/resolve` | `admin` | `inventory.conflict.resolve` | Marks a difference as dealt with. |
+| `POST /api/v1/units/{name}/changes` | `signed-in` | `inventory.change.add` | Ties a change record to the Squadron; `file: true` opens it in the CMDB in charge. An administrator or the owner. |
+| `POST /api/v1/units/{name}/incidents` | `signed-in` | `inventory.incident.add` | Ties an incident to the Squadron, a component and the change it was likely caused by; `file: true` opens it in the CMDB in charge. |
+| `POST /api/v1/inventory/incidents/{id}/close` | `signed-in` | `inventory.incident.close` | Closes an incident. An administrator or the owner of its Squadron. |
+| `GET /api/v1/units/{name}/evidence` | `signed-in` | `inventory.evidence.export` | An evidence pack for `from` and `to` (dates; at most 400 days, default 90): a zip with a manifest of hashes (default) or `format=ndjson`. An administrator or the Squadron's owner. |
+
 ## MCP
 
 | Route | Access | Audit | What it does |

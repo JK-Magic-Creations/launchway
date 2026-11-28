@@ -46,7 +46,7 @@ func ParseDeclaration(data []byte) (Declaration, error) {
 	return d, nil
 }
 
-// projectByCMDB finds the Project that is bound to an application service id.
+// projectByCMDB finds the Squadron that is bound to an application service id.
 func (m *Manager) projectByCMDB(services []store.Service, id string) string {
 	if id == "" {
 		return ""
@@ -60,7 +60,7 @@ func (m *Manager) projectByCMDB(services []store.Service, id string) string {
 }
 
 // applyDeclarations reads each repository's service file: its component id is kept on the repository's component and
-// its service id puts the repository (with its pipelines) under the Project bound to that service.
+// its service id puts the repository (with its pipelines) under the Squadron bound to that service.
 func (m *Manager) applyDeclarations(_ context.Context, flights []FlightInfo, res *RefreshResult) (int, error) {
 	services, err := m.Store.Services(m.Scope)
 	if err != nil {
@@ -153,13 +153,13 @@ func CheckRule(r store.Rule) error {
 		return fmt.Errorf("%q is not a valid pattern", r.Pattern)
 	}
 	if r.Project == "" {
-		return errors.New("say which Project the rule puts them under")
+		return errors.New("say which Squadron the rule puts them under")
 	}
 	return nil
 }
 
 // applyRules evaluates the assignment rules over every Flight: a repository that matches is put under the rule's
-// Project, with its pipelines.
+// Squadron, with its pipelines.
 func (m *Manager) applyRules(_ context.Context, flights []FlightInfo, res *RefreshResult) error {
 	rules, err := m.Store.Rules(m.Scope)
 	if err != nil || len(rules) == 0 {
@@ -185,28 +185,28 @@ func (m *Manager) applyRules(_ context.Context, flights []FlightInfo, res *Refre
 	return nil
 }
 
-// Assign puts a component under a Project by hand. With home it becomes the component's home Project.
+// Assign puts a component under a Squadron by hand. With home it becomes the component's home Squadron.
 func (m *Manager) Assign(componentID, project string, home bool) error {
 	if project == "" {
-		return errors.New("say which Project")
+		return errors.New("say which Squadron")
 	}
 	return m.Store.LinkComponent(m.Scope, componentID, project, "manual", home)
 }
 
-// Unassign takes a component out of a Project, and keeps rules and files from putting it back.
+// Unassign takes a component out of a Squadron, and keeps rules and files from putting it back.
 func (m *Manager) Unassign(componentID, project string) error {
 	return m.Store.UnlinkComponent(m.Scope, componentID, project)
 }
 
-// Suggestion is a Project a component might belong to, and why.
+// Suggestion is a Squadron a component might belong to, and why.
 type Suggestion struct {
 	Project string `json:"project"`
 	Score   int    `json:"score"`
 	Why     string `json:"why"`
 }
 
-// Suggest ranks the Projects a component might belong to: the Project its service file names, the Projects whose
-// rules fit it, the Project its Flight sits in, and Projects with a similar name. A Project it already belongs to is
+// Suggest ranks the Squadrons a component might belong to: the Squadron its service file names, the Squadrons whose
+// rules fit it, the Squadron its Flight sits in, and Squadrons with a similar name. A Squadron it already belongs to is
 // not suggested.
 func (m *Manager) Suggest(ctx context.Context, componentID string) ([]Suggestion, error) {
 	c, err := m.Store.Component(m.Scope, componentID)
@@ -249,7 +249,7 @@ func (m *Manager) Suggest(ctx context.Context, componentID string) ([]Suggestion
 			add(r.Project, 90, fmt.Sprintf("the rule %s %s fits", r.Kind, r.Pattern))
 		}
 	}
-	add(fi.Unit, 80, "the repository already sits in this Project's Squadron")
+	add(fi.Unit, 80, "the repository already sits in this Squadron's Squadron")
 	units, err := m.Sources.Units(ctx)
 	if err != nil {
 		return nil, err
@@ -259,9 +259,9 @@ func (m *Manager) Suggest(ctx context.Context, componentID string) ([]Suggestion
 		lu := strings.ToLower(u)
 		switch {
 		case lu != "" && (strings.HasPrefix(name, lu+"-") || strings.HasPrefix(name, lu+" ") || name == lu):
-			add(u, 60, "its name starts with the Project's name")
+			add(u, 60, "its name starts with the Squadron's name")
 		case lu != "" && strings.Contains(name, lu):
-			add(u, 40, "its name contains the Project's name")
+			add(u, 40, "its name contains the Squadron's name")
 		}
 	}
 	out := make([]Suggestion, 0, len(best))

@@ -1,6 +1,6 @@
 package api
 
-// What the inventory of Projects needs from the server: the repositories, pipelines, images and Squadrons Launchway
+// What the inventory of Squadrons needs from the server: the repositories, pipelines, images and Squadrons Launchway
 // knows (for the built-in inventory), the connection to a CMDB through the egress guard with its credentials sealed,
 // and a step on a Station that answers for a CMDB when no mapping can (docs/guide/projects.md).
 
@@ -107,7 +107,7 @@ func (a apiSources) Units(context.Context) ([]string, error) {
 func (s *Server) makeUnit(_ context.Context, name, display string) error {
 	st := s.Settings
 	if st == nil || !st.Available() {
-		return errors.New("this server does not keep its configuration in the database, so it cannot make a Project; make one in the configuration file and bind it")
+		return errors.New("this server does not keep its configuration in the database, so it cannot make a Squadron; make one in the configuration file and bind it")
 	}
 	if p := settings.UnitNameProblem(name); p != "" {
 		return errors.New(p)

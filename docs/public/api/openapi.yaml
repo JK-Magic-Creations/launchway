@@ -4412,6 +4412,475 @@ paths:
             tags:
                 - insights
             x-launchway-access: signed-in
+    /api/v1/inventory:
+        get:
+            description: 'The Squadrons as application services: owner, support group, business application, CMDB id, PCI scope, how many Flights and components, health; the business applications; the CMDB connection; how many components no Squadron holds and how many differences wait. Makes the built-in inventory first when it is over ten minutes old.'
+            operationId: get_api_v1_inventory
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The Squadrons as application services: owner, support group, business application, CMDB id, PCI scope, how many Flights and components, health; the business applications; the CMDB connection; how many components no Squadron holds and how many differences wait.'
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+    /api/v1/inventory/components:
+        get:
+            description: The components with their Squadrons, home, CMDB id and allowed Airfields; project limits to one Squadron, unassigned=1 to those no Squadron holds.
+            operationId: get_api_v1_inventory_components
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The components with their Squadrons, home, CMDB id and allowed Airfields; project limits to one Squadron, unassigned=1 to those no Squadron holds.
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+    /api/v1/inventory/components/{id}:
+        put:
+            description: Sets cmdb_id and allowed_environments (names or patterns; an empty list removes the limit). An administrator or the owner of its home Squadron. A Launch of its Flight to another Airfield fails at the deploy step.
+            operationId: put_api_v1_inventory_components_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Sets cmdb_id and allowed_environments (names or patterns; an empty list removes the limit).
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.component.set
+    /api/v1/inventory/components/{id}/assign:
+        post:
+            description: '{"project", "home"} puts a component under a Squadron. An administrator or that Squadron''s owner.'
+            operationId: post_api_v1_inventory_components_id_assign
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"project", "home"} puts a component under a Squadron.'
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.component.assign
+    /api/v1/inventory/components/{id}/suggestions:
+        get:
+            description: The Squadrons a component might belong to, best first, each with its reason.
+            operationId: get_api_v1_inventory_components_id_suggestions
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The Squadrons a component might belong to, best first, each with its reason.
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+    /api/v1/inventory/components/{id}/unassign:
+        post:
+            description: '{"project"} takes it out and keeps rules and files from putting it back.'
+            operationId: post_api_v1_inventory_components_id_unassign
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"project"} takes it out and keeps rules and files from putting it back.'
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.component.unassign
+    /api/v1/inventory/conflicts:
+        get:
+            description: The differences a sync left alone (all=1 includes the dealt-with).
+            operationId: get_api_v1_inventory_conflicts
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The differences a sync left alone (all=1 includes the dealt-with).
+            tags:
+                - inventory
+            x-launchway-access: admin
+    /api/v1/inventory/conflicts/{id}/resolve:
+        post:
+            description: Marks a difference as dealt with.
+            operationId: post_api_v1_inventory_conflicts_id_resolve
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Marks a difference as dealt with.
+            tags:
+                - inventory
+            x-launchway-access: admin
+            x-launchway-audit: inventory.conflict.resolve
+    /api/v1/inventory/connection:
+        get:
+            description: The provider in charge, its settings (never its credentials), whether credentials are kept, and the last sync.
+            operationId: get_api_v1_inventory_connection
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The provider in charge, its settings (never its credentials), whether credentials are kept, and the last sync.
+            tags:
+                - inventory
+            x-launchway-access: admin
+        put:
+            description: '{"provider": builtin, servicenow, rest or code, "config", "secret"}. Checked before it is saved (transforms compile, the address passes the egress allow-list); the secret is sealed under the root key.'
+            operationId: put_api_v1_inventory_connection
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"provider": builtin, servicenow, rest or code, "config", "secret"}.'
+            tags:
+                - inventory
+            x-launchway-access: admin
+            x-launchway-audit: inventory.connection.set
+    /api/v1/inventory/import:
+        post:
+            description: '{"cmdb_id", "name"} makes a Squadron from an application service and binds it.'
+            operationId: post_api_v1_inventory_import
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"cmdb_id", "name"} makes a Squadron from an application service and binds it.'
+            tags:
+                - inventory
+            x-launchway-access: admin
+            x-launchway-audit: inventory.import
+    /api/v1/inventory/incidents/{id}/close:
+        post:
+            description: Closes an incident. An administrator or the owner of its Squadron.
+            operationId: post_api_v1_inventory_incidents_id_close
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Closes an incident.
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.incident.close
+    /api/v1/inventory/rules:
+        get:
+            description: The assignment rules.
+            operationId: get_api_v1_inventory_rules
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The assignment rules.
+            tags:
+                - inventory
+            x-launchway-access: signed-in
+        post:
+            description: '{"kind": cmdb, topic or name, "pattern", "project"}; evaluated at once. Answers the rule and what the refresh did.'
+            operationId: post_api_v1_inventory_rules
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"kind": cmdb, topic or name, "pattern", "project"}; evaluated at once.'
+            tags:
+                - inventory
+            x-launchway-access: admin
+            x-launchway-audit: inventory.rule.add
+    /api/v1/inventory/rules/{id}:
+        delete:
+            description: Stops a rule; what it assigned stays.
+            operationId: delete_api_v1_inventory_rules_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Stops a rule; what it assigned stays.
+            tags:
+                - inventory
+            x-launchway-access: admin
+            x-launchway-audit: inventory.rule.delete
+    /api/v1/inventory/services:
+        get:
+            description: The application services the CMDB holds, each with the Squadron it is bound to.
+            operationId: get_api_v1_inventory_services
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The application services the CMDB holds, each with the Squadron it is bound to.
+            tags:
+                - inventory
+            x-launchway-access: admin
+    /api/v1/inventory/sync:
+        post:
+            description: Refreshes the built-in inventory and, with a CMDB in charge, reads it and creates what it lacks. Never overwrites; answers counts, notes and the differences left.
+            operationId: post_api_v1_inventory_sync
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Refreshes the built-in inventory and, with a CMDB in charge, reads it and creates what it lacks.
+            tags:
+                - inventory
+            x-launchway-access: admin
+            x-launchway-audit: inventory.sync
     /api/v1/launch-lines:
         get:
             description: 'Where each recent change is on its way, as stations worked out from a Sortie''s steps and deployments (commit, checks, tests, package, each Airfield, verified), each with a state and one plain sentence; a station that stands for several steps also has parallel (how many steps, how many can run together, how many are done, running, waiting, failed or skipped, and each step''s state): ?project=, ?limit= (12, at most 50), or ?run= for the line of one Sortie (404 for a run of a Flight the caller may not see). Only Flights the caller may see.'
@@ -18871,6 +19340,135 @@ paths:
             tags:
                 - units
             x-launchway-access: signed-in
+    /api/v1/units/{name}/changes:
+        post:
+            description: 'Ties a change record to the Squadron; file: true opens it in the CMDB in charge. An administrator or the owner.'
+            operationId: post_api_v1_units_name_changes
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Ties a change record to the Squadron; file: true opens it in the CMDB in charge.'
+            tags:
+                - units
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.change.add
+    /api/v1/units/{name}/evidence:
+        get:
+            description: 'An evidence pack for from and to (dates; at most 400 days, default 90): a zip with a manifest of hashes (default) or format=ndjson. An administrator or the Squadron''s owner.'
+            operationId: get_api_v1_units_name_evidence
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'An evidence pack for from and to (dates; at most 400 days, default 90): a zip with a manifest of hashes (default) or format=ndjson.'
+            tags:
+                - units
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.evidence.export
+    /api/v1/units/{name}/incidents:
+        post:
+            description: 'Ties an incident to the Squadron, a component and the change it was likely caused by; file: true opens it in the CMDB in charge.'
+            operationId: post_api_v1_units_name_incidents
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Ties an incident to the Squadron, a component and the change it was likely caused by; file: true opens it in the CMDB in charge.'
+            tags:
+                - units
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.incident.add
+    /api/v1/units/{name}/inventory:
+        get:
+            description: 'One Squadron''s inventory: facts, components (those of Flights the caller may read), the table of what is launched in each Airfield and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days.'
+            operationId: get_api_v1_units_name_inventory
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'One Squadron''s inventory: facts, components (those of Flights the caller may read), the table of what is launched in each Airfield and where a component may not launch, Flights in the air, Clearances, changes, incidents, the change failure rate and the delivery measures of the last 90 days.'
+            tags:
+                - units
+            x-launchway-access: signed-in
     /api/v1/units/{name}/projects:
         post:
             description: Makes a Flight (permanent name project) in the Squadron from {"repository"} (a hosted repository's path) or {"repo"} (an address), with optional name and branch. The answer says whether the repository's pipeline file was found (pipeline.state found) or gives a starter.
@@ -18904,6 +19502,39 @@ paths:
                 - units
             x-launchway-access: admin
             x-launchway-audit: project.create_in_unit
+    /api/v1/units/{name}/service:
+        put:
+            description: Sets owner, support_group, business_application, cmdb_id, pci_scope and organization (a field left out stays). An administrator or the Squadron's owner; 409 if another Squadron has the application service id.
+            operationId: put_api_v1_units_name_service
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Sets owner, support_group, business_application, cmdb_id, pci_scope and organization (a field left out stays).
+            tags:
+                - units
+            x-launchway-access: signed-in
+            x-launchway-audit: inventory.service.set
     /api/v1/units/{name}/team:
         get:
             description: 'A Squadron''s team: {name, display_name, members: {admin, operator, viewer: [{who, role}]}, repositories: [{path, visibility}], flights}. Members are the people and groups bound at the Squadron; repositories are the hosted ones behind its Flights that the caller may read. For those who see at least one of the Squadron''s Flights (and administrators); 404 otherwise.'

@@ -69,7 +69,7 @@ func TestRefreshMakesTheBuiltInInventoryAndKeepsWhatPeopleSet(t *testing.T) {
 		t.Fatalf("shop's components: %+v", v.Counts)
 	}
 	if un, _ := m.Unassigned(); len(un) != 3 {
-		t.Fatalf("docs, its pipeline and the image have no Project: %d", len(un))
+		t.Fatalf("docs, its pipeline and the image have no Squadron: %d", len(un))
 	}
 	// A refresh again changes nothing; a person's CMDB id and rename survive it.
 	repo, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "shop-api")
@@ -139,7 +139,7 @@ func TestServiceFileAndRulesAssignAndAnUnassignSticks(t *testing.T) {
 	if got, _ := m.Store.Component(m.Scope, shell.ID); got.HomeProject != "web" {
 		t.Fatalf("home: %+v", got)
 	}
-	// A component can belong to two Projects, with one home.
+	// A component can belong to two Squadrons, with one home.
 	_ = m.Assign(shell.ID, "payments", false)
 	got, _ := m.Store.Component(m.Scope, shell.ID)
 	if len(got.Projects) != 2 || got.HomeProject != "web" {

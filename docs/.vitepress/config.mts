@@ -280,6 +280,7 @@ export default defineConfig({
           { text: 'Release notes: candidate 6', link: '/guide/release-notes-candidate-6' },
           { text: 'Configuration and levels', link: '/guide/configuration' },
           { text: 'Squadrons and Flights', link: '/guide/squadrons-and-flights' },
+          { text: 'Squadrons as application services', link: '/guide/projects' },
           { text: 'The words Launchway uses', link: '/guide/words' },
           { text: 'Sign-in and access', link: '/guide/access' },
           { text: 'Runners on other machines', link: '/guide/runner-identity' },

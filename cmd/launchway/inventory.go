@@ -12,30 +12,30 @@ import (
 )
 
 const inventoryUsage = `Usage:
-  launchway inventory list [--json]                       the Projects with owner, support group, business application and health
-  launchway inventory show PROJECT [--json]               one Project: facts, components, what is launched where, changes and incidents
-  launchway inventory set PROJECT [--owner P] [--support-group G] [--business-application B] [--cmdb-id ID] [--pci on|off] [--organization O]
+  launchway inventory list [--json]                       the Squadrons with owner, support group, business application and health
+  launchway inventory show SQUADRON [--json]               one Squadron: facts, components, what is launched where, changes and incidents
+  launchway inventory set SQUADRON [--owner P] [--support-group G] [--business-application B] [--cmdb-id ID] [--pci on|off] [--organization O]
   launchway inventory components [--project P] [--unassigned] [--json]
-  launchway inventory component set ID [--cmdb-id ID] [--allow ENV,ENV...]   the environments a component may launch to (none: no limit)
-  launchway inventory assign ID PROJECT [--home]          put a component under a Project
-  launchway inventory unassign ID PROJECT                 take it out, and keep rules from putting it back
-  launchway inventory suggest ID [--json]                 the Projects a component might belong to, best first
+  launchway inventory component set ID [--cmdb-id ID] [--allow ENV,ENV...]   the Airfields a component may launch to (none: no limit)
+  launchway inventory assign ID SQUADRON [--home]          put a component under a Squadron
+  launchway inventory unassign ID SQUADRON                 take it out, and keep rules from putting it back
+  launchway inventory suggest ID [--json]                 the Squadrons a component might belong to, best first
   launchway inventory rules list [--json]
-  launchway inventory rules add --kind cmdb|topic|name --pattern P --project PROJECT
+  launchway inventory rules add --kind cmdb|topic|name --pattern P --project SQUADRON
   launchway inventory rules delete ID
   launchway inventory connection get [--json]
   launchway inventory connection set --provider builtin|servicenow|rest|code [--config FILE] [--secret-file FILE]
   launchway inventory sync [--json]                       refresh the built-in inventory and read the CMDB in charge
   launchway inventory services                            the application services the CMDB holds
-  launchway inventory import CMDB_ID [--name PROJECT]     make a Project from an application service
+  launchway inventory import CMDB_ID [--name SQUADRON]     make a Squadron from an application service
   launchway inventory differences [--all] [--json]        what a sync found different and left alone
   launchway inventory differences resolve ID
-  launchway inventory change add PROJECT [--number N] [--summary TEXT] [--component ID] [--run ID] [--file]
-  launchway inventory incident add PROJECT --title TEXT [--number N] [--severity S] [--component ID] [--caused-by CHANGE] [--file]
+  launchway inventory change add SQUADRON [--number N] [--summary TEXT] [--component ID] [--run ID] [--file]
+  launchway inventory incident add SQUADRON --title TEXT [--number N] [--severity S] [--component ID] [--caused-by CHANGE] [--file]
   launchway inventory incident close ID
-  launchway inventory evidence PROJECT [--from DATE] [--to DATE] [--format zip|ndjson] [--out FILE]   an evidence pack (administrators and the Project's owner)
+  launchway inventory evidence SQUADRON [--from DATE] [--to DATE] [--format zip|ndjson] [--out FILE]   an evidence pack (administrators and the Squadron's owner)
 
-Credentials are read from a file (--secret-file) or from standard input when it is -, never from an argument. A Project is
+Credentials are read from a file (--secret-file) or from standard input when it is -, never from an argument. A Squadron is
 an application service; --file opens the change record or incident in the CMDB in charge.
 `
 
@@ -129,7 +129,7 @@ func (cl *client) invList(args []string) error {
 			}
 			fmt.Fprintf(cl.out, "%-24s owner %-14s %-12s %-18s %3d Flights %3d components %s%s\n", p.Name, orDash(p.Owner), p.Health, orDash(p.BusinessApplication), p.Flights, p.Components, p.CMDBID, pci)
 		}
-		fmt.Fprintf(cl.out, "%d components under no Project; %d differences from the CMDB waiting.\n", v.Unassigned, v.Conflicts)
+		fmt.Fprintf(cl.out, "%d components under no Squadron; %d differences from the CMDB waiting.\n", v.Unassigned, v.Conflicts)
 	})
 }
 
@@ -145,7 +145,7 @@ func (cl *client) invShow(args []string) error {
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, err := parseArgs(fs, args)
 	if err != nil || len(pos) != 1 {
-		return usageErr("launchway inventory show PROJECT [--json]")
+		return usageErr("launchway inventory show SQUADRON [--json]")
 	}
 	var v map[string]any
 	if err := cl.call("GET", "/api/v1/units/"+url.PathEscape(pos[0])+"/inventory", nil, &v); err != nil {
@@ -187,7 +187,7 @@ func (cl *client) invSet(args []string) error {
 	org := fs.String("organization", "", "the business unit")
 	pos, err := parseArgs(fs, args)
 	if err != nil || len(pos) != 1 {
-		return usageErr("launchway inventory set PROJECT [flags]")
+		return usageErr("launchway inventory set SQUADRON [flags]")
 	}
 	body := map[string]any{}
 	fs.Visit(func(f *flag.Flag) {
@@ -219,8 +219,8 @@ func (cl *client) invSet(args []string) error {
 
 func (cl *client) invComponents(args []string) error {
 	fs := flag.NewFlagSet("inventory components", flag.ContinueOnError)
-	project := fs.String("project", "", "only this Project's components")
-	un := fs.Bool("unassigned", false, "only components no Project holds")
+	project := fs.String("project", "", "only this Squadron's components")
+	un := fs.Bool("unassigned", false, "only components no Squadron holds")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
@@ -260,7 +260,7 @@ func (cl *client) invComponentSet(args []string) error {
 	}
 	fs := flag.NewFlagSet("inventory component set", flag.ContinueOnError)
 	cmdb := fs.String("cmdb-id", "", "the component's id in the CMDB")
-	allow := fs.String("allow", "", "the environments it may launch to, comma separated; empty removes the limit")
+	allow := fs.String("allow", "", "the Airfields it may launch to, comma separated; empty removes the limit")
 	pos, err := parseArgs(fs, args[1:])
 	if err != nil || len(pos) != 1 {
 		return usageErr("launchway inventory component set ID [--cmdb-id ID] [--allow ENV,ENV]")
@@ -290,10 +290,10 @@ func (cl *client) invComponentSet(args []string) error {
 
 func (cl *client) invAssign(verb string, args []string) error {
 	fs := flag.NewFlagSet("inventory "+verb, flag.ContinueOnError)
-	home := fs.Bool("home", false, "make this Project the component's home")
+	home := fs.Bool("home", false, "make this Squadron the component's home")
 	pos, err := parseArgs(fs, args)
 	if err != nil || len(pos) != 2 {
-		return usageErr("launchway inventory %s ID PROJECT", verb)
+		return usageErr("launchway inventory %s ID SQUADRON", verb)
 	}
 	var out map[string]any
 	if err := cl.call("POST", "/api/v1/inventory/components/"+url.PathEscape(pos[0])+"/"+verb, map[string]any{"project": pos[1], "home": *home}, &out); err != nil {
@@ -354,7 +354,7 @@ func (cl *client) invRules(args []string) error {
 		fs := flag.NewFlagSet("inventory rules add", flag.ContinueOnError)
 		kind := fs.String("kind", "", "cmdb, topic or name")
 		pattern := fs.String("pattern", "", "what to match; * and ? work")
-		project := fs.String("project", "", "the Project to put the matching repositories under")
+		project := fs.String("project", "", "the Squadron to put the matching repositories under")
 		if _, err := parseArgs(fs, args[1:]); err != nil {
 			return err
 		}
@@ -433,10 +433,10 @@ func (cl *client) invConnection(args []string) error {
 
 func (cl *client) invImport(args []string) error {
 	fs := flag.NewFlagSet("inventory import", flag.ContinueOnError)
-	name := fs.String("name", "", "the new Project's name; by default made from the service's name")
+	name := fs.String("name", "", "the new Squadron's name; by default made from the service's name")
 	pos, err := parseArgs(fs, args)
 	if err != nil || len(pos) != 1 {
-		return usageErr("launchway inventory import CMDB_ID [--name PROJECT]")
+		return usageErr("launchway inventory import CMDB_ID [--name SQUADRON]")
 	}
 	var out struct {
 		Project string `json:"project"`
@@ -444,7 +444,7 @@ func (cl *client) invImport(args []string) error {
 	if err := cl.call("POST", "/api/v1/inventory/import", map[string]any{"cmdb_id": pos[0], "name": *name}, &out); err != nil {
 		return err
 	}
-	fmt.Fprintf(cl.out, "Made the Project %s from the application service %s.\n", out.Project, pos[0])
+	fmt.Fprintf(cl.out, "Made the Squadron %s from the application service %s.\n", out.Project, pos[0])
 	return nil
 }
 
@@ -492,7 +492,7 @@ func (cl *client) invRecord(kind string, args []string) error {
 		return cl.call("POST", "/api/v1/inventory/incidents/"+url.PathEscape(args[1])+"/close", nil, nil)
 	}
 	if len(args) == 0 || args[0] != "add" {
-		return usageErr("launchway inventory %s add PROJECT [flags]", kind)
+		return usageErr("launchway inventory %s add SQUADRON [flags]", kind)
 	}
 	fs := flag.NewFlagSet("inventory "+kind+" add", flag.ContinueOnError)
 	number := fs.String("number", "", "the number it was given elsewhere")
@@ -505,7 +505,7 @@ func (cl *client) invRecord(kind string, args []string) error {
 	file := fs.Bool("file", false, "open it in the CMDB in charge and keep its number")
 	pos, err := parseArgs(fs, args[1:])
 	if err != nil || len(pos) != 1 {
-		return usageErr("launchway inventory %s add PROJECT [flags]", kind)
+		return usageErr("launchway inventory %s add SQUADRON [flags]", kind)
 	}
 	var body map[string]any
 	path := "/api/v1/units/" + url.PathEscape(pos[0])
@@ -532,7 +532,7 @@ func (cl *client) invEvidence(args []string) error {
 	out := fs.String("out", "", "write to this file; default evidence-PROJECT.zip, or standard output for ndjson")
 	pos, err := parseArgs(fs, args)
 	if err != nil || len(pos) != 1 {
-		return usageErr("launchway inventory evidence PROJECT [--from DATE] [--to DATE] [--format zip|ndjson] [--out FILE]")
+		return usageErr("launchway inventory evidence SQUADRON [--from DATE] [--to DATE] [--format zip|ndjson] [--out FILE]")
 	}
 	q := url.Values{"format": {*format}}
 	if *from != "" {

@@ -1,6 +1,6 @@
 package engine
 
-// Schema 79: changes and incidents on the same records as Projects and components (docs/guide/projects.md).
+// Schema 79: changes and incidents on the same records as Squadrons and components (docs/guide/projects.md).
 
 // schemaChangesIncidents is the schema that brought it.
 const schemaChangesIncidents = 79
@@ -12,7 +12,7 @@ func init() {
 	migrations = append(migrations, changesIncidentsMigration)
 }
 
-// 79: inventory_changes ties a change record (the number the CMDB or a person gave it) to a Project, a component and
+// 79: inventory_changes ties a change record (the number the CMDB or a person gave it) to a Squadron, a component and
 // the Launch it covered; inventory_incidents holds an incident with the same links and the change it was likely
 // caused by.
 //

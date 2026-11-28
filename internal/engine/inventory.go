@@ -4,9 +4,9 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
-// The inventory of Projects, as the engine hosts it (internal/store holds the tables, internal/inventory the rules).
+// The inventory of Squadrons, as the engine hosts it (internal/store holds the tables, internal/inventory the rules).
 
-// Inventory is the store of Projects, components, the CMDB connection, changes and incidents. Its methods take the
+// Inventory is the store of Squadrons, components, the CMDB connection, changes and incidents. Its methods take the
 // scope InventoryScope gives.
 func (e *Engine) Inventory() *store.Inventory { return e.wall.inventory }
 

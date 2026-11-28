@@ -1,7 +1,7 @@
 package api
 
 // The connection to a CMDB over HTTP: which provider is in charge and how it is reached, a sync on demand, the
-// application services the CMDB holds, importing one as a Project, and the differences a sync found and left alone.
+// application services the CMDB holds, importing one as a Squadron, and the differences a sync found and left alone.
 
 import (
 	"context"
@@ -127,7 +127,7 @@ func (s *Server) inventorySync(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// GET /api/v1/inventory/services: the application services the CMDB holds, and which Project each is bound to.
+// GET /api/v1/inventory/services: the application services the CMDB holds, and which Squadron each is bound to.
 func (s *Server) inventoryServices(w http.ResponseWriter, r *http.Request) {
 	m := s.inventoryManager()
 	conn, err := m.Store.Connection(m.Scope)
@@ -167,7 +167,7 @@ func (s *Server) inventoryServices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"services": out, "provider": conn.Provider})
 }
 
-// POST /api/v1/inventory/import {cmdb_id, name}: make a Project from an application service in the CMDB.
+// POST /api/v1/inventory/import {cmdb_id, name}: make a Squadron from an application service in the CMDB.
 func (s *Server) inventoryImport(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		CMDBID string `json:"cmdb_id"`
