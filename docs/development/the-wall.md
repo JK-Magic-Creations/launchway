@@ -107,7 +107,7 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules and webhooks too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 81 (the identity tables, then the configuration, variable and key tables, then the Git hosting and Runner identity tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 87 (the identity tables, then the configuration, variable and key tables, then the Git hosting, Runner identity, rule and webhook tables, are rebuilt in the same step).
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
@@ -151,11 +151,13 @@ Organization stores can be listed, measured, exported and shredded by prefix, an
 The rules of a repository (protected branches, their merge rules, the pipeline writers and the protected tags) and its
 webhooks (a repository's or an owner's) with their log of deliveries are Organization tables. A rule or a hook is only
 written for a repository the Organization has, a webhook's secret and address are sealed bound to the Organization, and the
-background delivery walks every Organization. The tables keyed by a repository's ID that are not Organization tables yet
+background delivery walks every Organization. A push to, or the creation, renaming or deletion of, a repository of any Organization
+queues deliveries for that Organization's own hooks (the repository's and its owner's) and no other's. The tables keyed by a repository's ID that are not Organization tables yet
 (refs, packs, pull requests, mirrors, the archive of imported work items) are reached only with an ID that the Organization's
 own lookup gave, so they cannot be reached from another; they move in the next change of this stage. What a push sets off
-beyond the repository (watching Projects, closing work items, the graph) is done for the default Organization only until
-those move.
+beyond the repository is done for the default Organization only until those move: watching Projects, closing work items and
+the graph (they read the installation's one set of Projects, work items and graph, stage S2), and the jobs that run without
+a request (mirror syncs, pull request sweeps).
 
 ## Runners {#runners}
 

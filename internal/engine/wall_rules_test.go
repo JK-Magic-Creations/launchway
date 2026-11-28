@@ -200,6 +200,35 @@ func TestRulesAndWebhooksOfOneOrganizationAreNotReachableFromAnother(t *testing.
 		t.Errorf("B's hook has failures: %+v", h)
 	}
 
+	// A reset of the failure count, and a prune of the log, aimed at B's hook from A change nothing of B's.
+	if n, err := f.HookFailures(tb.b, "hok_BBB", 2, false); err != nil || n != 2 {
+		t.Fatalf("B's own failures: %d %v", n, err)
+	}
+	if _, err := f.HookFailures(tb.a, "hok_BBB", 0, true); err != nil {
+		t.Errorf("A reset B's failures: %v", err)
+	}
+	if h, _ := f.Hook(tb.b, "hok_BBB"); h.Failures != 2 {
+		t.Errorf("A's reset reached B's hook: %+v", h)
+	}
+	if err := f.AddDelivery(tb.b, store.DeliveryRow{ID: "dlv_BBB_old", HookID: "hok_BBB", Event: "push", Payload: "{}", CreatedAt: 1, State: "delivered", NextAttempt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.RecordDeliveryAttempt(tb.b, store.DeliveryRow{ID: "dlv_BBB_old", State: "delivered", Attempts: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.PruneRepoDeliveries(tb.a, "hok_BBB", "pending", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Delivery(tb.b, "dlv_BBB_old"); err != nil {
+		t.Errorf("A's prune removed B's delivery: %v", err)
+	}
+	if err := f.PruneRepoDeliveries(tb.b, "hok_BBB", "pending", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Delivery(tb.b, "dlv_BBB_old"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("B's own prune did not remove its finished delivery: %v", err)
+	}
+
 	// Deleting a hook takes its log with it, in its own Organization.
 	if err := f.DeleteRepoHook(tb.a, "hok_AAA"); err != nil {
 		t.Fatal(err)

@@ -44,6 +44,7 @@ func newWallGit(t *testing.T) *wallGit {
 	}
 	ho := hosting.Options{Engine: e.eng, Blobs: blobs, Data: t.TempDir(), Server: "wall-git", BaseURL: e.srv.URL, Log: quiet(), Secrets: testSecrets(t, e.eng)}
 	ho.Hooks.OnDisabled = e.api.WebhookDisabled
+	ho.Hooks.Client = &http.Client{Timeout: 5 * time.Second} // the receivers of the tests are on loopback, which the egress guard refuses
 	e.api.Secrets = ho.Secrets
 	h, err := hosting.New(t.Context(), ho)
 	if err != nil {

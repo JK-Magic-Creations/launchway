@@ -2,8 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/jk-magic-creations/launchway/internal/forge/webhooks"
+	"github.com/jk-magic-creations/launchway/internal/store"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The wall, stage S3 (schema 87): the protected branches, the pipeline writers, the protected tags and the webhooks of a
@@ -32,7 +37,9 @@ func TestRulesAndHooksAreOneOrganizationsOwn(t *testing.T) {
 	if b := branches("bravo", "ops/web"); !strings.Contains(b, "release/*") || strings.Contains(b, "acme") {
 		t.Errorf("bravo's protected branches: %s", b)
 	}
-	tags := func(base string) string { return g.mustAs(t, base, "GET", "/api/v1/repositories/ops/web/protected-tags", "") }
+	tags := func(base string) string {
+		return g.mustAs(t, base, "GET", "/api/v1/repositories/ops/web/protected-tags", "")
+	}
 	if a, b := tags("acme"), tags("bravo"); !strings.Contains(a, "acme-v*") || strings.Contains(a, "bravo") || !strings.Contains(b, "bravo-v*") || strings.Contains(b, "acme") {
 		t.Errorf("protected tags: %s | %s", a, b)
 	}
@@ -49,7 +56,7 @@ func TestRulesAndHooksAreOneOrganizationsOwn(t *testing.T) {
 			t.Errorf("%s %s: %d %s, but a repository that is nowhere is %d %s", c.method, c.suffix, code, body, ctl, ctlBody)
 		}
 	}
-	if got := branches("bravo", "bravo-only/vault"); strings.Contains(got, "x") && strings.Contains(got, `"patterns":["x"]`) {
+	if got := branches("bravo", "bravo-only/vault"); strings.Contains(got, `"patterns":["x"]`) {
 		t.Errorf("A protected B's repository: %s", got)
 	}
 
@@ -70,7 +77,6 @@ func TestRulesAndHooksAreOneOrganizationsOwn(t *testing.T) {
 	}
 	hook.ID = mk("/api/v1/repositories/ops/web/hooks", `{"name":"acme-ci","url":"https://hooks.example.com/acme","events":["push"],"secret":"s3cret-acme"}`)
 	ownerHook.ID = mk("/api/v1/owners/ops/hooks", `{"name":"acme-owner","url":"https://hooks.example.com/acme-owner","events":["push"]}`)
-	_ = 0
 	for _, c := range []struct{ base, path string }{
 		{"bravo", "/api/v1/repositories/ops/web/hooks"}, {"bravo", "/api/v1/owners/ops/hooks"},
 		{"empty", "/api/v1/owners/ops/hooks"},
@@ -101,6 +107,28 @@ func TestRulesAndHooksAreOneOrganizationsOwn(t *testing.T) {
 			}
 		}
 	}
+	// B redelivers A's real delivery through B's own hook: the answer of a delivery that does not exist, and nothing is sent.
+	bout := g.mustAs(t, "bravo", "POST", "/api/v1/repositories/ops/web/hooks", `{"name":"bravo-ci","url":"https://hooks.example.com/bravo-ci","events":["push"]}`)
+	var bh created
+	if err := json.Unmarshal([]byte(bout), &bh); err != nil || bh.Hook.ID == "" {
+		t.Fatalf("creating B's hook: %s %v", bout, err)
+	}
+	if err := g.eng.ForgeRows().AddDelivery(g.scope["acme"], store.DeliveryRow{ID: "dlv_acme_real", HookID: hook.ID, Event: "push", Payload: "{}", CreatedAt: 1, State: "failed", NextAttempt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	code, body := g.as(t, "bravo", "POST", "/api/v1/repositories/ops/web/hooks/"+bh.Hook.ID+"/deliveries/dlv_acme_real/redeliver", "")
+	ctl, ctlBody := g.as(t, "bravo", "POST", "/api/v1/repositories/ops/web/hooks/"+bh.Hook.ID+"/deliveries/dlv_nowhere/redeliver", "")
+	if code != 404 || code != ctl || strings.ReplaceAll(body, "dlv_acme_real", "D") != strings.ReplaceAll(ctlBody, "dlv_nowhere", "D") {
+		t.Errorf("redelivering A's delivery from B: %d %s, but a delivery that does not exist is %d %s", code, body, ctl, ctlBody)
+	}
+	if ds := g.mustAs(t, "bravo", "GET", "/api/v1/repositories/ops/web/hooks/"+bh.Hook.ID+"/deliveries", ""); strings.Contains(ds, "dlv_acme_real") {
+		t.Errorf("B's log shows A's delivery: %s", ds)
+	}
+	// Redelivering it through A's own hook (a different id in the path than the delivery's hook) is refused too.
+	if code, _ := g.as(t, "bravo", "POST", "/api/v1/repositories/ops/web/hooks/"+hook.ID+"/deliveries/dlv_acme_real/redeliver", ""); code != 404 {
+		t.Errorf("B redelivering through A's hook id: %d", code)
+	}
+
 	// A's hooks are as they were, and the secret and address are sealed in the row.
 	if got := g.mustAs(t, "acme", "GET", "/api/v1/repositories/ops/web/hooks", ""); !strings.Contains(got, "acme-ci") || strings.Contains(got, "taken") {
 		t.Errorf("acme's hooks after bravo's attempts: %s", got)
@@ -124,5 +152,70 @@ func TestRulesAndHooksAreOneOrganizationsOwn(t *testing.T) {
 	}
 	if got := g.mustAs(t, "bravo", "GET", "/api/v1/repositories/ops/web/hooks", ""); !strings.Contains(got, "acme-ci") {
 		t.Errorf("bravo's own hook is gone: %s", got)
+	}
+}
+
+// A push to an Organization's repository queues deliveries for that Organization's hooks (the repository's and its
+// owner's) and no other's, and the delivery worker, walking the Organizations through the hosting wiring, sends each with
+// the secret of its own Organization.
+func TestAPushDeliversToItsOwnOrganizationsHooksOnly(t *testing.T) {
+	g := newWallGit(t)
+	g.create(t, "acme", "ops", "web", "ACME-CANARY")
+	g.create(t, "bravo", "ops", "web", "BRAVO-CANARY")
+	rcv := map[string]*whReceiver{}
+	ownerRcv := map[string]*whReceiver{}
+	for _, base := range []string{"acme", "bravo"} {
+		rcv[base], ownerRcv[base] = newWhReceiver(t), newWhReceiver(t)
+		g.mustAs(t, base, "POST", "/api/v1/repositories/ops/web/hooks", `{"name":"ci","url":"`+rcv[base].srv.URL+`","events":["push","create"],"secret":"secret-`+base+`"}`)
+		g.mustAs(t, base, "POST", "/api/v1/owners/ops/hooks", `{"name":"owner","url":"`+ownerRcv[base].srv.URL+`","events":["push"],"secret":"owner-`+base+`"}`)
+	}
+
+	// A push to B's ops/web.
+	src := t.TempDir()
+	g.mustGit(t, "bravo", src, "init", "-q")
+	if err := os.WriteFile(filepath.Join(src, "x.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.mustGit(t, "bravo", src, "add", "-A")
+	g.mustGit(t, "bravo", src, "commit", "-q", "-m", "x")
+	g.mustGit(t, "bravo", src, "push", "-q", g.remote("bravo", "ops/web"), "HEAD:refs/heads/topic")
+
+	// Queued in B only.
+	due := func(base string) int {
+		ids, err := g.eng.ForgeRows().DueDeliveries(g.scope[base], "pending", time.Now().Add(time.Hour).UnixMilli(), 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ids)
+	}
+	if a, b := due("acme"), due("bravo"); a != 0 || b != 3 {
+		t.Fatalf("deliveries queued: acme %d (want 0), bravo %d (want 3: create and push for the repository, push for the owner)", a, b)
+	}
+
+	// The worker walks the Organizations and sends each delivery with its own Organization's secret.
+	for i := 0; i < 100 && (rcv["bravo"].count() < 2 || ownerRcv["bravo"].count() < 1); i++ {
+		g.h.Hooks.Sweep(t.Context())
+		time.Sleep(10 * time.Millisecond)
+	}
+	if rcv["bravo"].count() != 2 || ownerRcv["bravo"].count() != 1 {
+		t.Fatalf("B's receivers: %d and %d", rcv["bravo"].count(), ownerRcv["bravo"].count())
+	}
+	if rcv["acme"].count() != 0 || ownerRcv["acme"].count() != 0 {
+		t.Errorf("A's receivers heard B's push: %d and %d", rcv["acme"].count(), ownerRcv["acme"].count())
+	}
+	for _, c := range []struct {
+		r      *whReceiver
+		secret string
+	}{{rcv["bravo"], "secret-bravo"}, {ownerRcv["bravo"], "owner-bravo"}} {
+		last := c.r.last()
+		if got, want := last.header.Get("X-Launchway-Signature-256"), webhooks.Sign(c.secret, last.body); got != want {
+			t.Errorf("a delivery of B's was signed %q, want %q (B's own secret)", got, want)
+		}
+		if strings.Contains(string(last.body), "ACME") {
+			t.Errorf("B's delivery carries A's content: %s", last.body)
+		}
+	}
+	if due("bravo") != 0 {
+		t.Errorf("B still has deliveries due after the sweep")
 	}
 }
