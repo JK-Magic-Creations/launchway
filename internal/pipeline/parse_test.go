@@ -521,18 +521,40 @@ func TestWholeNumberErrorNamesTheField(t *testing.T) {
 	}
 }
 
-// A YAML alias or merge key is still rejected, and now the message says why.
+// A YAML alias or merge key is still rejected, and now the message says why,
+// once.
 func TestAnchorsAreRejectedWithAnExplanation(t *testing.T) {
-	for name, src := range map[string]string{
-		"alias":     "pipeline: a\nsteps:\n  a: &base { image: alpine, run: x }\n  b: *base\n",
-		"merge key": "pipeline: a\nsteps:\n  a: &base { image: alpine, run: x }\n  b:\n    <<: *base\n",
+	const hint = "anchors and aliases are not supported in a pipeline file's own keys; use defaults: or a template"
+	for name, c := range map[string]struct{ src, want string }{
+		"alias":     {"pipeline: a\nsteps:\n  a: &base { image: alpine, run: x }\n  b: *base\n", hint},
+		"merge key": {"pipeline: a\nsteps:\n  a: &base { image: alpine, run: x }\n  b:\n    <<: *base\n", "the merge key << is not supported here; use defaults: or a template"},
+		"retry":     {"pipeline: a\nx: &t 2\nsteps:\n  a: { image: alpine, run: x, retry: *t }\n", hint},
 	} {
-		_, err := Parse([]byte(src))
+		_, err := Parse([]byte(c.src))
 		if err == nil {
 			t.Fatalf("%s: an anchor was accepted", name)
 		}
-		if !strings.Contains(err.Error(), "anchors and aliases are not read; use defaults: or a template") {
-			t.Errorf("%s: %v", name, err)
+		if n := strings.Count(err.Error(), c.want); n != 1 {
+			t.Errorf("%s: the explanation appears %d times: %v", name, n, err)
+		}
+	}
+}
+
+// A borrowed key is hinted only at the level where the advice is true.
+func TestBorrowedKeyHintsStayAtTheirLevel(t *testing.T) {
+	for name, src := range map[string]string{
+		"jobs inside when": "pipeline: a\nsteps:\n  a: { image: alpine, run: x, when: { jobs: x } }\n",
+		"if at the top":    "pipeline: a\nif: x\nsteps:\n  a: { image: alpine, run: x }\n",
+		"script in when":   "pipeline: a\nsteps:\n  a: { image: alpine, run: x, when: { script: x } }\n",
+		"jobs in a step":   "pipeline: a\nsteps:\n  a: { image: alpine, run: x, jobs: x }\n",
+		"requires at top":  "pipeline: a\nrequires: x\nsteps:\n  a: { image: alpine, run: x }\n",
+	} {
+		_, err := Parse([]byte(src))
+		if err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+		if strings.Contains(err.Error(), "there is no key called") {
+			t.Errorf("%s: a hint was given at the wrong level: %v", name, err)
 		}
 	}
 }

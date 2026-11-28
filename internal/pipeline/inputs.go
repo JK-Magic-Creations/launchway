@@ -19,8 +19,9 @@ package pipeline
 //
 // A step has no expression language; only an input's when (CEL), its
 // default_expr and an option source's with values (expr) take one. An
-// input is used in a step in exactly these places: its variable, a step's when: { input: name, equals: value },
-// a template's with: { param: { input: name } }, and a loop's list
+// input is used in a step in exactly these places: its variable, a step's
+// when: { input: name, equals: value }, a template's
+// with: { param: { input: name } }, and a loop's list
 // (for_each: { key: { input: name } }). Secret values are not inputs: a
 // value given here is recorded with the run and shown to anyone who can see
 // it.

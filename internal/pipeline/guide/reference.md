@@ -2,9 +2,9 @@
 
 A pipeline is one YAML file, `.launchway/pipeline.yaml`, in the repository it builds. It is a
 graph of steps: each step runs a shell script in a container image, and `needs` orders them. Steps
-with no unmet needs run in parallel. A step has no expression language (only an input's `when`, `default_expr` and an option source's `with`
-values take one): values are written in place
-or come from a few named sources (`{ output: … }`, `{ input: … }`, `{ param: … }`, `{ each: … }`,
+with no unmet needs run in parallel. A step has no expression language (only an input's `when`,
+`default_expr` and an option source's `with` values take one): values are written in place or come
+from a few named sources (`{ output: … }`, `{ input: … }`, `{ param: … }`, `{ each: … }`,
 `{ run: … }`), each allowed only where this page says.
 
 Check a file before running it: problems are reported with their line, column and path (for

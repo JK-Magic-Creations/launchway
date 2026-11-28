@@ -173,7 +173,7 @@ steps:
 | `webhook` | mapping, or a list of mappings | none | Let other systems start Flights by calling a URL. At most 20 |
 
 The server polls each Repository (every 30 seconds by default; see
-[`projects[].poll`](server-config.md#projects)), so a push starts a run at the next poll, or at once
+[`projects[].poll`](server-config.md#projects)), so a push starts a Flight at the next poll, or at once
 when the Git host calls the Repository's Git webhook.
 
 ### Push
@@ -820,7 +820,7 @@ Other output names are refused.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `registry` | name | `launchway` in `tags` (required in `cache`) | A registry the runner's configuration names ([`images.registries`](runner-config.md#images)), in lower case; or `launchway`, the [built-in registry](../guide/registry.md), which needs no runner configuration: the step gets its address and a credential made for the Flight. A tag that names no registry uses it, and its `repository` may leave out the Repository (`api` in Repository `cart` is `cart/api`) |
-| `repository` | text | required | The repository in that artifacts, without the host, such as `team/app` |
+| `repository` | text | required | The repository in that registry, without the host, such as `team/app` |
 | `tag` | [value](#value-forms) | required | The tag, such as `latest` or `{ run: short_sha }` |
 
 #### Image cache
@@ -1273,7 +1273,7 @@ outputs and artifacts. It runs no script. The runner makes the call with a key f
 stores (`ai: true` in its configuration); the key never enters a step's container. The model's
 answer is untrusted text: it can become the step's outputs and an artifact, never run anything. The
 model must be one of the server's [`ai.models`](server-config.md#ai-models) that the Repository may
-use. `timeout` defaults to `10m`, from `10s` to `1h`. It may be in a template, where `model`, `instructions` and `prompt` may be `{ param: … }` and its inputs name steps of the same template; the model is checked against the server's artifacts after expansion. It cannot be in a loop, and
+use. `timeout` defaults to `10m`, from `10s` to `1h`. It may be in a template, where `model`, `instructions` and `prompt` may be `{ param: … }` and its inputs name steps of the same template; the model is checked against the server's `ai.models` after expansion. It cannot be in a loop, and
 takes no `run`, `image`, `env`, `secrets`, `artifacts`, `reports` or `fetch`. It needs a server that
 knows ai steps (schema 19). See [AI models](../guide/ai.md).
 

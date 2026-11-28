@@ -97,13 +97,24 @@ type parser struct {
 
 // anchorHint is added to a problem found at a YAML alias (*name): the file is
 // rejected there anyway, and this says why.
-const anchorHint = "anchors and aliases are not read; use defaults: or a template"
+const anchorHint = "anchors and aliases are not supported in a pipeline file's own keys; use defaults: or a template"
+
+// hintedAt reports whether a problem at this node already carries the anchor
+// hint, so that one alias causing two problems says it once.
+func (ps *parser) hintedAt(n *yaml.Node) bool {
+	for _, p := range ps.problems {
+		if p.Line == n.Line && p.Column == n.Column && strings.Contains(p.Message, anchorHint) {
+			return true
+		}
+	}
+	return false
+}
 
 func (ps *parser) add(n *yaml.Node, at, format string, args ...any) {
 	p := Problem{Path: at, Message: fmt.Sprintf(format, args...)}
 	if n != nil {
 		p.Line, p.Column = n.Line, n.Column
-		if n.Kind == yaml.AliasNode {
+		if n.Kind == yaml.AliasNode && !ps.hintedAt(n) {
 			p.Message += "; " + anchorHint
 		}
 	}
@@ -247,7 +258,9 @@ func (ps *parser) eachKey(m *yaml.Node, at string, known []string, fn func(k, v 
 		seen[k.Value] = true
 		if !contains(known, k.Value) {
 			if k.Tag == "!!merge" {
-				ps.add(k, where, "a merge key (<<) is not read: %s", anchorHint)
+				ps.add(k, where, "the merge key << is not supported here; use defaults: or a template")
+			} else if hint, ok := borrowedHint(k.Value, at); ok {
+				ps.add(k, where, "there is no key called %q here: %s", k.Value, hint)
 			} else if hint, ok := renamed[k.Value]; ok && at == "" || ok && strings.HasPrefix(at, "steps.") {
 				ps.add(k, where, "there is no key called %q here: %s", k.Value, hint)
 			} else if hint, ok := notYet[k.Value]; ok {
