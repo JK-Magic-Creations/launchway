@@ -41,7 +41,7 @@ export function CodeListPage() {
   const unreachable = rows.filter((p) => p.error).length;
   return (
     <DivPage>
-      <PageHead eyebrow="Code" title="Repositories"
+      <PageHead eyebrow="Repositories" title="Connected repositories"
         sentence={rows.length === 0 && hosted.length > 0 ? terms().say(`${hosted.length} ${hosted.length === 1 ? "repository is" : "repositories are"} hosted by Launchway; none is connected as a {project} with a pipeline yet.`) : rows.length === 0 ? "Your code lives in Git repositories. None is connected yet." : unreachable > 0 ? <><b>{unreachable} {unreachable === 1 ? "repository cannot" : "repositories cannot"} be reached.</b> The others are read normally.</> : `${rows.length} ${rows.length === 1 ? "repository" : "repositories"} connected, all reachable.`}
         actions={<><LinkButton href="/graph" sm>Graph</LinkButton>{hosting === "on" && <LinkButton href="/repositories" sm>Hosted by Launchway</LinkButton>}{rows.length > 0 ? <AddButtons sm /> : null}</>} />
       {rows.length > 0 && (

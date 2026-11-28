@@ -78,7 +78,7 @@ export const GUIDE: Record<string, GuideEntry> = {
     does: [{ icon: "gate", label: "Decide what is waiting", href: "/activity/approvals" }],
   },
   "/activity/approvals": {
-    title: "Waiting for a decision",
+    title: "{Clearances}",
     text: P.t14,
     does: [{ icon: "users", label: "See who may give {clearance}", href: "/settings/access" }],
   },

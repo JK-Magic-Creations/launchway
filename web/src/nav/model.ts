@@ -1,4 +1,4 @@
-// The navigation model: six sections, the tabs inside them, which are
+// The navigation model: the sections, the tabs inside them, which are
 // shown, where every page sits, and where the old addresses went. It is
 // plain data and pure functions, so it is tested without a browser.
 
@@ -57,12 +57,13 @@ export interface Section {
 
 const has = (n: number | null) => (n ?? 0) > 0;
 
-/** The ten areas, in the order of a change's journey, then the places visited less often (docs 42, section 17). */
 /** Tabs of Activity that are one plain page each: id, title, icon. */
 const ACTIVITY_MORE = [["sources", "Event sources", "bolt"], ["search", "Search logs", "search"]] as const;
+/** The areas a page belongs to, in the order of a change's journey, then the places visited less often (docs 42, section 17). The
+ * left sidebar (nav/sidebar.ts) is what a person sees of them; these labels are the trail above a page and the name of its column. */
 export const SECTIONS: Section[] = [
   { id: "home", get label() { return say("{Home}"); }, href: "/", icon: "home", group: 0, promise: "What needs you now, the changes on their way, and a map of everything Launchway holds.", tabs: [] },
-  { id: "projects", label: "Code", href: "/projects", icon: "code", group: 1, get promise() { return say("Repositories and {projects}: files, commits, branches and reviews."); }, tabs: [] },
+  { id: "projects", label: "Repositories", href: "/repositories", icon: "code", group: 1, get promise() { return say("Your {projects}: files, commits, branches and reviews."); }, tabs: [] },
   {
     id: "work", label: "Work", href: "/work", icon: "list", group: 1,
     get promise() { return say("Issues, boards, backlogs and sprints, and the agents that work on them."); }, tabs: [],
@@ -91,7 +92,7 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    id: "traffic", get label() { return say("{Monitoring}"); }, href: "/traffic", icon: "flow", group: 2, side: "How requests flow, and how they are protected.",
+    id: "traffic", label: "Traffic", href: "/traffic", icon: "flow", group: 2, side: "How requests flow, and how they are protected.",
     promise: "How requests flow between services, and what protects and watches them.",
     tabs: [
       { id: "map", label: "Traffic map", href: "/traffic", icon: "flow", soon: true },
@@ -112,11 +113,11 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    id: "activity", label: "Activity", href: "/activity", icon: "activity", group: 3, get side() { return say("{Runs} and decisions."); },
-    get promise() { return say("Every {run}, and everything waiting for a person to decide."); },
+    id: "activity", label: "Activity", href: "/activity", icon: "activity", group: 3, get side() { return say("{Runs} and {clearances}."); },
+    get promise() { return say("Every {run}, and every {clearance} waiting for a person."); },
     tabs: [
       { id: "runs", get label() { return say("{Runs}"); }, href: "/activity", icon: "activity", aka: "Runs" },
-      { id: "approvals", label: "Waiting for a decision", href: "/activity/approvals", icon: "gate" },
+      { id: "approvals", get label() { return say("{Clearances}"); }, href: "/activity/approvals", icon: "gate" },
       { id: "events", label: "Events", href: "/activity/events", icon: "clock" },
       ...ACTIVITY_MORE.map(([id, label, icon]) => ({ id, label, href: "/activity/" + id, icon })),
       { id: "audit", get label() { return say("{Logbook}"); }, href: "/activity/audit", icon: "clock", aka: "Audit log", show: ({ me }) => me.admin },
@@ -153,7 +154,7 @@ export const SECTIONS: Section[] = [
   },
 ];
 
-/** The areas shown. All ten are always there: the owner asked for Traffic and Changes by name, and an
+/** The areas shown. Every one is always there: the owner asked for Traffic and Changes by name, and an
  * area whose features are not built yet says so on its own page instead of vanishing (docs 42, section 17). */
 export function visibleSections(c: Ctx): Section[] {
   return SECTIONS.filter((s) => !s.show || s.show(c));
@@ -235,7 +236,8 @@ const settingsPage = (tab: string, label: string) => page(`/settings/${tab}`, "s
 export const PAGES: PageInfo[] = [
   page("/", "home", undefined, () => terms().say("{Home}"), () => []),
 
-  page("/projects", "projects", undefined, () => "Code", () => []),
+  // The list of connected repositories keeps its own page (their addresses, reachability and run trends, and the graph); the sidebar's Repositories is /repositories.
+  page("/projects", "projects", undefined, () => "Connected repositories", () => [{ label: "Connected repositories" }]),
   page("/code/:page", "projects", undefined, (p) => comingTitle("/code/" + p.page), (p) => [{ label: comingTitle("/code/" + p.page) }]),
 
   page("/pipelines", "pipelines", undefined, () => "Pipelines", () => []),
@@ -313,7 +315,7 @@ export const PAGES: PageInfo[] = [
 
   plain("/activity", "activity", "runs", "{Runs}"),
   plain("/activity/insights", "activity", "insights", "Insights"),
-  plain("/activity/approvals", "activity", "approvals", "Waiting for a decision"),
+  plain("/activity/approvals", "activity", "approvals", "{Clearances}"),
   page("/activity/events", "activity", "events", () => "Events", () => []),
   ...ACTIVITY_MORE.map(([id, title]) => plain("/activity/" + id, "activity", id, title)),
   ...["/activity/audit", "/settings/audit"].map((x) => page(x, "activity", "audit", () => say("{Logbook}"), () => [{ label: say("{Logbook}") }])),
@@ -415,7 +417,8 @@ export function breadcrumbs(path: string, label?: string): Crumb[] {
   const s = section(at.info.section);
   const trail = at.info.trail(at.params);
   if (trail.length === 0) return [{ label: s.label }];
-  const out: Crumb[] = [{ label: s.label, href: s.href }, ...trail];
+  // A trail that starts with the section's own name (Repositories) does not say it twice.
+  const out: Crumb[] = trail[0].label === s.label ? [...trail] : [{ label: s.label, href: s.href }, ...trail];
   const last = out[out.length - 1];
   out[out.length - 1] = { label: label ?? last.label };
   return out;

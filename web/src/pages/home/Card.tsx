@@ -17,7 +17,7 @@ export function Card({ def, count, scope, onScope, href, children, hint, id, tit
   return (
     <>
       <div className="wh">
-        <h2 id={"w-" + (id ?? def.id)}>{title}{count !== undefined && count !== null && <span className="wn">{count}</span>}</h2>
+        <h2 id={"w-" + (id ?? def.id)} tabIndex={-1}>{title}{count !== undefined && count !== null && <span className="wn">{count}</span>}</h2>
         {(def.scopes ?? []).length > 0 && scope && (
           <select className="wscope" aria-label={`What ${title} shows`} value={scope} onChange={(e) => onScope?.(e.target.value as WidgetScope)}>
             {(def.scopes ?? []).map((s) => <option key={s} value={s}>{words[s]}</option>)}

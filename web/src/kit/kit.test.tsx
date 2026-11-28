@@ -25,10 +25,16 @@ describe("icons", () => {
 describe("status", () => {
   it("is a shape and a word, never color alone", () => {
     render(<><Status state="ok" /><Status state="bad" /><Status state="wait" /><Status state="idle" /></>);
-    expect(screen.getByRole("img", { name: "Passed" }).querySelector("svg")).not.toBeNull();
+    expect(screen.getByRole("img", { name: "Succeeded" }).querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("img", { name: "Failed" }).querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("img", { name: "Waiting for a person" }).querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("img", { name: "Not started" })).toBeInTheDocument();
+  });
+  it("says the words of the status vocabulary, and tells a canceled Flight from a skipped step", () => {
+    render(<><Status state={stateOf("canceled")} /><Status state={stateOf("skipped")} /><Status state={stateOf("succeeded")} /></>);
+    expect(screen.getByRole("img", { name: "Canceled" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Skipped" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Succeeded" })).toBeInTheDocument();
   });
   it("maps the server's statuses to the design's states", () => {
     expect(stateOf("succeeded")).toBe("ok");

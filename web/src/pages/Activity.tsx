@@ -158,7 +158,7 @@ function RunsActivity() {
       {list === null && !runs.error && <DivLoading>Loading…</DivLoading>}
       {list && list.length === 0 && (
         <Sheet><EmptyState title={filtered ? terms().say("No {runs} match") : terms().say("No {runs} yet")}>
-          {filtered ? "Try another filter." : <>Start one from <Link href="/projects">Code</Link>, push to a watched branch, or try <SpanMono>launchway run</SpanMono> in a repository.</>}
+          {filtered ? "Try another filter." : <>Start one from <Link href="/repositories">Repositories</Link>, push to a watched branch, or try <SpanMono>launchway run</SpanMono> in a repository.</>}
         </EmptyState></Sheet>
       )}
       {list && list.length > 0 && by === "place" && <Suspense fallback={<DivLoading>Loading…</DivLoading>}><RunsExplorer runs={list} now={now} me={me?.user ?? ""} /></Suspense>}
@@ -186,7 +186,7 @@ function RunsActivity() {
   );
 }
 
-const TONE_OF: Record<string, State> = { succeeded: "ok", failed: "bad", canceled: "skip" };
+const TONE_OF: Record<string, State> = { succeeded: "ok", failed: "bad", canceled: "cancel" };
 
 function durationShort(ms: number): string {
   const s = Math.round(ms / 1000);

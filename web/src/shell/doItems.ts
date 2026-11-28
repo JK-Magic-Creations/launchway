@@ -35,6 +35,9 @@ export function doItems(ctx: Ctx, projects: Project[]): DoItem[] {
       out.push({ id: `page-${s.id}-${t.id}`, label: t.label + (t.soon ? " (soon)" : ""), hint: t.aka ? `${s.label} · ${t.aka}` : s.label, href: t.href, icon: t.icon ?? s.icon, group: "Go to" });
     }
   }
+  // Two places with one name would be two lines that look the same and go different ways: the section's name tells them apart.
+  const goTo = out.filter((i) => i.group === "Go to");
+  for (const i of goTo) if (goTo.some((o) => o !== i && o.label === i.label && o.href !== i.href)) i.label += ` (${i.hint.split(" · ")[0]})`;
   return out;
 }
 

@@ -117,11 +117,6 @@
 .wk-prog .track i { display: block; height: 100%; background: var(--ok); }
 
 /* menus */
-.wk-menu { position: relative; display: inline-block; }
-.wk-menu-list { position: absolute; z-index: 20; right: 0; top: calc(100% + 4px); min-width: 190px; background: var(--sheet); border: 1px solid var(--line-2); border-radius: var(--r2); box-shadow: var(--lift); padding: 4px; display: flex; flex-direction: column; }
-.wk-menu-list button { text-align: left; background: none; border: 0; padding: 8px 12px; border-radius: var(--r1); font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; min-height: 36px; }
-.wk-menu-list button:hover:not(:disabled), .wk-menu-list button:focus-visible { background: var(--signal-wash); color: var(--signal-ink); }
-.wk-menu-list button:disabled { color: var(--ink-3); cursor: default; }
 
 /* the board */
 .wk-lane { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -239,10 +234,10 @@
   .wk-col { scroll-snap-align: start; }
   .wk-search .wk-f.grow { flex-basis: 100%; }
   .wk-dl { grid-template-columns: 1fr; }
-  .wk-menu-list { right: auto; left: 0; }
+  .wk-menu .wk-menu-list { right: auto; left: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .wk-card, .wk-ex, .wk-menu-list button { transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
+  .wk-card, .wk-ex { transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
 }
 
 /* proposals */

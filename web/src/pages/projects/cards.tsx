@@ -63,7 +63,7 @@ export function FlightsCard({ data }: { data: ProjectInventory }) {
 export function ClearancesCard({ data }: { data: ProjectInventory }) {
   const c = data.clearances ?? [];
   return (
-    <ListCard title={terms().say("{Clearances}")} count={c.length} empty="Nothing waits for a decision.">
+    <ListCard title={terms().say("{Clearances}")} count={c.length} empty={terms().say("No {clearance} waits for you.")}>
       {c.map((i) => <li key={i.key}><a href={i.href} onClick={onLink}>{i.title}</a><Chip tone={i.tone}>{i.do}</Chip></li>)}
     </ListCard>
   );

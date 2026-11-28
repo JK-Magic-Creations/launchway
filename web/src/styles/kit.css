@@ -21,7 +21,7 @@ svg.i.s { width: 15px; height: 15px; } svg.i.l { width: 22px; height: 22px; } sv
 .st.idle { border: 2px dashed var(--idle); color: var(--idle); }
 .st.run { border: 2.5px solid var(--signal-wash); border-top-color: var(--signal); animation: spin .9s linear infinite; }
 .st.wait { background: var(--warn-wash); color: var(--warn); border: 2px solid var(--warn); }
-.st.skip { border: 2px solid var(--control-line); color: var(--ink-3); }
+.st.skip, .st.cancel { border: 2px solid var(--control-line); color: var(--ink-3); }
 .st.l { width: 28px; height: 28px; } .st.l svg.i { width: 16px; height: 16px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

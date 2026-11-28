@@ -15,6 +15,9 @@
    server has no notifications the place stays empty. */
 .top-inbox { display: inline-flex; min-inline-size: 6.5rem; }
 .top-inbox > .btn { flex: 1; justify-content: center; }
+/* The three buttons on the right (inbox, theme, Help) are one style: the framed small button, as tall as the search field. */
+.top-r .btn { min-height: 34px; }
+.top-r .btn-i { padding: 0; width: 34px; }
 @media (max-width: 1180px) { .top-inbox { min-inline-size: 3rem; } }
 .iconbtn { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid transparent; border-radius: var(--r1); background: none; color: var(--ink-2); cursor: pointer; }
 .iconbtn:hover { background: var(--sheet-3); }
@@ -32,7 +35,7 @@
 @keyframes comet { to { left: 100%; } }
 
 /* the do bar */
-.dobar { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: 18px; background: var(--sheet); color: var(--ink-3); flex: 1; max-width: 460px; font-size: 14px; text-align: left; cursor: pointer; }
+.dobar { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--r1); background: var(--sheet); color: var(--ink-3); flex: 1; max-width: 460px; font-size: 14px; text-align: left; cursor: pointer; }
 .dobar:hover { border-color: var(--signal); }
 .dobar kbd { margin-left: auto; font: 11px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--ink-3); }
 .dobar svg { color: var(--signal); }
@@ -121,7 +124,6 @@
 
 .tabbar { display: none; }
 .hide-s2 { }
-@media (max-width: 1500px) { .dobar { flex: none; width: 36px; padding: 0; justify-content: center; } .dobar .t, .dobar kbd { display: none; } .top-in { gap: 12px; } }
 @media (max-width: 1180px) { .top .brand .bn { display: none; } .top-r .btn .hide-s { display: none; } }
 @media (max-width: 1100px) {
   .shell.has-side, .shell.has-side.rail-open, .shell.rail-open { grid-template-columns: minmax(0, 1fr); }
@@ -135,7 +137,6 @@
 }
 @media (max-width: 1020px) {
   .top-in { gap: 10px; }
-  .dobar { flex: 1; width: auto; padding: 0 12px; justify-content: flex-start; } .dobar .t { display: inline; }
   .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--sheet); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)); }
   .tabbar a, .tabbar button { display: grid; justify-items: center; gap: 2px; font-size: 10.5px; font-weight: 600; color: var(--ink-3); padding: 4px 0; position: relative; background: none; border: 0; cursor: pointer; }
   .tabbar a:hover { text-decoration: none; }
