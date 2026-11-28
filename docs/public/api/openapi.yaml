@@ -1793,6 +1793,122 @@ paths:
             tags:
                 - approvals
             x-launchway-access: signed-in
+    /api/v1/archive:
+        get:
+            description: Archived runs (pruned runs kept as a bundle) of the Flights the caller may see, newest first; filters project, status, branch, tag, actor, commit (prefix), pipeline_file, from, to, before, limit.
+            operationId: get_api_v1_archive
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Archived runs (pruned runs kept as a bundle) of the Flights the caller may see, newest first; filters project, status, branch, tag, actor, commit (prefix), pipeline_file, from, to, before, limit.
+            tags:
+                - archive
+            x-launchway-access: any-viewer
+    /api/v1/archive/{id}:
+        get:
+            description: 'One archived run read from its bundle: the run, events, test summaries, audit entries and the log line counts per step.'
+            operationId: get_api_v1_archive_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'One archived run read from its bundle: the run, events, test summaries, audit entries and the log line counts per step.'
+            tags:
+                - archive
+            x-launchway-access: any-viewer
+    /api/v1/archive/{id}/bundle:
+        get:
+            description: The bundle as NDJSON, or with raw=1 the gzip file as stored; the header X-Bundle-Digest has its SHA-256.
+            operationId: get_api_v1_archive_id_bundle
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The bundle as NDJSON, or with raw=1 the gzip file as stored; the header X-Bundle-Digest has its SHA-256.
+            tags:
+                - archive
+            x-launchway-access: any-viewer
+    /api/v1/archive/{id}/logs:
+        get:
+            description: 'A step''s log lines from the bundle: step, attempt, after, limit, q.'
+            operationId: get_api_v1_archive_id_logs
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'A step''s log lines from the bundle: step, attempt, after, limit, q.'
+            tags:
+                - archive
+            x-launchway-access: any-viewer
     /api/v1/artifact-store:
         get:
             description: Where this server keeps Cargo (database, filesystem or s3), why, and how full the store is.
@@ -1911,6 +2027,52 @@ paths:
                 "503":
                     $ref: '#/components/responses/Error'
             summary: The Logbook, newest first.
+            tags:
+                - audit
+            x-launchway-access: admin
+    /api/v1/audit/export:
+        get:
+            description: Streams the Logbook as NDJSON, oldest first, each entry with its hash and the hash before it; from and to bound it.
+            operationId: get_api_v1_audit_export
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Streams the Logbook as NDJSON, oldest first, each entry with its hash and the hash before it; from and to bound it.
+            tags:
+                - audit
+            x-launchway-access: admin
+    /api/v1/audit/verify:
+        get:
+            description: Checks the Logbook's hash chain and names the first entry that breaks it.
+            operationId: get_api_v1_audit_verify
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Checks the Logbook's hash chain and names the first entry that breaks it.
             tags:
                 - audit
             x-launchway-access: admin
@@ -3399,6 +3561,54 @@ paths:
             tags:
                 - health-sources
             x-launchway-access: signed-in
+    /api/v1/history/policy:
+        get:
+            description: How long runs and audit entries are kept, whether runs are archived, and the Flights that keep runs longer.
+            operationId: get_api_v1_history_policy
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: How long runs and audit entries are kept, whether runs are archived, and the Flights that keep runs longer.
+            tags:
+                - history
+            x-launchway-access: admin
+        put:
+            description: 'Changes it: run_days, archive, audit_days; with project, only run_days, longer than the installation''s (0 removes).'
+            operationId: put_api_v1_history_policy
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Changes it: run_days, archive, audit_days; with project, only run_days, longer than the installation''s (0 removes).'
+            tags:
+                - history
+            x-launchway-access: admin
+            x-launchway-audit: history.policy.set
     /api/v1/home:
         get:
             description: 'The Tower in one answer: what needs you (by the attention rule), the Sorties running now (yours first, then your Squadron''s, then the rest), the Flights by Squadron with their health, favorites, and what finished lately. ?view=mine or all. Only what the caller may see; counts never include anything else.'
@@ -3996,6 +4206,29 @@ paths:
             summary: 'A library''s templates at ?version= (default: its newest tag, else its default branch), with their parameters and outputs.'
             tags:
                 - libraries
+            x-launchway-access: any-viewer
+    /api/v1/log-search:
+        get:
+            description: Streams, as NDJSON, the lines of recent runs' logs that contain q, bounded by days, max_runs and max_matches; the last line has the totals.
+            operationId: get_api_v1_log_search
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Streams, as NDJSON, the lines of recent runs' logs that contain q, bounded by days, max_runs and max_matches; the last line has the totals.
+            tags:
+                - log-search
             x-launchway-access: any-viewer
     /api/v1/mail:
         get:
@@ -15960,6 +16193,39 @@ paths:
             tags:
                 - runs
             x-launchway-access: run-viewer
+    /api/v1/runs/{id}/keep:
+        put:
+            description: 'Keeps a run for good so it is never pruned ({"kept": false} stops).'
+            operationId: put_api_v1_runs_id_keep
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Keeps a run for good so it is never pruned ({"kept": false} stops).'
+            tags:
+                - runs
+            x-launchway-access: run-operator
+            x-launchway-audit: run.keep
     /api/v1/runs/{id}/pipeline-file:
         get:
             description: The pipeline text the Sortie ran.

@@ -319,3 +319,11 @@ func (e *Engine) removeRun(ctx context.Context, runID string) error {
 	}
 	return tx.Commit()
 }
+
+// The rows the history API hands out, named here so that callers need not reach into the store.
+type (
+	ArchiveRow    = store.ArchiveRow
+	ArchiveFilter = store.ArchiveFilter
+	AuditRow      = store.AuditRow
+	AuditCheck    = store.AuditCheck
+)

@@ -19,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +42,8 @@ var clientUsage = themed(`Usage:
   launchway login --server URL              store an API token for the server (read from
                   [--allow-http]            LAUNCHWAY_TOKEN, or typed or piped in)
   launchway runs start <Flight> [--ref R] [-i name=value ...] [--wait] [--timeout D] [--json]
-  launchway runs list [--project P] [--status S] [--lane NAME] [--limit N] [--json]
+  launchway runs list [--flight F] [--status S] [--branch B] [--tag T] [--actor A] [--commit PREFIX]
+                      [--pipeline-file F] [--from DATE] [--to DATE] [--lane NAME] [--limit N] [--json]
   launchway runs show <run-id> [--json]
   launchway runs logs <run-id> [step] [--step S] [--service NAME] [--follow]   --service: a service container's output
   launchway runs cancel <run-id>
@@ -549,51 +549,6 @@ func (cl *client) print(v any, asJSON bool, text func()) error {
 	}
 	text()
 	return nil
-}
-
-func (cl *client) list(args []string) error {
-	fs := flag.NewFlagSet("runs list", flag.ContinueOnError)
-	project := fs.String("project", "", "only this Flight's runs")
-	status := fs.String("status", "", "only runs with this status")
-	lane := fs.String("lane", "", "only runs in the lane of this name")
-	limit := fs.Int("limit", 20, "at most this many")
-	needs := fs.Bool("needs-attention", false, "only the Sorties that need a person (the Tower's rule)")
-	running := fs.Bool("running", false, "only Sorties in progress")
-	asJSON := fs.Bool("json", false, "print JSON")
-	if _, err := parseArgs(fs, args); err != nil {
-		return err
-	}
-	q := url.Values{}
-	if *needs {
-		q.Set("attention", "needs")
-	} else if *running {
-		q.Set("attention", "running")
-	}
-	if *project != "" {
-		q.Set("project", *project)
-	}
-	if *status != "" {
-		q.Set("status", *status)
-	}
-	if *lane != "" {
-		q.Set("lane", *lane)
-	}
-	q.Set("limit", strconv.Itoa(*limit))
-	var runs []runView
-	if err := cl.call("GET", "/api/v1/runs?"+q.Encode(), nil, &runs); err != nil {
-		return err
-	}
-	return cl.print(runs, *asJSON, func() {
-		for _, r := range runs {
-			ref := runRef(r)
-			line := fmt.Sprintf("%-24s %-16s #%-5d %-10s %-12s %-14s %s", r.ID, r.Project, r.Number, r.Status, r.Event, ref,
-				time.UnixMilli(r.CreatedAt).Format(time.DateTime))
-			if note := allowedNote(r.AllowedFailures, r.AllowedFailureSteps); note != "" {
-				line += "  (" + note + ")"
-			}
-			fmt.Fprintln(cl.out, line)
-		}
-	})
 }
 
 // showTriggerAndLane prints what started a run apart from its commit, and where

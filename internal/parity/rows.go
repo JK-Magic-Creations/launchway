@@ -92,7 +92,7 @@ var rows = []Row{
 	{Route: "GET /api/v1/projects/{name}/tests/history", MCP: "get_test_results", CLI: "runs tests", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "POST /api/v1/projects/{name}/pipeline", MCP: "", CLI: "", Terraform: "", Status: Gap, Reason: "the pipeline editor commits to Git; agents and the CLI edit the file in the repository and check it with validate_pipeline and launchway validate"},
 	{Route: "POST /api/v1/projects/{name}/draft-runs", MCP: "start_run (pipeline_text)", CLI: "", Terraform: "", Status: Gap, Reason: "launchway runs start has no flag for a draft run yet"},
-	{Route: "GET /api/v1/runs", MCP: "list_runs", CLI: "runs list", Terraform: "", Status: Equal, Reason: ""},
+	{Route: "GET /api/v1/runs", MCP: "list_runs, search_runs", CLI: "runs list", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/runs/{id}", MCP: "get_run", CLI: "runs show", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/runs/{id}/events", MCP: "wait_for_run", CLI: "runs logs", Terraform: "", Status: Equal, Reason: ""},
 	{Route: "GET /api/v1/runs/{id}/pipeline-file", MCP: "get_run", CLI: "", Terraform: "", Status: Gap, Reason: "the pipeline text a run used is shown in the UI; get_run has the steps, the CLI has no command for the text"},

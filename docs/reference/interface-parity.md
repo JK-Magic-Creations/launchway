@@ -74,11 +74,17 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `DELETE /api/v1/admin/tokens/{id}` | — | — | — | gap: API tokens are made in the UI today; an MCP token must not make tokens; CLI and provider resource planned |
 | `GET /api/v1/ai/models` | `list_config (kind models)` | `models` | `launchway_model` | equal |
 | `GET /api/v1/approvals` | `list_approvals` | — | — | gap: launchway has no approvals command yet |
+| `GET /api/v1/archive` | `search_runs` | `history archive list` | `not needed by terraform` | equal |
+| `GET /api/v1/archive/{id}` | `get_archived_run` | `history archive show` | `not needed by terraform` | equal |
+| `GET /api/v1/archive/{id}/bundle` | — | `history archive fetch` | `not needed by terraform` | exempt: the bundle is a large compressed file for download; an agent reads an archived run and its logs through get_archived_run |
+| `GET /api/v1/archive/{id}/logs` | `get_archived_run` | `history archive logs` | `not needed by terraform` | equal |
 | `GET /api/v1/artifact-store` | — | `blobs status` | — | gap: blobs status reads the database directly; no MCP tool |
 | `GET /api/v1/attention` | `attention` | `attention` | — | equal |
 | `POST /api/v1/attention/dismiss` | — | — | — | exempt: a personal preference of the person at the Home page (set aside until something newer replaces it); a token or agent has no Home page |
 | `POST /api/v1/attention/restore` | — | — | — | exempt: a personal preference of the person at the Home page; a token or agent has no Home page |
 | `GET /api/v1/audit` | — | — | — | gap: the audit trail is read in the UI; no MCP tool or CLI command yet |
+| `GET /api/v1/audit/export` | — | `audit export` | `not needed by terraform` | exempt: the export is the whole audit trail as a stream for a file or a log system; the audit list is read a page at a time |
+| `GET /api/v1/audit/verify` | `verify_audit` | `audit verify` | `not needed by terraform` | equal |
 | `POST /api/v1/auth/link` | — | — | — | exempt: sign-in, first-run setup and one-time links: credential flows done in a browser; the console covers them as launchway users |
 | `POST /api/v1/auth/link/begin` | — | — | — | exempt: sign-in, first-run setup and one-time links: credential flows done in a browser; the console covers them as launchway users |
 | `POST /api/v1/auth/link/complete` | — | — | — | exempt: sign-in, first-run setup and one-time links: credential flows done in a browser; the console covers them as launchway users |
@@ -137,6 +143,8 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/graph/specification` | `graph_machine_specification` | `graph spec` | — | equal |
 | `GET /api/v1/graph/where` | `graph_where_running` | `graph where` | — | equal |
 | `GET /api/v1/health-sources` | `list_config (kind health-sources)` | `health-sources` | `launchway_health_source` | equal |
+| `GET /api/v1/history/policy` | `get_history_policy` | `history policy get` | `the history section of launchway_installation` | equal |
+| `PUT /api/v1/history/policy` | `set_history_policy` | `history policy set` | `the history section of launchway_installation` | equal |
 | `GET /api/v1/home` | — | — | — | exempt: a read model for the Home page, worked out from the same rule as attention, plus runs and projects that list_runs and list_projects give in full |
 | `GET /api/v1/hosting-settings` | `get_hosting_settings` | `repos settings` | — | equal |
 | `PUT /api/v1/hosting-settings` | `set_hosting_settings` | `repos settings` | — | equal |
@@ -160,6 +168,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/libraries/{library}/steps` | `list_steps` | `steps list` | `not needed by terraform` | equal |
 | `GET /api/v1/libraries/{library}/steps/{step}` | `get_step` | `steps get` | `not needed by terraform` | equal |
 | `GET /api/v1/libraries/{library}/templates` | `list_templates` | — | — | gap: launchway has no templates command yet |
+| `GET /api/v1/log-search` | `search_logs` | `history search-logs` | `not needed by terraform` | equal |
 | `GET /api/v1/mail` | `get_mail_status` | `notices mail` | `the mail section of launchway_installation` | equal |
 | `POST /api/v1/mail/test` | `send_test_mail` | `notices mail-test` | `not needed by terraform` | equal |
 | `GET /api/v1/me` | — | — | — | exempt: the caller's own identity: the token is the credential for MCP and the CLI |
@@ -479,7 +488,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/runners` | — | `runners list` | — | gap: no MCP tool lists runners yet |
 | `POST /api/v1/runners/{id}/revoke` | — | `runners revoke` | — | gap: no MCP tool revokes runners yet |
 | `POST /api/v1/runners/{id}/rotate` | — | `runners rotate` | — | gap: no MCP tool rotates runner keys yet |
-| `GET /api/v1/runs` | `list_runs` | `runs list` | — | equal |
+| `GET /api/v1/runs` | `list_runs`, `search_runs` | `runs list` | — | equal |
 | `GET /api/v1/runs/{id}` | `get_run` | `runs show` | — | equal |
 | `GET /api/v1/runs/{id}/artifacts` | `list_artifacts`, `read_artifact_file` | — | — | gap: launchway has no artifacts command yet |
 | `DELETE /api/v1/runs/{id}/artifacts/{artifact}` | — | — | — | gap: deleting an artifact is UI only so far |
@@ -509,6 +518,7 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/runs/{id}/findings` | `get_security_findings` | — | — | gap: launchway has no findings command yet |
 | `GET /api/v1/runs/{id}/images` | `list_images` | — | — | gap: launchway has no images command yet |
 | `GET /api/v1/runs/{id}/inspection` | `get_run_inspection` | `findings inspect` | `not needed by terraform` | equal |
+| `PUT /api/v1/runs/{id}/keep` | `keep_run` | `history keep` | `not needed by terraform` | equal |
 | `GET /api/v1/runs/{id}/pipeline-file` | `get_run` | — | — | gap: the pipeline text a run used is shown in the UI; get_run has the steps, the CLI has no command for the text |
 | `GET /api/v1/runs/{id}/policy` | — | `policy run` | — | gap: no MCP tool shows a run's policy decisions yet |
 | `POST /api/v1/runs/{id}/queue` | `queue_run` | `runs queue` | `not needed by terraform` | equal |

@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -748,34 +747,6 @@ func (s *Server) libraryDetail(runID string) string {
 		}
 	}
 	return "; libraries " + strings.Join(libs, ", ") + "; templates " + strings.Join(templates, ", ")
-}
-
-func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	only, err := s.visibleProjects(identityFrom(r))
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	f := engine.RunFilter{Project: q.Get("project"), Status: q.Get("status"), Lane: q.Get("lane"), Limit: limit, OnlyProjects: only}
-	if v := q.Get("before"); v != "" {
-		// The next page: after the run "<created_at>.<id>", as the last run
-		// of the previous page gives them.
-		at, id, ok := strings.Cut(v, ".")
-		ms, err := strconv.ParseInt(at, 10, 64)
-		if !ok || err != nil || id == "" {
-			writeErr(w, http.StatusBadRequest, "before is <created_at>.<id> of the last run of the previous page")
-			return
-		}
-		f.Before = &engine.RunCursor{CreatedAt: ms, ID: id}
-	}
-	runs, err := s.Engine.ListRuns(f)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, runs)
 }
 
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {

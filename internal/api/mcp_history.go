@@ -1,0 +1,275 @@
+package api
+
+// The MCP tools of run history: searching runs (live and archived), reading an archived run, keeping a run, searching
+// logs across runs, the retention policy and the audit chain check. Each calls the same routes as the API.
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/jk-magic-creations/launchway/internal/engine"
+)
+
+func addHistoryTools(srv *mcp.Server, c *mcpCall) {
+	addTool(srv, c, &mcp.Tool{Name: "search_runs", Annotations: readOnly("Search runs"),
+		Description: "Find runs by Flight, status, branch, tag, actor, commit prefix, pipeline file and date range. With include_archived, runs that were pruned and kept as a bundle are listed too, marked archived."},
+		mcpCallTimeout, searchRuns)
+	addTool(srv, c, &mcp.Tool{Name: "get_archived_run", Annotations: readOnly("Get an archived run"),
+		Description: "An archived run, read from its bundle: what it was, its steps' log sizes, test summaries and audit entries. With step, that step's log lines (optionally only those containing grep)."},
+		mcpCallTimeout, getArchivedRun)
+	addTool(srv, c, &mcp.Tool{Name: "search_logs", Annotations: readOnly("Search logs across runs"),
+		Description: "Lines that contain the text in the logs of the newest runs you may read, within bounds (days, max_runs, max_matches). It says when it stopped at a bound."},
+		mcpCallTimeout, searchLogs)
+	if c.mayOperate {
+		addTool(srv, c, &mcp.Tool{Name: "keep_run", Annotations: changes("Keep a run", false, true),
+			Description: "Keep a run for good so that it is never pruned (kept false stops keeping it). Audited."},
+			mcpCallTimeout, keepRun)
+	}
+	if !c.mayAdminister {
+		return
+	}
+	addTool(srv, c, &mcp.Tool{Name: "get_history_policy", Annotations: readOnly("Get the history policy"),
+		Description: "Administrators only. How many days finished runs and audit entries are kept, whether runs are archived first, and the Flights that keep runs longer."},
+		mcpCallTimeout, getHistoryPolicy)
+	addTool(srv, c, &mcp.Tool{Name: "set_history_policy", Annotations: changes("Set the history policy", false, true),
+		Description: "Administrators only. Change run_days, archive (auto, on or off) and audit_days; with project, only run_days, as that Flight's own longer retention (0 removes it). Audited."},
+		mcpCallTimeout, setHistoryPolicy)
+	addTool(srv, c, &mcp.Tool{Name: "verify_audit", Annotations: readOnly("Verify the audit trail"),
+		Description: "Administrators only. Check the audit trail's hash chain; reports the first entry that does not follow from the one before it."},
+		mcpCallTimeout, verifyAuditTool)
+}
+
+type searchRunsIn struct {
+	Project         string `json:"project,omitempty"`
+	Status          string `json:"status,omitempty"`
+	Branch          string `json:"branch,omitempty"`
+	Tag             string `json:"tag,omitempty"`
+	Actor           string `json:"actor,omitempty"`
+	Commit          string `json:"commit,omitempty" jsonschema:"the start of a commit hash"`
+	PipelineFile    string `json:"pipeline_file,omitempty" jsonschema:"a pipeline file's key; default for the default one"`
+	From            string `json:"from,omitempty" jsonschema:"runs created on or after this date (2026-11-01 or RFC 3339)"`
+	To              string `json:"to,omitempty" jsonschema:"runs created on or before this date"`
+	IncludeArchived bool   `json:"include_archived,omitempty"`
+	Limit           int    `json:"limit,omitempty"`
+	Cursor          string `json:"cursor,omitempty"`
+}
+
+type archivedBrief struct {
+	ID        string `json:"id"`
+	Number    int    `json:"number"`
+	Project   string `json:"project"`
+	Status    string `json:"status"`
+	Ref       string `json:"ref,omitempty"`
+	Commit    string `json:"commit,omitempty"`
+	StartedBy string `json:"started_by,omitempty"`
+	CreatedAt string `json:"created_at"`
+}
+
+type searchRunsOut struct {
+	Runs       []runBrief      `json:"runs"`
+	Archived   []archivedBrief `json:"archived,omitempty" jsonschema:"runs that were pruned and kept as a bundle; read them with get_archived_run"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+}
+
+func searchRuns(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in searchRunsIn) (searchRunsOut, error) {
+	n := limit(in.Limit, defaultListLimit, maxListLimit)
+	q := url.Values{"limit": {strconv.Itoa(n)}}
+	for k, v := range map[string]string{"project": in.Project, "status": in.Status, "branch": in.Branch, "tag": in.Tag, "actor": in.Actor,
+		"commit": in.Commit, "pipeline_file": in.PipelineFile, "from": in.From, "to": in.To, "before": in.Cursor} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	var runs []*engine.RunSummary
+	if err := c.apiJSON(ctx, "search_runs", http.MethodGet, "/api/v1/runs?"+q.Encode(), nil, &runs); err != nil {
+		return searchRunsOut{}, err
+	}
+	out := searchRunsOut{Runs: []runBrief{}}
+	for _, r := range runs {
+		out.Runs = append(out.Runs, c.brief(r))
+	}
+	if len(runs) == n {
+		last := runs[len(runs)-1]
+		out.NextCursor = fmt.Sprintf("%d.%s", last.CreatedAt, last.ID)
+	}
+	if in.IncludeArchived {
+		var rows []engine.ArchiveRow
+		if err := c.apiJSON(ctx, "search_runs", http.MethodGet, "/api/v1/archive?"+q.Encode(), nil, &rows); err != nil {
+			return out, err
+		}
+		for _, r := range rows {
+			ref := r.Branch
+			if r.Tag != "" {
+				ref = r.Tag
+			}
+			out.Archived = append(out.Archived, archivedBrief{ID: r.RunID, Number: r.Number, Project: r.Project, Status: r.Status, Ref: untrusted(ref, 200),
+				Commit: shortSHA(r.SHA), StartedBy: untrusted(r.Actor, 100), CreatedAt: ts(r.CreatedAt)})
+		}
+	}
+	return out, nil
+}
+
+type archivedRunIn struct {
+	RunID   string `json:"run_id"`
+	Step    string `json:"step,omitempty" jsonschema:"read this step's log lines"`
+	Attempt int    `json:"attempt,omitempty"`
+	Grep    string `json:"grep,omitempty" jsonschema:"only lines that contain this, ignoring case"`
+	Limit   int    `json:"limit,omitempty"`
+}
+
+type archivedRunOut struct {
+	Index     engine.ArchiveRow         `json:"index,omitempty"`
+	Events    int                       `json:"events,omitempty"`
+	Tests     []any                     `json:"tests,omitempty"`
+	Audit     []any                     `json:"audit,omitempty"`
+	LogLines  map[string]map[string]int `json:"log_lines,omitempty" jsonschema:"step, attempt, number of lines"`
+	Truncated bool                      `json:"logs_truncated,omitempty"`
+	Attempt   int                       `json:"attempt,omitempty"`
+	Lines     []string                  `json:"lines,omitempty"`
+}
+
+func getArchivedRun(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in archivedRunIn) (archivedRunOut, error) {
+	if in.RunID == "" {
+		return archivedRunOut{}, errors.New("say which run")
+	}
+	if in.Step != "" {
+		q := url.Values{"step": {in.Step}, "attempt": {strconv.Itoa(in.Attempt)}, "limit": {strconv.Itoa(limit(in.Limit, 500, 2000))}}
+		if in.Grep != "" {
+			q.Set("q", in.Grep)
+		}
+		var l struct {
+			Attempt int `json:"attempt"`
+			Lines   []struct {
+				Text string `json:"text"`
+			} `json:"lines"`
+		}
+		if err := c.apiJSON(ctx, "get_archived_run", http.MethodGet, apiPath("/api/v1/archive/%s/logs", in.RunID)+"?"+q.Encode(), nil, &l); err != nil {
+			return archivedRunOut{}, err
+		}
+		out := archivedRunOut{Attempt: l.Attempt}
+		for _, x := range l.Lines {
+			out.Lines = append(out.Lines, untrusted(x.Text, 2000))
+		}
+		return out, nil
+	}
+	var v struct {
+		Index     engine.ArchiveRow         `json:"index"`
+		Events    []any                     `json:"events"`
+		Tests     []any                     `json:"tests"`
+		Audit     []any                     `json:"audit"`
+		LogLines  map[string]map[string]int `json:"log_lines"`
+		Truncated bool                      `json:"logs_truncated"`
+	}
+	if err := c.apiJSON(ctx, "get_archived_run", http.MethodGet, apiPath("/api/v1/archive/%s", in.RunID), nil, &v); err != nil {
+		return archivedRunOut{}, err
+	}
+	return archivedRunOut{Index: v.Index, Events: len(v.Events), Tests: v.Tests, Audit: v.Audit, LogLines: v.LogLines, Truncated: v.Truncated}, nil
+}
+
+type keepRunIn struct {
+	RunID string `json:"run_id"`
+	Kept  *bool  `json:"kept,omitempty" jsonschema:"false stops keeping the run; default true"`
+}
+
+func keepRun(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in keepRunIn) (map[string]any, error) {
+	var out map[string]any
+	err := c.apiJSON(ctx, "keep_run", http.MethodPut, apiPath("/api/v1/runs/%s/keep", in.RunID), map[string]any{"kept": in.Kept == nil || *in.Kept}, &out)
+	return out, err
+}
+
+type searchLogsIn struct {
+	Query      string `json:"query" jsonschema:"text to find, 2 to 200 characters"`
+	Project    string `json:"project,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	Days       int    `json:"days,omitempty" jsonschema:"how far back; default 7, at most 30"`
+	MaxRuns    int    `json:"max_runs,omitempty"`
+	MaxMatches int    `json:"max_matches,omitempty"`
+}
+
+type logHitOut struct {
+	Run    string `json:"run"`
+	Flight string `json:"project"`
+	Number int    `json:"number"`
+	Step   string `json:"step"`
+	Text   string `json:"text"`
+}
+
+type searchLogsOut struct {
+	Hits      []logHitOut `json:"hits"`
+	Runs      int         `json:"runs_searched"`
+	Truncated bool        `json:"truncated" jsonschema:"it stopped at a bound; narrow the search or raise the bound to see more"`
+}
+
+func searchLogs(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in searchLogsIn) (searchLogsOut, error) {
+	q := url.Values{"q": {in.Query}}
+	for k, v := range map[string]string{"project": in.Project, "branch": in.Branch} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	for k, v := range map[string]int{"days": in.Days, "max_runs": in.MaxRuns, "max_matches": in.MaxMatches} {
+		if v > 0 {
+			q.Set(k, strconv.Itoa(v))
+		}
+	}
+	ans, err := c.api(ctx, "search_logs", http.MethodGet, "/api/v1/log-search?"+q.Encode(), nil, 8<<20)
+	if err != nil {
+		return searchLogsOut{}, err
+	}
+	if ans.Status >= 400 {
+		return searchLogsOut{}, answerError(ans)
+	}
+	out := searchLogsOut{Hits: []logHitOut{}, Truncated: ans.Truncated}
+	sc := bufio.NewScanner(bytes.NewReader(ans.Body))
+	sc.Buffer(make([]byte, 1<<20), 8<<20)
+	for sc.Scan() {
+		var l struct {
+			Hit  *engine.LogHit          `json:"hit"`
+			Done *engine.LogSearchResult `json:"done"`
+		}
+		if json.Unmarshal(sc.Bytes(), &l) != nil {
+			continue
+		}
+		if l.Hit != nil {
+			out.Hits = append(out.Hits, logHitOut{Run: l.Hit.Run, Flight: l.Hit.Project, Number: l.Hit.Number, Step: l.Hit.Step, Text: untrusted(l.Hit.Text, 2000)})
+		}
+		if l.Done != nil {
+			out.Runs, out.Truncated = l.Done.Runs, out.Truncated || l.Done.Truncated
+		}
+	}
+	return out, nil
+}
+
+func getHistoryPolicy(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ noIn) (engine.HistoryPolicy, error) {
+	var p engine.HistoryPolicy
+	err := c.apiJSON(ctx, "get_history_policy", http.MethodGet, "/api/v1/history/policy", nil, &p)
+	return p, err
+}
+
+type setHistoryPolicyIn struct {
+	Project   string  `json:"project,omitempty" jsonschema:"a Flight to keep its runs longer"`
+	RunDays   *int    `json:"run_days,omitempty"`
+	Archive   *string `json:"archive,omitempty" jsonschema:"auto, on or off"`
+	AuditDays *int    `json:"audit_days,omitempty"`
+}
+
+func setHistoryPolicy(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in setHistoryPolicyIn) (engine.HistoryPolicy, error) {
+	var p engine.HistoryPolicy
+	err := c.apiJSON(ctx, "set_history_policy", http.MethodPut, "/api/v1/history/policy", in, &p)
+	return p, err
+}
+
+func verifyAuditTool(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ noIn) (engine.AuditCheck, error) {
+	var chk engine.AuditCheck
+	err := c.apiJSON(ctx, "verify_audit", http.MethodGet, "/api/v1/audit/verify", nil, &chk)
+	return chk, err
+}
