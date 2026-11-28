@@ -31,6 +31,7 @@ launchway step-resources get|set-limits|set-default  the default CPU and memory 
 launchway caches   list|delete|policy         build caches: what is kept, deleting, how much is kept
 launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
 launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
+launchway inventory list|show|set|components|assign|rules|connection|sync|evidence ...  Squadrons as application services, their components, a CMDB, evidence packs
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
 launchway doctor   [database|git|ssh|encryption|registry]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
@@ -1082,6 +1083,35 @@ launchway audit verify [--json]
 ```
 
 `export` streams NDJSON, oldest first, each entry with its hash and the hash before it. `verify` exits with an error and names the first entry that does not follow from the one before it; the MCP tool is `verify_audit`.
+
+## launchway inventory
+
+Projects as application services: who owns each, the components under it, the environments a component may launch to, rules that assign repositories, the connection to a CMDB, changes and incidents, and evidence packs. See [Projects as application services](../guide/projects.md). Reading needs a sign-in; changing a Project's facts, assigning and recording changes is for an administrator or the Project's owner; rules, the connection, sync, import and differences are an administrator's.
+
+```text
+launchway inventory list [--json]
+launchway inventory show PROJECT [--json]
+launchway inventory set PROJECT [--owner P] [--support-group G] [--business-application B] [--cmdb-id ID] [--pci on|off] [--organization O]
+launchway inventory components [--project P] [--unassigned] [--pending] [--json]
+launchway inventory component set ID [--cmdb-id ID] [--allow ENV,ENV...]
+launchway inventory confirm ID PROJECT
+launchway inventory assign ID PROJECT [--home]
+launchway inventory unassign ID PROJECT
+launchway inventory suggest ID
+launchway inventory rules list | add --kind cmdb|topic|name --pattern P --project PROJECT | delete ID
+launchway inventory connection get | set --provider builtin|servicenow|rest|code [--config FILE] [--secret-file FILE]
+launchway inventory sync [--json]
+launchway inventory services
+launchway inventory import CMDB_ID [--name PROJECT]
+launchway inventory differences [--all] [--json]
+launchway inventory differences resolve ID
+launchway inventory change add PROJECT [--number N] [--summary TEXT] [--component ID] [--run ID] [--file]
+launchway inventory incident add PROJECT --title TEXT [--number N] [--severity S] [--component ID] [--caused-by CHANGE] [--file]
+launchway inventory incident close ID
+launchway inventory evidence PROJECT [--from DATE] [--to DATE] [--format zip|ndjson] [--out FILE]
+```
+
+Credentials are read from a file or, for `-`, from standard input, never from an argument. `evidence` writes a zip with a manifest that holds a hash of every file; a period is at most 400 days.
 
 ## launchway Depot {#launchway-registry}
 

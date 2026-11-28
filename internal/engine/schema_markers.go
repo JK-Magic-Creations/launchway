@@ -84,6 +84,8 @@ var schemaMarkers = []schemaMarker{
 	schemaMarkersDashboards,
 }
 
+func init() { schemaMarkers = append(schemaMarkers, schemaMarkersInventory...) }
+
 type schemaMarker struct {
 	schema  int
 	feature string
