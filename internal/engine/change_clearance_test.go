@@ -70,8 +70,9 @@ func TestMediumRiskWaitsForAClearance(t *testing.T) {
 		len(c.RiskReasons) == 0 || c.Starter != "ann" || c.Why != "Round the totals" {
 		t.Fatalf("change: %+v", c)
 	}
-	if list, _ := e.Approvals(); len(list) != 0 {
-		t.Fatalf("a change waiting for its Clearance is listed as an approval step: %+v", list)
+	list, _ := e.Approvals()
+	if len(list) != 1 || list[0].Kind != "change" || list[0].ChangeID != c.ID || list[0].RunID != id || list[0].StepID != "deploy-prod" || list[0].StartedBy != "ann" || list[0].ApprovalsNeeded != 1 {
+		t.Fatalf("the Clearance is not among the approvals waiting: %+v", list)
 	}
 
 	// The person who made it may not clear it.
@@ -86,9 +87,17 @@ func TestMediumRiskWaitsForAClearance(t *testing.T) {
 	}
 	want(t, statuses(t, e, id), "deploy-prod", "waiting")
 
-	d, err := e.DecideChange(c.ID, true, ChangeDecider{Actor: "bob"}, "Looks right")
-	if err != nil || !d.Done || d.Change.State != store.ChangeImplementing || d.Change.ApprovedBy != "bob" || len(d.Approvals) != 1 {
+	// It is decided through the same call as any approval.
+	d0, err := e.DecideAs(id, "deploy-prod", true, Decider{Actor: "bob"}, "Looks right")
+	if err != nil || !d0.Done || len(d0.Approvals) != 1 || d0.Approvals[0].Actor != "bob" {
+		t.Fatalf("decision: %+v, %v", d0, err)
+	}
+	d, err := e.changeDecision(c.ID, true)
+	if err != nil || d.Change.State != store.ChangeImplementing || d.Change.ApprovedBy != "bob" {
 		t.Fatalf("decision: %+v, %v", d, err)
+	}
+	if list, _ := e.Approvals(); len(list) != 0 {
+		t.Fatalf("a cleared change is still waiting: %+v", list)
 	}
 	want(t, statuses(t, e, id), "deploy-prod", "queued")
 	c = theChange(t, e, id)

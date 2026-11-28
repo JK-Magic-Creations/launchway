@@ -148,11 +148,22 @@ type Approval struct {
 	// Kind is "input" for an input step waiting for answers (Ask holds its fields); empty for an approval.
 	Kind string              `json:"kind,omitempty"`
 	Ask  *pipeline.InputStep `json:"ask,omitempty"`
+	// ChangeID, for Kind "change", is the change record whose Clearance this is (schema 82): a Launch waits for it. The
+	// decision goes through the same calls as any approval.
+	ChangeID string `json:"change_id,omitempty"`
 }
 
 // Approvals returns every approval waiting for a decision, across all runs,
 // the most recent first.
 func (e *Engine) Approvals() ([]Approval, error) {
+	out, err := e.approvalSteps()
+	if err != nil {
+		return nil, err
+	}
+	return append(out, e.changeApprovals()...), nil
+}
+
+func (e *Engine) approvalSteps() ([]Approval, error) {
 	onlyApprovals := ""
 	if e.knows(schemaDeploy) {
 		onlyApprovals = ` AND s.wait_kind = ''` // deploy steps wait too, for other things

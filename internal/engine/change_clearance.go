@@ -607,3 +607,75 @@ func (c *cmd) flagConflicts(ch *store.Change, others []store.Change) {
 		e.changeEvent(mine, now, "conflict", "", "open to the same service in the same Environment: "+strings.Join(theirs, ", "))
 	})
 }
+
+// waitingChange finds the change a deploy step waits for a Clearance on, if it does.
+func (e *Engine) waitingChange(runID, stepID string) (store.Change, bool) {
+	if !e.knows(schemaChangeClearance) {
+		return store.Change{}, false
+	}
+	ch, err := e.Changes().ForStep(e.scope0(), runID, stepID)
+	if err != nil || (ch.State != store.ChangeAwaitingClearance && ch.State != store.ChangeAwaitingCAB) {
+		return store.Change{}, false
+	}
+	return ch, true
+}
+
+// decideWaitingChange is DecideAs for a deploy step that waits for the Clearance of its change.
+func (e *Engine) decideWaitingChange(ch store.Change, approve bool, who Decider, comment string) (*Decision, error) {
+	d, err := e.DecideChange(ch.ID, approve, ChangeDecider{Actor: who.Actor, Groups: who.Groups, Emails: who.Emails}, comment)
+	if err != nil {
+		return nil, err
+	}
+	out := &Decision{Approvals: []ApprovalRecord{}, Needed: d.Needed, Done: d.Done}
+	for _, a := range d.Approvals {
+		if a.Decision == "approve" {
+			out.Approvals = append(out.Approvals, ApprovalRecord{Actor: a.Actor, At: a.At, Comment: a.Comment})
+		}
+	}
+	return out, nil
+}
+
+// changeApprovals lists the changes waiting for a Clearance as approvals, so that they are on the Approvals page and among the
+// Clearances waiting on a person, and are decided through the same calls.
+func (e *Engine) changeApprovals() []Approval {
+	if !e.knows(schemaChangeClearance) {
+		return nil
+	}
+	sc, cs := e.scope0(), e.Changes()
+	var out []Approval
+	pol, perr := e.changePolicy()
+	for _, state := range []string{store.ChangeAwaitingClearance, store.ChangeAwaitingCAB} {
+		list, err := cs.List(sc, store.ChangeFilter{State: state, Limit: 200})
+		if err != nil {
+			e.log.Error("listing the changes waiting for a Clearance", "err", err)
+			return out
+		}
+		for _, c := range list {
+			if c.Source != store.ChangeSourceLaunch || c.RunID == "" {
+				continue
+			}
+			a := Approval{RunID: c.RunID, Project: c.Repository, RunNumber: c.RunNumber, StepID: c.StepID, Kind: "change", ChangeID: c.ID,
+				Message: fmt.Sprintf("Launch %s to %s: %s change, %s risk (%d)", c.Version, c.Environment, c.Type, c.RiskLevel, c.RiskScore),
+				StartedBy: c.Starter, CommitSubject: c.Why, ShortSHA: c.CommitSHA[:min(len(c.CommitSHA), 8)], Branch: c.Branch,
+				WaitingSince: c.CreatedAt, ApprovalsNeeded: max(c.Needed, 1), Approvals: []ApprovalRecord{}}
+			if perr == nil {
+				g := pol.Approvers
+				if state == store.ChangeAwaitingCAB {
+					g = pol.CAB
+				}
+				if g.Restricts() {
+					a.Approvers = &pipeline.Approvers{Users: g.Users, Groups: g.Groups, Count: g.Needed()}
+				}
+			}
+			if list, err := cs.Approvals(sc, c.ID); err == nil {
+				for _, x := range list {
+					if x.Decision == "approve" {
+						a.Approvals = append(a.Approvals, ApprovalRecord{Actor: x.Actor, At: x.At, Comment: x.Comment})
+					}
+				}
+			}
+			out = append(out, a)
+		}
+	}
+	return out
+}

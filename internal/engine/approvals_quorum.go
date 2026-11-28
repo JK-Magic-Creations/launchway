@@ -27,6 +27,8 @@ type ApprovalRecord struct {
 type Decider struct {
 	Actor  string
 	Groups []string
+	// Emails are the addresses the person is known by (a change is cleared by someone who did not write its commits).
+	Emails []string
 }
 
 // Decision is what a decision came to: the approvals the step has now, how
@@ -146,6 +148,9 @@ func (e *Engine) DecideAs(runID, stepID string, approve bool, who Decider, comme
 	}
 	if utf8.RuneCountInString(comment) > MaxCommentLen {
 		return nil, fmt.Errorf("%w: the comment is longer than %d characters", ErrInvalid, MaxCommentLen)
+	}
+	if ch, ok := e.waitingChange(runID, stepID); ok {
+		return e.decideWaitingChange(ch, approve, who, comment)
 	}
 	var out *Decision
 	err := e.withRun(runID, func(c *cmd) error {

@@ -130,7 +130,7 @@ templates:
 
 Adding one is a reviewed commit and a new tag. A file that cannot be read leaves no standard changes at all, which is the stricter way. `launchway change templates` lists what was read.
 
-A change that waits is not on the Approvals list, which holds approval steps of pipelines. Find it with `launchway change list --state awaiting_clearance` or `awaiting_cab`, or `GET /api/v1/changes?state=awaiting_clearance`.
+A change that waits for a Clearance is on the Approvals page and among the Clearances waiting on a person on Home, beside the approval steps of pipelines, and is approved or rejected the same way (`launchway approvals`, `POST /api/v1/runs/{id}/steps/{step}/approve`) or with `launchway change approve`. Its entry says `kind: change` and names the change.
 
 ## After the Launch {#result}
 
