@@ -113,8 +113,8 @@ export function IncidentsCard({ data, onRecord, onClose }: { data: ProjectInvent
     <ListCard title="Incidents" count={inc.length} empty="No incidents are tied to this." action={onRecord && <Button sm onClick={onRecord}>Record an incident</Button>}>
       {inc.slice(0, 8).map((i) => (
         <li key={i.id}>
-          <span>{i.severity && <Chip tone="warn">{i.severity}</Chip>} <b className="pj-mono">{i.external_id || i.id}</b> {i.title}{i.caused_by && <span className="faint"> · likely caused by {i.caused_by}</span>}</span>
-          <span>{i.state === "open" && onClose ? <Button sm onClick={() => onClose(i)}>Close</Button> : <Chip tone="ok">{i.state}</Chip>}</span>
+          <span>{i.severity && <Chip tone="warn">{i.severity}</Chip>} {i.draft && <Chip>draft</Chip>} <b className="pj-mono">{i.external_id || i.id}</b> {i.title}{i.caused_by && <span className="faint"> · likely caused by {i.caused_by}</span>}</span>
+          <span>{i.state !== "resolved" && onClose ? <Button sm onClick={() => onClose(i)}>Close</Button> : <Chip tone="ok">{i.state}</Chip>}</span>
         </li>
       ))}
     </ListCard>

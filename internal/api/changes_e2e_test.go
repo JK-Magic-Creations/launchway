@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
@@ -147,5 +148,110 @@ func TestChangeClearancesOverHTTP(t *testing.T) {
 	r = vic.do("GET", e.srv.URL+"/api/v1/change-policy", "")
 	if !strings.Contains(string(r.body), "Many files") || !strings.Contains(string(r.body), `"default":false`) {
 		t.Fatalf("the policy: %s", r.body)
+	}
+}
+
+// Incidents over HTTP: declared by someone who may operate the Repository, read by anyone who may read it, a cause suggested
+// and tied by a person, resolved with a time to restore, and the rollback offered but never started by itself.
+func TestIncidentsOverHTTP(t *testing.T) {
+	e := setupAuth(t, envOpts{})
+	ada, otto, vic, nobody := e.signIn(t, "ada"), e.signIn(t, "otto"), e.signIn(t, "vic"), e.signIn(t, "nobody")
+	cs, sc := e.api.Engine.Changes(), e.api.Engine.InventoryScope()
+	launched := time.Now().Add(-30 * time.Minute).UnixMilli()
+	if _, err := cs.Insert(sc, store.Change{ID: "chg_pay", Repository: "pay-api", Environment: "production", DeploymentID: "dep_1", Version: "1.2.0", State: store.ChangeClosedSuccess,
+		Source: store.ChangeSourceLaunch, CreatedAt: launched}); err != nil {
+		t.Fatal(err)
+	}
+	u := e.srv.URL
+	post := func(b *browser, path, body string) (int, string) {
+		r := b.do("POST", u+path, body)
+		return r.status, string(r.body)
+	}
+	// Who may declare: an operator of the Repository, not a viewer, not a stranger.
+	decl := `{"repository":"pay-api","environment":"production","title":"Checkout returns 500","severity":"P1"}`
+	if code, _ := post(vic, "/api/v1/incidents", decl); code != 403 {
+		t.Fatalf("a viewer declared an incident: %d", code)
+	}
+	if code, _ := post(nobody, "/api/v1/incidents", decl); code != 403 {
+		t.Fatalf("someone with no role declared an incident: %d", code)
+	}
+	if code, body := post(otto, "/api/v1/incidents", `{"repository":"pay-api","title":""}`); code != 400 {
+		t.Fatalf("an incident with no title: %d %s", code, body)
+	}
+	code, body := post(otto, "/api/v1/incidents", decl)
+	if code != 201 {
+		t.Fatalf("declare: %d %s", code, body)
+	}
+	var n store.IncidentRecord
+	_ = json.Unmarshal([]byte(body), &n)
+	if n.Repository != "pay-api" || n.Severity != "P1" || n.State != "open" || n.Source != "manual" || n.CreatedBy != "otto" {
+		t.Fatalf("incident: %+v", n)
+	}
+	// Anyone who may read the Repository reads it; the cause is suggested, not tied.
+	r := vic.do("GET", u+"/api/v1/incidents/"+n.ID, "")
+	var one struct {
+		Incident store.IncidentRecord `json:"incident"`
+		Causes   []store.IncidentLink `json:"causes"`
+		Rollback struct {
+			Available bool   `json:"available"`
+			Why       string `json:"why"`
+		} `json:"rollback"`
+	}
+	if err := json.Unmarshal(r.body, &one); err != nil || r.status != 200 || one.Incident.ID != n.ID || len(one.Causes) != 1 || one.Causes[0].ChangeID != "chg_pay" ||
+		one.Causes[0].State != store.LinkSuggested || one.Incident.ChangeID != "" || one.Rollback.Available || one.Rollback.Why == "" {
+		t.Fatalf("incident: %d %s", r.status, r.body)
+	}
+	if r := nobody.do("GET", u+"/api/v1/incidents/"+n.ID, ""); r.status != 404 {
+		t.Fatalf("a stranger read an incident: %d", r.status)
+	}
+	if got := nobody.do("GET", u+"/api/v1/incidents", ""); strings.Contains(string(got.body), n.ID) {
+		t.Fatalf("a stranger saw it listed: %s", got.body)
+	}
+	if got := vic.do("GET", u+"/api/v1/incidents?open=1&repository=pay-api", ""); !strings.Contains(string(got.body), n.ID) {
+		t.Fatalf("a reader did not see it listed: %s", got.body)
+	}
+	// A viewer may not act on it; an operator ties the cause, mitigates and resolves; each only once.
+	if code, _ := post(vic, "/api/v1/incidents/"+n.ID+"/link", `{"change":"chg_pay"}`); code != 403 {
+		t.Fatalf("a viewer tied a cause: %d", code)
+	}
+	if code, _ := post(otto, "/api/v1/incidents/"+n.ID+"/link", `{}`); code != 400 {
+		t.Fatalf("a link with no change: %d", code)
+	}
+	if code, body := post(otto, "/api/v1/incidents/"+n.ID+"/link", `{"change":"chg_pay"}`); code != 200 || !strings.Contains(body, `"change_id":"chg_pay"`) {
+		t.Fatalf("link: %d %s", code, body)
+	}
+	if code, body := post(otto, "/api/v1/incidents/"+n.ID+"/rollback", ``); code != 409 {
+		t.Fatalf("a rollback with nothing to roll back to: %d %s", code, body)
+	}
+	if code, _ := post(otto, "/api/v1/incidents/"+n.ID+"/mitigate", ``); code != 200 {
+		t.Fatalf("mitigate: %d", code)
+	}
+	if code, _ := post(otto, "/api/v1/incidents/"+n.ID+"/resolve", `{"note":"rolled forward"}`); code != 200 {
+		t.Fatalf("resolve: %d", code)
+	}
+	if code, _ := post(otto, "/api/v1/incidents/"+n.ID+"/resolve", ``); code != 409 {
+		t.Fatalf("resolved twice: %d", code)
+	}
+	r = ada.do("GET", u+"/api/v1/incidents/"+n.ID, "")
+	if !strings.Contains(string(r.body), `"minutes_to_restore"`) || !strings.Contains(string(r.body), `"kind":"resolved"`) {
+		t.Fatalf("the resolved incident: %s", r.body)
+	}
+	// The change is now marked as the cause, and counts as a failure.
+	cr := ada.do("GET", u+"/api/v1/changes/chg_pay", "")
+	if !strings.Contains(string(cr.body), `"result":"caused_incident"`) {
+		t.Fatalf("the change: %s", cr.body)
+	}
+	// A draft is confirmed by an operator.
+	if _, err := e.api.Engine.Incidents().Insert(sc, store.IncidentRecord{ID: "inc_draft", Repository: "pay-api", Title: "Verification failed", Draft: true, Source: "verification", OpenedAt: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if got := vic.do("GET", u+"/api/v1/incidents?drafts=1", ""); !strings.Contains(string(got.body), "inc_draft") {
+		t.Fatalf("the drafts: %s", got.body)
+	}
+	if code, _ := post(otto, "/api/v1/incidents/inc_draft/confirm", ``); code != 200 {
+		t.Fatalf("confirm: %d", code)
+	}
+	if code, _ := post(otto, "/api/v1/incidents/inc_draft/confirm", ``); code != 409 {
+		t.Fatalf("confirmed twice: %d", code)
 	}
 }

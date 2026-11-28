@@ -13,6 +13,7 @@ func (s *Server) routes() []route {
 	all = append(all, s.stepRoutes()...)        // a library's custom steps (steps.go)
 	all = append(all, s.inventoryRoutes()...)   // Projects as application services and their components (inventory.go)
 	all = append(all, s.changeRoutes()...)      // change records (changes.go)
+	all = append(all, s.incidentRoutes()...)    // incidents (incidents.go)
 	return all
 }
 

@@ -139,7 +139,7 @@ The record follows the Launch to its end and says how it went.
 | What happens | The record |
 |---|---|
 | The Launch goes out and a verification of it passes | state `watching`, and the verdict among the evidence |
-| A verification fails | the result is `failed`, with what failed,; the change stays open until its Launch ends |
+| A verification fails | the result is `failed`, with what failed, and an incident opens for it (a draft); the change stays open until its Launch ends |
 | The Launch ends launched | `closed_success`, or `closed_failed` if a verification failed or a watch found a fault |
 | The Launch is rolled back, by the pipeline's own rollback step or by a person | `closed_rolled_back` |
 | The Launch fails | `closed_failed` |
@@ -149,4 +149,4 @@ The record follows the Launch to its end and says how it went.
 
 **The change failure rate.** The share of a Project's changes, over the last 90 days, whose Launch ended failed or rolled back or has an incident tied to it. It is on the Project's page and in `GET /api/v1/units/{name}/inventory`. A Project that records nothing shows no rate rather than a good one.
 
-A fault found after the Launch, such as an incident tied to it or a breach found by a watch, marks the change `caused_incident` and counts as a failure.
+A fault found after the Launch, such as an incident tied to it or a breach found by a watch, marks the change `caused_incident` and counts as a failure. See [Incidents](incidents.md).

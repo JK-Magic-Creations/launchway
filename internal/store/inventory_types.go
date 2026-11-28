@@ -125,4 +125,5 @@ type Incident struct {
 	OpenedAt    int64  `json:"opened_at"`
 	ClosedAt    int64  `json:"closed_at,omitempty"`
 	CreatedBy   string `json:"created_by,omitempty"`
+	Draft       bool   `json:"draft,omitempty"` // opened by a signal nobody has confirmed yet
 }

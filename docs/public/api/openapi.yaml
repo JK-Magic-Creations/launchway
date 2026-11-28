@@ -4777,6 +4777,250 @@ paths:
             tags:
                 - inbox
             x-launchway-access: signed-in
+    /api/v1/incidents:
+        get:
+            description: Incidents, newest first. project, repository, state (open, mitigated, resolved), open=1, drafts=1, from, to and limit narrow it. A caller sees the incidents of Repositories they may read. See [Incidents](../guide/incidents.md).
+            operationId: get_api_v1_incidents
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Incidents, newest first.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+        post:
+            description: '{"project" or "repository", "title", "severity" (P1 to P4, P3 by default), "environment", "detail"} declares an incident and looks for its likely cause at once. The operator role on the Repository, or the Project''s owner or an administrator.'
+            operationId: post_api_v1_incidents
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"project" or "repository", "title", "severity" (P1 to P4, P3 by default), "environment", "detail"} declares an incident and looks for its likely cause at once.'
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.declare
+    /api/v1/incidents/{id}:
+        get:
+            description: One incident with its timeline, the changes suggested or tied as its cause (each with a score), the time to restore once resolved, and under rollback what one tap of rolling back would do. 404 for an incident that is not there and for one the caller may not read.
+            operationId: get_api_v1_incidents_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: One incident with its timeline, the changes suggested or tied as its cause (each with a score), the time to restore once resolved, and under rollback what one tap of rolling back would do.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+    /api/v1/incidents/{id}/confirm:
+        post:
+            description: Makes a draft incident real.
+            operationId: post_api_v1_incidents_id_confirm
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Makes a draft incident real.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.confirm
+    /api/v1/incidents/{id}/link:
+        post:
+            description: '{"change"} confirms a change as the likely cause. It must be a Launch of the same Repository made before the incident opened; it counts as a failure.'
+            operationId: post_api_v1_incidents_id_link
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"change"} confirms a change as the likely cause.'
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.link
+    /api/v1/incidents/{id}/mitigate:
+        post:
+            description: Says the harm has stopped.
+            operationId: post_api_v1_incidents_id_mitigate
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Says the harm has stopped.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.mitigate
+    /api/v1/incidents/{id}/resolve:
+        post:
+            description: '{"note"} ends the incident; the time from its opening is its time to restore.'
+            operationId: post_api_v1_incidents_id_resolve
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: '{"note"} ends the incident; the time from its opening is its time to restore.'
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.resolve
+    /api/v1/incidents/{id}/rollback:
+        post:
+            description: Starts a rollback to the Launch before the change that caused the incident, when that change is what its Environment runs now; answers the rollback's run. It needs the operator role on the Environment and goes through the same checks as POST /api/v1/projects/{name}/rollbacks. It is never started by itself.
+            operationId: post_api_v1_incidents_id_rollback
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Starts a rollback to the Launch before the change that caused the incident, when that change is what its Environment runs now; answers the rollback's run.
+            tags:
+                - incidents
+            x-launchway-access: signed-in
+            x-launchway-audit: incident.rollback
     /api/v1/info:
         get:
             description: The server's version and schema, and whether sign-in is on.

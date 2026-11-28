@@ -168,20 +168,27 @@ func (i *Inventory) Changes(sc Scope, project string, from, to int64) ([]ChangeL
 	return out, err
 }
 
-// AddIncident records an incident against a Project.
+// AddIncident records an incident a person or a CMDB gave against a Project: a row of incidents (the old table
+// inventory_incidents is no longer written; schema 82 copied its rows). caused_by names the change it was tied to.
 func (i *Inventory) AddIncident(sc Scope, n Incident) error {
-	return i.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO inventory_incidents(base_id, id, external_id, title, severity, state, project, component_id, caused_by, source, opened_at, closed_at, created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			q.Base(), n.ID, n.ExternalID, n.Title, n.Severity, n.State, n.Project, n.ComponentID, n.CausedBy, n.Source, n.OpenedAt, n.ClosedAt, n.CreatedBy)
-		return err
-	})
+	state := n.State
+	if state == "" {
+		state = IncidentOpen
+	}
+	r := IncidentRecord{ID: n.ID, ExternalID: n.ExternalID, Provider: n.Source, Project: n.Project, ComponentID: n.ComponentID, Title: n.Title, Severity: n.Severity,
+		State: state, Source: IncidentFromManual, ChangeID: n.CausedBy, OpenedAt: n.OpenedAt, CreatedBy: n.CreatedBy}
+	if n.ClosedAt > 0 {
+		r.State, r.ResolvedAt = IncidentResolved, n.ClosedAt
+	}
+	_, err := NewIncidents(i.env).Insert(sc, r)
+	return err
 }
 
-// Incidents lists a Project's incidents opened in [from, to) (0 means no bound), newest first.
+// Incidents lists a Project's incidents opened in [from, to) (0 means no bound), newest first, as links.
 func (i *Inventory) Incidents(sc Scope, project string, from, to int64) ([]Incident, error) {
 	out := []Incident{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT id, external_id, title, severity, state, project, component_id, caused_by, source, opened_at, closed_at, created_by FROM inventory_incidents
+		rows, err := q.Query(`SELECT id, external_id, title, severity, state, project, component_id, change_id, provider, opened_at, resolved_at, created_by, draft FROM incidents
 			WHERE base_id = ? AND project = ? AND opened_at >= ? AND (? = 0 OR opened_at < ?) ORDER BY opened_at DESC, id`, q.Base(), project, from, to, to)
 		if err != nil {
 			return err
@@ -189,9 +196,11 @@ func (i *Inventory) Incidents(sc Scope, project string, from, to int64) ([]Incid
 		defer rows.Close()
 		for rows.Next() {
 			var n Incident
-			if err := rows.Scan(&n.ID, &n.ExternalID, &n.Title, &n.Severity, &n.State, &n.Project, &n.ComponentID, &n.CausedBy, &n.Source, &n.OpenedAt, &n.ClosedAt, &n.CreatedBy); err != nil {
+			var draft int
+			if err := rows.Scan(&n.ID, &n.ExternalID, &n.Title, &n.Severity, &n.State, &n.Project, &n.ComponentID, &n.CausedBy, &n.Source, &n.OpenedAt, &n.ClosedAt, &n.CreatedBy, &draft); err != nil {
 				return err
 			}
+			n.Draft = draft != 0
 			out = append(out, n)
 		}
 		return rows.Err()
@@ -199,16 +208,13 @@ func (i *Inventory) Incidents(sc Scope, project string, from, to int64) ([]Incid
 	return out, err
 }
 
-// CloseIncident marks an incident closed at the time.
+// CloseIncident marks an incident resolved at the time.
 func (i *Inventory) CloseIncident(sc Scope, id string, at int64) error {
-	return i.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`UPDATE inventory_incidents SET state = 'closed', closed_at = ? WHERE base_id = ? AND id = ?`, at, q.Base(), id)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return notFound("incident " + id)
+	_, err := NewIncidents(i.env).Update(sc, id, at, func(n *IncidentRecord) error {
+		if n.State != IncidentResolved {
+			n.State, n.ResolvedAt = IncidentResolved, at
 		}
 		return nil
 	})
+	return err
 }

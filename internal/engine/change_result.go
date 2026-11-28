@@ -57,6 +57,11 @@ func (e *Engine) recordVerification(depID, stepID string, passed bool, summary s
 		return
 	}
 	e.changeEvent(rec.ID, at, kind, "", clipText(summary, 500))
+	if !passed {
+		if out, err := cs.Get(sc, rec.ID); err == nil {
+			e.incidentFromChange(out, store.IncidentFromVerification, "the verification "+stepID+" failed: "+clipText(summary, 500), at)
+		}
+	}
 }
 
 // ChangeWatchBreach marks the change of a deployment as having a problem found after it launched (a breach of its watch): the
@@ -72,6 +77,7 @@ func (e *Engine) ChangeWatchBreach(depID, detail string) (store.Change, error) {
 	}
 	now := e.now().UnixMilli()
 	out := e.markCaused(rec, detail, now)
+	e.incidentFromChange(out, store.IncidentFromWatch, detail, now)
 	return out, nil
 }
 

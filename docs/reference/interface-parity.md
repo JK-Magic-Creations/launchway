@@ -188,6 +188,14 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `GET /api/v1/inbox/count` | `get_inbox` | `inbox count` | `not needed by terraform` | equal |
 | `PUT /api/v1/inbox/done` | `mark_inbox` | `inbox done` | `not needed by terraform` | equal |
 | `PUT /api/v1/inbox/read` | `mark_inbox` | `inbox read` | `not needed by terraform` | equal |
+| `GET /api/v1/incidents` | `list_incidents` | `incident list` | `not needed by terraform` | equal |
+| `POST /api/v1/incidents` | `declare_incident` | `incident declare` | `not needed by terraform` | equal |
+| `GET /api/v1/incidents/{id}` | `get_incident` | `incident show` | `not needed by terraform` | equal |
+| `POST /api/v1/incidents/{id}/confirm` | `confirm_incident` | `incident confirm` | `not needed by terraform` | equal |
+| `POST /api/v1/incidents/{id}/link` | `link_incident` | `incident link` | `not needed by terraform` | equal |
+| `POST /api/v1/incidents/{id}/mitigate` | `mitigate_incident` | `incident mitigate` | `not needed by terraform` | equal |
+| `POST /api/v1/incidents/{id}/resolve` | `resolve_incident` | `incident resolve` | `not needed by terraform` | equal |
+| `POST /api/v1/incidents/{id}/rollback` | `roll_back_incident` | `incident rollback` | `not needed by terraform` | equal |
 | `GET /api/v1/info` | — | — | — | exempt: sign-in, health checks, the MCP endpoint itself, the runner enrolment handshake or hosted files: not an operation on configuration or runs |
 | `GET /api/v1/insights` | `get_insights` | `insights` | — | equal |
 | `GET /api/v1/inventory` | `list_inventory` | `inventory list` | `not needed by terraform` | equal |

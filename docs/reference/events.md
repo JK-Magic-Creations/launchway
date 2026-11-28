@@ -296,6 +296,12 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `change.emergency` | `POST /api/v1/changes/{id}/emergency`: a change was made an emergency, with its reason |
 | `change.review` | `POST /api/v1/changes/{id}/review`: an emergency change was reviewed |
 | `change.policy.set` | `PUT /api/v1/change-policy`: the Organization's change policy was replaced |
+| `incident.declare` | `POST /api/v1/incidents`: an incident was declared |
+| `incident.confirm` | `POST /api/v1/incidents/{id}/confirm`: a draft incident was made real |
+| `incident.link` | `POST /api/v1/incidents/{id}/link`: a change was confirmed as the cause of an incident |
+| `incident.mitigate` | `POST /api/v1/incidents/{id}/mitigate`: an incident was mitigated |
+| `incident.resolve` | `POST /api/v1/incidents/{id}/resolve`: an incident was resolved |
+| `incident.rollback` | `POST /api/v1/incidents/{id}/rollback`: a rollback was started from an incident |
 | `inventory.change.add` | `POST /api/v1/units/{name}/changes`: a change record was tied to a Project |
 | `inventory.incident.add` | `POST /api/v1/units/{name}/incidents`: an incident was tied to a Project |
 | `inventory.incident.close` | `POST /api/v1/inventory/incidents/{id}/close`: an incident was closed |

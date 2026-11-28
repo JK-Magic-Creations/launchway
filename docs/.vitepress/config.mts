@@ -282,6 +282,7 @@ export default defineConfig({
           { text: 'Squadrons and Flights', link: '/guide/squadrons-and-flights' },
           { text: 'Squadrons as application services', link: '/guide/projects' },
           { text: 'Changes', link: '/guide/changes' },
+          { text: 'Incidents', link: '/guide/incidents' },
           { text: 'The words Launchway uses', link: '/guide/words' },
           { text: 'Sign-in and access', link: '/guide/access' },
           { text: 'Runners on other machines', link: '/guide/runner-identity' },

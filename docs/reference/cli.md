@@ -33,6 +33,7 @@ launchway history  archive|search-logs|keep|policy   how long runs are kept, the
 launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
 launchway inventory list|show|set|components|assign|rules|connection|sync|evidence ...  Squadrons as application services, their components, a CMDB, evidence packs
 launchway change   list|show|approve|reject|emergency|review|policy   the change records Launches to protected Environments make, and their Clearances
+launchway incident list|show|declare|confirm|link|mitigate|resolve|rollback   incidents, their likely cause, and a one-tap rollback
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
 launchway doctor   [database|git|ssh|encryption|registry]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
@@ -1138,6 +1139,23 @@ launchway change templates [--json]
 ```
 
 A Clearance is not given by the person who made the change. An emergency change needs a reason and is reviewed afterwards by someone else. `change policy set` takes the policy as JSON; every rule's condition is CEL and is checked before it is saved.
+
+## launchway incident
+
+Incidents: what went wrong, and which change probably caused it. An incident is opened by a failed verification or a fault found after a Launch (a draft until a person confirms it or a second signal agrees), or declared by a person. See [Incidents](../guide/incidents.md). Reading needs a sign-in and sees the incidents of Repositories the person may read; the other commands need the operator role on the incident's Repository, or being the Project's owner or an administrator.
+
+```text
+launchway incident list [--project P] [--repository R] [--state S] [--open] [--drafts] [--limit N] [--json]
+launchway incident show ID [--json]
+launchway incident declare --title TEXT [--project P] [--repository R] [--environment E] [--severity P1|P2|P3|P4] [--detail TEXT]
+launchway incident confirm ID
+launchway incident link ID --change CHG
+launchway incident mitigate ID
+launchway incident resolve ID [--note TEXT]
+launchway incident rollback ID
+```
+
+`rollback` starts a rollback to the Launch before the change that caused the incident, when that change is what the Environment runs now. It is a rollback like any other and needs the operator role on the Environment; it is never started by itself.
 
 ## launchway Depot {#launchway-registry}
 
