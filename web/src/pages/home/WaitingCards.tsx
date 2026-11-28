@@ -87,7 +87,7 @@ function ClearanceRow({ a, me, now, settings, said, busy, anyBusy, evidence, err
       {ask !== null && (
         <Confirm title={`${ask ? "Clear" : "Hold"} ${a.project} #${a.run_number} for ${a.environment}?`} label={ask ? "Clear for launch" : "Hold"} danger={!ask} onClose={() => setAsk(null)}
           go={async () => onAnswer(ask)}>
-          <p>{a.environment} is a protected environment. {ask ? "Clearing lets the Launch go ahead." : "Holding fails this Clearance and the Flight stops here."}</p>
+          <p>{a.environment} is a protected environment. {terms().say(ask ? "Clear lets the {deploy} go ahead." : "Hold fails this {clearance} and the {run} stops here.")}</p>
         </Confirm>
       )}
       {why && !said && <p id={id} className="wmuted wwhy" role="note">{why}</p>}
