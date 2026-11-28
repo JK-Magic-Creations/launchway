@@ -1,11 +1,13 @@
 /* The Home dashboard: a grid of widgets, four columns wide, two on a tablet, one on a phone. */
 .hgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; grid-auto-rows: minmax(150px, auto); }
-.w { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r2); padding: 14px 16px; position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.w { container: w / inline-size; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r2); padding: 14px 16px; position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .w.s { grid-column: span 1; } .w.m { grid-column: span 2; } .w.l { grid-column: span 4; } .w.tall { grid-row: span 2; }
-.wh { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.wh h2 { margin: 0; font: 650 14px var(--font); display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; min-height: 2rem; }
+.wh h2 { margin: 0; font: 650 14px var(--font); display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+/* A narrow card gives the title its own line and puts the scope and View all on the next, so nothing overlaps and every narrow header is as tall as the next one. */
+@container w (max-width: 26rem) { .wh { min-height: 3.4rem; align-content: flex-start; } .wh h2 { flex-basis: 100%; } .wscope { margin-left: 0; } }
 .wn { background: var(--sheet-3); border-radius: 10px; padding: 0 8px; font: 600 12px var(--font); color: var(--ink-2); white-space: nowrap; }
-.wscope { margin-left: auto; background: var(--sheet-2); color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 6px; font-size: 12px; padding: 2px 4px; max-width: 11em; }
+.wscope { margin-left: auto; background: var(--sheet-2); color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 6px; font-size: 12px; padding: 2px 4px; max-width: 100%; }
 .wscope + .wmore { margin-left: 4px; }
 .wmore { margin-left: auto; font-weight: 600; font-size: 13px; white-space: nowrap; }
 .wsub, .wmuted { color: var(--ink-3); font-size: 12.5px; }
@@ -19,7 +21,11 @@
 .wtx { flex: 1 1 11rem; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .wtx b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .wtx .wmuted { overflow: hidden; text-overflow: ellipsis; }
-.waside { display: flex; flex-wrap: wrap; gap: 4px; }
+.waside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* Needs you: a title may take two lines (never cut to one), and a row has one main button and a menu of the rest. */
+.wneeds .wrow { flex-wrap: nowrap; align-items: flex-start; }
+.wneeds .wtx b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+.wneeds .waside { flex: none; flex-wrap: nowrap; }
 .wbar { height: 6px; border-radius: 4px; background: var(--sheet-3); overflow: hidden; } .wbar i { display: block; height: 100%; background: var(--signal); } .wbar i.ok { background: var(--ok); }
 .wchange { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) minmax(0, 11rem); gap: 14px; }
 .wchange .wnow { text-align: right; }

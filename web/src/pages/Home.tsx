@@ -15,6 +15,7 @@ import { terms } from "../terms";
 import { useHostedRepos } from "./hostedRepos";
 import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
 import { flushSave, queueSave } from "./home/saver";
+import { HomeSentence } from "./home/Sentence";
 import { SettingsDialog } from "./home/SettingsDialog";
 import { Toasts } from "./home/toast";
 import { rendererOf } from "./home/widgets";
@@ -132,8 +133,9 @@ export function Home({ me }: { me: Me }) {
     } catch { setError("It could not be reset. Try again."); }
   };
   const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && rendererOf(w.id, baseId(w.id)) && (editing || !gone.has(w.id)));
-  const needsNow = inst.approvals.length;
-  const sentence = needsNow > 0 ? (needsNow === 1 ? "One thing waits for your decision." : `${needsNow} things wait for your decision.`) : "Here is what needs you, and what is on its way.";
+  // The header sentence counts what the Needs you card counts (the same scope and filters), and the changes the card of changes would show.
+  const needsItem = layout.widgets.find((w) => baseId(w.id) === "needs");
+  const sentence = <HomeSentence me={me} now={now} item={needsItem} scope={needsItem?.scope ?? catalog.widgets.find((d) => d.id === "needs")?.scopes?.[0] ?? "all"} />;
   const useShared = (project: string, mode: "adopt" | "follow") => {
     setBusy(true);
     dashboardApi.use(project, mode, role).then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); announce(mode === "adopt" ? "A copy of the shared layout is now yours." : "You are following the shared layout."); })

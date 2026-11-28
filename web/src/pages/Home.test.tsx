@@ -6,6 +6,7 @@ import { scan } from "../test/axe";
 import { me } from "../test/fixtures";
 import { homeFixture } from "../test/mockApi";
 import { Home } from "./Home";
+import { forgetHome } from "./home/data";
 import { mostRelevant } from "./home/widgets";
 
 const def = (id: string, title: string, sizes: WidgetDef["sizes"], scopes: WidgetDef["scopes"] = []): WidgetDef =>
@@ -13,7 +14,7 @@ const def = (id: string, title: string, sizes: WidgetDef["sizes"], scopes: Widge
 const CATALOG: Catalog = {
   max_widgets: 24, roles: [{ id: "approver", title: "Approver" }, { id: "developer", title: "Developer" }],
   widgets: [def("needs", "Needs you", ["m", "l"], ["mine", "team", "all"]), def("clearances", "{Clearances} waiting on me", ["s", "m"]), def("failed", "Failed {runs}", ["s", "m"], ["mine", "team", "all"]),
-    def("activity", "Recent activity", ["m", "l"], ["mine", "team", "all"]), def("setup", "Finish setting up", ["s", "m"]),
+    def("activity", "Recent activity", ["m", "l"], ["mine", "team", "all"]), def("projects", "My {units}", ["m", "l"], ["mine", "team", "all"]), def("setup", "Finish setting up", ["s", "m"]),
     { ...def("note", "Note", ["s", "m", "l"]), view: "text", multiple: true, settings: { type: "object", properties: { title: { type: "string", title: "Title", format: "line", maxLength: 80 }, text: { type: "string", title: "Text", format: "textarea", maxLength: 4000 } } } }],
 };
 const DEFAULT: DashboardLayout = { widgets: [{ id: "needs", size: "m", scope: "mine" }, { id: "clearances", size: "s" }, { id: "failed", size: "s", scope: "mine" }] };
@@ -110,10 +111,61 @@ describe("Home as a grid of widgets", () => {
     const user = userEvent.setup();
     render(<Home me={me({ admin: false })} />);
     const needs = (await screen.findByRole("heading", { level: 2, name: /Needs you/ })).closest("section") as HTMLElement;
-    await user.click(await within(needs).findByRole("button", { name: "Snooze a day" }));
+    await user.click(await within(needs).findByRole("button", { name: /^More for / }));
+    await user.click(within(needs).getByRole("menuitem", { name: "Snooze a day" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/attention/dismiss" && JSON.stringify(c.body) === JSON.stringify({ key: "failed:run_7", snooze_hours: 24 }))).toBe(true));
-    await user.click(within(needs).getByRole("button", { name: "Set aside" }));
+    await user.click(within(needs).getByRole("button", { name: /^More for / }));
+    await user.click(within(needs).getByRole("menuitem", { name: "Set aside" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/attention/dismiss" && (c.body as { snooze_hours: number }).snooze_hours === 0)).toBe(true));
+  });
+
+  it("says in the header what the Needs you card counts, in the right number", async () => {
+    forgetHome();
+    render(<Home me={me({ admin: false })} />);
+    const needs = (await screen.findByRole("heading", { level: 2, name: /Needs you/ })).closest("section") as HTMLElement;
+    expect(await within(needs).findByText("1")).toBeInTheDocument();
+    expect(await screen.findByText("1 thing needs you")).toBeInTheDocument();
+    expect(screen.queryByText(/waits for your decision|wait for your decision/)).toBeNull();
+  });
+
+  it("gives a Clearance its own name, one main button, and the other actions in a menu the keyboard can use", async () => {
+    const user = userEvent.setup();
+    forgetHome();
+    const answer = homeFixture();
+    answer.needs = [{ key: "approval:run_2/approve", kind: "decision", tone: "warn", project: "shop-web", title: "Waiting for a decision: Release shop-web to production and tell the whole team about it afterwards", why: "Flight #1 of shop-web is paused until someone approves or rejects it.", do: "Review", since: 1000, href: "/runs/run_2?step=approve" }, ...answer.needs];
+    const plain = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith("/api/v1/home") ? new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } }) : plain(input, init)));
+    render(<Home me={me({ admin: false })} />);
+    const needs = (await screen.findByRole("heading", { level: 2, name: /Needs you/ })).closest("section") as HTMLElement;
+    const title = await within(needs).findByText("Release shop-web to production and tell the whole team about it afterwards");
+    expect(within(needs).queryByText(/Waiting for a decision/)).toBeNull();
+    const row = title.closest("li") as HTMLElement;
+    // One main button, and a menu button for the rest; no Snooze or Set aside button of its own.
+    expect(within(row).getAllByRole("link").filter((a) => a.classList.contains("btn-primary"))).toHaveLength(1);
+    expect(within(row).queryByRole("button", { name: "Snooze a day" })).toBeNull();
+    const more = within(row).getByRole("button", { name: /^More for / });
+    expect(more).toHaveAttribute("aria-haspopup", "menu");
+    more.focus();
+    await user.keyboard("{Enter}");
+    expect(within(row).getByRole("menuitem", { name: "Snooze a day" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(within(row).getByRole("menuitem", { name: "Set aside" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(within(row).queryByRole("menu")).toBeNull();
+    expect(more).toHaveFocus();
+    expect(await screen.findByText("2 things need you")).toBeInTheDocument();
+  });
+
+  it("says each status in the words of the rest of the UI, and each count in the right number", async () => {
+    forgetHome();
+    mine = { layout: { widgets: [{ id: "activity", size: "m", scope: "all" }, { id: "projects", size: "m", scope: "all" }] }, customized: true };
+    render(<Home me={me({ admin: true, runners: true })} />);
+    const activity = (await screen.findByRole("heading", { level: 2, name: /Recent activity/ })).closest("section") as HTMLElement;
+    expect(await within(activity).findByText("succeeded on main")).toBeInTheDocument();
+    expect(within(activity).queryByText(/passed on/)).toBeNull();
+    const projects = screen.getByRole("heading", { level: 2, name: /My Projects/ }).closest("section") as HTMLElement;
+    expect(await within(projects).findByText(/1 needs a look/)).toBeInTheDocument();
+    expect(within(projects).queryByText(/1 need a look/)).toBeNull();
   });
 
   it("adds a note, edits its text and keeps it with its settings", async () => {
