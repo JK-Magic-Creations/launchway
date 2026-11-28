@@ -189,7 +189,7 @@ func (s *Store) installPack(ctx context.Context, repo, cache, pack string, curre
 	if err := s.checkQuota(ctx, repo, fi.Size()); err != nil {
 		return "", err
 	}
-	p, err := putPack(ctx, s.o.Blobs, repo, pack, !s.o.NoVerifyUpload)
+	p, err := putPack(ctx, s.o.DB.ScopeOf, s.o.Blobs, repo, pack, !s.o.NoVerifyUpload)
 	if err != nil {
 		return "", fmt.Errorf("storing the pack: %w", err)
 	}

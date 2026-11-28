@@ -202,7 +202,8 @@ func (h sshHandler) AuthenticatePrincipals(ctx context.Context, principals []str
 	if len(principals) == 0 || strings.TrimSpace(principals[0]) == "" {
 		return gitssh.Identity{}, errors.New("the certificate names no principal")
 	}
-	c := gitCaller{id: &identity{User: principals[0], Via: viaSSH}, user: principals[0], sshKey: fmt.Sprintf("certificate %d", cert.Serial)}
+	live := h.s.Engine.LiveScope()
+	c := gitCaller{id: &identity{User: principals[0], Via: viaSSH, base: live}, user: principals[0], sshKey: fmt.Sprintf("certificate %d", cert.Serial), base: live}
 	return gitssh.Identity{Name: c.user, Data: struct {
 		gitCaller
 		keyID string

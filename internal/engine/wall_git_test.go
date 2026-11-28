@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
@@ -368,5 +369,39 @@ func TestRunnerIdentitiesAndLimitsAreSeparateInEachOrganization(t *testing.T) {
 	}
 	if _, err := f.RepositoryRoom(tb.c); err != nil {
 		t.Errorf("the empty Organization has no ceiling: %v", err)
+	}
+}
+
+// The contraction of the Git hosting and Runner identity keys runs on a database at the current schema, keeps its rows,
+// and refuses a table whose columns it does not know instead of dropping what it would not copy.
+func TestContractGitKeysChecksTheColumnsItRebuilds(t *testing.T) {
+	addr := testdb.New(t)
+	e := mustOpenAs(t, addr, newClock(), 0, &syncBuffer{})
+	ctx := context.Background()
+	if err := e.ForgeRows().CreateConnection(e.LiveScope(), store.ConnectionRow{ID: "con_x", Name: "launchway", Kind: "launchway", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	// A column the contraction does not know: refused, and nothing was rebuilt.
+	if _, err := e.db.Exec(`ALTER TABLE ssh_keys ADD COLUMN surprise TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
+	err := e.StoreEnv().ContractGitKeys(ctx, schemaWallGit)
+	if err == nil || !strings.Contains(err.Error(), "surprise") {
+		t.Fatalf("a table with an unknown column was rebuilt: %v", err)
+	}
+	if ok, _ := e.StoreEnv().GitKeysAreComposite(); ok {
+		t.Fatal("the contraction recorded itself after refusing")
+	}
+	if n := scalar(t, e, `SELECT count(*) FROM forge_connections`); n != 1 {
+		t.Fatalf("rows after the refusal: %d", n)
+	}
+	if _, err := e.db.Exec(`ALTER TABLE ssh_keys DROP COLUMN surprise`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.StoreEnv().ContractGitKeys(ctx, schemaWallGit); err != nil {
+		t.Fatalf("the contraction at the current schema: %v", err)
+	}
+	if n := scalar(t, e, `SELECT count(*) FROM forge_connections`); n != 1 {
+		t.Fatalf("rows after the contraction: %d", n)
 	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 	"sort"
 	"time"
 
@@ -121,4 +122,9 @@ func (s *Store) UnfinishedPurges(ctx context.Context) ([]string, error) {
 func (s *Store) DeleteRepositoryRows(ctx context.Context, id string) error {
 	_, err := s.rows.DeleteRepoRows(s.scope(ctx), id)
 	return err
+}
+
+// TrashNotes are the Organization's notes of deleted repositories, by repository ID.
+func (s *Store) TrashNotes(ctx context.Context) (map[string]istore.TrashRow, error) {
+	return s.rows.TrashRows(s.scope(ctx))
 }

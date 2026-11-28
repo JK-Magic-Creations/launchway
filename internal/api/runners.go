@@ -320,7 +320,7 @@ func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	g, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).IssueAccessToken(in.Assertion)
+	g, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).ForHost(r.Host).IssueAccessToken(in.Assertion)
 	if err != nil {
 		s.assertionFailed(w, r, in.Assertion, err)
 		return
@@ -343,7 +343,7 @@ func (s *Server) runnerRotate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	id, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).RotateRunnerKey(in.Assertion, in.PublicKey, in.Proof)
+	id, err := s.Engine.RunnerAuthorityOf(s.baseScope(r)).ForHost(r.Host).RotateRunnerKey(in.Assertion, in.PublicKey, in.Proof)
 	if err != nil {
 		s.assertionFailed(w, r, in.Assertion, err)
 		return

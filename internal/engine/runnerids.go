@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -102,8 +103,17 @@ type RunnerIdentity struct {
 // assertions. A runner enrolled in one Organization is known to that Organization only. The Engine's own methods of the same
 // names act for the Organization the server runs on (the default one).
 type RunnerAuthority struct {
-	e  *Engine
-	sc store.Scope
+	e    *Engine
+	sc   store.Scope
+	host string
+}
+
+// ForHost binds the authority to the host name the request came to: with several Organizations on, an assertion is
+// accepted only if it was made for this host (and so for this Organization), not for another Organization's address.
+func (a *RunnerAuthority) ForHost(host string) *RunnerAuthority {
+	b := *a
+	b.host = host
+	return &b
 }
 
 // RunnerAuthorityOf is the Runners' identities of the Organization sc, a Scope from Bases() (or the one a request was
@@ -423,6 +433,11 @@ func (a *RunnerAuthority) checkAssertion(assertion, audience string) (*RunnerIde
 			return nil, c, err // the caller tells the runner the time
 		}
 		return nil, c, fmt.Errorf("%w: %v", ErrForbidden, err)
+	}
+	if a.host != "" && e.wall.registry.Multi() {
+		if u, err := url.Parse(c.Audience); err != nil || !strings.EqualFold(u.Host, a.host) {
+			return nil, c, fmt.Errorf("%w: the assertion is for another address", ErrForbidden)
+		}
 	}
 	return id, c, nil
 }

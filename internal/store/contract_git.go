@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -41,6 +42,9 @@ func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
 			}
 		}
 		for _, t := range contractGitTables {
+			if err := t.checkColumns(q, e.PG); err != nil {
+				return err
+			}
 			for _, stmt := range t.statements() {
 				if _, err := q.Exec(Render(e.PG, stmt)); err != nil {
 					return fmt.Errorf("making the keys of %s begin with base_id: %w\n%s", t.name, err, stmt)
@@ -176,4 +180,51 @@ var contractGitTables = []rebuild{
 	{name: "runner_assertions", key: "id", columns: []string{
 		"id         TEXT    NOT NULL", "expires_at {{BIG}} NOT NULL"},
 		indexes: []string{`CREATE INDEX runner_assertions_base_expires ON runner_assertions(base_id, expires_at)`}},
+}
+
+// checkColumns refuses to rebuild a table whose columns are not the ones this build knows: a column it would drop on the
+// copy back is data lost, and a migration that added one must add it to the list here in the same change.
+func (t rebuild) checkColumns(q Querier, pg bool) error {
+	stmt := `SELECT name FROM pragma_table_info('` + t.name + `')`
+	if pg {
+		stmt = `SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '` + t.name + `'`
+	}
+	rows, err := q.Query(stmt)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	have := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return err
+		}
+		if n != "base_id" {
+			have[n] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, c := range strings.Split(t.columnNames(), ", ") {
+		want[c] = true
+	}
+	var diff []string
+	for c := range have {
+		if !want[c] {
+			diff = append(diff, "the table has "+c)
+		}
+	}
+	for c := range want {
+		if !have[c] {
+			diff = append(diff, "the list has "+c)
+		}
+	}
+	if len(diff) > 0 {
+		sort.Strings(diff)
+		return fmt.Errorf("the columns of %s are not the ones the contraction knows (%s): add them to contractGitTables before turning several Organizations on", t.name, strings.Join(diff, "; "))
+	}
+	return nil
 }

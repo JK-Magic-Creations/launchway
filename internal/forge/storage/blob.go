@@ -30,11 +30,15 @@ func packKey(repo, id string) string { return "forge/" + repo + "/packs/" + id +
 // "bases/<its id>/", so that what one Organization stores can be listed, measured, exported and shredded by prefix, and
 // no object of one is under a key another's could name. The default Organization's keys are what they were before
 // there were several, and a key already recorded in a pack's row is read as it was written.
-func packKeyIn(ctx context.Context, repo, id string) string {
-	if sc, ok := store.ScopeFrom(ctx); ok && sc.ID() != store.DefaultBaseID {
-		return "bases/" + string(sc.ID()) + "/" + packKey(repo, id)
+// The scope is the database's ScopeOf: with several Organizations on and none named, there is none, and nothing is stored.
+func packKeyIn(sc store.Scope, repo, id string) (string, error) {
+	switch {
+	case !sc.Valid():
+		return "", errors.New("a pack cannot be stored: the work names no Organization")
+	case sc.ID() != store.DefaultBaseID:
+		return "bases/" + string(sc.ID()) + "/" + packKey(repo, id), nil
 	}
-	return packKey(repo, id)
+	return packKey(repo, id), nil
 }
 
 func hashFile(path string) (string, int64, error) {
@@ -65,12 +69,16 @@ func objectCount(idxPath string) int64 {
 
 // putPack uploads a pack file in parts and checks what was stored: its size
 // always, and with verify its SHA-256 by reading it back.
-func putPack(ctx context.Context, st blobstore.Store, repo, packPath string, verify bool) (Pack, error) {
+func putPack(ctx context.Context, scopeOf func(context.Context) store.Scope, st blobstore.Store, repo, packPath string, verify bool) (Pack, error) {
 	id, size, err := hashFile(packPath)
 	if err != nil {
 		return Pack{}, err
 	}
-	p := Pack{ID: id, BlobKey: packKeyIn(ctx, repo, id), Bytes: size, Objects: objectCount(strings.TrimSuffix(packPath, ".pack") + ".idx")}
+	key, err := packKeyIn(scopeOf(ctx), repo, id)
+	if err != nil {
+		return Pack{}, err
+	}
+	p := Pack{ID: id, BlobKey: key, Bytes: size, Objects: objectCount(strings.TrimSuffix(packPath, ".pack") + ".idx")}
 	if size == 0 {
 		return Pack{}, errors.New("an empty pack")
 	}

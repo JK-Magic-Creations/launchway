@@ -246,7 +246,8 @@ func TestPurgeEndsOnlyAStorageInTheTrash(t *testing.T) {
 	if _, err := h.Purge(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Purge(ctx, r.ID); err != nil { // twice is once
-		t.Fatal(err)
+	// A second purge finds no note of this Organization's and removes nothing: an ID that is nobody's here is not purged.
+	if _, err := h.Purge(ctx, r.ID); !errors.Is(err, forge.ErrNotFound) {
+		t.Fatalf("a second purge: %v", err)
 	}
 }

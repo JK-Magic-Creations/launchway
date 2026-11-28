@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,9 +20,16 @@ import (
 // Organization's work only. Two Organizations enrol a runner each; a third has none; the default Organization has a
 // step waiting and a runner of its own.
 
-func (e *wallEnv) runnerHTTP(host string) *http.Client {
-	return &http.Client{Transport: hostTransport{host: host + "." + wallDomain}, Timeout: 30 * time.Second}
+// runnerHTTP is a client that reaches the test server whatever name it is asked for, as a runner does through DNS: the
+// name in the address is the Host the server routes by and the assertion is made for.
+func (e *wallEnv) runnerHTTP(_ string) *http.Client {
+	addr := strings.TrimPrefix(e.srv.URL, "http://")
+	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, n, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, n, addr)
+	}}}
 }
+
+func (e *wallEnv) runnerURL(host string) string { return "http://" + host + "." + wallDomain }
 
 func (e *wallEnv) joinTokenOf(t *testing.T, base string) (id, secret string) {
 	t.Helper()
@@ -58,11 +66,11 @@ func TestARunnerOfOneOrganizationNeverLeasesAnothersWork(t *testing.T) {
 		_, secret := e.joinTokenOf(t, base)
 		tokens[base] = secret
 		hc := e.runnerHTTP(base)
-		id, err := runner.Join(t.Context(), hc, e.srv.URL, secret, filepath.Join(dir, base), base, runner.JoinFacts{Name: base, OS: "linux", Arch: "amd64", Version: "t", Executor: "host"})
+		id, err := runner.Join(t.Context(), hc, e.runnerURL(base), secret, filepath.Join(dir, base), base, runner.JoinFacts{Name: base, OS: "linux", Arch: "amd64", Version: "t", Executor: "host"})
 		if err != nil {
 			t.Fatalf("enrolling in %s: %v", base, err)
 		}
-		c := runner.NewClient(e.srv.URL, "")
+		c := runner.NewClient(e.runnerURL(base), "")
 		c.HTTP = hc
 		c.Auth = &runner.IdentityAuth{ID: id, HTTP: hc, Log: quiet()}
 		clients[base] = c
@@ -86,12 +94,12 @@ func TestARunnerOfOneOrganizationNeverLeasesAnothersWork(t *testing.T) {
 		}
 	}
 	// The step is still waiting, and the default Organization's own runner takes it.
-	shared := runner.NewClient(e.srv.URL, "r")
+	shared := runner.NewClient("http://live.test", "r")
 	// The default Organization has an address of its own, outside the wildcard domain.
 	if _, err := e.eng.StoreEnv().DB.Exec(`UPDATE bases SET host = ? WHERE id = ?`, "live.test", string(e.eng.LiveScope().ID())); err != nil {
 		t.Fatal(err)
 	}
-	shared.HTTP = &http.Client{Transport: hostTransport{host: "live.test"}, Timeout: 30 * time.Second}
+	shared.HTTP = e.runnerHTTP("")
 	job, err := shared.Lease(t.Context(), engine.RunnerInfo{ID: "default-runner", Name: "default-runner"}, 5*time.Second)
 	if err != nil || job == nil || job.RunID != run.ID {
 		t.Fatalf("the default Organization's runner: %+v %v; want a step of %s", job, err, run.ID)
@@ -115,14 +123,14 @@ func TestARunnerOfOneOrganizationNeverLeasesAnothersWork(t *testing.T) {
 	// A join token of A at B's address is as unknown as one that never was.
 	var answers []string
 	for _, host := range []string{"bravo", "empty"} {
-		_, err := runner.Join(t.Context(), e.runnerHTTP(host), e.srv.URL, tokens["acme"], filepath.Join(dir, "x"+host), host, runner.JoinFacts{Name: "x", OS: "linux", Arch: "amd64", Version: "t", Executor: "host"})
+		_, err := runner.Join(t.Context(), e.runnerHTTP(host), e.runnerURL(host), tokens["acme"], filepath.Join(dir, "x"+host), host, runner.JoinFacts{Name: "x", OS: "linux", Arch: "amd64", Version: "t", Executor: "host"})
 		if err == nil {
 			t.Errorf("A's join token enrolled a runner at %s", host)
 			continue
 		}
 		answers = append(answers, err.Error())
 	}
-	_, forged := runner.Join(t.Context(), e.runnerHTTP("bravo"), e.srv.URL, "lwj_"+strings.Repeat("e", 40), filepath.Join(dir, "xf"), "f", runner.JoinFacts{Name: "x", OS: "linux", Arch: "amd64", Version: "t", Executor: "host"})
+	_, forged := runner.Join(t.Context(), e.runnerHTTP("bravo"), e.runnerURL("bravo"), "lwj_"+strings.Repeat("e", 40), filepath.Join(dir, "xf"), "f", runner.JoinFacts{Name: "x", OS: "linux", Arch: "amd64", Version: "t", Executor: "host"})
 	for _, a := range answers {
 		if forged == nil || a != forged.Error() {
 			t.Errorf("a join token of another Organization answers %q, a forged one %q", a, forged)
@@ -133,7 +141,7 @@ func TestARunnerOfOneOrganizationNeverLeasesAnothersWork(t *testing.T) {
 	}
 	// A's runner, asking at B's address with its own identity, is refused (its key is not known there).
 	crossHTTP := e.runnerHTTP("bravo")
-	cross := runner.NewClient(e.srv.URL, "")
+	cross := runner.NewClient(e.runnerURL("bravo"), "")
 	cross.HTTP = crossHTTP
 	cross.Auth = &runner.IdentityAuth{ID: clients["acme"].Auth.ID, HTTP: crossHTTP, Log: quiet()}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -144,7 +152,7 @@ func TestARunnerOfOneOrganizationNeverLeasesAnothersWork(t *testing.T) {
 		t.Error("A's runner was accepted at B's address")
 	}
 	// The shared runner token is the installation's: it is no credential at another Organization's address.
-	sharedAt := runner.NewClient(e.srv.URL, "r")
+	sharedAt := runner.NewClient(e.runnerURL("acme"), "r")
 	sharedAt.HTTP = e.runnerHTTP("acme")
 	if job, err := sharedAt.Lease(ctx, engine.RunnerInfo{ID: "x"}, 0); err == nil {
 		t.Errorf("the shared runner token was accepted at A's address: %+v", job)

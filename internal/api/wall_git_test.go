@@ -21,6 +21,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/githttp"
+	"github.com/jk-magic-creations/launchway/internal/forge/gitssh"
 	"github.com/jk-magic-creations/launchway/internal/forge/hosting"
 	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testlib"
@@ -424,5 +425,24 @@ func TestAnOrganizationsRepositoryCeilingStopsThatOrganizationOnly(t *testing.T)
 	}
 	for _, n := range []string{"one", "two", "three"} {
 		g.mustAs(t, "acme", "POST", "/api/v1/repositories", `{"owner":"ops","name":"`+n+`"}`)
+	}
+}
+
+// A person who signs in over SSH with a certificate is the default Organization's, with its scope set, so that nothing
+// they ask for is answered as not found; for another Organization's user name certificates are refused.
+func TestCertificatePrincipalsAreTheDefaultOrganizationsWithAScope(t *testing.T) {
+	g := newWallGit(t)
+	h := sshHandler{g.api}
+	cert := &ssh.Certificate{Serial: 7}
+	id, err := h.AuthenticatePrincipals(gitssh.WithUser(t.Context(), "git"), []string{"ada"}, cert, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, ok := id.Data.(sshCaller)
+	if !ok || d.base != g.eng.LiveScope() || d.id == nil || d.id.base != g.eng.LiveScope() {
+		t.Fatalf("the caller of a certificate has no scope: %+v", d)
+	}
+	if _, err := h.AuthenticatePrincipals(gitssh.WithUser(t.Context(), "git+acme"), []string{"ada"}, cert, ""); err == nil {
+		t.Error("a certificate was accepted for another Organization")
 	}
 }
