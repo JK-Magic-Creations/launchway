@@ -663,7 +663,23 @@ func (s *Service) autoMerge(ctx context.Context, repoID, id string) {
 
 // Sweep tries every pull request that asked for auto-merge: the checks of
 // a run finish without telling anyone, so a periodic look closes that gap.
+//
+// It walks the Organizations (EachBase) and handles each one's pull requests and queues under that Organization's own
+// context: a pull request is only ever acted on in the scope its own row was found in.
 func (s *Service) Sweep(ctx context.Context) {
+	each := s.EachBase
+	if each == nil {
+		each = func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+	}
+	if err := each(ctx, func(bctx context.Context) error {
+		s.sweepBase(bctx)
+		return nil
+	}); err != nil {
+		s.Log.Warn("walking the Organizations for pull requests", "err", err)
+	}
+}
+
+func (s *Service) sweepBase(ctx context.Context) {
 	s.SweepQueue(ctx)
 	rows, err := s.Store.AutoMergeCandidates(ctx)
 	if err != nil {

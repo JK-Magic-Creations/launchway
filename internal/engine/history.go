@@ -423,17 +423,23 @@ func (e *Engine) removeRun(ctx context.Context, runID string) error {
 	if err := stop(); err != nil {
 		return err
 	}
-	unlock := e.writeLock()
-	defer unlock()
-	tx, err := e.Database().Begin(ctx)
-	if err != nil {
+	if err := func() error {
+		unlock := e.writeLock()
+		defer unlock()
+		tx, err := e.Database().Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := store.PruneRunRows(ctx, tx, runID); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}(); err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	if err := store.PruneRunRows(ctx, tx, runID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	e.unlinkPullRuns(runID) // takes the write lock itself, one Organization at a time
+	return nil
 }
 
 // ---- what a pass would do ----

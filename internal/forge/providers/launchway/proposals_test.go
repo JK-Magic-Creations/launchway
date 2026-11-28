@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge/pulls"
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
 	"github.com/jk-magic-creations/launchway/internal/gitexec"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -70,6 +71,13 @@ func TestProposalsOverPullRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := st.Create(ctx, rid); err != nil {
+		t.Fatal(err)
+	}
+	f, sc := eng.ForgeRows(), eng.LiveScope()
+	if err := f.CreateConnection(sc, istore.ConnectionRow{ID: "c", Name: "launchway", Kind: "launchway", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CreateRepository(sc, istore.RepositoryRow{ID: rid, ConnectionID: "c", Home: "o", Name: "r", Path: "o/r", DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	svc := pulls.NewService(pulls.NewStore(eng.Database()), st, slog.New(slog.NewTextHandler(io.Discard, nil)))

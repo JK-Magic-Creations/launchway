@@ -12,7 +12,7 @@ moved the configuration (objects, history, imports, revisions), the variables an
 (data keys, and a key-encryption key for each Organization under the root key). Stage 3 has moved the Git hosting
 core (connections, repositories, events, delivery keys, the hooks on outside hosts, old addresses, the trash and SSH
 keys), stage 3 has since moved the rules of a repository (protected branches and their merge rules, pipeline writers,
-protected tags) and its webhooks with their deliveries, and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
+protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings), and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
 Organization's limits; the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
 `/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
 answer not-found for any Organization but the server's own. The server still refuses to start with
@@ -104,10 +104,10 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 
 `multi_base: true` in the bootstrap file (the default is `false`). It does two things at start:
 
-1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules and webhooks too) and Runner identity tables begin with `base_id`, once, in one transaction (the
+1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks and pull requests too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 87 (the identity tables, then the configuration, variable and key tables, then the Git hosting, Runner identity, rule and webhook tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 88 (the identity tables, then the configuration, variable and key tables, then the Git hosting, Runner identity, rule, webhook and pull request tables, are rebuilt in the same step).
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
@@ -198,3 +198,21 @@ everywhere with the full isolation suite as a release gate (S7), creating, expor
 an Organization with host-name routing (S8), the vendor console (S9) and sign-up (S10). Each leaves a
 single-Base installation unchanged, and each is finished when its files are off the baseline and
 its tables are Scoped.
+
+## Pull requests {#pull-requests}
+
+A pull request belongs to the Organization of its repository, and a repository belongs to the Organization whose address
+it was made at. A pull request's number is its repository's own (`pull_counters`), so `ops/web` can have a pull request
+number 1 in two Organizations, and neither number says anything about the other. Comments, reviews, review requests,
+revisions, viewed marks, merge queue entries and a repository's pull request settings carry `base_id` and are only ever
+written for a pull request (or repository) that the Organization has, so an ID of another Organization's is refused as
+one that does not exist. A pull request from a fork needs the fork to be a repository of the same Organization. The
+periodic sweep (merge queues and auto-merge) walks the Organizations with `ForEachBase`, and handles each pull request
+under the context of the Organization its row was found in. A merge queue's entries are numbered per Organization.
+
+The link from a pull request to a Flight (`pull_runs`) is an ID only: the Flight tables move in stage S2, so the link is kept
+and listed back to the Organization that made it, and nothing checks that the Flight is the Organization's. Until the Flight
+engine, the work items, the notification rules, the projects and the signing keys move, a pull request of an Organization
+other than the server's own shows no checks, sends no notifications, polls no project, takes no agent's change, and its
+commits are not signed, so a branch that requires verified commits takes none there. The checks route of a pull request
+answers not-found for such an Organization until then.

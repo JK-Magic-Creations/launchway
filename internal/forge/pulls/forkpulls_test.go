@@ -3,6 +3,7 @@ package pulls
 import (
 	"context"
 	"errors"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,6 +54,10 @@ func (w *world) makeFork() {
 		w.t.Fatal(err)
 	}
 	if _, err := w.st.Fork(w.ctx, repoID, forkID); err != nil {
+		w.t.Fatal(err)
+	}
+	// The fork is a repository of the Organization too: a pull request is only opened from one the Organization has.
+	if err := w.eng.ForgeRows().CreateRepository(w.eng.LiveScope(), istore.RepositoryRow{ID: forkID, ConnectionID: "con1", Home: "bob", Name: "demo", Path: "bob/demo", DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 		w.t.Fatal(err)
 	}
 	w.svc.SameNetwork = func(_ context.Context, a, b string) (bool, error) {

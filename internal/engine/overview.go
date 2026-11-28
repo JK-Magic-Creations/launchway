@@ -65,7 +65,7 @@ func (e *Engine) AuditActivity(ctx context.Context, targets, actions []string, w
 
 // PullActivity returns when the pull requests of the repositories were opened, merged and closed.
 func (e *Engine) PullActivity(ctx context.Context, repoIDs []string, who string, until int64, limit int) ([]store.ActivityRow, error) {
-	return store.PullActivity(ctx, e.Database(), repoIDs, who, until, limit)
+	return e.wall.pulls.PullActivity(e.ScopeOf(ctx), repoIDs, who, until, limit)
 }
 
 // OpenPullCounts is the number of open pull requests of each repository, by repository id; empty when this database
@@ -74,7 +74,7 @@ func (e *Engine) OpenPullCounts(ctx context.Context) (map[string]int, error) {
 	if !e.PullRequests() {
 		return map[string]int{}, nil
 	}
-	return store.OpenPullCounts(ctx, e.Database())
+	return e.wall.pulls.OpenPullCounts(e.ScopeOf(ctx))
 }
 
 // LanguagesCachedMany returns the cached languages answers of several repositories at once, by repository id.
