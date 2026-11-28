@@ -133,7 +133,13 @@ func TestChangeSettingDecidesWhetherARecordIsMade(t *testing.T) {
 // with the Clearance: here the record says its mode.)
 func TestCardDataScopeForcesRequiredInProduction(t *testing.T) {
 	e, _ := newDeployEngine(t, []Environment{{Name: "prod", Target: "cluster-a", Projects: []string{"shop"}, Change: "none"}})
-	if err := e.Inventory().UpsertService(e.scope0(), store.Service{Project: "shop", PCIScope: true, Source: store.SourceManual, UpdatedAt: 1}); err != nil {
+	if err := e.Inventory().UpsertComponent(e.scope0(), store.Component{ID: "cmp_shop", Kind: store.ComponentRepository, Name: "shop", Ref: "shop", Flight: "shop", Source: store.SourceBuiltin}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Inventory().LinkComponent(e.scope0(), "cmp_shop", "payments", "manual", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Inventory().UpsertService(e.scope0(), store.Service{Project: "payments", PCIScope: true, Source: store.SourceManual, UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	id := createShop(t, e, shopPipeline, 1)

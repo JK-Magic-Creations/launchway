@@ -27,6 +27,7 @@ describe("stepLabel", () => {
   it("explains what a waiting step waits for", () => {
     expect(stepLabel({ status: "waiting", kind: "approval" })).toBe("Waiting for Clearance");
     expect(stepLabel({ status: "waiting", kind: "deploy", wait_kind: "lock", environment: "prod" })).toBe("Waiting for prod's lock");
+    expect(stepLabel({ status: "waiting", kind: "deploy", wait_kind: "change", environment: "prod" })).toBe("Waiting for a Clearance to launch to prod");
     expect(stepLabel({ status: "failed", policy_blocked: true })).toBe("Blocked by policy");
   });
 });

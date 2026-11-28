@@ -109,8 +109,16 @@ A gap is something an interface lacks today; the number may only go down. An exe
 | `POST /api/v1/auth/setup-now` | — | — | — | exempt: asks an installation that runs with no sign-in for built-in accounts: a credential flow done from the warning on the page; the console covers it as launchway users setup-code and auth.mode |
 | `GET /api/v1/cache-policy` | `get_cache_policy` | `caches policy get` | `not needed by terraform` | equal |
 | `PUT /api/v1/cache-policy` | `set_cache_policy` | `caches policy set` | — | exempt: MCP and CLI manage the cache policy; it is held in a table of its own, so Terraform cannot yet (backlog: make it a configuration kind) |
+| `GET /api/v1/change-policy` | `get_change_policy` | `change policy show` | `not needed by terraform` | equal |
+| `PUT /api/v1/change-policy` | `set_change_policy` | `change policy set` | `not needed by terraform` | equal |
+| `GET /api/v1/change-templates` | `list_change_templates` | `change templates` | `not needed by terraform` | equal |
 | `GET /api/v1/changes` | `list_changes` | `change list` | `not needed by terraform` | equal |
 | `GET /api/v1/changes/{id}` | `get_change` | `change show` | `not needed by terraform` | equal |
+| `POST /api/v1/changes/{id}/approve` | `approve_change` | `change approve` | `not needed by terraform` | equal |
+| `POST /api/v1/changes/{id}/cancel` | `cancel_change` | `change cancel` | `not needed by terraform` | equal |
+| `POST /api/v1/changes/{id}/emergency` | `declare_emergency_change` | `change emergency` | `not needed by terraform` | equal |
+| `POST /api/v1/changes/{id}/reject` | `reject_change` | `change reject` | `not needed by terraform` | equal |
+| `POST /api/v1/changes/{id}/review` | `review_change` | `change review` | `not needed by terraform` | equal |
 | `GET /api/v1/components` | — | — | — | gap: the component inventory is UI only so far |
 | `GET /api/v1/config` | `get_config_overview` | `config overview` | — | equal |
 | `POST /api/v1/config/apply` | `apply_config` | `config apply` | — | equal |

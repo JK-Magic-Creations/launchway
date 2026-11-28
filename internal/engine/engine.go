@@ -117,8 +117,6 @@ type Options struct {
 
 // Engine is safe for concurrent use.
 type Engine struct {
-	// changeRange reads the commits of a change (SetChangeRange); nil when nothing can.
-	changeRange   func(project, to, from string) (ChangeRange, bool)
 	db            *dbx
 	wall          wallState // Bases and the identity store (wall.go)
 	hub           *hub.Hub

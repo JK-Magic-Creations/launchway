@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/change"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
@@ -46,14 +48,24 @@ func (c *cmd) changeGate(id string, def *pipeline.Step, env Environment, u unit,
 		return nil, changeProceed
 	}
 	st := c.st
-	pci, err := c.e.projectPCI(st.Project)
-	if err != nil {
-		c.e.log.Warn("the change gate could not read the Project; the Launch is held back", "project", st.Project, "err", err)
-		c.failStep(id, "the Project's change rules could not be read just now, so the Launch is held back; try again in a moment")
+	hold := func(why string, err error) (*store.Change, changeGateWord) {
+		c.e.log.Warn("the change gate could not read what it needs; the Launch is held back", "project", st.Project, "why", why, "err", err)
+		c.failStep(id, why+" could not be read just now, so the Launch is held back; try again in a moment")
 		return nil, changeStop
 	}
+	project, comp := "", ""
+	if c.e.knows(schemaInventory) {
+		var err error
+		if project, comp, err = c.e.wall.inventory.FlightProject(c.e.scope0(), st.Project); err != nil {
+			return hold("the Project of the Repository", err)
+		}
+	}
+	pci, err := c.e.projectPCI(project)
+	if err != nil {
+		return hold("the Project's change rules", err)
+	}
 	mode := env.changeMode(pci)
-	if mode == "none" {
+	if mode == change.ModeNone {
 		return nil, changeProceed
 	}
 	sc, cs := c.e.scope0(), c.e.Changes()
@@ -63,17 +75,13 @@ func (c *cmd) changeGate(id string, def *pipeline.Step, env Environment, u unit,
 	case err == nil:
 		return c.changeResumed(id, rec)
 	case !errors.Is(err, store.ErrNotFound):
-		c.e.log.Warn("the change gate could not read the change record; the Launch is held back", "change", chID, "err", err)
-		c.failStep(id, "the change record could not be read just now, so the Launch is held back; try again in a moment")
-		return nil, changeStop
+		return hold("the change record", err)
 	}
-	ch, err := c.newChange(chID, id, def, env, u, version, mode)
+	ch, err := c.newChange(chID, id, env, u, version, mode, project, comp)
 	if err != nil {
-		c.e.log.Warn("the change gate could not read what it needs; the Launch is held back", "err", err)
-		c.failStep(id, "what the change record needs could not be read just now, so the Launch is held back; try again in a moment")
-		return nil, changeStop
+		return hold("what the change record needs", err)
 	}
-	return c.decideChange(id, ch, env)
+	return c.decideChange(id, ch, env, pci)
 }
 
 // changeResumed handles a Launch whose record already exists: the command is tried again, or a Clearance came.
@@ -89,14 +97,10 @@ func (c *cmd) changeResumed(id string, rec store.Change) (*store.Change, changeG
 }
 
 // newChange builds the record of a Launch about to happen: what, why, who and the evidence.
-func (c *cmd) newChange(chID, stepID string, def *pipeline.Step, env Environment, u unit, version, mode string) (*store.Change, error) {
+func (c *cmd) newChange(chID, stepID string, env Environment, u unit, version, mode, project, comp string) (*store.Change, error) {
 	st := c.st
 	t := st.Trigger
 	prev, err := c.previous(u)
-	if err != nil {
-		return nil, err
-	}
-	people, err := c.e.Changes().People(c.e.scope0())
 	if err != nil {
 		return nil, err
 	}
@@ -104,16 +108,10 @@ func (c *cmd) newChange(chID, stepID string, def *pipeline.Step, env Environment
 	if err != nil {
 		return nil, err
 	}
-	project, comp := "", ""
-	if c.e.knows(schemaInventory) {
-		if project, comp, err = c.e.wall.inventory.FlightProject(c.e.scope0(), st.Project); err != nil {
-			return nil, err
-		}
-	}
 	ch := &store.Change{ID: chID, Provider: store.ChangeProviderBuiltin, Project: project, Repository: st.Project, ComponentID: comp, Environment: env.Name, Service: u.service, Tier: env.tier(),
 		RunID: st.ID, RunNumber: st.Number, StepID: stepID, Version: version, CommitSHA: t.SHA, Branch: t.Branch,
 		Summary: fmt.Sprintf("Launch %s %s to %s", st.Project, version, env.Name), Why: clipText(t.Message, 500),
-		Type: store.ChangeTypeNormal, Mode: mode, Receipt: mode == "record" || people <= 1, State: store.ChangeAssess,
+		Type: store.ChangeTypeNormal, Mode: mode, Receipt: mode == change.ModeRecord, State: store.ChangeAssess,
 		Starter: t.Actor, Authors: changeAuthors(t), Evidence: ev, Source: store.ChangeSourceLaunch, CreatedBy: t.Actor,
 		CreatedAt: c.now, UpdatedAt: c.now}
 	if prev != nil {
@@ -182,7 +180,7 @@ func (c *cmd) changeEvidence(stepID string, env Environment, u unit) (store.Chan
 		return ev, err
 	}
 	ev.Facts.OutsideBusinessHours = outsideBusinessHours(time.UnixMilli(c.now), env)
-	if h := c.e.changeRange; h != nil {
+	if h := c.e.changeRangeHook(); h != nil {
 		if r, ok := h(st.Project, st.Trigger.SHA, c.prevCommit(u)); ok {
 			ev.Facts.FilesChanged, ev.Facts.Paths, ev.Facts.KnownRange = r.Files, r.Paths, true
 			ev.Facts.PlanDestroy = r.PlanDestroy
@@ -194,9 +192,7 @@ func (c *cmd) changeEvidence(stepID string, env Environment, u unit) (store.Chan
 
 // prevCommit is the commit the unit last launched, if the engine knows it.
 func (c *cmd) prevCommit(u unit) string {
-	var sha string
-	_ = c.tx.QueryRow(`SELECT d.commit_sha FROM environment_state s JOIN deployments d ON d.id = s.current_deployment
-		WHERE s.environment = ? AND s.project = ? AND s.service = ?`, u.env, u.project, u.service).Scan(&sha)
+	sha, _ := c.e.Changes().LastCommit(c.e.scope0(), u.env, u.project, u.service)
 	return sha
 }
 
@@ -214,7 +210,21 @@ type ChangeRange struct {
 // the Environment ran before, which may be empty). Without it a change is judged on what the Flight knows, and says
 // so (known_range is false).
 func (e *Engine) SetChangeRange(f func(project, to, from string) (ChangeRange, bool)) {
-	e.changeRange = f
+	if f == nil {
+		changeRanges.Delete(e)
+		return
+	}
+	changeRanges.Store(e, f)
+}
+
+// changeRanges holds each Engine's hook (kept here, not on the Engine, so that the change code stays in its own files).
+var changeRanges sync.Map // *Engine → func(project, to, from string) (ChangeRange, bool)
+
+func (e *Engine) changeRangeHook() func(project, to, from string) (ChangeRange, bool) {
+	if f, ok := changeRanges.Load(e); ok {
+		return f.(func(project, to, from string) (ChangeRange, bool))
+	}
+	return nil
 }
 
 func outsideBusinessHours(at time.Time, env Environment) bool {
@@ -229,13 +239,6 @@ func outsideBusinessHours(at time.Time, env Environment) bool {
 		return true
 	}
 	return at.Hour() < changeBusinessStart || at.Hour() >= changeBusinessEnd
-}
-
-// decideChange says what happens to a new change: it goes on, or waits for a Clearance. The record is written when the
-// command commits.
-func (c *cmd) decideChange(id string, ch *store.Change, env Environment) (*store.Change, changeGateWord) {
-	ch.State = store.ChangeImplementing
-	return ch, changeProceed
 }
 
 // changeLaunched finishes a change whose Launch has opened a deployment: the record gets the deployment and its
@@ -381,4 +384,18 @@ func (e *Engine) projectPCI(project string) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+// applyWaitingChange folds deploy.waiting_change: the step waits, holding no lock, for the Clearance its change needs.
+func (st *RunState) applyWaitingChange(ev Event, s *StepState) {
+	d := ev.Data.Deploy
+	s.Status, s.WaitKind = StepWaitingS, WaitChange
+	if s.Dep == nil || s.Dep.Opened() {
+		s.QueuedAt, s.StartedAt, s.FinishedAt = ev.At, ev.At, 0
+	}
+	s.Error, s.Deadline = "", 0
+	s.Dep = &DeployState{Environment: d.Environment, Service: d.Service, Change: d.Change}
+	if st.Status == RunQueued {
+		st.Status, st.StartedAt = RunRunning, ev.At
+	}
 }

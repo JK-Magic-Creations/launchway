@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -13,6 +14,15 @@ import (
 const changeUsage = `Usage:
   launchway change list [--project P] [--repository R] [--environment E] [--state S] [--open] [--limit N] [--json]
   launchway change show ID [--json]
+  launchway change approve ID [--comment TEXT]       give a Clearance (not the person who made it; a high risk needs the board's quorum)
+  launchway change reject ID [--comment TEXT]        refuse it: the Launch ends
+  launchway change cancel ID [--reason TEXT]         withdraw a change that waits for a Clearance: the Launch ends
+  launchway change emergency ID --reason TEXT        make it an emergency: it goes on at once, and must be reviewed afterwards
+  launchway change review ID [--note TEXT]           review an emergency change (not the person who made it)
+  launchway change overdue                           emergency changes nobody has reviewed in time
+  launchway change policy show [--json]              the risk rules, thresholds and who clears
+  launchway change policy set --file FILE            replace the policy (JSON; every rule's condition is CEL)
+  launchway change templates [--json]                the standard changes, as last read from Git
 
 A change is the record a Launch to a protected Environment makes: what was launched, why, who made it, the evidence and how it went.
 `
@@ -63,6 +73,18 @@ func (cl *client) change(args []string) error {
 		return cl.changeList(rest)
 	case "show":
 		return cl.changeShow(rest)
+	case "approve", "reject":
+		return cl.changeAct(args[0], "comment", rest)
+	case "cancel", "emergency":
+		return cl.changeAct(args[0], "reason", rest)
+	case "review":
+		return cl.changeAct("review", "note", rest)
+	case "overdue":
+		return cl.changeList(append([]string{"--overdue-review"}, rest...))
+	case "policy":
+		return cl.changePolicy(rest)
+	case "templates":
+		return cl.changeTemplates(rest)
 	}
 	return usageErr("unknown command change %s\n\n%s", args[0], changeUsage)
 }
@@ -74,6 +96,7 @@ func (cl *client) changeList(args []string) error {
 	env := fs.String("environment", "", "only changes to this Environment")
 	state := fs.String("state", "", "only changes in this state")
 	open := fs.Bool("open", false, "only changes still going on")
+	overdue := fs.Bool("overdue-review", false, "only emergency changes nobody has reviewed in time")
 	limit := fs.Int("limit", 0, "at most this many")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if _, err := parseArgs(fs, args); err != nil {
@@ -87,6 +110,9 @@ func (cl *client) changeList(args []string) error {
 	}
 	if *open {
 		q.Set("open", "1")
+	}
+	if *overdue {
+		q.Set("overdue_review", "1")
 	}
 	if *limit > 0 {
 		q.Set("limit", fmt.Sprint(*limit))
@@ -175,6 +201,143 @@ func (cl *client) changeShow(args []string) error {
 		}
 		for _, e := range v.Events {
 			fmt.Fprintf(cl.out, "  %s  %-12s %s %s\n", changeTime(e.At), e.Kind, e.Actor, e.Detail)
+		}
+	})
+}
+
+// changeAct posts one of the actions on a change; the text flag is named for what the action takes.
+func (cl *client) changeAct(action, field string, args []string) error {
+	fs := flag.NewFlagSet("change "+action, flag.ContinueOnError)
+	text := fs.String(field, "", "words for the record")
+	asJSON := fs.Bool("json", false, "print JSON")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("usage: launchway change %s ID --%s TEXT", action, field)
+	}
+	if action == "emergency" && strings.TrimSpace(*text) == "" {
+		return usageErr("an emergency change needs a reason: launchway change emergency ID --reason TEXT")
+	}
+	var raw json.RawMessage
+	if err := cl.call("POST", "/api/v1/changes/"+url.PathEscape(pos[0])+"/"+action, map[string]string{field: *text}, &raw); err != nil {
+		return err
+	}
+	return cl.print(raw, *asJSON, func() {
+		var v struct {
+			State  string `json:"state"`
+			Change struct {
+				State string `json:"state"`
+			} `json:"change"`
+			Done      bool       `json:"done"`
+			Needed    int        `json:"approvals_needed"`
+			Approvals []struct{} `json:"approvals"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		state := nonEmptyText(v.State, v.Change.State)
+		switch {
+		case action == "approve" && !v.Done:
+			fmt.Fprintf(cl.out, "%s: %d of %d Clearances given\n", pos[0], len(v.Approvals), v.Needed)
+		default:
+			fmt.Fprintf(cl.out, "%s: %s\n", pos[0], strings.ReplaceAll(state, "_", " "))
+		}
+	})
+}
+
+func (cl *client) changePolicy(args []string) error {
+	if len(args) == 0 {
+		return usageErr("usage: launchway change policy show|set\n\n%s", changeUsage)
+	}
+	switch args[0] {
+	case "show":
+		fs := flag.NewFlagSet("change policy show", flag.ContinueOnError)
+		asJSON := fs.Bool("json", false, "print JSON")
+		if _, err := parseArgs(fs, args[1:]); err != nil {
+			return err
+		}
+		var raw json.RawMessage
+		if err := cl.call("GET", "/api/v1/change-policy", nil, &raw); err != nil {
+			return err
+		}
+		var v struct {
+			Policy struct {
+				Rules []struct {
+					Name   string `json:"name"`
+					Weight int    `json:"weight"`
+					When   string `json:"when"`
+				} `json:"rules"`
+				MediumAt int `json:"medium_at"`
+				HighAt   int `json:"high_at"`
+			} `json:"policy"`
+			Default bool `json:"default"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		return cl.print(raw, *asJSON, func() {
+			src := "set by the Organization"
+			if v.Default {
+				src = "the defaults"
+			}
+			fmt.Fprintf(cl.out, "change policy (%s): medium from %d, high from %d\n", src, v.Policy.MediumAt, v.Policy.HighAt)
+			for _, r := range v.Policy.Rules {
+				fmt.Fprintf(cl.out, "  +%-3d %s: %s\n", r.Weight, r.Name, r.When)
+			}
+		})
+	case "set":
+		fs := flag.NewFlagSet("change policy set", flag.ContinueOnError)
+		file := fs.String("file", "", "the policy, as a JSON file (- for standard input)")
+		if _, err := parseArgs(fs, args[1:]); err != nil {
+			return err
+		}
+		if *file == "" {
+			return usageErr("usage: launchway change policy set --file FILE")
+		}
+		var data []byte
+		var err error
+		if *file == "-" {
+			data, err = io.ReadAll(os.Stdin)
+		} else {
+			data, err = os.ReadFile(*file)
+		}
+		if err != nil {
+			return err
+		}
+		var body json.RawMessage = data
+		if !json.Valid(body) {
+			return usageErr("%s is not JSON", *file)
+		}
+		if err := cl.call("PUT", "/api/v1/change-policy", body, nil); err != nil {
+			return err
+		}
+		fmt.Fprintln(cl.out, "change policy saved")
+		return nil
+	}
+	return usageErr("unknown command change policy %s\n\n%s", args[0], changeUsage)
+}
+
+func (cl *client) changeTemplates(args []string) error {
+	fs := flag.NewFlagSet("change templates", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := cl.call("GET", "/api/v1/change-templates", nil, &raw); err != nil {
+		return err
+	}
+	var list []struct {
+		Name         string   `json:"name"`
+		When         string   `json:"when"`
+		Repositories []string `json:"repositories"`
+		Version      string   `json:"version"`
+	}
+	_ = json.Unmarshal(raw, &list)
+	return cl.print(raw, *asJSON, func() {
+		if len(list) == 0 {
+			fmt.Fprintln(cl.out, "no standard changes")
+		}
+		for _, t := range list {
+			fmt.Fprintf(cl.out, "%s (%s): %s\n", t.Name, t.Version, t.When)
 		}
 	})
 }

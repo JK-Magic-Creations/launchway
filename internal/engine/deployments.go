@@ -95,13 +95,11 @@ type Environment struct {
 	// WriteBack, when set, says how deploy steps write to a GitOps
 	// repository hosted by Launchway (schema 38; see writeback.go).
 	WriteBack *WriteBack
-	// Tier is dev, test, staging or production; empty means it is read from the name (change.TierOf).
-	Tier string
-	// Change is none, record or required (internal/change); empty means record for the production tier, none below.
-	Change string
-	// Window, when set, is when Launches here are allowed (see internal/change).
-	Window   *change.Window
-	Position int // its place in the configuration's list: delivery order
+	// Tier, Change and Window are the change settings (docs/guide/changes.md): an empty Tier is read from the name, an empty
+	// Change is record in production and none below, a nil Window is always open.
+	Tier, Change string
+	Window       *change.Window
+	Position     int // its place in the configuration's list: delivery order
 }
 
 // Allows reports whether a project may deploy to the environment.
@@ -264,6 +262,8 @@ func (st *RunState) applyDeploy(ev Event, s *StepState) {
 		if st.Status == RunQueued {
 			st.Status, st.StartedAt = RunRunning, ev.At
 		}
+	case DeployWaitingChange:
+		st.applyWaitingChange(ev, s)
 	case DeployOpened:
 		s.Dep = &DeployState{ID: d.ID, Environment: d.Environment, Service: d.Service, Target: d.Target,
 			Application: d.Application, Mode: d.Mode, Version: d.Version, Previous: d.Previous, OpenedAt: ev.At, Protected: d.Protected}

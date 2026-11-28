@@ -49,7 +49,7 @@ The record is written when the Flight's step commits, so that it is there as soo
 
 ### A small install
 
-In an Organization with one person, the record is a **receipt**: it says what, why, who and the result, and nothing waits. A Launch to production in a small install works as it always did. Once a second person joins, an Environment set to `required` asks for a Clearance (see the next section of this page).
+In an Organization with one person, the record is a **receipt**: it says what, why, who and the result, and nothing waits. A Launch to production in a small install works as it always did. Once a second person joins, an Environment set to `required` asks for a Clearance (see Risk and Clearance below).
 
 ## Reading changes {#reading}
 
@@ -59,3 +59,75 @@ launchway change show chg_3f2a91c7d4e0b5a6
 ```
 
 `GET /api/v1/changes` and `GET /api/v1/changes/{id}`, and the `list_changes` and `get_change` tools, do the same. A person sees the changes of the Repositories they may read; a change they may not read is answered as not found.
+
+## Risk and Clearance {#clearance}
+
+In an Environment set to `required`, the change is scored before the Launch moves, and the score says what it needs.
+
+**Risk.** A **policy** is a list of rules. Each rule has a weight and a **CEL** condition over the change (`change`), the service (`service`), the component, the Environment, the Flight (`run`) and `vars`. The conditions that ship:
+
+| Rule | Condition | Weight |
+|---|---|---|
+| Large change | `change.files_changed > 200` | 20 |
+| Touches migrations or infrastructure | `change.paths.exists(p, begins(p, "migrations/") || begins(p, "infra/") || begins(p, "terraform/"))` | 25 |
+| Tests failed or missing | `change.tests != "passed"` | 40 |
+| High or critical findings | `change.findings.high + change.findings.critical > 0` | 30 |
+| Service has failed often | `service.change_fail_rate_90d > 0.15` | 20 |
+| Outside business hours | `change.outside_business_hours` | 10 |
+| Destroys resources | `change.plan.destroy > 0` | 35 |
+| Changes a database | `change.kinds.exists(k, k == "database")` | 25 |
+
+The total (at most 100) is **low** below 30, **medium** from 30 and **high** from 60. The score and every rule that fired are on the record, so an auditor can see why. A rule that cannot be judged counts as fired. The files, paths and plan counts are read from the commits when the server can read them; when it cannot, the record says so (`known_range` is false) and those rules stay quiet.
+
+**Types.**
+
+| Type | When | What it needs |
+|---|---|---|
+| Standard | a **standard change** matches: a pre-approved kind of change, written as a CEL condition and kept in Git | nothing, and it is still recorded |
+| Normal | anything else | the Clearance its risk asks for |
+| Emergency | declared on a change that waits, with a reason | nothing before; a review afterwards |
+
+**What each needs.**
+
+| Risk | Needs |
+|---|---|
+| low, or a standard change | nothing: it goes on and the record says why |
+| medium | a **Clearance** from the people the policy names (anyone who may launch there, by default) |
+| high | the **board** (the CAB): a quorum, two people by default, from the group the policy names. With no board named, a normal Clearance, and the record carries a warning |
+
+In an Organization with one person nothing waits, and the record is a receipt. A Project in the scope of card-data rules always needs a Clearance in production, in an Organization of one as well, which then waits for a second person (or an emergency).
+
+**Separation of duties.** The person who made a change cannot clear it: the one who started the Flight, and every commit author, matched by name or by e-mail. The Organization may allow it (`allow_self`; it is on by default only while the Organization has one person), but a Project in card-data scope never does. The person who made it may still refuse it. A person decides once, and the policy says who may decide at each stage.
+
+```text
+launchway change approve chg_3f2a91c7d4e0b5a6 --comment "Checked the migration"
+launchway change reject chg_3f2a91c7d4e0b5a6 --comment "Not before the freeze ends"
+launchway change cancel chg_3f2a91c7d4e0b5a6 --reason "Wrong build"
+```
+
+**Emergency.** `launchway change emergency ID --reason TEXT` makes a change that waits an emergency. The reason is required. The Launch goes on at once and a review is due: someone other than the author runs `launchway change review ID --note TEXT`. An emergency nobody has reviewed within the policy's time (72 hours) is listed by `launchway change overdue`.
+
+**The policy.** `launchway change policy show` and `set --file policy.json` (an administrator's). Every condition is CEL and is checked when you save it. A policy that was damaged by hand and no longer passes its own check holds Launches back, with the reason, until it is fixed.
+
+```json
+{
+  "rules": [{ "name": "Touches the ledger", "weight": 40, "when": "change.paths.exists(p, begins(p, \"ledger/\"))" }],
+  "medium_at": 30, "high_at": 60,
+  "approvers": { "groups": ["payments-leads"] },
+  "cab": { "groups": ["cab"], "count": 2 },
+  "templates": { "library": "org-changes", "version": "v3" }
+}
+```
+
+**Standard changes in Git.** `templates` names a library of the server, pinned to a tag or a full commit id (never a branch), and a directory in it (`change-templates` by default). Each file there is YAML:
+
+```yaml
+templates:
+  - name: image-only
+    when: change.tests == "passed" && change.findings.high == 0 && service.clean_launches >= 5
+    repositories: [shop*]
+```
+
+Adding one is a reviewed commit and a new tag. A file that cannot be read leaves no standard changes at all, which is the stricter way. `launchway change templates` lists what was read.
+
+A change that waits is not on the Approvals list, which holds approval steps of pipelines. Find it with `launchway change list --state awaiting_clearance` or `awaiting_cab`, or `GET /api/v1/changes?state=awaiting_clearance`.

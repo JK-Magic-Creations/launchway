@@ -80,3 +80,72 @@ func TestChangeRecordsOverHTTP(t *testing.T) {
 		}
 	}
 }
+
+// Clearances over HTTP: who may give one, that the author may not, that a refusal and a withdrawal end the change, and
+// that an emergency needs a reason.
+func TestChangeClearancesOverHTTP(t *testing.T) {
+	e := setupAuth(t, envOpts{})
+	ada, otto, vic := e.signIn(t, "ada"), e.signIn(t, "otto"), e.signIn(t, "vic")
+	cs, sc := e.api.Engine.Changes(), e.api.Engine.InventoryScope()
+	for _, id := range []string{"chg_a", "chg_b", "chg_c", "chg_d"} {
+		if _, err := cs.Insert(sc, store.Change{ID: id, Project: "payments", Repository: "pay-api", Environment: "production", Version: "1.0", State: store.ChangeAwaitingClearance,
+			Needed: 1, Starter: "ada", Authors: []string{"ada"}, CreatedAt: 5}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Signing in made people the Organization knows: three of them, so the author may not clear their own change.
+	post := func(b *browser, id, action, body string) (int, string) {
+		r := b.do("POST", e.srv.URL+"/api/v1/changes/"+id+"/"+action, body)
+		return r.status, string(r.body)
+	}
+	if code, _ := post(vic, "chg_a", "approve", ""); code != 403 {
+		t.Fatalf("a viewer gave a Clearance: %d", code)
+	}
+	if code, body := post(ada, "chg_a", "approve", `{"comment":"mine"}`); code != 403 || !strings.Contains(body, "made this change") {
+		t.Fatalf("the author cleared their own change: %d %s", code, body)
+	}
+	code, body := post(otto, "chg_a", "approve", `{"comment":"checked"}`)
+	if code != 200 || !strings.Contains(body, `"done":true`) || !strings.Contains(body, `"implementing"`) {
+		t.Fatalf("a Clearance: %d %s", code, body)
+	}
+	if code, _ := post(otto, "chg_a", "approve", ""); code != 409 {
+		t.Fatalf("a Clearance on a change that was cleared: %d", code)
+	}
+	if code, body := post(otto, "chg_b", "reject", `{"comment":"not today"}`); code != 200 || !strings.Contains(body, `"cancelled"`) {
+		t.Fatalf("a refusal: %d %s", code, body)
+	}
+	if code, body := post(ada, "chg_c", "cancel", `{"reason":"wrong build"}`); code != 200 || !strings.Contains(body, "cancelled") {
+		t.Fatalf("a withdrawal: %d %s", code, body)
+	}
+	if code, body := post(otto, "chg_d", "emergency", `{"reason":""}`); code != 400 || !strings.Contains(body, "reason") {
+		t.Fatalf("an emergency with no reason: %d %s", code, body)
+	}
+	if code, body := post(otto, "chg_d", "emergency", `{"reason":"checkout is down"}`); code != 200 || !strings.Contains(body, "emergency") {
+		t.Fatalf("an emergency: %d %s", code, body)
+	}
+	if code, _ := post(ada, "chg_d", "review", `{"note":"I wrote it"}`); code != 403 {
+		t.Fatalf("the author reviewed their own emergency: %d", code)
+	}
+	if code, body := post(otto, "chg_d", "review", `{"note":"fine"}`); code != 200 || !strings.Contains(body, "otto") {
+		t.Fatalf("a review: %d %s", code, body)
+	}
+	// The record shows who did what.
+	r := ada.do("GET", e.srv.URL+"/api/v1/changes/chg_a", "")
+	if !strings.Contains(string(r.body), `"actor":"otto"`) || !strings.Contains(string(r.body), `"decision":"approve"`) {
+		t.Fatalf("the record: %s", r.body)
+	}
+	// The policy: anyone signed in reads it, only an administrator changes it, and a bad rule is refused.
+	if r := vic.do("PUT", e.srv.URL+"/api/v1/change-policy", `{}`); r.status != 403 {
+		t.Fatalf("a viewer set the policy: %d", r.status)
+	}
+	if r := ada.do("PUT", e.srv.URL+"/api/v1/change-policy", `{"rules":[{"name":"x","weight":5,"when":"change.files_changed >"}]}`); r.status != 400 {
+		t.Fatalf("a rule that is not CEL: %d %s", r.status, r.body)
+	}
+	if r := ada.do("PUT", e.srv.URL+"/api/v1/change-policy", `{"rules":[{"name":"Many files","weight":50,"when":"change.files_changed > 10"}],"cab":{"groups":["cab"],"count":2}}`); r.status != 200 {
+		t.Fatalf("a good policy: %d %s", r.status, r.body)
+	}
+	r = vic.do("GET", e.srv.URL+"/api/v1/change-policy", "")
+	if !strings.Contains(string(r.body), "Many files") || !strings.Contains(string(r.body), `"default":false`) {
+		t.Fatalf("the policy: %s", r.body)
+	}
+}

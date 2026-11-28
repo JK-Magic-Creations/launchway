@@ -46,11 +46,13 @@ const (
 
 	// Deployments (schema 11; see deployments.go). All are step events.
 	DeployWaitingLock EventType = "deploy.waiting_lock" // a deploy step waits for its environment's lock
-	DeployOpened      EventType = "deploy.opened"       // a deploy step took the lock and opened a deployment
-	DeployActionDone  EventType = "deploy.action_done"  // a deploy runner finished an action (commit and sync, or revert)
-	DeployObserving   EventType = "deploy.observing"    // the step waits for what deploy runners observe
-	DeployPhase       EventType = "deploy.phase"        // what is observed moved to another phase
-	DeployClosed      EventType = "deploy.closed"       // every step of the deployment is done; the lock is released
+	// DeployWaitingChange (schema 81): a deploy step waits for the Clearance its change needs.
+	DeployWaitingChange EventType = "deploy.waiting_change"
+	DeployOpened        EventType = "deploy.opened"      // a deploy step took the lock and opened a deployment
+	DeployActionDone    EventType = "deploy.action_done" // a deploy runner finished an action (commit and sync, or revert)
+	DeployObserving     EventType = "deploy.observing"   // the step waits for what deploy runners observe
+	DeployPhase         EventType = "deploy.phase"       // what is observed moved to another phase
+	DeployClosed        EventType = "deploy.closed"      // every step of the deployment is done; the lock is released
 
 	// Commands on a deployment's rollout (schema 14; see control.go). Step
 	// events, of the step that gave the command (the deploy step, for a
@@ -98,6 +100,7 @@ var eventSince = map[EventType]int{
 	StepWaiting: 4, StepApproved: 4, StepRejected: 4,
 	StepReused:           8,
 	StepApprovalRecorded: schemaParity2,
+	DeployWaitingChange:  schemaChangeClearance,
 	DeployWaitingLock:    11, DeployOpened: 11, DeployActionDone: 11, DeployObserving: 11, DeployPhase: 11, DeployClosed: 11,
 	DeployCommand: 14, DeployCommandWithdrawn: 14, DeployCommandTaken: 14, DeployCommandDone: 14,
 	PolicyEvaluated: 16,
@@ -300,6 +303,9 @@ type DeployEvent struct {
 	Service     string `json:"service,omitempty"`     // waiting_lock, opened
 	// deploy.waiting_lock: the deployment that holds the lock.
 	Holder *DeployRef `json:"holder,omitempty"`
+	// deploy.waiting_change: the change record whose Clearance the step waits for, and how many it needs.
+	Change string `json:"change,omitempty"`
+	Needed int    `json:"needed,omitempty"`
 	// deploy.opened
 	Target string `json:"target,omitempty"`
 	// Protected, on deploy.opened: whether the environment was protected

@@ -140,6 +140,15 @@ type Change struct {
 	CreatedAt       int64          `json:"created_at"`
 	UpdatedAt       int64          `json:"updated_at"`
 	ClosedAt        int64          `json:"closed_at,omitempty"`
+	// EmergencyReason is why a change was declared an emergency; ReviewedBy, ReviewedAt and ReviewNote are the review
+	// that must follow it.
+	EmergencyReason string `json:"emergency_reason,omitempty"`
+	ReviewedBy      string `json:"reviewed_by,omitempty"`
+	ReviewedAt      int64  `json:"reviewed_at,omitempty"`
+	ReviewNote      string `json:"review_note,omitempty"`
+	// Template is the standard change a change matched; Needed is how many Clearances it asks for.
+	Template string `json:"template,omitempty"`
+	Needed   int    `json:"needed,omitempty"`
 }
 
 // ChangeEvent is one entry of a change's timeline.
@@ -171,7 +180,8 @@ func NewChanges(env *Env) *Changes { return &Changes{env: env} }
 
 const changeCols = `id, external_id, provider, project, repository, component_id, environment, service, tier, run_id, run_number, step_id, deployment_id,
 	version, previous_version, commit_sha, branch, summary, why, change_type, mode, receipt, state, risk_score, risk_level, risk_reasons,
-	starter, authors, approved_by, evidence, back_out, result, result_detail, rollback_run, source, created_by, created_at, updated_at, closed_at`
+	starter, authors, approved_by, evidence, back_out, result, result_detail, rollback_run, source, created_by, created_at, updated_at, closed_at,
+	emergency_reason, reviewed_by, reviewed_at, review_note, template, needed`
 
 func scanChange(r Row) (Change, error) {
 	var c Change
@@ -180,7 +190,8 @@ func scanChange(r Row) (Change, error) {
 	err := r.Scan(&c.ID, &c.ExternalID, &c.Provider, &c.Project, &c.Repository, &c.ComponentID, &c.Environment, &c.Service, &c.Tier, &c.RunID, &c.RunNumber,
 		&c.StepID, &c.DeploymentID, &c.Version, &c.PreviousVersion, &c.CommitSHA, &c.Branch, &c.Summary, &c.Why, &c.Type, &c.Mode, &receipt,
 		&c.State, &c.RiskScore, &c.RiskLevel, &reasons, &c.Starter, &authors, &c.ApprovedBy, &evidence, &c.BackOut, &c.Result, &c.ResultDetail,
-		&c.RollbackRun, &c.Source, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.ClosedAt)
+		&c.RollbackRun, &c.Source, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.ClosedAt,
+		&c.EmergencyReason, &c.ReviewedBy, &c.ReviewedAt, &c.ReviewNote, &c.Template, &c.Needed)
 	if err != nil {
 		return c, err
 	}
@@ -252,12 +263,13 @@ func (s *Changes) Insert(sc Scope, c Change) (bool, error) {
 	c.defaults()
 	inserted := false
 	err := s.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`INSERT INTO changes(base_id, `+changeCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		res, err := q.Exec(`INSERT INTO changes(base_id, `+changeCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT (base_id, id) DO NOTHING`,
 			q.Base(), c.ID, c.ExternalID, c.Provider, c.Project, c.Repository, c.ComponentID, c.Environment, c.Service, c.Tier, c.RunID, c.RunNumber, c.StepID,
 			c.DeploymentID, c.Version, c.PreviousVersion, c.CommitSHA, c.Branch, c.Summary, c.Why, c.Type, c.Mode, b2i(c.Receipt), c.State,
 			c.RiskScore, c.RiskLevel, jsonOr(c.RiskReasons, "[]"), c.Starter, jsonOr(c.Authors, "[]"), c.ApprovedBy, jsonOr(c.Evidence, "{}"),
-			c.BackOut, c.Result, c.ResultDetail, c.RollbackRun, c.Source, c.CreatedBy, c.CreatedAt, c.UpdatedAt, c.ClosedAt)
+			c.BackOut, c.Result, c.ResultDetail, c.RollbackRun, c.Source, c.CreatedBy, c.CreatedAt, c.UpdatedAt, c.ClosedAt,
+			c.EmergencyReason, c.ReviewedBy, c.ReviewedAt, c.ReviewNote, c.Template, c.Needed)
 		if err != nil {
 			return err
 		}
@@ -374,11 +386,13 @@ func (s *Changes) Update(sc Scope, id string, at int64, fn func(c *Change) error
 		c.UpdatedAt = at
 		if _, err := q.Exec(`UPDATE changes SET external_id = ?, provider = ?, component_id = ?, deployment_id = ?, version = ?, previous_version = ?,
 				commit_sha = ?, summary = ?, why = ?, change_type = ?, mode = ?, receipt = ?, state = ?, risk_score = ?, risk_level = ?, risk_reasons = ?,
-				authors = ?, approved_by = ?, evidence = ?, back_out = ?, result = ?, result_detail = ?, rollback_run = ?, updated_at = ?, closed_at = ?
+				authors = ?, approved_by = ?, evidence = ?, back_out = ?, result = ?, result_detail = ?, rollback_run = ?, updated_at = ?, closed_at = ?,
+				emergency_reason = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?, template = ?, needed = ?
 			WHERE base_id = ? AND id = ?`,
 			c.ExternalID, c.Provider, c.ComponentID, c.DeploymentID, c.Version, c.PreviousVersion, c.CommitSHA, c.Summary, c.Why, c.Type, c.Mode,
 			b2i(c.Receipt), c.State, c.RiskScore, c.RiskLevel, jsonOr(c.RiskReasons, "[]"), jsonOr(c.Authors, "[]"), c.ApprovedBy,
-			jsonOr(c.Evidence, "{}"), c.BackOut, c.Result, c.ResultDetail, c.RollbackRun, c.UpdatedAt, c.ClosedAt, q.Base(), id); err != nil {
+			jsonOr(c.Evidence, "{}"), c.BackOut, c.Result, c.ResultDetail, c.RollbackRun, c.UpdatedAt, c.ClosedAt,
+			c.EmergencyReason, c.ReviewedBy, c.ReviewedAt, c.ReviewNote, c.Template, c.Needed, q.Base(), id); err != nil {
 			return err
 		}
 		out = c
@@ -492,4 +506,18 @@ func (s *Changes) CleanStreak(sc Scope, repository, environment string, upTo int
 		return rows.Err()
 	})
 	return n, err
+}
+
+// LastCommit is the commit a service last had launched to an Environment (the one its current deployment wrote), or "".
+func (s *Changes) LastCommit(sc Scope, environment, repository, service string) (string, error) {
+	var sha string
+	err := s.env.Do(sc, false, func(q *Q) error {
+		e := q.QueryRow(`SELECT d.commit_sha FROM environment_state s JOIN deployments d ON d.id = s.current_deployment
+			WHERE s.environment = ? AND s.project = ? AND s.service = ?`, environment, repository, service).Scan(&sha)
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil
+		}
+		return e
+	})
+	return sha, err
 }

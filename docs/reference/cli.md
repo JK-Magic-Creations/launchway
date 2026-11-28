@@ -32,7 +32,7 @@ launchway caches   list|delete|policy         build caches: what is kept, deleti
 launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
 launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
 launchway inventory list|show|set|components|assign|rules|connection|sync|evidence ...  Squadrons as application services, their components, a CMDB, evidence packs
-launchway change   list|show                    the change records Launches to protected Environments make
+launchway change   list|show|approve|reject|emergency|review|policy   the change records Launches to protected Environments make, and their Clearances
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
 launchway doctor   [database|git|ssh|encryption|registry]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
@@ -1126,7 +1126,18 @@ The change record every Launch to an Environment that asks for one makes: what w
 ```text
 launchway change list [--project P] [--repository R] [--environment E] [--state S] [--open] [--limit N] [--json]
 launchway change show ID [--json]
+launchway change approve ID [--comment TEXT]
+launchway change reject ID [--comment TEXT]
+launchway change cancel ID [--reason TEXT]
+launchway change emergency ID --reason TEXT
+launchway change review ID [--note TEXT]
+launchway change overdue
+launchway change policy show [--json]
+launchway change policy set --file FILE
+launchway change templates [--json]
 ```
+
+A Clearance is not given by the person who made the change. An emergency change needs a reason and is reviewed afterwards by someone else. `change policy set` takes the policy as JSON; every rule's condition is CEL and is checked before it is saved.
 
 ## launchway Depot {#launchway-registry}
 

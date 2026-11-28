@@ -100,6 +100,11 @@ type policyFile struct {
 
 // policyFiles reads the *.yaml and *.yml files under dir at a commit.
 func (lib *project) policyFiles(ctx context.Context, sha, dir string) ([]policyFile, error) {
+	return lib.yamlFiles(ctx, sha, dir, "policy")
+}
+
+// yamlFiles reads the *.yaml and *.yml files under dir at a commit; what names them in messages.
+func (lib *project) yamlFiles(ctx context.Context, sha, dir, what string) ([]policyFile, error) {
 	if !pipeline.IsCommitID(sha) {
 		return nil, fmt.Errorf("%q is not a commit", sha)
 	}
@@ -118,10 +123,10 @@ func (lib *project) policyFiles(ctx context.Context, sha, dir string) ([]policyF
 	}
 	sort.Strings(names)
 	if len(names) == 0 {
-		return nil, fmt.Errorf("there are no policy files (*.yaml) under %s/ at %s", dir, sha[:12])
+		return nil, fmt.Errorf("there are no %s files (*.yaml) under %s/ at %s", what, dir, sha[:12])
 	}
 	if len(names) > maxPolicyFiles {
-		return nil, fmt.Errorf("there are %d policy files under %s/; at most %d", len(names), dir, maxPolicyFiles)
+		return nil, fmt.Errorf("there are %d %s files under %s/; at most %d", len(names), what, dir, maxPolicyFiles)
 	}
 	var out []policyFile
 	for _, n := range names {
@@ -164,6 +169,7 @@ func (m *Manager) RefreshPolicySource(ctx context.Context, sc engine.PolicySourc
 // WatchPolicySources keeps every configured source loaded, each at its
 // refresh interval, until ctx ends.
 func (m *Manager) WatchPolicySources(ctx context.Context) {
+	m.WatchChangeTemplates(ctx) // the standard changes are read from Git the same way
 	for _, sc := range m.eng.PolicySources() {
 		go func() {
 			t := time.NewTicker(sc.Refresh)
