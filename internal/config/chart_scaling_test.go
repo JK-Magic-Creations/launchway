@@ -58,14 +58,14 @@ func TestChartStationScalingOffByDefault(t *testing.T) {
 		t.Fatalf("the server pods hold the service account token by default: %v", got)
 	}
 	if !hasReplicas(findDoc(docs, "Deployment", "-runner")) {
-		t.Fatal("the Stations' Deployment has no replica count by default")
+		t.Fatal("the runners' Deployment has no replica count by default")
 	}
 	env := runnerEnv(findDoc(docs, "Deployment", "-runner"))
 	if env["LAUNCHWAY_SHUTDOWN_GRACE"] != "3570s" {
 		t.Fatalf("shutdown grace = %q, want the default 3600s pod grace less 30s", env["LAUNCHWAY_SHUTDOWN_GRACE"])
 	}
 	if env["LAUNCHWAY_POD_DELETION_COST"] != "" || findDoc(docs, "Role", "-pod-cost") != nil {
-		t.Fatal("the Stations mark their pods without anything scaling them")
+		t.Fatal("the runners mark their pods without anything scaling them")
 	}
 	files := renderChart(t, "postgresql: { enabled: true }\n")
 	if strings.Contains(files["server"], "station_scaling") {
@@ -106,11 +106,11 @@ runner:
 		t.Fatalf("the server pods need the service account token: %v", got)
 	}
 	if hasReplicas(findDoc(docs, "Deployment", "-runner")) {
-		t.Fatal("the Stations' Deployment writes replicas although the autoscaler owns them")
+		t.Fatal("the runners' Deployment writes replicas although the autoscaler owns them")
 	}
 	env := runnerEnv(findDoc(docs, "Deployment", "-runner"))
 	if env["LAUNCHWAY_POD_DELETION_COST"] != "true" || env["POD_NAME"] != "from:metadata.name" || env["POD_NAMESPACE"] != "from:metadata.namespace" {
-		t.Fatalf("the Station cannot mark its own pod: %v", env)
+		t.Fatalf("the runner cannot mark its own pod: %v", env)
 	}
 	pc := findDoc(docs, "Role", "-pod-cost")
 	if pc == nil || findDoc(docs, "RoleBinding", "-pod-cost") == nil {
@@ -166,7 +166,7 @@ func TestChartQueueScalingKeda(t *testing.T) {
 			t.Fatalf("%s: the Deployment writes replicas", c.chart)
 		}
 		if findDoc(docs, "Role", "-pod-cost") == nil || runnerEnv(findDoc(docs, "Deployment", c.name))["LAUNCHWAY_POD_DELETION_COST"] != "true" {
-			t.Fatalf("%s: busy Stations cannot protect their pods", c.chart)
+			t.Fatalf("%s: busy runners cannot protect their pods", c.chart)
 		}
 		if findDoc(docs, "HorizontalPodAutoscaler", "") != nil {
 			t.Fatalf("%s: the chart also made an HPA", c.chart)

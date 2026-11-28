@@ -29,20 +29,20 @@ afterEach(() => resetTerms());
 describe("the decision card", () => {
   it("tells the person who started the run exactly why they cannot approve, with the link", async () => {
     show({ user: "sam", roles: { "shop-web": "operator" } });
-    expect(await screen.findByText(/You started this Sortie\. On this Base the person who starts a Sortie cannot give Clearance for it/)).toBeInTheDocument();
+    expect(await screen.findByText(/You started this Flight\. On this Organization the person who starts a Flight cannot give Clearance for it/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings → Clearances" })).toHaveAttribute("href", "/settings/approvals");
-    expect(screen.getByRole("button", { name: "Go" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "No-go" })).toBeDisabled(); // a reason is needed first
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled(); // a reason is needed first
   });
   it("shows the evidence that exists and what each answer does", async () => {
     show({ user: "dana", roles: { "shop-web": "operator" } });
     expect(await screen.findByText("40 of 40")).toBeInTheDocument();
-    expect(screen.getByText("no scan in this Sortie")).toBeInTheDocument();
-    expect(screen.getByText("If you say Go")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Go" })).toBeEnabled();
+    expect(screen.getByText("no scan in this Flight")).toBeInTheDocument();
+    expect(screen.getByText("If you say Approve")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
   it("uses the plain business words when that set is chosen, with the same consequences", async () => {
-    setTerms({ set: "business" });
+    setTerms({});
     show({ user: "dana", roles: { "shop-web": "operator" } });
     expect(await screen.findByText("If you say Approve")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();

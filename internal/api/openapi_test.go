@@ -114,7 +114,7 @@ func buildOpenAPI(t *testing.T) []byte {
 		"openapi": "3.1.0",
 		"info": map[string]any{
 			"title": "Launchway HTTP API", "version": "v1",
-			"description": "The API the web interface, the command line and the MCP server use. Every route is listed, with who may call it and what it records in the audit trail. Errors have one shape (error, code, next). Times are Unix milliseconds. Lists that can be long take limit and a cursor or before value and say where the next page starts. A breaking change gets a new version prefix (/api/v2); within v1 fields are added, never removed or retyped. Rate limits: failed authentication, sign-in checks and MCP calls are limited per caller and answer 429 with Retry-After; no other rate-limit headers are sent. Idempotency: a webhook call with an Idempotency-Key answers with the run the first call started.",
+			"description": "The API the web interface, the command line and the MCP server use. Every route is listed, with who may call it and what it records in the audit log. Errors have one shape (error, code, next). Times are Unix milliseconds. Lists that can be long take limit and a cursor or before value and say where the next page starts. A breaking change gets a new version prefix (/api/v2); within v1 fields are added, never removed or retyped. Rate limits: failed authentication, sign-in checks and MCP calls are limited per caller and answer 429 with Retry-After; no other rate-limit headers are sent. Idempotency: a webhook call with an Idempotency-Key answers with the run the first call started.",
 			"license":     map[string]any{"name": "AGPL-3.0-only", "identifier": "AGPL-3.0-only"},
 		},
 		"servers":  []any{map[string]any{"url": "/"}},

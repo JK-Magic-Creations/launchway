@@ -125,7 +125,7 @@ func TestForkingFollowsTheRulesAndNeverWidensAccess(t *testing.T) {
 	audit := f.ada.get(f.e.srv.URL + "/api/v1/audit?limit=200").body
 	for _, want := range []string{"repository.fork", "vic/shop"} {
 		if !strings.Contains(string(audit), want) {
-			t.Errorf("the audit trail lacks %q", want)
+			t.Errorf("the audit log lacks %q", want)
 		}
 	}
 	// The parent goes: the fork stays whole, says so, and can be cloned.
@@ -320,7 +320,7 @@ func TestPullRequestFromAForkThroughTheAPI(t *testing.T) {
 	audit := string(f.ada.get(f.e.srv.URL + "/api/v1/audit?limit=300").body)
 	for _, want := range []string{"pull.resolve_conflicts", "pull.maintainer_edits", "pull.update_branch"} {
 		if !strings.Contains(audit, want) {
-			t.Errorf("the audit trail lacks %q", want)
+			t.Errorf("the audit log lacks %q", want)
 		}
 	}
 }

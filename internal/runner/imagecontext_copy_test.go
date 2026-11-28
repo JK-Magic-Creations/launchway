@@ -52,12 +52,12 @@ func TestBuildContextComesFromTheStationsCopyOfTheWorkspace(t *testing.T) {
 	}
 	want, _ := filepath.EvalSymlinks(copyDir)
 	if got, _ := filepath.EvalSymlinks(ctxDir); got != want {
-		t.Fatalf("the context is %s, not the Station's copy %s", ctxDir, want)
+		t.Fatalf("the context is %s, not the runner's copy %s", ctxDir, want)
 	}
 	if b, _ := os.ReadFile(df); !strings.Contains(string(b), "COPY out /out") {
 		t.Fatalf("the Dockerfile is the checkout's, not the one the earlier step changed: %q", b)
 	}
-	if len(said) == 0 || !strings.Contains(said[0], "from the run's workspace on the Station") {
+	if len(said) == 0 || !strings.Contains(said[0], "from the run's workspace on the runner") {
 		t.Fatalf("the log does not say where the context came from: %v", said)
 	}
 	// Take the ignore file away and the same cache is kept: over the limit, with the directory named.

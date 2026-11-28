@@ -49,7 +49,7 @@ steps:
 --- findings
 exact     hosted.on.push               .github/workflows/odd.yml:2 The push trigger carries over, with its branch, tag and path filters
 manual    hosted.on.other              .github/workflows/odd.yml:2 The event workflow_run starts the old workflow but has no trigger in the pipeline file -> Use a webhook trigger or a result trigger (see the triggers guide), or start the pipeline by hand
-different hosted.job.runs_on           .github/workflows/odd.yml:5 The runner label ubuntu-latest is not carried (this holds for every job that names it): Launchway chooses the Station by its own configuration and runs steps in a container image -> Name the image the job needs; to pick a Station use the runner key of the step
+different hosted.job.runs_on           .github/workflows/odd.yml:5 The runner label ubuntu-latest is not carried (this holds for every job that names it): Launchway chooses the runner by its own configuration and runs steps in a container image -> Name the image the job needs; to pick a runner use the runner key of the step
 exact     hosted.job                   .github/workflows/odd.yml:5 The job became a step; its commands run in order in one script
 different write.shell.bash             .github/workflows/odd.yml:5 Step lint runs with sh -e in Launchway but the old file used bash features, so a line may fail instead of running as before -> Use an image that has bash and write bash -c '...' around the script, or rewrite the lines for sh
 exact     hosted.uses.checkout         .github/workflows/odd.yml:7 Launchway checks the repository out before the first step
@@ -70,7 +70,7 @@ manual    hosted.step.timeout          .github/workflows/odd.yml:27 A time limit
 manual    hosted.expr.unknown          .github/workflows/odd.yml:28 The expression `format('{0}-{1}', github.repository, vars.REGION)` is evaluated by the old system and was left as written, so the script will not run as it is -> Replace it with a shell command, an input or a variable
 manual    hosted.expr.unknown          .github/workflows/odd.yml:28 The expression `github.actor` is evaluated by the old system and was left as written, so the script will not run as it is -> Replace it with a shell command, an input or a variable
 exact     hosted.step.run              .github/workflows/odd.yml:28 Commands carry over
-manual    hosted.job.runs_on_os        .github/workflows/odd.yml:30 The job asks for windows-latest, and Launchway steps run in Linux container images -> Run it on a Station with that operating system, or drop it from the pipeline
+manual    hosted.job.runs_on_os        .github/workflows/odd.yml:30 The job asks for windows-latest, and Launchway steps run in Linux container images -> Run it on a runner with that operating system, or drop it from the pipeline
 exact     hosted.job                   .github/workflows/odd.yml:30 The job became a step; its commands run in order in one script
 different write.image.default          .github/workflows/odd.yml:30 The steps win, reuse, dyn, cond, extra name no container image, so they run in docker.io/library/ubuntu:24.04 instead of a hosted runner's machine image, which has many tools installed -> Name an image that has the tools the commands need (set image: on the step), or install them in the script
 exact     hosted.step.run              .github/workflows/odd.yml:32 Commands carry over

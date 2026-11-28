@@ -16,7 +16,7 @@ import { DIAMOND, FAILED_WITH_SKIPPED, FAN_OUT, LONG_CHAIN, MIXED, MIXED_GROUPS,
 import { Graph } from "../components/Graph";
 
 const STATES: State[] = ["ok", "bad", "warn", "wait", "run", "idle", "skip"];
-const stations: LineStation[] = STATES.map((s) => ({ key: s, label: "Station " + s, state: s, detail: s === "idle" ? undefined : "detail of " + s }));
+const stations: LineStation[] = STATES.map((s) => ({ key: s, label: "Stage " + s, state: s, detail: s === "idle" ? undefined : "detail of " + s }));
 const ctx = { me: me(), facts: NO_FACTS };
 
 // Every part of the kit and the shell's overlays, alone, in both themes. Colour contrast is not computed by jsdom: see
@@ -40,7 +40,7 @@ describe.each(["light", "dark"])("the kit, %s theme", (theme) => {
     await expectAccessible(container, { name: "page parts" });
   });
 
-  it("status marks, chips and the launch line, in every state", async () => {
+  it("status marks, chips and the delivery path, in every state", async () => {
     const { container } = render(
       <main>
         <h1>States</h1>
@@ -104,7 +104,7 @@ describe("status is never carried by color alone", () => {
   it("says every launch-line station's state in text", () => {
     render(<LaunchLine stations={stations} compact />);
     const items = screen.getAllByRole("listitem").map((i) => i.textContent ?? "");
-    for (const s of STATES) expect(items.join("|")).toContain(`Station ${s}: `);
+    for (const s of STATES) expect(items.join("|")).toContain(`Stage ${s}: `);
   });
   it("keeps the run's failed state a word wherever a run is listed", () => {
     render(<StateChip state="bad" />);

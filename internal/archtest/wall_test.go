@@ -115,7 +115,7 @@ func TestNoNewSQLOutsideTheStore(t *testing.T) {
 	if os.Getenv("UPDATE_RATCHET") == "1" {
 		next := wallBaseline{Comment: base.Comment, SQL: map[string]int{}}
 		if next.Comment == "" {
-			next.Comment = "SQL outside internal/store that predates the wall between Bases. Counts may only fall and nothing may join (docs/development/the-wall.md). Lower with `make wall-update`."
+			next.Comment = "SQL outside internal/store that predates the wall between Organizations. Counts may only fall and nothing may join (docs/development/the-wall.md). Lower with `make wall-update`."
 		}
 		for f, n := range sqlNow {
 			was, listed := base.SQL[f]

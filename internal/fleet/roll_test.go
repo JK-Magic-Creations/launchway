@@ -92,7 +92,7 @@ func TestRollRefusesTheStationsOwnMachine(t *testing.T) {
 	f, w, _ := newFleet(t, hs)
 	f.Refuse = func(h Host) error {
 		if h.Name == "web-2" {
-			return errors.New("this is the machine the Station runs on")
+			return errors.New("this is the machine the runner runs on")
 		}
 		return nil
 	}

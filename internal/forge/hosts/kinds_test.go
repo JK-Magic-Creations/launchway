@@ -287,13 +287,13 @@ func TestEveryKindPassesTheServiceJourney(t *testing.T) {
 					t.Fatalf("a host with no statuses sends no step status: %v %v", ok, err)
 				}
 				if c.noComment {
-					if via, err := s.ReportResult(ctx, "shop", result, 3, "Sortie passed"); err != nil || via != hosts.ViaNone {
+					if via, err := s.ReportResult(ctx, "shop", result, 3, "Flight passed"); err != nil || via != hosts.ViaNone {
 						t.Fatalf("a host with no comment gets nothing: %v %v", via, err)
 					}
 					if n := fv.Unsupported[forge.CapResults]; n.Support != forge.None || !strings.Contains(n.Workaround, "Read results in Launchway") {
 						t.Errorf("the page says results are read in Launchway: %+v", n)
 					}
-				} else if via, err := s.ReportResult(ctx, "shop", result, c.prNumber, "Sortie passed"); err != nil || via != hosts.ViaComment {
+				} else if via, err := s.ReportResult(ctx, "shop", result, c.prNumber, "Flight passed"); err != nil || via != hosts.ViaComment {
 					t.Fatalf("the result goes to the comment: %v %v", via, err)
 				}
 				if via, err := s.ReportResult(ctx, "shop", result, 0, ""); err != nil || via != hosts.ViaNone {

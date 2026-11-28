@@ -19,7 +19,7 @@ function serve(state: object) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("the Security tab of a repository", () => {
-  it("starts an Inspection and says where to read it", async () => {
+  it("starts a security scan and says where to read it", async () => {
     serve({ available: true, project: "shop", branch: "main", runs: [] });
     render(<main><SecurityPage path="acme/shop" /></main>);
     const b = await screen.findByRole("button", { name: "Inspect now" });
@@ -29,17 +29,17 @@ describe("the Security tab of a repository", () => {
     expect(calls).toContain("POST /api/v1/repositories/acme/shop/inspections");
     expect(await screen.findByText("Nothing open")).toBeTruthy(); // the findings of the project are listed below
   });
-  it("disables the button and says why when no Station can take the run", async () => {
-    serve({ available: false, reason: "No Station is online to take the run.", project: "shop", branch: "main", runs: [] });
+  it("disables the button and says why when no runner can take the run", async () => {
+    serve({ available: false, reason: "No runner is online to take the run.", project: "shop", branch: "main", runs: [] });
     render(<main><SecurityPage path="acme/shop" /></main>);
-    expect(await screen.findByText("No Station is online to take the run.")).toBeTruthy();
+    expect(await screen.findByText("No runner is online to take the run.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Inspect now" }) as HTMLButtonElement).disabled).toBe(true);
   });
   it("is honest when no project watches the repository", async () => {
-    serve({ available: false, reason: "No project watches this repository, and an Inspection is a run.", runs: [] });
+    serve({ available: false, reason: "No project watches this repository, and a security scan is a run.", runs: [] });
     render(<main><SecurityPage path="acme/shop" /></main>);
     expect(await screen.findByText("No findings yet")).toBeTruthy();
-    expect(screen.getByText(/no Flight watches this repository yet/)).toBeTruthy();
+    expect(screen.getByText(/no Repository watches this repository yet/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Inspect now" }) as HTMLButtonElement).disabled).toBe(true);
     expect(calls.some((c) => c.includes("/findings"))).toBe(false);
   });

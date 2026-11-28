@@ -159,7 +159,7 @@ func TestResultsAreBuildStatuses(t *testing.T) {
 	f := newFixture(t)
 	sha := strings.Repeat("d", 40)
 	for _, st := range []forge.State{forge.Pending, forge.Passing, forge.Errored} {
-		if err := f.p.Results().Publish(t.Context(), f.repo, forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: sha, State: st, Summary: "Sortie #1", URL: "https://lw.example.com/runs/1"}); err != nil {
+		if err := f.p.Results().Publish(t.Context(), f.repo, forge.Result{Producer: "launchway", Name: "launchway/ci", SHA: sha, State: st, Summary: "Flight #1", URL: "https://lw.example.com/runs/1"}); err != nil {
 			t.Fatal(err)
 		}
 	}

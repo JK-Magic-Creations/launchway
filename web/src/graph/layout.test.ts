@@ -21,7 +21,7 @@ describe("stages", () => {
 });
 
 describe("layoutGraph", () => {
-  it("stacks parallel steps in one column, centred on the step before them", () => {
+  it("stacks parallel steps in one column, centerd on the step before them", () => {
     const l = layoutGraph(OWN);
     expect(new Set(["test", "security-go", "security-web"].map((id) => col(l, id)))).toEqual(new Set([1]));
     const ys = ["test", "security-go", "security-web"].map((id) => l.nodes.find((x) => x.id === id)!.y);

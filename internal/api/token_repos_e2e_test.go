@@ -223,7 +223,7 @@ func TestTokenWithoutNewLimitsIsUnchanged(t *testing.T) {
 		t.Errorf("a plain token: %d", got)
 	}
 	if got := newBrowser(t).statusOf("GET", e.srv.URL+"/api/v1/audit", "", bearer(tok)...); got != 200 {
-		t.Errorf("a plain token on the audit trail: %d", got)
+		t.Errorf("a plain token on the audit log: %d", got)
 	}
 }
 
@@ -351,7 +351,7 @@ func TestAuditNamesTheToken(t *testing.T) {
 	var push, change bool
 	for _, a := range e.auditEntries(t) {
 		if strings.Contains(a.Detail+a.Target+a.TokenName, tok) {
-			t.Errorf("the secret is in the audit trail: %+v", a)
+			t.Errorf("the secret is in the audit log: %+v", a)
 		}
 		push = push || (a.Action == "git.push" && a.Outcome == "ok" && a.TokenID == id && a.TokenName == "pusher")
 		change = change || (a.Action == "repository.create" && a.TokenName == "api-key" && strings.HasPrefix(a.TokenID, "tok_"))

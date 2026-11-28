@@ -131,7 +131,7 @@ func TestPullMirrorThroughTheAPI(t *testing.T) {
 	}
 	for _, a := range e.auditEntries(t) {
 		if strings.Contains(a.Detail, "hunter2") {
-			t.Errorf("a secret in the audit trail: %+v", a)
+			t.Errorf("a secret in the audit log: %+v", a)
 		}
 	}
 }

@@ -85,7 +85,7 @@ func TestAttachMakesTheHookAndTheFirstSignedDeliveryProvesIt(t *testing.T) {
 		t.Fatalf("after the test delivery: %+v", st)
 	}
 	if v, err := s.View(ctx, "shop"); err != nil || v.Webhook == nil || v.Webhook.State != hosts.HookActive {
-		t.Fatalf("the Flight's view: %+v %v", v.Webhook, err)
+		t.Fatalf("the Repository's view: %+v %v", v.Webhook, err)
 	}
 	if err := deliver(t, s, hooks[0].URL, hooks[0].Secret, "push"); err != nil {
 		t.Errorf("a push through the hook: %v", err)
@@ -104,10 +104,10 @@ func TestDetachRemovesTheHookWithTheLastFlight(t *testing.T) {
 		}
 	}
 	if len(h.Hooks.Snapshot()) != 1 {
-		t.Fatalf("two Flights of one repository share one hook: %d", len(h.Hooks.Snapshot()))
+		t.Fatalf("two Repositories of one repository share one hook: %d", len(h.Hooks.Snapshot()))
 	}
 	if err := s.Detach(ctx, "shop"); err != nil || len(h.Hooks.Snapshot()) != 1 {
-		t.Fatalf("the hook goes only with the last Flight: %v %d", err, len(h.Hooks.Snapshot()))
+		t.Fatalf("the hook goes only with the last Repository: %v %d", err, len(h.Hooks.Snapshot()))
 	}
 	if err := s.Detach(ctx, "shop2"); err != nil || len(h.Hooks.Snapshot()) != 0 {
 		t.Fatalf("detach: %v, %d hooks left", err, len(h.Hooks.Snapshot()))

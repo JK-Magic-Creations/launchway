@@ -355,7 +355,7 @@ func TestShellSessionAuditRecordingAndReadOnly(t *testing.T) {
 		t.Fatalf("closing: %d", resp.StatusCode)
 	}
 	var start, end string
-	waitUntil(t, "the Logbook", func() bool {
+	waitUntil(t, "the audit log", func() bool {
 		start, end = "", ""
 		es, _ := ie.eng2.AuditLog(engine.AuditFilter{Limit: 200})
 		for _, e := range es {

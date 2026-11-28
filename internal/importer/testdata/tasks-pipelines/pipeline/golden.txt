@@ -92,7 +92,7 @@ exact     tasks.variables              azure-pipelines.yml:26 Variables carry ov
 manual    tasks.variables.group        azure-pipelines.yml:27 The variable group or template group shared-secrets lives outside this file -> Create its variables in Launchway (names only; secrets as secrets) or copy the template's content here
 manual    tasks.variables.group        azure-pipelines.yml:30 The variable group or template template vars.yml lives outside this file -> Create its variables in Launchway (names only; secrets as secrets) or copy the template's content here
 manual    tasks.resources              azure-pipelines.yml:32 The resources repositories are other repositories or pipelines, which are not read -> Fetch other repositories in the script, or start the other pipeline with a webhook
-different tasks.pool                   azure-pipelines.yml:46 The pool ubuntu-latest is not carried: Launchway chooses the Station by its own configuration and runs steps in a container image -> Name the image the job needs
+different tasks.pool                   azure-pipelines.yml:46 The pool ubuntu-latest is not carried: Launchway chooses the runner by its own configuration and runs steps in a container image -> Name the image the job needs
 exact     tasks.stages                 azure-pipelines.yml:49 Each stage waits for the stage before it, or the stages named in dependsOn
 exact     tasks.job                    azure-pipelines.yml:51 The job became a step; its scripts run in order in one script
 different tasks.container              azure-pipelines.yml:52 The container node:20 became the step's image or a service; services are reached at localhost, not by their resource name -> Change the host name your tests use to localhost
@@ -106,11 +106,11 @@ manual    tasks.expr                   azure-pipelines.yml:67 The expression `va
 different tasks.macro                  azure-pipelines.yml:67 The variable $(Build.SourceVersion) was replaced by $LAUNCHWAY_COMMIT -> Check the value reads the same where you use it
 different tasks.macro.unset            azure-pipelines.yml:67 The script reads NPM_TOKEN, which is not set in the file; it was probably a secret variable set in the old system, so it was read by name from a secret store -> Create the secret in Launchway (names only), or set the variable if it is not a secret
 exact     tasks.step.script            azure-pipelines.yml:67 Commands carry over; workingDirectory and env wrap that step's commands
-different write.secret                 azure-pipelines.yml:67 Secret NPM_TOKEN is read from the Station's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
+different write.secret                 azure-pipelines.yml:67 Secret NPM_TOKEN is read from the runner's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
 manual    tasks.step.pwsh              azure-pipelines.yml:74 The step runs PowerShell, which is not in a plain Linux image -> Use an image that has pwsh and run the script with it, or rewrite it for sh
 exact     tasks.step.tests             azure-pipelines.yml:75 Test and coverage results became reports of the step
 exact     tasks.step.tests             azure-pipelines.yml:78 Test and coverage results became reports of the step
-exact     tasks.step.publish           azure-pipelines.yml:81 The files became cargo of the step, and a download became a fetch
+exact     tasks.step.publish           azure-pipelines.yml:81 The files became artifacts of the step, and a download became a fetch
 manual    tasks.step.task              azure-pipelines.yml:83 The task SomeVendorTask@1 is a packaged tool that Launchway does not know -> Replace it with the commands it runs, or ask a person to decide
 manual    tasks.step.template          azure-pipelines.yml:86 The template steps/extra.yml is another file, which is not read here -> Import it as well and copy its steps here, or write a Launchway template
 exact     tasks.step.script            azure-pipelines.yml:87 Commands carry over; workingDirectory and env wrap that step's commands
@@ -121,10 +121,10 @@ exact     tasks.job.depends            azure-pipelines.yml:90 Dependencies betwe
 manual    tasks.strategy.matrix        azure-pipelines.yml:91 The matrix is a set of named variable sets, which a Launchway loop of lists cannot hold as it is written -> Write for_each with a list for each variable, or one step for each named set
 different tasks.macro.unset            azure-pipelines.yml:98 The script reads image, which is not set in the file; it was probably a secret variable set in the old system, so it was read by name from a secret store -> Create the secret in Launchway (names only), or set the variable if it is not a secret
 exact     tasks.step.script            azure-pipelines.yml:98 Commands carry over; workingDirectory and env wrap that step's commands
-different write.secret                 azure-pipelines.yml:98 Secret image is read from the Station's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
+different write.secret                 azure-pipelines.yml:98 Secret image is read from the runner's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
 exact     tasks.job                    azure-pipelines.yml:102 The job became a step; its scripts run in order in one script
 exact     tasks.step.tool              azure-pipelines.yml:104 The version became the step's image (docker.io/library/python:3.12)
-exact     tasks.step.publish           azure-pipelines.yml:107 The files became cargo of the step, and a download became a fetch
+exact     tasks.step.publish           azure-pipelines.yml:107 The files became artifacts of the step, and a download became a fetch
 exact     tasks.step.script            azure-pipelines.yml:109 Commands carry over; workingDirectory and env wrap that step's commands
 exact     tasks.job                    azure-pipelines.yml:110 The job became a step; its scripts run in order in one script
 exact     tasks.job.depends            azure-pipelines.yml:111 Dependencies between jobs carry over
@@ -132,9 +132,9 @@ exact     tasks.job.condition_simple   azure-pipelines.yml:112 The condition bec
 exact     tasks.step.script            azure-pipelines.yml:114 Commands carry over; workingDirectory and env wrap that step's commands
 manual    tasks.job.condition          azure-pipelines.yml:117 The condition `and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))` is an expression, which Launchway does not evaluate, so it always runs -> Express it as a when: filter (branch, tag, event), or in the script
 manual    tasks.job.condition          azure-pipelines.yml:117 The condition `and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))` is an expression, which Launchway does not evaluate, so it always runs -> Express it as a when: filter (branch, tag, event), or in the script
-different tasks.deployment             azure-pipelines.yml:119 The deployment to environment production became an ordinary step marked as delivering; approvals and checks set on the environment in the old system were not read -> Add an approval step or protect the Airfield
+different tasks.deployment             azure-pipelines.yml:119 The deployment to environment production became an ordinary step marked as delivering; approvals and checks set on the environment in the old system were not read -> Add an approval step or protect the environment
 exact     tasks.job                    azure-pipelines.yml:119 The job became a step; its scripts run in order in one script
-different write.image.registry         azure-pipelines.yml:119 Step deploy-prod pushes the image to repository team/shop of Launchway's built-in registry instead of the registry the old file named -> To push elsewhere, name a registry your Stations list in the step's tags (registry:)
+different write.image.registry         azure-pipelines.yml:119 Step deploy-prod pushes the image to repository team/shop of Launchway's built-in registry instead of the registry the old file named -> To push elsewhere, name a registry your runners list in the step's tags (registry:)
 manual    tasks.deployment.hooks       azure-pipelines.yml:123 The deployment strategy preDeploy is not carried; only the deploy steps are -> Use a rollout step for canary and rolling releases, or add the steps by hand
 different tasks.step.docker            azure-pipelines.yml:128 The image build became an image step; it pushes to Launchway's built-in registry, not the service connection the old file named -> Check the tags, and name another registry in the step if you push elsewhere
 exact     tasks.step.script            azure-pipelines.yml:136 Commands carry over; workingDirectory and env wrap that step's commands

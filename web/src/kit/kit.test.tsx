@@ -23,7 +23,7 @@ describe("icons", () => {
 });
 
 describe("status", () => {
-  it("is a shape and a word, never colour alone", () => {
+  it("is a shape and a word, never color alone", () => {
     render(<><Status state="ok" /><Status state="bad" /><Status state="wait" /><Status state="idle" /></>);
     expect(screen.getByRole("img", { name: "Passed" }).querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("img", { name: "Failed" }).querySelector("svg")).not.toBeNull();
@@ -47,14 +47,14 @@ describe("status", () => {
   });
 });
 
-describe("the launch line", () => {
+describe("the delivery path", () => {
   const stations = toStations([
     { key: "commit", label: "Commit", state: "done", detail: "a41f" }, { key: "tests", label: "Tests", state: "failed", detail: "1 failed" },
     { key: "verified", label: "Verified", state: "idle", detail: "" },
   ]);
   it("describes itself in words for a screen reader", () => {
     render(<LaunchLine stations={stations} />);
-    expect(screen.getByRole("list", { name: "Launch line: Commit passed, Tests failed, Verified not yet" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Delivery path: Commit passed, Tests failed, Verified not yet" })).toBeInTheDocument();
     // The list is the text alternative: every station, its state in words and its detail.
     expect(screen.getAllByRole("listitem").map((i) => i.textContent)).toEqual(["Commita41fCommit: passed. a41f", "Tests1 failedTests: failed. 1 failed (now)", "VerifiedVerified: not yet"]);
   });
@@ -104,7 +104,7 @@ describe("the kit page", () => {
   it("shows every part", () => {
     render(<KitPage />);
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
-    for (const h of ["Color and state", "Buttons and chips", "The launch line", "Empty state"]) expect(screen.getByRole("heading", { name: h })).toBeInTheDocument();
+    for (const h of ["Color and state", "Buttons and chips", "The delivery path", "Empty state"]) expect(screen.getByRole("heading", { name: h })).toBeInTheDocument();
     expect(screen.getAllByRole("img").length).toBeGreaterThan(5);
   });
 });
@@ -126,7 +126,7 @@ describe("Tabs and Trend", () => {
     expect(screen.getByRole("tab", { name: "Text" })).toHaveAttribute("tabindex", "0");
     expect(screen.getByRole("tab", { name: "Live" })).toHaveAttribute("tabindex", "-1");
   });
-  it("describes a trend in words, never by colour alone", () => {
+  it("describes a trend in words, never by color alone", () => {
     render(<TrendStrip trend={trendOf([{ status: "failed", waiting: [], started_at: 1, created_at: 1, finished_at: 2 }, { status: "succeeded", waiting: [], started_at: 1, created_at: 1, finished_at: 2 }])} label="Last runs of shop" />);
     expect(screen.getByRole("img", { name: "Last runs of shop: 1 passed, 1 failed" })).toBeInTheDocument();
   });

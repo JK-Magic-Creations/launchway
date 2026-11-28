@@ -46,7 +46,7 @@ vi.mock("../pages/PipelineChrome", () => ({ ProjectHead: ({ title }: { title: Re
 import { DebriefView } from "../pages/Debrief";
 import { ProjectFlaky } from "../pages/ProjectFlaky";
 
-describe.each(["light", "dark"])("the Debrief, %s theme", (theme) => {
+describe.each(["light", "dark"])("the test report, %s theme", (theme) => {
   beforeEach(() => { document.documentElement.setAttribute("data-theme", theme); });
   afterEach(() => { document.documentElement.removeAttribute("data-theme"); });
 
@@ -65,7 +65,7 @@ describe.each(["light", "dark"])("the Debrief, %s theme", (theme) => {
   }, 20000);
 });
 
-describe("the Debrief does what it says", () => {
+describe("the test report does what it says", () => {
   it("every chart has its numbers in a table, and every export is a real link", async () => {
     const open = vi.fn();
     render(<main><DebriefView runId="run_42" version="1" openCase={open} /></main>);
@@ -90,7 +90,7 @@ describe("the Debrief does what it says", () => {
     expect(screen.getByText(/this change broke it/)).toBeTruthy();
     expect(screen.getByText(/so this change did not break it/)).toBeTruthy();
     expect(screen.getByText(/it did not run there/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Sortie #42" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Flight #42" })).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search the failures" }), { target: { value: "login" } });
     expect(screen.queryByText("TestCheckoutTotals", { selector: ".dfail-name" })).toBeNull();
     expect(screen.getByText("renders the form", { selector: ".dfail-name" })).toBeTruthy();

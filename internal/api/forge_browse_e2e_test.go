@@ -359,13 +359,13 @@ func TestInspectingARepositoryExplainsWhenItCannot(t *testing.T) {
 		Runs      []any
 	}
 	vic.get(api).json(t, &st)
-	if st.Available || !strings.Contains(st.Reason, "Standing orders are not available") || st.Runs == nil {
+	if st.Available || !strings.Contains(st.Reason, "Policies are not available") || st.Runs == nil {
 		t.Errorf("state: %+v", st)
 	}
 	if r := vic.do("POST", api, `{}`); r.status != 403 {
-		t.Errorf("a viewer started an Inspection: %d", r.status)
+		t.Errorf("a viewer started a security scan: %d", r.status)
 	}
-	if r := otto.do("POST", api, `{}`); r.status != 409 || !strings.Contains(string(r.body), "Standing orders are not available") {
+	if r := otto.do("POST", api, `{}`); r.status != 409 || !strings.Contains(string(r.body), "Policies are not available") {
 		t.Errorf("refusal: %d %s", r.status, r.body)
 	}
 	if r := newBrowser(t).get(api); r.status != 401 && r.status != 404 {

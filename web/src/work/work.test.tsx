@@ -224,7 +224,7 @@ describe("agents", () => {
     expect(within(row).getByText("On")).toBeTruthy();
     expect(within(row).getByText("$2.45 of $10.00")).toBeTruthy();
     expect(within(agents.getByRole("button", { name: "review-agent" }).closest("tr")!).getByText("Switched off")).toBeTruthy();
-    expect(screen.getByRole("table", { name: "Spend by agent, Flight and item" })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Spend by agent, Repository and item" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "docs-agent" }));
     await user.click(await screen.findByRole("button", { name: "Switch off" }));
     expect(last(calls, "PATCH", B + "/agents/docs-agent")).toBeUndefined();
@@ -265,7 +265,7 @@ describe("settings", () => {
   it("shows where an inherited policy comes from, and locks the form for a reader", async () => {
     serve({ ["GET " + B + "/settings"]: settings({ can_change: false, autonomy: { ...settings().autonomy, level: 2, source: "installation" } }) });
     render(<WorkSettings scope={SCOPE} />);
-    expect(await screen.findByText(/Inherited from Base/)).toBeTruthy();
+    expect(await screen.findByText(/Inherited from Organization/)).toBeTruthy();
     expect(screen.getByText(/You can read these settings but not change them/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
   });

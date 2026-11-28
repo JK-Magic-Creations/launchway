@@ -382,7 +382,7 @@ func TestTheCredentialIsNowhereButTheServersEnvironment(t *testing.T) {
 	}
 	for _, a := range e.auditEntries(t) {
 		if strings.Contains(fmt.Sprintf("%+v", a), outsideToken) {
-			t.Errorf("the credential is in the audit trail: %+v", a)
+			t.Errorf("the credential is in the audit log: %+v", a)
 		}
 	}
 	rows, _ := e.eng.ReleaseOutsideOf(rel.ID)

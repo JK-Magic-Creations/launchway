@@ -128,7 +128,7 @@ func TestLimitedTokens(t *testing.T) {
 		}
 	}
 	if !revoked {
-		t.Fatal("the admin's revocation is not in the audit trail")
+		t.Fatal("the admin's revocation is not in the audit log")
 	}
 
 	// An expired token is refused and the refusal recorded.

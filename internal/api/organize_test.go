@@ -255,7 +255,7 @@ func TestSearchOnlyReturnsWhatThePersonMaySee(t *testing.T) {
 		found = found || h.Kind == "run"
 	}
 	if !found {
-		t.Errorf("a Sortie is found by number: %+v", out.Hits)
+		t.Errorf("a Flight is found by number: %+v", out.Hits)
 	}
 }
 
@@ -291,7 +291,7 @@ func TestTrailIsPrivateAndFollowsPermission(t *testing.T) {
 	}
 	// What changed since: the run was running when vic looked; now it is waiting at its gate or has moved on.
 	if mine.Recent[0].NowState == "" {
-		t.Errorf("the entry does not say what the Sortie is now: %+v", mine.Recent[0])
+		t.Errorf("the entry does not say what the Flight is now: %+v", mine.Recent[0])
 	}
 	// Losing permission hides the entry without deleting it.
 	e.api.Auth.Policy = testPolicyWithout(t, "vic")

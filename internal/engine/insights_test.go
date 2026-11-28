@@ -40,14 +40,14 @@ func TestComputeInsights(t *testing.T) {
 		t.Errorf("duration p50/p95 = %v/%v, want 20/30", out.DurationP50, out.DurationP95)
 	}
 	if out.TestsTotal != 100 || out.TestsFailed != 4 || out.TestsFlaky != 1 {
-		t.Errorf("tests: %d/%d/%d: a Flight that is not kept leaked in", out.TestsTotal, out.TestsFailed, out.TestsFlaky)
+		t.Errorf("tests: %d/%d/%d: a Repository that is not kept leaked in", out.TestsTotal, out.TestsFailed, out.TestsFlaky)
 	}
 	if len(out.Series) != 4 || out.Series[0].Runs != 2 || out.Series[1].Runs != 1 || out.Series[2].Runs != 1 {
 		t.Errorf("series: %+v", out.Series)
 	}
 	for _, r := range append(out.SlowestSteps, out.FlakiestSteps...) {
 		if r.Step == "hidden-step" {
-			t.Errorf("a step of a Flight that is not kept leaked into the rows: %+v", r)
+			t.Errorf("a step of a Repository that is not kept leaked into the rows: %+v", r)
 		}
 	}
 	if len(out.FlakiestSteps) != 1 || out.FlakiestSteps[0].Step != "test" || out.FlakiestSteps[0].FailureRate != 0.5 {

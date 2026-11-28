@@ -152,7 +152,7 @@ describe.each(["light", "dark"])("the software graph, %s theme", (theme) => {
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     fireEvent.click(await screen.findByRole("button", { name: "Show repository acme/svc" }));
     fireEvent.click(await screen.findByRole("button", { name: "Where it runs" }));
-    expect(await screen.findByText(/Running in 1 Airfield/)).toBeTruthy();
+    expect(await screen.findByText(/Running in 1 environment/)).toBeTruthy();
     expect(await scan(container, { page: false })).toEqual([]);
   });
 });

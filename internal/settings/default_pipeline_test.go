@@ -57,7 +57,7 @@ func TestDefaultPipelineReachesProjectsWithoutOne(t *testing.T) {
 		t.Errorf("the project's value should win and the rest stay: %v", plain.Pipeline.With)
 	}
 	if tf := by["tf"]; tf.Pipeline == nil || tf.PipelineFrom != "unit infra" || tf.Pipeline.Template != "iac-ci" {
-		t.Errorf("a unit's default takes the organisation's place: %+v", tf.Pipeline)
+		t.Errorf("a unit's default takes the organization's place: %+v", tf.Pipeline)
 	}
 	if q := by["quiet"]; q.Pipeline != nil {
 		t.Errorf("switched off, yet it has %+v", q.Pipeline)
