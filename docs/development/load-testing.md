@@ -31,7 +31,7 @@ The server adds steps of its own to every Sortie (the standing checks), so a Sor
 | `log-heavy` | Steps that write many lines a second | Flight recorder intake: lines a second accepted, batch latency, database cost |
 | `steady` | A rate of Sorties for a time | Whether the server holds a rate over minutes |
 
-Every number of a scenario is a flag (`--stations`, `--runs`, `--steps`, `--rate`, `--lines`, `--step-duration`, `--duration`, `--poll-wait`, `--timeout`) that replaces the scenario's own value. The defaults are small.
+Every number of a scenario is a flag (`--stations`, `--runs`, `--steps`, `--rate`, `--lines`, `--step-duration`, `--duration`, `--poll-wait`, `--timeout`, and `--images` and `--warm-every`, which make steps use several images and make each Station ask which images to keep ready, as a Station with `warm.images` on does) that replaces the scenario's own value. The defaults are small.
 
 ## Running it on this machine
 

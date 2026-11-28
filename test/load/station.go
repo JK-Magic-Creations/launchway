@@ -24,6 +24,9 @@ type Station struct {
 
 // Loop asks for work until ctx ends.
 func (s *Station) Loop(ctx context.Context) {
+	if s.Scn.WarmEvery > 0 {
+		go s.warm(ctx)
+	}
 	for ctx.Err() == nil {
 		job, err := s.Client.Lease(ctx, s.Info, s.Scn.PollWait)
 		if err != nil {
@@ -137,4 +140,16 @@ func newClient(server string, hc *http.Client) *runner.Client {
 	c := runner.NewClient(server, "")
 	c.HTTP = hc
 	return c
+}
+
+// warm asks for the images to keep ready, as a Station with warm.images on does, the recorder times the call.
+func (s *Station) warm(ctx context.Context) {
+	for {
+		_, _ = s.Client.WarmImages(ctx, s.Info, 20) // the recorder times the call: it shows as v1/warm in the report
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(s.Scn.WarmEvery):
+		}
+	}
 }

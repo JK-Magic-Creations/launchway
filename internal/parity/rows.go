@@ -68,6 +68,7 @@ var rows = []Row{
 	{Route: "POST /api/runner/v1/logs", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the runner protocol: only runners call it, with their own credentials"},
 	{Route: "POST /api/runner/v1/finish", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the runner protocol: only runners call it, with their own credentials"},
 	{Route: "POST /api/runner/v1/runs", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the runner protocol: only runners call it, with their own credentials"},
+	{Route: "POST /api/runner/v1/warm", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the runner protocol: only runners call it, with their own credentials"},
 	{Route: "POST /api/runner/v1/leave", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the runner protocol: only runners call it, with their own credentials"},
 	{Route: "POST /api/runner/v1/deploy/lease", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the runner protocol: only runners call it, with their own credentials"},
 	{Route: "POST /api/runner/v1/deploy/watch", MCP: "", CLI: "", Terraform: "", Status: Exempt, Reason: "the runner protocol: only runners call it, with their own credentials"},

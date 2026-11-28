@@ -338,3 +338,60 @@ func TestChartsPassThePriorityClassOfStepPods(t *testing.T) {
 		}
 	}
 }
+
+// Fast start and the release lane reach the Station's file from both charts, load, are absent when unset, and the
+// chart makes the two PriorityClasses only when asked.
+func TestChartsPassFastStartAndTheReleaseLane(t *testing.T) {
+	file := func(docs []map[string]any) string {
+		for _, d := range docs {
+			if d["kind"] != "ConfigMap" {
+				continue
+			}
+			labels := d["metadata"].(map[string]any)["labels"].(map[string]any)
+			if c, _ := labels["app.kubernetes.io/component"].(string); c == "runner" {
+				return d["data"].(map[string]any)["runner.yaml"].(string)
+			}
+		}
+		t.Fatal("no runner.yaml rendered")
+		return ""
+	}
+	classes := func(docs []map[string]any) (n int) {
+		for _, d := range docs {
+			if d["kind"] == "PriorityClass" {
+				n++
+			}
+		}
+		return n
+	}
+	const base = "runner:\n  labels: [remote]\n  kubernetes: { namespace: lw-steps%s }\n%s"
+	for _, c := range []struct {
+		chart, values string
+	}{
+		{mainChart, "postgresql: { enabled: true }\n" + base},
+		{runnerChart, "server: { url: \"http://t-launchway.lw.svc:8080\" }\ntoken: { existingSecret: t-launchway-runner-token }\n" + base},
+	} {
+		fill := func(kube, extra string) string {
+			return strings.Replace(strings.Replace(c.values, "%s", kube, 1), "%s", extra, 1)
+		}
+		docs := helmTemplate(t, c.chart, "lw", fill(", priorityClasses: { create: true }", "  warm: { images: true, pods: 2, maxImages: 5 }\n"))
+		got := file(docs)
+		for _, want := range []string{"priority_class_name: launchway-builds", "urgent_priority_class_name: launchway-releases", "images: true", "pods: 2", "max_images: 5"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: %q is not in the file:\n%s", c.chart, want, got)
+			}
+		}
+		if _, err := LoadRunner(writeTemp(t, got)); err != nil {
+			t.Errorf("%s: the file does not load: %v", c.chart, err)
+		}
+		if classes(docs) != 2 {
+			t.Errorf("%s: %d PriorityClasses, want 2", c.chart, classes(docs))
+		}
+		docs = helmTemplate(t, c.chart, "lw", fill("", ""))
+		if without := file(docs); strings.Contains(without, "warm") || strings.Contains(without, "urgent_priority") {
+			t.Errorf("%s: unset settings appear in the file:\n%s", c.chart, without)
+		}
+		if classes(docs) != 0 {
+			t.Errorf("%s: PriorityClasses made without being asked", c.chart)
+		}
+	}
+}

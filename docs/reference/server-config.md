@@ -315,6 +315,7 @@ the highest role wins.
 | `projects[].queues.manual_runs` | whole number | the server's `queues.manual_runs` | Overrides `queues.manual_runs` for this Flight |
 | `projects[].queues.automation_runs` | whole number | the server's `queues.automation_runs` | Overrides `queues.automation_runs` for this Flight |
 | `projects[].queues.supersede_pull_requests` | boolean | the server's `queues.supersede_pull_requests` | Overrides `queues.supersede_pull_requests` for this Flight |
+| `projects[].queues.release_first_max_wait` | duration or `off` | none | Not used: only the top-level `queues.release_first_max_wait` applies |
 | `projects[].push.branch_prefix` | text | `launchway/` | Lets the pipeline editor save to the repository. Saves go to a new branch `<prefix><you>/<date-time>`. Letters, digits, `-`, `_`, `.` and `/`, at most 100 |
 | `projects[].push.allow_direct` | list of patterns | none | Branches that may be saved to directly |
 | `projects[].schedules.enabled` | boolean | the server's `schedules.enabled` | Turns this Flight's [schedules](pipeline.md#schedule) on or off |
@@ -416,6 +417,7 @@ Flight may override these settings.
 | `queues.manual_runs` | whole number | no limit | How many Sorties started by hand, by a webhook or by a re-run go at once |
 | `queues.automation_runs` | whole number | `2` | How many Sorties started by [automation accounts](#automation-accounts) go at once: a burst of Maintenance (dependency updates) runs this many at a time |
 | `queues.supersede_pull_requests` | boolean | `true` | A new commit on a pull request cancels the older run of the same pull request, with the reason on the old run. A pipeline's `supersede: false` keeps every run of its own |
+| `queues.release_first_max_wait` | duration or `off` | `2m` | In a Ramp (ramp) that has `release_first: true`, a build step that has waited this long counts as urgent too, so builds cannot starve behind steps on the release lane. `off`: no cap. Set at the top level only. See [Fast start](/guide/fast-start) |
 
 ## Automation accounts
 
@@ -630,6 +632,7 @@ starts.
 | `runner_pools[].projects` | list of patterns | required for a build pool (`["*"]` for all) | Flights a build pool's Stations take work for. The pool named `default` may leave it out |
 | `runner_pools[].events` | list | every event | A build pool: only runs started this way, such as `push` or `manual`, and not, say, pull requests |
 | `runner_pools[].require_identity` | boolean | `false` | Refuse shared tokens: only Stations enrolled with a join token for the pool serve it. For the pool named `default` (the build pool of the shared Station token), refuse the shared token; turn the built-in Station off first |
+| `runner_pools[].release_first` | boolean | `false` | For a build pool: give a step on the release lane (a Launch, a rollout, or a step that follows an approval) a Station before a build step, except builds that have waited longer than `queues.release_first_max_wait`. See [Fast start](/guide/fast-start) |
 
 ## Station administration {#runner-administration}
 

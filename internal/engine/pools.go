@@ -49,6 +49,10 @@ type RunnerPool struct {
 	// the pool's own token (for a deploy pool): only enrolled runners may
 	// serve it.
 	RequireIdentity bool
+	// ReleaseFirst, for a build pool, gives steps on the release lane (deploys, rollouts, what follows an
+	// approval) a Station before build steps, except builds that have waited longer than
+	// queues.release_first_max_wait (docs/guide/fast-start.md). Off by default.
+	ReleaseFirst bool
 	// Targets, for a deploy pool, are what it serves.
 	Targets []string
 }

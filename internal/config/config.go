@@ -347,6 +347,9 @@ type RunnerPoolConfig struct {
 	// pool) or the shared runner token (the default pool). Only runners
 	// enrolled with a join token for the pool serve it.
 	RequireIdentity bool `yaml:"require_identity"`
+	// ReleaseFirst, for a build pool, gives steps that deploy, roll out or follow an approval a Station before
+	// build steps (see queues.release_first_max_wait). Off by default.
+	ReleaseFirst bool `yaml:"release_first"`
 }
 
 // EngineEnvironments converts the environments for the engine.
@@ -373,6 +376,7 @@ type Pool struct {
 	Events   []string
 	// RequireIdentity: only enrolled runners serve the pool.
 	RequireIdentity bool
+	ReleaseFirst    bool
 }
 
 // EnginePools converts pools for the engine.
@@ -380,7 +384,7 @@ func EnginePools(pools []Pool) []engine.RunnerPool {
 	out := make([]engine.RunnerPool, 0, len(pools))
 	for _, p := range pools {
 		out = append(out, engine.RunnerPool{Name: p.Name, Kind: p.Kind, Projects: p.Projects, Events: p.Events,
-			RequireIdentity: p.RequireIdentity, Targets: p.Targets})
+			RequireIdentity: p.RequireIdentity, Targets: p.Targets, ReleaseFirst: p.ReleaseFirst})
 	}
 	return out
 }
@@ -415,7 +419,7 @@ func (c *Config) Pools(sharedToken string) ([]Pool, error) {
 				return nil, fmt.Errorf("%s: require_identity refuses the shared runner token, which the built-in runner uses; turn the built-in runner off (runner.enabled: false)", where)
 			}
 			seen[p.Name] = true
-			out = append(out, Pool{Name: p.Name, Kind: engine.PoolBuild, Projects: p.Projects, Events: p.Events, RequireIdentity: p.RequireIdentity})
+			out = append(out, Pool{Name: p.Name, Kind: engine.PoolBuild, Projects: p.Projects, Events: p.Events, RequireIdentity: p.RequireIdentity, ReleaseFirst: p.ReleaseFirst})
 			continue
 		}
 		switch {
@@ -694,6 +698,9 @@ type RunnerSettings struct {
 	Secrets     secrets.Config             `yaml:"secrets"` // secret stores, by name
 	Reports     ReportsConfig              `yaml:"reports"` // limits the report files collected after each step
 	Spool       SpoolConfig                `yaml:"spool"`   // what the runner keeps on disk while the server cannot be reached
+	// Warm is fast start: keeping the images of waiting steps, and idle step pods, ready (docs/guide/fast-start.md).
+	// Everything in it is off unless set.
+	Warm executor.WarmOptions `yaml:"warm"`
 	// Images lets the runner take image steps: the builders it sends builds
 	// to, and the registries it pushes to (see internal/imagebuild). Unset,
 	// the runner takes no image steps.

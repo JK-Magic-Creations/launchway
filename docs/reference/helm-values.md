@@ -372,6 +372,21 @@ Kubernetes API.
 | `runner.kubernetes.helperImage` | string | `""` (busybox 1.37) | The step pods' helper image; needs `sh` and `tar` |
 | `runner.kubernetes.serviceAccount` | string | `""` (none, no token mounted) | The ServiceAccount step pods run as |
 | `runner.kubernetes.priorityClassName` | string | `""` (none) | The PriorityClass copied into every step pod, so that builds give way to your services when the node runs short of memory. Not the same as `runner.priorityClassName`, which is for the Station pod itself |
+| `runner.kubernetes.urgentPriorityClassName` | string | `""` (the same as `priorityClassName`) | The PriorityClass of the pods of steps on the release lane (deploys, rollouts, steps that follow an approval). Give it a higher value than `priorityClassName`. See [Fast start](/guide/fast-start) |
+| `runner.kubernetes.priorityClasses.create` | boolean | `false` | Make the two PriorityClasses (cluster-wide objects, which need the right to create them): a low one for builds and a higher one for the release lane (both with `preemptionPolicy: Never`), and use them unless `priorityClassName` and `urgentPriorityClassName` are set |
+| `runner.kubernetes.priorityClasses.buildName` | string | `launchway-builds` | Name of the class for builds |
+| `runner.kubernetes.priorityClasses.releaseName` | string | `launchway-releases` | Name of the class for the release lane |
+| `runner.kubernetes.priorityClasses.buildValue` | integer | `-100` | Value of the class for builds. Not above 0 |
+| `runner.kubernetes.priorityClasses.releaseValue` | integer | `-10` | Value of the class for the release lane. Not above 0: the chart refuses more, so that a step pod can never push a service off a node |
+| `runner.warm.images` | boolean | `false` | Keep the images that waiting steps need, and the ones the Station's pool uses most, on the node: the Station's `warm.images`. See [Fast start](/guide/fast-start) |
+| `runner.warm.interval` | duration | `30s` | How often the Station asks for the list and tends what it keeps |
+| `runner.warm.maxImages` | integer | `20` | The most images kept this way |
+| `runner.warm.maxBytes` | quantity | `20Gi` | The most disk pulled images may take (Podman and Docker Stations; the Kubernetes executor is bounded by `maxImages`) |
+| `runner.warm.pods` | integer | `0` | Idle step pods kept ready for the kinds of step used most. Each holds what its steps ask for, and counts against the step namespace's quota |
+| `runner.warm.podIdle` | duration | `30m` | How long a warm pod may wait before it is replaced |
+| `runner.warm.podMaxMemory` | quantity | `2Gi` | A step asking for more memory gets no warm pod |
+| `runner.warm.podMaxCpu` | quantity | `2` | A step asking for more CPU gets no warm pod |
+| `runner.warm.node` | string | `""` | The node the Stations run on, to warm images there |
 | `runner.kubernetes.nodeSelector` | map | `{}` | Node selector for step pods (`runner.nodeSelector` is for the runner pods) |
 | `runner.kubernetes.cpu` | string or number | `""` (`50m`) | CPU request of each step container, unless the pipeline asks |
 | `runner.kubernetes.memory` | string or number | `""` (`64Mi`) | Memory request of each step container, unless the pipeline asks |

@@ -550,6 +550,7 @@
         "enabled": { "type": "boolean" },
         "replicas": { "type": "integer", "minimum": 0 },
         "concurrency": { "type": "integer", "minimum": 1 },
+        "warm": { "type": "object", "properties": { "images": { "type": "boolean" }, "interval": { "type": "string" }, "maxImages": { "type": ["integer", "null"], "minimum": 0, "maximum": 500 }, "maxBytes": { "type": "string" }, "pods": { "type": ["integer", "null"], "minimum": 0, "maximum": 50 }, "podIdle": { "type": "string" }, "podMaxMemory": { "type": "string" }, "podMaxCpu": { "type": "string" }, "node": { "type": "string" } } },
         "serverURL": { "type": "string", "pattern": "^(https?://.+)?$" },
         "join": {
           "type": ["object", "null"],
@@ -565,6 +566,8 @@
             "namespaceLabels": { "$ref": "#/definitions/stringMap" },
             "helperImage": { "type": "string" },
             "priorityClassName": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" },
+            "urgentPriorityClassName": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" },
+            "priorityClasses": { "type": "object", "properties": { "create": { "type": "boolean" }, "buildName": { "type": "string" }, "releaseName": { "type": "string" }, "buildValue": { "type": ["integer", "null"], "maximum": 0 }, "releaseValue": { "type": ["integer", "null"], "maximum": 0 } } },
             "serviceAccount": { "type": "string" },
             "nodeSelector": { "$ref": "#/definitions/stringMap" },
             "cpu": { "anyOf": [{ "const": "" }, { "$ref": "#/definitions/quantity" }] },

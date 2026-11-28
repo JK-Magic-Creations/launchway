@@ -25,7 +25,13 @@ server configuration, plus the server URL and the data directory. */}}
 {{- define "launchway.shared.runnerConfig" -}}
 {{- $k := .r.kubernetes -}}
 {{- $kube := dict "namespace" .stepNamespace -}}
-{{- range $key, $value := dict "helper_image" $k.helperImage "service_account" $k.serviceAccount "node_selector" $k.nodeSelector "priority_class_name" $k.priorityClassName "cpu" $k.cpu "memory" $k.memory "memory_limit" $k.memoryLimit "max_cpu" $k.maxCpu "max_memory" $k.maxMemory "image_pull_secrets" $k.imagePullSecrets "keep_failed" $k.keepFailed "max_pod_age" $k.maxPodAge "start_timeout" $k.startTimeout "pod" $k.pod "max_workspace" $k.maxWorkspace "max_workspaces" $k.maxWorkspaces -}}
+{{- $pc := $k.priorityClasses | default dict -}}
+{{- if $pc.create -}}
+{{- /* The chart makes the classes (see launchway.shared.priorityClasses): builds use the low one, the release lane the high one. */ -}}
+{{- $_ := set $kube "priority_class_name" ($k.priorityClassName | default ($pc.buildName | default "launchway-builds")) -}}
+{{- $_ := set $kube "urgent_priority_class_name" ($k.urgentPriorityClassName | default ($pc.releaseName | default "launchway-releases")) -}}
+{{- end -}}
+{{- range $key, $value := dict "helper_image" $k.helperImage "service_account" $k.serviceAccount "node_selector" $k.nodeSelector "priority_class_name" $k.priorityClassName "urgent_priority_class_name" $k.urgentPriorityClassName "cpu" $k.cpu "memory" $k.memory "memory_limit" $k.memoryLimit "max_cpu" $k.maxCpu "max_memory" $k.maxMemory "image_pull_secrets" $k.imagePullSecrets "keep_failed" $k.keepFailed "max_pod_age" $k.maxPodAge "start_timeout" $k.startTimeout "pod" $k.pod "max_workspace" $k.maxWorkspace "max_workspaces" $k.maxWorkspaces -}}
 {{- if $value }}{{ $_ := set $kube $key $value }}{{ end -}}
 {{- end -}}
 {{- if eq (toString $k.restricted) "false" }}
@@ -37,18 +43,59 @@ server configuration, plus the server URL and the data directory. */}}
 {{- end -}}
 {{- $r := .r.reports | default dict -}}
 {{- $reports := dict -}}
+{{- /* Fast start (docs/guide/fast-start.md): only what is set, so that a Station of the version before is not given a setting it does not know. */ -}}
+{{- $w := .r.warm | default dict -}}
+{{- $warm := dict -}}
+{{- if $w.images }}{{ $_ := set $warm "images" true }}{{ end -}}
+{{- range $key, $value := dict "interval" $w.interval "max_images" $w.maxImages "max_bytes" $w.maxBytes "pods" $w.pods "pod_idle" $w.podIdle "pod_max_memory" $w.podMaxMemory "pod_max_cpu" $w.podMaxCpu "node" $w.node -}}
+{{- if $value }}{{ $_ := set $warm $key $value }}{{ end -}}
+{{- end -}}
 {{- range $key, $value := dict "max_files" $r.maxFiles "max_file_mib" $r.maxFileMiB "max_total_mib" $r.maxTotalMiB -}}
 {{- if $value }}{{ $_ := set $reports $key (int64 $value) }}{{ end -}}
 {{- end -}}
 {{- $runner := dict "server" .server "data" "/var/lib/launchway-runner" "concurrency" .r.concurrency "executor" "kubernetes" "kubernetes" $kube "secrets" (.r.secretStores | default dict) -}}
 {{- /* Only when set: a runner of the version before does not know the setting (see the note on defaults in values.yaml). */ -}}
 {{- if $reports }}{{ $_ := set $runner "reports" $reports }}{{ end -}}
+{{- if $warm }}{{ $_ := set $runner "warm" $warm }}{{ end -}}
 {{- with include "launchway.shared.runnerImages" .r | fromYaml }}{{ if . }}{{ $_ := set $runner "images" . }}{{ end }}{{ end -}}
 {{- if eq (toString .r.ai) "true" }}{{ $_ := set $runner "ai" true }}{{ end -}}
 {{- /* Labels and the runner's own limits (schemas 20 and 21): only when set. */ -}}
 {{- with .r.labels }}{{ $_ := set $runner "labels" . }}{{ end -}}
 {{- with .r.accept }}{{ $_ := set $runner "accept" . }}{{ end -}}
 {{- toYaml $runner -}}
+{{- end -}}
+
+{{/* The PriorityClasses of step pods, when runner.kubernetes.priorityClasses.create is true: a low one for
+builds, so that they give way to your services, and a higher one for the release lane (deploys, rollouts and
+the steps that follow an approval), so that they are scheduled before builds and evicted after them. Both are at or below 0 and never preempt. Takes the runner's values. */}}
+{{- define "launchway.shared.classValue" -}}
+{{- $name := index . 0 -}}{{- $v := index . 1 -}}{{- $def := index . 2 -}}
+{{- if kindIs "invalid" $v }}{{ $def }}
+{{- else if gt (int64 $v) 0 }}{{ fail (printf "runner.kubernetes.priorityClasses.%s is %v: a class the chart makes must not be above 0, so that a step pod can never push a service off a node (the classes also never preempt)" $name $v) }}
+{{- else }}{{ int64 $v }}{{ end -}}
+{{- end -}}
+
+{{- define "launchway.shared.priorityClasses" -}}
+{{- $pc := .kubernetes.priorityClasses | default dict -}}
+{{- if $pc.create }}
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ $pc.buildName | default "launchway-builds" }}
+value: {{ include "launchway.shared.classValue" (list "buildValue" $pc.buildValue -100) }}
+preemptionPolicy: Never
+globalDefault: false
+description: "Pods of build steps. They give way to services when a node runs short of memory."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ $pc.releaseName | default "launchway-releases" }}
+value: {{ include "launchway.shared.classValue" (list "releaseValue" $pc.releaseValue -10) }}
+preemptionPolicy: Never
+globalDefault: false
+description: "Pods of steps that deploy, roll out or follow an approval. A person is waiting for them."
+{{- end }}
 {{- end -}}
 
 {{/* The runners' images section (image steps), or nothing when no builder is set: a runner of

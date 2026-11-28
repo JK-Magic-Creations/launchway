@@ -26,6 +26,8 @@ type Container struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+
+	warm *warmContainer // fast start: nil unless warm.images is on (see warm_container.go)
 }
 
 // DetectContainer finds Podman, then Docker.
@@ -53,6 +55,7 @@ func (c *Container) Run(ctx context.Context, s Spec, out Sink) (int, error) {
 	}
 	s.Name = containerName(s.Name)
 	s = s.withParallelism()
+	c.touchWarm(s.Image)
 	var podArgs []string
 	sandbox, err := c.sandboxArgs(s, out)
 	if err != nil {

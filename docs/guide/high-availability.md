@@ -68,6 +68,9 @@ database.
 
 ## Run it on Kubernetes
 
+Stations that serve several customers from the same nodes should read [Fast start](fast-start.md#shared-nodes)
+before turning on image or pod warming.
+
 `make image` builds a container image, and the Helm chart in `deploy/helm/launchway` runs
 several servers against your PostgreSQL database, with Stations that execute steps in pods in a
 namespace of your choice:
