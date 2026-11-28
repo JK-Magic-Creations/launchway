@@ -19,7 +19,7 @@ const WORDS = new Set(['toggle', 'deploy', 'run', 'runner', 'environment', 'queu
 const checks = compileChecks(vocab).filter((c) => c.word && WORDS.has(c.word))
 const labels = captionLabels(vocab)
 const allow = loadList(root, 'quality/vocabulary-allow.json')?.allow ?? []
-const allowed = (f, line) => allow.some((a) => (f.path === a.path || (a.path.endsWith('/') && f.path.startsWith(a.path))) && (!a.rule || a.rule === f.rule) && (!a.contains || line.includes(a.contains)))
+const allowed = (f, line) => allow.some((a) => (f.path === a.path || (a.path.endsWith('/') && f.path.startsWith(a.path))) && (!a.rule || a.rule === f.rule) && (!f.retired || a.retired) && (!a.contains || line.includes(a.contains)))
 // A match is changed only inside a double-quoted one-line string literal that reads as a sentence, where the word is
 // a plain word of it: not a command or a flag (launchway runner, --run), not a key of a file (run:, environment=),
 // not code in backticks, not a path or an address.
@@ -51,12 +51,12 @@ function prose(text, f) {
 }
 let changed = 0, files = 0
 const per = {}
-for (const { path, kind } of listFiles(root, vocab)) {
+for (const { path, kind, retiredOnly } of listFiles(root, vocab)) {
   if (kind !== 'go') continue
   if (only.length && !only.some((o) => path.startsWith(o))) continue
   const text = readFileSync(join(root, path), 'utf8')
   const lines = text.split('\n')
-  const found = fileFindings(path, kind, text, checks, labels).filter((f) => f.severity === 'error' && f.auto && !allowed(f, lines[f.line - 1]) && prose(text, f))
+  const found = fileFindings(path, kind, text, checks, labels, retiredOnly).filter((f) => f.severity === 'error' && f.auto && !allowed(f, lines[f.line - 1]) && prose(text, f))
   found.sort((a, b) => a.start - b.start || b.end - a.end)
   let out = '', pos = 0, last = -1, n = 0
   for (const f of found) {

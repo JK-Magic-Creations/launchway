@@ -2,10 +2,6 @@
   "comment": "Justified uses of a word the vocabulary guard would flag: the plain-set names in the terms system itself, quoted identifiers, third-party names. Each entry: path (a file, or a folder ending in /), optional rule, optional contains, and why.",
   "allow": [
     {
-      "path": "web/src/terms.ts",
-      "why": "The terms system itself: it holds the two sets' words, so it must spell them."
-    },
-    {
       "path": "docs/reference/runner-config.md",
       "rule": "tenant",
       "contains": "X-Scope-OrgID",
@@ -31,42 +27,50 @@
     },
     {
       "path": "docs/reference/vocabulary.md",
-      "why": "The glossary of record must name the words it forbids."
+      "why": "The glossary of record must name the words it forbids.",
+      "retired": true
     },
     {
       "path": "docs/guide/words.md",
       "rule": "level-capitalized-mid-sentence",
-      "why": "Lists the level names as labels."
+      "why": "Lists the level names as labels.",
+      "retired": true
     },
     {
       "path": "docs/guide/words.md",
       "rule": "level-organization",
-      "why": "Where the vocabulary is introduced, the plain word is named beside the default word."
+      "why": "Where the vocabulary is introduced, the plain word is named beside the default word.",
+      "retired": true
     },
     {
       "path": "docs/guide/words.md",
       "rule": "level-unit",
-      "why": "Where the vocabulary is introduced, the plain word is named beside the default word."
+      "why": "Where the vocabulary is introduced, the plain word is named beside the default word.",
+      "retired": true
     },
     {
       "path": "docs/guide/words.md",
       "rule": "level-installation",
-      "why": "Where the vocabulary is introduced, the plain word is named beside the default word."
+      "why": "Where the vocabulary is introduced, the plain word is named beside the default word.",
+      "retired": true
     },
     {
       "path": "docs/reference/vocabulary.md",
       "rule": "level-organization",
-      "why": "Where the vocabulary is introduced, the plain word is named beside the default word."
+      "why": "Where the vocabulary is introduced, the plain word is named beside the default word.",
+      "retired": true
     },
     {
       "path": "docs/reference/vocabulary.md",
       "rule": "level-unit",
-      "why": "Where the vocabulary is introduced, the plain word is named beside the default word."
+      "why": "Where the vocabulary is introduced, the plain word is named beside the default word.",
+      "retired": true
     },
     {
       "path": "docs/reference/vocabulary.md",
       "rule": "level-installation",
-      "why": "Where the vocabulary is introduced, the plain word is named beside the default word."
+      "why": "Where the vocabulary is introduced, the plain word is named beside the default word.",
+      "retired": true
     },
     {
       "path": "docs/howto/setup-first-run.md",
@@ -84,17 +88,6 @@
       "path": "docs/guide/variables.md",
       "contains": "plain",
       "why": "The words are introduced here with the plain set."
-    },
-    {
-      "path": "docs/glossary.md",
-      "contains": "plain business word",
-      "why": "Each glossary entry names the plain word once."
-    },
-    {
-      "path": "docs/glossary.md",
-      "rule": "level-organization",
-      "contains": "(installation, organization, unit or project)",
-      "why": "A list of the stable level names."
     },
     {
       "path": "docs/reference/config-objects.md",
@@ -162,12 +155,6 @@
     },
     {
       "path": "docs/guide/policies.md",
-      "rule": "level-organization",
-      "contains": "organization sets for every pipeline",
-      "why": "Policies are set by the company's administrators."
-    },
-    {
-      "path": "docs/glossary.md",
       "rule": "level-organization",
       "contains": "organization sets for every pipeline",
       "why": "Policies are set by the company's administrators."
@@ -243,19 +230,16 @@
       "why": "Small units of code."
     },
     {
-      "path": "docs/glossary.md",
-      "rule": "the-audit-trail",
-      "why": "Names the plain word for the Logbook."
-    },
-    {
       "path": "docs/guide/words.md",
       "rule": "the-audit-trail",
-      "why": "Names the plain word for the Logbook."
+      "why": "Names the plain word for the Logbook.",
+      "retired": true
     },
     {
       "path": "docs/reference/vocabulary.md",
       "rule": "the-audit-trail",
-      "why": "Names the plain word for the Logbook."
+      "why": "Names the plain word for the Logbook.",
+      "retired": true
     },
     {
       "path": "docs/contributing/style.md",
@@ -301,15 +285,13 @@
     },
     {
       "path": "docs/reference/vocabulary.md",
-      "why": "The vocabulary page lists every plain word beside its themed word: that is its job."
+      "why": "The vocabulary page lists every plain word beside its themed word: that is its job.",
+      "retired": true
     },
     {
       "path": "docs/guide/words.md",
-      "why": "The words guide lists every plain word beside its themed word: that is its job."
-    },
-    {
-      "path": "docs/glossary.md",
-      "why": "The glossary defines each themed word by its plain word."
+      "why": "The words guide lists every plain word beside its themed word: that is its job.",
+      "retired": true
     },
     {
       "path": "web/src/vocabulary.json",
@@ -322,7 +304,8 @@
     },
     {
       "path": "internal/settings/vocabulary.go",
-      "why": "The vocabulary table itself holds every word of both sets."
+      "why": "The vocabulary table itself holds every word of both sets.",
+      "retired": true
     },
     {
       "path": "cmd/launchway/",
@@ -959,6 +942,37 @@
       "rule": "word:registry/2",
       "contains": "registry.enabled",
       "why": "The name of a configuration key, quoted."
+    },
+    {
+      "path": "docs/howto/install-eks.md",
+      "rule": "retired:controller-role",
+      "contains": "Load Balancer Controller",
+      "reason": "a Kubernetes controller, not a role"
+    },
+    {
+      "path": "docs/development/forge-storage.md",
+      "rule": "retired:maintenance-product",
+      "contains": "Maintenance and checks",
+      "reason": "ordinary word: keeping the storage in order"
+    },
+    {
+      "path": "docs/reference/vocabulary.md",
+      "reason": "the vocabulary page lists the retired words",
+      "retired": true
+    },
+    {
+      "path": "docs/guide/words.md",
+      "reason": "the words page lists the retired words",
+      "retired": true
+    },
+    {
+      "path": "internal/settings/vocabulary.go",
+      "reason": "the table names the retired words each word must not be called",
+      "retired": true
+    },
+    {
+      "path": "docs/glossary.md",
+      "why": "The glossary gives each theme word with its plain meaning (run, deploy), and names the machine words."
     }
   ]
 }

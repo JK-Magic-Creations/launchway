@@ -15,7 +15,7 @@ const checks = compileChecks(vocab)
 const labels = captionLabels(vocab)
 const allow = loadList(root, 'quality/vocabulary-allow.json')?.allow ?? []
 // A roadmap name or title is also the address of its anchor, and addresses are stable identifiers.
-const allowed = (f, line) => (f.kind === 'json' && /^\s*"(name|title|short)"\s*:/.test(line)) || allow.some((a) => (f.path === a.path || (a.path.endsWith('/') && f.path.startsWith(a.path))) && (!a.rule || a.rule === f.rule) && (!a.contains || line.includes(a.contains)))
+const allowed = (f, line) => (f.kind === 'json' && /^\s*"(name|title|short)"\s*:/.test(line)) || allow.some((a) => (f.path === a.path || (a.path.endsWith('/') && f.path.startsWith(a.path))) && (!a.rule || a.rule === f.rule) && (!f.retired || a.retired) && (!a.contains || line.includes(a.contains)))
 const only = args.filter((a) => !a.startsWith('--'))
 // VOCAB_WORD=project limits the fixer to the rules of one word (a key of the table), for a staged rename.
 const onlyWord = process.env.VOCAB_WORD || ''
@@ -25,21 +25,26 @@ if (args.includes('--docs')) {
   let md = readFileSync(join(root, page), 'utf8')
   const groupTitle = Object.fromEntries(vocab.words.groups.map((g) => [g.ID, g.Title]))
   const W = vocab.words.words
-  const forms = (f) => (f.many && f.many !== f.one + 's' ? `${f.one} / ${f.many}` : f.one)
-  const row = (t) => `| \`${t.key}\` | **${forms(t.aviation)}** | ${forms(t.plain)} | ${t.meaning} | ${t.renameable ? 'yes' : 'no'} | ${(t.mustNotBeCalled || []).length ? t.mustNotBeCalled.join(', ') : 'none'} |`
-  const head = ['| Key (stable) | Default word | Plain word | Meaning | Renameable | Never call it |', '|---|---|---|---|---|---|']
+  const forms = (f) => (f.many && f.many !== f.one && f.many !== f.one + 's' && f.many !== f.one.replace(/y$/, 'ies') ? `${f.one} / ${f.many}` : f.one)
+  const plainOf = (t) => (t.word.one === t.plain.one ? 'the same' : forms(t.plain))
+  const row = (t) => `| \`${t.key}\` | **${forms(t.word)}** | ${plainOf(t)} | ${t.meaning} | ${t.renameable ? 'yes' : 'no'} | ${(t.mustNotBeCalled || []).length ? t.mustNotBeCalled.join(', ') : 'none'} |`
+  const head = ['| Key (stable) | Word | Plain meaning | Meaning | Renameable | Never call it |', '|---|---|---|---|---|---|']
   const terms = vocab.words.groups.map((g) => `### ${g.Title}\n\n` + [...head, ...W.filter((w) => w.group === g.ID).map(row)].join('\n')).join('\n\n')
   const rules = Object.entries(vocab.rules).filter(([k]) => k !== 'disclaimer').map(([k, v]) => `- **${k}.** ${v}`).join('\n')
   const sub = (name, body) => { md = md.replace(new RegExp(`(<!-- vocabulary:${name} -->)[\\s\\S]*?(<!-- /vocabulary:${name} -->)`), `$1\n${body}\n$2`) }
-  const levels = ['| Stable name (API, flags, files) | Default word | Plain word | What it is |', '|---|---|---|---|', ...W.filter((w) => w.group === 'levels').map((l) => `| \`${l.identifier || l.key}\` | **${l.aviation.one}** | ${l.plain.one} | ${l.meaning.replace(/\.$/, '')} |`)].join('\n')
+  const levels = ['| Stable name (API, flags, files) | Word | Plain meaning | What it is |', '|---|---|---|---|', ...W.filter((w) => w.group === 'levels').map((l) => `| \`${l.identifier || l.key}\` | **${l.word.one}** | ${plainOf(l)} | ${l.meaning.replace(/\.$/, '')} |`)].join('\n')
   sub('levels', levels); sub('terms', terms); sub('rules', rules)
   const checks = ['| Rule | Kind | Use instead |', '|---|---|---|', ...vocab.checks.map((c) => `| \`${c.id}\` | ${c.severity === 'error' ? 'fails the check' : 'review list'} | ${c.use} |`)].join('\n')
   sub('checks', checks)
+  const seen = new Set()
+  const shown = (p) => p.replace(/\\b/g, '').replace(/\(\?!.*$/, '').replace(/\\/g, '').replace(/\(\?:([^)]*)\)/g, (_, a) => a.split('|')[0]).replace(/\?/g, '').replace(/s\$/, 's')
+  const retired = ['| Retired word | Use instead |', '|---|---|', ...(vocab.retired || []).filter((r) => !r.id.endsWith('-p') && !seen.has(r.to + shown(r.pattern)) && seen.add(r.to + shown(r.pattern))).map((r) => `| ${shown(r.pattern)} | ${r.to} |`)].join('\n')
+  sub('retired', retired)
   if (!dry) writeFileSync(join(root, page), md)
   const gpage = 'docs/guide/words.md'
   let gmd = readFileSync(join(root, gpage), 'utf8')
-  const grow = (t) => `| \`${t.key}\` | **${forms(t.aviation)}** | ${forms(t.plain)} | ${t.meaning} |`
-  const ghead = ['| Key | Default word | Plain word | What it means |', '|---|---|---|---|']
+  const grow = (t) => `| \`${t.key}\` | **${forms(t.word)}** | ${plainOf(t)} | ${t.meaning} |`
+  const ghead = ['| Key | Word | Plain meaning | What it means |', '|---|---|---|---|']
   const gbody = vocab.words.groups.map((g) => `### ${g.Title}\n\n` + [...ghead, ...W.filter((w) => w.group === g.ID).map(grow)].join('\n')).join('\n\n')
   gmd = gmd.replace(/(<!-- vocabulary:guide -->)[\s\S]*?(<!-- \/vocabulary:guide -->)/, `$1\n${gbody}\n$2`)
   if (!dry) writeFileSync(join(root, gpage), gmd)
@@ -48,7 +53,7 @@ if (args.includes('--docs')) {
 }
 let fixed = 0
 const human = []
-for (const { path, kind } of listFiles(root, vocab)) {
+for (const { path, kind, retiredOnly } of listFiles(root, vocab)) {
   if (only.length && !only.some((o) => path.startsWith(o))) continue
   const text = readFileSync(join(root, path), 'utf8')
   const lines = text.split('\n')
@@ -59,7 +64,7 @@ for (const { path, kind } of listFiles(root, vocab)) {
     continue
   }
   if (args.includes('--web')) continue
-  const found = fileFindings(path, kind, text, checks, labels).filter((f) => f.severity === 'error' && (!onlyWord || f.word === onlyWord) && !allowed(f, lines[f.line - 1]))
+  const found = fileFindings(path, kind, text, checks, labels, retiredOnly).filter((f) => f.severity === 'error' && (!onlyWord || f.word === onlyWord) && !allowed(f, lines[f.line - 1]))
   // Longest first at the same place, and no two replacements overlap (runner groups before runners).
   found.sort((a, b) => a.start - b.start || b.end - a.end)
   const fs = []
@@ -79,7 +84,7 @@ for (const { path, kind } of listFiles(root, vocab)) {
     // "a" or "an" before the new word.
     let from = f.start + shift
     const art = /\b(a|an|A|An)\s$/.exec(out.slice(Math.max(0, from - 4), from))
-    if (art && f.word) {
+    if (art && (f.word || f.retired)) {
       const wantAn = /^[aeiou]/i.test(to)
       const cur = art[1]
       const next = wantAn ? (cur === 'A' || cur === 'An' ? 'An' : 'an') : (cur === 'A' || cur === 'An' ? 'A' : 'a')
@@ -87,6 +92,8 @@ for (const { path, kind } of listFiles(root, vocab)) {
     }
     out = out.slice(0, from) + to + out.slice(f.end + shift); shift += to.length - (f.end - f.start); fixed++
   }
+  // The old text introduced a word with its plain word beside it ("Station (runner)"); now they are the same word.
+  if (kind === 'docs') out = out.replace(/\b([A-Za-z][A-Za-z -]{2,28}) \((?:also |plain: )?\1\)/gi, '$1')
   // A heading that changed keeps its old address: addresses are stable identifiers.
   if (kind === 'docs' && out !== text) {
     const slug = (h) => h.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s+/g, '-')
@@ -101,7 +108,6 @@ for (const { path, kind } of listFiles(root, vocab)) {
       out = after.join('\n')
     }
   }
-  out = out.replace(/\ban (Wings?|Base)\b/g, 'a $1').replace(/\bA (Wings?|Squadrons?)\b/g, 'A $1')
   if (out !== text && !dry) writeFileSync(join(root, path), out)
 }
 console.log(`vocabulary-fix: ${fixed} replacement(s)${dry ? ' (dry run)' : ''}; ${human.length} for a person:`)
