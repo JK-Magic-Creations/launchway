@@ -67,6 +67,3 @@ export function notOnLayout(l: DashboardLayout, catalog: WidgetDef[]): WidgetDef
 export function setSettings(l: DashboardLayout, id: string, settings: Record<string, unknown>): DashboardLayout {
   return { widgets: l.widgets.map((w) => (w.id === id ? { ...w, settings } : w)) };
 }
-
-/** The columns a widget takes on a grid of four. */
-export const SPAN: Record<WidgetSize, number> = { s: 1, m: 2, l: 4 };

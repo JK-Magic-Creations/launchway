@@ -1,4 +1,3 @@
-import type { WidgetProps } from "./widgets";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +57,7 @@ describe("custom widgets", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } })));
   });
   afterEach(() => vi.unstubAllGlobals());
-  const props = (view: WidgetDef["view"]) => ({ def: def(view), item: { id: "x-abc123", size: "m" as const }, me: me({}), now: 2000, onScope: noop, onUnavailable: noop, needs: {} as WidgetProps["needs"] });
+  const props = (view: WidgetDef["view"]) => ({ def: def(view), item: { id: "x-abc123", size: "m" as const }, me: me({}), now: 2000, onScope: noop, onUnavailable: noop });
 
   it("draws the rows of a list, with links on this server only", async () => {
     answer = { view: "list", count: 2, at: 1, rows: [{ label: "web #3", detail: "failed main", href: "/runs/r3", state: "bad" }, { label: "elsewhere", href: "https://example.com" }] };

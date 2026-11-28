@@ -1,31 +1,23 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import type { Me, RunSummary } from "../../api";
 import { isCustom, type DashboardItem, type WidgetDef, type WidgetScope } from "../../api/dashboard";
-import { ago, count, duration, needLook } from "../../format";
+import { ago, count, needLook } from "../../format";
 import { checklist, nextStep } from "../../guided/derive";
 import { useInstallation } from "../../guided/facts";
 import { usePullInbox } from "../../guided/pullNeeds";
 import { useLaunchLines } from "../../guided/useLaunchLines";
-import { insightsApi, type InsightDelivery } from "../../insightsApi";
 import { statusLabel } from "../../components/ui";
-import { DoraPanel } from "../../components/DoraPanel";
-import { useLivePoll } from "../../homeLive";
 import { LaunchLine, toStations } from "../../kit/LaunchLine";
 import { Status, stateOf, type State } from "../../kit/Status";
 import { Markdown } from "../../markdown";
 import { onLink } from "../../router";
 import { terms } from "../../terms";
-import { organizeApi, type AttentionItem } from "../../organizeApi";
-import { announce } from "../../kit/announce";
-import { ActionMenu } from "../../kit/ActionMenu";
-import { Icon } from "../../kit/Icon";
 import { Card } from "./Card";
-import type { Needs as NeedsState } from "./needs";
 import { Clearances } from "./WaitingCards";
-import { CancelFlight, RerunFailed } from "./CardActions";
+import { RerunFailed } from "./CardActions";
 import { Launches } from "./Launches";
 import { CustomWidgetCard } from "./Custom";
-import { byScope, customization, forgetHome, inTeam, narrow, useHomeAnswer } from "./data";
+import { byScope, customization, inTeam, narrow, useHomeAnswer } from "./data";
 
 const HomeWork = lazy(() => import("../../work/HomeWork"));
 
@@ -38,115 +30,16 @@ export interface WidgetProps {
   onScope: (s: WidgetScope) => void;
   /** The widget has nothing to show for this person at all (no deliveries yet, setup done): the page leaves it out until it is being arranged. */
   onUnavailable: (gone: boolean) => void;
-  /** What the Needs you card lists, read once by the page (the header sentence counts the same). */
-  needs: NeedsState;
 }
 
-const scopeOf = (item: DashboardItem, def: WidgetDef): WidgetScope => item.scope ?? (def.scopes ?? [])[0] ?? "all";
+export const scopeOf = (item: DashboardItem, def: WidgetDef): WidgetScope => item.scope ?? (def.scopes ?? [])[0] ?? "all";
 const Empty = ({ children }: { children: ReactNode }) => <p className="wempty">{children}</p>;
 const Loading = () => <div className="wskel" aria-busy="true" />;
-const KIND_WORD: Record<AttentionItem["kind"], () => string> = {
-  failed: () => "Failed", decision: () => terms().say("{Clearance}"), deployment: () => "Needs a look", stuck: () => "Stuck",
-};
-
 /** The body of a list widget the person chose to see as a number. */
 const AsNumber = ({ n, what }: { n: number; what: string }) => <><div className="wbig">{n}</div><div className="wmuted">{what}</div></>;
 
 function Row({ state, children, aside }: { state?: State; children: ReactNode; aside?: ReactNode }) {
   return <li className="wrow">{state && <Status state={state} />}<div className="wtx">{children}</div>{aside && <div className="waside">{aside}</div>}</li>;
-}
-
-// ---- Needs you ----
-
-/** The title of an entry as the person reads it: the server prefixes a Clearance with "Waiting for a decision: ", but the row's own
- * line already says it is a Clearance, so the title is the thing itself. */
-export const needTitle = (n: Pick<AttentionItem, "title" | "kind">): string => (n.kind === "decision" ? n.title.replace(/^Waiting for a decision: /, "") : n.title);
-
-export function Needs({ def, item, now, onScope, needs }: WidgetProps) {
-  const scope = scopeOf(item, def);
-  const { data, error, reload, extra, list, setAside, total, view } = needs;
-  const [showSet, setShowSet] = useState(false);
-  // The row an action was made on is gone when the list is read again: focus goes to the menu button that took its place (the next row's, or the
-  // last one's), or to the card's heading when no row is left, never to the page.
-  const after = useRef<{ card: HTMLElement; at: number } | null>(null);
-  const shown = [...extra, ...list, ...(showSet ? setAside : [])].map((n) => n.key).join("|");
-  useEffect(() => {
-    const was = after.current;
-    if (!was) return;
-    after.current = null;
-    if (!was.card.isConnected) return;
-    const menus = was.card.querySelectorAll<HTMLElement>(".wmore-menu > button");
-    (menus[Math.min(was.at, menus.length - 1)] ?? was.card.querySelector<HTMLElement>("h2"))?.focus();
-  }, [shown]);
-  if (error && !data) return <Card def={def} scope={scope} onScope={onScope}><Empty>This could not be loaded. It tries again in a moment.</Empty></Card>;
-  // Set aside and snooze are personal: nothing changes for anyone else, and a newer failure brings the entry back by itself.
-  const act = async (fn: () => Promise<unknown>, said: string) => {
-    const card = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("section");
-    if (card) after.current = { card, at: [...card.querySelectorAll(".wmore-menu > button")].indexOf(document.activeElement as Element) };
-    await fn(); forgetHome(); announce(said); reload();
-  };
-  const row = (n: AttentionItem, aside?: boolean) => (
-    <Row key={n.key} state={n.tone === "bad" ? "bad" : "wait"} aside={<>
-      <a className="btn btn-sm btn-primary" href={n.href} onClick={onLink}>{n.kind === "decision" ? "Review" : "See why"}</a>
-      <ActionMenu className="wmore-menu" label={<Icon name="more" size="s" />} caret={false} ariaLabel={`More for ${needTitle(n)}`} entries={aside
-        ? [{ id: "back", label: "Bring back", onChoose: () => void act(() => organizeApi.restore(n.key), "Brought back.") }]
-        : [{ id: "snooze", label: "Snooze a day", onChoose: () => void act(() => organizeApi.dismiss(n.key, 24), "Snoozed for a day.") },
-          { id: "aside", label: "Set aside", onChoose: () => void act(() => organizeApi.dismiss(n.key, 0), "Set aside.") }]} />
-    </>}>
-      <a href={n.href} onClick={onLink}><b>{needTitle(n)}</b></a>
-      <span className="wmuted">{KIND_WORD[n.kind]()} · {n.why} · {ago(n.since, now)}</span>
-    </Row>
-  );
-  return (
-    <Card def={def} count={data ? total : null} scope={scope} onScope={onScope} href="/activity?attention=needs">
-      {!data ? <Loading /> : view === "number" ? <AsNumber n={total} what={total === 1 ? "thing needs you" : "things need you"} /> : total === 0 && setAside.length === 0 ? <Empty>Nothing needs you.</Empty> : (
-        <>
-          {total === 0 && <Empty>Nothing needs you.</Empty>}
-          <ul className="wlist wneeds">
-            {extra.slice(0, 3).map((n) => <Row key={n.key} state={n.tone === "bad" ? "bad" : "warn"} aside={<a className="btn btn-sm btn-primary" href={n.href} onClick={onLink}>{n.button}</a>}><b>{n.title}</b><span className="wmuted">{n.detail}</span></Row>)}
-            {list.slice(0, 5).map((n) => row(n))}
-            {showSet && setAside.map((n) => row(n, true))}
-          </ul>
-          {setAside.length > 0 && <button type="button" className="btn btn-sm wtoggle" aria-pressed={showSet} onClick={() => setShowSet(!showSet)}>{showSet ? "Hide" : "Show"} set aside ({setAside.length})</button>}
-        </>
-      )}
-    </Card>
-  );
-}
-
-// ---- in the air ----
-
-function progress(r: RunSummary | undefined): number {
-  if (!r || r.steps.length === 0) return 0;
-  return Math.round((100 * r.steps.filter((s) => s.status === "succeeded" || s.status === "skipped").length) / r.steps.length);
-}
-
-export function Running({ def, item, me, now, onScope }: WidgetProps) {
-  const scope = scopeOf(item, def);
-  const { data } = useHomeAnswer(scope);
-  const inst = useInstallation();
-  const byId = useMemo(() => new Map(inst.runs.map((r) => [r.id, r])), [inst.runs]);
-  const cz = customization(item);
-  const list = data ? narrow(cz, byScope(scope, me, data.running, (r) => r.project), (r) => r.project, (r) => r.branch) : [];
-  return (
-    <Card def={def} count={data ? list.length : null} scope={scope} onScope={onScope} href="/activity?attention=running">
-      {!data ? <Loading /> : cz.view === "number" ? <AsNumber n={list.length} what={terms().say("{runs} in the air")} /> : list.length === 0 ? <Empty>Nothing is in the air.</Empty> : (
-        <ul className="wlist">
-          {list.slice(0, 8).map((r) => {
-            const pct = progress(byId.get(r.id));
-            const queued = r.status === "queued";
-            return (
-              <Row key={r.id} state={r.waiting ? "wait" : queued ? "hold" : "run"} aside={<CancelFlight id={r.id} project={r.project} number={r.number} me={me} />}>
-                <a href={`/runs/${r.id}`} onClick={onLink}><b>{r.project} #{r.number}</b></a>
-                <span className="wmuted">{r.waiting ? terms().say("waiting for a {clearance}") : queued ? terms().say("waiting for a {runner}") : r.step ? `step ${r.step}` : "starting"} · {duration(now - (r.started_at || r.created_at))}</span>
-                {!queued && <div className="wbar" role="progressbar" aria-label={`${r.project} #${r.number} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: pct + "%" }} /></div>}
-              </Row>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
-  );
 }
 
 // ---- failed ----
@@ -194,32 +87,6 @@ export function Changes({ def, item, me, now, onScope }: WidgetProps) {
           </li>
         ))}</ul>
       )}
-    </Card>
-  );
-}
-
-// ---- delivery metrics ----
-
-const RANGES = [7, 30, 90] as const;
-
-export function Metrics({ def, item, onScope }: WidgetProps) {
-  const [days, setDays] = useState<number>(30);
-  const [d, setD] = useState<{ cur: InsightDelivery | null; prev: InsightDelivery | null } | undefined>(undefined);
-  const project = typeof item.settings?.filter_project === "string" ? (item.settings.filter_project as string) : "";
-  const reload = useCallback(() => {
-    const ask = project ? { flight: project } : {};
-    Promise.all([insightsApi.get({ ...ask, days }, true), insightsApi.get({ ...ask, days, before: days }, true)])
-      .then(([a, b]) => setD({ cur: a.insights.delivery ?? null, prev: b.insights.delivery ?? null }))
-      .catch(() => setD({ cur: null, prev: null }));
-  }, [days, project]);
-  useEffect(() => { reload(); }, [reload]);
-  useLivePoll(["launch"], reload, 60000); // a Launch changes the numbers; without the live channel, once a minute
-  return (
-    <Card def={def} count={null} onScope={onScope} href="/activity/insights">
-      <div className="wdays" role="group" aria-label="Period">
-        {RANGES.map((r) => <button key={r} type="button" className="btn btn-sm" aria-pressed={days === r} onClick={() => setDays(r)}>{r} days</button>)}
-      </div>
-      {d === undefined ? <Loading /> : <DoraPanel d={d.cur} prev={d.prev} days={days} />}
     </Card>
   );
 }
@@ -393,8 +260,8 @@ export function WorkItems({ def, onScope }: WidgetProps) {
 export const RENDERERS: Record<string, (p: WidgetProps) => ReactNode> = {
   // A custom widget's id is its own (x-...), and the page draws every one of them the same way, from its definition.
   custom: (p) => <CustomWidgetCard {...p} />,
-  needs: (p) => <Needs {...p} />, clearances: (p) => <Clearances {...p} />, running: (p) => <Running {...p} />, failed: (p) => <Failed {...p} />,
-  changes: (p) => <Changes {...p} />, launches: (p) => <Launches {...p} />, metrics: (p) => <Metrics {...p} />, projects: (p) => <Projects {...p} />, security: (p) => <Security {...p} />,
+  clearances: (p) => <Clearances {...p} />, failed: (p) => <Failed {...p} />,
+  changes: (p) => <Changes {...p} />, launches: (p) => <Launches {...p} />, projects: (p) => <Projects {...p} />, security: (p) => <Security {...p} />,
   queue: (p) => <Queue {...p} />, work: (p) => <WorkItems {...p} />, note: (p) => <Note {...p} />, pinned: (p) => <Pinned {...p} />, project: (p) => <OneProject {...p} />, prs: (p) => <PullRequests {...p} />, activity: (p) => <Activity {...p} />, setup: (p) => <Setup {...p} />,
 };
 
