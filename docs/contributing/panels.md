@@ -1,23 +1,23 @@
-# Home panels: the contract
+# Home widgets: the contract
 
-Home is a grid of panels. A feature that wants a place on Home adds a panel type; it does not edit the Tower.
+Home is a grid of widgets. A feature that wants a place on Home adds a widget; it does not edit the page.
 
-A **panel type** is an entry of `PANEL_TYPES` in `web/src/pages/panels/registry.ts`:
+A **widget** is one definition in the catalog, `DashboardCatalog` in `internal/api/dashboard.go`, served by `GET /api/v1/dashboard/widgets`:
 
-```ts
-{ type: "note", label: "Notes and links", description: "...", defaultSize: 2,
-  fields: [{ key: "text", label: "Text", kind: "textarea", required: true }],
-  load: () => import("./NotePanel") }
+```go
+{ID: "note", View: "text", Title: "Note", Summary: "...", Sizes: []string{"s", "m", "l"}, Multiple: true,
+	Settings: textSettings("title", "Title", "line", 80, "text", "Text", "textarea", 4000)}
 ```
 
-- `load` is a lazy chunk: a panel nobody has costs nothing, and the initial bundle does not grow.
-- `fields` are what a person fills in when they add one (`text`, `textarea`, `project`, `address`); the values arrive as `settings`.
-- The component receives `PanelProps`: `id`, `title`, `settings`, `size` (1, 2 or 3 columns), the one `home` answer Home was drawn from (needs, running, Flights (codebase), favorites) and `now`. It draws its own loading (a skeleton the height of its content), empty and error states; a thrown error must not take Home down, so read data defensively (an older server may not send a field).
-- Take data from `home` when it is there, and otherwise ask the server for your own, permission-filtered, small answer. Never put a secret in `settings`: the layout is shared with everyone who can see Home.
-- Links in a panel go through the router (`onLink`) and an address from `settings` must be checked to be on this server (`href.startsWith("/")`).
+- `View` is how the page draws it (`list`, `number`, `chart`, `table`, `line-of-changes`, `text`, `link`); `Sizes` are `s` (one column), `m` (two) and `l` (four); `Scopes` lists the scope choices (`mine`, `team`, `all`) or is empty when the widget has no scope switch; `Source` names the call it reads.
+- `Settings` declares the widget's own settings as text properties (a line, a `textarea`, an `address` on this server or a `project`). The page draws the editor from them and the server keeps only declared settings, each within its length. A layout item holds them: `{"id":"note","size":"m","settings":{"text":"..."}}`.
+- `Multiple` lets a layout hold the widget several times: the second is `note-2`.
+- Titles and descriptions may hold the installation's words as tokens (`{runs}`, `{Clearances}`); the page fills them in.
+- The body is a component in `web/src/pages/home/widgets.tsx`, listed in `RENDERERS` by the widget's id. It draws inside `Card` (title, count, scope switch, **View all**), with its own loading, empty and error states. It reads data the server has already filtered by permission, and a scope only narrows it. Never put a secret in `settings`: a layout is read by the person's own devices and by administrators who manage defaults.
+- Links go through the router (`onLink`), and an address from `settings` is checked to be on this server (`href.startsWith("/")`).
 
-The arrangement is a layout document: page `home`, keys `panels` (the custom ones, each `{ id, type, title, size, settings }`), `order` (every id, built-in and custom), `hidden`, `view` and `open`. The shared default for a level and each person's own layer apply to it through `/api/v1/layouts/home` and `/api/v1/me/layouts/home`, with locks, so a new panel type needs no storage. `cleanPanels` drops what it does not understand, so a document written by a newer version never breaks an older one.
+A layout is `{"widgets":[{id,size,scope?,settings?}]}`: a person's own (`/api/v1/me/dashboard`) or a role's default (`/api/v1/dashboards/roles/{role}`). The server checks it before keeping it (known widgets, each once unless `Multiple`, a size and a scope the widget supports, at most 24 widgets, at most 64 KB) and leaves out a stored widget the catalog no longer knows. The panels of the earlier Home (notes, saved views, one project) were moved into each person's layout as the widgets `note`, `pinned` and `project` the first time they opened Home; the work section is the widget `work`.
 
-Tests: render `HomeSections` with a fixture (`src/pages/HomeSections.test.tsx`) and check your panel appears, its empty and error states, and that axe finds nothing in light and dark.
+Tests: render `Home` with a catalog fixture (`web/src/pages/Home.test.tsx`) and check the widget appears, its empty and error states, and that axe finds nothing in light and dark; the browser test is `web/e2e/home.spec.mjs`.
 
 A new list that can grow long uses the Explorer instead; see [Every view has an address](views-have-addresses.md).

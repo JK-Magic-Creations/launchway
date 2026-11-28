@@ -7,15 +7,16 @@ import type { DashboardItem, DashboardLayout, WidgetDef, WidgetSize } from "../.
 export const ROLES = ["developer", "team-lead", "approver", "administrator"] as const;
 export type RoleId = (typeof ROLES)[number];
 
-/** The role whose default a person starts from, worked out from what the server already says about them: an
- * administrator is one; a group whose name says lead or manager makes a team lead; someone who may only look and has
- * something waiting for a decision is an approver; everyone else is a developer. */
-export function dashboardRole(me: Me, waitingOnMe: number): RoleId {
+/** The role whose default a person starts from, worked out from facts that do not change from one minute to the next:
+ * an administrator is one; a group whose name says lead or manager makes a team lead; a group whose name says approver,
+ * for a person who may not run anything, makes an approver; everyone else is a developer. What waits in a queue never
+ * moves a person to another role. */
+export function dashboardRole(me: Me): RoleId {
   if (me.admin) return "administrator";
   if (me.groups.some((g) => /(^|[-_ ])(lead|leads|manager|managers)($|[-_ ])/i.test(g))) return "team-lead";
   const roles = Object.values(me.roles ?? {});
   const canRun = roles.some((r) => r === "operator" || r === "admin");
-  if (!canRun && waitingOnMe > 0) return "approver";
+  if (!canRun && me.groups.some((g) => /(^|[-_ ])(approver|approvers)($|[-_ ])/i.test(g))) return "approver";
   return "developer";
 }
 
@@ -50,14 +51,21 @@ export function remove(l: DashboardLayout, id: string): DashboardLayout {
 
 /** A widget added at the end, in its first size and, where it has a scope switch, the first scope it supports. */
 export function add(l: DashboardLayout, d: WidgetDef, max: number): DashboardLayout {
-  if (l.widgets.some((w) => w.id === d.id) || l.widgets.length >= max) return l;
-  return { widgets: [...l.widgets, { id: d.id, size: d.sizes[d.sizes.length > 1 ? 1 : 0], ...((d.scopes ?? []).length ? { scope: d.scopes[0] } : {}) }] };
+  if ((l.widgets.some((w) => w.id === d.id) && !d.multiple) || l.widgets.length >= max) return l;
+  let id = d.id;
+  for (let n = 2; l.widgets.some((w) => w.id === id); n++) id = `${d.id}-${n}`;
+  return { widgets: [...l.widgets, { id, size: d.sizes[d.sizes.length > 1 ? 1 : 0], ...((d.scopes ?? []).length ? { scope: d.scopes[0] } : {}) }] };
 }
 
 /** The widgets of the catalog that are not on the layout yet. */
 export function notOnLayout(l: DashboardLayout, catalog: WidgetDef[]): WidgetDef[] {
   const on = new Set(l.widgets.map((w) => w.id));
-  return catalog.filter((d) => !on.has(d.id));
+  return catalog.filter((d) => d.multiple || !on.has(d.id));
+}
+
+/** Changes the settings of one widget of the layout. */
+export function setSettings(l: DashboardLayout, id: string, settings: Record<string, unknown>): DashboardLayout {
+  return { widgets: l.widgets.map((w) => (w.id === id ? { ...w, settings } : w)) };
 }
 
 /** The columns a widget takes on a grid of four. */

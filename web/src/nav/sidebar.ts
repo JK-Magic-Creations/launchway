@@ -47,7 +47,7 @@ export function sidebarGroups(): SideGroup[] {
     { id: "admin", title: "Admin", items: [
       { id: "library", label: "Library", href: "/library", icon: "library", on: (_p, s) => s === "library" },
       { id: "access", label: "Access", href: "/settings/access", icon: "users", on: (p) => under(p, "/settings/access") || under(p, "/settings/notifications") },
-      { id: "settings", label: "Settings", href: "/settings", icon: "settings", on: (p, s) => s === "settings" && !under(p, "/settings/access") && !under(p, "/settings/notifications") && !under(p, "/settings/approvals") && !under(p, "/repositories/import") },
+      { id: "settings", label: "Settings", href: "/settings", icon: "settings", show: (c) => c.me.admin || c.me.runners, on: (p, s) => s === "settings" && !under(p, "/settings/access") && !under(p, "/settings/notifications") && !under(p, "/settings/approvals") && !under(p, "/repositories/import") },
     ] },
   ];
 }

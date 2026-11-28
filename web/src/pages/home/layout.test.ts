@@ -8,11 +8,11 @@ const def = (id: string, sizes: WidgetDef["sizes"] = ["s", "m"]): WidgetDef => (
 
 describe("the dashboard role", () => {
   it("is read from what the server says about the person", () => {
-    expect(dashboardRole(me({ admin: true }), 0)).toBe("administrator");
-    expect(dashboardRole(me({ admin: false, groups: ["platform-leads"] }), 0)).toBe("team-lead");
-    expect(dashboardRole(me({ admin: false, groups: [], roles: { shop: "viewer" } }), 2)).toBe("approver");
-    expect(dashboardRole(me({ admin: false, groups: [], roles: { shop: "operator" } }), 2)).toBe("developer");
-    expect(dashboardRole(me({ admin: false, groups: [], roles: { shop: "viewer" } }), 0)).toBe("developer");
+    expect(dashboardRole(me({ admin: true }))).toBe("administrator");
+    expect(dashboardRole(me({ admin: false, groups: ["platform-leads"] }))).toBe("team-lead");
+    expect(dashboardRole(me({ admin: false, groups: ["release-approvers"], roles: { shop: "viewer" } }))).toBe("approver");
+    expect(dashboardRole(me({ admin: false, groups: ["release-approvers"], roles: { shop: "operator" } }))).toBe("developer");
+    expect(dashboardRole(me({ admin: false, groups: [], roles: { shop: "viewer" } }))).toBe("developer");
   });
 });
 
@@ -26,6 +26,12 @@ describe("editing a layout", () => {
   it("resizes and removes", () => {
     expect(resize(L, "a", "m").widgets[0].size).toBe("m");
     expect(remove(L, "b").widgets.map((w) => w.id)).toEqual(["a", "c"]);
+  });
+  it("adds a widget that may be there several times as many times as asked, each with its own id", () => {
+    const note = { ...def("note"), multiple: true };
+    const two = add(add(L, note, 24), note, 24);
+    expect(two.widgets.slice(3).map((w) => w.id)).toEqual(["note", "note-2"]);
+    expect(notOnLayout(two, [note]).map((d) => d.id)).toEqual(["note"]);
   });
   it("adds from the catalog once, in a size, up to the longest dashboard", () => {
     const x = add(L, def("x"), 24);

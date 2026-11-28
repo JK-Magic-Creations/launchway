@@ -59,3 +59,8 @@
   .w.tall { grid-row: span 1; }
   .wmetrics { grid-template-columns: minmax(0, 1fr); }
 }
+.hset { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.hset-f { display: flex; flex-direction: column; gap: 4px; } .hset-f label { font-weight: 600; font-size: 13.5px; }
+.hset-f textarea, .hset-f input, .hset-f select { width: 100%; }
+.hset-a { display: flex; gap: 8px; }
+.wtoggle { align-self: flex-start; }

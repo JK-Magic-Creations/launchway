@@ -17,19 +17,22 @@ export function MainNav({ ctx, me, path, collapsed, onCollapse, open, onClose }:
   const groups = visibleGroups(ctx);
   const waiting = ctx.facts.approvals;
   const box = useRef<HTMLElement>(null);
-  // As a drawer it takes focus and gives it back; Escape closes it.
+  // As a drawer it is a modal dialog: it takes focus, the page behind it is inert (so Tab stays in the drawer), it gives
+  // focus back, and Escape closes it.
   useEffect(() => {
     if (!open) return;
+    const behind = [...document.querySelectorAll<HTMLElement>(".app-main, .tabbar, .skip-link")];
+    behind.forEach((b) => b.setAttribute("inert", ""));
     box.current?.querySelector<HTMLElement>("a")?.focus();
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { onClose(); document.querySelector<HTMLElement>("[data-act='menu']")?.focus(); } };
     document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    return () => { document.removeEventListener("keydown", key); behind.forEach((b) => b.removeAttribute("inert")); };
   }, [open, onClose]);
   const go = (e: React.MouseEvent<HTMLAnchorElement>) => { onLink(e); onClose(); };
   const learn = terms().say("{Learn}");
   return (
     <>
-      <aside className={"mainnav" + (collapsed ? " collapsed" : "") + (open ? " open" : "")} aria-label="Main navigation" ref={box} data-open={open ? "1" : "0"}>
+      <aside className={"mainnav" + (collapsed ? " collapsed" : "") + (open ? " open" : "")} aria-label="Main navigation" ref={box} data-open={open ? "1" : "0"} role={open ? "dialog" : undefined} aria-modal={open ? true : undefined}>
         <a className="brand" href="/" onClick={go} aria-label="Launchway home" title="Launchway">
           <Icon name="logo" size="xl" /><span className="bn lbl">Launchway</span>
         </a>

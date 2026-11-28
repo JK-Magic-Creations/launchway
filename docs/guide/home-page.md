@@ -20,8 +20,12 @@ Each widget is one shared definition: a title, the sizes it takes, whether it ha
 | **Open pull requests** | The pull requests that wait on you. |
 | **Recent activity** | Sorties that finished lately. |
 | **Finish setting up** | The next setup step, for an administrator, until setup is done. |
+| **My work items** | Your open work items, your work inbox and what agents did for you. Not in any role's default: add it from the catalog. |
+| **Note**, **Pinned**, **One Flight** | What you kept on the earlier Home: a note in Markdown, a link to a filtered list, the status of one Flight (codebase). They are not in any default; add as many as you like and choose **Edit** on one to write its text, address or Flight. They were moved into your own Home the first time you opened it. |
 
-Where a widget has a scope switch, choose **Mine** (started by you, from your commits, or waiting on you), **My Squadrons** (the places where you may run or administer) or **Everything I can see**. A scope only narrows a list: the server has already left out what you may not see, so no choice shows more than your permissions allow.
+On **Needs you**, **Snooze a day** and **Set aside** are personal: they change nothing for anyone else, an entry returns by itself if something newer replaces it, and **Show set aside** brings it back. Setting an entry aside is written to the Logbook as a personal preference.
+
+Where a widget has a scope switch, choose **Mine** (started by you, from your commits, or waiting on you), **My Squadrons** (the Flights (codebase) you are a member of, at any role) or **Everything I can see**. A scope only narrows a list: the server has already left out what you may not see, so no choice shows more than your permissions allow.
 
 ## Customize
 
@@ -36,7 +40,7 @@ The default depends on your role:
 | Approver | Clearances waiting on me, Needs you, Changes on their way, Recent activity | Mine |
 | Administrator | Needs you, Holding pattern and Stations, Security findings, Finish setting up, Delivery metrics, My Squadrons, Recent activity | Everything I can see |
 
-Your role is read from what Launchway already knows: an administrator is an Administrator, a person in a group whose name says lead or manager is a Team lead, a person who may only look and has a Clearance waiting is an Approver, and everyone else is a Developer.
+Your role is read from what Launchway already knows (never from what happens to be in a queue): an administrator is an Administrator, a person in a group whose name says lead or manager is a Team lead, a person who may not run anything and is in a group whose name says approver is an Approver, and everyone else is a Developer.
 
 An administrator chooses **Arranging** in the Customize bar to change the default of a role the same way; a person who has not arranged their own Home sees the new default. The same is done with `launchway dashboard role set ROLE FILE`, `PUT /api/v1/dashboards/roles/{role}` and the MCP tool `dashboard` (action `set_role`). Every layout is checked before it is kept: known widgets only, each once, at most 24, with a size and a scope the widget supports. A saved layout also has a slot for each widget's own settings, which the shipped widgets do not use yet.
 

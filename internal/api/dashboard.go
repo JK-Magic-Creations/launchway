@@ -7,9 +7,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
@@ -44,6 +47,8 @@ type WidgetDef struct {
 	// used so far; the slot is kept so custom widgets can add more without a new layout format.
 	Settings map[string]any `json:"settings"`
 	Tall     bool           `json:"tall,omitempty"`
+	// Multiple lets a layout hold several of the widget, each with its own settings: the second is "note-2".
+	Multiple bool `json:"multiple,omitempty"`
 }
 
 var allScopes = []string{scopeMine, scopeProjects, scopeAll}
@@ -61,14 +66,34 @@ var DashboardCatalog = withSettings([]WidgetDef{
 	{ID: "queue", View: "number", Title: "{Queue} and {runners}", Summary: "{Runs} waiting for a {runner}, and how busy the {runners} are.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/runners"},
 	{ID: "prs", View: "list", Title: "Open pull requests", Summary: "Pull requests that wait on this person.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/pulls/inbox"},
 	{ID: "activity", View: "list", Title: "Recent activity", Summary: "{Runs} that finished lately.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home"},
+	{ID: "work", View: "list", Title: "My work items", Summary: "Your open work items, the unread entries of your work inbox, and what agents did for you.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/work/home"},
+	{ID: "note", View: "text", Title: "Note", Summary: "Text with links, for example a team's runbook. Written in Markdown; only safe formatting is shown.", Sizes: []string{"s", "m", "l"}, Source: "its own settings", Multiple: true,
+		Settings: textSettings("title", "Title", "line", 80, "text", "Text", "textarea", 4000)},
+	{ID: "pinned", View: "link", Title: "Pinned", Summary: "A link to a filtered list or any view of a page, kept on Home.", Sizes: []string{"s", "m"}, Source: "its own settings", Multiple: true,
+		Settings: textSettings("title", "Title", "line", 80, "href", "Address on this server, such as /pipelines?result=bad", "address", 300)},
+	{ID: "project", View: "list", Title: "One {project}", Summary: "The status of a single {project}: its latest result, what runs, what needs a look.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/home", Multiple: true,
+		Settings: textSettings("project", "{Project}", "project", 100)},
 	{ID: "setup", View: "list", Title: "Finish setting up", Summary: "The next setup step, until setup is done.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/projects"},
 })
+
+// textSettings describes the settings of a widget as text fields: key, label, format and longest length, in turn. The
+// page draws an editor from it, so a widget made later needs no page code to be set up.
+func textSettings(f ...any) map[string]any {
+	props := map[string]any{}
+	for i := 0; i+3 < len(f); i += 4 {
+		props[f[i].(string)] = map[string]any{"type": "string", "title": f[i+1], "format": f[i+2], "maxLength": f[i+3]}
+	}
+	return map[string]any{"type": "object", "properties": props}
+}
 
 // withSettings gives every shipped widget the one setting it has (its scope, where it has a scope switch) and a scope list that is never null.
 func withSettings(defs []WidgetDef) []WidgetDef {
 	for i := range defs {
 		if defs[i].Scopes == nil {
 			defs[i].Scopes = []string{} // a list, never null, for the page
+		}
+		if defs[i].Settings != nil {
+			continue
 		}
 		defs[i].Settings = map[string]any{"type": "object", "properties": map[string]any{}}
 		if len(defs[i].Scopes) > 0 {
@@ -104,6 +129,59 @@ func widgetDef(id string) *WidgetDef {
 		}
 	}
 	return nil
+}
+
+var instanceRe = regexp.MustCompile(`^[a-z]+(-[a-z0-9]{1,8})?$`)
+
+// defOfItem finds the catalog definition of a layout item: its id is the widget's id, or, for a widget that may be
+// there several times, the widget's id and a suffix ("note-2").
+func defOfItem(id string) *WidgetDef {
+	if !instanceRe.MatchString(id) {
+		return nil
+	}
+	base, suffix, has := strings.Cut(id, "-")
+	d := widgetDef(base)
+	if d == nil || (has && (!d.Multiple || suffix == "")) {
+		return nil
+	}
+	return d
+}
+
+// dropUnknown leaves out the widgets of a stored layout that the catalog no longer knows, so one widget taken out of a
+// newer or older server never makes the rest of a person's Home unreadable.
+func dropUnknown(l DashboardLayout) DashboardLayout {
+	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
+	for _, it := range l.Widgets {
+		if defOfItem(it.ID) != nil {
+			out.Widgets = append(out.Widgets, it)
+		}
+	}
+	return out
+}
+
+// cleanSettings keeps the settings a widget declares, each a text of at most the declared length.
+func cleanSettings(d *WidgetDef, id string, in map[string]any) (map[string]any, string) {
+	props, _ := d.Settings["properties"].(map[string]any)
+	var out map[string]any
+	for k, v := range in {
+		p, ok := props[k].(map[string]any)
+		if !ok || k == "scope" {
+			continue // not a setting of this widget: left out
+		}
+		t, isText := v.(string)
+		max, _ := p["maxLength"].(int)
+		if !isText || (max > 0 && len([]rune(t)) > max) {
+			return nil, "the setting " + quote(k) + " of the widget " + quote(id) + " is a text of at most " + strconv.Itoa(max) + " characters"
+		}
+		if p["format"] == "address" && t != "" && (!strings.HasPrefix(t, "/") || strings.HasPrefix(t, "//")) {
+			return nil, "the address of the widget " + quote(id) + " must be a path on this server, such as /pipelines"
+		}
+		if out == nil {
+			out = map[string]any{}
+		}
+		out[k] = t
+	}
+	return out, ""
 }
 
 func dashRole(id string) bool {
@@ -151,7 +229,7 @@ func checkDashboard(l DashboardLayout) (DashboardLayout, string) {
 	seen := map[string]bool{}
 	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
 	for _, it := range l.Widgets {
-		d := widgetDef(it.ID)
+		d := defOfItem(it.ID)
 		switch {
 		case d == nil:
 			return l, "there is no widget called " + quote(it.ID) + "; GET /api/v1/dashboard/widgets lists them"
@@ -161,8 +239,9 @@ func checkDashboard(l DashboardLayout) (DashboardLayout, string) {
 			return l, "the widget " + quote(it.ID) + " has sizes " + strings.Join(d.Sizes, ", ") + ", not " + quote(it.Size)
 		}
 		seen[it.ID] = true
-		if b, _ := json.Marshal(it.Settings); len(b) > 2048 {
-			return l, "the settings of the widget " + quote(it.ID) + " are too long"
+		var bad string
+		if it.Settings, bad = cleanSettings(d, it.ID, it.Settings); bad != "" {
+			return l, bad
 		}
 		switch {
 		case len(d.Scopes) == 0:
@@ -175,6 +254,21 @@ func checkDashboard(l DashboardLayout) (DashboardLayout, string) {
 		out.Widgets = append(out.Widgets, it)
 	}
 	return out, ""
+}
+
+// decodeSmall reads a dashboard from a request: at most 64 KB.
+func decodeSmall(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil && err != io.EOF {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "a dashboard is at most 64 KB")
+			return false
+		}
+		writeErr(w, http.StatusBadRequest, "the request body is not valid JSON: "+err.Error())
+		return false
+	}
+	return true
 }
 
 func quote(s string) string {
@@ -216,7 +310,7 @@ func (s *Server) roleDefault(role string) (DashboardLayout, bool, error) {
 	if json.Unmarshal([]byte(doc), &l) != nil {
 		return defaultDashboard(role), false, nil
 	}
-	if c, bad := checkDashboard(l); bad == "" { // a widget removed from the catalog since is dropped, not shown broken
+	if c, bad := checkDashboard(dropUnknown(l)); bad == "" { // a widget removed from the catalog since is dropped, not shown broken
 		return c, true, nil
 	}
 	return defaultDashboard(role), false, nil
@@ -247,9 +341,15 @@ func (s *Server) dashboardAnswer(w http.ResponseWriter, id *identity, role strin
 	if ok {
 		var l DashboardLayout
 		if json.Unmarshal([]byte(doc), &l) == nil {
-			if c, bad := checkDashboard(l); bad == "" {
+			if c, bad := checkDashboard(dropUnknown(l)); bad == "" {
 				out["layout"], out["customized"] = c, true
 			}
+		}
+	} else if mig := s.migratedPanels(id.User, def); len(mig.Widgets) > len(def.Widgets) {
+		// What the person kept on the old Home (notes, saved views, a pinned project) moves into their own layout once.
+		if b, err := json.Marshal(mig); err == nil && s.Engine.DashboardPut(dashUserKind, id.User, string(b), id.User) == nil {
+			out["layout"], out["customized"] = mig, true
+			s.forgetOldPanels(id.User)
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -262,7 +362,7 @@ func (s *Server) myDashboardGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) myDashboardSet(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	var in DashboardLayout
-	if !decode(w, r, &in) {
+	if !decodeSmall(w, r, &in) {
 		return
 	}
 	l, bad := checkDashboard(in)
@@ -308,7 +408,7 @@ func (s *Server) roleDashboardSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in DashboardLayout
-	if !decode(w, r, &in) {
+	if !decodeSmall(w, r, &in) {
 		return
 	}
 	l, bad := checkDashboard(in)
@@ -337,4 +437,75 @@ func (s *Server) roleDashboardReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.roleDashboardGet(w, r)
+}
+
+// migratedPanels adds the panels of the person's old Home (a note, a saved view, one project) to a layout as widgets,
+// once: the old document keeps them, and this runs only while the person has no dashboard of their own.
+func (s *Server) migratedPanels(user string, base DashboardLayout) DashboardLayout {
+	doc, err := s.Engine.UserLayout(user, "home")
+	if err != nil || doc == "" {
+		return base
+	}
+	var old struct {
+		Panels []struct {
+			ID       string         `json:"id"`
+			Type     string         `json:"type"`
+			Title    string         `json:"title"`
+			Size     int            `json:"size"`
+			Settings map[string]any `json:"settings"`
+		} `json:"panels"`
+	}
+	if json.Unmarshal([]byte(doc), &old) != nil {
+		return base
+	}
+	out := DashboardLayout{Widgets: append([]DashboardItem{}, base.Widgets...)}
+	have := map[string]bool{}
+	for _, it := range out.Widgets {
+		have[it.ID] = true
+	}
+	n := 0
+	for _, p := range old.Panels {
+		d := widgetDef(p.Type)
+		if d == nil || !d.Multiple || len(out.Widgets) >= maxDashboardWidgets {
+			continue
+		}
+		n++
+		id := p.Type
+		if have[id] {
+			id = p.Type + "-" + strconv.Itoa(n)
+		}
+		size := map[int]string{1: "s", 2: "m", 3: "l"}[p.Size]
+		if !slices.Contains(d.Sizes, size) {
+			size = d.Sizes[0]
+		}
+		set := map[string]any{}
+		for k, v := range p.Settings {
+			set[k] = v
+		}
+		if p.Title != "" {
+			set["title"] = p.Title
+		}
+		it := DashboardItem{ID: id, Size: size, Settings: set}
+		if c, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{it}}); bad == "" {
+			have[id] = true
+			out.Widgets = append(out.Widgets, c.Widgets[0])
+		}
+	}
+	return out
+}
+
+// forgetOldPanels takes the panels out of the person's old Home document once they are widgets, so a reset to the role's
+// default does not bring them back; the rest of that document (order, hidden sections) is kept.
+func (s *Server) forgetOldPanels(user string) {
+	doc, err := s.Engine.UserLayout(user, "home")
+	if err != nil {
+		return
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(doc), &m) != nil || m["panels"] == nil {
+		return
+	}
+	delete(m, "panels")
+	b, _ := json.Marshal(m)
+	_ = s.Engine.SetUserLayout(user, "home", string(b))
 }

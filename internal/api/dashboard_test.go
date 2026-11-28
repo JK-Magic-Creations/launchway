@@ -82,3 +82,66 @@ func TestDashboardRoundTripAndRoleDefaults(t *testing.T) {
 		t.Errorf("catalog: %d %s", r.status, r.body)
 	}
 }
+
+func TestAStoredLayoutLosesOnlyWhatTheCatalogForgot(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	otto := e.signIn(t, "otto")
+	doc := `{"widgets":[{"id":"needs","size":"m","scope":"mine"},{"id":"gone-widget","size":"s"},{"id":"setup","size":"s"}]}`
+	if err := e.eng.DashboardPut("user", "otto", doc, "otto"); err != nil {
+		t.Fatal(err)
+	}
+	r := otto.do("GET", e.srv.URL+"/api/v1/me/dashboard", "")
+	if !strings.Contains(string(r.body), `"customized":true`) || strings.Contains(string(r.body), "gone-widget") || !strings.Contains(string(r.body), `"id":"setup"`) {
+		t.Fatalf("the rest of the layout should stay: %s", r.body)
+	}
+}
+
+func TestWidgetsWithSettingsAndTheSizeOfADashboard(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	otto := e.signIn(t, "otto")
+	put := func(body string) int { return otto.do("PUT", e.srv.URL+"/api/v1/me/dashboard", body).status }
+	if got := put(`{"widgets":[{"id":"note","size":"m","settings":{"title":"Runbook","text":"See **this**"}},{"id":"note-2","size":"s","settings":{"text":"two","extra":"dropped"}},{"id":"pinned","size":"s","settings":{"href":"/pipelines?result=bad"}}]}`); got != 200 {
+		t.Fatalf("notes and a pinned view: %d", got)
+	}
+	r := otto.do("GET", e.srv.URL+"/api/v1/me/dashboard", "")
+	if strings.Contains(string(r.body), "dropped") || !strings.Contains(string(r.body), "Runbook") {
+		t.Errorf("settings: %s", r.body)
+	}
+	for name, body := range map[string]string{
+		"a second widget that may be once": `{"widgets":[{"id":"needs-2","size":"m"}]}`,
+		"an address elsewhere":             `{"widgets":[{"id":"pinned","size":"s","settings":{"href":"https://example.com"}}]}`,
+		"a setting that is not text":       `{"widgets":[{"id":"note","size":"m","settings":{"text":5}}]}`,
+		"a long note":                      `{"widgets":[{"id":"note","size":"m","settings":{"text":"` + strings.Repeat("x", 4001) + `"}}]}`,
+	} {
+		if got := put(body); got != 400 {
+			t.Errorf("%s: %d", name, got)
+		}
+	}
+	if got := put(`{"widgets":[],"pad":"` + strings.Repeat("x", 70<<10) + `"}`); got != 413 {
+		t.Errorf("an over-long body: %d", got)
+	}
+}
+
+func TestOldHomePanelsBecomeWidgetsOnce(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{})
+	otto := e.signIn(t, "otto")
+	if err := e.eng.SetUserLayout("otto", "home", `{"hidden":["x"],"panels":[{"id":"note:a1","type":"note","title":"Runbook","size":2,"settings":{"text":"hello"}},{"id":"pin:b2","type":"pinned","title":"Bad ones","size":1,"settings":{"href":"/pipelines?result=bad"}},{"id":"c","type":"continue","title":"x","size":3,"settings":{}}]}`); err != nil {
+		t.Fatal(err)
+	}
+	r := otto.do("GET", e.srv.URL+"/api/v1/me/dashboard?role=developer", "")
+	for _, want := range []string{`"id":"note"`, `"id":"pinned"`, "Runbook", "hello", "/pipelines?result=bad", `"customized":true`} {
+		if !strings.Contains(string(r.body), want) {
+			t.Errorf("missing %s: %s", want, r.body)
+		}
+	}
+	if strings.Contains(string(r.body), `"continue"`) {
+		t.Errorf("a panel that is not a widget came along: %s", r.body)
+	}
+	if doc, _ := e.eng.UserLayout("otto", "home"); strings.Contains(doc, "panels") || !strings.Contains(doc, "hidden") {
+		t.Errorf("the old document should lose only its panels: %s", doc)
+	}
+	otto.do("DELETE", e.srv.URL+"/api/v1/me/dashboard", "")
+	if r := otto.do("GET", e.srv.URL+"/api/v1/me/dashboard?role=developer", ""); strings.Contains(string(r.body), `"id":"note"`) {
+		t.Errorf("a reset brought the notes back: %s", r.body)
+	}
+}

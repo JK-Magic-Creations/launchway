@@ -25,14 +25,15 @@ export function useHomeAnswer(scope: WidgetScope): Loaded<HomeAnswer> {
   return useLoad<HomeAnswer>(fn, 10000);
 }
 
-/** Whether a project is one of the person's own places: they may run or administer it. An administrator's are all of them. */
+/** Whether a project is one of the person's own places: they are a member of it at any role, a viewer included. An administrator's are all of them. */
 export function inTeam(me: Me, project: string): boolean {
-  if (me.admin) return true;
-  const r = me.roles?.[project];
-  return r === "operator" || r === "admin";
+  return me.admin || !!me.roles?.[project];
 }
 
 /** Keeps what a scope allows: for "team" only what is in the person's own projects. */
 export function byScope<T>(scope: WidgetScope, me: Me, list: T[], project: (t: T) => string): T[] {
   return scope === "team" ? list.filter((t) => inTeam(me, project(t))) : list;
 }
+
+/** Forgets the shared answers, so the next read asks the server (after the person changed something). */
+export function forgetHome(): void { recent.clear(); }

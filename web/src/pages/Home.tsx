@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Me } from "../api";
-import { dashboardApi, type Catalog, type DashboardLayout, type WidgetDef, type WidgetSize } from "../api/dashboard";
+import { baseId, dashboardApi, settingFields, type Catalog, type DashboardLayout, type WidgetDef, type WidgetSize } from "../api/dashboard";
 import { useMe } from "../auth";
 import { Link } from "../components/ui";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -13,7 +13,9 @@ import { PageHead } from "../kit/layout";
 import { useNow } from "../live";
 import { terms } from "../terms";
 import { useHostedRepos } from "./hostedRepos";
-import { setScope as setScopeOf, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
+import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
+import { flushSave, queueSave } from "./home/saver";
+import { SettingsDialog } from "./home/SettingsDialog";
 import { RENDERERS } from "./home/widgets";
 import "./home/home.css";
 
@@ -51,7 +53,7 @@ type Target = "me" | RoleId;
 export function Home({ me }: { me: Me }) {
   const inst = useInstallation();
   const now = useNow(30000);
-  const role = useMemo(() => dashboardRole(me, inst.approvals.length), [me, inst.approvals.length]);
+  const role = useMemo(() => dashboardRole(me), [me]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [layout, setLayout] = useState<DashboardLayout | null>(null);
   const [customized, setCustomized] = useState(false);
@@ -59,11 +61,11 @@ export function Home({ me }: { me: Me }) {
   const [editing, setEditing] = useState(false);
   const [target, setTarget] = useState<Target>("me");
   const [adding, setAdding] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const [gone, setGone] = useState<Set<string>>(new Set());
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const focusId = useRef<string | null>(null);
-  const [pending, setPending] = useState<DashboardLayout | null>(null);
 
   // The catalog and the person's arrangement; an administrator editing a role's default sees that role's.
   useEffect(() => {
@@ -77,17 +79,21 @@ export function Home({ me }: { me: Me }) {
   }, [role]);
   useEffect(() => { load("me"); }, [load]);
 
-  // Every change is kept for the person (or, for an administrator, for the role) a moment after it is made.
-  const save = useCallback((next: DashboardLayout) => { setLayout(next); setPending(next); }, []);
+  // Every change is kept a moment after it is made, together with where it goes; it is written at once on Done, when
+  // another layout is chosen, on leaving the page and when the tab is closed.
+  const save = useCallback((next: DashboardLayout) => {
+    setLayout(next);
+    queueSave({
+      layout: next, target,
+      run: () => (target === "me" ? dashboardApi.saveMine(role, next).then((d) => setCustomized(d.customized)) : dashboardApi.saveRole(target, next).then(() => setCustomized(true))),
+      failed: () => setError("The change could not be kept. Try again."),
+    });
+  }, [role, target]);
   useEffect(() => {
-    if (!pending) return;
-    const t = window.setTimeout(() => {
-      const p = target === "me" ? dashboardApi.saveMine(role, pending).then((d) => d.customized) : dashboardApi.saveRole(target, pending).then(() => true);
-      p.then((c) => setCustomized(c)).catch(() => setError("The change could not be kept. Try again."));
-      setPending(null);
-    }, 350);
-    return () => window.clearTimeout(t);
-  }, [pending, role, target]);
+    const out = () => flushSave();
+    window.addEventListener("pagehide", out);
+    return () => { window.removeEventListener("pagehide", out); flushSave(); };
+  }, []);
   // After a move or an add the widget keeps (or takes) the focus.
   useEffect(() => {
     if (!focusId.current) return;
@@ -111,15 +117,16 @@ export function Home({ me }: { me: Me }) {
   };
   const reset = async () => {
     try {
+      await flushSave();
       const l = target === "me" ? (await dashboardApi.resetMine(role)).layout : (await dashboardApi.resetRole(target)).layout;
       setLayout(l); setCustomized(false); announce(target === "me" ? "Home is back to the default of your role." : "The default is back to the built-in one.");
     } catch { setError("It could not be reset. Try again."); }
   };
-  const visible = layout.widgets.filter((w) => defs.has(w.id) && RENDERERS[w.id] && (editing || !gone.has(w.id)));
+  const visible = layout.widgets.filter((w) => defs.has(baseId(w.id)) && RENDERERS[baseId(w.id)] && (editing || !gone.has(w.id)));
   const needsNow = inst.approvals.length;
   const sentence = needsNow > 0 ? (needsNow === 1 ? "One thing waits for your decision." : `${needsNow} things wait for your decision.`) : "Here is what needs you, and what is on its way.";
   const done = (
-    <button type="button" className="btn btn-primary" onClick={() => { setEditing(false); setTarget("me"); if (target !== "me") load("me"); }}>Done</button>
+    <button type="button" className="btn btn-primary" onClick={() => { flushSave(); setEditing(false); setTarget("me"); if (target !== "me") load("me"); }}>Done</button>
   );
 
   return (
@@ -135,7 +142,7 @@ export function Home({ me }: { me: Me }) {
           <div className="hbar-a">
             {me.admin && (
               <label className="hbar-sel">Arranging
-                <select value={target} onChange={(e) => { const t = e.target.value as Target; setPending(null); setLayout(null); setTarget(t); load(t); }}>
+                <select value={target} onChange={(e) => { const t = e.target.value as Target; flushSave(); setLayout(null); setTarget(t); load(t); }}>
                   <option value="me">My Home</option>
                   {catalog.roles.map((r) => <option key={r.id} value={r.id}>The default of {r.title}</option>)}
                 </select>
@@ -150,7 +157,7 @@ export function Home({ me }: { me: Me }) {
       {visible.length === 0 && <p className="wempty">{editing ? "Nothing is here. Add a widget." : "Nothing is on your Home. Choose Customize to add widgets."}</p>}
       <div className="hgrid">
         {visible.map((item) => {
-          const def = defs.get(item.id) as WidgetDef;
+          const def = defs.get(baseId(item.id)) as WidgetDef;
           const size = def.sizes.includes(item.size) ? item.size : def.sizes[0];
           const title = terms().say(def.title);
           return (
@@ -176,13 +183,14 @@ export function Home({ me }: { me: Me }) {
                   <div role="group" aria-label={`Size of ${title}`} className="wsizes">
                     {def.sizes.map((s) => <button key={s} type="button" className="btn btn-sm" aria-pressed={size === s} aria-label={`${SIZE_WORD[s]}: ${title}`} title={SIZE_WORD[s]} onClick={() => save(resize(layout, item.id, s))}>{s.toUpperCase()}</button>)}
                   </div>
+                  {settingFields(def).length > 0 && <button type="button" className="btn btn-sm" aria-label={`Edit ${title}`} onClick={() => setEditId(item.id)}><Icon name="edit" size="s" /></button>}
                   <button type="button" className="btn btn-sm" aria-label={`Move ${title} earlier`} onClick={() => move(item.id, -1, true)}>↑</button>
                   <button type="button" className="btn btn-sm" aria-label={`Move ${title} later`} onClick={() => move(item.id, 1, true)}>↓</button>
                   <button type="button" className="btn btn-sm" aria-label={`Remove ${title}`} onClick={() => { save(remove(layout, item.id)); announce(`${title} removed.`); }}><Icon name="x" size="s" /></button>
                 </div>
               )}
               <ErrorBoundary name={`The ${title.toLowerCase()} widget`} resetKey={item.id}>
-                {RENDERERS[item.id]({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g) })}
+                {RENDERERS[baseId(item.id)]({ def, item: { ...item, size }, me, now, onScope: (s) => save(setScopeOf(layout, item.id, s)), onUnavailable: (g) => unavailable(item.id, g) })}
               </ErrorBoundary>
               {editing && gone.has(item.id) && <p className="wmuted wgone">Nothing to show for you now, so this is hidden when you are done.</p>}
             </section>
@@ -190,6 +198,11 @@ export function Home({ me }: { me: Me }) {
         })}
       </div>
 
+      {editId && (() => {
+        const it = layout.widgets.find((w) => w.id === editId);
+        const d = it && defs.get(baseId(it.id));
+        return it && d ? <SettingsDialog def={d} item={it} projects={inst.projects} onClose={() => setEditId(null)} onSave={(st) => { save(setSettings(layout, it.id, st)); setEditId(null); }} /> : null;
+      })()}
       {adding && (
         <Dialog label="Add a widget" onClose={() => setAdding(false)} className="hcat">
           <div className="sh-h"><h2>Add a widget</h2><div className="r"><button type="button" className="iconbtn" onClick={() => setAdding(false)} aria-label="Close"><Icon name="x" /></button></div></div>
@@ -197,7 +210,7 @@ export function Home({ me }: { me: Me }) {
             {notOnLayout(layout, catalog.widgets).map((d) => (
               <li key={d.id}>
                 <div><b>{terms().say(d.title)}</b><div className="wmuted">{terms().say(d.description)}</div></div>
-                <button type="button" className="btn btn-primary btn-sm" aria-label={`Add ${terms().say(d.title)}`} onClick={() => { const next = add(layout, d, catalog.max_widgets); save(next); announce(`${terms().say(d.title)} added.`); setAdding(false); }}>Add</button>
+                <button type="button" className="btn btn-primary btn-sm" aria-label={`Add ${terms().say(d.title)}`} onClick={() => { const next = add(layout, d, catalog.max_widgets); save(next); announce(`${terms().say(d.title)} added.`); setAdding(false); if (settingFields(d).length > 0) setEditId(next.widgets[next.widgets.length - 1].id); }}>Add</button>
               </li>
             ))}
             {notOnLayout(layout, catalog.widgets).length === 0 && <li className="wmuted">Every widget is already on your Home.</li>}

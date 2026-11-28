@@ -545,7 +545,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `dashboard.role.reset` | `DELETE /api/v1/dashboards/roles/{role}`: Puts a role's default dashboard back to the built-in one |
 | `prefs.dashboard.set` | `PUT /api/v1/me/dashboard`: Saves the caller's own arrangement of the Home widgets; it follows them across devices and never changes what others see |
 | `prefs.dashboard.reset` | `DELETE /api/v1/me/dashboard`: Takes the caller back to the default of their role |
-| `prefs.layout.set` | `PUT /api/v1/me/layouts/{page}`: Saves the caller's own arrangement of a page; it follows them across devices and never changes what others see |
+| `prefs.layout.set` | `PUT /api/v1/me/layouts/{page}`: Saves the caller's own arrangement of a page (Home widgets are kept by `prefs.dashboard.set`); it follows them across devices and never changes what others see |
 | `prefs.layout.reset` | `DELETE /api/v1/me/layouts/{page}`: Resets the caller's own arrangement of a page to the shared default |
 | `prefs.layout.reset_all` | `DELETE /api/v1/me/layouts`: Resets all of the caller's own arrangements (favorites stay) |
 | `prefs.favorite` | `POST /api/v1/me/favorites`: Adds or removes a favorite for the caller |

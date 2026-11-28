@@ -13,7 +13,8 @@ const def = (id: string, title: string, sizes: WidgetDef["sizes"], scopes: Widge
 const CATALOG: Catalog = {
   max_widgets: 24, roles: [{ id: "approver", title: "Approver" }, { id: "developer", title: "Developer" }],
   widgets: [def("needs", "Needs you", ["m", "l"], ["mine", "team", "all"]), def("clearances", "{Clearances} waiting on me", ["s", "m"]), def("failed", "Failed {runs}", ["s", "m"], ["mine", "team", "all"]),
-    def("activity", "Recent activity", ["m", "l"], ["mine", "team", "all"]), def("setup", "Finish setting up", ["s", "m"])],
+    def("activity", "Recent activity", ["m", "l"], ["mine", "team", "all"]), def("setup", "Finish setting up", ["s", "m"]),
+    { ...def("note", "Note", ["s", "m", "l"]), view: "text", multiple: true, settings: { type: "object", properties: { title: { type: "string", title: "Title", format: "line", maxLength: 80 }, text: { type: "string", title: "Text", format: "textarea", maxLength: 4000 } } } }],
 };
 const DEFAULT: DashboardLayout = { widgets: [{ id: "needs", size: "m", scope: "mine" }, { id: "clearances", size: "s" }, { id: "failed", size: "s", scope: "mine" }] };
 
@@ -92,6 +93,41 @@ describe("Home as a grid of widgets", () => {
     await user.click(screen.getByRole("button", { name: "Reset to my role's default" }));
     await waitFor(() => expect(titles()).toEqual(["Needs you", "Clearances waiting on me", "Failed Sorties"]));
     expect(calls.some((c) => c.method === "DELETE")).toBe(true);
+  });
+
+  it("writes the last change at once when Done is pressed, to the layout it was made on", async () => {
+    const user = userEvent.setup();
+    render(<Home me={me({ admin: false })} />);
+    await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+    await user.click(screen.getByRole("button", { name: /Customize/ }));
+    await user.click(screen.getByRole("button", { name: "Remove Failed Sorties" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(saved().at(-1)?.body).toMatchObject({ widgets: [{ id: "needs" }, { id: "clearances" }] });
+    expect(saved().filter((c) => c.path.includes("/dashboards/roles"))).toHaveLength(0);
+  });
+
+  it("snoozes and sets aside an entry of Needs you, for the person alone", async () => {
+    const user = userEvent.setup();
+    render(<Home me={me({ admin: false })} />);
+    const needs = (await screen.findByRole("heading", { level: 2, name: /Needs you/ })).closest("section") as HTMLElement;
+    await user.click(await within(needs).findByRole("button", { name: "Snooze a day" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/attention/dismiss" && JSON.stringify(c.body) === JSON.stringify({ key: "failed:run_7", snooze_hours: 24 }))).toBe(true));
+    await user.click(within(needs).getByRole("button", { name: "Set aside" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/attention/dismiss" && (c.body as { snooze_hours: number }).snooze_hours === 0)).toBe(true));
+  });
+
+  it("adds a note, edits its text and keeps it with its settings", async () => {
+    const user = userEvent.setup();
+    render(<Home me={me({ admin: false })} />);
+    await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+    await user.click(screen.getByRole("button", { name: /Customize/ }));
+    await user.click(screen.getByRole("button", { name: /Add widget/ }));
+    await user.click(within(screen.getByRole("dialog", { name: "Add a widget" })).getByRole("button", { name: "Add Note" }));
+    const edit = screen.getByRole("dialog", { name: "Edit Note" });
+    await user.type(within(edit).getByLabelText("Text"), "Runbook: **call Ana**");
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("call Ana")).toBeInTheDocument();
+    await waitFor(() => expect(saved().at(-1)?.body).toMatchObject({ widgets: [{ id: "needs" }, { id: "clearances" }, { id: "failed" }, { id: "note", settings: { text: "Runbook: **call Ana**" } }] }));
   });
 
   it("lets an administrator arrange the default of a role the same way", async () => {

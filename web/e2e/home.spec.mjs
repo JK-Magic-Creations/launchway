@@ -21,7 +21,7 @@ const PEOPLE = {
   administrator: null,
   developer: { admin: false, groups: [], runners: true, roles: { "shop-api": "operator", "shop-web": "operator" } },
   "team-lead": { admin: false, groups: ["platform-leads"], runners: true, roles: { "shop-api": "operator" } },
-  approver: { admin: false, groups: [], runners: false, roles: { "shop-api": "viewer", "shop-web": "viewer" } },
+  approver: { admin: false, groups: ["release-approvers"], runners: false, roles: { "shop-api": "viewer", "shop-web": "viewer" } },
 };
 async function open(path = "/", { role = "administrator", width = 1440, height = 900 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", bypassCSP: true });
