@@ -614,10 +614,47 @@ covers the new columns (`schemaMarkersParity2`).
 Migrations 40 to 52 are all real: the artifacts (40), Switches (41), the event log (42), review depth (43), the
 Test report (44), policies (45), releases (46), the software graph (47), configuration as code (48), fleets (49),
 work tracking (50), organizing (51) and the wall between Organizations (52). The numbers were held by empty stand-ins while
-the branches waited to merge; none remains. Migration 53 brought inspect requests and 54 what each step attempt used. The next branch takes 55. A database that has recorded a number can never
+the branches waited to merge; none remains in the source (but see the next section: databases that recorded them are repaired). Migration 53 brought inspect requests and 54 what each step attempt used. The next branch takes 55. A database that has recorded a number can never
 receive a held number later, because a migration is never slipped in behind a recorded version.
 
 A new table also needs a line in the artifacts (registry) of tables and an owner: see
 [every table has an owner](the-wall.md). Changing a key from "the name alone" to "base_id first"
 is the one change that cannot be additive; the wall does it as a separate, deliberate step when
 several Organizations are turned on, not in a migration.
+
+## Never land a stand-in; reserve numbers in this document
+
+An empty migration that holds a number for a branch that has not merged is a trap. A database
+started by any image that contains it records the number as applied. When the real migration later
+takes the number, a database that recorded the empty one never runs it, because a migration is never
+slipped in behind a recorded version. That is what happened with 28 and 57: the build deployed as
+candidate 5 (commit 8de9d372, schema 62) recorded both empty, in sandbox, dev and production, and the
+newer build refused to start with "schema 57 (connection to an outside Git host): missing tables
+outside_flights, outside_comments ...".
+
+The rules:
+
+- Never put an empty migration, or one that only has comments, on a branch that builds images, and
+  never on main. `TestEachSchemaFrom17HoldsItsRealMigration` fails for any empty number except those
+  in `reservedEmptyMigrations` (`schema28.go`), which is only 28, because every release recorded it.
+- Reserve a number by writing it in this document (a line naming the branch and the number), not in
+  code. Take the next free number only when the branch merges, and renumber if another branch
+  merged first. A branch that needs the numbers after a reserved one waits for the merge or is
+  renumbered; it does not hold the gap with an empty migration.
+- Every migration that creates a table or column lists it in a schema marker (`schemaMarkers`), so
+  the startup check can tell when it was skipped.
+
+How a database that already recorded a stand-in is repaired (`schema_repair.go`): on every start,
+after the migrations and before the schema check, the server looks at each schema from 28 up whose
+marked tables or columns are missing from a database that records it. For each, it applies that
+migration's own statements again, safely: CREATE TABLE and CREATE INDEX get IF NOT EXISTS, ADD COLUMN
+runs only when the column is missing (checked in the catalog, since SQLite has no ADD COLUMN IF NOT
+EXISTS), DROP statements are skipped, and statements that write rows (backfills) run only when every
+table the migration creates was missing, so rows already there are never written twice. Nothing is
+dropped or rewritten. It is one transaction (under the migration advisory lock on PostgreSQL), each
+repair is logged ("repaired a migration that an earlier build recorded without running it", with
+what it created), and the schemas repaired are recorded in `meta` under `standin_repaired`. If it
+cannot repair a schema, the log says "could not repair", and the schema check names what is missing
+and says how the repair works. The tests are in `schema_repair_test.go`: a database built the way
+candidate 5 left it, on SQLite and PostgreSQL, a whole database (nothing is repaired), a stand-in with
+a backfill (52), and each schema from 29 up held empty in turn.

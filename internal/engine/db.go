@@ -79,7 +79,7 @@ func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx,
 		d.Close()
 		return nil, info, err
 	}
-	if err := checkSchemaMarkers(d, info.Database, log); err != nil {
+	if err := repairAndCheck(d, info.Database, log); err != nil {
 		d.Close()
 		return nil, info, err
 	}

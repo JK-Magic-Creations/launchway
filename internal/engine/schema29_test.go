@@ -9,7 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
-// A database of schema 27 (before variables at levels; 28 is held for another
+// A database of schema 27 (before variables at levels; 28 is reserved empty for good, another
 // branch) is migrated to 29 with the startup guard on: its runs carry on, the
 // three tables are there and empty, and what is written to them stays. Going
 // back, a build of schema 27 starts against the database of 29 (the migration

@@ -49,7 +49,7 @@ func checkMarkers(t *testing.T, e *Engine, n int) {
 	}
 }
 
-// Every number from 17 to 32 (28 is held for an unmerged branch) holds its real migration, once: none is empty,
+// Every number from 17 to 32 (28 is reserved empty for good) holds its real migration, once: none is empty,
 // each is additive, and what each brings is written by that migration and
 // no other (a placeholder where a real migration belongs, a real migration
 // repeated, or two numbers swapped, fails here). Applied one at a time to a
@@ -133,9 +133,16 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 	}
 	// No number after 16 is a placeholder, whatever it brings.
 	for i := schemaPolicy; i < len(migrations); i++ {
-		if strings.TrimSpace(migrations[i].sql) == "" && i+1 != schemaStandIn28 { // 28 is held for an unmerged branch (schema28.go)
-			t.Errorf("migration %d is empty", i+1)
+		if _, reserved := reservedEmptyMigrations[i+1]; !reserved && migrationIsEmpty(migrations[i].sql) {
+			t.Errorf("migration %d is an empty stand-in; stand-ins must never be merged (docs/development/migrations.md): "+
+				"reserve the number in the document and land the real migration", i+1)
 		}
+		if _, reserved := reservedEmptyMigrations[i+1]; reserved && !migrationIsEmpty(migrations[i].sql) {
+			t.Errorf("migration %d is listed as reserved empty but has statements; remove it from reservedEmptyMigrations", i+1)
+		}
+	}
+	if len(reservedEmptyMigrations) != 1 {
+		t.Errorf("reservedEmptyMigrations is %v: only 28, which released builds recorded, may be empty", reservedEmptyMigrations)
 	}
 
 	// Applied one at a time, each brings its own and nothing of the next.
@@ -319,4 +326,15 @@ func TestUpgradeFromTheIntegrationSchemaAndBack(t *testing.T) {
 			want(t, statuses(t, fwd, chosen), "run", "succeeded")
 		})
 	}
+}
+
+// migrationIsEmpty reports whether a migration has no statement: nothing, or
+// only comments and blank lines.
+func migrationIsEmpty(sql string) bool {
+	for _, line := range strings.Split(sql, "\n") {
+		if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "--") {
+			return false
+		}
+	}
+	return true
 }
