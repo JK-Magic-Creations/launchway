@@ -51,11 +51,11 @@ type Delivered struct {
 	Drift         []appconfig.Drift `json:"drift,omitempty"`
 }
 
-func placeOf(d store.ConfigDelivery) Place {
+func placeOf(d store.AppConfigDelivery) Place {
 	return Place{Project: d.Project, Service: d.Service, Environment: d.Environment, Zone: d.Zone}
 }
 
-func deliveredOf(d store.ConfigDelivery) (Delivered, error) {
+func deliveredOf(d store.AppConfigDelivery) (Delivered, error) {
 	out := Delivered{Place: placeOf(d), State: d.State, Result: d.Result, Hash: d.Hash, DeliveredHash: d.DeliveredHash, DeliveredAt: d.DeliveredAt, ObservedAt: d.ObservedAt}
 	if err := json.Unmarshal([]byte(d.Spec), &out.Spec); err != nil {
 		return out, err
@@ -125,7 +125,7 @@ func (s *Service) put(ctx context.Context, p Place, spec DeliverySpec, target st
 	if spec.Runtime != RuntimeKubernetes {
 		target = "" // no runner delivers to a machine or a function yet
 	}
-	return s.d.Store.PutDelivery(s.sc(), store.ConfigDelivery{Project: p.Project, Service: p.Service, Environment: p.Environment, Zone: p.Zone,
+	return s.d.Store.PutDelivery(s.sc(), store.AppConfigDelivery{Project: p.Project, Service: p.Service, Environment: p.Environment, Zone: p.Zone,
 		Runtime: spec.Runtime, Target: target, Spec: string(sb), Desired: string(desired), Hash: appconfig.Hash(texts), UpdatedAt: s.now()})
 }
 

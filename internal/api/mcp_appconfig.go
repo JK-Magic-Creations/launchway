@@ -1,6 +1,6 @@
 package api
 
-// The MCP tools for application configuration (schema 80). Each calls the
+// The MCP tools for application configuration (schema 81). Each calls the
 // same routes as the API, so the answer for a caller is the API's: the same
 // permissions, the same safeguards (a reason, an approval in a protected
 // environment, never for a retreat), the same audit. No tool makes, rotates or

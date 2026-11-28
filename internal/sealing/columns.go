@@ -15,6 +15,10 @@ type Column struct {
 	Table, Column string
 	// Key is the column that identifies the row (the row's binding).
 	Key string
+	// BaseCol is the column that says which Organization owns the row ("" for a table that is not an Organization's):
+	// the Organization is bound into what is sealed, so that a value cannot be moved to another Organization's row,
+	// and the passes that walk the registry read it with the key (the same key may exist in two Organizations).
+	BaseCol string
 	// Where limits the rows (an SQL condition on this table), or "".
 	Where   string
 	Purpose string
@@ -29,8 +33,50 @@ type Column struct {
 	legacy func(ctx context.Context, s *Service, stored string) ([]byte, error)
 }
 
-func (c Column) binding(row string) keyring.Binding {
-	return keyring.Binding{Purpose: c.Purpose, Table: c.Table, Column: c.Column, Row: row}
+func (c Column) binding(row string) keyring.Binding { return c.bindingIn("", row) }
+
+// bindingIn is the binding of a row of an Organization: org is "" for the default Organization (so that everything
+// sealed before Organizations existed still opens) and the Organization's id for any other.
+func (c Column) bindingIn(org, row string) keyring.Binding {
+	return keyring.Binding{Purpose: c.Purpose, Org: org, Table: c.Table, Column: c.Column, Row: row}
+}
+
+// inBase is the condition and argument that confine a query on the column's table to one Organization's rows ("" for
+// a table that is not an Organization's: no condition).
+func (c Column) inBase(base string) (string, []any) {
+	if base == "" || c.BaseCol == "" {
+		return "", nil
+	}
+	return " AND " + c.BaseCol + " = ?", []any{base}
+}
+
+// eachBase runs fn for the column once, or for a column of an Organization table once for each Organization (whatever its
+// status), with handles that see only that Organization's rows. A database from before Organizations has one.
+func (s *Service) eachBase(ctx context.Context, c Column, fn func(base string, db, kdb keyring.DB) error) error {
+	if c.BaseCol == "" {
+		return fn("", s.db, s.kdb)
+	}
+	ids, err := s.db.BaseIDs(ctx)
+	if err != nil {
+		return fn("", s.db, s.kdb)
+	}
+	for _, id := range ids {
+		if err := s.db.InBase(ctx, id, func(q keyring.DB) error { return fn(id, q, lockedQ{q, s.db.WriteLock}) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// defaultBase is the id of the default Organization (store.DefaultBaseID); this package imports no store.
+const defaultBase = "bs_default"
+
+// orgOf is the org slot of a binding for the Organization a row's base_id names.
+func orgOf(base string) string {
+	if base == defaultBase {
+		return ""
+	}
+	return base
 }
 
 func (c Column) legacyOpen(ctx context.Context, s *Service, stored string) ([]byte, error) {
@@ -81,7 +127,7 @@ var (
 		Why:     "the address a webhook delivers to: chat services' incoming webhooks carry their token in the path",
 	}
 	totpColumn = Column{
-		Table: "local_accounts", Column: "totp_secret", Key: "username", Purpose: keyring.PurposeSecrets,
+		Table: "local_accounts", Column: "totp_secret", Key: "username", BaseCol: "base_id", Purpose: keyring.PurposeSecrets,
 		Writers: []string{"internal/store/identity.go"},
 		Why:     "the authenticator (TOTP) secrets of built-in accounts: with one, a code can be made for that person",
 	}
@@ -96,7 +142,7 @@ var (
 		Why:     "the credentials of the queue, stream or bucket that feeds an event source",
 	}
 	cmdbConnectionColumn = Column{
-		Table: "cmdb_connection", Column: "config_sealed", Key: "base_id", Purpose: keyring.PurposeSecrets,
+		Table: "cmdb_connection", Column: "config_sealed", Key: "base_id", BaseCol: "base_id", Purpose: keyring.PurposeSecrets,
 		Writers: []string{"internal/store/inventory_connection.go"},
 		Why:     "the credentials of the connection to a CMDB: with them the inventory and the change records of the organization could be read and changed",
 	}
@@ -303,9 +349,19 @@ func (b *Box) Seal(ctx context.Context, row string, plain []byte) (string, error
 	return b.s.keys.Seal(ctx, b.c.binding(row), plain)
 }
 
+// SealIn is Seal for a row of an Organization (org as in a keyring Binding: "" is the default one).
+func (b *Box) SealIn(ctx context.Context, org, row string, plain []byte) (string, error) {
+	return b.s.keys.Seal(ctx, b.c.bindingIn(org, row), plain)
+}
+
 // Open opens a stored value of that row.
 func (b *Box) Open(ctx context.Context, row, stored string) ([]byte, error) {
-	return b.s.openStored(ctx, b.c, row, stored)
+	return b.s.openStored(ctx, b.c, "", row, stored)
+}
+
+// OpenIn is Open for a row of an Organization.
+func (b *Box) OpenIn(ctx context.Context, org, row, stored string) ([]byte, error) {
+	return b.s.openStored(ctx, b.c, org, row, stored)
 }
 
 // SealRow is Seal for callers that have no context to give (the engine's
@@ -318,4 +374,14 @@ func (b *Box) SealRow(row string, plain []byte) (string, error) {
 // OpenRow is Open under the same rule.
 func (b *Box) OpenRow(row, stored string) ([]byte, error) {
 	return b.Open(context.Background(), row, stored)
+}
+
+// SealRowIn is SealIn under the same rule as SealRow.
+func (b *Box) SealRowIn(org, row string, plain []byte) (string, error) {
+	return b.SealIn(context.Background(), org, row, plain)
+}
+
+// OpenRowIn is OpenIn under the same rule.
+func (b *Box) OpenRowIn(org, row, stored string) ([]byte, error) {
+	return b.OpenIn(context.Background(), org, row, stored)
 }

@@ -12,6 +12,12 @@ import (
 // out if it cannot be read.
 func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"version": s.Version}
+	if s.baseScope(r) != s.Engine.LiveScope() {
+		// The installation's own details (its schema, which servers are connected, who administers it) are not an
+		// Organization's to see.
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if schema, err := s.Engine.Schema(ctx); err == nil {

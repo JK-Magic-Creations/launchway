@@ -89,6 +89,23 @@ func New(d Deps) *Service {
 	return &Service{d: d}
 }
 
+// In returns the service acting in another Organization's Base: every read and
+// write goes through that scope, and nothing of it is another's.
+func (s *Service) In(sc store.Scope) *Service {
+	c := *s
+	c.d.Scope = func() store.Scope { return sc }
+	return &c
+}
+
+// WithoutToggles returns the service without the toggle source: for an
+// Organization whose toggles are not kept per Organization yet, so that only its
+// own live settings are served.
+func (s *Service) WithoutToggles() *Service {
+	c := *s
+	c.d.Toggles = nil
+	return &c
+}
+
 func (s *Service) now() int64      { return s.d.Now().UnixMilli() }
 func (s *Service) sc() store.Scope { return s.d.Scope() }
 
@@ -132,7 +149,7 @@ func (p Place) check(needEnv bool) error {
 
 // ---- definitions ----
 
-func defOf(c store.ConfigDef) (appconfig.Def, error) {
+func defOf(c store.AppConfigDef) (appconfig.Def, error) {
 	d := appconfig.Def{Name: c.Name, Type: appconfig.Type(c.Type), Mode: appconfig.Mode(c.Mode), Description: c.Description}
 	if c.Rules != "" {
 		if err := json.Unmarshal([]byte(c.Rules), &d.Rules); err != nil {
@@ -186,12 +203,12 @@ func (s *Service) Define(ctx context.Context, who Actor, p Place, d appconfig.De
 		safe = string(b)
 	}
 	now := s.now()
-	v, err := s.d.Store.PutDef(s.sc(), store.ConfigDef{Project: p.Project, Service: p.Service, Name: d.Name, Type: string(d.Type), Mode: string(d.Mode),
+	v, err := s.d.Store.PutDef(s.sc(), store.AppConfigDef{Project: p.Project, Service: p.Service, Name: d.Name, Type: string(d.Type), Mode: string(d.Mode),
 		Description: d.Description, Rules: string(rules), Safe: safe, UpdatedAt: now, UpdatedBy: who.User})
 	if err != nil {
 		return nil, err
 	}
-	_, err = s.d.Store.AddChange(s.sc(), store.ConfigChange{At: now, Project: p.Project, Service: p.Service, Name: d.Name, Action: ActionDefine, Actor: who.User, Reason: reason,
+	_, err = s.d.Store.AddChange(s.sc(), store.AppConfigChange{At: now, Project: p.Project, Service: p.Service, Name: d.Name, Action: ActionDefine, Actor: who.User, Reason: reason,
 		Via: who.Via, Status: StatusApplied, New: string(rules), DecidedBy: who.User, DecidedAt: now, Version: v, Approvals: "{}"})
 	if err != nil {
 		return nil, err
@@ -254,7 +271,7 @@ func (s *Service) Undefine(ctx context.Context, who Actor, p Place, name, reason
 		return err
 	}
 	now := s.now()
-	if _, err := s.d.Store.AddChange(s.sc(), store.ConfigChange{At: now, Project: p.Project, Service: p.Service, Name: name, Action: ActionUndefine, Actor: who.User,
+	if _, err := s.d.Store.AddChange(s.sc(), store.AppConfigChange{At: now, Project: p.Project, Service: p.Service, Name: name, Action: ActionUndefine, Actor: who.User,
 		Reason: reason, Via: who.Via, Status: StatusApplied, DecidedBy: who.User, DecidedAt: now, Approvals: "{}"}); err != nil {
 		return err
 	}
@@ -324,7 +341,7 @@ type Change struct {
 	ChangeRef   string         `json:"change_record,omitempty"`
 }
 
-func changeOf(c store.ConfigChange) Change {
+func changeOf(c store.AppConfigChange) Change {
 	out := Change{ID: c.ID, At: c.At, Project: c.Project, Service: c.Service, Environment: c.Environment, Zone: c.Zone, Name: c.Name, Action: c.Action,
 		Actor: c.Actor, Reason: c.Reason, Via: c.Via, Status: c.Status, Retreat: c.Retreat, DecidedBy: c.DecidedBy, DecidedAt: c.DecidedAt, Version: c.Version, ChangeRef: c.ChangeRef}
 	if c.Old != "" {
@@ -338,7 +355,7 @@ func changeOf(c store.ConfigChange) Change {
 }
 
 // owner is kept in the change's service column: empty is the Repository's.
-func ownerOf(service string, c store.ConfigChange) string {
+func ownerOf(service string, c store.AppConfigChange) string {
 	if c.Service == "" {
 		return appconfig.OwnerRepository
 	}

@@ -64,11 +64,11 @@ func serviceOf(p Place, owner string) (string, error) {
 	return "", invalid("owner is application or repository")
 }
 
-func (s *Service) layerSet(p Place, name string) ([]store.ConfigLayer, error) {
+func (s *Service) layerSet(p Place, name string) ([]store.AppConfigLayer, error) {
 	return s.d.Store.Layers(s.sc(), p.Project, p.Service, name)
 }
 
-func toLayers(ls []store.ConfigLayer) []appconfig.Layer {
+func toLayers(ls []store.AppConfigLayer) []appconfig.Layer {
 	out := make([]appconfig.Layer, 0, len(ls))
 	for _, l := range ls {
 		var v any
@@ -83,8 +83,8 @@ func toLayers(ls []store.ConfigLayer) []appconfig.Layer {
 }
 
 // proposeLayers returns the layers as they would be after the change.
-func proposeLayers(cur []store.ConfigLayer, key store.ConfigLayer, unset bool) []store.ConfigLayer {
-	var out []store.ConfigLayer
+func proposeLayers(cur []store.AppConfigLayer, key store.AppConfigLayer, unset bool) []store.AppConfigLayer {
+	var out []store.AppConfigLayer
 	for _, l := range cur {
 		if l.Service == key.Service && l.Environment == key.Environment && l.Zone == key.Zone {
 			continue
@@ -98,7 +98,7 @@ func proposeLayers(cur []store.ConfigLayer, key store.ConfigLayer, unset bool) [
 }
 
 // lastApplied returns the most recent applied change on exactly this layer.
-func (s *Service) lastApplied(project, service, env, zone, name string) (*store.ConfigChange, error) {
+func (s *Service) lastApplied(project, service, env, zone, name string) (*store.AppConfigChange, error) {
 	cs, err := s.d.Store.Changes(s.sc(), store.ChangeFilter{Project: project, Service: service, Environment: env, Name: name, Status: StatusApplied, Limit: 50})
 	if err != nil {
 		return nil, err
@@ -137,7 +137,7 @@ func (s *Service) Set(ctx context.Context, who Actor, in SetInput) (*Outcome, er
 	if len(in.Reason) > 1000 {
 		return nil, invalid("a reason is at most 1000 characters")
 	}
-	key := store.ConfigLayer{Project: in.Project, Service: svc, Name: in.Name, Environment: in.Environment, Zone: in.Zone, UpdatedBy: who.User, UpdatedAt: s.now()}
+	key := store.AppConfigLayer{Project: in.Project, Service: svc, Name: in.Name, Environment: in.Environment, Zone: in.Zone, UpdatedBy: who.User, UpdatedAt: s.now()}
 	if !in.Unset {
 		v, err := def.Value(in.Value)
 		if err != nil {
@@ -153,7 +153,7 @@ func (s *Service) Set(ctx context.Context, who Actor, in SetInput) (*Outcome, er
 	if err := appconfig.CheckLayers(toLayers(next)); err != nil {
 		return nil, conflict("%v", err)
 	}
-	var old *store.ConfigLayer
+	var old *store.AppConfigLayer
 	for i := range cur {
 		if cur[i].Service == svc && cur[i].Environment == in.Environment && cur[i].Zone == in.Zone {
 			old = &cur[i]
@@ -176,7 +176,7 @@ func (s *Service) Set(ctx context.Context, who Actor, in SetInput) (*Outcome, er
 	if !retreat && strings.TrimSpace(in.Reason) == "" {
 		return nil, fmt.Errorf("%w: say why", engine.ErrInvalid)
 	}
-	ch := store.ConfigChange{At: s.now(), Project: in.Project, Service: svc, Environment: in.Environment, Zone: in.Zone, Name: in.Name, Action: ActionSet,
+	ch := store.AppConfigChange{At: s.now(), Project: in.Project, Service: svc, Environment: in.Environment, Zone: in.Zone, Name: in.Name, Action: ActionSet,
 		Actor: who.User, Reason: in.Reason, Via: who.Via, Retreat: retreat, Approvals: "{}"}
 	if in.Unset {
 		ch.Action = ActionUnset
@@ -209,7 +209,7 @@ func jsonAny(s string) any {
 // isRetreat reports whether the new value is the declared safe value or the
 // one the layer had before its last change (or, for an unset, no value when
 // the layer was only just made).
-func (s *Service) isRetreat(in SetInput, def *appconfig.Def, svc string, old *store.ConfigLayer, key store.ConfigLayer) (bool, error) {
+func (s *Service) isRetreat(in SetInput, def *appconfig.Def, svc string, old *store.AppConfigLayer, key store.AppConfigLayer) (bool, error) {
 	if old == nil {
 		return false, nil
 	}
@@ -227,7 +227,7 @@ func (s *Service) isRetreat(in SetInput, def *appconfig.Def, svc string, old *st
 }
 
 // apply writes a change that is allowed and tells the change records.
-func (s *Service) apply(ctx context.Context, ch store.ConfigChange, key store.ConfigLayer, unset, prot bool, complete int64, who Actor) (*Outcome, error) {
+func (s *Service) apply(ctx context.Context, ch store.AppConfigChange, key store.AppConfigLayer, unset, prot bool, complete int64, who Actor) (*Outcome, error) {
 	ch.Status, ch.DecidedBy, ch.DecidedAt = StatusApplied, who.User, s.now()
 	if prot && s.d.Recorder != nil {
 		ref, err := s.d.Recorder(ctx, ChangeInfo{Project: ch.Project, Service: ch.Service, Environment: ch.Environment, Zone: ch.Zone, Name: ch.Name,
@@ -255,7 +255,7 @@ func (s *Service) apply(ctx context.Context, ch store.ConfigChange, key store.Co
 	return &Outcome{Change: &c}, nil
 }
 
-func (s *Service) mayDecide(ch *store.ConfigChange, user string, groups []string) error {
+func (s *Service) mayDecide(ch *store.AppConfigChange, user string, groups []string) error {
 	if ch.Status != StatusPending {
 		return conflict("the change is %s, not waiting", ch.Status)
 	}
@@ -268,7 +268,7 @@ func (s *Service) mayDecide(ch *store.ConfigChange, user string, groups []string
 	return nil
 }
 
-func (s *Service) waiting(project string, id int64) (*store.ConfigChange, error) {
+func (s *Service) waiting(project string, id int64) (*store.AppConfigChange, error) {
 	c, err := s.d.Store.Change(s.sc(), id)
 	if err != nil || c.Project != project {
 		return nil, fmt.Errorf("%w: no such change", engine.ErrNotFound)
@@ -308,7 +308,7 @@ func (s *Service) Approve(ctx context.Context, who Actor, project string, id int
 	if err != nil {
 		return nil, err
 	}
-	key := store.ConfigLayer{Project: ch.Project, Service: ch.Service, Name: ch.Name, Environment: in.Environment, Zone: in.Zone, Value: ch.New, UpdatedBy: ch.Actor, UpdatedAt: s.now()}
+	key := store.AppConfigLayer{Project: ch.Project, Service: ch.Service, Name: ch.Name, Environment: in.Environment, Zone: in.Zone, Value: ch.New, UpdatedBy: ch.Actor, UpdatedAt: s.now()}
 	unset := ch.Action == ActionUnset
 	if err := appconfig.CheckLayers(toLayers(proposeLayers(cur, key, unset))); err != nil {
 		return nil, conflict("%v", err)
@@ -351,7 +351,7 @@ func (s *Service) Withdraw(ctx context.Context, who Actor, project string, id in
 	return s.finish(ch, StatusWithdrawn, who.User, "")
 }
 
-func (s *Service) finish(ch *store.ConfigChange, status, by, comment string) (*Change, error) {
+func (s *Service) finish(ch *store.AppConfigChange, status, by, comment string) (*Change, error) {
 	if err := s.d.Store.Decide(s.sc(), ch.ID, status, ch.Approvals, by, comment, s.now()); err != nil {
 		return nil, mapErr(err)
 	}
@@ -377,12 +377,12 @@ func (s *Service) Revert(ctx context.Context, who Actor, project string, id int6
 	return s.revertTo(ctx, who, ch, reason)
 }
 
-func (s *Service) waiting0(project string, id int64) (*store.ConfigChange, error) {
+func (s *Service) waiting0(project string, id int64) (*store.AppConfigChange, error) {
 	return s.waiting(project, id)
 }
 
-func (s *Service) revertTo(ctx context.Context, who Actor, ch *store.ConfigChange, reason string) (*Outcome, error) {
-	key := store.ConfigLayer{Project: ch.Project, Service: ch.Service, Name: ch.Name, Environment: ch.Environment, Zone: ch.Zone, Value: ch.Old, UpdatedBy: who.User, UpdatedAt: s.now()}
+func (s *Service) revertTo(ctx context.Context, who Actor, ch *store.AppConfigChange, reason string) (*Outcome, error) {
+	key := store.AppConfigLayer{Project: ch.Project, Service: ch.Service, Name: ch.Name, Environment: ch.Environment, Zone: ch.Zone, Value: ch.Old, UpdatedBy: who.User, UpdatedAt: s.now()}
 	unset := ch.Old == ""
 	cur, err := s.d.Store.Layers(s.sc(), ch.Project, ch.Service, ch.Name)
 	if err != nil {
@@ -391,7 +391,7 @@ func (s *Service) revertTo(ctx context.Context, who Actor, ch *store.ConfigChang
 	if err := appconfig.CheckLayers(toLayers(proposeLayers(cur, key, unset))); err != nil {
 		return nil, conflict("%v", err)
 	}
-	nc := store.ConfigChange{At: s.now(), Project: ch.Project, Service: ch.Service, Environment: ch.Environment, Zone: ch.Zone, Name: ch.Name,
+	nc := store.AppConfigChange{At: s.now(), Project: ch.Project, Service: ch.Service, Environment: ch.Environment, Zone: ch.Zone, Name: ch.Name,
 		Action: ActionSet, Actor: who.User, Reason: "revert of change " + itoa(ch.ID) + ": " + reason, Via: who.Via, Retreat: true, Approvals: "{}", New: ch.Old}
 	if unset {
 		nc.Action = ActionUnset

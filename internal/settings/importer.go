@@ -161,7 +161,7 @@ func (s *Service) PlanImport(data []byte, prune bool) (*Plan, []Change, error) {
 	if err != nil {
 		return nil, nil, invalid(err)
 	}
-	_, objs, err := s.eng.ConfigSnapshot()
+	_, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -213,7 +213,7 @@ func (s *Service) PlanImport(data []byte, prune bool) (*Plan, []Change, error) {
 	}
 	sortPlan(plan.Items)
 	if len(changes) > 0 {
-		if err := s.DryRun(changes); err != nil {
+		if err := s.DryRun(s.eng.LiveScope(), changes); err != nil {
 			plan.Problems = problemsOf(err)
 		}
 	}
@@ -290,7 +290,7 @@ func (s *Service) Import(actor string, data []byte, prune bool, origin, expect s
 		origin = "api"
 	}
 	imp := &engine.ConfigImport{Origin: origin, Digest: plan.Digest, Summary: summary}
-	res, err := s.apply1(actor, changes, imp, false)
+	res, err := s.apply1(s.eng.LiveScope(), actor, changes, imp, false)
 	if err != nil {
 		return nil, err
 	}

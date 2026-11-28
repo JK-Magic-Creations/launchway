@@ -9,7 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/configstore"
 )
 
-// Application configuration (schema 80; internal/appconfig and
+// Application configuration (schema 81; internal/appconfig and
 // internal/configstore): typed settings of one application in each
 // environment, kept under the same safeguards as feature toggles. An
 // application is one service of a Repository, so every route names both.
@@ -52,12 +52,22 @@ func (s *Server) appConfigRoutes() []route {
 	}
 }
 
-func (s *Server) configService(w http.ResponseWriter) *configstore.Service {
+// configService is the service for the Organization the request is for.
+func (s *Server) configService(w http.ResponseWriter, r *http.Request) *configstore.Service {
 	if s.Config == nil || !s.Engine.HasAppConfig() {
-		writeErr(w, http.StatusServiceUnavailable, "application configuration needs schema 80; this server's database does not have it")
+		writeErr(w, http.StatusServiceUnavailable, "application configuration needs schema 81; this server's database does not have it")
 		return nil
 	}
-	return s.Config
+	return s.configFor(r)
+}
+
+func (s *Server) configFor(r *http.Request) *configstore.Service {
+	sc := s.baseScope(r)
+	svc := s.Config.In(sc)
+	if sc != s.Engine.LiveScope() {
+		return svc.WithoutToggles() // toggles are not kept per Organization yet
+	}
+	return svc
 }
 
 func (s *Server) configActor(r *http.Request) configstore.Actor {
@@ -81,7 +91,7 @@ func (s *Server) envOK(w http.ResponseWriter, r *http.Request, project, env stri
 }
 
 func (s *Server) configList(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -119,7 +129,7 @@ type defineBody struct {
 }
 
 func (s *Server) configDefine(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -139,7 +149,7 @@ func (s *Server) configDefine(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configUndefine(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -164,7 +174,7 @@ type setBody struct {
 }
 
 func (s *Server) configSet(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -202,7 +212,7 @@ func placeLabel(env, zone string) string {
 }
 
 func (s *Server) configRetreat(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -226,7 +236,7 @@ func (s *Server) configRetreat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configExplain(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -239,7 +249,7 @@ func (s *Server) configExplain(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configCompare(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -253,7 +263,7 @@ func (s *Server) configCompare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) appConfigHistory(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -278,7 +288,7 @@ type importBody struct {
 }
 
 func (s *Server) configImport(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -307,7 +317,7 @@ func decodeLarge(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func (s *Server) configRender(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -327,7 +337,7 @@ func (s *Server) configRender(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configDeliveries(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -347,7 +357,7 @@ type deliveryBody struct {
 }
 
 func (s *Server) configConfigure(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -370,7 +380,7 @@ func (s *Server) configConfigure(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configKeys(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -383,7 +393,7 @@ func (s *Server) configKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configKeyCreate(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -407,7 +417,7 @@ func (s *Server) configKeyCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configKeyRotate(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -429,7 +439,7 @@ func (s *Server) configKeyRotate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configKeyRevoke(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -443,7 +453,7 @@ func (s *Server) configKeyRevoke(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configWaiting(w http.ResponseWriter, r *http.Request) {
-	svc := s.configService(w)
+	svc := s.configService(w, r)
 	if svc == nil {
 		return
 	}
@@ -457,7 +467,7 @@ func (s *Server) configWaiting(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) configDecide(what string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		svc := s.configService(w)
+		svc := s.configService(w, r)
 		if svc == nil {
 			return
 		}

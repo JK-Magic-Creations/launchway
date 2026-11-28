@@ -18,8 +18,8 @@ func isSame(err error) bool {
 	return errors.Is(err, engine.ErrConflict) && strings.Contains(err.Error(), "is already that")
 }
 
-func groupByName(ls []store.ConfigLayer) map[string][]store.ConfigLayer {
-	out := map[string][]store.ConfigLayer{}
+func groupByName(ls []store.AppConfigLayer) map[string][]store.AppConfigLayer {
+	out := map[string][]store.AppConfigLayer{}
 	for _, l := range ls {
 		out[l.Name] = append(out[l.Name], l)
 	}

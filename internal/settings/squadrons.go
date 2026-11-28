@@ -120,7 +120,7 @@ func (s *Service) planMoves(ctx context.Context, flights []string, to string, co
 	if len(flights) > 200 {
 		return nil, invalid(fmt.Errorf("move at most 200 Repositories at once"))
 	}
-	_, objs, err := s.eng.ConfigSnapshot()
+	_, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func (s *Service) planMoves(ctx context.Context, flights []string, to string, co
 		return nil, fmt.Errorf("%w: Project %s", engine.ErrNotFound, to)
 	}
 	live := liveObjects(objs)
-	vars, err := s.Variables().Store.All(ctx)
+	vars, err := s.Variables().Store.All(ctx, s.eng.LiveScope())
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +493,7 @@ func (s *Service) moveFlights(ctx context.Context, actor string, flights []strin
 		}
 		groups[home] = append(groups[home], f)
 	}
-	_, objs, err := s.eng.ConfigSnapshot()
+	_, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 	if err != nil {
 		return nil, err
 	}
@@ -531,7 +531,7 @@ func (s *Service) moveFlights(ctx context.Context, actor string, flights []strin
 		return res, nil
 	}
 	changes = append(changes, removes...)
-	if _, err := s.Apply(actor, changes); err != nil {
+	if _, err := s.Apply(s.eng.LiveScope(), actor, changes); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -629,7 +629,7 @@ func (s *Service) OrganizeUndo(ctx context.Context, actor string, homes map[stri
 		flights = append(flights, f)
 	}
 	sort.Strings(flights)
-	_, objs, err := s.eng.ConfigSnapshot()
+	_, objs, err := s.eng.ConfigSnapshot(s.eng.LiveScope())
 	if err != nil {
 		return nil, err
 	}

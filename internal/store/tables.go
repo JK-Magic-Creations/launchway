@@ -69,6 +69,16 @@ var Tables = []Table{
 	{Name: "service_accounts", Class: Scoped},
 	{Name: "dashboard_layouts", Class: Scoped},
 
+	// Base, Stage S4: configuration, variables and keys.
+	{Name: "config_objects", Class: Scoped},
+	{Name: "config_changes", Class: Scoped},
+	{Name: "config_imports", Class: Scoped},
+	{Name: "config_revisions", Class: Scoped},
+	{Name: "variables", Class: Scoped},
+	{Name: "variable_changes", Class: Scoped},
+	{Name: "encryption_deks", Class: Scoped},
+	{Name: "encryption_base_keks", Class: Scoped},
+
 	// Base: the inventory of Projects (schemas 77 to 79).
 	{Name: "business_applications", Class: Scoped},
 	{Name: "project_services", Class: Scoped},
@@ -81,7 +91,7 @@ var Tables = []Table{
 	{Name: "inventory_changes", Class: Scoped},
 	{Name: "inventory_incidents", Class: Scoped},
 
-	// Base: application configuration (schema 80).
+	// Base: application configuration (schema 81).
 	{Name: "appcfg_defs", Class: Scoped},
 	{Name: "appcfg_layers", Class: Scoped},
 	{Name: "appcfg_changes", Class: Scoped},
@@ -191,13 +201,6 @@ var Tables = []Table{
 	{Name: "owner_fork_settings", Class: Pending, Stage: "S3", Why: "owner name"},
 
 	// Pending S4: settings, variables, keys.
-	{Name: "config_objects", Class: Pending, Stage: "S4", Why: "org (Group)"},
-	{Name: "config_changes", Class: Pending, Stage: "S4", Why: "org (Group)"},
-	{Name: "config_imports", Class: Pending, Stage: "S4", Why: "org (Group)"},
-	{Name: "config_revisions", Class: Pending, Stage: "S4", Why: "org (Group)"},
-	{Name: "variables", Class: Pending, Stage: "S4", Why: "org (Group)"},
-	{Name: "variable_changes", Class: Pending, Stage: "S4", Why: "org (Group)"},
-	{Name: "encryption_deks", Class: Pending, Stage: "S4", Why: "purpose and org: org becomes the Organization"},
 	{Name: "policy_sources", Class: Pending, Stage: "S4", Why: "name"},
 	{Name: "step_resource_defaults", Class: Pending, Stage: "S4", Why: "kind"},
 	{Name: "step_resource_limits", Class: Pending, Stage: "S4", Why: "name"},

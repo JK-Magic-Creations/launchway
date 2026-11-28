@@ -9,6 +9,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // VariableService is what the interfaces (HTTP API, MCP, CLI, the pages)
@@ -17,21 +18,21 @@ import (
 // the level's permission (see VariableLevelAdmin).
 type VariableService struct {
 	Store  *VariableStore
-	layout func() (*Layout, error)
+	layout func(store.Scope) (*Layout, error)
 }
 
 // NewVariableService returns the service. layout says what the levels look
 // like now (which units and projects there are, and what the levels are
 // called); Service.Levels is the usual one.
-func NewVariableService(store *VariableStore, layout func() (*Layout, error)) *VariableService {
-	return &VariableService{Store: store, layout: layout}
+func NewVariableService(vs *VariableStore, layout func(store.Scope) (*Layout, error)) *VariableService {
+	return &VariableService{Store: vs, layout: layout}
 }
 
-func (s *VariableService) lay() (*Layout, error) {
+func (s *VariableService) lay(sc store.Scope) (*Layout, error) {
 	if s == nil || s.layout == nil {
 		return &Layout{Levels: DefaultLevels, ProjectUnit: map[string]string{}}, nil
 	}
-	l, err := s.layout()
+	l, err := s.layout(sc)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +107,7 @@ func (s *VariableService) inputFor(lay *Layout, all []Variable, k VarKey, env st
 // View resolves the variables as seen from a level and scope: what is set
 // there and what it inherits from above. At LevelProject it is the
 // project's effective view, for an environment if one is given.
-func (s *VariableService) View(ctx context.Context, level Level, scope, env string, names []string) (*VariableView, error) {
+func (s *VariableService) View(ctx context.Context, sc store.Scope, level Level, scope, env string, names []string) (*VariableView, error) {
 	if _, err := ScopeFor(level, scope); err != nil {
 		return nil, err
 	}
@@ -116,11 +117,11 @@ func (s *VariableService) View(ctx context.Context, level Level, scope, env stri
 	if env != "" && !variableEnvRe.MatchString(env) {
 		return nil, variableProblem("%q is not a valid environment name", clip(env, 60))
 	}
-	lay, err := s.lay()
+	lay, err := s.lay(sc)
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.Store.All(ctx)
+	all, err := s.Store.All(ctx, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -224,21 +225,21 @@ type SetResult struct {
 }
 
 // Set sets a variable at a level. It refuses when a lock above forbids it.
-func (s *VariableService) Set(ctx context.Context, actor string, in SetInput) (*SetResult, error) {
+func (s *VariableService) Set(ctx context.Context, sc store.Scope, actor string, in SetInput) (*SetResult, error) {
 	if err := CheckKey(in.VarKey); err != nil {
 		return nil, err
 	}
 	if in.Level == LevelOrganization {
 		in.Scope = DefaultOrg
 	}
-	lay, err := s.lay()
+	lay, err := s.lay(sc)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := checkScope(lay, in.VarKey); err != nil {
 		return nil, err
 	}
-	all, err := s.Store.All(ctx)
+	all, err := s.Store.All(ctx, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +248,7 @@ func (s *VariableService) Set(ctx context.Context, actor string, in SetInput) (*
 	} else if why != "" {
 		return nil, fmt.Errorf("%w: %s", engine.ErrConflict, why)
 	}
-	v, changed, err := s.Store.Set(ctx, actor, in)
+	v, changed, err := s.Store.Set(ctx, sc, actor, in)
 	if err != nil {
 		return nil, err
 	}
@@ -256,14 +257,14 @@ func (s *VariableService) Set(ctx context.Context, actor string, in SetInput) (*
 
 // Delete removes a variable set at a level. A lock above does not stop it:
 // what is removed is this level's own, ignored value.
-func (s *VariableService) Delete(ctx context.Context, actor string, k VarKey) error {
+func (s *VariableService) Delete(ctx context.Context, sc store.Scope, actor string, k VarKey) error {
 	if k.Level == LevelOrganization {
 		k.Scope = DefaultOrg
 	}
 	if err := CheckKey(k); err != nil {
 		return err
 	}
-	return s.Store.Delete(ctx, actor, k)
+	return s.Store.Delete(ctx, sc, actor, k)
 }
 
 // LockResult is what locking did, and what it now ignores.
@@ -276,22 +277,22 @@ type LockResult struct {
 }
 
 // Lock locks a variable set at a level. It needs a reason.
-func (s *VariableService) Lock(ctx context.Context, actor string, k VarKey, reason string) (*LockResult, error) {
+func (s *VariableService) Lock(ctx context.Context, sc store.Scope, actor string, k VarKey, reason string) (*LockResult, error) {
 	if k.Level == LevelOrganization {
 		k.Scope = DefaultOrg
 	}
 	if err := CheckKey(k); err != nil {
 		return nil, err
 	}
-	lay, err := s.lay()
+	lay, err := s.lay(sc)
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.Store.All(ctx)
+	all, err := s.Store.All(ctx, sc)
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.Store.SetLock(ctx, actor, k, reason)
+	v, err := s.Store.SetLock(ctx, sc, actor, k, reason)
 	if err != nil {
 		return nil, err
 	}
@@ -299,14 +300,14 @@ func (s *VariableService) Lock(ctx context.Context, actor string, k VarKey, reas
 }
 
 // Unlock removes a lock.
-func (s *VariableService) Unlock(ctx context.Context, actor string, k VarKey) (*Variable, error) {
+func (s *VariableService) Unlock(ctx context.Context, sc store.Scope, actor string, k VarKey) (*Variable, error) {
 	if k.Level == LevelOrganization {
 		k.Scope = DefaultOrg
 	}
 	if err := CheckKey(k); err != nil {
 		return nil, err
 	}
-	return s.Store.ClearLock(ctx, actor, k)
+	return s.Store.ClearLock(ctx, sc, actor, k)
 }
 
 // nearerThan lists the variables of the same name that a lock at k sits
@@ -339,14 +340,14 @@ func nearerThan(lay *Layout, all []Variable, k VarKey) []VarKey {
 }
 
 // Changes returns the audit of variables.
-func (s *VariableService) Changes(ctx context.Context, name string, limit int) ([]VariableChange, error) {
-	return s.Store.Changes(ctx, name, limit)
+func (s *VariableService) Changes(ctx context.Context, sc store.Scope, name string, limit int) ([]VariableChange, error) {
+	return s.Store.Changes(ctx, sc, name, limit)
 }
 
 // Bind returns the variables in effect for a project (for an environment, if
 // one is known), as a pipeline takes them.
-func (s *VariableService) Bind(ctx context.Context, project, env string) (pipeline.Variables, error) {
-	v, err := s.View(ctx, LevelProject, project, env, nil)
+func (s *VariableService) Bind(ctx context.Context, sc store.Scope, project, env string) (pipeline.Variables, error) {
+	v, err := s.View(ctx, sc, LevelProject, project, env, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -386,15 +387,26 @@ func (in ResolveInput) sourcePhrase(s Source) string {
 // the configuration in the database, the file's projects are all there is,
 // each outside any unit.
 func (s *Service) Variables() *VariableService {
-	return NewVariableService(NewVariableStore(s.eng), s.LayoutOrFile)
+	return NewVariableService(NewVariableStore(s.eng), s.LayoutFor)
 }
 
-// LayoutOrFile is the levels as the configuration in the database has them,
-// or, without it, the file's projects, each outside any unit. Standing orders
-// read the units of projects from it.
-func (s *Service) LayoutOrFile() (*Layout, error) {
+// LayoutOrFile is the levels of the running server (the default Organization's), as the configuration in the database
+// has them, or, without it, the file's projects, each outside any unit. Standing orders read the units of projects
+// from it.
+func (s *Service) LayoutOrFile() (*Layout, error) { return s.LayoutFor(s.eng.LiveScope()) }
+
+// LayoutFor is the levels of one Organization: the units and Repositories its own configuration holds.
+func (s *Service) LayoutFor(sc store.Scope) (*Layout, error) {
 	if s.Available() {
-		return s.Levels()
+		if sc == s.eng.LiveScope() {
+			return s.Levels()
+		}
+		_, objs, err := s.eng.ConfigSnapshot(sc)
+		if err != nil {
+			return nil, err
+		}
+		_, lay, err := Compose(s.boot, objs)
+		return lay, err
 	}
 	lay := &Layout{Levels: DefaultLevels, ProjectUnit: map[string]string{}, Units: []UnitView{}}
 	if s.boot != nil {
@@ -403,4 +415,29 @@ func (s *Service) LayoutOrFile() (*Layout, error) {
 		}
 	}
 	return lay, nil
+}
+
+// scopedBinder is a VariableService that binds for one Organization: what the pipelines of a running server (the
+// default Organization's until the run engine moves, stage S2) take their variables from.
+type scopedBinder struct {
+	s  *VariableService
+	sc store.Scope
+}
+
+// BindIn returns the service as a binder for the Organization sc.
+func (s *VariableService) BindIn(sc store.Scope) interface {
+	Bind(ctx context.Context, project, env string) (pipeline.Variables, error)
+	RecordRun(ctx context.Context, runID, environment string, used []pipeline.BoundVariable) error
+} {
+	return scopedBinder{s, sc}
+}
+
+// RecordRun keeps the variables a run used.
+func (b scopedBinder) RecordRun(ctx context.Context, runID, environment string, used []pipeline.BoundVariable) error {
+	return b.s.RecordRun(ctx, runID, environment, used)
+}
+
+// Bind returns the variables in effect for a project in the binder's Organization.
+func (b scopedBinder) Bind(ctx context.Context, project, env string) (pipeline.Variables, error) {
+	return b.s.Bind(ctx, b.sc, project, env)
 }

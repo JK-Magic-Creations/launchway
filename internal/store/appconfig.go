@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// AppConfig is the store of application configuration (schema 80): the
+// AppConfig is the store of application configuration (schema 81): the
 // definitions of settings, their layers, the history of changes, the keys
 // applications read live values with, and what was delivered to runtimes.
 // Every method takes the Scope of the Base it is for.
@@ -15,25 +15,25 @@ type AppConfig struct{ env *Env }
 // NewAppConfig returns the store on the environment.
 func NewAppConfig(env *Env) *AppConfig { return &AppConfig{env: env} }
 
-// ConfigDef is a setting's definition as stored; Rules and Safe are JSON text.
-type ConfigDef struct {
+// AppConfigDef is a setting's definition as stored; Rules and Safe are JSON text.
+type AppConfigDef struct {
 	Project, Service, Name, Type, Mode, Description, Rules, Safe string
 	Version                                                      int
 	UpdatedAt                                                    int64
 	UpdatedBy                                                    string
 }
 
-// ConfigLayer is one value of a setting for a place; Value is JSON text. An
+// AppConfigLayer is one value of a setting for a place; Value is JSON text. An
 // empty Service is the Repository's layer.
-type ConfigLayer struct {
+type AppConfigLayer struct {
 	Project, Service, Name, Environment, Zone, Value string
 	Version                                          int
 	UpdatedAt                                        int64
 	UpdatedBy                                        string
 }
 
-// ConfigChange is a line of the history, or a change waiting for approval.
-type ConfigChange struct {
+// AppConfigChange is a line of the history, or a change waiting for approval.
+type AppConfigChange struct {
 	ID                                                          int64
 	At                                                          int64
 	Project, Service, Environment, Zone, Name, Action, Old, New string
@@ -43,16 +43,16 @@ type ConfigChange struct {
 	Version                                                     int
 }
 
-// ConfigKey is a key an application reads live values with. Only a hash of
+// AppConfigKey is a key an application reads live values with. Only a hash of
 // the secret is kept.
-type ConfigKey struct {
+type AppConfigKey struct {
 	ID, Project, Service, Environment, Name, Prefix, SecretHash, CreatedBy, RotatedTo string
 	CreatedAt, ExpiresAt, RevokedAt, LastUsedAt                                       int64
 }
 
-// ConfigDelivery is what was last asked of one runtime for one place, and what
+// AppConfigDelivery is what was last asked of one runtime for one place, and what
 // a runner reported seeing there.
-type ConfigDelivery struct {
+type AppConfigDelivery struct {
 	Project, Service, Environment, Zone, Runtime, Target, Spec, Desired, Hash string
 	State, Result, DeliveredHash, Observed, ObservedHash                      string
 	TakenUntil, DeliveredAt, ObservedAt, UpdatedAt                            int64
@@ -62,14 +62,14 @@ type ConfigDelivery struct {
 
 const defCols = `project, service, name, type, mode, description, rules, safe, version, updated_at, updated_by`
 
-func scanDef(r interface{ Scan(...any) error }) (ConfigDef, error) {
-	var d ConfigDef
+func scanDef(r interface{ Scan(...any) error }) (AppConfigDef, error) {
+	var d AppConfigDef
 	err := r.Scan(&d.Project, &d.Service, &d.Name, &d.Type, &d.Mode, &d.Description, &d.Rules, &d.Safe, &d.Version, &d.UpdatedAt, &d.UpdatedBy)
 	return d, err
 }
 
 // PutDef adds or changes a definition; the version counts the changes.
-func (a *AppConfig) PutDef(sc Scope, d ConfigDef) (int, error) {
+func (a *AppConfig) PutDef(sc Scope, d AppConfigDef) (int, error) {
 	var v int
 	err := a.env.Do(sc, true, func(q *Q) error {
 		_ = q.QueryRow(`SELECT version FROM appcfg_defs WHERE base_id = ? AND project = ? AND service = ? AND name = ?`, q.Base(), d.Project, d.Service, d.Name).Scan(&v)
@@ -84,8 +84,8 @@ func (a *AppConfig) PutDef(sc Scope, d ConfigDef) (int, error) {
 }
 
 // Def returns one definition.
-func (a *AppConfig) Def(sc Scope, project, service, name string) (*ConfigDef, error) {
-	var out *ConfigDef
+func (a *AppConfig) Def(sc Scope, project, service, name string) (*AppConfigDef, error) {
+	var out *AppConfigDef
 	err := a.env.Do(sc, false, func(q *Q) error {
 		d, err := scanDef(q.QueryRow(`SELECT `+defCols+` FROM appcfg_defs WHERE base_id = ? AND project = ? AND service = ? AND name = ?`, q.Base(), project, service, name))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -98,8 +98,8 @@ func (a *AppConfig) Def(sc Scope, project, service, name string) (*ConfigDef, er
 }
 
 // Defs lists the definitions of an application by name.
-func (a *AppConfig) Defs(sc Scope, project, service string) ([]ConfigDef, error) {
-	out := []ConfigDef{}
+func (a *AppConfig) Defs(sc Scope, project, service string) ([]AppConfigDef, error) {
+	out := []AppConfigDef{}
 	err := a.env.Do(sc, false, func(q *Q) error {
 		rows, err := q.Query(`SELECT `+defCols+` FROM appcfg_defs WHERE base_id = ? AND project = ? AND service = ? ORDER BY name`, q.Base(), project, service)
 		if err != nil {
@@ -135,8 +135,8 @@ const layerCols = `project, service, name, environment, zone, value, version, up
 
 // Layers returns the layers that can apply to an application: its own and its
 // Repository's (service empty). A name limits them to one setting.
-func (a *AppConfig) Layers(sc Scope, project, service, name string) ([]ConfigLayer, error) {
-	out := []ConfigLayer{}
+func (a *AppConfig) Layers(sc Scope, project, service, name string) ([]AppConfigLayer, error) {
+	out := []AppConfigLayer{}
 	err := a.env.Do(sc, false, func(q *Q) error {
 		stmt := `SELECT ` + layerCols + ` FROM appcfg_layers WHERE base_id = ? AND project = ? AND service IN (?, '')`
 		args := []any{q.Base(), project, service}
@@ -150,7 +150,7 @@ func (a *AppConfig) Layers(sc Scope, project, service, name string) ([]ConfigLay
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var l ConfigLayer
+			var l AppConfigLayer
 			if err := rows.Scan(&l.Project, &l.Service, &l.Name, &l.Environment, &l.Zone, &l.Value, &l.Version, &l.UpdatedAt, &l.UpdatedBy); err != nil {
 				return err
 			}
@@ -164,9 +164,9 @@ func (a *AppConfig) Layers(sc Scope, project, service, name string) ([]ConfigLay
 // Write is what one change does, all in one transaction: put or delete a layer
 // and record the change. PutLayer and DeleteLayer are the layer's key and value.
 type Write struct {
-	PutLayer    *ConfigLayer
-	DeleteLayer *ConfigLayer
-	Change      ConfigChange
+	PutLayer    *AppConfigLayer
+	DeleteLayer *AppConfigLayer
+	Change      AppConfigChange
 	// CompleteID, when set, finishes this waiting change (its row is updated)
 	// instead of adding one.
 	CompleteID int64
@@ -175,79 +175,98 @@ type Write struct {
 // Apply makes the write and returns the id of the change and the layer's new
 // version (0 for a delete).
 func (a *AppConfig) Apply(sc Scope, w Write) (id int64, version int, err error) {
-	err = a.env.Do(sc, true, func(q *Q) error {
-		switch {
-		case w.PutLayer != nil:
-			l := w.PutLayer
-			var v int
-			_ = q.QueryRow(`SELECT version FROM appcfg_layers WHERE base_id = ? AND project = ? AND service = ? AND name = ? AND environment = ? AND zone = ?`,
-				q.Base(), l.Project, l.Service, l.Name, l.Environment, l.Zone).Scan(&v)
-			version = v + 1
-			if _, err := q.Exec(`INSERT INTO appcfg_layers(base_id, project, service, name, environment, zone, value, version, updated_at, updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)
+	err = withRetry(func() error {
+		return a.env.Do(sc, true, func(q *Q) error {
+			switch {
+			case w.PutLayer != nil:
+				l := w.PutLayer
+				var v int
+				_ = q.QueryRow(`SELECT version FROM appcfg_layers WHERE base_id = ? AND project = ? AND service = ? AND name = ? AND environment = ? AND zone = ?`,
+					q.Base(), l.Project, l.Service, l.Name, l.Environment, l.Zone).Scan(&v)
+				version = v + 1
+				if _, err := q.Exec(`INSERT INTO appcfg_layers(base_id, project, service, name, environment, zone, value, version, updated_at, updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)
 				ON CONFLICT (base_id, project, service, name, environment, zone) DO UPDATE SET value = excluded.value, version = excluded.version,
 				updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-				q.Base(), l.Project, l.Service, l.Name, l.Environment, l.Zone, l.Value, version, l.UpdatedAt, l.UpdatedBy); err != nil {
-				return err
+					q.Base(), l.Project, l.Service, l.Name, l.Environment, l.Zone, l.Value, version, l.UpdatedAt, l.UpdatedBy); err != nil {
+					return err
+				}
+			case w.DeleteLayer != nil:
+				l := w.DeleteLayer
+				if _, err := q.Exec(`DELETE FROM appcfg_layers WHERE base_id = ? AND project = ? AND service = ? AND name = ? AND environment = ? AND zone = ?`,
+					q.Base(), l.Project, l.Service, l.Name, l.Environment, l.Zone); err != nil {
+					return err
+				}
 			}
-		case w.DeleteLayer != nil:
-			l := w.DeleteLayer
-			if _, err := q.Exec(`DELETE FROM appcfg_layers WHERE base_id = ? AND project = ? AND service = ? AND name = ? AND environment = ? AND zone = ?`,
-				q.Base(), l.Project, l.Service, l.Name, l.Environment, l.Zone); err != nil {
-				return err
-			}
-		}
-		c := w.Change
-		c.Version = version
-		if w.CompleteID != 0 {
-			res, err := q.Exec(`UPDATE appcfg_changes SET status = ?, decided_by = ?, decided_at = ?, old_value = ?, new_value = ?, approvals = ?, version = ?, change_ref = ?
+			c := w.Change
+			c.Version = version
+			if w.CompleteID != 0 {
+				res, err := q.Exec(`UPDATE appcfg_changes SET status = ?, decided_by = ?, decided_at = ?, old_value = ?, new_value = ?, approvals = ?, version = ?, change_ref = ?
 				WHERE base_id = ? AND id = ? AND status = 'pending'`, c.Status, c.DecidedBy, c.DecidedAt, c.Old, c.New, c.Approvals, c.Version, c.ChangeRef, q.Base(), w.CompleteID)
-			if err != nil {
-				return err
+				if err != nil {
+					return err
+				}
+				if n, _ := res.RowsAffected(); n == 0 {
+					return ErrConflict
+				}
+				id = w.CompleteID
+				return nil
 			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				return ErrConflict
-			}
-			id = w.CompleteID
-			return nil
-		}
-		id, err = insertChange(q, c)
-		return err
+			id, err = insertChange(q, c)
+			return err
+		})
 	})
 	return id, version, err
 }
 
-func insertChange(q *Q, c ConfigChange) (int64, error) {
-	stmt := `INSERT INTO appcfg_changes(base_id, at, project, service, environment, zone, name, action, old_value, new_value, actor, reason, via, status, retreat, approvals, decided_by, decided_at, version, change_ref)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-	args := []any{q.Base(), c.At, c.Project, c.Service, c.Environment, c.Zone, c.Name, c.Action, c.Old, c.New, c.Actor, c.Reason, c.Via, c.Status, b2i(c.Retreat), c.Approvals, c.DecidedBy, c.DecidedAt, c.Version, c.ChangeRef}
-	if q.pg {
-		var id int64
-		err := q.QueryRow(Rebind(true, stmt)+` RETURNING id`, args...).Scan(&id)
-		return id, err
-	}
-	res, err := q.Exec(stmt, args...)
-	if err != nil {
+// insertChange adds a line of history with the next number of this Base (the
+// key begins with base_id like every Base table's, so the number is the
+// Base's own and not a sequence of the installation). Two writers on
+// PostgreSQL may pick the same number; the caller retries (see withRetry).
+func insertChange(q *Q, c AppConfigChange) (int64, error) {
+	var id int64
+	if err := q.QueryRow(`SELECT COALESCE(MAX(id), 0) + 1 FROM appcfg_changes WHERE base_id = ?`, q.Base()).Scan(&id); err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	_, err := q.Exec(`INSERT INTO appcfg_changes(base_id, id, at, project, service, environment, zone, name, action, old_value, new_value, actor, reason, via, status, retreat, approvals, decided_by, decided_at, version, change_ref)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		q.Base(), id, c.At, c.Project, c.Service, c.Environment, c.Zone, c.Name, c.Action, c.Old, c.New, c.Actor, c.Reason, c.Via, c.Status, b2i(c.Retreat), c.Approvals, c.DecidedBy, c.DecidedAt, c.Version, c.ChangeRef)
+	return id, err
+}
+
+// withRetry runs a write again when it lost a race for a change number.
+func withRetry(fn func() error) error {
+	var err error
+	for i := 0; i < 5; i++ {
+		if err = fn(); err == nil || !isDuplicate(err) {
+			return err
+		}
+	}
+	return err
+}
+
+func isDuplicate(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "duplicate key") || strings.Contains(m, "unique constraint")
 }
 
 // AddChange records a change that is not applied yet (waiting) or a line of
 // history that touches no layer.
-func (a *AppConfig) AddChange(sc Scope, c ConfigChange) (int64, error) {
+func (a *AppConfig) AddChange(sc Scope, c AppConfigChange) (int64, error) {
 	var id int64
-	err := a.env.Do(sc, true, func(q *Q) error {
-		var err error
-		id, err = insertChange(q, c)
-		return err
+	err := withRetry(func() error {
+		return a.env.Do(sc, true, func(q *Q) error {
+			var err error
+			id, err = insertChange(q, c)
+			return err
+		})
 	})
 	return id, err
 }
 
 const changeCols = `id, at, project, service, environment, zone, name, action, old_value, new_value, actor, reason, via, status, retreat, approvals, decided_by, decided_at, version, change_ref`
 
-func scanChange(r interface{ Scan(...any) error }) (ConfigChange, error) {
-	var c ConfigChange
+func scanChange(r interface{ Scan(...any) error }) (AppConfigChange, error) {
+	var c AppConfigChange
 	var retreat int
 	err := r.Scan(&c.ID, &c.At, &c.Project, &c.Service, &c.Environment, &c.Zone, &c.Name, &c.Action, &c.Old, &c.New, &c.Actor, &c.Reason, &c.Via, &c.Status, &retreat, &c.Approvals, &c.DecidedBy, &c.DecidedAt, &c.Version, &c.ChangeRef)
 	c.Retreat = retreat != 0
@@ -255,8 +274,8 @@ func scanChange(r interface{ Scan(...any) error }) (ConfigChange, error) {
 }
 
 // Change returns one change.
-func (a *AppConfig) Change(sc Scope, id int64) (*ConfigChange, error) {
-	var out *ConfigChange
+func (a *AppConfig) Change(sc Scope, id int64) (*AppConfigChange, error) {
+	var out *AppConfigChange
 	err := a.env.Do(sc, false, func(q *Q) error {
 		c, err := scanChange(q.QueryRow(`SELECT `+changeCols+` FROM appcfg_changes WHERE base_id = ? AND id = ?`, q.Base(), id))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -275,8 +294,8 @@ type ChangeFilter struct {
 }
 
 // Changes lists changes, newest first.
-func (a *AppConfig) Changes(sc Scope, f ChangeFilter) ([]ConfigChange, error) {
-	out := []ConfigChange{}
+func (a *AppConfig) Changes(sc Scope, f ChangeFilter) ([]AppConfigChange, error) {
+	out := []AppConfigChange{}
 	err := a.env.Do(sc, false, func(q *Q) error {
 		var where []string
 		args := []any{q.Base()}
@@ -331,7 +350,7 @@ func (a *AppConfig) Decide(sc Scope, id int64, status, approvals, by, comment st
 // ---- keys ----
 
 // PutKey stores a new key.
-func (a *AppConfig) PutKey(sc Scope, k ConfigKey) error {
+func (a *AppConfig) PutKey(sc Scope, k AppConfigKey) error {
 	return a.env.Do(sc, true, func(q *Q) error {
 		_, err := q.Exec(`INSERT INTO appcfg_keys(base_id, id, project, service, environment, name, prefix, secret_hash, created_at, created_by, expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 			q.Base(), k.ID, k.Project, k.Service, k.Environment, k.Name, k.Prefix, k.SecretHash, k.CreatedAt, k.CreatedBy, k.ExpiresAt)
@@ -341,15 +360,15 @@ func (a *AppConfig) PutKey(sc Scope, k ConfigKey) error {
 
 const keyCols = `id, project, service, environment, name, prefix, secret_hash, created_at, created_by, expires_at, revoked_at, rotated_to, last_used_at`
 
-func scanKey(r interface{ Scan(...any) error }) (ConfigKey, error) {
-	var k ConfigKey
+func scanKey(r interface{ Scan(...any) error }) (AppConfigKey, error) {
+	var k AppConfigKey
 	err := r.Scan(&k.ID, &k.Project, &k.Service, &k.Environment, &k.Name, &k.Prefix, &k.SecretHash, &k.CreatedAt, &k.CreatedBy, &k.ExpiresAt, &k.RevokedAt, &k.RotatedTo, &k.LastUsedAt)
 	return k, err
 }
 
 // Key returns a key by its id.
-func (a *AppConfig) Key(sc Scope, id string) (*ConfigKey, error) {
-	var out *ConfigKey
+func (a *AppConfig) Key(sc Scope, id string) (*AppConfigKey, error) {
+	var out *AppConfigKey
 	err := a.env.Do(sc, false, func(q *Q) error {
 		k, err := scanKey(q.QueryRow(`SELECT `+keyCols+` FROM appcfg_keys WHERE base_id = ? AND id = ?`, q.Base(), id))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -362,8 +381,8 @@ func (a *AppConfig) Key(sc Scope, id string) (*ConfigKey, error) {
 }
 
 // Keys lists the keys of an application's environment ("" for every environment).
-func (a *AppConfig) Keys(sc Scope, project, service, environment string) ([]ConfigKey, error) {
-	out := []ConfigKey{}
+func (a *AppConfig) Keys(sc Scope, project, service, environment string) ([]AppConfigKey, error) {
+	out := []AppConfigKey{}
 	err := a.env.Do(sc, false, func(q *Q) error {
 		stmt := `SELECT ` + keyCols + ` FROM appcfg_keys WHERE base_id = ? AND project = ? AND service = ?`
 		args := []any{q.Base(), project, service}
@@ -415,15 +434,15 @@ func (a *AppConfig) TouchKey(sc Scope, id string, at int64) error {
 
 const delCols = `project, service, environment, zone, runtime, target, spec, desired, hash, state, taken_until, result, delivered_hash, delivered_at, observed, observed_hash, observed_at, updated_at`
 
-func scanDel(r interface{ Scan(...any) error }) (ConfigDelivery, error) {
-	var d ConfigDelivery
+func scanDel(r interface{ Scan(...any) error }) (AppConfigDelivery, error) {
+	var d AppConfigDelivery
 	err := r.Scan(&d.Project, &d.Service, &d.Environment, &d.Zone, &d.Runtime, &d.Target, &d.Spec, &d.Desired, &d.Hash, &d.State, &d.TakenUntil, &d.Result, &d.DeliveredHash, &d.DeliveredAt, &d.Observed, &d.ObservedHash, &d.ObservedAt, &d.UpdatedAt)
 	return d, err
 }
 
 // Delivery returns the delivery of a place, or ErrNotFound.
-func (a *AppConfig) Delivery(sc Scope, project, service, environment, zone string) (*ConfigDelivery, error) {
-	var out *ConfigDelivery
+func (a *AppConfig) Delivery(sc Scope, project, service, environment, zone string) (*AppConfigDelivery, error) {
+	var out *AppConfigDelivery
 	err := a.env.Do(sc, false, func(q *Q) error {
 		d, err := scanDel(q.QueryRow(`SELECT `+delCols+` FROM appcfg_deliveries WHERE base_id = ? AND project = ? AND service = ? AND environment = ? AND zone = ?`, q.Base(), project, service, environment, zone))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -436,8 +455,8 @@ func (a *AppConfig) Delivery(sc Scope, project, service, environment, zone strin
 }
 
 // Deliveries lists the deliveries of a Repository (service "" for all its applications).
-func (a *AppConfig) Deliveries(sc Scope, project, service string) ([]ConfigDelivery, error) {
-	out := []ConfigDelivery{}
+func (a *AppConfig) Deliveries(sc Scope, project, service string) ([]AppConfigDelivery, error) {
+	out := []AppConfigDelivery{}
 	err := a.env.Do(sc, false, func(q *Q) error {
 		stmt := `SELECT ` + delCols + ` FROM appcfg_deliveries WHERE base_id = ? AND project = ?`
 		args := []any{q.Base(), project}
@@ -464,7 +483,7 @@ func (a *AppConfig) Deliveries(sc Scope, project, service string) ([]ConfigDeliv
 
 // PutDelivery records what is wanted at a place: a new hash makes the delivery
 // pending; the same hash leaves it as it is.
-func (a *AppConfig) PutDelivery(sc Scope, d ConfigDelivery) error {
+func (a *AppConfig) PutDelivery(sc Scope, d AppConfigDelivery) error {
 	return a.env.Do(sc, true, func(q *Q) error {
 		_, err := q.Exec(`INSERT INTO appcfg_deliveries(base_id, project, service, environment, zone, runtime, target, spec, desired, hash, state, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?)
 			ON CONFLICT (base_id, project, service, environment, zone) DO UPDATE SET runtime = excluded.runtime, target = excluded.target, spec = excluded.spec,
@@ -477,11 +496,11 @@ func (a *AppConfig) PutDelivery(sc Scope, d ConfigDelivery) error {
 
 // TakeDelivery gives a runner the oldest pending delivery for its targets (or
 // one whose take ran out) and keeps it until the time given.
-func (a *AppConfig) TakeDelivery(sc Scope, targets []string, now, until int64) (*ConfigDelivery, error) {
+func (a *AppConfig) TakeDelivery(sc Scope, targets []string, now, until int64) (*AppConfigDelivery, error) {
 	if len(targets) == 0 {
 		return nil, nil
 	}
-	var out *ConfigDelivery
+	var out *AppConfigDelivery
 	err := a.env.Do(sc, true, func(q *Q) error {
 		in := strings.TrimSuffix(strings.Repeat("?,", len(targets)), ",")
 		args := []any{q.Base(), now}
@@ -543,11 +562,11 @@ func (a *AppConfig) Observe(sc Scope, project, service, environment, zone, obser
 // TakeObservation gives a runner a delivered place nobody has looked at since
 // before the time given, and marks it looked at now, so that no other runner
 // takes it for the same period.
-func (a *AppConfig) TakeObservation(sc Scope, targets []string, now, olderThan int64) (*ConfigDelivery, error) {
+func (a *AppConfig) TakeObservation(sc Scope, targets []string, now, olderThan int64) (*AppConfigDelivery, error) {
 	if len(targets) == 0 {
 		return nil, nil
 	}
-	var out *ConfigDelivery
+	var out *AppConfigDelivery
 	err := a.env.Do(sc, true, func(q *Q) error {
 		in := strings.TrimSuffix(strings.Repeat("?,", len(targets)), ",")
 		args := []any{q.Base(), olderThan}

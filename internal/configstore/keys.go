@@ -54,7 +54,7 @@ type KeyInfo struct {
 	LastUsedAt  int64  `json:"last_used_at,omitempty"`
 }
 
-func infoOf(k store.ConfigKey) KeyInfo {
+func infoOf(k store.AppConfigKey) KeyInfo {
 	return KeyInfo{ID: k.ID, Project: k.Project, Service: k.Service, Environment: k.Environment, Name: k.Name, Prefix: k.Prefix, CreatedAt: k.CreatedAt,
 		CreatedBy: k.CreatedBy, ExpiresAt: k.ExpiresAt, RevokedAt: k.RevokedAt, RotatedTo: k.RotatedTo, LastUsedAt: k.LastUsedAt}
 }
@@ -96,7 +96,7 @@ func (s *Service) NewKey(ctx context.Context, who Actor, p Place, name string) (
 		return "", nil, conflict("an application has at most %d keys in an environment: revoke ones that are not used", maxKeysPerApp)
 	}
 	id, full := newKeyText()
-	k := store.ConfigKey{ID: id, Project: p.Project, Service: p.Service, Environment: p.Environment, Name: name, Prefix: full[:len(keyPrefix)+6] + "…",
+	k := store.AppConfigKey{ID: id, Project: p.Project, Service: p.Service, Environment: p.Environment, Name: name, Prefix: full[:len(keyPrefix)+6] + "…",
 		SecretHash: hashKey(full), CreatedAt: s.now(), CreatedBy: who.User}
 	if err := s.d.Store.PutKey(s.sc(), k); err != nil {
 		return "", nil, err

@@ -58,6 +58,8 @@ export interface Section {
 const has = (n: number | null) => (n ?? 0) > 0;
 
 /** The ten areas, in the order of a change's journey, then the places visited less often (docs 42, section 17). */
+/** Tabs of Activity that are one plain page each: id, title, icon. */
+const ACTIVITY_MORE = [["sources", "Event sources", "bolt"], ["search", "Search logs", "search"]] as const;
 export const SECTIONS: Section[] = [
   { id: "home", get label() { return say("{Home}"); }, href: "/", icon: "home", group: 0, promise: "What needs you now, the changes on their way, and a map of everything Launchway holds.", tabs: [] },
   { id: "projects", label: "Code", href: "/projects", icon: "code", group: 1, get promise() { return say("Repositories and {projects}: files, commits, branches and reviews."); }, tabs: [] },
@@ -116,6 +118,8 @@ export const SECTIONS: Section[] = [
       { id: "runs", get label() { return say("{Runs}"); }, href: "/activity", icon: "activity", aka: "Runs" },
       { id: "approvals", label: "Waiting for a decision", href: "/activity/approvals", icon: "gate" },
       { id: "events", label: "Events", href: "/activity/events", icon: "clock" },
+      ...ACTIVITY_MORE.map(([id, label, icon]) => ({ id, label, href: "/activity/" + id, icon })),
+      { id: "audit", get label() { return say("{Logbook}"); }, href: "/activity/audit", icon: "clock", aka: "Audit log", show: ({ me }) => me.admin },
       { id: "insights", label: "Insights", href: "/activity/insights", icon: "activity" },
     ],
   },
@@ -143,7 +147,7 @@ export const SECTIONS: Section[] = [
       { id: "import", label: "Import repositories", href: "/repositories/import", icon: "code", show: ({ me }) => me.admin && (me as Me & { hosting?: boolean }).hosting === true },
       { id: "words", label: "Words", href: "/settings/words", icon: "info", show: ({ me }) => me.admin },
       { id: "security", label: "Security", href: "/settings/security", icon: "shield", show: ({ me }) => me.admin },
-      { id: "audit", get label() { return say("{Logbook}"); }, href: "/settings/audit", icon: "clock", aka: "Audit log", show: ({ me }) => me.admin },
+      { id: "history", label: "History and archive", href: "/settings/history", icon: "clock", show: ({ me }) => me.admin },
       { id: "config", label: "Configuration", href: "/config", icon: "globe", show: ({ me }) => me.admin },
     ],
   },
@@ -190,6 +194,8 @@ function kindWord(kind: string): string {
 }
 
 
+/** A page whose title is its one crumb. */
+const plain = (pattern: string, section: SectionId, tab: string | undefined, title: string) => page(pattern, section, tab, () => terms().say(title), () => [{ label: terms().say(title) }]);
 function page(pattern: string, section: SectionId, tab: string | undefined, title: (p: Record<string, string>) => string,
   trail: (p: Record<string, string>) => Crumb[]): PageInfo {
   return { pattern, section, tab, title, trail };
@@ -235,8 +241,8 @@ export const PAGES: PageInfo[] = [
   page("/pipelines", "pipelines", undefined, () => "Pipelines", () => []),
   // Organize into Squadrons: before any /units/:name page, so the word organize is never taken for a Squadron's name.
   page("/units/organize", "home", undefined, () => say("Organize into {Units}"), () => [{ label: say("Organize into {Units}") }]),
-  page("/projects/new", "projects", undefined, () => terms().say("Add a {project}"), () => [{ label: terms().say("Add a {project}") }]),
-  page("/units", "home", undefined, () => terms().say("{Units}"), () => [{ label: terms().say("{Units}") }]),
+  plain("/projects/new", "projects", undefined, "Add a {project}"),
+  plain("/units", "home", undefined, "{Units}"),
   page("/units/new", "home", undefined, () => terms().say("Add a {unit}"), () => [{ label: terms().say("{Units}"), href: "/units" }, { label: terms().say("Add a {unit}") }]),
   page("/units/:name", "home", undefined, (p) => terms().say(`{Unit} ${p.name}`), (p) => [{ label: terms().say("{Units}"), href: "/units" }, { label: p.name }]),
   unitSub("pipelines", "pipelines", "Pipelines"),
@@ -263,18 +269,18 @@ export const PAGES: PageInfo[] = [
   page("/projects/:name/configuration", "pipelines", undefined, (p) => `Configuration of ${p.name}`, (p) => [{ label: p.name, href: `/projects/${enc(p.name)}/pipeline` }, { label: "Configuration" }]),
   page("/runs/:id/configuration/:step", "pipelines", undefined, (p) => `Configuration report of ${p.step}`, () => [{ label: terms().say("{Runs}"), href: "/activity" }, { label: "Configuration report" }]),
   projectSub("variables", "Variables", "Variables"),
-  page("/setup/guide", "settings", "guide", () => "Setup guide", () => [{ label: "Setup guide" }]),
+  plain("/setup/guide", "settings", "guide", "Setup guide"),
   page("/projects/:name/toggles", "pipelines", undefined, (p) => `Toggles of ${p.name}`, (p) => [projectCrumb(p), { label: terms().say("{Toggles}") }]),
   page("/projects/:name/toggles/:toggle", "pipelines", undefined, (p) => `Toggle ${p.toggle} of ${p.name}`, (p) => [projectCrumb(p), togglesCrumb(p), { label: p.toggle }]),
   page("/projects/:name/toggle-settings", "pipelines", undefined, (p) => `Keys and safeguards of ${p.name}`, (p) => [projectCrumb(p), togglesCrumb(p), { label: "Keys and safeguards" }]),
-  page("/repositories/import", "settings", "import", () => "Import repositories", () => [{ label: "Import repositories" }]),
+  plain("/repositories/import", "settings", "import", "Import repositories"),
   page("/repositories/trash", "projects", undefined, () => "Deleted repositories", () => [reposCrumb, { label: "Deleted repositories" }]),
   page("/repositories/:owner/:name", "projects", undefined, (p) => p.owner + "/" + p.name, (p) => [reposCrumb, { label: p.owner + "/" + p.name }]),
   repoSub("settings", "Settings of", "Settings"),
   repoSub("mirrors", "Mirrors of", "Mirrors"),
   repoSub("dependencies", "Dependencies of", "Dependencies"),
   repoSub("graph", "Graph of", "Graph"),
-  page("/graph", "projects", undefined, () => "Graph", () => [{ label: "Graph" }]),
+  plain("/graph", "projects", undefined, "Graph"),
   repoSub("updates", "{Dependency_updatess} of", "{Dependency_updatess}", true),
   repoSub("history", "Imported history of", "Imported history"),
   repoSub("pulls", "Pull requests of", "Pull requests"),
@@ -285,34 +291,37 @@ export const PAGES: PageInfo[] = [
   page("/playground", "projects", undefined, () => "Try a pipeline", () => [{ label: "Try a pipeline without saving" }]),
 
   page("/deployments", "deployments", "overview", () => say("{Deploys}"), () => []),
-  page("/deployments/environments", "deployments", "environments", () => terms().say("{Environments}"), () => [{ label: terms().say("{Environments}") }]),
+  plain("/deployments/environments", "deployments", "environments", "{Environments}"),
   page("/deployments/environments/:name", "deployments", "environments", (p) => terms().say(`{Environment} ${p.name}`),
     (p) => [{ label: terms().say("{Environments}"), href: "/deployments/environments" }, { label: p.name }]),
   ...["", "/:a", "/:a/:b"].map((x) => page("/deployments/releases" + x, "deployments", "releases", (p) => (p.b ? `Release ${p.a} ${p.b}` : p.a ? `Releases: ${p.a}` : "Releases"),
     (p) => [{ label: "Releases", href: p.a ? "/deployments/releases" : undefined }, ...(p.a ? [{ label: p.b ? `${p.a} ${p.b}` : p.a }] : [])])),
   page("/deployments/releases/:a/:b/get/:c", "deployments", "releases", (p) => `Download ${p.c}: ${p.a} ${p.b}`,
     (p) => [{ label: "Releases", href: "/deployments/releases" }, { label: `${p.a} ${p.b}`, href: `/deployments/releases/${p.a}/${p.b}` }, { label: p.c }]),
-  page("/deployments/hosts", "deployments", "hosts", () => "Hosts", () => [{ label: "Hosts" }]),
-  page("/deployments/machine-images", "deployments", "machine-images", () => "Machine images", () => [{ label: "Machine images" }]),
-  page("/deployments/applications", "deployments", "applications", () => "Applications", () => [{ label: "Applications" }]),
+  plain("/deployments/hosts", "deployments", "hosts", "Hosts"),
+  plain("/deployments/machine-images", "deployments", "machine-images", "Machine images"),
+  plain("/deployments/applications", "deployments", "applications", "Applications"),
   page("/deployments/applications/:name", "deployments", "applications", (p) => `Application ${p.name}`,
     (p) => [{ label: "Applications", href: "/deployments/applications" }, { label: p.name }]),
 
-  page("/repositories", "projects", undefined, () => "Repositories", () => [{ label: "Repositories" }]),
+  plain("/repositories", "projects", undefined, "Repositories"),
   page("/owners/:owner", "projects", undefined, (p) => `Owner ${p.owner}`,
     (p) => [{ label: "Repositories", href: "/repositories" }, { label: p.owner }]),
 
-  page("/activity", "activity", "runs", () => terms().say("{Runs}"), () => [{ label: terms().say("{Runs}") }]),
-  page("/activity/insights", "activity", "insights", () => "Insights", () => [{ label: "Insights" }]),
-  page("/activity/approvals", "activity", "approvals", () => "Waiting for a decision", () => [{ label: "Waiting for a decision" }]),
+  plain("/activity", "activity", "runs", "{Runs}"),
+  plain("/activity/insights", "activity", "insights", "Insights"),
+  plain("/activity/approvals", "activity", "approvals", "Waiting for a decision"),
   page("/activity/events", "activity", "events", () => "Events", () => []),
+  ...ACTIVITY_MORE.map(([id, title]) => plain("/activity/" + id, "activity", id, title)),
+  ...["/activity/audit", "/settings/audit"].map((x) => page(x, "activity", "audit", () => say("{Logbook}"), () => [{ label: say("{Logbook}") }])),
+  page("/archive/:id", "activity", "runs", (p) => "Archived " + p.id, (p) => [{ label: "Archived", href: "/activity?archived=1" }, { label: p.id.slice(0, 8) }]),
   page("/runs/:id", "activity", "runs", (p) => (launchOf() ? "Launch of " : "") + terms().say(`{Run} ${p.id}`), (p) => launchOf()
     ? [{ label: terms().say("{Runs}"), href: "/activity" }, { label: terms().say(`{Run} ${p.id.slice(0, 8)}`), href: `/runs/${enc(p.id)}` }, { label: "Launch" }]
     : [{ label: terms().say("{Runs}"), href: "/activity" }, { label: terms().say(`{Run} ${p.id.slice(0, 8)}`) }]),
 
-  page("/depot", "images", "images", () => "Images", () => [{ label: "Images" }]),
-  page("/depot/components", "images", "components", () => "Components", () => [{ label: "Components" }]),
-  page("/depot/store", "images", "store", () => "Built-in store", () => [{ label: "Built-in store" }]),
+  plain("/depot", "images", "images", "Images"),
+  plain("/depot/components", "images", "components", "Components"),
+  plain("/depot/store", "images", "store", "Built-in store"),
   page("/depot/store/:project", "images", "store", (p) => `Built-in store of ${p.project}`, (p) => [{ label: "Built-in store", href: "/depot/store" }, { label: p.project }]),
   page("/depot/digest/:digest", "images", "images", (p) => `Image ${p.digest.slice(0, 19)}`, (p) => [{ label: "Images", href: "/depot" }, { label: "Image " + p.digest.slice(0, 19) }]),
   page("/depot/:page", "images", undefined, (p) => comingTitle("/depot/" + p.page), (p) => [{ label: comingTitle("/depot/" + p.page) }]),
@@ -323,9 +332,9 @@ export const PAGES: PageInfo[] = [
   page("/changes/:page", "changes", undefined, (p) => comingTitle("/changes/" + p.page), (p) => [{ label: comingTitle("/changes/" + p.page) }]),
 
   page("/library", "library", undefined, () => "Library", () => []),
-  page("/library/starters", "library", "starters", () => "Starters", () => [{ label: "Starters" }]),
-  page("/library/templates", "library", "templates", () => "Templates", () => [{ label: "Templates" }]),
-  page("/library/steps", "library", "steps", () => "Steps", () => [{ label: "Steps" }]),
+  plain("/library/starters", "library", "starters", "Starters"),
+  plain("/library/templates", "library", "templates", "Templates"),
+  plain("/library/steps", "library", "steps", "Steps"),
   page("/library/steps/:library/:name", "library", "steps", (p) => `Step ${p.name}`,
     (p) => [{ label: "Steps", href: "/library/steps" }, { label: p.library }, { label: p.name }]),
   page("/library/templates/:library/:name", "library", "templates", (p) => `Template ${p.name}`,
@@ -336,12 +345,12 @@ export const PAGES: PageInfo[] = [
   page("/learn/:a", "home", undefined, () => terms().say("{Learn}"), () => []),
   page("/learn/:a/:b", "home", undefined, () => terms().say("{Learn}"), () => []),
 
-  page("/kit", "settings", undefined, () => "Design kit", () => [{ label: "Design kit" }]),
+  plain("/kit", "settings", undefined, "Design kit"),
 
   page("/settings", "settings", "overview", () => "Settings", () => []),
-  page("/settings/connections", "settings", "connections", () => "Connections to Git hosts", () => [{ label: "Connections to Git hosts" }]),
+  plain("/settings/connections", "settings", "connections", "Connections to Git hosts"),
   page("/projects/:name/outside", "pipelines", undefined, (p) => `Code host of ${p.name}`, (p) => [{ label: p.name, href: `/projects/${enc(p.name)}/pipeline` }, { label: "Code host" }]),
-  page("/settings/runners", "settings", "runners", () => terms().say("{Runners}"), () => [{ label: terms().say("{Runners}") }]),
+  plain("/settings/runners", "settings", "runners", "{Runners}"),
   settingsPage("access", "People and access"),
   page("/settings/access/keys", "settings", "access", () => "Keys for scripts",
     () => [ACCESS, { label: "Keys for scripts" }]),
@@ -353,7 +362,7 @@ export const PAGES: PageInfo[] = [
     () => [ACCESS, { label: "Workload access" }]),
   page("/settings/notifications", "settings", "access", () => "Notifications",
     () => [ACCESS, { label: "Notifications" }]),
-  page("/inbox", "home", undefined, () => "Inbox", () => [{ label: "Inbox" }]),
+  plain("/inbox", "home", undefined, "Inbox"),
   page("/settings/access/agents", "settings", "access", () => "Connect an agent",
     () => [ACCESS, { label: "Connect an agent" }]),
   page("/settings/approvals", "settings", "approvals", () => say("{Clearances}"), () => [{ label: say("{Clearances}") }]),
@@ -361,9 +370,9 @@ export const PAGES: PageInfo[] = [
   settingsPage("variables", "Variables"),
   settingsPage("words", "Words"),
   settingsPage("rules", "Rules"),
-  page("/settings/audit", "settings", "audit", () => say("{Logbook}"), () => [{ label: say("{Logbook}") }]),
+  plain("/settings/history", "settings", "history", "History and archive"),
 
-  page("/config", "settings", "config", () => "Configuration", () => [{ label: "Configuration" }]),
+  plain("/config", "settings", "config", "Configuration"),
   page("/config/wizard/:id", "settings", "config", (p) => `Set-up: ${p.id.replace(/-/g, " ")}`,
     (p) => [{ label: "Configuration", href: "/config" }, { label: p.id.replace(/-/g, " ") }]),
   page("/config/:kind/new", "settings", "config", (p) => `New ${kindWord(p.kind)}`, (p) => [{ label: "Configuration", href: "/config" }, { label: kindWord(p.kind), href: `/config/${enc(p.kind)}` }, { label: "New" }]),

@@ -78,10 +78,10 @@ func (s *Server) ofKey(w http.ResponseWriter, r *http.Request, zone string) (*re
 	var rd *reader
 	switch {
 	case strings.HasPrefix(token, "lwc_"):
-		cs := s.Config
-		if cs == nil || !s.Engine.HasAppConfig() {
+		if s.Config == nil || !s.Engine.HasAppConfig() {
 			return deny()
 		}
+		cs := s.configFor(r)
 		info, err := cs.Authenticate(r.Context(), token)
 		if errors.Is(err, configstore.ErrBadKey) {
 			return deny()
@@ -96,7 +96,7 @@ func (s *Server) ofKey(w http.ResponseWriter, r *http.Request, zone string) (*re
 			return nil, false
 		}
 		rd = &reader{rs: rs, id: info.ID}
-	case s.Toggles != nil:
+	case s.Toggles != nil && s.baseScope(r) == s.Engine.LiveScope():
 		info, err := s.Toggles.Authenticate(r.Context(), token)
 		if errors.Is(err, togglestore.ErrBadKey) {
 			return deny()
@@ -267,7 +267,7 @@ func (s *Server) deployConfigJobs(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	job, err := s.Config.Take(r.Context(), targets)
+	job, err := s.Config.In(s.Engine.LiveScope()).Take(r.Context(), targets)
 	switch {
 	case err != nil:
 		s.fail(w, err)
@@ -293,7 +293,7 @@ func (s *Server) deployConfigDone(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "application configuration is off")
 		return
 	}
-	if err := s.Config.Finish(r.Context(), in.Report); err != nil {
+	if err := s.Config.In(s.Engine.LiveScope()).Finish(r.Context(), in.Report); err != nil {
 		s.fail(w, err)
 		return
 	}
