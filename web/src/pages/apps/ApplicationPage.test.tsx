@@ -16,6 +16,7 @@ vi.mock("../../configApi", async (orig) => ({ ...(await orig<typeof import("../.
 vi.mock("../../launchApi", async (orig) => ({ ...(await orig<typeof import("../../launchApi")>()), launchApi: { tree: vi.fn(), logs: vi.fn().mockResolvedValue({ lines: [] }), streamUrl: vi.fn(() => "/x") } }));
 vi.mock("../../accessApi", async (orig) => ({ ...(await orig<typeof import("../../accessApi")>()), accessApi: { view: vi.fn(), events: vi.fn(), describe: vi.fn(), open: vi.fn(), close: vi.fn(), input: vi.fn(), streamUrl: vi.fn(() => "/s"), sessions: vi.fn(), recordingHref: vi.fn(), grants: vi.fn() } }));
 vi.mock("../../togglesApi", async (orig) => ({ ...(await orig<typeof import("../../togglesApi")>()), togglesApi: { list: vi.fn(), setState: vi.fn(), create: vi.fn() } }));
+vi.mock("../../appConfigApi", async (orig) => ({ ...(await orig<typeof import("../../appConfigApi")>()), appConfigApi: { view: vi.fn(), delivery: vi.fn(), set: vi.fn(), retreat: vi.fn(), compare: vi.fn(), history: vi.fn(), keys: vi.fn(), makeKey: vi.fn(), define: vi.fn(), import: vi.fn(), render: vi.fn(), decide: vi.fn() } }));
 vi.mock("../../variablesApi", async (orig) => ({ ...(await orig<typeof import("../../variablesApi")>()), variablesApi: { project: vi.fn() } }));
 
 import { api } from "../../api";
@@ -23,6 +24,7 @@ import { accessApi } from "../../accessApi";
 import { launchApi } from "../../launchApi";
 import { togglesApi } from "../../togglesApi";
 import { variablesApi } from "../../variablesApi";
+import { appConfigApi } from "../../appConfigApi";
 import { ApplicationPage } from "./ApplicationPage";
 
 const dep = (env: string, version: string): DeploymentView => ({
@@ -47,7 +49,13 @@ function show(tab = "", acc: AccessView = access(), perRun?: (run: string) => Ac
   render(<MeContext.Provider value={m}><InstallationProvider me={m} approvals={[]}><ApplicationPage unit="shop" repo="shop-api" service="api" /></InstallationProvider></MeContext.Provider>);
 }
 
-beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
+beforeEach(() => {
+  localStorage.clear(); vi.clearAllMocks();
+  vi.mocked(variablesApi.project).mockResolvedValue({ rule: "", level: "project", words: {}, variables: [] } as never);
+  vi.mocked(appConfigApi.keys).mockResolvedValue({ keys: [] });
+  vi.mocked(appConfigApi.delivery).mockResolvedValue({ deliveries: [] });
+  vi.mocked(appConfigApi.view).mockResolvedValue({ project: "shop-api", service: "api", settings: [], values: [], waiting: [] });
+});
 
 describe("an application's page", () => {
   it("names the version, the Flight and the change that launched it, and picks an environment", async () => {
@@ -133,6 +141,69 @@ describe("an application's page", () => {
     expect(within(t).getByText("REPLICAS")).toBeInTheDocument();
     expect(within(t).queryByText("SAME")).toBeNull();
     expect(within(t).getByText("4")).toBeInTheDocument();
+  });
+  it("shows the settings of the environment, live or static, with a drift badge and the rule that decided each", async () => {
+    vi.mocked(appConfigApi.view).mockResolvedValue({ project: "shop-api", service: "api", waiting: [], environment: "dev",
+      settings: [{ name: "pool", type: "number", mode: "static", version: 1, updated_at: 1, updated_by: "ada" }, { name: "rate", type: "number", mode: "live", version: 1, updated_at: 1, updated_by: "ada" }],
+      values: [
+        { name: "pool", type: "number", mode: "static", set: true, value: 20, why: { rule: "the application's layer for this environment wins over its layer for any place" } },
+        { name: "rate", type: "number", mode: "live", set: true, value: 5, why: { rule: "the application's layer for any place applies: nothing narrower matches" } },
+      ] });
+    vi.mocked(appConfigApi.delivery).mockResolvedValue({ deliveries: [{ project: "shop-api", service: "api", environment: "dev", spec: { runtime: "kubernetes" }, state: "done", channel: "runner", hash: "h", behind: false, drifted: true,
+      drift: [{ name: "pool", kind: "changed", held: "20", observed: "30" }] }] });
+    show("configuration");
+    const list = await screen.findByTestId("settings");
+    expect(within(list).getByText("Live")).toBeInTheDocument();
+    expect(within(list).getByText("Static")).toBeInTheDocument();
+    expect(within(list).getByTestId("value-pool")).toHaveTextContent("20");
+    expect(within(list).getByText(/wins over its layer for any place/)).toBeInTheDocument();
+    expect(await screen.findByText("Drifted")).toBeInTheDocument();
+  });
+  it("edits a value with a reason, and says when the change waits for an approval", async () => {
+    vi.mocked(appConfigApi.view).mockResolvedValue({ project: "shop-api", service: "api", waiting: [], environment: "dev",
+      settings: [{ name: "pool", type: "number", mode: "static", version: 1, updated_at: 1, updated_by: "ada", safe: 10 }],
+      values: [{ name: "pool", type: "number", mode: "static", safe: 10, set: true, value: 20, why: { rule: "r" } }] });
+    vi.mocked(appConfigApi.delivery).mockResolvedValue({ deliveries: [] });
+    vi.mocked(appConfigApi.set).mockResolvedValue({ change: { id: 9 } as never, waiting: true, needs: "1 approval(s) from someone other than ada" });
+    show("configuration");
+    const user = userEvent.setup();
+    await user.click(within(await screen.findByTestId("settings")).getByRole("button", { name: /Edit/ }));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByRole("button", { name: "Go back to the safe value" })).toBeInTheDocument();
+    const save = within(dlg).getByRole("button", { name: "Save the change" });
+    expect(save).toBeDisabled();
+    await user.clear(within(dlg).getByLabelText(/^Value/));
+    await user.type(within(dlg).getByLabelText(/^Value/), "40");
+    await user.type(within(dlg).getByLabelText("Why"), "more traffic");
+    await user.click(save);
+    await waitFor(() => expect(appConfigApi.set).toHaveBeenCalledWith("shop-api", "api", "pool", expect.objectContaining({ environment: "dev", value: 40, reason: "more traffic" })));
+    expect(await screen.findByText(/Waiting: 1 approval/)).toBeInTheDocument();
+  });
+  it("goes back to the safe value without asking for an approval", async () => {
+    vi.mocked(appConfigApi.view).mockResolvedValue({ project: "shop-api", service: "api", waiting: [], environment: "dev",
+      settings: [], values: [{ name: "pool", type: "number", mode: "static", safe: 10, set: true, value: 20, why: { rule: "r" } }] });
+    vi.mocked(appConfigApi.delivery).mockResolvedValue({ deliveries: [] });
+    vi.mocked(appConfigApi.retreat).mockResolvedValue({ change: { id: 10 } as never });
+    show("configuration");
+    const user = userEvent.setup();
+    await user.click(within(await screen.findByTestId("settings")).getByRole("button", { name: /Edit/ }));
+    await user.click(await screen.findByRole("button", { name: "Go back to the safe value" }));
+    await waitFor(() => expect(appConfigApi.retreat).toHaveBeenCalledWith("shop-api", "api", "pool", expect.objectContaining({ environment: "dev" })));
+    expect(await screen.findByText(/never held for approval/)).toBeInTheDocument();
+  });
+  it("offers the OFREP code for five languages on the Feature toggles tab and shows a new key once", async () => {
+    vi.mocked(togglesApi.list).mockResolvedValue({ project: "shop-api", environments: ["dev"], toggles: [], waiting: [] });
+    vi.mocked(appConfigApi.keys).mockResolvedValue({ keys: [] });
+    vi.mocked(appConfigApi.makeKey).mockResolvedValue({ key: "lwc_" + "0".repeat(12) + "_made", info: { id: "abc123abc123", environment: "dev", prefix: "lwc_abc123…", created_at: 1 }, note: "" });
+    show("toggles");
+    const user = userEvent.setup();
+    const panel = await screen.findByTestId("connect");
+    for (const l of ["Go", "Java", "Node", "Python", ".NET"]) expect(within(panel).getByRole("button", { name: l })).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Python" }));
+    expect(within(panel).getByLabelText("Code for Python")).toHaveTextContent("OFREPProvider");
+    await user.click(within(panel).getByRole("button", { name: /Make a key for dev/ }));
+    expect(await within(panel).findByTestId("new-key")).toHaveTextContent("lwc_" + "0".repeat(12) + "_made");
+    expect(within(panel).getByLabelText("Code for Python")).not.toHaveTextContent("lwc_" + "0".repeat(12) + "_made");
   });
   it("shows what the person may do in each environment on the Access tab", async () => {
     show("access", access(), (r) => (r === "run_prod" ? access({ production: true, shell: false }) : access({ shell: true, shell_read_only: true })));
