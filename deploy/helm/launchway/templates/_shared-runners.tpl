@@ -66,8 +66,15 @@ server configuration, plus the server URL and the data directory. */}}
 {{- end -}}
 
 {{/* The PriorityClasses of step pods, when runner.kubernetes.priorityClasses.create is true: a low one for
-builds, so that they give way to your services, and a high one for the release lane (deploys, rollouts and
-the steps that follow an approval), so that they are scheduled first and evicted last. Takes the runner's values. */}}
+builds, so that they give way to your services, and a higher one for the release lane (deploys, rollouts and
+the steps that follow an approval), so that they are scheduled before builds and evicted after them. Both are at or below 0 and never preempt. Takes the runner's values. */}}
+{{- define "launchway.shared.classValue" -}}
+{{- $name := index . 0 -}}{{- $v := index . 1 -}}{{- $def := index . 2 -}}
+{{- if kindIs "invalid" $v }}{{ $def }}
+{{- else if gt (int64 $v) 0 }}{{ fail (printf "runner.kubernetes.priorityClasses.%s is %v: a class the chart makes must not be above 0, so that a step pod can never push a service off a node (the classes also never preempt)" $name $v) }}
+{{- else }}{{ int64 $v }}{{ end -}}
+{{- end -}}
+
 {{- define "launchway.shared.priorityClasses" -}}
 {{- $pc := .kubernetes.priorityClasses | default dict -}}
 {{- if $pc.create }}
@@ -75,7 +82,8 @@ apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
   name: {{ $pc.buildName | default "launchway-builds" }}
-value: {{ $pc.buildValue | default -100 }}
+value: {{ include "launchway.shared.classValue" (list "buildValue" $pc.buildValue -100) }}
+preemptionPolicy: Never
 globalDefault: false
 description: "Pods of build steps. They give way to services when a node runs short of memory."
 ---
@@ -83,7 +91,8 @@ apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
   name: {{ $pc.releaseName | default "launchway-releases" }}
-value: {{ $pc.releaseValue | default 1000 }}
+value: {{ include "launchway.shared.classValue" (list "releaseValue" $pc.releaseValue -10) }}
+preemptionPolicy: Never
 globalDefault: false
 description: "Pods of steps that deploy, roll out or follow an approval. A person is waiting for them."
 {{- end }}

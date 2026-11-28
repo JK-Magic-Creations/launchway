@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -91,17 +92,62 @@ func TestWarmImagesOfferTheMostUsedOfThePool(t *testing.T) {
 
 func TestImageUseForgetsTheOldestWhenFull(t *testing.T) {
 	var u imageUse
+	all := func(string, string) bool { return true }
 	at := time.Now()
 	for i := 0; i < warmPopularKept+5; i++ {
-		u.note("", "img-"+string(rune('a'+i%26))+string(rune('a'+i/26)), at.Add(time.Duration(i)*time.Second))
+		u.note("", "p", "push", "img-"+string(rune('a'+i%26))+string(rune('a'+i/26)), at.Add(time.Duration(i)*time.Second))
 	}
 	if n := len(u.pool[""]); n != warmPopularKept {
 		t.Fatalf("%d images kept, want %d", n, warmPopularKept)
 	}
-	if got := u.top("", 3, at.Add(time.Hour)); len(got) != 3 {
+	if got := u.top("", 3, at.Add(time.Hour), all); len(got) != 3 {
 		t.Fatalf("top: %v", got)
 	}
-	if got := u.top("", 3, at.Add(2*warmPopularAge)); len(got) != 0 {
+	if got := u.top("", 3, at.Add(2*warmPopularAge), all); len(got) != 0 {
 		t.Fatalf("old uses still offered: %v", got)
+	}
+}
+
+// A Station is told only of images of work it may take: not the images of waiting steps of a Flight its accept
+// section refuses, and not the images that Flight's jobs used.
+func TestWarmImagesNeverCrossFlights(t *testing.T) {
+	e, clk := newEngine(t)
+	mk := func(project, src string) {
+		if _, err := e.CreateRun(NewRun{Project: project, Pipeline: parse(t, src), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("flight-a", "pipeline: demo\nsteps:\n  a: {image: img-a, run: x}\n  a2: {image: img-a2, run: x, needs: a}\n")
+	mk("flight-b", "pipeline: demo\nsteps:\n  b: {image: private.example/b:1, run: x}\n  b2: {image: private.example/b2:1, run: x, needs: b}\n")
+	a := runner
+	a.Accept = &accept.Config{Projects: []string{"flight-a"}}
+	got, err := e.WarmImages(a, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameList(t, got, "img-a:queued", "img-a2:upcoming")
+
+	// Jobs of both Flights have run on this pool: the popular images are filtered the same way.
+	for i := 0; i < 2; i++ {
+		j := take(t, e)
+		ok(t, e, j, nil)
+	}
+	clk.Add(time.Minute)
+	got, _ = e.WarmImages(a, 10)
+	for _, w := range got {
+		if strings.Contains(w.Ref, "private.example") {
+			t.Fatalf("a Station that may not run flight-b was offered %s", w.Ref)
+		}
+	}
+	b := runner
+	b.Accept = &accept.Config{Projects: []string{"flight-b"}}
+	got, _ = e.WarmImages(b, 10)
+	for _, w := range got {
+		if strings.HasPrefix(w.Ref, "img-a") {
+			t.Fatalf("a Station that may not run flight-a was offered %s", w.Ref)
+		}
+	}
+	if len(got) == 0 {
+		t.Fatal("flight-b's own Station is offered nothing")
 	}
 }

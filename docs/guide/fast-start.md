@@ -2,7 +2,7 @@
 
 A step should start the moment a Station takes it. Stations are long-running and wait for work, so there is no
 agent to start up. What is left is the time to get the step's image and, on Kubernetes, its pod. Fast start
-removes that time with three settings, each off unless you turn it on, and one rule for the holding pattern that is on.
+removes that time with three settings, each off unless you turn it on, and one rule for the holding pattern that is off until you turn it on for a pool.
 
 The aim: a push has its first step running in under 10 seconds at the 95th percentile when a Station has room, and
 in under 2 seconds when what the step needs is already warm.
@@ -60,16 +60,33 @@ Steps that a person is waiting for go first:
 - A step is on the **release lane** when it Launches, returns to base or acts on a rollout, belongs to a deployment, or
   needs an approval or one of those steps directly. (There is no release step yet; when there is, it is on the
   lane too.)
-- With `queues.release_first: true`, the default, a step on the lane in the holding pattern is given to a Station before a build
-  step that has waited as long. Build steps still run when no step on the lane waits. Set it to `false` to
-  give out steps in the order they entered the holding pattern.
+- A Ramp (ramp; `runner_pools` in the settings) with `release_first: true` gives a step on the lane in the holding pattern to a Station before a
+  build step. It is off unless you turn it on for the pool. So that builds cannot starve, a build step that has
+  waited longer than `queues.release_first_max_wait` (2 minutes) counts as urgent too, and steps that count are
+  given out oldest first.
 - With `kubernetes.urgent_priority_class_name`, the pods of steps on the lane get a higher PriorityClass than
   build pods, so the scheduler places them first and evicts them last. The chart can make both classes:
   `runner.kubernetes.priorityClasses.create: true` makes `launchway-builds` (value -100, used as
-  `priorityClassName`) and `launchway-releases` (value 1000, used as `urgentPriorityClassName`). Making them needs the
-  right to create cluster-wide objects.
+  `priorityClassName`) and `launchway-releases` (value -10, used as `urgentPriorityClassName`). Both have `preemptionPolicy: Never` and values not above 0, so that a step pod never pushes a service off a node. Making them needs the right to create cluster-wide objects.
 
 A warm pod for the lane is a different pod from one for builds, because the priority class is part of the pod.
+
+## Shared nodes
+
+The server tells a Station only about images of work that Station may take: the steps and past jobs are checked
+with the same rules that decide which Sorties a Station is given (its pool, labels and `accept:` section), and
+steps for Launch Stations are left out. A Station never learns another Flight's images that it may not run.
+
+An image stays on the node after it is pulled, and Kubernetes lets a pod use an image that is already there
+without checking its pull secret. So on hosted or multi-customer nodes, warming an image for one customer lets a
+pod of another customer who knows the name use it. Either enable the `AlwaysPullImages` admission controller on
+the cluster (a check with the Depot at every start, which costs part of what warming saves), or keep each customer on nodes
+of their own, or leave `warm.images` and `warm.pods` off. Warm pods are never shared between steps, but the image
+under them is the node's.
+
+Images are named by their tag. A tag can move: a warm pod keeps the image it started with, and is replaced after
+`warm.pod_idle`, so a step may run a tag that is up to that old. Pin images by digest to avoid it; a pod spec with a
+digest never matches a pod made for another digest.
 
 ## Settings
 
@@ -81,7 +98,8 @@ A warm pod for the lane is a different pod from one for builds, because the prio
 | `warm.pods` | `0` | Idle step pods (Kubernetes) |
 | `warm.pod_idle`, `warm.pod_max_memory`, `warm.pod_max_cpu` | `30m`, `2Gi`, `2` | When a warm pod is replaced and how big a step may be |
 | `kubernetes.urgent_priority_class_name` | none | Class of the pods of steps on the lane |
-| `queues.release_first` | `true` | Steps on the lane go first |
+| `runner_pools[].release_first` | `false` | The Ramp gives steps on the lane a Station first |
+| `queues.release_first_max_wait` | `2m` | A build that waited this long counts as urgent too |
 
 They are written in the Station's file (see [the Station's settings](/reference/runner-config)), and in the chart as
 `runner.warm.*` and `runner.kubernetes.urgentPriorityClassName` (see [chart values](/reference/helm-values)).

@@ -169,7 +169,10 @@ func (k *Kubernetes) claimWarm(ctx context.Context, pod *corev1.Pod, s Spec, sys
 	pool.mu.Lock()
 	var got *warmEntry
 	for _, e := range pool.pods {
-		if e.key == key && e.ready && (got == nil || e.made.Before(got.made)) {
+		// A tag can move, so a pod for a tag that is not pinned by digest is not used past warm.pod_idle, whatever
+		// tending has done yet; a digest cannot move.
+		if e.key == key && e.ready && (digestInRef.MatchString(s.Containers[0].Image) || time.Since(e.made) <= pool.plan.PodIdle) &&
+			(got == nil || e.made.Before(got.made)) {
 			got = e
 		}
 	}

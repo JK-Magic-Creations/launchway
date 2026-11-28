@@ -787,12 +787,13 @@ runner:
     # same as priorityClassName.
     urgentPriorityClassName: ""
     # Let the chart make the two classes (cluster-wide objects, which need the right to create them):
-    # a low one for builds and a high one for the release lane, and use them as priorityClassName and
+    # a low one for builds and a higher one for the release lane (both at or below 0, and never preempting,
+    # so that step pods cannot push a service off a node), and use them as priorityClassName and
     # urgentPriorityClassName unless those are set.
     priorityClasses:
       # -- Make the classes.
       create: false
-      # -- Names and values; defaults launchway-builds (-100) and launchway-releases (1000).
+      # -- Names and values (not above 0); defaults launchway-builds (-100) and launchway-releases (-10).
       buildName: ""
       releaseName: ""
       buildValue:

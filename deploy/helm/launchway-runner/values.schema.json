@@ -335,7 +335,7 @@
               "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
             },
             "urgentPriorityClassName": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" },
-            "priorityClasses": { "type": "object", "properties": { "create": { "type": "boolean" }, "buildName": { "type": "string" }, "releaseName": { "type": "string" }, "buildValue": { "type": ["integer", "null"] }, "releaseValue": { "type": ["integer", "null"] } } },
+            "priorityClasses": { "type": "object", "properties": { "create": { "type": "boolean" }, "buildName": { "type": "string" }, "releaseName": { "type": "string" }, "buildValue": { "type": ["integer", "null"], "maximum": 0 }, "releaseValue": { "type": ["integer", "null"], "maximum": 0 } } },
             "serviceAccount": {
               "type": "string"
             },

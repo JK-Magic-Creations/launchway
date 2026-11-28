@@ -195,3 +195,29 @@ func (k *Kubernetes) reapPrepull(ctx context.Context) int {
 	}
 	return live
 }
+
+// reapWarmLeaks deletes the idle and pull pods that nothing is going to delete: this Station's own that are older
+// than warm.pod_idle (30 minutes when warm is off, as it may have been on before a restart), and any Station's that
+// are older than an hour, whatever warm settings this Station has. Warm pods and pull pods carry no run, so the
+// run-based clean-up never sees them.
+func (k *Kubernetes) reapWarmLeaks(ctx context.Context) {
+	idle := 30 * time.Minute
+	if k.warm != nil {
+		idle = k.warm.plan.PodIdle
+	}
+	sel := fmt.Sprintf("%s=launchway,%s in (%s,%s)", labelManaged, labelKind, labelWarm, labelPrepull)
+	list, err := k.client.CoreV1().Pods(k.o.Namespace).List(ctx, metav1.ListOptions{LabelSelector: sel})
+	if err != nil {
+		return
+	}
+	for _, p := range list.Items {
+		limit := max(idle, time.Hour)
+		if p.Labels[labelOwner] == k.owner {
+			limit = idle
+		}
+		if p.DeletionTimestamp != nil || p.CreationTimestamp.IsZero() || time.Since(p.CreationTimestamp.Time) <= limit {
+			continue
+		}
+		_ = k.client.CoreV1().Pods(k.o.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{GracePeriodSeconds: ptr(int64(0))})
+	}
+}

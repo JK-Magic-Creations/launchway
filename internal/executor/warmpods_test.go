@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -245,5 +246,65 @@ func TestAWarmPodIsMadeLikeAStepPod(t *testing.T) {
 	}
 	if w.Spec.PriorityClassName != "builds-low" || len(w.Spec.ImagePullSecrets) != 1 || w.Spec.SecurityContext == nil || w.Spec.SecurityContext.RunAsNonRoot == nil {
 		t.Fatalf("spec %+v", w.Spec)
+	}
+}
+
+// A warm pod for a tag that is not pinned by digest is not used once it is older than warm.pod_idle; one pinned by
+// digest is.
+func TestAWarmPodForAMovableTagIsNotUsedWhenOld(t *testing.T) {
+	k := newWarmKube(t, KubernetesOptions{Namespace: "steps", Warm: WarmOptions{Pods: 2, PodIdle: "1m"}})
+	sys := func(string, ...any) {}
+	for _, img := range []string{"docker.io/library/golang:1.24", "docker.io/library/golang@sha256:" + strings.Repeat("a", 64)} {
+		s := warmStep("run_1", "build", img)
+		pod, s := wouldBePod(t, k, s)
+		k.noteWarmShape(&s, pod)
+		k.tendWarmPods(t.Context())
+		runUp(t, k, labelWarm)
+		k.tendWarmPods(t.Context())
+		k.warm.pool.mu.Lock()
+		for _, e := range k.warm.pool.pods {
+			e.made = time.Now().Add(-2 * time.Minute)
+		}
+		k.warm.pool.mu.Unlock()
+		got := k.claimWarm(t.Context(), pod, s, sys)
+		if digest := strings.Contains(img, "@sha256:"); (got != "") != digest {
+			t.Errorf("%s: claimed %q", img, got)
+		}
+	}
+}
+
+// The reaper deletes warm and pull pods that nothing keeps, with or without warm settings, and leaves young ones.
+func TestTheReaperDeletesLeakedWarmAndPullPods(t *testing.T) {
+	for _, withWarm := range []bool{false, true} {
+		k := testKube(t, KubernetesOptions{Namespace: "steps"})
+		if withWarm {
+			k = newWarmKube(t, KubernetesOptions{Namespace: "steps", Warm: WarmOptions{Pods: 1}})
+		}
+		k.client = newFakeAPI()
+		mk := func(name, kind, owner string, age time.Duration) {
+			p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "steps", CreationTimestamp: metav1.NewTime(time.Now().Add(-age)),
+				Labels: map[string]string{labelManaged: "launchway", labelKind: kind, labelOwner: owner}},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "x"}}}}
+			if _, err := k.client.CoreV1().Pods("steps").Create(t.Context(), p, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mk("own-old-warm", labelWarm, k.owner, 2*time.Hour)
+		mk("own-old-pull", labelPrepull, k.owner, 2*time.Hour)
+		mk("own-young", labelWarm, k.owner, time.Minute)
+		mk("other-young", labelPrepull, "someone", 10*time.Minute)
+		mk("other-old", labelWarm, "someone", 3*time.Hour)
+		if err := k.Cleanup(t.Context(), func(context.Context, []string) (map[string]RunInfo, error) { return nil, nil }); err != nil {
+			t.Fatal(err)
+		}
+		left := map[string]bool{}
+		for _, kind := range []string{labelWarm, labelPrepull} {
+			for _, p := range podsOfKind(t, k, kind) {
+				left[p.Name] = true
+			}
+		}
+		if len(left) != 2 || !left["own-young"] || !left["other-young"] {
+			t.Errorf("warm settings %v: left %v, want own-young and other-young", withWarm, left)
+		}
 	}
 }

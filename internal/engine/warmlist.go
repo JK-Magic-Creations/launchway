@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
@@ -35,7 +36,7 @@ const (
 const (
 	// warmRuns is the most runs looked at for one list; warmListTTL is how long a list is reused, so that many
 	// Stations asking together cost one look at the runs.
-	warmRuns    = 40
+	warmRuns    = 100
 	warmListTTL = 5 * time.Second
 	// warmPopularKept bounds the images remembered for each pool, and warmPopularAge how long one stays after its
 	// last use.
@@ -44,41 +45,46 @@ const (
 )
 
 // imageUse counts the images the jobs of each pool used, in memory: a server that restarts starts the count again,
-// which costs a little warmth, never correctness.
+// which costs a little warmth, never correctness. Each count is for one Flight and event, so that a Station is
+// offered only the images of work it may take (see WarmImages).
 type imageUse struct {
 	mu   sync.Mutex
-	pool map[string]map[string]*useCount
+	pool map[string]map[useKey]*useCount
 }
+
+type useKey struct{ project, event, image string }
 
 type useCount struct {
 	n    int
 	last time.Time
 }
 
-func (u *imageUse) note(pool, image string, at time.Time) {
+func (u *imageUse) note(pool, project, event, image string, at time.Time) {
 	if image == "" {
 		return
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.pool == nil {
-		u.pool = map[string]map[string]*useCount{}
+		u.pool = map[string]map[useKey]*useCount{}
 	}
 	m := u.pool[pool]
 	if m == nil {
-		m = map[string]*useCount{}
+		m = map[useKey]*useCount{}
 		u.pool[pool] = m
 	}
-	c := m[image]
+	k := useKey{project, event, image}
+	c := m[k]
 	if c == nil {
 		c = &useCount{}
-		m[image] = c
+		m[k] = c
 	}
 	c.n++
 	c.last = at
 	if len(m) > warmPopularKept {
-		// Forget the image used longest ago.
-		oldest, when := "", at
+		// Forget the one used longest ago.
+		var oldest useKey
+		when := at
 		for k, v := range m {
 			if v.last.Before(when) {
 				oldest, when = k, v.last
@@ -88,44 +94,63 @@ func (u *imageUse) note(pool, image string, at time.Time) {
 	}
 }
 
-// top returns the pool's most used images, most used first, ignoring those not used for warmPopularAge.
-func (u *imageUse) top(pool string, n int, now time.Time) []string {
+// top returns the pool's most used images, most used first, counting only uses that allow says a Station may take
+// and ignoring those not used for warmPopularAge.
+func (u *imageUse) top(pool string, n int, now time.Time, allow func(project, event string) bool) []string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	type kv struct {
-		image string
-		n     int
-		last  time.Time
+		n    int
+		last time.Time
 	}
-	var all []kv
+	total := map[string]*kv{}
 	for k, v := range u.pool[pool] {
-		if now.Sub(v.last) <= warmPopularAge {
-			all = append(all, kv{k, v.n, v.last})
+		if now.Sub(v.last) > warmPopularAge || !allow(k.project, k.event) {
+			continue
+		}
+		t := total[k.image]
+		if t == nil {
+			t = &kv{}
+			total[k.image] = t
+		}
+		t.n += v.n
+		if v.last.After(t.last) {
+			t.last = v.last
 		}
 	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].n != all[j].n {
-			return all[i].n > all[j].n
+	var imgs []string
+	for img := range total {
+		imgs = append(imgs, img)
+	}
+	sort.Slice(imgs, func(i, j int) bool {
+		a, b := total[imgs[i]], total[imgs[j]]
+		if a.n != b.n {
+			return a.n > b.n
 		}
-		if !all[i].last.Equal(all[j].last) {
-			return all[i].last.After(all[j].last)
+		if !a.last.Equal(b.last) {
+			return a.last.After(b.last)
 		}
-		return all[i].image < all[j].image
+		return imgs[i] < imgs[j]
 	})
-	var out []string
-	for i := 0; i < len(all) && i < n; i++ {
-		out = append(out, all[i].image)
+	if len(imgs) > n {
+		imgs = imgs[:n]
 	}
-	return out
+	return imgs
 }
 
-// warmData is what an engine keeps for the list: the last list of waiting steps' images, and the images used.
-// It is held beside the engine, not in it, so that the engine's own type does not change for it.
+// waitingStep is an image a waiting step needs, with what decides which Stations may be told of it.
+type waitingStep struct {
+	ref, why, project, event string
+	sel                      *pipeline.RunnerSelector
+}
+
+// warmData is what an engine keeps for the list: the waiting steps' images, and the images used. It is held beside
+// the engine, not in it, so that the engine's own type does not change for it.
 type warmData struct {
-	mu   sync.Mutex
-	at   time.Time
-	list []WarmImage
-	uses imageUse
+	mu    sync.Mutex
+	at    time.Time
+	steps []waitingStep
+	uses  imageUse
 }
 
 var warmByEngine sync.Map // *Engine → *warmData
@@ -139,15 +164,19 @@ func (e *Engine) warmData() *warmData {
 }
 
 // noteImageUse records that a job of the runner's pool uses the image.
-func (e *Engine) noteImageUse(runner, image string) {
+func (e *Engine) noteImageUse(runner, project, event, image string) {
 	pool, _ := runnerPools.Load(runner)
 	p, _ := pool.(string)
-	e.warmData().uses.note(p, image, e.now())
+	e.warmData().uses.note(p, project, event, image, e.now())
 }
 
 // WarmImages lists, for a Station, up to limit images to keep ready: first those that steps waiting for a Station
-// need, then those that steps waiting for other steps need, then the most used images of its pool. Images the
-// Station's accept: section refuses are left out.
+// need, then those that steps waiting for other steps need, then the most used images of its pool. The Station is
+// told only of images of work it may take: every step and every counted use is checked with the rules that decide
+// which runs a Station is given (pools, labels, its accept section), so one Flight's images are never offered to a
+// Station that may not run that Flight. An image whose pull needs a secret is the Station's own to pull with its
+// own pull secrets, so no secret travels, and what it may pull is what its own steps may run. Steps for deploy
+// runners are left out, and so are images its accept: section refuses.
 func (e *Engine) WarmImages(r RunnerInfo, limit int) ([]WarmImage, error) {
 	if limit <= 0 {
 		return nil, nil
@@ -165,30 +194,34 @@ func (e *Engine) WarmImages(r RunnerInfo, limit int) ([]WarmImage, error) {
 		seen[ref] = true
 		out = append(out, WarmImage{Ref: ref, Why: why})
 	}
-	for _, w := range waiting {
-		add(w.Ref, w.Why)
+	for _, why := range []string{WarmQueued, WarmUpcoming} {
+		for _, w := range waiting {
+			if w.why == why && e.refusesRun(r, w.project, w.event, w.sel) == "" {
+				add(w.ref, why)
+			}
+		}
 	}
-	for _, ref := range e.warmData().uses.top(r.Pool, limit, e.now()) {
+	allow := func(project, event string) bool { return e.refusesRun(r, project, event, nil) == "" }
+	for _, ref := range e.warmData().uses.top(r.Pool, limit, e.now(), allow) {
 		add(ref, WarmPopular)
 	}
 	return out, nil
 }
 
-// waitingImages is the images of the steps that wait, queued steps first, each image once. It is reused for
-// warmListTTL.
-func (e *Engine) waitingImages() ([]WarmImage, error) {
+// waitingImages is the images of the steps that wait, with the run's Flight and event and the runner selector that
+// applies, for every image of every step (the caller filters). It is reused for warmListTTL.
+func (e *Engine) waitingImages() ([]waitingStep, error) {
 	w := e.warmData()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.at.IsZero() && e.now().Sub(w.at) < warmListTTL {
-		return w.list, nil
+		return w.steps, nil
 	}
 	runs, err := store.WaitingRuns(e.db, warmRuns)
 	if err != nil {
 		return nil, err
 	}
-	var queued, upcoming []WarmImage
-	seen := map[string]bool{}
+	var out []waitingStep
 	for _, id := range runs {
 		st, err := e.State(id)
 		if err != nil || st == nil || st.Pipeline == nil {
@@ -196,19 +229,25 @@ func (e *Engine) waitingImages() ([]WarmImage, error) {
 		}
 		for _, sid := range st.Order {
 			s, def := st.Steps[sid], st.Pipeline.Step(sid)
-			if s == nil || def == nil || def.Image == "" || seen[def.Image] {
-				continue
+			if s == nil || def == nil || def.Image == "" || def.IsDeployKind() {
+				continue // deploy runners' steps are not for build Stations
 			}
+			sel := st.Pipeline.Runner
+			if def.HasOwnRunner() {
+				sel = def.Runner
+			}
+			ws := waitingStep{ref: def.Image, project: st.Project, event: st.Trigger.Event, sel: sel}
 			switch s.Status {
 			case StepQueuedS:
-				seen[def.Image] = true
-				queued = append(queued, WarmImage{Ref: def.Image, Why: WarmQueued})
+				ws.why = WarmQueued
 			case StepPending:
-				seen[def.Image] = true
-				upcoming = append(upcoming, WarmImage{Ref: def.Image, Why: WarmUpcoming})
+				ws.why = WarmUpcoming
+			default:
+				continue
 			}
+			out = append(out, ws)
 		}
 	}
-	w.list, w.at = append(queued, upcoming...), e.now()
-	return w.list, nil
+	w.steps, w.at = out, e.now()
+	return out, nil
 }

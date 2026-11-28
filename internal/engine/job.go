@@ -18,7 +18,7 @@ func (c *cmd) job(stepID, leaseID string) *Job {
 	stepContainer, sizing := c.stepContainer(def)
 	runServices, runScoped := pipeline.ServicesOfRun(st.Pipeline)
 	c.keepSizing(stepID, s.Attempt, sizing)
-	c.e.noteImageUse(st.Runner, def.Image)
+	c.e.noteImageUse(st.Runner, st.Project, st.Trigger.Event, def.Image)
 	return &Job{
 		Sizing:         sizing,
 		ScopedServices: def.ServicesSet, Services: def.Services,
