@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -52,33 +54,65 @@ func TestSchemaKnowsTheKeysOfSteps(t *testing.T) {
 	}
 }
 
+// parserKinds reads the step kinds out of the parser's own "unknown kind"
+// message, so that no list is repeated in a test.
+func parserKinds(t *testing.T) []string {
+	t.Helper()
+	_, err := Parse([]byte("pipeline: a\nsteps:\n  s: { kind: zzz }\n"))
+	m := regexp.MustCompile(`use ([^"\n]*)`).FindStringSubmatch(err.Error())
+	if m == nil {
+		t.Fatalf("cannot read the kinds from: %v", err)
+	}
+	return strings.Split(strings.Replace(m[1], " or ", ", ", 1), ", ")
+}
+
 // The editor schema lists every kind the parser accepts, and its help for
 // when names every key a condition may hold.
 func TestSchemaKindsAndWhenHelpMatchParser(t *testing.T) {
 	enum := keyHelp["kind"]["enum"].([]string)
-	for _, k := range []string{"step", "approval", "input", "lookup", "image", "deploy", "rollout", "rollback", "verify", "ai"} {
-		found := false
-		for _, e := range enum {
-			found = found || e == k
-		}
-		if !found {
+	kinds := parserKinds(t)
+	if len(kinds) < 10 {
+		t.Fatalf("read only %v from the parser", kinds)
+	}
+	for _, k := range kinds {
+		if !slices.Contains(enum, k) {
 			t.Errorf("the schema's kind list lacks %q", k)
 		}
-		// The parser must really accept it.
-		_, err := Parse([]byte("pipeline: a\nsteps:\n  s: { kind: " + k + " }\n"))
-		for _, p := range problemsOfMaybe(err) {
-			if strings.Contains(p.Message, "unknown kind") {
-				t.Errorf("kind %q is in the schema but the parser says: %s", k, p.Message)
-			}
-		}
 	}
-	if len(enum) != 10 {
-		t.Errorf("the schema lists %d kinds; the parser accepts 10", len(enum))
+	for _, e := range enum {
+		if !slices.Contains(kinds, e) {
+			t.Errorf("the schema lists kind %q, which the parser does not name", e)
+		}
 	}
 	help := keyHelp["when"]["description"].(string)
 	for _, k := range []string{"branch", "tag", "event", "input", "output", "equals", "upstream", "changed"} {
 		if !strings.Contains(help, k) {
 			t.Errorf("the help for when does not name %q", k)
+		}
+	}
+}
+
+// Every key the parser accepts in a step of any kind is in the schema, so an
+// editor never flags a valid step.
+func TestSchemaHasEveryKeyOfEveryKind(t *testing.T) {
+	steps := Schema()["properties"].(obj)["steps"].(obj)["additionalProperties"].(obj)["properties"].(obj)
+	re := regexp.MustCompile(`expected one of: ([^)\n]*)`)
+	for _, kind := range parserKinds(t) {
+		_, err := Parse([]byte("pipeline: a\nsteps:\n  s: { kind: " + kind + ", zzzzzzzz: 1 }\n"))
+		if err == nil {
+			t.Fatalf("%s: the probe key was accepted", kind)
+		}
+		found := false
+		for _, m := range re.FindAllStringSubmatch(err.Error(), -1) {
+			found = true
+			for _, k := range strings.Split(m[1], ", ") {
+				if _, ok := steps[k]; !ok {
+					t.Errorf("kind %s: the parser accepts %q but the schema lacks it", kind, k)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("kind %s: no key list in %v", kind, err)
 		}
 	}
 }

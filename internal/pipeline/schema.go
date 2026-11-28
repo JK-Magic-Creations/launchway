@@ -84,7 +84,7 @@ func properties(lists ...[]string) obj {
 
 // Schema returns the JSON Schema (draft 2020-12) of the pipeline file.
 func Schema() map[string]any {
-	stepKeysAll := slices.Concat(stepKeys, deployKeys, rollbackKeys, rolloutStepKeys, imageKeys, verifyKeys, aiKeys,
+	stepKeysAll := slices.Concat(stepKeys, inputStepKeys, deployKeys, rollbackKeys, rolloutStepKeys, imageKeys, verifyKeys, aiKeys,
 		[]string{"approvers", "environment", "service", "version", "address"})
 	step := obj{
 		"type":                 "object",
