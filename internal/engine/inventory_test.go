@@ -1,0 +1,90 @@
+package engine
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/testdb"
+)
+
+// The inventory's tables are Base tables: the same names in two Bases are two things, and one Base asking for the
+// other's thing is told what a Base with nothing in it is told.
+func TestInventoryIsolationBetweenBases(t *testing.T) {
+	e := openMulti(t, testdb.New(t), newClock())
+	tb := newTwoBases(t, e)
+	inv := e.Inventory()
+	for _, c := range []struct {
+		sc    store.Scope
+		owner string
+	}{{tb.a, "alice"}, {tb.b, "bob"}} {
+		if err := inv.UpsertService(c.sc, store.Service{Project: "shop", Owner: c.owner, Source: store.SourceManual, UpdatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := inv.UpsertComponent(c.sc, store.Component{ID: "cmp_1", Kind: store.ComponentRepository, Name: "shop-api", Ref: "shop-api", Flight: "shop-api", Source: store.SourceBuiltin}); err != nil {
+			t.Fatal(err)
+		}
+		if err := inv.LinkComponent(c.sc, "cmp_1", "shop", "manual", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := inv.SetAllowedEnvironments(tb.a, "cmp_1", []string{"staging"}); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := inv.Service(tb.a, "shop")
+	b, _ := inv.Service(tb.b, "shop")
+	if a.Owner != "alice" || b.Owner != "bob" {
+		t.Fatalf("the same Project name is two Projects: %+v %+v", a, b)
+	}
+	// B has no rules, so nothing is refused there; A refuses production.
+	if why, _ := inv.DeployRefusal(tb.b, "shop-api", "production"); why != "" {
+		t.Errorf("another Base's rule limited this one: %q", why)
+	}
+	if why, _ := inv.DeployRefusal(tb.a, "shop-api", "production"); !strings.Contains(why, "staging") {
+		t.Errorf("A's rule was not applied: %q", why)
+	}
+	if err := inv.UpsertService(tb.b, store.Service{Project: "only-b", Source: store.SourceManual}); err != nil {
+		t.Fatal(err)
+	}
+	_, got := inv.Service(tb.a, "only-b")
+	_, control := inv.Service(tb.c, "only-b")
+	sameError(t, "a Project that is in another Base", got, control)
+	cs, _ := inv.Components(tb.c, "")
+	if len(cs) != 0 {
+		t.Errorf("an empty Base sees components: %+v", cs)
+	}
+	if err := inv.DeleteComponent(tb.c, "cmp_1"); err == nil {
+		t.Errorf("a Base deleted another's component")
+	}
+	if c, err := inv.Component(tb.b, "cmp_1"); err != nil || len(c.Allowed) != 0 {
+		t.Errorf("B's component changed with A's rules: %+v %v", c, err)
+	}
+}
+
+// With no rules at all a Launch is never refused; a component without rules of its own is not limited either.
+func TestInventoryDeployRulesAreOffWithoutRules(t *testing.T) {
+	e, _ := newEngine(t)
+	inv, sc := e.Inventory(), e.InventoryScope()
+	if why := e.inventoryRefusal("shop-api", "production"); why != "" {
+		t.Fatalf("no rules: %q", why)
+	}
+	for _, id := range []string{"c1", "c2"} {
+		if err := inv.UpsertComponent(sc, store.Component{ID: id, Kind: store.ComponentRepository, Name: id, Ref: id, Flight: id, Source: store.SourceBuiltin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := inv.SetAllowedEnvironments(sc, "c1", []string{"staging", "prod-*"}); err != nil {
+		t.Fatal(err)
+	}
+	if why := e.inventoryRefusal("c2", "production"); why != "" {
+		t.Errorf("a component without rules was limited: %q", why)
+	}
+	if why := e.inventoryRefusal("c1", "prod-eu"); why != "" {
+		t.Errorf("a pattern in the rule did not match: %q", why)
+	}
+	if why := e.inventoryRefusal("c1", "production"); !strings.Contains(why, "prod-*, staging") {
+		t.Errorf("want a clear refusal naming the allowed environments, got %q", why)
+	}
+	_ = context.Background()
+}
