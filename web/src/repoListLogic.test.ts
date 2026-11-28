@@ -56,9 +56,11 @@ describe("a repository's standing", () => {
     expect(standing({ ...h(), running: 1 })).toEqual({ state: "run", word: "First Flight running" });
     expect(standing(row({ path: "demo/x" }))).toEqual({ state: "idle", word: "Not connected" });
   });
-  it("puts a host that does not answer and a Clearance that waits first", () => {
+  it("puts a host that does not answer first, then failures, then a Clearance that waits", () => {
     expect(standing({ ...h(S, S), error: "no route" })).toEqual({ state: "bad", word: "Cannot be reached" });
-    expect(standing({ ...h(F, F), needs: 2 })).toEqual({ state: "wait", word: "Waiting for a Clearance" });
+    expect(standing({ ...h(F, F), needs: 2 })).toEqual({ state: "bad", word: "Failing for 2 Flights" });
+    expect(standing({ ...h(S, S), needs: 2 })).toEqual({ state: "wait", word: "Waiting for a Clearance" });
+    expect(standing({ ...h(), needs: 1 })).toEqual({ state: "wait", word: "Waiting for a Clearance" });
   });
   it("makes the Failing view agree with the word: failing or not reachable", () => {
     expect(failing(h(F))).toBe(true);

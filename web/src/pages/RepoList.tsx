@@ -149,7 +149,7 @@ export function RepoListPage({ unit }: { unit?: string }) {
     { id: "pulls", header: "Pull requests", width: ".8fr", render: (r) => (r.path ? <Link href={`${rowHref(r)}/pulls`}><b>{r.open_pulls}</b></Link> : "—") },
     { id: "change", header: "Last change", width: "1.1fr", render: (r) => <span className="faint">{r.updated_at > 0 ? ago(r.updated_at) : "—"}{r.last?.actor ? ` · ${r.last.actor}` : ""}</span> },
     {
-      id: "status", header: "Status", width: "1.2fr",
+      id: "status", header: "Status", width: "1.6fr",
       render: (r) => { const st = standing(r); return <><StateChip state={st.state}>{st.word}</StateChip>{r.error && <div className="lk-faint">{r.error}</div>}</>; },
     },
   ];

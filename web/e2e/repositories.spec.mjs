@@ -25,7 +25,7 @@ async function open(path, { width = 1440, height = 900 } = {}) {
   await page.waitForSelector("main");
   return { page, ctx };
 }
-const names = (page) => page.$$eval('[role="table"][aria-label="Repositories"] .lk-name > a:first-child', (a) => a.map((x) => x.textContent));
+const names = (page) => page.$$eval('[role="table"][aria-label="Repositories"] .lk-text > a:first-child', (a) => a.map((x) => x.textContent));
 // The views are links in a labelled nav; a name then its count reads "All, 4": the names only.
 const VIEWS = 'nav[aria-label^="Which"]';
 const tabNames = (page) => page.$$eval(`${VIEWS} a`, (t) => t.map((x) => x.firstChild.textContent));
@@ -63,7 +63,7 @@ describe("the Repositories list from the sidebar", () => {
     await view(page, "All").click();
     await page.selectOption('select[aria-label="Sort"]', "failing");
     await page.waitForFunction(() => location.search.includes("sort=failing"));
-    await page.waitForFunction(() => document.querySelector('.lk-row .lk-name a')?.textContent === "shop-api");
+    await page.waitForFunction(() => document.querySelector('.lk-row .lk-text a')?.textContent === "shop-api");
     await page.fill('input[aria-label="Filter repositories"]', "docs");
     await page.waitForFunction(() => document.querySelectorAll(".lk-row").length === 1);
     await page.reload(); await page.waitForSelector('[role="table"]');
@@ -111,8 +111,8 @@ describe("the Repositories list from a Project", () => {
     assert.equal(await page.locator('nav[aria-label="Trail"]').count(), 0, "one trail, not two");
     assert.ok(!/\bCode\b/.test(await page.locator('nav[aria-label="You are here"]').textContent()), "no retired section name in the trail");
     assert.deepEqual(await tabNames(page), ["All", "Failing"]);
-    assert.ok(await page.getByText("In this project", { exact: true }).count());
-    assert.ok(await page.getByRole("link", { name: "Assign repositories" }).count());
+    assert.ok(await page.getByText("In this Project", { exact: true }).count());
+    assert.ok(await page.getByRole("link", { name: "Add a repository" }).count());
     await view(page, "Failing").click();
     await page.waitForFunction(() => location.search.includes("tab=failing"));
     assert.deepEqual(await names(page), ["shop-api"], "shop-api failed in the demo");
@@ -167,6 +167,7 @@ describe("one repository", () => {
     const { page, ctx } = await open(`/repositories/${HOSTED}/settings`);
     const nav = page.locator('nav[aria-label="Settings sections"]');
     await nav.waitFor();
+    await nav.getByRole("link", { name: "Branch rules", exact: true }).waitFor(); // the sections that need a permission arrive after the first draw
     const labels = await nav.locator("a").allTextContents();
     for (const l of ["General", "Branch rules", "Pull requests and merging", "Code owners and reviewers", "Pipelines and triggers", "Environments allowed", "Secrets and variables", "Webhooks", "Deploy keys and access tokens", "Security scanning", "Mirroring", "Danger zone"])
       assert.ok(labels.includes(l), `${l} is a section: ${labels}`);

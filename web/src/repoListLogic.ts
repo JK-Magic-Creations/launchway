@@ -12,17 +12,17 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** The repository's STANDING: how it has been doing, not what its last Flight said (the Last Flight column says that). Worked
  * out from `history` (the results of its last ten finished Flights, newest first):
  *  - cannot be reached (the host or the address does not answer);
+ *  - "Failing for N Flights" while the newest results are failures (a failure is not hidden behind a wait);
  *  - waiting for a Clearance;
- *  - "Failing for N Flights" while the newest results are failures;
  *  - "Flaky: F of the last N failed" when passing and failing alternate in the last five;
  *  - "Recovered" when it passes now after a run of failures;
  *  - "Steady" when the last five all passed;
  *  - "No pipeline yet" / "No Flights yet" / "First Flight running" when there is nothing to judge. */
 export function standing(r: RepoRow): Standing {
   if (r.error) return { state: "bad", word: "Cannot be reached" };
-  if (r.needs > 0) return { state: "wait", word: "Waiting for a Clearance" };
   const h = r.history?.length ? r.history : r.last && (r.last.status === "failed" || r.last.status === "succeeded") ? [r.last.status] : [];
   if (h.length === 0) {
+    if (r.needs > 0) return { state: "wait", word: "Waiting for a Clearance" };
     if (r.running > 0) return { state: "run", word: "First Flight running" };
     return { state: "idle", word: r.name && r.pipelines === 0 ? "No pipeline yet" : r.name ? "No Flights yet" : "Not connected" };
   }
@@ -30,6 +30,7 @@ export function standing(r: RepoRow): Standing {
   let streak = 0;
   while (streak < h.length && bad(h[streak])) streak++;
   if (streak > 0) return { state: "bad", word: `Failing for ${plural(streak, "Flight")}` };
+  if (r.needs > 0) return { state: "wait", word: "Waiting for a Clearance" };
   const win = h.slice(0, 5);
   const failed = win.filter(bad).length;
   if (failed === 0) return { state: "ok", word: "Steady" };
