@@ -150,7 +150,11 @@ func (s *Server) configDefine(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	code := http.StatusOK
+	if out.Waiting {
+		code = http.StatusAccepted
+	}
+	writeJSON(w, code, out)
 }
 
 func (s *Server) configUndefine(w http.ResponseWriter, r *http.Request) {
@@ -405,6 +409,7 @@ func (s *Server) configKeyCreate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Environment string `json:"environment"`
 		Name        string `json:"name"`
+		Kind        string `json:"kind"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -412,7 +417,7 @@ func (s *Server) configKeyCreate(w http.ResponseWriter, r *http.Request) {
 	p := configPlace(r)
 	p.Environment = in.Environment
 	setAudit(r, p.Project+"/"+p.Service+"/"+p.Environment, "key "+clip(in.Name, 100))
-	full, info, err := svc.NewKey(r.Context(), s.configActor(r), p, in.Name)
+	full, info, err := svc.NewKey(r.Context(), s.configActor(r), p, in.Name, in.Kind)
 	if err != nil {
 		s.fail(w, err)
 		return

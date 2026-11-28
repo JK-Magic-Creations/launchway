@@ -20,15 +20,22 @@ import (
 // toggles of the Repository and the live settings of the application. It
 // cannot change anything.
 //
-//	lwc_<id>_<secret>   the secret is 256 bits of randomness; only the SHA-256
+//	lwc_<id>_<secret>   a server key (the application's own secret). The secret is 256 bits of randomness; only the SHA-256
 //	                    hash of the whole key is kept, so a key is shown once,
 //	                    when it is made, and cannot be read back.
 //
 // Rotating makes a new key and lets the old one work for an overlap (a day
 // unless said), so that no deployment is caught between them.
 
+// The kinds of key.
 const (
-	keyPrefix      = "lwc_"
+	KindServer = "server"
+	KindClient = "client"
+)
+
+const (
+	keyPrefix      = "lwc_" // a server key: a secret of the application, which reads its toggles and live settings
+	clientPrefix   = "lwp_" // a client key: public by nature, which sees only client-visible toggles and no setting
 	maxKeysPerApp  = 20
 	defaultOverlap = 24 * time.Hour
 	maxOverlap     = 30 * 24 * time.Hour
@@ -44,18 +51,20 @@ type KeyInfo struct {
 	Project     string `json:"project"`
 	Service     string `json:"service"`
 	Environment string `json:"environment"`
-	Name        string `json:"name,omitempty"`
-	Prefix      string `json:"prefix"`
-	CreatedAt   int64  `json:"created_at"`
-	CreatedBy   string `json:"created_by,omitempty"`
-	ExpiresAt   int64  `json:"expires_at,omitempty"`
-	RevokedAt   int64  `json:"revoked_at,omitempty"`
-	RotatedTo   string `json:"rotated_to,omitempty"`
-	LastUsedAt  int64  `json:"last_used_at,omitempty"`
+	// Kind is server or client.
+	Kind       string `json:"kind"`
+	Name       string `json:"name,omitempty"`
+	Prefix     string `json:"prefix"`
+	CreatedAt  int64  `json:"created_at"`
+	CreatedBy  string `json:"created_by,omitempty"`
+	ExpiresAt  int64  `json:"expires_at,omitempty"`
+	RevokedAt  int64  `json:"revoked_at,omitempty"`
+	RotatedTo  string `json:"rotated_to,omitempty"`
+	LastUsedAt int64  `json:"last_used_at,omitempty"`
 }
 
 func infoOf(k store.AppConfigKey) KeyInfo {
-	return KeyInfo{ID: k.ID, Project: k.Project, Service: k.Service, Environment: k.Environment, Name: k.Name, Prefix: k.Prefix, CreatedAt: k.CreatedAt,
+	return KeyInfo{ID: k.ID, Project: k.Project, Service: k.Service, Environment: k.Environment, Kind: k.Kind, Name: k.Name, Prefix: k.Prefix, CreatedAt: k.CreatedAt,
 		CreatedBy: k.CreatedBy, ExpiresAt: k.ExpiresAt, RevokedAt: k.RevokedAt, RotatedTo: k.RotatedTo, LastUsedAt: k.LastUsedAt}
 }
 
@@ -64,18 +73,28 @@ func hashKey(full string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func newKeyText() (id, full string) {
+func newKeyText(kind string) (id, full string) {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	id = hex.EncodeToString(b)
 	sec := make([]byte, 32)
 	_, _ = rand.Read(sec)
-	return id, keyPrefix + id + "_" + base64.RawURLEncoding.EncodeToString(sec)
+	pre := keyPrefix
+	if kind == KindClient {
+		pre = clientPrefix
+	}
+	return id, pre + id + "_" + base64.RawURLEncoding.EncodeToString(sec)
 }
 
 // NewKey makes a key for an application in an environment. The key's text is
 // returned once.
-func (s *Service) NewKey(ctx context.Context, who Actor, p Place, name string) (string, *KeyInfo, error) {
+func (s *Service) NewKey(ctx context.Context, who Actor, p Place, name, kind string) (string, *KeyInfo, error) {
+	if kind == "" {
+		kind = KindServer
+	}
+	if kind != KindServer && kind != KindClient {
+		return "", nil, invalid("kind is server or client")
+	}
 	if err := p.check(true); err != nil {
 		return "", nil, err
 	}
@@ -95,8 +114,8 @@ func (s *Service) NewKey(ctx context.Context, who Actor, p Place, name string) (
 	if live >= maxKeysPerApp {
 		return "", nil, conflict("an application has at most %d keys in an environment: revoke ones that are not used", maxKeysPerApp)
 	}
-	id, full := newKeyText()
-	k := store.AppConfigKey{ID: id, Project: p.Project, Service: p.Service, Environment: p.Environment, Name: name, Prefix: full[:len(keyPrefix)+6] + "…",
+	id, full := newKeyText(kind)
+	k := store.AppConfigKey{ID: id, Project: p.Project, Service: p.Service, Environment: p.Environment, Kind: kind, Name: name, Prefix: full[:len(keyPrefix)+6] + "…",
 		SecretHash: hashKey(full), CreatedAt: s.now(), CreatedBy: who.User}
 	if err := s.d.Store.PutKey(s.sc(), k); err != nil {
 		return "", nil, err
@@ -134,7 +153,7 @@ func (s *Service) RotateKey(ctx context.Context, who Actor, p Place, id string, 
 	if overlap > maxOverlap {
 		return "", nil, invalid("an overlap is at most %s", maxOverlap)
 	}
-	full, info, err := s.NewKey(ctx, who, Place{Project: old.Project, Service: old.Service, Environment: old.Environment}, old.Name)
+	full, info, err := s.NewKey(ctx, who, Place{Project: old.Project, Service: old.Service, Environment: old.Environment}, old.Name, old.Kind)
 	if err != nil {
 		return "", nil, err
 	}
@@ -158,10 +177,15 @@ func (s *Service) RevokeKey(ctx context.Context, who Actor, p Place, id string) 
 // this Service's Base.
 func (s *Service) Authenticate(ctx context.Context, token string) (*KeyInfo, error) {
 	token = strings.TrimSpace(token)
-	if !strings.HasPrefix(token, keyPrefix) {
+	var rest string
+	switch {
+	case strings.HasPrefix(token, keyPrefix):
+		rest = strings.TrimPrefix(token, keyPrefix)
+	case strings.HasPrefix(token, clientPrefix):
+		rest = strings.TrimPrefix(token, clientPrefix)
+	default:
 		return nil, ErrBadKey
 	}
-	rest := strings.TrimPrefix(token, keyPrefix)
 	id, _, ok := strings.Cut(rest, "_")
 	if !ok || len(id) != 12 {
 		return nil, ErrBadKey
@@ -172,6 +196,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*KeyInfo, err
 			return nil, ErrBadKey
 		}
 		return nil, err
+	}
+	if (k.Kind == KindClient) != strings.HasPrefix(token, clientPrefix) {
+		return nil, ErrBadKey
 	}
 	want, got := []byte(k.SecretHash), []byte(hashKey(token))
 	now := s.now()
@@ -239,4 +266,14 @@ func flagType(t string) toggles.ValueType {
 		return toggles.JSON
 	}
 	return toggles.String
+}
+
+// ClientRuleset is what a client key reads: the Repository's toggles in the
+// environment, for the caller to limit to those marked client-visible, and no
+// setting of the application.
+func (s *Service) ClientRuleset(ctx context.Context, project, env string) (*toggles.Ruleset, error) {
+	if s.d.Toggles == nil {
+		return &toggles.Ruleset{Schema: toggles.SchemaVersion, Environment: env, Toggles: map[string]toggles.Flag{}}, nil
+	}
+	return s.d.Toggles.Build(ctx, project, env)
 }

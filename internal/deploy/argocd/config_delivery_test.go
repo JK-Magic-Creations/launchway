@@ -32,7 +32,8 @@ func configCluster(t *testing.T, objs ...*unstructured.Unstructured) (*dynfake.F
 func deployment(ns, name string) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "apps/v1", "kind": "Deployment",
 		"metadata": map[string]any{"name": name, "namespace": ns},
-		"spec":     map[string]any{"template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"app": name}}}}}}
+		"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"app": name}},
+			"spec": map[string]any{"volumes": []any{map[string]any{"name": "c", "configMap": map[string]any{"name": "cart-config"}}}}}}}}
 }
 
 func cfgJob(reload string) *appconfig.Job {
@@ -94,7 +95,8 @@ func TestFileAndNoneStrategiesLeaveTheWorkloadAlone(t *testing.T) {
 func TestARolloutIsRolledThroughItsPodTemplate(t *testing.T) {
 	ctx := context.Background()
 	ro := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Rollout",
-		"metadata": map[string]any{"name": "cart", "namespace": "shop"}, "spec": map[string]any{"template": map[string]any{"metadata": map[string]any{}}}}}
+		"metadata": map[string]any{"name": "cart", "namespace": "shop"}, "spec": map[string]any{"template": map[string]any{"metadata": map[string]any{},
+			"spec": map[string]any{"containers": []any{map[string]any{"name": "a", "envFrom": []any{map[string]any{"configMapRef": map[string]any{"name": "cart-config"}}}}}}}}}}
 	dyn, a := configCluster(t, ro)
 	j := cfgJob(appconfig.ReloadRestart)
 	j.Spec.Kubernetes.WorkloadKind = "Rollout"
@@ -112,7 +114,7 @@ func TestDeliveryRefusesWhatItDoesNotOwnAndWhereItMayNot(t *testing.T) {
 	foreign := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
 		"metadata": map[string]any{"name": "cart-config", "namespace": "shop"}, "data": map[string]any{"mine": "x"}}}
 	_, a := configCluster(t, foreign, deployment("shop", "cart"))
-	if _, _, err := a.DeliverConfig(ctx, cfgJob(appconfig.ReloadFile), noLog); err == nil || !strings.Contains(err.Error(), "does not own") {
+	if _, _, err := a.DeliverConfig(ctx, cfgJob(appconfig.ReloadFile), noLog); err == nil || !strings.Contains(err.Error(), "not made by Launchway") {
 		t.Fatalf("a ConfigMap Launchway did not make was taken over: %v", err)
 	}
 	_, a = configCluster(t)
@@ -156,5 +158,29 @@ func TestObserveConfigSeesWhatSomeoneChangedByHand(t *testing.T) {
 	got, _ = a.ObserveConfig(ctx, cfgJob(appconfig.ReloadFile))
 	if len(got) != 0 {
 		t.Fatalf("%v", got)
+	}
+}
+
+func TestDeliveryRefusesAnotherApplicationsConfigMapAndAWorkloadThatDoesNotReadIt(t *testing.T) {
+	ctx := context.Background()
+	other := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": map[string]any{"name": "cart-config", "namespace": "shop", "labels": map[string]any{appconfig.ManagedLabel: "launchway", appconfig.LabelConfig: "shop.other"}},
+		"data":     map[string]any{"x": "1"}}}
+	_, a := configCluster(t, other, deployment("shop", "cart"))
+	if _, _, err := a.DeliverConfig(ctx, cfgJob(appconfig.ReloadFile), noLog); err == nil || !strings.Contains(err.Error(), "not made by Launchway for shop.cart") {
+		t.Fatalf("a ConfigMap made for another application was written: %v", err)
+	}
+	stranger := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"name": "billing", "namespace": "shop"},
+		"spec":     map[string]any{"template": map[string]any{"metadata": map[string]any{}, "spec": map[string]any{"containers": []any{map[string]any{"name": "b"}}}}}}}
+	dyn, a := configCluster(t, stranger)
+	j := cfgJob(appconfig.ReloadRestart)
+	j.Spec.Kubernetes.WorkloadName = "billing"
+	if _, _, err := a.DeliverConfig(ctx, j, noLog); err == nil || !strings.Contains(err.Error(), "does not use the ConfigMap") {
+		t.Fatalf("a workload that does not read the ConfigMap was rolled: %v", err)
+	}
+	got, _ := dyn.Resource(deployments).Namespace("shop").Get(ctx, "billing", metav1Get)
+	if _, ok, _ := unstructured.NestedStringMap(got.Object, "spec", "template", "metadata", "annotations"); ok {
+		t.Fatal("the workload was changed")
 	}
 }

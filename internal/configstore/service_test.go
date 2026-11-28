@@ -288,7 +288,7 @@ func TestKeysAuthenticateRotateAndStayInTheirBase(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
 	s := r.svc
-	full, info, err := s.NewKey(ctx, ada, place("dev"), "cart pods")
+	full, info, err := s.NewKey(ctx, ada, place("dev"), "cart pods", "")
 	if err != nil || !strings.HasPrefix(full, "lwc_") {
 		t.Fatal(err)
 	}
@@ -412,8 +412,8 @@ func TestDeliveryToARunnerAndDriftDetection(t *testing.T) {
 	// A change while the runner works leaves the newer settings pending, and
 	// the old report does not mark them delivered.
 	set(s, "dev", "LEVEL", "debug", ada)
-	rep := Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job.Hash, OK: true, Observed: job.Texts}
-	if err := s.Finish(ctx, rep); !errors.Is(err, engine.ErrConflict) {
+	rep := Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job.Hash, OK: true, Observed: job.Texts, ObservedHash: appconfig.Hash(job.Texts)}
+	if err := s.Finish(ctx, rep, []string{"dev-cluster"}); !errors.Is(err, engine.ErrConflict) {
 		t.Fatalf("a report for settings that moved on: %v", err)
 	}
 	job2, _ := s.Take(ctx, []string{"dev-cluster"})
@@ -421,7 +421,7 @@ func TestDeliveryToARunnerAndDriftDetection(t *testing.T) {
 		t.Fatalf("the newer settings were not offered: %+v", job2)
 	}
 	// Delivered, and the cluster agrees: in sync.
-	if err := s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job2.Hash, OK: true, Result: "written", Observed: job2.Texts}); err != nil {
+	if err := s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job2.Hash, OK: true, Result: "written", Observed: job2.Texts, ObservedHash: appconfig.Hash(job2.Texts)}, []string{"dev-cluster"}); err != nil {
 		t.Fatal(err)
 	}
 	d, _ = s.DeliveryOf(ctx, place("dev"))
@@ -442,7 +442,7 @@ func TestDeliveryToARunnerAndDriftDetection(t *testing.T) {
 	// Someone edits the ConfigMap by hand: the runner's look shows drift,
 	// and a secret-looking name is not shown.
 	seen := map[string]string{"LEVEL": "trace", "POOL": "5", "API_TOKEN": "leak"}
-	if err := s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: look.Hash, OK: true, Observe: true, Observed: seen}); err != nil {
+	if err := s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: look.Hash, OK: true, Observe: true, Observed: seen, ObservedHash: appconfig.Hash(seen)}, []string{"dev-cluster"}); err != nil {
 		t.Fatal(err)
 	}
 	d, _ = s.DeliveryOf(ctx, place("dev"))
@@ -459,7 +459,7 @@ func TestDeliveryToARunnerAndDriftDetection(t *testing.T) {
 	// A failed delivery is shown as failed and is not "delivered".
 	set(s, "dev", "POOL", 6.0, ada)
 	job3, _ := s.Take(ctx, []string{"dev-cluster"})
-	s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job3.Hash, OK: false, Result: "forbidden"})
+	s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job3.Hash, OK: false, Result: "forbidden"}, []string{"dev-cluster"})
 	if d, _ := s.DeliveryOf(ctx, place("dev")); d.State != "failed" || !d.Behind || d.Result != "forbidden" {
 		t.Fatalf("failed delivery: %+v", d)
 	}
@@ -496,5 +496,154 @@ func TestMachinesAndFunctionsGetAFileAndAStepTemplate(t *testing.T) {
 	}
 	if _, err := s.Configure(ctx, ada, place("unknown"), DeliverySpec{Runtime: RuntimeVM, Host: &HostSpec{Path: "/x"}}); !errors.Is(err, engine.ErrInvalid) {
 		t.Fatalf("an unknown environment: %v", err)
+	}
+}
+
+func TestAReportMustComeFromTheRunnerOfTheTargetAndMatchItsHash(t *testing.T) {
+	ctx := context.Background()
+	s := newRig(t).svc
+	define(t, s, appconfig.Def{Name: "LEVEL", Type: appconfig.String})
+	set(s, "dev", "LEVEL", "info", ada)
+	if _, err := s.Configure(ctx, ada, place("dev"), DeliverySpec{Runtime: RuntimeKubernetes, Kubernetes: &KubeSpec{Namespace: "cart"}}); err != nil {
+		t.Fatal(err)
+	}
+	job, _ := s.Take(ctx, []string{"dev-cluster"})
+	rep := Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job.Hash, OK: true, Observed: job.Texts, ObservedHash: appconfig.Hash(job.Texts)}
+	if err := s.Finish(ctx, rep, []string{"prod-cluster"}); !errors.Is(err, engine.ErrForbidden) {
+		t.Fatalf("a runner of another target reported: %v", err)
+	}
+	bad := rep
+	bad.Observed = map[string]string{"LEVEL": "forged"}
+	if err := s.Finish(ctx, bad, []string{"dev-cluster"}); !errors.Is(err, engine.ErrInvalid) {
+		t.Fatalf("a report whose hash does not match: %v", err)
+	}
+	if err := s.Finish(ctx, rep, []string{"dev-cluster"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChangingASafeValueIsHeldLikeAnAdvanceAndANewSafeValueIsNoRetreat(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	s := r.svc
+	define(t, s, appconfig.Def{Name: "pool", Type: appconfig.Number, Safe: 10.0})
+	set(s, "production", "pool", 40.0, ada)
+	o, _ := set(s, "production", "pool", 40.0, ada) // already pending? no: first was waiting
+	_ = o
+	hist, _ := s.History(ctx, place("production"), "pool", 5)
+	if _, err := s.Approve(ctx, bob, "shop", hist[len(hist)-1].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Moving the safe value, with a value in production, waits for an approval and changes nothing yet.
+	w, err := s.Define(ctx, ada, app, appconfig.Def{Name: "pool", Type: appconfig.Number, Safe: 99.0}, "new safe value")
+	if err != nil || !w.Waiting || w.Change == nil {
+		t.Fatalf("a changed safe value was not held: %+v %v", w, err)
+	}
+	if d, _ := s.def(app, "pool"); d.Safe != 10.0 {
+		t.Fatalf("the safe value moved before approval: %v", d.Safe)
+	}
+	if _, err := s.Approve(ctx, ada, "shop", w.Change.ID, ""); !errors.Is(err, engine.ErrForbidden) {
+		t.Fatalf("the person who asked approved: %v", err)
+	}
+	r.now = r.now.Add(time.Minute)
+	if _, err := s.Approve(ctx, bob, "shop", w.Change.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := s.def(app, "pool"); d.Safe != 99.0 {
+		t.Fatalf("the approved safe value was not kept: %v", d.Safe)
+	}
+	// The new safe value was set after the current value: it is not a retreat to go there.
+	if _, err := s.Retreat(ctx, ada, RetreatInput{Place: place("production"), Name: "pool"}); err == nil {
+		t.Fatal("a safe value declared after the current value passed for a retreat")
+	}
+	// A definition of a setting with no value in a protected environment, or a new one, is not held.
+	define(t, s, appconfig.Def{Name: "other", Type: appconfig.String})
+	if w, err := s.Define(ctx, ada, app, appconfig.Def{Name: "other", Type: appconfig.String, Description: "x"}, "ok"); err != nil || w.Waiting {
+		t.Fatalf("%+v %v", w, err)
+	}
+}
+
+func TestOnlyTheLatestChangeCanBeRevertedAndARetreatNeverAdvancesAgain(t *testing.T) {
+	ctx := context.Background()
+	s := newRig(t).svc
+	define(t, s, appconfig.Def{Name: "pool", Type: appconfig.Number})
+	set(s, "dev", "pool", 1.0, ada)
+	set(s, "dev", "pool", 2.0, ada)
+	set(s, "dev", "pool", 3.0, ada)
+	h, _ := s.History(ctx, place("dev"), "pool", 10)
+	if _, err := s.Revert(ctx, ada, "shop", h[1].ID, "old"); !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("an older change was reverted: %v", err)
+	}
+	// Retreat to 2; going "back" from the retreat to 3 is an advance and is no retreat.
+	if _, err := s.Retreat(ctx, ada, RetreatInput{Place: place("dev"), Name: "pool"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Set(ctx, ada, SetInput{Place: place("dev"), Name: "pool", Value: 3.0, Retreat: true, Reason: "again"}); err == nil {
+		t.Fatal("going back from a retreat passed for a retreat")
+	}
+	h, _ = s.History(ctx, place("dev"), "pool", 10)
+	if _, err := s.Revert(ctx, ada, "shop", h[0].ID, "undo"); !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("a retreat was reverted: %v", err)
+	}
+	if _, err := s.Retreat(ctx, ada, RetreatInput{Place: place("dev"), Name: "pool"}); err == nil {
+		t.Fatal("a second retreat found somewhere to go")
+	}
+	// A latest advance reverts; a change after it makes it no longer the latest.
+	set(s, "dev", "pool", 9.0, ada)
+	h, _ = s.History(ctx, place("dev"), "pool", 10)
+	if _, err := s.Revert(ctx, ada, "shop", h[0].ID, "undo"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAChangeForEveryEnvironmentNeedsEveryProtectedEnvironmentsReviewers(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	s := New(Deps{Store: r.eng.AppConfigStore(), Scope: r.eng.ConfigScope, Now: func() time.Time { return r.now },
+		Environments: func() []string { return []string{"dev", "production", "payments"} },
+		Environment: func(n string) Env {
+			e := Env{Known: true, Protected: n != "dev", MinApprovals: 1}
+			if n == "payments" {
+				e.MinApprovals = 2
+				e.MayApprove = func(u string, _ []string) bool { return u == "pat" }
+			}
+			return e
+		}})
+	define(t, s, appconfig.Def{Name: "region", Type: appconfig.String})
+	o, err := s.Set(ctx, ada, SetInput{Place: app, Name: "region", Value: "eu", Reason: "default"})
+	if err != nil || !o.Waiting {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if _, err := s.Approve(ctx, bob, "shop", o.Change.ID, ""); !errors.Is(err, engine.ErrForbidden) {
+		t.Fatalf("someone who may not approve in payments approved a change that reaches it: %v", err)
+	}
+	if out, err := s.Approve(ctx, Actor{User: "pat"}, "shop", o.Change.ID, ""); err != nil || !out.Waiting {
+		t.Fatalf("the strictest count (2) was not asked: %+v %v", out, err)
+	}
+}
+
+func TestAClientKeySeesNoSetting(t *testing.T) {
+	ctx := context.Background()
+	s := newRig(t).svc
+	define(t, s, appconfig.Def{Name: "rate", Type: appconfig.Number, Mode: appconfig.Live})
+	set(s, "dev", "rate", 5.0, ada)
+	full, info, err := s.NewKey(ctx, ada, place("dev"), "web", KindClient)
+	if err != nil || !strings.HasPrefix(full, "lwp_") || info.Kind != KindClient {
+		t.Fatalf("%q %+v %v", full, info, err)
+	}
+	got, err := s.Authenticate(ctx, full)
+	if err != nil || got.Kind != KindClient {
+		t.Fatalf("%+v %v", got, err)
+	}
+	// A client key's text with the server prefix does not work, nor the other way.
+	if _, err := s.Authenticate(ctx, "lwc_"+strings.TrimPrefix(full, "lwp_")); !errors.Is(err, ErrBadKey) {
+		t.Fatalf("a client key passed for a server key: %v", err)
+	}
+	rs, _ := s.ClientRuleset(ctx, "shop", "dev")
+	if _, ok := rs.Toggles["config.rate"]; ok {
+		t.Fatal("a client ruleset holds a setting")
+	}
+	if _, _, err := s.NewKey(ctx, ada, place("dev"), "x", "mystery"); !errors.Is(err, engine.ErrInvalid) {
+		t.Fatalf("%v", err)
 	}
 }

@@ -56,6 +56,26 @@ type reader struct {
 	rs      *toggles.Ruleset
 	visible func(toggles.Flag) bool
 	id      string
+	// origin says whether a request from a browser page (an Origin header) may be answered, and sets the CORS
+	// headers when it may. A server key is a secret and never goes to a page: it is refused one, with no CORS
+	// headers, so a browser cannot be made to read with it. A client key is public by nature.
+	origin func(w http.ResponseWriter, r *http.Request) bool
+}
+
+func serverOrigin(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("Origin") != "" {
+		writeErr(w, http.StatusForbidden, "this is a server key: it is a secret and is not for a web page; make a client key for a browser")
+		return false
+	}
+	return true
+}
+
+func clientOrigin(w http.ResponseWriter, r *http.Request) bool {
+	if o := r.Header.Get("Origin"); o != "" {
+		w.Header().Set("Access-Control-Allow-Origin", o)
+		w.Header().Add("Vary", "Origin")
+	}
+	return true
 }
 
 // ofKey checks the key of a request and returns what it may read, or writes
@@ -80,7 +100,7 @@ func (s *Server) ofKey(w http.ResponseWriter, r *http.Request, zone string) (*re
 	}
 	var rd *reader
 	switch {
-	case strings.HasPrefix(token, "lwc_"):
+	case strings.HasPrefix(token, "lwc_"), strings.HasPrefix(token, "lwp_"):
 		if s.Config == nil || !s.Engine.HasAppConfig() {
 			return deny()
 		}
@@ -93,12 +113,21 @@ func (s *Server) ofKey(w http.ResponseWriter, r *http.Request, zone string) (*re
 			s.fail(w, err)
 			return nil, false
 		}
+		if info.Kind == configstore.KindClient {
+			rs, err := cs.ClientRuleset(r.Context(), info.Project, info.Environment)
+			if err != nil {
+				s.fail(w, err)
+				return nil, false
+			}
+			rd = &reader{rs: rs, id: info.ID, origin: clientOrigin, visible: func(f toggles.Flag) bool { return f.ClientVisible }}
+			break
+		}
 		rs, err := cs.Ruleset(r.Context(), info.Project, info.Service, info.Environment, zone)
 		if err != nil {
 			s.fail(w, err)
 			return nil, false
 		}
-		rd = &reader{rs: rs, id: info.ID}
+		rd = &reader{rs: rs, id: info.ID, origin: serverOrigin}
 	case s.Toggles != nil && s.baseScope(r) == s.Engine.LiveScope():
 		info, err := s.Toggles.Authenticate(r.Context(), token)
 		if errors.Is(err, togglestore.ErrBadKey) {
@@ -113,12 +142,16 @@ func (s *Server) ofKey(w http.ResponseWriter, r *http.Request, zone string) (*re
 			s.fail(w, err)
 			return nil, false
 		}
-		rd = &reader{rs: sn.Ruleset, id: info.ID}
+		rd = &reader{rs: sn.Ruleset, id: info.ID, origin: serverOrigin}
 		if info.Kind == togglestore.KindClient {
 			rd.visible = func(f toggles.Flag) bool { return f.ClientVisible }
+			rd.origin = func(w http.ResponseWriter, r *http.Request) bool { return allowOrigin(w, r, info) }
 		}
 	default:
 		return deny()
+	}
+	if !rd.origin(w, r) {
+		return nil, false
 	}
 	if !ofLimits.Allow(rd.id, "ofrep", 600, 200) {
 		w.Header().Set("Retry-After", "5")
@@ -182,9 +215,6 @@ func (s *Server) ofrepEvaluate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !allowOriginAny(w, r) {
-		return
-	}
 	ctx, ok := s.readContext(w, r, key)
 	if !ok {
 		return
@@ -210,9 +240,6 @@ func (s *Server) ofrepBulk(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !allowOriginAny(w, r) {
-		return
-	}
 	ctx, ok := s.readContext(w, r, "")
 	if !ok {
 		return
@@ -225,16 +252,6 @@ func (s *Server) ofrepBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
-}
-
-// allowOriginAny answers the CORS question for a browser: the key is the
-// protection, and a client key is public by nature.
-func allowOriginAny(w http.ResponseWriter, r *http.Request) bool {
-	if o := r.Header.Get("Origin"); o != "" {
-		w.Header().Set("Access-Control-Allow-Origin", o)
-		w.Header().Add("Vary", "Origin")
-	}
-	return true
 }
 
 func (s *Server) flagdFlags(w http.ResponseWriter, r *http.Request) {
@@ -289,14 +306,15 @@ func (s *Server) deployConfigDone(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if _, ok := s.deployRunner(w, r, &in.Runner); !ok {
+	targets, ok := s.deployRunner(w, r, &in.Runner)
+	if !ok {
 		return
 	}
 	if s.Config == nil {
 		writeErr(w, http.StatusServiceUnavailable, "application configuration is off")
 		return
 	}
-	if err := s.Config.In(s.Engine.LiveScope()).Finish(r.Context(), in.Report); err != nil {
+	if err := s.Config.In(s.Engine.LiveScope()).Finish(r.Context(), in.Report, targets); err != nil {
 		s.fail(w, err)
 		return
 	}

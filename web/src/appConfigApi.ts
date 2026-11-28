@@ -51,7 +51,7 @@ export const appConfigApi = {
   import: (project: string, service: string, body: { environment: string; format: string; text: string; apply: boolean; live?: boolean; reason?: string }) =>
     call<{ items: ImportItem[]; applied: boolean }>("POST", `${base(project, service)}/import`, body),
   keys: (project: string, service: string, environment: string) => call<{ keys: AppKey[] }>("GET", `${base(project, service)}/keys${q({ environment })}`),
-  makeKey: (project: string, service: string, body: { environment: string; name: string }) => call<{ key: string; info: AppKey; note: string }>("POST", `${base(project, service)}/keys`, body),
+  makeKey: (project: string, service: string, body: { environment: string; name: string; kind?: "server" | "client" }) => call<{ key: string; info: AppKey; note: string }>("POST", `${base(project, service)}/keys`, body),
   rotateKey: (project: string, service: string, id: string) => call<{ key: string; info: AppKey; note: string }>("POST", `${base(project, service)}/keys/${encodeURIComponent(id)}/rotate`, {}),
   revokeKey: (project: string, service: string, id: string) => call<unknown>("DELETE", `${base(project, service)}/keys/${encodeURIComponent(id)}`),
   decide: (project: string, id: number, what: "approve" | "reject" | "withdraw" | "revert", comment: string) =>

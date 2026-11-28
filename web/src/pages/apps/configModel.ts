@@ -62,31 +62,38 @@ export const DRIFT_WORDS: Record<DriftState, string> = { none: "", drifted: "Dri
 export const LANGUAGES = ["Go", "Java", "Node", "Python", ".NET"] as const;
 export type Language = (typeof LANGUAGES)[number];
 
-/** The code that points an OpenFeature SDK at Launchway through OFREP, for a language. The key is a placeholder unless given. */
+/** Minimal examples of the code that points an OpenFeature SDK at Launchway through OFREP, for a language: the provider packages are the OpenFeature project's and their options follow their releases, so these are a start to adapt, not a promise. The key is read from the environment. */
 export function snippet(lang: Language, host: string, key: string, flag: string): string {
   const k = key || "YOUR_APPLICATION_KEY";
   switch (lang) {
     case "Go":
       return `import (
-\t"github.com/open-feature/go-sdk/openfeature"
-\tofrep "github.com/open-feature/go-sdk-contrib/providers/ofrep"
+	"context"
+	"os"
+
+	"github.com/open-feature/go-sdk/openfeature"
+	ofrep "github.com/open-feature/go-sdk-contrib/providers/ofrep"
 )
 
 provider := ofrep.NewProvider("${host}",
-\tofrep.WithHeaderProvider(func() (string, string) { return "Authorization", "Bearer " + os.Getenv("LAUNCHWAY_KEY") }))
+	ofrep.WithHeaderProvider(func() (string, string) { return "Authorization", "Bearer " + os.Getenv("LAUNCHWAY_KEY") }))
 _ = openfeature.SetProviderAndWait(provider)
 client := openfeature.NewClient("my-app")
-on, _ := client.BooleanValue(ctx, "${flag}", false, openfeature.NewEvaluationContext("user-1", nil))
+on, _ := client.BooleanValue(context.Background(), "${flag}", false, openfeature.NewEvaluationContext("user-1", nil))
 // LAUNCHWAY_KEY=${k}`;
     case "Java":
-      return `import dev.openfeature.sdk.*;
-import dev.openfeature.contrib.providers.ofrep.*;
+      return `import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import dev.openfeature.contrib.providers.ofrep.OfrepProvider;
+import dev.openfeature.contrib.providers.ofrep.OfrepProviderOptions;
+import dev.openfeature.sdk.*;
 
-OpenFeatureAPI api = OpenFeatureAPI.getInstance();
-api.setProviderAndWait(new OfrepProvider(OfrepOptions.builder()
+OfrepProviderOptions options = OfrepProviderOptions.builder()
     .baseUrl("${host}")
-    .headers(Map.of("Authorization", List.of("Bearer " + System.getenv("LAUNCHWAY_KEY"))))
-    .build()));
+    .headers(ImmutableMap.of("Authorization", ImmutableList.of("Bearer " + System.getenv("LAUNCHWAY_KEY"))))
+    .build();
+OpenFeatureAPI api = OpenFeatureAPI.getInstance();
+api.setProviderAndWait(OfrepProvider.constructProvider(options));
 Client client = api.getClient("my-app");
 boolean on = client.getBooleanValue("${flag}", false, new ImmutableContext("user-1"));
 // LAUNCHWAY_KEY=${k}`;

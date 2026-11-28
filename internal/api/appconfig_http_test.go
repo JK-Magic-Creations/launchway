@@ -176,6 +176,30 @@ func TestApplicationConfigurationOverHTTPAndOFREP(t *testing.T) {
 			t.Errorf("key %q: %d", k, st)
 		}
 	}
+	// A server key is a secret: a request from a web page is refused and no CORS header is given. A client key is
+	// for a page, sees no setting, and is answered with the page's origin.
+	if st, hdr, _ := sdkCall(t, "POST", u+"/ofrep/v1/evaluate/flags", key, `{}`, "Origin", "https://evil.example"); st != 403 || hdr.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("a server key was used from a page: %d %q", st, hdr.Get("Access-Control-Allow-Origin"))
+	}
+	var ck struct{ Key string }
+	if r := otto.do("POST", cfg+"/keys", `{"environment":"dev","name":"web","kind":"client"}`); r.status != 201 {
+		t.Fatalf("%d %s", r.status, r.body)
+	} else {
+		r.json(t, &ck)
+	}
+	if !strings.HasPrefix(ck.Key, "lwp_") {
+		t.Fatalf("client key %q", ck.Key)
+	}
+	st, hdr, body = sdkCall(t, "POST", u+"/ofrep/v1/evaluate/flags", ck.Key, `{}`, "Origin", "https://shop.example.com")
+	if st != 200 || hdr.Get("Access-Control-Allow-Origin") != "https://shop.example.com" || strings.Contains(body, "config.") {
+		t.Fatalf("a client key from a page: %d %q %s", st, hdr.Get("Access-Control-Allow-Origin"), body)
+	}
+	if st, _, _ := sdkCall(t, "POST", u+"/ofrep/v1/evaluate/flags/config.rate", ck.Key, `{}`); st != 404 {
+		t.Fatalf("a client key read a setting: %d", st)
+	}
+	if st, _, _ := sdkCall(t, "GET", u+"/flagd/v1/flags", ck.Key, ""); st != 200 {
+		t.Fatalf("%d", st)
+	}
 	// flagd reads the same flags as definitions.
 	st, hdr, body = sdkCall(t, "GET", u+"/flagd/v1/flags", key, "")
 	if st != 200 || !strings.Contains(body, `"config.rate"`) || !strings.Contains(body, "flagd.dev/schema") || hdr.Get("ETag") == "" {

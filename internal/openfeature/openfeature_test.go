@@ -242,3 +242,69 @@ func TestFlagdFileShape(t *testing.T) {
 		t.Fatal("the file changes between compiles")
 	}
 }
+
+// JsonLogic as flagd evaluates it coerces types where Launchway's rules never do. The definitions guard against
+// that, so a context whose attribute has another type than the rule expects gets the answer Launchway gives.
+func TestFlagdDefinitionsDoNotCoerceTypes(t *testing.T) {
+	rs := ruleset(
+		on("n", toggles.String, "no", "no", toggles.Rule{Clauses: []toggles.Clause{{Attribute: "age", Op: toggles.OpNumberGt, Values: []any{5.0}}}, Serve: toggles.Serve{Value: "yes"}}),
+		on("e", toggles.String, "no", "no", toggles.Rule{Clauses: []toggles.Clause{{Attribute: "plan", Op: toggles.OpEquals, Values: []any{"5"}}}, Serve: toggles.Serve{Value: "yes"}}),
+		on("i", toggles.String, "no", "no", toggles.Rule{Clauses: []toggles.Clause{{Attribute: "tier", Op: toggles.OpIn, Values: []any{"1", "2"}}}, Serve: toggles.Serve{Value: "yes"}}),
+		on("p", toggles.String, "no", "no", toggles.Rule{Clauses: []toggles.Clause{{Attribute: "name", Op: toggles.OpPrefix, Values: []any{"7"}}}, Serve: toggles.Serve{Value: "yes"}}),
+		on("d", toggles.String, "no", "no", toggles.Rule{Clauses: []toggles.Clause{{Attribute: "a.b", Op: toggles.OpEquals, Values: []any{"x"}}}, Serve: toggles.Serve{Value: "yes"}}),
+	)
+	file := Compile(rs, nil)
+	cases := []struct {
+		flag string
+		ctx  map[string]any
+	}{
+		{"n", map[string]any{"age": 9.0}}, {"n", map[string]any{"age": "9"}}, {"n", map[string]any{"age": true}}, {"n", map[string]any{}}, {"n", map[string]any{"age": "abc"}},
+		{"e", map[string]any{"plan": "5"}}, {"e", map[string]any{"plan": 5.0}}, {"e", map[string]any{"plan": true}},
+		{"i", map[string]any{"tier": "1"}}, {"i", map[string]any{"tier": 1.0}},
+		{"p", map[string]any{"name": "7up"}}, {"p", map[string]any{"name": 7.0}},
+	}
+	for _, c := range cases {
+		fl := file.Flags[c.flag]
+		variant := fl.DefaultVariant
+		if got, ok := logic(fl.Targeting, c.ctx).(string); ok {
+			variant = got
+		}
+		want := toggles.Evaluate(rs, c.flag, toggles.Context(c.ctx)).Value
+		if got := fl.Variants[variant]; !equal(got, want) {
+			t.Errorf("%s with %v: flagd gives %v, Launchway gives %v", c.flag, c.ctx, got, want)
+		}
+	}
+}
+
+// A dotted attribute name cannot be written for flagd (JsonLogic reads it as a path): the clause is never true there,
+// and the toggle editor refuses such names.
+func TestFlagdWritesADottedAttributeAsNeverTrue(t *testing.T) {
+	rs := ruleset(on("d", toggles.String, "no", "no", toggles.Rule{Clauses: []toggles.Clause{{Attribute: "a.b", Op: toggles.OpEquals, Values: []any{"x"}}}, Serve: toggles.Serve{Value: "yes"}}))
+	fl := Compile(rs, nil).Flags["d"]
+	if got := logic(fl.Targeting, map[string]any{"a": map[string]any{"b": "x"}, "a.b": "x"}); got != "no" {
+		t.Fatalf("%v", got)
+	}
+	if err := toggles.CheckState(toggles.String, &toggles.State{On: true, OffValue: "no", Rules: rs.Toggles["d"].Rules, Fallthrough: toggles.Serve{Value: "no"}}); err == nil {
+		t.Fatal("a dotted attribute name was accepted by the toggle editor")
+	}
+}
+
+func TestFlagdCompilationIsBounded(t *testing.T) {
+	// A flag whose prerequisites double at each step would write 2^n branches inline.
+	rs := ruleset()
+	rs.Toggles["f0"] = on("f0", toggles.Boolean, false, true)
+	for i := 1; i <= 9; i++ {
+		f := on("f"+string(rune('0'+i)), toggles.Boolean, false, true)
+		prev := "f" + string(rune('0'+i-1))
+		f.Prerequisites = []toggles.Prerequisite{{Toggle: prev, Value: true}, {Toggle: prev, Value: true}, {Toggle: prev, Value: true}}
+		f.Rules = []toggles.Rule{{Clauses: []toggles.Clause{{Attribute: "x", Op: toggles.OpExists}}, Serve: toggles.Serve{Value: false}}}
+		rs.Toggles[f.Key] = f
+	}
+	b, _ := Compile(rs, nil).Bytes()
+	if len(b) > 1<<20 {
+		t.Fatalf("the definitions are %d bytes", len(b))
+	}
+	if !strings.Contains(string(b), "launchwayUnsupported") {
+		t.Fatal("a flag too large for flagd was not marked")
+	}
+}

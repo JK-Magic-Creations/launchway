@@ -46,7 +46,7 @@ type AppConfigChange struct {
 // AppConfigKey is a key an application reads live values with. Only a hash of
 // the secret is kept.
 type AppConfigKey struct {
-	ID, Project, Service, Environment, Name, Prefix, SecretHash, CreatedBy, RotatedTo string
+	ID, Project, Service, Environment, Kind, Name, Prefix, SecretHash, CreatedBy, RotatedTo string
 	CreatedAt, ExpiresAt, RevokedAt, LastUsedAt                                       int64
 }
 
@@ -352,17 +352,17 @@ func (a *AppConfig) Decide(sc Scope, id int64, status, approvals, by, comment st
 // PutKey stores a new key.
 func (a *AppConfig) PutKey(sc Scope, k AppConfigKey) error {
 	return a.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO appcfg_keys(base_id, id, project, service, environment, name, prefix, secret_hash, created_at, created_by, expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-			q.Base(), k.ID, k.Project, k.Service, k.Environment, k.Name, k.Prefix, k.SecretHash, k.CreatedAt, k.CreatedBy, k.ExpiresAt)
+		_, err := q.Exec(`INSERT INTO appcfg_keys(base_id, id, project, service, environment, kind, name, prefix, secret_hash, created_at, created_by, expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			q.Base(), k.ID, k.Project, k.Service, k.Environment, k.Kind, k.Name, k.Prefix, k.SecretHash, k.CreatedAt, k.CreatedBy, k.ExpiresAt)
 		return err
 	})
 }
 
-const keyCols = `id, project, service, environment, name, prefix, secret_hash, created_at, created_by, expires_at, revoked_at, rotated_to, last_used_at`
+const keyCols = `id, project, service, environment, kind, name, prefix, secret_hash, created_at, created_by, expires_at, revoked_at, rotated_to, last_used_at`
 
 func scanKey(r interface{ Scan(...any) error }) (AppConfigKey, error) {
 	var k AppConfigKey
-	err := r.Scan(&k.ID, &k.Project, &k.Service, &k.Environment, &k.Name, &k.Prefix, &k.SecretHash, &k.CreatedAt, &k.CreatedBy, &k.ExpiresAt, &k.RevokedAt, &k.RotatedTo, &k.LastUsedAt)
+	err := r.Scan(&k.ID, &k.Project, &k.Service, &k.Environment, &k.Kind, &k.Name, &k.Prefix, &k.SecretHash, &k.CreatedAt, &k.CreatedBy, &k.ExpiresAt, &k.RevokedAt, &k.RotatedTo, &k.LastUsedAt)
 	return k, err
 }
 

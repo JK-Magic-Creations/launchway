@@ -164,16 +164,29 @@ func defOf(c store.AppConfigDef) (appconfig.Def, error) {
 	return d, nil
 }
 
-// Setting is a definition with its version, as listed.
+// Setting is a definition with its version, as listed. A change of an existing
+// definition that a protected environment's value depends on waits for approval:
+// Waiting says so and Change is the waiting change.
 type Setting struct {
 	appconfig.Def
-	Version   int    `json:"version"`
-	UpdatedAt int64  `json:"updated_at"`
-	UpdatedBy string `json:"updated_by"`
+	Version   int     `json:"version"`
+	UpdatedAt int64   `json:"updated_at"`
+	UpdatedBy string  `json:"updated_by"`
+	Waiting   bool    `json:"waiting,omitempty"`
+	Change    *Change `json:"change,omitempty"`
+}
+
+func sameDef(a, b appconfig.Def) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
 }
 
 // Define adds or changes a setting's definition. Changing the type of a setting
-// that has values is refused unless every value still fits.
+// that has values is refused unless every value still fits. Changing an
+// existing definition (its safe value included, which is what a retreat goes
+// back to) is held to the strictest protection of any environment that has a
+// value of the setting: there it waits for approval like an advance.
 func (s *Service) Define(ctx context.Context, who Actor, p Place, d appconfig.Def, reason string) (*Setting, error) {
 	if err := p.check(false); err != nil {
 		return nil, err
@@ -189,13 +202,60 @@ func (s *Service) Define(ctx context.Context, who Actor, p Place, d appconfig.De
 	if err != nil {
 		return nil, err
 	}
+	if err := fitLayers(d, layers); err != nil {
+		return nil, err
+	}
+	if cur, err := s.d.Store.Def(s.sc(), p.Project, p.Service, d.Name); err == nil {
+		old, err := defOf(*cur)
+		if err != nil {
+			return nil, err
+		}
+		if !sameDef(old, d) {
+			prot, need := false, 1
+			for _, l := range layers {
+				if pr, n := s.protected(l.Environment); pr {
+					prot, need = true, max(need, n)
+				}
+			}
+			if prot {
+				return s.waitDefine(p, who, d, reason, need)
+			}
+		}
+	}
+	return s.putDef(ctx, who, p, d, reason, 0)
+}
+
+func fitLayers(d appconfig.Def, layers []store.AppConfigLayer) error {
 	for _, l := range layers {
 		var v any
 		_ = json.Unmarshal([]byte(l.Value), &v)
 		if _, err := d.Value(v); err != nil {
-			return nil, conflict("the value for %s no longer fits the definition (%v): change it first", placeText(l.Environment, l.Zone), err)
+			return conflict("the value for %s no longer fits the definition (%v): change it first", placeText(l.Environment, l.Zone), err)
 		}
 	}
+	return nil
+}
+
+func (s *Service) waitDefine(p Place, who Actor, d appconfig.Def, reason string, need int) (*Setting, error) {
+	if strings.TrimSpace(reason) == "" {
+		return nil, invalid("say why: changing the definition of a setting with a value in a protected environment waits for approval")
+	}
+	full, _ := json.Marshal(d)
+	b, _ := json.Marshal(ApprovalRecord{Need: need})
+	ch := store.AppConfigChange{At: s.now(), Project: p.Project, Service: p.Service, Name: d.Name, Action: ActionDefine, New: string(full),
+		Actor: who.User, Reason: reason, Via: who.Via, Status: StatusPending, Approvals: string(b)}
+	id, err := s.d.Store.AddChange(s.sc(), ch)
+	if err != nil {
+		return nil, err
+	}
+	ch.ID = id
+	c := changeOf(ch)
+	return &Setting{Def: d, Waiting: true, Change: &c}, nil
+}
+
+// putDef keeps a definition and, unless it completes a waiting change
+// (complete is its number), adds the line of history.
+func (s *Service) putDef(ctx context.Context, who Actor, p Place, d appconfig.Def, reason string, complete int64) (*Setting, error) {
 	rules, _ := json.Marshal(d.Rules)
 	safe := ""
 	if d.Safe != nil {
@@ -208,10 +268,12 @@ func (s *Service) Define(ctx context.Context, who Actor, p Place, d appconfig.De
 	if err != nil {
 		return nil, err
 	}
-	_, err = s.d.Store.AddChange(s.sc(), store.AppConfigChange{At: now, Project: p.Project, Service: p.Service, Name: d.Name, Action: ActionDefine, Actor: who.User, Reason: reason,
-		Via: who.Via, Status: StatusApplied, New: string(rules), DecidedBy: who.User, DecidedAt: now, Version: v, Approvals: "{}"})
-	if err != nil {
-		return nil, err
+	if complete == 0 {
+		_, err = s.d.Store.AddChange(s.sc(), store.AppConfigChange{At: now, Project: p.Project, Service: p.Service, Name: d.Name, Action: ActionDefine, Actor: who.User, Reason: reason,
+			Via: who.Via, Status: StatusApplied, New: string(rules), DecidedBy: who.User, DecidedAt: now, Version: v, Approvals: "{}"})
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := s.refreshDeliveries(ctx, p.Project, p.Service, ""); err != nil {
 		return nil, err
@@ -240,12 +302,18 @@ func (s *Service) Settings(ctx context.Context, p Place) ([]Setting, error) {
 }
 
 func (s *Service) def(p Place, name string) (*appconfig.Def, error) {
+	d, _, err := s.defAt(p, name)
+	return d, err
+}
+
+// defAt is def and the time the definition was last changed.
+func (s *Service) defAt(p Place, name string) (*appconfig.Def, int64, error) {
 	c, err := s.d.Store.Def(s.sc(), p.Project, p.Service, name)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s has no setting %s: define it first", engine.ErrNotFound, p.Service, name)
+		return nil, 0, fmt.Errorf("%w: %s has no setting %s: define it first", engine.ErrNotFound, p.Service, name)
 	}
 	d, err := defOf(*c)
-	return &d, err
+	return &d, c.UpdatedAt, err
 }
 
 // Undefine removes a setting and every value of it. In a protected environment

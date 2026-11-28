@@ -104,7 +104,7 @@ func (s *Service) lastApplied(project, service, env, zone, name string) (*store.
 		return nil, err
 	}
 	for i := range cs {
-		if (cs[i].Action == ActionSet || cs[i].Action == ActionUnset) && cs[i].Zone == zone {
+		if (cs[i].Action == ActionSet || cs[i].Action == ActionUnset) && cs[i].Zone == zone && cs[i].Environment == env && cs[i].Service == service {
 			return &cs[i], nil
 		}
 	}
@@ -130,7 +130,7 @@ func (s *Service) Set(ctx context.Context, who Actor, in SetInput) (*Outcome, er
 	if err != nil {
 		return nil, err
 	}
-	def, err := s.def(in.Place, in.Name)
+	def, defAt, err := s.defAt(in.Place, in.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (s *Service) Set(ctx context.Context, who Actor, in SetInput) (*Outcome, er
 	if old != nil && !in.Unset && appconfig.Same(jsonAny(old.Value), jsonAny(key.Value)) {
 		return nil, conflict("the value of %s for %s is already that", in.Name, placeText(in.Environment, in.Zone))
 	}
-	retreat, err := s.isRetreat(in, def, svc, old, key)
+	retreat, err := s.isRetreat(in, def, defAt, svc, old, key)
 	if err != nil {
 		return nil, err
 	}
@@ -206,18 +206,21 @@ func jsonAny(s string) any {
 	return v
 }
 
-// isRetreat reports whether the new value is the declared safe value or the
-// one the layer had before its last change (or, for an unset, no value when
-// the layer was only just made).
-func (s *Service) isRetreat(in SetInput, def *appconfig.Def, svc string, old *store.AppConfigLayer, key store.AppConfigLayer) (bool, error) {
+// isRetreat reports whether the new value goes back: to the declared safe
+// value (only if that was not changed after the current value was set, or a
+// safe value could be moved to where the person wants to go and then used to
+// pass for a retreat), or to the one the layer had before its last change
+// (only if that change was an advance: going back from a retreat is going
+// forward again), or, for an unset, to no value when the layer was only just made.
+func (s *Service) isRetreat(in SetInput, def *appconfig.Def, defAt int64, svc string, old *store.AppConfigLayer, key store.AppConfigLayer) (bool, error) {
 	if old == nil {
 		return false, nil
 	}
-	if !in.Unset && def.Safe != nil && appconfig.Same(def.Safe, jsonAny(key.Value)) {
+	if !in.Unset && def.Safe != nil && defAt <= old.UpdatedAt && appconfig.Same(def.Safe, jsonAny(key.Value)) {
 		return true, nil
 	}
 	last, err := s.lastApplied(in.Project, svc, in.Environment, in.Zone, in.Name)
-	if err != nil || last == nil || last.New != old.Value {
+	if err != nil || last == nil || last.Retreat || last.New != old.Value {
 		return false, err
 	}
 	if in.Unset {
@@ -262,8 +265,19 @@ func (s *Service) mayDecide(ch *store.AppConfigChange, user string, groups []str
 	if user == ch.Actor && !s.d.SelfApproval() {
 		return refused("you asked for this change; someone else must approve it (approvals.allow_self lets you approve your own)")
 	}
-	if env := s.d.Environment(ch.Environment); ch.Environment != "" && env.MayApprove != nil && !env.MayApprove(user, groups) {
-		return refused("only the reviewers of %s may approve changes there", ch.Environment)
+	if ch.Environment != "" {
+		if env := s.d.Environment(ch.Environment); env.MayApprove != nil && !env.MayApprove(user, groups) {
+			return refused("only the reviewers of %s may approve changes there", ch.Environment)
+		}
+		return nil
+	}
+	// A change for every environment reaches each protected one: its reviewers must all allow it.
+	if s.d.Environments != nil {
+		for _, n := range s.d.Environments() {
+			if env := s.d.Environment(n); env.Protected && env.MayApprove != nil && !env.MayApprove(user, groups) {
+				return refused("this change reaches %s, whose reviewers you are not", n)
+			}
+		}
 	}
 	return nil
 }
@@ -301,6 +315,9 @@ func (s *Service) Approve(ctx context.Context, who Actor, project string, id int
 		c := changeOf(*ch)
 		return &Outcome{Change: &c, Waiting: true, Needs: fmt.Sprintf("%d more approval(s)", rec.Need-len(rec.By))}, nil
 	}
+	if ch.Action == ActionDefine {
+		return s.approveDefine(ctx, who, ch, string(b))
+	}
 	// Made as a whole, by the person who asked, approved by those named; the
 	// layers are checked again because they may have changed while it waited.
 	in := Place{Project: ch.Project, Service: ch.Service, Environment: ch.Environment, Zone: ch.Zone}
@@ -322,6 +339,36 @@ func (s *Service) Approve(ctx context.Context, who Actor, project string, id int
 	ch.Approvals = string(b)
 	prot, _ := s.protected(ch.Environment)
 	return s.apply(ctx, *ch, key, unset, prot, id, who)
+}
+
+// approveDefine makes a waiting change of a definition, as it was asked for.
+func (s *Service) approveDefine(ctx context.Context, who Actor, ch *store.AppConfigChange, approvals string) (*Outcome, error) {
+	var d appconfig.Def
+	if err := json.Unmarshal([]byte(ch.New), &d); err != nil {
+		return nil, err
+	}
+	if err := d.Check(); err != nil {
+		return nil, invalid("%v", err)
+	}
+	layers, err := s.d.Store.Layers(s.sc(), ch.Project, ch.Service, d.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := fitLayers(d, layers); err != nil {
+		return nil, err
+	}
+	if _, err := s.putDef(ctx, who, Place{Project: ch.Project, Service: ch.Service}, d, ch.Reason, ch.ID); err != nil {
+		return nil, err
+	}
+	if err := s.d.Store.Decide(s.sc(), ch.ID, StatusApplied, approvals, who.User, "", s.now()); err != nil {
+		return nil, mapErr(err)
+	}
+	done, err := s.d.Store.Change(s.sc(), ch.ID)
+	if err != nil {
+		return nil, err
+	}
+	c := changeOf(*done)
+	return &Outcome{Change: &c}, nil
 }
 
 // Reject turns a waiting change down.
@@ -373,6 +420,32 @@ func (s *Service) Revert(ctx context.Context, who Actor, project string, id int6
 	}
 	if ch.Status != StatusApplied || (ch.Action != ActionSet && ch.Action != ActionUnset) {
 		return nil, conflict("only a value that was set or removed can be reverted")
+	}
+	// Only the latest change of a value may be reverted, and only while the value is still what that change made it:
+	// reverting an older change would put back a value that others have since moved on from, and reverting a
+	// retreat would be an advance that no approval was asked for.
+	if ch.Retreat {
+		return nil, conflict("a retreat cannot be reverted: set the value again, which asks for approval where it is protected")
+	}
+	last, err := s.lastApplied(ch.Project, ch.Service, ch.Environment, ch.Zone, ch.Name)
+	if err != nil {
+		return nil, err
+	}
+	if last == nil || last.ID != ch.ID {
+		return nil, conflict("only the latest change of a value can be reverted: this one was followed by another")
+	}
+	cur, err := s.d.Store.Layers(s.sc(), ch.Project, ch.Service, ch.Name)
+	if err != nil {
+		return nil, err
+	}
+	now := ""
+	for _, l := range cur {
+		if l.Service == ch.Service && l.Environment == ch.Environment && l.Zone == ch.Zone {
+			now = l.Value
+		}
+	}
+	if now != ch.New {
+		return nil, conflict("the value is not what this change made it, so there is nothing to revert")
 	}
 	return s.revertTo(ctx, who, ch, reason)
 }
@@ -437,7 +510,7 @@ func (s *Service) Retreat(ctx context.Context, who Actor, in RetreatInput) (*Out
 	if err != nil {
 		return nil, err
 	}
-	if last == nil {
+	if last == nil || last.Retreat {
 		return nil, conflict("%s has no declared safe value and no earlier value to go back to: declare a safe value", in.Name)
 	}
 	if last.Old == "" {

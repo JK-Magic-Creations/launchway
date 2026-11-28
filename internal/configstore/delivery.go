@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/appconfig"
@@ -220,9 +221,25 @@ func (s *Service) Take(ctx context.Context, targets []string) (*Job, error) {
 // Report is what a runner says after a delivery.
 type Report = appconfig.Report
 
-// Finish records a runner's report. A delivery that moved on meanwhile (its
-// hash changed) is left pending, so the newer settings are delivered next.
-func (s *Service) Finish(ctx context.Context, r Report) error {
+// Finish records a runner's report. targets are the targets the runner serves:
+// a report about a place of another target is refused, and what the runner says
+// it saw must match the hash it gives, so a mangled or forged answer is not
+// kept. A delivery that moved on meanwhile (its hash changed) is left pending,
+// so the newer settings are delivered next.
+func (s *Service) Finish(ctx context.Context, r Report, targets []string) error {
+	d, err := s.d.Store.Delivery(s.sc(), r.Project, r.Service, r.Environment, r.Zone)
+	if err != nil {
+		return notFound("there is no delivery there")
+	}
+	if !slices.Contains(targets, d.Target) {
+		return refused("this runner does not serve the target of that delivery")
+	}
+	if len(r.Observed) > 2000 {
+		return invalid("a report holds at most 2000 settings")
+	}
+	if r.Observed != nil && appconfig.Hash(r.Observed) != r.ObservedHash {
+		return invalid("what the runner saw does not match the hash it gave")
+	}
 	if r.Observe {
 		if !r.OK {
 			return nil
@@ -232,9 +249,9 @@ func (s *Service) Finish(ctx context.Context, r Report) error {
 	obs, _ := json.Marshal(map[string]any{"texts": r.Observed})
 	oh := ""
 	if r.Observed != nil {
-		oh = appconfig.Hash(r.Observed)
+		oh = r.ObservedHash
 	}
-	err := s.d.Store.FinishDelivery(s.sc(), r.Project, r.Service, r.Environment, r.Zone, r.Hash, r.OK, clip(r.Result, 1000), string(obs), oh, s.now())
+	err = s.d.Store.FinishDelivery(s.sc(), r.Project, r.Service, r.Environment, r.Zone, r.Hash, r.OK, clip(r.Result, 1000), string(obs), oh, s.now())
 	return mapErr(err)
 }
 

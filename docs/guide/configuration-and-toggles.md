@@ -53,11 +53,11 @@ For one place (an environment, and perhaps a zone) the value that wins is decide
 
 ## Changing a value
 
-Every change asks **why**. In a **protected** environment, a change that moves a value away from where it was
+Every change asks **why**. Changing a setting's *definition* (its safe value, rules, type or mode) when a protected environment has a value of it is held like an advance, because a retreat goes back to the safe value; and a declared safe value only counts for a retreat if it was not changed after the current value was set. Only the latest change of a value can be reverted, and a retreat cannot be reverted or undone as a retreat: going forward again is a change that asks for approval. In a **protected** environment, a change that moves a value away from where it was
 (an **advance**) waits for an approval from someone other than the person who asked, with the operator role in that
 environment (the same rule as feature toggles: `approvals.allow_self` lets a person approve their own, and the
 environment's reviewers, if it names some, decide who). A waiting change has not happened. A value set for every
-environment is held to the strictest environment.
+environment is held to the strictest environment, and needs the reviewers of every protected environment it reaches.
 
 **Going back is never held.** A **retreat** is a change to the setting's declared safe value, or back to the value
 it had before its last change (`launchway config app retreat`, the *Go back* button, or reverting a change from
@@ -101,7 +101,7 @@ workload kinds it rolls) in those namespaces only. With none listed it delivers 
 
 Launchway implements the server side of **OpenFeature**: any OpenFeature SDK reads toggles and live settings with
 no Launchway library. Make a key for the application in its environment (*Connect your app* on the Feature toggles
-tab, or `launchway config app keys create`). The key looks like `lwc_<id>_<secret>`, is shown once, is kept only
+tab, or `launchway config app keys create`). There are two kinds. A **server key** (`lwc_<id>_<secret>`) is the application's secret: it reads the Repository's toggles and the application's live settings, and a request that carries an `Origin` header (a web page) is refused with no CORS headers, so a browser cannot be made to read with it. A **client key** (`lwp_<id>_<secret>`, made with `--kind client` or the *Make a client key* button) is for a web page: it sees only toggles marked client-visible and no setting, and is answered with the page's origin. Either key is shown once, is kept only
 as a hash, can be rotated (the old one works for an overlap, a day unless said) and revoked, and can only read. It
 reads the toggles of the Repository in that environment and the application's live settings. A toggle SDK key of the
 Repository's environment (`lwt_srv_...`, or a client key for a browser, which sees only client-visible toggles) works
@@ -128,7 +128,7 @@ file mode, at it as an HTTP source with the key as the bearer token. This is the
 server and its dependencies for what the HTTP source already does. Two things differ from OFREP: flagd hashes a
 rollout with its own function, so a person's share is stable but may differ from the share OFREP gives; and a rule
 that names a list attribute matches when any element does in Launchway, which flagd does not express (the toggle
-rules that use it are best read over OFREP).
+rules that use it are best read over OFREP). Type checks are written into the definitions (strict equality, and guards that a value is text or a number before comparing), so flagd's JsonLogic does not coerce a text `"5"` into a number the way it would otherwise, as Launchway's rules never do. A toggle's attribute names may not contain a dot (JsonLogic reads one as a path); an old rule that has one is never true for flagd. A flag whose prerequisites, written inline, grow past a fixed size is served to flagd as its off value with a `launchwayUnsupported` note: read it over OFREP.
 
 The code that points an SDK at Launchway, for each language (the page shows the same with your host):
 
@@ -152,7 +152,7 @@ _ = openfeature.SetProviderAndWait(provider)
 on, _ := openfeature.NewClient("my-app").BooleanValue(ctx, "checkout-v2", false, openfeature.NewEvaluationContext("user-1", nil))
 ```
 
-Java, Python and .NET follow the same shape (the page's *Connect your app* panel has the code). The provider
+Java, Python and .NET follow the same shape (the page's *Connect your app* panel has the code; the code there is a minimal example, and the Java provider takes its headers as a Guava `ImmutableMap<String, ImmutableList<String>>`). The provider
 packages are the OpenFeature project's; their option names follow their own releases, so check a provider's
 README if a name differs: what Launchway fixes is the address, the path and the `Authorization` header.
 

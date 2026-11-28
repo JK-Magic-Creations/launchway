@@ -147,6 +147,8 @@ type Report struct {
 	OK          bool              `json:"ok"`
 	Result      string            `json:"result,omitempty"`
 	Observed    map[string]string `json:"observed,omitempty"`
+	// ObservedHash is Hash of Observed: the server refuses a report whose hash does not match.
+	ObservedHash string `json:"observed_hash,omitempty"`
 	// Observe says this is the answer to an observation, not a delivery.
 	Observe bool `json:"observe,omitempty"`
 }

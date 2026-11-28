@@ -7188,7 +7188,7 @@ paths:
                 - projects
             x-launchway-access: project-operator
         post:
-            description: 'Makes a key for OFREP and flagd: {environment, name}. The key''s text is in key, shown once; only its hash is kept.'
+            description: 'Makes a key for OFREP and flagd: {environment, name, kind (server, the default, or client)}. A server key is refused a request with an Origin header; a client key sees only client-visible toggles. The key''s text is in key, shown once; only its hash is kept.'
             operationId: post_api_v1_projects_name_applications_service_config_keys
             parameters:
                 - in: path
@@ -7219,7 +7219,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'Makes a key for OFREP and flagd: {environment, name}.'
+            summary: 'Makes a key for OFREP and flagd: {environment, name, kind (server, the default, or client)}.'
             tags:
                 - projects
             x-launchway-access: project-operator

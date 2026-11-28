@@ -86,6 +86,7 @@ CREATE TABLE appcfg_keys (
   project     TEXT    NOT NULL,
   service     TEXT    NOT NULL,
   environment TEXT    NOT NULL,
+  kind        TEXT    NOT NULL DEFAULT 'server',
   name        TEXT    NOT NULL DEFAULT '',
   prefix      TEXT    NOT NULL DEFAULT '',
   secret_hash TEXT    NOT NULL,

@@ -30,7 +30,7 @@ const configAppUsage = `Application configuration (the same as the web page's Co
   launchway config app delivery-set REPOSITORY SERVICE --env E [--zone Z] -f SPEC.json    say how an environment receives them
   launchway config app waiting   REPOSITORY                                               changes that wait for an approval
   launchway config app approve|reject|withdraw|revert REPOSITORY CHANGE [--comment C]
-  launchway config app keys list REPOSITORY SERVICE [--env E] | create REPOSITORY SERVICE --env E [--name N]
+  launchway config app keys list REPOSITORY SERVICE [--env E] | create REPOSITORY SERVICE --env E [--name N] [--kind server|client]
                               | rotate REPOSITORY SERVICE ID [--overlap-hours N] | revoke REPOSITORY SERVICE ID
 `
 
@@ -527,6 +527,7 @@ func (cl *client) appKeys(args []string) error {
 	}
 	fs := flag.NewFlagSet("config app keys", flag.ContinueOnError)
 	env, name := fs.String("env", "", "environment"), fs.String("name", "", "a name for the key")
+	kind := fs.String("kind", "server", "server (the application's secret) or client (public, for a web page: only client-visible toggles)")
 	hours := fs.Int("overlap-hours", 0, "how long the old key keeps working after a rotation")
 	pos, err := parseArgs(fs, args[1:])
 	if err != nil {
@@ -562,7 +563,7 @@ func (cl *client) appKeys(args []string) error {
 			if len(pos) != 2 || *env == "" {
 				return usageErr("launchway config app keys create REPOSITORY SERVICE --env E [--name N]")
 			}
-			err = cl.call("POST", appPath(pos[0], pos[1], "/keys"), map[string]any{"environment": *env, "name": *name}, &out)
+			err = cl.call("POST", appPath(pos[0], pos[1], "/keys"), map[string]any{"environment": *env, "name": *name, "kind": *kind}, &out)
 		} else {
 			if len(pos) != 3 {
 				return usageErr("launchway config app keys rotate REPOSITORY SERVICE ID [--overlap-hours N]")

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/toggles"
 )
@@ -65,7 +66,14 @@ func (f *FlagdFile) Bytes() ([]byte, string) {
 type compiler struct {
 	rs       *toggles.Ruleset
 	segDepth int
+	// nodes counts the clauses and branches written for the flag being compiled: prerequisites are written
+	// inline, so a chain of flags that need each other could otherwise grow without bound.
+	nodes int
 }
+
+// maxNodes is the most clauses and branches one flag's targeting may have; a flag over it serves its off
+// value to flagd and says so in its metadata.
+const maxNodes = 2000
 
 // names gives each distinct value of a flag a variant name, in a stable order.
 type names struct {
@@ -117,8 +125,16 @@ func (c *compiler) flag(f toggles.Flag) FlagdFlag {
 	if f.Kind == "" {
 		fl.Metadata = nil
 	}
+	c.nodes = 0
 	if f.On {
 		fl.Targeting = c.targeting(f, n, 0)
+		if c.nodes > maxNodes {
+			fl.Targeting = nil
+			if fl.Metadata == nil {
+				fl.Metadata = map[string]any{}
+			}
+			fl.Metadata["launchwayUnsupported"] = "its rules, with the prerequisites written inline, are too large for flagd: read it over OFREP"
+		}
 		if canon, ok := toggles.Settled(f.State); ok {
 			var v any
 			if json.Unmarshal([]byte(canon), &v) == nil {
@@ -135,6 +151,10 @@ func (c *compiler) flag(f toggles.Flag) FlagdFlag {
 // targeting is the JsonLogic expression that gives a flag's variant name:
 // prerequisites first, then each rule in order, then the fallthrough.
 func (c *compiler) targeting(f toggles.Flag, n *names, depth int) any {
+	c.nodes++
+	if c.nodes > maxNodes {
+		return n.of(f.OffValue)
+	}
 	off := n.of(f.OffValue)
 	var chain []any
 	for _, p := range f.Prerequisites {
@@ -212,7 +232,25 @@ func (c *compiler) clause(cl toggles.Clause) any {
 
 func v(a string) map[string]any { return map[string]any{"var": attr(a)} }
 
+// isText and isNumber are guards that hold only for a value of that type. JsonLogic as flagd evaluates it coerces
+// types (a string "5" is below 7, "5" == 5), where Launchway's rules never do: a string is not a number and
+// equality is of the same type. JsonLogic has no typeof, so the guards use two of its own: cat of a string is
+// that string and unary plus of a number is that number, and strict equality (===) tells whether the value
+// came back unchanged.
+func isText(a string) any {
+	return map[string]any{"===": []any{v(a), map[string]any{"cat": []any{v(a)}}}}
+}
+func isNumber(a string) any {
+	return map[string]any{"===": []any{v(a), map[string]any{"+": []any{v(a)}}}}
+}
+
+// dotted says whether an attribute name has a dot: JsonLogic reads "a.b" as the path a, then b, where Launchway's
+// attribute is the one key "a.b". Such a clause cannot be written for flagd, and (as the toggle editor refuses
+// such names) is written as never true.
+func dotted(a string) bool { return strings.Contains(a, ".") }
+
 func (c *compiler) clauseTrue(cl toggles.Clause) any {
+	c.nodes++
 	vals := make([]any, len(cl.Values))
 	for i, x := range cl.Values {
 		vals[i] = toggles.Normalize(x)
@@ -221,28 +259,31 @@ func (c *compiler) clauseTrue(cl toggles.Clause) any {
 	if len(vals) > 0 {
 		first = vals[0]
 	}
-	has := map[string]any{"!=": []any{v(cl.Attribute), nil}}
+	if cl.Op != toggles.OpInSegment && dotted(cl.Attribute) {
+		return false
+	}
+	a := cl.Attribute
 	switch cl.Op {
 	case toggles.OpEquals:
-		return and2(has, map[string]any{"==": []any{v(cl.Attribute), first}})
+		return map[string]any{"===": []any{v(a), first}}
 	case toggles.OpIn:
-		return map[string]any{"in": []any{v(cl.Attribute), vals}}
+		return anyOf(vals, func(x any) any { return map[string]any{"===": []any{v(a), x}} })
 	case toggles.OpPrefix:
-		return anyOf(vals, func(x any) any { return map[string]any{"starts_with": []any{v(cl.Attribute), x}} })
+		return anyOf(vals, func(x any) any { return and2(isText(a), map[string]any{"starts_with": []any{v(a), x}}) })
 	case toggles.OpSuffix:
-		return anyOf(vals, func(x any) any { return map[string]any{"ends_with": []any{v(cl.Attribute), x}} })
+		return anyOf(vals, func(x any) any { return and2(isText(a), map[string]any{"ends_with": []any{v(a), x}}) })
 	case toggles.OpContains:
-		return anyOf(vals, func(x any) any { return and2(has, map[string]any{"in": []any{x, v(cl.Attribute)}}) })
+		return anyOf(vals, func(x any) any { return and2(isText(a), map[string]any{"in": []any{x, v(a)}}) })
 	case toggles.OpExists:
-		return has
+		return map[string]any{"!==": []any{v(a), nil}}
 	case toggles.OpInSegment:
 		return c.segments(vals)
 	case toggles.OpSemverEq, toggles.OpSemverLt, toggles.OpSemverLte, toggles.OpSemverGt, toggles.OpSemverGte:
 		op := map[string]string{toggles.OpSemverEq: "=", toggles.OpSemverLt: "<", toggles.OpSemverLte: "<=", toggles.OpSemverGt: ">", toggles.OpSemverGte: ">="}[cl.Op]
-		return and2(has, map[string]any{"sem_ver": []any{v(cl.Attribute), op, first}})
+		return and2(isText(a), map[string]any{"sem_ver": []any{v(a), op, first}})
 	case toggles.OpNumberEq, toggles.OpNumberLt, toggles.OpNumberLte, toggles.OpNumberGt, toggles.OpNumberGte:
-		op := map[string]string{toggles.OpNumberEq: "==", toggles.OpNumberLt: "<", toggles.OpNumberLte: "<=", toggles.OpNumberGt: ">", toggles.OpNumberGte: ">="}[cl.Op]
-		return and2(has, map[string]any{op: []any{v(cl.Attribute), first}})
+		op := map[string]string{toggles.OpNumberEq: "===", toggles.OpNumberLt: "<", toggles.OpNumberLte: "<=", toggles.OpNumberGt: ">", toggles.OpNumberGte: ">="}[cl.Op]
+		return and2(isNumber(a), map[string]any{op: []any{v(a), first}})
 	}
 	return false
 }

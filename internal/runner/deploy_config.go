@@ -68,13 +68,13 @@ func (d *DeployRunner) deliverConfig(ctx context.Context, job *appconfig.Job) {
 		}
 		rctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_ = d.Client.FinishConfigJob(rctx, d.Info, appconfig.Report{Project: job.Project, Service: job.Service, Environment: job.Environment, Zone: job.Zone, Hash: job.Hash, OK: true, Observed: seen, Observe: true})
+		_ = d.Client.FinishConfigJob(rctx, d.Info, appconfig.Report{Project: job.Project, Service: job.Service, Environment: job.Environment, Zone: job.Zone, Hash: job.Hash, OK: true, Observed: seen, ObservedHash: appconfig.Hash(seen), Observe: true})
 		return
 	}
 	actx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	result, observed, err := d.Agent.DeliverConfig(actx, job, func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) })
 	cancel()
-	rep := appconfig.Report{Project: job.Project, Service: job.Service, Environment: job.Environment, Zone: job.Zone, Hash: job.Hash, OK: err == nil, Result: result, Observed: observed}
+	rep := appconfig.Report{Project: job.Project, Service: job.Service, Environment: job.Environment, Zone: job.Zone, Hash: job.Hash, OK: err == nil, Result: result, Observed: observed, ObservedHash: appconfig.Hash(observed)}
 	if err != nil {
 		if errors.Is(err, argocd.ErrUnavailable) {
 			log.Warn("the cluster could not be reached; the delivery will be taken again", "err", err)
