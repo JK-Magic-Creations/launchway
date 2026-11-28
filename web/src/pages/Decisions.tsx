@@ -35,8 +35,8 @@ export function DecisionsPage({ approvals }: { approvals: Approvals }) {
   const list = all && (show === "me" ? all.filter(mine) : show === "answers" ? all.filter((a) => a.kind === "input") : all);
   return (
     <DivPage>
-      <PageHead eyebrow="Activity" title="Waiting for a decision"
-        sentence={list === null ? "Loading." : list.length === 0 ? "Nothing is waiting for a person." : <><b>{list.length} {list.length === 1 ? "run is" : "runs are"} waiting.</b> Each card says what is asked and what you can see before you say {t.label("go")} or {t.label("no_go")}.</>} />
+      <PageHead eyebrow="Activity" title={terms().say("{Clearances}")}
+        sentence={list === null ? "Loading." : list.length === 0 ? "Nothing is waiting for a person." : <><b>{list.length} {terms().say(list.length === 1 ? "{run} is" : "{runs} are")} waiting.</b> Each card says what is asked and what you can see before you say {t.label("go")} or {t.label("no_go")}.</>} />
       <div className="toolbar2">
         <div className="pillbtns" role="group" aria-label="Which of them">
           {([["all", "All", all?.length ?? 0], ["me", "Waiting on me", counts.me], ["answers", "Answers asked for", counts.answers]] as const).map(([k, l, n]) => (

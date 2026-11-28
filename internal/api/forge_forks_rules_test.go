@@ -105,3 +105,29 @@ func TestForkOperationsAreCounted(t *testing.T) {
 		t.Errorf("a fork that worked counted as an error: %v", got)
 	}
 }
+
+// When a repository's branch rules cannot be read, a change to a branch is refused instead of being let through as if
+// there were no rules.
+func TestForkSyncIsRefusedWhenTheBranchRulesCannotBeRead(t *testing.T) {
+	f := newForkEnv(t)
+	f.ada.do("PATCH", f.acme, `{"allow_forks":"on"}`)
+	if r := f.vic.do("POST", f.acme+"/forks", `{}`); r.status != 201 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	fork := f.e.srv.URL + "/api/v1/repositories/vic/shop"
+	f.pushMain(t, "new.txt", "n\n", "parent moves")
+	db := f.e.eng.Database()
+	if _, err := db.Exec(t.Context(), `ALTER TABLE branch_rules RENAME TO branch_rules_gone`); err != nil {
+		t.Fatal(err)
+	}
+	r := f.vic.do("POST", fork+"/sync", `{"mode":"merge"}`)
+	if _, err := db.Exec(t.Context(), `ALTER TABLE branch_rules_gone RENAME TO branch_rules`); err != nil {
+		t.Fatal(err)
+	}
+	if r.status != 503 || !strings.Contains(string(r.body), "branch rules could not be read") {
+		t.Fatalf("a sync with unreadable rules: %d %s", r.status, r.body)
+	}
+	if r := f.vic.do("POST", fork+"/sync", `{"mode":"merge"}`); r.status != 200 {
+		t.Fatalf("the sync once the rules are readable: %d %s", r.status, r.body)
+	}
+}

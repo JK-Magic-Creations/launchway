@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { ErrorBox } from "../../components/ui";
 import { useLoad } from "../../guided/useLoad";
-import { ago } from "../../format";
+import { ago, needLook } from "../../format";
 import { Button, EmptyState, LinkButton, PageHead, Sheet } from "../../kit/layout";
 import { Chip, type Tone } from "../../kit/Status";
 import { Tabs } from "../../kit/Tabs";
@@ -126,7 +126,7 @@ export function ProjectsListPage() {
                 <div className="cell">{p.flights} {p.flights === 1 ? t.lower("project") : t.pluralLower("project")}<div className="sb">{p.components} components</div></div>
                 <div className="cell sq-chips">
                   <Chip tone={TONE[p.health]}>{HEALTH_WORD[p.health]}</Chip>
-                  {p.needs > 0 && <Chip tone="warn">{p.needs} need a look</Chip>}
+                  {p.needs > 0 && <Chip tone="warn">{needLook(p.needs)}</Chip>}
                   <button type="button" className="star" aria-pressed={stars.includes(p.name)} aria-label={`Star ${p.display_name || p.name}`} onClick={() => setStars(toggleStar(p.name))}>{stars.includes(p.name) ? "★" : "☆"}</button>
                 </div>
               </li>

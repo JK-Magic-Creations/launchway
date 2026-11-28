@@ -21,6 +21,11 @@ describe("the do bar's search", () => {
     expect(viewer.map((i) => i.label)).not.toContain("Add a Repository");
     expect(viewer.map((i) => i.label)).toContain("Decide what is waiting");
   });
+  it("has no two Go to lines with one name and different targets, and Repositories opens the sidebar's page", () => {
+    const goTo = items.filter((i) => i.group === "Go to");
+    for (const i of goTo) expect(goTo.filter((o) => o.label === i.label).map((o) => o.href), i.label).toEqual([i.href]);
+    expect(goTo.find((i) => i.label === "Repositories")?.href).toBe("/repositories");
+  });
   it("finds a project by name and the failed run of one", () => {
     expect(searchItems(items, "shop").map((i) => i.href)).toContain("/projects/shop-api");
     const why = searchItems(items, "why").find((i) => i.id === "why-shop-api");

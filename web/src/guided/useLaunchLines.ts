@@ -4,11 +4,24 @@ import { launchApi, type LaunchLineView } from "../api/launch";
 import { api } from "../api";
 import type { Project } from "../api";
 
+const recent = new Map<string, { at: number; p: Promise<LaunchLineView[]> }>();
+
+/** One read of the lines for several cards: a second card asking for the same number within three seconds shares the first's call. */
+function linesOnce(limit: number, background: boolean): Promise<LaunchLineView[]> {
+  const key = String(limit);
+  const hit = recent.get(key);
+  if (hit && Date.now() - hit.at < 3000) return hit.p;
+  const p = launchApi.lines(limit, background);
+  recent.set(key, { at: Date.now(), p });
+  p.catch(() => recent.delete(key));
+  return p;
+}
+
 /** The launch lines of the latest runs, kept fresh. null until the first answer. */
 export function useLaunchLines(limit = 12, every = 15000): LaunchLineView[] | null {
   const [lines, setLines] = useState<LaunchLineView[] | null>(null);
   const alive = useRef(true);
-  const load = useCallback((bg: boolean) => launchApi.lines(limit, bg).then((l) => { if (alive.current) setLines(l); }).catch(() => { if (alive.current) setLines((p) => p ?? []); }), [limit]);
+  const load = useCallback((bg: boolean) => linesOnce(limit, bg).then((l) => { if (alive.current) setLines(l); }).catch(() => { if (alive.current) setLines((p) => p ?? []); }), [limit]);
   useEffect(() => {
     alive.current = true;
     load(false);

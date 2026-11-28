@@ -49,9 +49,6 @@ func (s *Server) afterPush(ctx context.Context, c gitCaller, repo forge.Reposito
 }
 
 func (s *Server) emitRefEvents(ctx context.Context, c gitCaller, repo forge.Repository, u githttp.RefUpdate) {
-	if s.Engine.ScopeOf(ctx) != s.Engine.LiveScope() {
-		return // webhooks are chosen by owner name, which is the default Organization's until they move (stage S3)
-	}
 	kind := "branch"
 	switch {
 	case strings.HasPrefix(u.Name, "refs/tags/"):
@@ -81,7 +78,7 @@ func (s *Server) emitRefEvents(ctx context.Context, c gitCaller, repo forge.Repo
 // emitRepository tells the webhooks that a repository was created, renamed or
 // deleted. changes carries what is useful to a receiver (renamed: the old path).
 func (s *Server) emitRepository(ctx context.Context, by string, repo forge.Repository, action string, changes map[string]string) {
-	if s.Forge == nil || s.Forge.Hooks == nil || s.Engine.ScopeOf(ctx) != s.Engine.LiveScope() {
+	if s.Forge == nil || s.Forge.Hooks == nil {
 		return
 	}
 	p := webhooks.Payload{Repository: s.hookRepo(repo), Sender: webhooks.Sender{Name: by}, Action: action, Changes: changes}

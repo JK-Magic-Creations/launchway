@@ -62,3 +62,13 @@ export function starterLabel(r: { event: string; author: string; actor: string; 
   if (r.event === "webhook") return `started by the webhook ${r.actor.replace(/^webhook:/, "")}`;
   return `started by ${r.actor || "someone"}`;
 }
+
+/** "1 thing", "2 things": the noun agrees with the number. */
+export function count(n: number, one: string, many = one + "s"): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "1 needs a look", "2 need a look": the verb agrees with the number. */
+export function needLook(n: number): string {
+  return `${n} ${n === 1 ? "needs" : "need"} a look`;
+}

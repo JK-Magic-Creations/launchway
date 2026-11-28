@@ -20,37 +20,37 @@ export interface Coming {
 
 export const COMING: Record<string, Coming> = {
   "/code/files": {
-    title: "Files, commits and branches", area: "Code",
+    title: "Files, commits and branches", area: "Repositories",
     does: P.t0,
     appears: P.t1,
     action: { label: "Add a {project}", href: "/projects/new" },
   },
   "/code/reviews": {
-    title: "Reviews", area: "Code",
+    title: "Reviews", area: "Repositories",
     does: P.t2,
     appears: P.t3,
     action: { label: "See runs", href: "/activity" },
   },
   "/depot/charts": {
-    title: "Charts", area: "Images",
+    title: "Charts", area: "{Registry}",
     does: P.t4,
     appears: P.t5,
     action: { label: "See images", href: "/depot" },
   },
   "/depot/files": {
-    title: "Files", area: "Images",
+    title: "Files", area: "{Registry}",
     does: P.t6,
     appears: P.t7,
     action: { label: "See runs", href: "/activity" },
   },
   "/deployments/hosts": {
-    title: "Hosts", area: "Deployments",
+    title: "Hosts", area: "{Deploys}",
     does: P.t8,
     appears: P.t9,
     action: { label: "Open {runners}", href: "/settings/runners" },
   },
   "/deployments/machine-images": {
-    title: "Machine images", area: "Deployments",
+    title: "Machine images", area: "{Deploys}",
     does: P.t10,
     appears: P.t11,
     action: { label: "See images", href: "/depot" },
@@ -113,7 +113,7 @@ export function comingFor(path: string): Coming | undefined {
   const c = COMING[path];
   if (!c) return undefined;
   const t = terms();
-  return { ...c, title: t.say(c.title), does: t.say(c.does), appears: t.say(c.appears), action: c.action && { ...c.action, label: t.say(c.action.label) } };
+  return { ...c, title: t.say(c.title), area: t.say(c.area), does: t.say(c.does), appears: t.say(c.appears), action: c.action && { ...c.action, label: t.say(c.action.label) } };
 }
 
 /** The addresses that have a coming page. */

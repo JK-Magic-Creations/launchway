@@ -139,7 +139,7 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
     if (lastPulse.current === pulse) return;
     lastPulse.current = pulse;
     if (pulse === "failing") announce("Something failed and needs you.", "assertive");
-    else if (pulse === "waiting") announce("Something is waiting for a decision.");
+    else if (pulse === "waiting") announce(terms().say("A {clearance} is waiting for you."));
     else if (pulse === "quiet") announce("Nothing needs you now.");
   }, [pulse]);
   const [sheetAt, setSheetAt] = useState<string | null>(null); // the page the sheet was opened on: it closes on the next page
@@ -170,7 +170,7 @@ export function Frame({ me, approvals }: { me: Me; approvals: Approvals }) {
           <DoBarButton onOpen={() => setLayer("do")} />
           <div className="top-r">
             <span className="top-inbox"><Suspense fallback={null}><InboxLink current={path === "/inbox"} /></Suspense></span>
-            <button type="button" className="iconbtn" onClick={flip} aria-label={theme === "dark" ? "Switch to light" : "Switch to dark"}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
+            <button type="button" className="btn btn-sm btn-i" onClick={flip} aria-label={theme === "dark" ? "Switch to light" : "Switch to dark"}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
             <button type="button" className={"btn btn-sm" + (guideOpen ? " on" : "")} onClick={toggleGuide} aria-pressed={guideOpen} aria-label={`Help, the ${terms().lower("guide")}`} data-act="guide"><Icon name="info" size="s" /><span className="hide-s">Help</span></button>
           </div>
         </div>

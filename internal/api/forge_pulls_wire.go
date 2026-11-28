@@ -36,7 +36,10 @@ func (s *Server) WirePulls() {
 		}
 	}
 	p.ProtectedBranch = func(ctx context.Context, id, branch string) bool {
-		rules, _ := s.Forge.Rules.Patterns(ctx, id)
+		rules, err := s.Forge.Rules.Patterns(ctx, id)
+		if err != nil {
+			return true // unreadable rules: treat the branch as protected
+		}
 		return len(rules) > 0 && refrulesCheck(rules, branch, false) != nil
 	}
 	p.AfterMerge = func(ctx context.Context, id string, np pulls.PullRequest) {
