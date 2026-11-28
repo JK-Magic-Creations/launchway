@@ -131,20 +131,26 @@ func (i *Inventory) ResolveConflict(sc Scope, id string, at int64) error {
 
 // ---- changes and incidents ----
 
-// AddChange records a change record against a Project.
+// AddChange records a change link against a Project: a change record a person or a CMDB opened elsewhere. It is a row of
+// changes, in the state recorded (the old table inventory_changes is no longer written; schema 80 copied its rows).
 func (i *Inventory) AddChange(sc Scope, c ChangeLink) error {
-	return i.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO inventory_changes(base_id, id, external_id, project, component_id, deployment_id, run_id, summary, state, approved_by, source, created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			q.Base(), c.ID, c.ExternalID, c.Project, c.ComponentID, c.DeploymentID, c.RunID, c.Summary, c.State, c.ApprovedBy, c.Source, c.CreatedBy, c.CreatedAt)
-		return err
-	})
+	state := c.State
+	if state == "" {
+		state = ChangeRecorded
+	}
+	ch := Change{ID: c.ID, ExternalID: c.ExternalID, Provider: c.Source, Project: c.Project, ComponentID: c.ComponentID, DeploymentID: c.DeploymentID,
+		RunID: c.RunID, Summary: c.Summary, Type: ChangeTypeNormal, Mode: "record", State: state, ApprovedBy: c.ApprovedBy, Source: ChangeSourceLink,
+		CreatedBy: c.CreatedBy, CreatedAt: c.CreatedAt}
+	_, err := NewChanges(i.env).Insert(sc, ch)
+	return err
 }
 
-// Changes lists a Project's change records created in [from, to) (0 means no bound), newest first.
+// Changes lists a Project's change records created in [from, to) (0 means no bound), newest first, as links: the ones a
+// Launch made and the ones a person or a CMDB gave.
 func (i *Inventory) Changes(sc Scope, project string, from, to int64) ([]ChangeLink, error) {
 	out := []ChangeLink{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT id, external_id, project, component_id, deployment_id, run_id, summary, state, approved_by, source, created_by, created_at FROM inventory_changes
+		rows, err := q.Query(`SELECT id, external_id, project, component_id, deployment_id, run_id, summary, state, approved_by, provider, created_by, created_at FROM changes
 			WHERE base_id = ? AND project = ? AND created_at >= ? AND (? = 0 OR created_at < ?) ORDER BY created_at DESC, id`, q.Base(), project, from, to, to)
 		if err != nil {
 			return err

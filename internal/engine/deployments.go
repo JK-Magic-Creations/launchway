@@ -377,6 +377,12 @@ func (c *cmd) startDeploy(id string, def *pipeline.Step) {
 	if !c.gateDeploy(id, def, def, env.Name, "deploy", env.Protected) {
 		return
 	}
+	// Before the Launch moves, the Environment's change setting makes the change record and, where it asks for one,
+	// waits for its Clearance (changes.go).
+	chg, gate := c.changeGate(id, def, env, u, version)
+	if gate == changeStop {
+		return
+	}
 	// The lock is free: take it. Another server taking it at the same moment
 	// makes one of the two inserts fail, and that command is tried again.
 	depID := ids.New("dep")
@@ -394,6 +400,7 @@ func (c *cmd) startDeploy(id string, def *pipeline.Step) {
 	c.emit(DeployOpened, Payload{Step: id, Deploy: &DeployEvent{ID: depID, Environment: u.env, Service: u.service, Target: env.Target,
 		Application: def.ArgoCD.Application, Mode: "write_back", Version: version, Previous: prev, Deadline: deadline, Protected: &env.Protected, Address: c.deployAddress(def)}})
 	c.emit(StepQueued, Payload{Step: id, Attempt: s.Attempt + 1, Deploy: &DeployEvent{ID: depID, Action: ActionApply}})
+	c.changeLaunched(chg, depID)
 	c.after(c.e.kickDeploys)
 }
 
@@ -625,6 +632,7 @@ func (c *cmd) resolveChanges(def *pipeline.Step) ([]DeployChange, error) {
 // command's events.
 func (c *cmd) persistSchema11() error {
 	st := c.st
+	c.changeStepEnds()
 	for _, id := range c.changedSteps() {
 		def := st.Pipeline.Step(id)
 		if def == nil || !def.IsDeployKind() {
@@ -679,6 +687,7 @@ func (c *cmd) persistSchema11() error {
 		case DeployClosed:
 			verdict := d.Verdict
 			c.after(func() { metrics.Deploys.Inc(verdict) })
+			c.changeClosed(ev)
 			if _, err = c.tx.Exec(`UPDATE deployments SET verdict = ?, closed_at = ? WHERE id = ?`, d.Verdict, ev.At, d.ID); err == nil {
 				_, err = c.tx.Exec(`DELETE FROM deploy_locks WHERE deployment = ?`, d.ID)
 			}

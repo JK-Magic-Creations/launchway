@@ -81,6 +81,10 @@ var Tables = []Table{
 	{Name: "inventory_changes", Class: Scoped},
 	{Name: "inventory_incidents", Class: Scoped},
 
+	// Base: change records (schema 80 on).
+	{Name: "changes", Class: Scoped},
+	{Name: "change_events", Class: Scoped},
+
 	// Pending S2: the run engine.
 	{Name: "runs", Class: Pending, Stage: "S2", Why: "project name"},
 	{Name: "run_archive", Class: Pending, Stage: "S2", Why: "project name"},

@@ -32,6 +32,7 @@ launchway caches   list|delete|policy         build caches: what is kept, deleti
 launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
 launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
 launchway inventory list|show|set|components|assign|rules|connection|sync|evidence ...  Squadrons as application services, their components, a CMDB, evidence packs
+launchway change   list|show                    the change records Launches to protected Environments make
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
 launchway doctor   [database|git|ssh|encryption|registry]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
@@ -1117,6 +1118,15 @@ launchway inventory evidence PROJECT [--from DATE] [--to DATE] [--format zip|ndj
 ```
 
 Credentials are read from a file or, for `-`, from standard input, never from an argument. `evidence` writes a zip with a manifest that holds a hash of every file; a period is at most 400 days.
+
+## launchway change
+
+The change record every Launch to an Environment that asks for one makes: what was launched, why, who made it, the evidence and how it went. See [Changes](../guide/changes.md). Reading needs a sign-in; a person sees the changes of Repositories they may read.
+
+```text
+launchway change list [--project P] [--repository R] [--environment E] [--state S] [--open] [--limit N] [--json]
+launchway change show ID [--json]
+```
 
 ## launchway Depot {#launchway-registry}
 

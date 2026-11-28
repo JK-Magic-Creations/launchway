@@ -1267,6 +1267,8 @@ Projects as application services, their components, the CMDB connection, changes
 | `POST /api/v1/units/{name}/incidents` | `signed-in` | `inventory.incident.add` | Ties an incident to the Project, a component and the change it was likely caused by; `file: true` opens it in the CMDB in charge. |
 | `POST /api/v1/inventory/incidents/{id}/close` | `signed-in` | `inventory.incident.close` | Closes an incident. An administrator or the owner of its Project. |
 | `GET /api/v1/units/{name}/evidence` | `signed-in` | `inventory.evidence.export` | An evidence pack for `from` and `to` (dates; at most 400 days, default 90): a zip with a manifest of hashes (default) or `format=ndjson`. An administrator or the Project's owner. |
+| `GET /api/v1/changes` | `signed-in` | — | Change records, newest first, each with its Project, Repository, Environment, version, type, state, risk and result. `project`, `repository`, `environment`, `state`, `open=1`, `from` and `to` (milliseconds) and `limit` narrow it. A caller sees the changes of Repositories they may read. See [Changes](../guide/changes.md). |
+| `GET /api/v1/changes/{id}` | `signed-in` | — | One change with its evidence, the reasons for its risk and its timeline. `404` for a change that is not there and for one the caller may not read. |
 
 ## MCP
 

@@ -28,6 +28,8 @@ func init() {
 		Row{Route: "POST /api/v1/units/{name}/changes", MCP: "record_change", CLI: "inventory change add", Terraform: tf, Status: Equal},
 		Row{Route: "POST /api/v1/units/{name}/incidents", MCP: "record_incident", CLI: "inventory incident add", Terraform: tf, Status: Equal},
 		Row{Route: "POST /api/v1/inventory/incidents/{id}/close", MCP: "close_incident", CLI: "inventory incident close", Terraform: tf, Status: Equal},
+		Row{Route: "GET /api/v1/changes", MCP: "list_changes", CLI: "change list", Terraform: tf, Status: Equal},
+		Row{Route: "GET /api/v1/changes/{id}", MCP: "get_change", CLI: "change show", Terraform: tf, Status: Equal},
 		Row{Route: "GET /api/v1/units/{name}/evidence", CLI: "inventory evidence", Terraform: tf, Status: Exempt,
 			Reason: "the pack is a file for an auditor (a zip, or a stream of lines); an agent reads the same facts through get_project_inventory and verify_audit"},
 	)

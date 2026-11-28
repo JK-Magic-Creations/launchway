@@ -752,6 +752,8 @@ var permissionTable = map[string]matrixRow{
 	"POST /api/v1/units/{name}/changes":                 {"POST", "/api/v1/units/no-such-project/changes", `{}`, [6]int{401, 404, 404, 404, 404, 404}},
 	"POST /api/v1/units/{name}/incidents":               {"POST", "/api/v1/units/no-such-project/incidents", `{}`, [6]int{401, 404, 404, 404, 404, 404}},
 	"POST /api/v1/inventory/incidents/{id}/close":       {"POST", "/api/v1/inventory/incidents/inc_none/close", "", [6]int{401, 403, 403, 403, 403, 404}},
+	"GET /api/v1/changes":                               {"GET", "/api/v1/changes", "", [6]int{401, 200, 200, 200, 200, 200}},
+	"GET /api/v1/changes/{id}":                          {"GET", "/api/v1/changes/chg_none", "", [6]int{401, 404, 404, 404, 404, 404}},
 	"GET /api/v1/units/{name}/evidence":                 {"GET", "/api/v1/units/no-such-project/evidence", "", [6]int{401, 404, 404, 404, 404, 404}},
 	"GET /api/v1/project-candidates":                    {"GET", "/api/v1/project-candidates", "", [6]int{401, 403, 403, 403, 403, 200}},
 	"POST /api/v1/unit-moves/preview":                   {"POST", "/api/v1/unit-moves/preview", `{"flights":["pay-api"],"to":""}`, [6]int{401, 403, 403, 403, 403, 404}},
