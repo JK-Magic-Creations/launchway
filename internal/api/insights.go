@@ -2,12 +2,12 @@ package api
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
-	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 )
 
@@ -46,46 +46,37 @@ func (s *Server) insights(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Bucket = d
 	}
+	// Delivery measures are the team's, not a person's: under Mine they are My Projects' (see the dashboard's viewing).
+	c, err := readDashContext(q)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if c.Viewing == viewMine {
+		c.Viewing = viewTeam
+	}
+	if c.Days > 0 && q.Get("from") == "" {
+		in.From = to.Add(-time.Duration(c.Days) * 24 * time.Hour)
+	}
+	f, err := s.viewFilter(id, c)
+	switch {
+	case errors.Is(err, errNoSuchEntity):
+		writeErr(w, http.StatusNotFound, "there is no such Project, Repository, application or environment here")
+		return
+	case err != nil:
+		s.fail(w, err)
+		return
+	}
 	scope, name := "installation", ""
 	switch {
-	case q.Get("flight") != "" && q.Get("squadron") != "":
-		s.fail(w, fmt.Errorf("%w: ask for a Repository or a Project, not both", engine.ErrInvalid))
-		return
-	case q.Get("flight") != "":
-		scope, name = "flight", q.Get("flight")
-		if !s.authorize(id, auth.Read, name) {
-			writeErr(w, http.StatusNotFound, "project "+name+" not found")
-			return
-		}
-		in.Projects = []string{name}
-	case q.Get("squadron") != "":
-		scope, name = "squadron", q.Get("squadron")
-		by, lay, _, err := s.squadronData(r)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		found := false
-		if lay != nil {
-			for _, u := range lay.Units {
-				found = found || u.Name == name
-			}
-		}
-		if !found {
-			writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
-			return
-		}
+	case c.Repository != "":
+		scope, name = "flight", c.Repository
+	case c.Unit != "":
+		scope, name = "squadron", c.Unit
+	}
+	in.Projects = f.Repos // nil: every Flight the person may read
+	if f.Repos != nil && len(f.Repos) == 0 {
 		in.Projects = []string{}
-		for _, f := range by[name] { // only the Flights this person may see
-			in.Projects = append(in.Projects, f.Name)
-		}
-	default:
-		only, err := s.visibleProjects(id)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		in.Projects = only // nil: every Flight
 	}
 	out, err := s.Engine.Insights(in)
 	if err != nil {

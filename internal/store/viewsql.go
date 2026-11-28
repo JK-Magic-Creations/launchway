@@ -84,3 +84,26 @@ func LaunchRepositories(q Queryer, application, environment string, limit int) (
 	}
 	return out, rows.Err()
 }
+
+// WhereLatestPerRepository is the condition "this run is the newest of its Repository" for a runs table whose
+// columns are not aliased: what the security summary reads findings from, one Flight per Repository.
+func WhereLatestPerRepository() string {
+	return `id IN (SELECT r.id FROM runs r JOIN (SELECT project, MAX(created_at) AS newest FROM runs GROUP BY project) m ON r.project = m.project AND r.created_at = m.newest)`
+}
+
+// CountRuns counts the runs that meet a condition made by the pieces above (nothing is counted without one).
+func CountRuns(q Queryer, where string, args []any) (int, error) {
+	rows, err := q.Query(`SELECT COUNT(*) FROM runs WHERE `+where, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var n int
+	if rows.Next() {
+		err = rows.Scan(&n)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	return n, err
+}

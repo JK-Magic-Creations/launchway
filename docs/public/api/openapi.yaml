@@ -4282,6 +4282,29 @@ paths:
                 - events
             x-launchway-access: signed-in
             x-launchway-audit: event.replay
+    /api/v1/findings/summary:
+        get:
+            description: Handled by GET /api/v1/findings/summary; the HTTP API reference does not describe this route in a row of its own.
+            operationId: get_api_v1_findings_summary
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Handled by GET /api/v1/findings/summary; the HTTP API reference does not describe this route in a row of its own.
+            tags:
+                - findings
+            x-launchway-access: signed-in
     /api/v1/graph:
         get:
             description: 'What the caller may read of the graph: nodes by kind, edges, and when each source last read.'
@@ -18366,6 +18389,29 @@ paths:
                 - runners
             x-launchway-access: signed-in
             x-launchway-audit: runner.rotate
+    /api/v1/runners/summary:
+        get:
+            description: Handled by GET /api/v1/runners/summary; the HTTP API reference does not describe this route in a row of its own.
+            operationId: get_api_v1_runners_summary
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Handled by GET /api/v1/runners/summary; the HTTP API reference does not describe this route in a row of its own.
+            tags:
+                - runners
+            x-launchway-access: signed-in
     /api/v1/runs:
         get:
             description: Runs of the Repositories the caller may see, newest first.

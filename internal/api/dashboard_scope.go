@@ -3,8 +3,8 @@ package api
 // One widget system at every level. Home is the first level (everything the person can see); a Project, an Application,
 // one environment of an Application, a Repository and a Pipeline are the others. A widget lists the levels it supports
 // and, at a narrower level, shows more detail; a layout is kept for a person at each level (and a default for each role
-// at each level) under a scope, kind and id: GET/PUT/DELETE /api/v1/me/dashboard?scope=project&id=web, and
-// GET /api/v1/dashboard/widgets?scope=project lists what that level can hold. Home is scope=home (or none).
+// at each level) under a level, kind and id: GET/PUT/DELETE /api/v1/me/dashboard?level=project&id=web, and
+// GET /api/v1/dashboard/widgets?level=project lists what that level can hold. Home is level=home (or none).
 
 import (
 	"encoding/json"
@@ -31,22 +31,22 @@ type scopeRef struct{ Level, ID string }
 
 func (c scopeRef) home() bool { return c.Level == "" || c.Level == "home" }
 
-// readScope reads and checks ?scope= and ?id=; it answers false (after writing the error) when they are not fit.
+// readScope reads and checks ?level= and ?id=; it answers false (after writing the error) when they are not fit.
 func (s *Server) readScope(w http.ResponseWriter, r *http.Request, id *identity, withID bool) (scopeRef, bool) {
 	q := r.URL.Query()
-	c := scopeRef{Level: q.Get("scope"), ID: q.Get("id")}
+	c := scopeRef{Level: q.Get("level"), ID: q.Get("id")}
 	if c.home() {
 		return scopeRef{Level: "home"}, true
 	}
 	if !slices.Contains(dashLevels, c.Level) {
-		writeErr(w, http.StatusBadRequest, "the scope is one of "+strings.Join(dashLevels, ", "))
+		writeErr(w, http.StatusBadRequest, "the level is one of "+strings.Join(dashLevels, ", "))
 		return c, false
 	}
 	if !withID {
 		return scopeRef{Level: c.Level}, true // a role's default is for the level, not for one thing in it
 	}
 	if !scopeIDRe.MatchString(c.ID) {
-		writeErr(w, http.StatusBadRequest, "name what the layout is for with id, such as ?scope=project&id=web")
+		writeErr(w, http.StatusBadRequest, "name what the layout is for with id, such as ?level=project&id=web")
 		return c, false
 	}
 	first, _, _ := strings.Cut(c.ID, "/")
@@ -79,9 +79,6 @@ func defaultAtLevel(level string) DashboardLayout {
 		it := DashboardItem{ID: id, Size: "m"}
 		if id == "metrics" {
 			it.Size = "l"
-		}
-		if len(d.Scopes) > 0 {
-			it.Scope = scopeAll
 		}
 		l.Widgets = append(l.Widgets, it)
 	}

@@ -1,0 +1,207 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway/internal/auth"
+	"github.com/jk-magic-creations/launchway/internal/engine"
+)
+
+// viewEnv is the sign-in server with two Projects (payments holds pay-api, shop holds web), three Flights (two of
+// pay-api, one of web) and these people: ada (admin everywhere, so in no Project by the binding that covers all),
+// otto (operator on pay-*), vic (viewer on pay-*), dana (operator on web) and nobody.
+func viewEnv(t *testing.T) (*authEnv, map[string]string) {
+	t.Helper()
+	p, err := auth.NewPolicy([]auth.Binding{
+		{Group: "admins", Role: auth.Admin},
+		{Group: "pay-ops", Role: auth.Operator, Projects: []string{"pay-*"}},
+		{Group: "pay-view", Role: auth.Viewer, Projects: []string{"pay-*"}},
+		{User: "dana", Role: auth.Operator, Projects: []string{"web"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := setupAuth(t, envOpts{policy: p})
+	ada := e.signIn(t, "ada")
+	for _, n := range []string{"payments", "shop"} {
+		if r := ada.do("POST", e.srv.URL+"/api/v1/units", `{"name":"`+n+`"}`); r.status != 201 {
+			t.Fatalf("%s: %d %s", n, r.status, r.body)
+		}
+	}
+	runs := map[string]string{}
+	for key, c := range map[string][2]string{"otto-pay": {"pay-api", "otto"}, "else-pay": {"pay-api", "someone-else"}, "dana-web": {"web", "dana"}} {
+		r, err := e.api.Projects.StartRun(context.Background(), c[0], "main", c[1], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs[key] = r.ID
+	}
+	// The Projects hold the Repositories (the settings are changed after the Flights started, which read the source).
+	for flight, unit := range map[string]string{"pay-api": "payments", "web": "shop"} {
+		if r := ada.do("PUT", e.srv.URL+"/api/v1/config/projects/"+flight, `{"unit":"`+unit+`","spec":{"repo":"/tmp/x/`+flight+`"}}`); r.status != 200 && r.status != 201 {
+			t.Fatalf("%s: %d %s", flight, r.status, r.body)
+		}
+	}
+	return e, runs
+}
+
+func runIDs(t *testing.T, b *browser, url string) ([]string, int) {
+	t.Helper()
+	r := b.do("GET", url, "")
+	var list []struct {
+		ID string `json:"id"`
+	}
+	if r.status == 200 {
+		r.json(t, &list)
+	}
+	var out []string
+	for _, x := range list {
+		out = append(out, x.ID)
+	}
+	slices.Sort(out)
+	return out, r.status
+}
+
+func sortedIDs(ids ...string) []string { slices.Sort(ids); return ids }
+
+// The three viewings mean one thing each, on the server, for the Flights list.
+func TestViewingRulesOnFlights(t *testing.T) {
+	e, run := viewEnv(t)
+	u := e.srv.URL + "/api/v1/runs?limit=50"
+	ada, otto, vic, dana, nobody := e.signIn(t, "ada"), e.signIn(t, "otto"), e.signIn(t, "vic"), e.signIn(t, "dana"), e.signIn(t, "nobody")
+	all3 := sortedIDs(run["otto-pay"], run["else-pay"], run["dana-web"])
+	for _, c := range []struct {
+		name string
+		who  *browser
+		q    string
+		want []string
+	}{
+		{"everything, an administrator", ada, "&view=all", all3},
+		{"everything, a person who reads pay-*", otto, "&view=all", sortedIDs(run["otto-pay"], run["else-pay"])},
+		{"everything, a viewer", vic, "&view=all", sortedIDs(run["otto-pay"], run["else-pay"])},
+		{"everything, nobody", nobody, "&view=all", nil},
+		{"mine: the ones I started", otto, "&view=mine", sortedIDs(run["otto-pay"])},
+		{"mine: another person's", dana, "&view=mine", sortedIDs(run["dana-web"])},
+		{"mine: an administrator who started none", ada, "&view=mine", nil},
+		{"my projects: the Project I am named on", otto, "&view=team", sortedIDs(run["otto-pay"], run["else-pay"])},
+		{"my projects: a viewer named on pay-*", vic, "&view=team", sortedIDs(run["otto-pay"], run["else-pay"])},
+		{"my projects: dana is named on web", dana, "&view=team", sortedIDs(run["dana-web"])},
+		{"my projects: an administrator's binding covers all, so it is not a membership", ada, "&view=team", nil},
+		{"my projects: nobody", nobody, "&view=team", nil},
+		{"a Project", ada, "&view=all&unit=shop", sortedIDs(run["dana-web"])},
+		{"a Repository", ada, "&view=all&project=pay-api", sortedIDs(run["otto-pay"], run["else-pay"])},
+		{"a Repository and mine", otto, "&view=mine&project=pay-api", sortedIDs(run["otto-pay"])},
+	} {
+		got, status := runIDs(t, c.who, u+c.q)
+		if status != 200 || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %d %v, want %v", c.name, status, got, c.want)
+		}
+	}
+	// Status lists: a comma list is several statuses.
+	if got, status := runIDs(t, ada, u+"&status=failed,canceled"); status != 200 || len(got) != 0 {
+		t.Errorf("a status list: %d %v", status, got)
+	}
+}
+
+// The viewing narrows and never widens: what a person may not read is not there under any view, and naming it
+// answers as naming something that does not exist.
+func TestViewingNeverWidensAndNamesDoNotLeak(t *testing.T) {
+	e, run := viewEnv(t)
+	vic, otto := e.signIn(t, "vic"), e.signIn(t, "otto")
+	for _, ep := range []string{"/api/v1/runs", "/api/v1/deployments", "/api/v1/approvals", "/api/v1/home", "/api/v1/findings/summary", "/api/v1/runners/summary", "/api/v1/units", "/api/v1/insights"} {
+		for _, view := range []string{"mine", "team", "all"} {
+			r := vic.do("GET", e.srv.URL+ep+"?view="+view, "")
+			if r.status != 200 {
+				t.Errorf("%s view=%s: %d %s", ep, view, r.status, r.body)
+				continue
+			}
+			if strings.Contains(string(r.body), run["dana-web"]) || (ep != "/api/v1/units" && strings.Contains(string(r.body), `"web"`)) {
+				t.Errorf("%s view=%s shows something of web, which a pay-* viewer may not read: %s", ep, view, r.body)
+			}
+		}
+	}
+	// A Repository, Project, application or environment the person cannot read answers as one that is not there.
+	for _, ep := range []string{"/api/v1/runs", "/api/v1/deployments", "/api/v1/approvals", "/api/v1/home", "/api/v1/findings/summary", "/api/v1/runners/summary", "/api/v1/pulls/inbox", "/api/v1/units", "/api/v1/insights"} {
+		for _, param := range []string{"project", "unit", "application", "environment"} {
+			hidden := map[string]string{"project": "web", "unit": "shop", "application": "web-app", "environment": "staging"}[param]
+			absent := map[string]string{"project": "no-such-repo", "unit": "no-such-unit", "application": "no-such-app", "environment": "no-such-env"}[param]
+			a, b := otto.do("GET", e.srv.URL+ep+"?"+param+"="+hidden, ""), otto.do("GET", e.srv.URL+ep+"?"+param+"="+absent, "")
+			if a.status != b.status || (a.status != 404 && a.status != http.StatusServiceUnavailable && string(a.body) != string(b.body)) {
+				t.Errorf("%s %s: hidden %d %s, absent %d %s", ep, param, a.status, a.body, b.status, b.body)
+			}
+			if a.status == 404 && !strings.EqualFold(strings.TrimSpace(string(a.body)), strings.TrimSpace(string(b.body))) {
+				t.Errorf("%s %s: the 404s differ: %s | %s", ep, param, a.body, b.body)
+			}
+		}
+	}
+	if r := otto.do("GET", e.srv.URL+"/api/v1/runs?view=sideways", ""); r.status != 400 {
+		t.Errorf("an unknown view: %d", r.status)
+	}
+	if r := otto.do("GET", e.srv.URL+"/api/v1/runs?pipeline=ci", ""); r.status != 400 {
+		t.Errorf("a pipeline without a Repository: %d", r.status)
+	}
+}
+
+type waitRow struct {
+	engine.Approval
+	MayApprove bool   `json:"may_approve"`
+	MayReject  bool   `json:"may_reject"`
+	ApproveWhy string `json:"approve_why"`
+	WaitsOnMe  bool   `json:"waits_on_me"`
+}
+
+// A Clearance waits on a person exactly when they may approve it, and the list and the action agree.
+func TestClearancesWaitingOnMeAgreeWithTheDecision(t *testing.T) {
+	e, run := viewEnv(t)
+	list := func(b *browser, q string) map[string]waitRow {
+		var rows []waitRow
+		r := b.do("GET", e.srv.URL+"/api/v1/approvals"+q, "")
+		if r.status != 200 {
+			t.Fatalf("%s: %d %s", q, r.status, r.body)
+		}
+		r.json(t, &rows)
+		out := map[string]waitRow{}
+		for _, x := range rows {
+			out[x.RunID] = x
+		}
+		return out
+	}
+	otto, vic, dana, ada := e.signIn(t, "otto"), e.signIn(t, "vic"), e.signIn(t, "dana"), e.signIn(t, "ada")
+	// Everything: the Clearances of the Repositories I may read, each saying whether I may approve.
+	all := list(otto, "?view=all")
+	if len(all) != 2 || all[run["otto-pay"]].MayApprove || !all[run["otto-pay"]].MayReject || !all[run["else-pay"]].MayApprove {
+		t.Fatalf("otto, everything: %+v", all)
+	}
+	if why := all[run["otto-pay"]].ApproveWhy; !strings.Contains(why, "started this run") {
+		t.Errorf("the reason is the decision's own: %q", why)
+	}
+	// Mine: only what waits on me. A Clearance I may reject but not approve does not.
+	if mine := list(otto, "?view=mine"); len(mine) != 1 || !mine[run["else-pay"]].WaitsOnMe {
+		t.Fatalf("otto, mine: %+v", mine)
+	}
+	// A viewer may read them and decide none.
+	if v := list(vic, "?view=all"); len(v) != 2 || v[run["else-pay"]].MayApprove || v[run["else-pay"]].MayReject || !strings.Contains(v[run["else-pay"]].ApproveWhy, "operator") {
+		t.Fatalf("vic: %+v", v)
+	}
+	if v := list(vic, "?view=mine"); len(v) != 0 {
+		t.Fatalf("vic, mine: %+v", v)
+	}
+	// An administrator reads all three, may decide each (the starters are other people), and Mine is all three.
+	if a := list(ada, "?view=mine"); len(a) != 3 {
+		t.Fatalf("ada, mine: %+v", a)
+	}
+	if d := list(dana, "?view=team"); len(d) != 1 || d[run["dana-web"]].MayApprove {
+		t.Fatalf("dana, my projects: %+v (dana started it)", d)
+	}
+	// The action agrees with the list: approving is allowed exactly where the list says it is.
+	for id, row := range list(otto, "?view=all") {
+		code := otto.do("POST", e.srv.URL+"/api/v1/runs/"+id+"/steps/"+row.StepID+"/approve", `{}`).status
+		if row.MayApprove != (code == 200) {
+			t.Errorf("otto on %s: the list says may_approve=%v and the approval answered %d", id, row.MayApprove, code)
+		}
+	}
+}

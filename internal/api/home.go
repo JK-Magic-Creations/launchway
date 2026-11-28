@@ -262,6 +262,9 @@ type homeRunning struct {
 	Squadron  string `json:"unit,omitempty"`
 	RetryOf   int    `json:"retry_of,omitempty"` // the number of the failed Sortie this one is retrying
 	Waiting   bool   `json:"waiting,omitempty"`
+	// Progress is how far along the Flight is, in percent: its finished or skipped steps of all (the page no longer
+	// reads every Flight to work it out).
+	Progress int `json:"progress"`
 }
 
 type homeProject struct {
@@ -274,6 +277,15 @@ type homeProject struct {
 	Running  int      `json:"running"`
 	Needs    int      `json:"needs"`
 	History  []string `json:"history"`
+}
+
+type homeSetup struct {
+	Key    string `json:"key"`
+	Tone   string `json:"tone"` // bad or warn
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+	Href   string `json:"href"`
+	Button string `json:"button"`
 }
 
 type homeCategory struct {
@@ -296,15 +308,18 @@ type homeRecent struct {
 }
 
 type homeAnswer struct {
-	View       string                 `json:"view"`
-	At         int64                  `json:"at"`
-	Needs      []engine.AttentionItem `json:"needs"`
-	Dismissed  []engine.AttentionItem `json:"dismissed"`
-	Running    []homeRunning          `json:"running"`
-	Categories []homeCategory         `json:"categories"`
-	Favorites  []homeProject          `json:"favorites"`
-	Recent     []homeRecent           `json:"recent"`
-	Counts     map[string]int         `json:"counts"`
+	View      string                 `json:"view"`
+	At        int64                  `json:"at"`
+	Needs     []engine.AttentionItem `json:"needs"`
+	Dismissed []engine.AttentionItem `json:"dismissed"`
+	Running   []homeRunning          `json:"running"`
+	// Setup are what needs a look that is not a Flight: an application that is unhealthy or differs from Git, a Runner
+	// that does not answer. The page does not work them out.
+	Setup      []homeSetup    `json:"setup"`
+	Categories []homeCategory `json:"categories"`
+	Favorites  []homeProject  `json:"favorites"`
+	Recent     []homeRecent   `json:"recent"`
+	Counts     map[string]int `json:"counts"`
 	// Layout is the Home page arrangement in effect: the shared default under the person's own choices.
 	Layout layoutAnswer `json:"layout"`
 }
@@ -315,7 +330,7 @@ func (s *Server) unitOf() (map[string]string, map[string]string) {
 	if s.Settings == nil {
 		return unit, display
 	}
-	if _, lay, _ := s.Settings.Current(); lay != nil {
+	if lay, err := s.Settings.Levels(); err == nil && lay != nil {
 		for p, u := range lay.ProjectUnit {
 			unit[p] = u
 		}
@@ -372,12 +387,14 @@ type homeInputs struct {
 	fav      map[string]bool
 	unit     map[string]string
 	display  map[string]string
-	view     string
+	// keep says which Repositories the lists of Projects and Flights draw from (the viewing's, see viewFilter; Mine
+	// lists the person's Projects as My Projects does), and mine that the Flights listed are only the person's own.
+	keep func(string) bool
+	mine bool
+	user string
 }
 
-func (in homeInputs) shown(p string) bool {
-	return in.view != "mine" || in.fav[p] || (in.by[p] != nil && in.by[p].mine)
-}
+func (in homeInputs) shown(p string) bool { return in.keep(p) }
 
 // categories groups the projects by Squadron, those with something to look at first.
 func (in homeInputs) categories() ([]homeCategory, []homeProject) {
@@ -464,11 +481,20 @@ func (s *Server) runningCards(id *identity, runs []engine.AttentionRun, in homeI
 	for _, r := range sums {
 		hr := homeRunning{ID: r.ID, Project: r.Project, Number: r.Number, Branch: r.Branch, PR: r.PullRequest, Status: string(r.Status), StartedAt: r.StartedAt,
 			CreatedAt: r.CreatedAt, Actor: r.Actor, Message: r.Message, Mine: r.Actor == id.User && id.User != "", Squadron: in.unit[r.Project], RetryOf: retryOf[r.ID], Waiting: waiting[r.ID]}
+		done := 0
 		for _, st := range r.Steps {
-			if st.Status == engine.StepRunning {
+			if st.Status == engine.StepRunning && hr.Step == "" {
 				hr.Step = st.ID
-				break
 			}
+			if st.Status == engine.StepSucceeded || st.Status == engine.StepSkippedS {
+				done++
+			}
+		}
+		if len(r.Steps) > 0 && r.Status != engine.RunQueued {
+			hr.Progress = 100 * done / len(r.Steps)
+		}
+		if in.mine && r.Actor != in.user {
+			continue
 		}
 		out = append(out, hr)
 	}
@@ -490,14 +516,14 @@ func (s *Server) runningCards(id *identity, runs []engine.AttentionRun, in homeI
 	return out, nil
 }
 
-// recentFinished is the small strip of what finished lately, passed and failed alike.
+// recentFinished is the small strip of what finished lately: passed, failed and canceled alike.
 func recentFinished(runs []engine.AttentionRun, in homeInputs) []homeRecent {
 	out := []homeRecent{}
 	for _, r := range runs {
 		if len(out) >= 8 {
 			break
 		}
-		if (r.Status == engine.RunSucceeded || r.Status == engine.RunFailed) && r.FinishedAt > 0 && in.shown(r.Project) {
+		if (r.Status == engine.RunSucceeded || r.Status == engine.RunFailed || r.Status == engine.RunCanceled) && r.FinishedAt > 0 && in.shown(r.Project) && (!in.mine || r.Actor == in.user) {
 			out = append(out, homeRecent{ID: r.ID, Project: r.Project, Number: r.Number, Branch: r.Branch, Status: string(r.Status), FinishedAt: r.FinishedAt})
 		}
 	}
@@ -509,27 +535,28 @@ func recentFinished(runs []engine.AttentionRun, in homeInputs) []homeRecent {
 func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	lay := s.layoutOf(id, "home", "base")
-	view := r.URL.Query().Get("view")
-	if view == "" {
-		var eff struct {
-			View string `json:"view"`
-		}
-		_ = json.Unmarshal(lay.Effective, &eff)
-		view = eff.View
+	f, ok := s.viewFilterOf(w, r)
+	if !ok {
+		return
 	}
-	if view != "mine" {
-		view = "all"
-	}
-	key := id.User + "\x00" + view
+	view := f.Context.Viewing
+	key := id.User + "\x00" + r.URL.RawQuery
 	if v, ok := s.hc().get(key, s.Now(), 3*time.Second); ok {
 		writeJSON(w, http.StatusOK, v)
 		return
 	}
-	only, err := s.visibleProjects(id)
-	if err != nil {
-		s.fail(w, err)
-		return
+	// The Projects drawn are the viewing's own; Mine draws My Projects, which is what a person's Projects are.
+	pf := f
+	if f.Mine {
+		tc := f.Context
+		tc.Viewing = viewTeam
+		var perr error
+		if pf, perr = s.viewFilter(id, tc); perr != nil {
+			s.fail(w, perr)
+			return
+		}
 	}
+	only := f.Repos
 	res, runs, err := s.attentionFor(id, only)
 	if err != nil {
 		s.fail(w, err)
@@ -538,7 +565,7 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	prefs := s.prefsOf(id.User)
 	now := s.Now().UnixMilli()
 	open, set := dismissedSplit(res.Needs, prefs, now)
-	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, view: view}
+	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: pf.Keeps, mine: f.Mine, user: id.User}
 	for _, f := range prefs.Favorites {
 		if n, ok := strings.CutPrefix(f, "project:"); ok {
 			in.fav[n] = true
@@ -548,6 +575,14 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	allowed := map[string]bool{}
 	for _, n := range only {
 		allowed[n] = true
+	}
+	if only == nil { // no limit but what the person may read
+		if vis, verr := s.visibleProjects(id); verr == nil && vis != nil {
+			for _, n := range vis {
+				allowed[n] = true
+			}
+			only = vis
+		}
 	}
 	for _, p := range s.briefs() {
 		if only == nil || allowed[p.Name] {
@@ -564,7 +599,27 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	for _, rt := range res.Retrying {
 		retryOf[rt.NowID] = rt.FailedNo
 	}
-	out := homeAnswer{View: view, At: now, Needs: filterNeeds(open, in.shown), Dismissed: filterNeeds(set, in.shown), Layout: lay}
+	mineRuns := map[string]bool{}
+	for _, r := range runs {
+		if r.Actor == id.User && id.User != "" {
+			mineRuns[r.ID] = true
+		}
+	}
+	keepNeed := func(n engine.AttentionItem) bool {
+		if !f.Keeps(n.Project) {
+			return false
+		}
+		if !f.Mine {
+			return true
+		}
+		if n.Kind == "decision" {
+			ap, _ := s.decisionRights(id, engine.Approval{Project: n.Project, RunID: n.RunID, StepID: n.Step})
+			return ap == ""
+		}
+		return mineRuns[n.RunID]
+	}
+	out := homeAnswer{View: view, At: now, Needs: filterNeedsBy(open, keepNeed), Dismissed: filterNeedsBy(set, keepNeed), Layout: lay}
+	out.Setup = s.setupRows(id, f)
 	out.Categories, out.Favorites = in.categories()
 	if out.Favorites == nil {
 		out.Favorites = []homeProject{}
@@ -579,10 +634,10 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func filterNeeds(in []engine.AttentionItem, keep func(string) bool) []engine.AttentionItem {
+func filterNeedsBy(in []engine.AttentionItem, keep func(engine.AttentionItem) bool) []engine.AttentionItem {
 	out := []engine.AttentionItem{}
 	for _, n := range in {
-		if keep(n.Project) {
+		if keep(n) {
 			out = append(out, n)
 		}
 	}

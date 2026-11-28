@@ -10,3 +10,6 @@ func (e *Engine) LaunchRepositories(application, environment string) ([]string, 
 	}
 	return store.LaunchRepositories(e.db, application, environment, 2000)
 }
+
+// CountRuns counts the runs that meet a condition made by store.Where* (see the dashboard's viewing filter).
+func (e *Engine) CountRuns(where string, args []any) (int, error) { return store.CountRuns(e.db, where, args) }

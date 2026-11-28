@@ -240,3 +240,11 @@ func (s *Server) viewFilterOf(w http.ResponseWriter, r *http.Request) (rowFilter
 	}
 	return f, true
 }
+
+// nz is a if it is not zero, else b.
+func nz(a, b int) int {
+	if a != 0 {
+		return a
+	}
+	return b
+}

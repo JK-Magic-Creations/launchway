@@ -25,7 +25,7 @@ func TestWidgetCatalog(t *testing.T) {
 			t.Errorf("%s is there twice", d.ID)
 		}
 		ids[d.ID] = true
-		if d.Sizes[0] == "" || d.Settings == nil || d.Scopes == nil {
+		if d.Sizes[0] == "" || d.Settings == nil || d.Viewing == nil {
 			t.Errorf("%s: a null list", d.ID)
 		}
 	}
@@ -70,18 +70,18 @@ func checkDefault(t *testing.T, name, level string, l DashboardLayout) {
 }
 
 func TestWidgetCatalogRefusesABadFile(t *testing.T) {
-	good := `{"id":"wx","title":"X","description":"Why?","sizes":["m"],"levels":["home"],"scopes":[],"settings":{"type":"object","properties":{}}}`
+	good := `{"id":"wx","title":"X","description":"Why?","sizes":["m"],"levels":["home"],"viewing":[],"settings":{"type":"object","properties":{}}}`
 	cases := map[string]string{
-		"an unknown field":    strings.Replace(good, `"scopes":[]`, `"scopes":[],"tall":true`, 1),
+		"an unknown field":    strings.Replace(good, `"viewing":[]`, `"viewing":[],"tall":true`, 1),
 		"a bad id":            strings.Replace(good, `"id":"wx"`, `"id":"X-1"`, 1),
 		"no sizes":            strings.Replace(good, `"sizes":["m"]`, `"sizes":[]`, 1),
 		"an unknown size":     strings.Replace(good, `"sizes":["m"]`, `"sizes":["xl"]`, 1),
 		"an unknown level":    strings.Replace(good, `"levels":["home"]`, `"levels":["planet"]`, 1),
 		"no level":            strings.Replace(good, `"levels":["home"]`, `"levels":[]`, 1),
-		"an unknown who":      strings.Replace(good, `"scopes":[]`, `"scopes":[],"who":"everyone"`, 1),
+		"an unknown who":      strings.Replace(good, `"viewing":[]`, `"viewing":[],"who":"everyone"`, 1),
 		"an unknown format":   strings.Replace(good, `"properties":{}`, `"properties":{"a":{"type":"string","title":"A","format":"html","maxLength":5}}`, 1),
 		"no question":         strings.Replace(good, `"description":"Why?"`, `"description":""`, 1),
-		"a custom definition": strings.Replace(good, `"scopes":[]`, `"scopes":[],"custom":{}`, 1),
+		"a custom definition": strings.Replace(good, `"viewing":[]`, `"viewing":[],"custom":{}`, 1),
 	}
 	if _, err := parseCatalog([]byte(`{"widgets":[` + good + `]}`)); err != nil {
 		t.Fatalf("the good one: %v", err)

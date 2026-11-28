@@ -791,6 +791,9 @@ type DeploymentFilter struct {
 	Limit                         int
 	// OnlyProjects, if not nil, limits the list to these projects.
 	OnlyProjects []string
+	// Cond is a condition made by the dashboard's viewing filter (store.Where*), with its arguments.
+	Cond     string
+	CondArgs []any
 }
 
 // Deployments lists deployments, newest first.
@@ -813,6 +816,9 @@ func (e *Engine) Deployments(f DeploymentFilter) ([]DeploymentView, error) {
 		for _, p := range f.OnlyProjects {
 			args = append(args, p)
 		}
+	}
+	if f.Cond != "" {
+		where, args = append(where, f.Cond), append(args, f.CondArgs...)
 	}
 	return e.deployments(strings.Join(where, " AND "), args, f.Limit, false)
 }

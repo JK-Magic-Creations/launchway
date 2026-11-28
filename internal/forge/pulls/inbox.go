@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Inbox kinds: what a pull request wants of a person.
@@ -124,4 +126,9 @@ func (s *Store) inboxChanges(ctx context.Context, user string) ([]InboxItem, err
 		}
 	}
 	return out, nil
+}
+
+// OpenPulls lists open pull requests across repositories, newest change first, a page at a time (see store.OpenPulls).
+func (s *Store) OpenPulls(ctx context.Context, limit, offset int) ([]store.OpenPull, error) {
+	return store.OpenPulls(ctx, s.db, limit, offset)
 }

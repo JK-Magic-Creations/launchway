@@ -7,7 +7,7 @@ import type { AnyWidget } from "./contract";
 
 export interface CatalogEntry {
   id: string; title: string; description: string; sizes: string[]; levels: string[];
-  scopes: string[]; views?: string[]; filters?: string[]; multiple?: boolean; who?: string; hide_when_empty?: boolean;
+  viewing: string[]; views?: string[]; filters?: string[]; multiple?: boolean; who?: string; hide_when_empty?: boolean;
   settings: { type: "object"; properties: Record<string, { type: "string"; title: string; format: string; maxLength: number }> };
 }
 
@@ -18,7 +18,7 @@ export function entryOf(w: AnyWidget): CatalogEntry {
   const c = w.controls ?? {};
   return {
     id: w.id, title: w.title, description: w.question, sizes: w.sizes, levels: w.levels,
-    scopes: c.viewing ? ["mine", "team", "all"] : [],
+    viewing: c.viewing ? ["mine", "team", "all"] : [],
     ...(c.asNumber ? { views: ["list", "number"] } : {}),
     ...(c.filters?.length ? { filters: c.filters.map((f) => MACHINE[f] ?? f) } : {}),
     ...(w.multiple ? { multiple: true } : {}),

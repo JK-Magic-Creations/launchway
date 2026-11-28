@@ -35,8 +35,9 @@ func cmdInsights(args []string) error {
 func (cl *client) insights(args []string) error {
 	fs := flag.NewFlagSet("insights", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, insightsUsage) }
-	flight := fs.String("flight", "", "one Repository")
-	squadron := fs.String("squadron", "", "one Project")
+	project := fs.String("project", "", "one Repository")
+	unit := fs.String("unit", "", "one Project")
+	view := fs.String("view", "", "whose: mine, team (My Projects) or all (the default)")
 	from := fs.String("from", "", "start of the period (default 30 days before the end)")
 	to := fs.String("to", "", "end of the period (default now)")
 	branch := fs.String("branch", "", "count only runs of this branch")
@@ -46,7 +47,7 @@ func (cl *client) insights(args []string) error {
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
 	}
-	q := url.Values{"flight": {*flight}, "squadron": {*squadron}, "from": {*from}, "to": {*to}, "branch": {*branch}, "bucket": {*bucket}}
+	q := url.Values{"project": {*project}, "unit": {*unit}, "view": {*view}, "from": {*from}, "to": {*to}, "branch": {*branch}, "bucket": {*bucket}}
 	if *csvFile != "" {
 		q.Set("format", "csv")
 		return cl.download("/api/v1/insights?"+q.Encode(), *csvFile)
