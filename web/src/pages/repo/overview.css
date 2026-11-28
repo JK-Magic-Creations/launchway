@@ -1,47 +1,27 @@
-/* The front page of a repository, and the figure cards of its Tests and Insights tabs. The grid is this page's own: four
- * columns where the README takes two columns and two rows beside the small cards, 2 columns on a tablet, 1 on a phone.
- * Cards are as tall as their content (align-items: start); none is stretched to match a neighbour. */
+/* The front page of a repository, and the figure cards of its Tests and Insights tabs: its own grid (home.css is the
+ * dashboard's). Four columns, the README two wide and two tall beside the small cards; 2 on a tablet, 1 on a phone.
+ * Cards are as tall as their content; only the README stretches to the cards beside it. */
 .ov-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; grid-auto-flow: row dense; }
 .ov-card { container: ov / inline-size; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r2); padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .ov-card.m { grid-column: span 2; }
-.ov-card.l { grid-column: 1 / -1; }
 .ov-card.readme { grid-column: span 2; grid-row: span 2; align-self: stretch; }
 .ov-card.readme .ov-b { max-height: 34rem; overflow: auto; }
-.ov-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.ov-h h2 { margin: 0; font: 650 14px var(--font); display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.ov-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ov-h h2 { margin: 0; font: 650 14px var(--font); display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
 .ov-n { background: var(--sheet-3); border-radius: 10px; padding: 0 8px; font: 600 12px var(--font); color: var(--ink-2); }
-.ov-more { margin-left: auto; font-weight: 600; font-size: 13px; white-space: nowrap; }
+.ov-more { margin-left: auto; font-weight: 600; font-size: 13px; }
 .ov-b { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ov-muted { color: var(--ink-3); font-size: 12.5px; }
+.ov-muted, .ov-facts dt { color: var(--ink-3); font-size: 12.5px; }
 .ov-empty { color: var(--ink-3); margin: 0; font-size: 13.5px; }
-.ov-big { font: 650 24px var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.ov-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.ov-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }
-.ov-row:first-child { border-top: 0; }
+.ov-big { font: 650 24px var(--display); font-variant-numeric: tabular-nums; }
+.ov-list { list-style: none; margin: 0; padding: 0; }
+.ov-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--line); } .ov-row:first-child { border-top: 0; }
 .ov-tx { flex: 1 1 10rem; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-.ov-metrics { display: flex; flex-wrap: wrap; gap: 6px 24px; }
-.ov-sev { display: flex; flex-wrap: wrap; gap: 6px; }
-.ov-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-/* About: a label above its value when the card is narrow, beside it when there is room. Values break at spaces, never inside a word. */
+.ov-metrics, .ov-sev, .ov-langs { display: flex; flex-wrap: wrap; gap: 6px 24px; } .ov-sev { gap: 6px; }
+/* About: the label above its value, values broken at spaces and never inside a word. */
 .ov-facts { margin: 0; display: grid; gap: 8px; }
-.ov-facts > div { display: grid; gap: 1px; min-width: 0; }
-.ov-facts dt { color: var(--ink-3); font-size: 12.5px; }
-.ov-facts dd { margin: 0; min-width: 0; overflow-wrap: break-word; word-break: normal; }
-@container ov (min-width: 30rem) { .ov-facts > div { grid-template-columns: 8.5rem minmax(0, 1fr); gap: 10px; } }
-.ov-langs { display: flex; flex-wrap: wrap; gap: 2px 12px; }
-.ov-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); margin-right: 5px; }
-/* The one call to action of a repository with no pipeline, and the single note in place of the cards that need one. */
+.ov-facts dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
 .ov-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--signal); background: var(--signal-wash); border-radius: var(--r2); }
-.ov-cta p { margin: 0; flex: 1 1 16rem; color: var(--ink); }
-.ov-note ul { margin: 0; padding-left: 1.1em; color: var(--ink-2); font-size: 13.5px; }
-.ov-plain .ov-card { grid-column: span 1; }
-@media (max-width: 1100px) {
-  .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ov-card.readme { grid-row: auto; }
-  .ov-card.l, .ov-card.readme { grid-column: 1 / -1; }
-}
-@media (max-width: 640px) {
-  .ov-grid { grid-template-columns: minmax(0, 1fr); }
-  .ov-card, .ov-card.m, .ov-card.l, .ov-card.readme { grid-column: 1 / -1; }
-  .ov-card.readme .ov-b { max-height: 26rem; }
-}
+.ov-cta p { margin: 0; flex: 1 1 16rem; }
+@media (max-width: 1100px) { .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov-card.readme { grid-row: auto; grid-column: 1 / -1; } }
+@media (max-width: 640px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } .ov-card { grid-column: 1 / -1; } }

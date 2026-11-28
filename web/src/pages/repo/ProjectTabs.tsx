@@ -205,7 +205,7 @@ function TestsPanel({ project }: { project: string }) {
       {t && withTests.length === 0 && <Sheet><EmptyState title="No test report yet">A step that reports its test results (JUnit, TRX and others) makes them appear here. <Link href={`/projects/${encodeURIComponent(project)}/tests`}>How to report tests</Link></EmptyState></Sheet>}
       {t && withTests.length > 0 && (
         <>
-          <div className="ov-grid ov-plain">
+          <div className="ov-grid">
             <section className="ov-card"><div className="ov-h"><h2>Pass rate</h2></div><div className="ov-big">{rate}%</div><div className="ov-muted">{last!.passed} of {last!.total} in the last report</div></section>
             <section className="ov-card"><div className="ov-h"><h2>Line coverage</h2></div><div className="ov-big">{cov.length ? `${cov[cov.length - 1].toFixed(0)}%` : "—"}</div><div className="ov-muted">{cov.length > 1 ? `${cov.length} reports: ${cov.map((x) => Math.round(x)).slice(-8).join(" → ")}` : "no coverage report"}</div></section>
             <section className="ov-card"><div className="ov-h"><h2>Flaky tests</h2></div><div className="ov-big">{t.flaky.length}</div><div className="ov-muted">that passed on a retry</div></section>
@@ -250,7 +250,7 @@ function InsightsPanel({ project, path }: { project: string; path: string }) {
       <ErrorBox error={error} />
       {!ins && !error && <div className="loading" role="status">Loading…</div>}
       {ins && (
-        <div className="ov-grid ov-plain">
+        <div className="ov-grid">
           <section className="ov-card"><div className="ov-h"><h2>Deployment frequency</h2></div><div className="ov-big">{d ? d.frequency_per_week.toFixed(1) : "—"}</div><div className="ov-muted">launches a week</div></section>
           <section className="ov-card"><div className="ov-h"><h2>Lead time</h2></div><div className="ov-big">{d ? hours(d.lead_time_median_s) : "—"}</div><div className="ov-muted">commit to launch, median</div></section>
           <section className="ov-card"><div className="ov-h"><h2>Change failure rate</h2></div><div className="ov-big">{d && d.launches ? `${Math.round(d.change_failure_rate * 100)}%` : "—"}</div><div className="ov-muted">of launches</div></section>
@@ -279,7 +279,7 @@ export function SecurityTiles({ project }: { project: string }) {
     return m;
   }, [open]);
   return (
-    <div className="ov-grid ov-plain" aria-label="Open findings by kind of check">
+    <div className="ov-grid" aria-label="Open findings by kind of check">
       {GROUPS.filter(([g]) => g !== "other" || counts.other > 0).map(([g, label]) => (
         <section key={g} className="ov-card" data-tile={g}><div className="ov-h"><h2>{label}</h2></div><div className="ov-big">{open ? counts[g] : "…"}</div><div className="ov-muted">open</div></section>
       ))}
