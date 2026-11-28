@@ -107,7 +107,7 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks and pull requests too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 88 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook and pull request tables and the Runner identity tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 89 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables and the Runner identity tables, are rebuilt in the same step).
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
