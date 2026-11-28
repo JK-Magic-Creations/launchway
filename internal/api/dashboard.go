@@ -125,10 +125,23 @@ func defOfItem(id string) *WidgetDef {
 // newer or older server never makes the rest of a person's Home unreadable.
 func dropUnknown(l DashboardLayout) DashboardLayout { return dropUnknownWith(l, nil) }
 
+// renamedWidgets maps the id a widget had to the one it has now: Recent activity became Finished Flights.
+var renamedWidgets = map[string]string{"activity": "finished"}
+
 // dropUnknownWith is dropUnknown for a person who may also use custom widgets (res says which).
 func dropUnknownWith(l DashboardLayout, res resolver) DashboardLayout {
 	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
+	has := func(id string) bool {
+		return slices.ContainsFunc(l.Widgets, func(w DashboardItem) bool { return w.ID == id })
+	}
 	for _, it := range l.Widgets {
+		// A widget that was renamed keeps its place, size and settings (the others that were removed are simply dropped).
+		if to, ok := renamedWidgets[it.ID]; ok && !has(to) {
+			it.ID = to
+			if d := widgetDef(to); d != nil && !slices.Contains(d.Sizes, it.Size) {
+				it.Size = d.Sizes[0]
+			}
+		}
 		if defFor(it.ID, res) != nil {
 			out.Widgets = append(out.Widgets, it)
 		}

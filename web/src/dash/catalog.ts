@@ -30,6 +30,6 @@ export function entryOf(w: AnyWidget): CatalogEntry {
 
 /** The whole file, widgets in the order of their ids. */
 export function catalogOf(widgets: Iterable<AnyWidget>): string {
-  const list = [...widgets].map(entryOf).sort((a, b) => a.id.localeCompare(b.id));
+  const list = [...widgets].map(entryOf).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) // code points, as Go's strings.Compare;
   return JSON.stringify({ widgets: list }, null, 2) + "\n";
 }

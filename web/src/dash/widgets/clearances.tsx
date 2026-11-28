@@ -34,7 +34,7 @@ const answer = (a: Approval, go: boolean, why: string): Action => {
 export default defineWidget<Data>({
   id: "clearances",
   title: "{Clearances} waiting",
-  question: "What waits for a decision?",
+  question: "What {clearances} wait for a decision?",
   sizes: ["m", "s", "l"],
   levels: ["home"],
   live: ["clearance", "run"],

@@ -22,7 +22,7 @@ const health = (c: HomeCategory): { state: State; word: string } => {
 export default defineWidget<HomeCategory[]>({
   id: "projects",
   title: "My {Units}",
-  question: "How are my Projects doing?",
+  question: "How are my {units} doing?",
   sizes: ["m", "l"],
   levels: ["home"],
   controls: { viewing: true },

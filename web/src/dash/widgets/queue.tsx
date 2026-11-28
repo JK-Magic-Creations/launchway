@@ -9,7 +9,7 @@ interface Data { waiting: number; online: number; total: number }
 export default defineWidget<Data>({
   id: "queue",
   title: "{Queue} and {runners}",
-  question: "Is work waiting for Runners, and are Runners answering?",
+  question: "Is work waiting for {runners}, and are {runners} answering?",
   sizes: ["s", "m"],
   levels: ["home"],
   who: "runners",

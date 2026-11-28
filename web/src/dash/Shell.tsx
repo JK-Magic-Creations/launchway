@@ -69,6 +69,8 @@ export function Shell({ def, id, size, settings = {}, ctx, scope, onEmpty }: { d
   const { s, reload, retry } = useWidget(def, ctx, settings);
   const [open, setOpen] = useState(false);
   const [aside, setAside] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const [pending, setPending] = useState<Action | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
@@ -98,12 +100,19 @@ export function Shell({ def, id, size, settings = {}, ctx, scope, onEmpty }: { d
   }, [sig]);
 
   const finish = (said: Said) => { forget(); showToast(typeof said === "string" ? { text: said } : said); reload(); };
-  const act = (a: Action) => {
+  const act = (a: Action, rowKey = "") => {
     if (a.href) return navigate(a.href);
+    // One call at a time: a second tap while one is running does nothing, and an action that is off stays off whoever calls it.
+    if (busy || reasonOff(a, ctx)) return;
+    setFailed(null);
     const i = [...(body.current?.querySelectorAll("li.wrow") ?? [])].findIndex((r) => r.contains(document.activeElement));
+    // eslint-disable-next-line react-hooks/purity -- an event handler, not render
     if (i >= 0 && a.removes) was.current = { at: i, when: Date.now() };
     if (a.dialog || a.confirm) setPending(a);
-    else a.run?.(ctx).then(finish, (e) => showToast({ text: "That could not be done. " + why(e) }));
+    else if (a.run) {
+      setBusy(true);
+      a.run(ctx).then(finish, (e) => { const text = "That could not be done. " + why(e); setFailed({ key: rowKey, text }); showToast({ text }); }).finally(() => setBusy(false));
+    }
   };
 
   const href = def.viewAll?.(ctx);
@@ -120,10 +129,11 @@ export function Shell({ def, id, size, settings = {}, ctx, scope, onEmpty }: { d
         {r.href ? <a href={r.href} onClick={onLink}><b>{r.title}</b></a> : <b>{r.title}</b>}
         {(r.detail || r.time) && <span className="wmuted">{[r.detail, r.time && (r.time.word === "ago" ? ago(r.time.at, ctx.now) : duration(ctx.now - r.time.at))].filter(Boolean).join(" · ")}</span>}
         {r.note && <span className="wmuted">{r.note}</span>}
+        {failed?.key === r.key && <span role="alert" className="wmuted wwhy">{failed.text}</span>}
         {reason && <span id={whyId} className="wmuted wwhy">{reason}</span>}
         {r.progress !== undefined && <div className="wbar" role="progressbar" aria-label={`${r.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={r.progress}><i style={{ width: r.progress + "%" }} /></div>}
       </div>
-      {(r.primary || !!r.more?.length) && <div className="waside"><RowActions row={r} ctx={ctx} act={act} why={whyId} /></div>}
+      {(r.primary || !!r.more?.length) && <div className="waside"><RowActions row={r} ctx={ctx} act={(a) => act(a, r.key)} busy={busy} why={whyId} /></div>}
     </li>
     );
   };

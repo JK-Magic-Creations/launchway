@@ -11,7 +11,7 @@ const stateOf = (d: DeploymentView): State => (d.verdict === "failed" || ["sync_
 export default defineWidget<DeploymentView[]>({
   id: "launches",
   title: "Latest {Deploys}",
-  question: "What launched lately, and did it work?",
+  question: "What {deploys} went out lately, and did they work?",
   sizes: ["m", "l"],
   levels: ["home", "project", "application", "environment"],
   controls: { viewing: true, filters: ["repository"], asNumber: () => terms().say("latest {deploys}") },
@@ -30,5 +30,5 @@ export default defineWidget<DeploymentView[]>({
     })),
   },
   viewAll: () => "/deployments",
-  empty: terms().say("No {deploys} yet."),
+  empty: "No {deploys} yet.",
 });

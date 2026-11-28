@@ -10,18 +10,18 @@ export const reasonOff = (a: Action, ctx: Context): string => { const r = a.allo
 
 /** The row's actions: one button (or link) and, for the rest, a "more" menu. A widget never draws its own buttons. When the
  * main button is off, `why` names the text that says why (the shell shows it under the row). */
-export function RowActions({ row, ctx, act, why }: { row: RowView; ctx: Context; act(a: Action): void; why?: string }) {
+export function RowActions({ row, ctx, act, why, busy }: { row: RowView; ctx: Context; act(a: Action): void; why?: string; busy?: boolean }) {
   const off = (a: Action) => reasonOff(a, ctx);
   const p = row.primary;
   const reason = p ? off(p) : "";
   return (
     <>
       {p && (p.href ? <a className="btn btn-sm btn-primary" href={p.href} onClick={onLink} aria-label={p.name ?? `${p.label}: ${row.title}`}>{p.label}</a> : (
-        <button type="button" className="btn btn-sm btn-primary" aria-label={p.name ?? `${p.label}: ${row.title}`} disabled={!!reason} title={reason || undefined} aria-describedby={reason ? why : undefined} onClick={() => act(p)}>{p.label}</button>
+        <button type="button" className="btn btn-sm btn-primary" aria-label={p.name ?? `${p.label}: ${row.title}`} disabled={!!reason || busy} title={reason || undefined} aria-describedby={reason ? why : undefined} onClick={() => act(p)}>{p.label}</button>
       ))}
       {!!row.more?.length && (
         <ActionMenu className="wmore-menu" label={<Icon name="more" size="s" />} caret={false} ariaLabel={`More for ${row.title}`}
-          entries={row.more.map((a) => ({ id: a.label, label: off(a) ? `${a.label} (${off(a)})` : a.label, disabled: !!off(a), onChoose: () => act(a) }))} />
+          entries={row.more.map((a) => ({ id: a.label, label: off(a) ? `${a.label} (${off(a)})` : a.label, disabled: !!off(a) || busy, onChoose: () => act(a) }))} />
       )}
     </>
   );

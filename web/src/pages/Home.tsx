@@ -175,7 +175,8 @@ export function Home({ me }: { me: Me }) {
   // An item the page cannot draw (a widget of another version) is skipped, and said so once; while arranging it is shown, so it can be removed.
   const known = (w: DashboardItem) => { const d = widgetOf(w.id); return !!d && mayHave(d); };
   layout.widgets.filter((w) => !widgetOf(w.id)).forEach((w) => { if (!told.has(w.id)) { told.add(w.id); console.warn(`The widget ${w.id} is not in this version.`); } });
-  const visible = layout.widgets.filter((w) => (editing || known(w)) && (!known(w) || editing || !gone.has(w.id)) && !(widgetOf(w.id) && !mayHave(widgetOf(w.id)!)));
+  // A widget the person may not have is left out of the page, but shown while arranging as not available, so it can be removed.
+  const visible = layout.widgets.filter((w) => editing || (known(w) && !gone.has(w.id)));
   const hasPeriod = visible.some((w) => widgetOf(w.id)?.controls?.period);
   // The header counts what the Needs you card counts, and the Clearances that wait on the person; until the answer is in, a calm general line.
   const sentence = !needs.data ? "Here is what needs you." : homeSentence(needs.total, needs.waiting);
@@ -230,12 +231,12 @@ export function Home({ me }: { me: Me }) {
           const w = widgetOf(item.id);
           const size = sizeOf(item);
           const title = titleOf(item);
-          if (!w) {
+          if (!w || !mayHave(w)) {
             return (
               <section key={item.id} data-widget={item.id} aria-labelledby={"w-" + item.id} style={{ gridColumn: `span ${span}` }} className={`w ${size}`}>
                 <div className="wtools"><button type="button" className="btn btn-sm" aria-label={`Remove ${title}`} onClick={() => { save(remove(layout, item.id)); announce(`${title} removed.`); }}><Icon name="x" size="s" /></button></div>
                 <div className="wh"><h2 id={"w-" + item.id}>{title}</h2></div>
-                <p className="wempty">This widget is not in this version.</p>
+                <p className="wempty">{w ? "Not available to you." : "This widget is not in this version."}</p>
               </section>
             );
           }
@@ -261,7 +262,7 @@ export function Home({ me }: { me: Me }) {
                   <span id={"hint-" + item.id} className="sr-only">{title}, widget {place(item.id)}. Use the arrow keys to move it.</span>
                   <Icon name="grip" size="s" className="wgrip" />
                   <div role="group" aria-label={`Size of ${title}`} className="wsizes">
-                    {w.sizes.map((s) => <button key={s} type="button" className="btn btn-sm" aria-pressed={size === s} aria-label={`${SIZE_WORD[s]}: ${title}`} title={SIZE_WORD[s]} onClick={() => save(resize(layout, item.id, s))}>{s.toUpperCase()}</button>)}
+                    {(["s", "m", "l"] as const).filter((s) => w.sizes.includes(s)).map((s) => <button key={s} type="button" className="btn btn-sm" aria-pressed={size === s} aria-label={`${SIZE_WORD[s]}: ${title}`} title={SIZE_WORD[s]} onClick={() => save(resize(layout, item.id, s))}>{s.toUpperCase()}</button>)}
                   </div>
                   {(Object.keys(w.settings ?? {}).length > 0 || !!w.controls?.asNumber || (w.controls?.filters?.length ?? 0) > 0) && <button type="button" className="btn btn-sm" aria-label={`Edit ${title}`} onClick={() => setEditId(item.id)}><Icon name="edit" size="s" /></button>}
                   <button type="button" className="btn btn-sm" aria-label={`Move ${title} earlier`} onClick={() => move(item.id, -1, true)}>↑</button>
