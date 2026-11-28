@@ -66,6 +66,7 @@ func addDocs(srv *mcp.Server, c *mcpCall) {
 	addAttentionTool(srv, c)
 	addOrganizeTool(srv, c)
 	addSquadronTools(srv, c)
+	addInventoryTools(srv, c) // Projects as application services and their components (mcp_inventory.go)
 	addAccountTools(srv, c)
 	addRecentTool(srv, c)
 	text := func(uri, mime, body string) mcp.ResourceHandler {

@@ -88,3 +88,30 @@ func TestInventoryDeployRulesAreOffWithoutRules(t *testing.T) {
 	}
 	_ = context.Background()
 }
+
+// A Launch to an environment the component may not use fails at the deploy step with a message that names where it
+// may go; a Launch to an allowed one goes on as it always did.
+func TestLaunchIsRefusedForAnEnvironmentTheComponentMayNotUse(t *testing.T) {
+	e, _ := newDeployEngine(t, prodEnv)
+	if err := e.Inventory().UpsertComponent(e.InventoryScope(), store.Component{ID: "cmp_shop", Kind: store.ComponentRepository, Name: "shop", Ref: "shop", Flight: "shop", Source: store.SourceBuiltin}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Inventory().SetAllowedEnvironments(e.InventoryScope(), "cmp_shop", []string{"staging"}); err != nil {
+		t.Fatal(err)
+	}
+	id := createShop(t, e, shopPipeline, 1)
+	build(t, e, id, "1.4.2")
+	v := stepOf(t, e, id, "deploy-prod")
+	if v.Status != "failed" || !strings.Contains(v.Error, "may launch only to staging") || !strings.Contains(v.Error, "prod is not one of them") {
+		t.Fatalf("the deploy step should fail with the rule's words: %q %q", v.Status, v.Error)
+	}
+	noDeploy(t, e, deployer)
+
+	// With the environment allowed, the same pipeline gets its deploy action.
+	if err := e.Inventory().SetAllowedEnvironments(e.InventoryScope(), "cmp_shop", []string{"staging", "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	id2 := createShop(t, e, shopPipeline, 2)
+	build(t, e, id2, "1.4.3")
+	want(t, statuses(t, e, id2), "deploy-prod", "queued")
+}
