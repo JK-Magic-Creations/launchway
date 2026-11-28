@@ -973,6 +973,11 @@
     {
       "path": "docs/glossary.md",
       "why": "The glossary gives each theme word with its plain meaning (run, deploy), and names the machine words."
+    },
+    {
+      "path": "web/src/words.test.ts",
+      "retired": true,
+      "reason": "the test names the retired words it must catch"
     }
   ]
 }
