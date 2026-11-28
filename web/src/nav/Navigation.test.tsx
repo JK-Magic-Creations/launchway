@@ -73,7 +73,7 @@ describe("Breadcrumbs", () => {
     expect(screen.getByText("Edit")).toHaveAttribute("aria-current", "page");
   });
   it("is not drawn on an area's own page", () => {
-    const { container } = render(<Breadcrumbs path="/projects" />);
+    const { container } = render(<Breadcrumbs path="/library" />);
     expect(container).toBeEmptyDOMElement();
   });
 });

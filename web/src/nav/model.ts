@@ -63,7 +63,7 @@ const ACTIVITY_MORE = [["sources", "Event sources", "bolt"], ["search", "Search 
  * left sidebar (nav/sidebar.ts) is what a person sees of them; these labels are the trail above a page and the name of its column. */
 export const SECTIONS: Section[] = [
   { id: "home", get label() { return say("{Home}"); }, href: "/", icon: "home", group: 0, promise: "What needs you now, the changes on their way, and a map of everything Launchway holds.", tabs: [] },
-  { id: "projects", label: "Repositories", href: "/projects", icon: "code", group: 1, get promise() { return say("Your {projects}: files, commits, branches and reviews."); }, tabs: [] },
+  { id: "projects", label: "Repositories", href: "/repositories", icon: "code", group: 1, get promise() { return say("Your {projects}: files, commits, branches and reviews."); }, tabs: [] },
   {
     id: "work", label: "Work", href: "/work", icon: "list", group: 1,
     get promise() { return say("Issues, boards, backlogs and sprints, and the agents that work on them."); }, tabs: [],
@@ -236,7 +236,8 @@ const settingsPage = (tab: string, label: string) => page(`/settings/${tab}`, "s
 export const PAGES: PageInfo[] = [
   page("/", "home", undefined, () => terms().say("{Home}"), () => []),
 
-  page("/projects", "projects", undefined, () => "Repositories", () => []),
+  // The list of connected repositories keeps its own page (their addresses, reachability and run trends, and the graph); the sidebar's Repositories is /repositories.
+  page("/projects", "projects", undefined, () => "Connected repositories", () => [{ label: "Connected repositories" }]),
   page("/code/:page", "projects", undefined, (p) => comingTitle("/code/" + p.page), (p) => [{ label: comingTitle("/code/" + p.page) }]),
 
   page("/pipelines", "pipelines", undefined, () => "Pipelines", () => []),

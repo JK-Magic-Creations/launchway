@@ -85,7 +85,11 @@ describe("breadcrumbs", () => {
   it("lets a page give its thing's real name", () => {
     expect(breadcrumbs("/runs/abcdef123456", "Run #12 of shop-api").at(-1)).toEqual({ label: "Run #12 of shop-api" });
   });
-  it("is just the section on the section's own page", () => { expect(breadcrumbs("/projects")).toEqual([{ label: "Repositories" }]); });
+  it("is just the section on the section's own page", () => { expect(breadcrumbs("/library")).toEqual([{ label: "Library" }]); });
+  it("names the list of connected repositories apart from the Repositories page", () => {
+    expect(breadcrumbs("/projects")).toEqual([{ label: "Repositories", href: "/repositories" }, { label: "Connected repositories" }]);
+    expect(section("projects").href).toBe(sidebarGroups().flatMap((g) => g.items).find((i) => i.id === "repositories")?.href);
+  });
   it("names the template's library", () => {
     expect(breadcrumbs("/library/templates/platform/go-service").map((c) => c.label)).toEqual(["Library", "Templates", "platform", "go-service"]);
   });
