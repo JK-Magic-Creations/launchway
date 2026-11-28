@@ -280,6 +280,10 @@ var explained = []struct{ column, why string }{
 	{"toggle_schedules.key", "the toggle's name"},
 	{"toggle_evals.key", "the toggle's name, with a count of evaluations"},
 	{"toggle_keys.secret_hash", "SHA-256 of a 256-bit random server SDK key; nothing can be recovered from it"},
+	{"appcfg_keys.secret_hash", "SHA-256 of a 256-bit random application key that Launchway generated and showed once; nothing can be recovered from it"},
+	{"appcfg_deliveries.hash", "a short SHA-256 fingerprint of the delivered settings' texts, which any Repository viewer can already read; secret-typed settings contribute only their reference; compared for drift, not a credential"},
+	{"appcfg_deliveries.delivered_hash", "a copy of the delivery's fingerprint taken when it was delivered; not a credential"},
+	{"appcfg_deliveries.observed_hash", "the fingerprint of the settings a runner reported seeing, checked against the report; not a credential"},
 
 	// Counts.
 	{"ai_explanations.input_tokens", "a count of model tokens"},
