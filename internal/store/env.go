@@ -50,6 +50,12 @@ func (e *Env) lock() func() {
 	return e.WriteLock()
 }
 
+// SetBaseStatement is the statement and argument that make a PostgreSQL transaction see only one Organization's rows
+// (for work that has its own transaction, as Env.Do has, and must set the Organization first).
+func SetBaseStatement(base string) (string, []any) {
+	return `SELECT set_config('app.base_id', ?, true)`, []any{base}
+}
+
 // Q is the handle a store method gets inside Do. It is a Querier whose scope
 // is fixed; BaseArg is the value every Base statement binds to base_id.
 type Q struct {

@@ -3,6 +3,14 @@
 
 export interface ApprovalRecord { actor: string; at: number; comment?: string }
 
+// A waiting approval carries its progress too.
+declare module "../api" {
+  interface Approval extends ApprovalProgress {
+    /** The environment its Launch goes to, and whether the server holds it protected. */
+    environment?: string; protected?: boolean;
+  }
+}
+
 export interface ApprovalProgress {
   approvals?: ApprovalRecord[];
   approvals_needed?: number;

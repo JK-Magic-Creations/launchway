@@ -22,15 +22,15 @@ func input(level Level, scope, name, env string, typ VarType, val string) SetInp
 
 func TestStoreKeepsOneTypePerName(t *testing.T) {
 	s, ctx := newStore(t), context.Background()
-	if _, _, err := s.Set(ctx, "ada", input(LevelOrganization, DefaultOrg, "replicas", "", VarNumber, "3")); err != nil {
+	if _, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", input(LevelOrganization, DefaultOrg, "replicas", "", VarNumber, "3")); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := s.Set(ctx, "ada", input(LevelProject, "cart", "replicas", "", VarString, `"three"`))
+	_, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", input(LevelProject, "cart", "replicas", "", VarString, `"three"`))
 	if !errors.Is(err, engine.ErrInvalid) || !strings.Contains(err.Error(), "replicas is number (set at organization)") {
 		t.Fatalf("%v", err)
 	}
 	// The same name for an environment must agree with the general one.
-	if _, _, err := s.Set(ctx, "ada", input(LevelOrganization, DefaultOrg, "replicas", "production", VarString, `"x"`)); err == nil {
+	if _, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", input(LevelOrganization, DefaultOrg, "replicas", "production", VarString, `"x"`)); err == nil {
 		t.Fatal("an environment variable of another type was accepted")
 	}
 }
@@ -55,7 +55,7 @@ func TestStoreChecksNamesTypesAndValues(t *testing.T) {
 		{input(LevelInstallation, "cart", "a", "", VarString, `"x"`), "no name to give"},
 		{input(LevelProject, "", "a", "", VarString, `"x"`), "say which project"},
 	} {
-		if _, _, err := s.Set(ctx, "ada", tc.in); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", tc.in); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: got %v, want %q", tc.in.VarKey, err, tc.want)
 		}
 	}
@@ -71,19 +71,19 @@ func TestStoreChecksNamesTypesAndValues(t *testing.T) {
 		input(LevelProject, "cart", "sec", "", VarSecret, `{"field":"token","key":"apps/x","store":"vault"}`),
 		conn,
 	} {
-		if _, _, err := s.Set(ctx, "ada", in); err != nil {
+		if _, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", in); err != nil {
 			t.Fatalf("%s: %v", in.VarKey, err)
 		}
 	}
-	v, _ := s.Get(ctx, VarKey{Level: LevelProject, Scope: "cart", Name: "m"})
+	v, _ := s.Get(ctx, s.eng.LiveScope(), VarKey{Level: LevelProject, Scope: "cart", Name: "m"})
 	if string(v.Value) != `{"a":"x","b":1}` {
 		t.Errorf("a map is kept with sorted keys: %s", v.Value)
 	}
-	v, _ = s.Get(ctx, VarKey{Level: LevelProject, Scope: "cart", Name: "sec"})
+	v, _ = s.Get(ctx, s.eng.LiveScope(), VarKey{Level: LevelProject, Scope: "cart", Name: "sec"})
 	if DisplayValue(v.Type, v.Value) != "vault:apps/x#token" {
 		t.Errorf("a secret shows its reference: %s", DisplayValue(v.Type, v.Value))
 	}
-	if all, _ := s.All(ctx); len(all) != 7 {
+	if all, _ := s.All(ctx, s.eng.LiveScope()); len(all) != 7 {
 		t.Errorf("%d variables kept, want 7", len(all))
 	}
 }
@@ -92,23 +92,23 @@ func TestStoreAuditsEveryChangeAndASecretShowsOnlyItsReference(t *testing.T) {
 	s, ctx := newStore(t), context.Background()
 	key := VarKey{Level: LevelOrganization, Scope: DefaultOrg, Name: "token"}
 	set := func(val string) {
-		if _, _, err := s.Set(ctx, "ada", input(LevelOrganization, DefaultOrg, "token", "", VarSecret, val)); err != nil {
+		if _, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", input(LevelOrganization, DefaultOrg, "token", "", VarSecret, val)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	set(`{"store":"vault","key":"a/old"}`)
 	set(`{"store":"vault","key":"a/new","field":"t"}`)
 	set(`{"store":"vault","key":"a/new","field":"t"}`) // no change, no entry
-	if _, err := s.SetLock(ctx, "boss", key, "one vault"); err != nil {
+	if _, err := s.SetLock(ctx, s.eng.LiveScope(), "boss", key, "one vault"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ClearLock(ctx, "boss", key); err != nil {
+	if _, err := s.ClearLock(ctx, s.eng.LiveScope(), "boss", key); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(ctx, "ada", key); err != nil {
+	if err := s.Delete(ctx, s.eng.LiveScope(), "ada", key); err != nil {
 		t.Fatal(err)
 	}
-	cs, err := s.Changes(ctx, "token", 0)
+	cs, err := s.Changes(ctx, s.eng.LiveScope(), "token", 0)
 	if err != nil || len(cs) != 5 {
 		t.Fatalf("%d changes: %+v %v", len(cs), cs, err)
 	}
@@ -125,21 +125,21 @@ func TestStoreAuditsEveryChangeAndASecretShowsOnlyItsReference(t *testing.T) {
 func TestStoreLockNeedsAReasonAndAVariable(t *testing.T) {
 	s, ctx := newStore(t), context.Background()
 	key := VarKey{Level: LevelOrganization, Scope: DefaultOrg, Name: "a"}
-	if _, err := s.SetLock(ctx, "ada", key, "why"); !errors.Is(err, engine.ErrNotFound) {
+	if _, err := s.SetLock(ctx, s.eng.LiveScope(), "ada", key, "why"); !errors.Is(err, engine.ErrNotFound) {
 		t.Fatalf("%v", err)
 	}
-	if _, _, err := s.Set(ctx, "ada", input(LevelOrganization, DefaultOrg, "a", "", VarString, `"x"`)); err != nil {
+	if _, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", input(LevelOrganization, DefaultOrg, "a", "", VarString, `"x"`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetLock(ctx, "ada", key, ""); err == nil || !strings.Contains(err.Error(), "needs a reason") {
+	if _, err := s.SetLock(ctx, s.eng.LiveScope(), "ada", key, ""); err == nil || !strings.Contains(err.Error(), "needs a reason") {
 		t.Fatalf("%v", err)
 	}
 	// A lock survives a change of the value, and the lock's author is kept.
-	v, err := s.SetLock(ctx, "ada", key, "because")
+	v, err := s.SetLock(ctx, s.eng.LiveScope(), "ada", key, "because")
 	if err != nil || v.Lock == nil || v.Lock.By != "ada" || v.Lock.At == 0 {
 		t.Fatalf("%+v %v", v, err)
 	}
-	if v, _, _ = s.Set(ctx, "bo", input(LevelOrganization, DefaultOrg, "a", "", VarString, `"y"`)); v.Lock == nil || v.Version != 3 {
+	if v, _, _ = s.Set(ctx, s.eng.LiveScope(), "bo", input(LevelOrganization, DefaultOrg, "a", "", VarString, `"y"`)); v.Lock == nil || v.Version != 3 {
 		t.Fatalf("%+v", v)
 	}
 }
@@ -147,13 +147,13 @@ func TestStoreLockNeedsAReasonAndAVariable(t *testing.T) {
 // Nothing crosses organizations: every row belongs to one, and a read asks for it.
 func TestStoreReadsOnlyItsOrganization(t *testing.T) {
 	s, ctx := newStore(t), context.Background()
-	if _, _, err := s.Set(ctx, "ada", input(LevelOrganization, DefaultOrg, "a", "", VarString, `"x"`)); err != nil {
+	if _, _, err := s.Set(ctx, s.eng.LiveScope(), "ada", input(LevelOrganization, DefaultOrg, "a", "", VarString, `"x"`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE variables SET org = 'other'`); err != nil {
 		t.Fatal(err)
 	}
-	if all, err := s.All(ctx); err != nil || len(all) != 0 {
+	if all, err := s.All(ctx, s.eng.LiveScope()); err != nil || len(all) != 0 {
 		t.Fatalf("another organization's variable was read: %+v %v", all, err)
 	}
 }

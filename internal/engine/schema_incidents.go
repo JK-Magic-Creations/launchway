@@ -1,15 +1,15 @@
 package engine
 
-// Schema 82: incidents (docs/guide/incidents.md). An incident is opened by a failed verification or a fault found after a
+// Schema 83: incidents (docs/guide/incidents.md). An incident is opened by a failed verification or a fault found after a
 // Launch, or declared by a person; it is tied to a Project, a Repository and an Environment, may be tied to the change likely
 // to have caused it, and has the times that give the time to restore.
 
 // schemaIncidents is the schema that brought it.
-const schemaIncidents = 82
+const schemaIncidents = 83
 
 func init() {
 	if len(migrations) != schemaIncidents-1 {
-		panic("migration 82 must follow migrations 1 to 81")
+		panic("migration 83 must follow migrations 1 to 82")
 	}
 	migrations = append(migrations, incidentsMigration)
 }

@@ -9,6 +9,8 @@ import (
 
 // Orphan is a key-encryption key the configured root key cannot open.
 type Orphan struct {
+	// Org is the Organization whose key it is ("" for the installation's own).
+	Org       string `json:"organization,omitempty"`
 	Version   uint32 `json:"version"`
 	Holder    string `json:"wrapped_by"`
 	CreatedAt int64  `json:"created_at"`
@@ -18,7 +20,7 @@ type Orphan struct {
 // FindOrphans lists the key-encryption keys (not retired) that neither the
 // primary holder nor a previous one can open. It reads only. A database with
 // no installation id has no keys, so nothing is orphaned.
-func FindOrphans(ctx context.Context, db DB, primary Holder, previous []Holder) ([]Orphan, error) {
+func FindOrphans(ctx context.Context, db DB, keys KeyStore, primary Holder, previous []Holder) ([]Orphan, error) {
 	if primary == nil {
 		return nil, ErrNoRootKey
 	}
@@ -46,20 +48,53 @@ func FindOrphans(ctx context.Context, db DB, primary Holder, previous []Holder) 
 			return nil, err
 		}
 		o := Orphan{Version: r.Version, Holder: r.Holder, CreatedAt: r.CreatedAt}
-		var n int64
-		if err := db.QueryRow(ctx, `SELECT count(*) FROM encryption_deks WHERE kek_version = ?`, int64(r.Version)).Scan(&n); err != nil {
+		n, err := keys.CountDEKsUnder(ctx, "", r.Version)
+		if err != nil {
 			return nil, err
 		}
-		o.DataKeys = int(n)
+		o.DataKeys = n
 		out = append(out, o)
+	}
+	// Every Organization's key-encryption keys too, whatever the Organization's status.
+	bases, err := keys.BasesWithKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, org := range bases {
+		brows, err := keys.BaseKEKs(ctx, org)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range brows {
+			if r.Retired != 0 {
+				continue
+			}
+			var wrong *ErrWrongKey
+			if _, _, err := k.unwrapWith(ctx, r.Holder, r.Wrapped, k.baseKEKAAD(org, r.Version), "an Organization's key"); err == nil {
+				continue
+			} else if !errors.As(err, &wrong) {
+				return nil, err
+			}
+			n, err := keys.CountDEKsUnder(ctx, org, r.Version)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Orphan{Org: org, Version: r.Version, Holder: r.Holder, CreatedAt: r.CreatedAt, DataKeys: n})
+		}
 	}
 	return out, nil
 }
 
 // DiscardOrphan removes a key-encryption key and the data keys wrapped by it.
 // The caller has proved that nothing is sealed under them.
-func DiscardOrphan(ctx context.Context, db DB, version uint32) error {
-	if _, err := db.Exec(ctx, `DELETE FROM encryption_deks WHERE kek_version = ?`, int64(version)); err != nil {
+func DiscardOrphan(ctx context.Context, db DB, keys KeyStore, org string, version uint32) error {
+	if org != "" {
+		if err := keys.DeleteDEKsUnder(ctx, org, version); err != nil {
+			return err
+		}
+		return keys.DeleteBaseKEK(ctx, org, version)
+	}
+	if err := keys.DeleteDEKsUnder(ctx, "", version); err != nil {
 		return err
 	}
 	if _, err := db.Exec(ctx, `DELETE FROM encryption_keks WHERE version = ?`, int64(version)); err != nil {

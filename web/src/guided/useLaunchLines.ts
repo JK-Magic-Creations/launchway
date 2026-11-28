@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLivePoll } from "../homeLive";
 import { launchApi, type LaunchLineView } from "../api/launch";
 import { api } from "../api";
 import type { Project } from "../api";
@@ -6,13 +7,15 @@ import type { Project } from "../api";
 /** The launch lines of the latest runs, kept fresh. null until the first answer. */
 export function useLaunchLines(limit = 12, every = 15000): LaunchLineView[] | null {
   const [lines, setLines] = useState<LaunchLineView[] | null>(null);
+  const alive = useRef(true);
+  const load = useCallback((bg: boolean) => launchApi.lines(limit, bg).then((l) => { if (alive.current) setLines(l); }).catch(() => { if (alive.current) setLines((p) => p ?? []); }), [limit]);
   useEffect(() => {
-    let alive = true;
-    const load = (bg: boolean) => launchApi.lines(limit, bg).then((l) => { if (alive) setLines(l); }).catch(() => { if (alive) setLines((p) => p ?? []); });
+    alive.current = true;
     load(false);
-    const t = window.setInterval(() => load(true), every);
-    return () => { alive = false; window.clearInterval(t); };
-  }, [limit, every]);
+    return () => { alive.current = false; };
+  }, [load]);
+  // The moment a Flight or a Launch changes; every `every` ms only while the live channel is not to be had.
+  useLivePoll(["run", "launch", "clearance"], useCallback(() => { load(true); }, [load]), every);
   return lines;
 }
 

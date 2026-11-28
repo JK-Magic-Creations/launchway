@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/settings"
 	"github.com/jk-magic-creations/launchway/internal/source"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -31,7 +32,7 @@ func TestCLIVariables(t *testing.T) {
 	pol, _ := auth.NewPolicy([]auth.Binding{{Group: "ops", Role: auth.Operator}, {Group: "root", Role: auth.Admin}})
 	lay := &settings.Layout{Levels: settings.DefaultLevels, ProjectUnit: map[string]string{"shop": ""}}
 	s := &api.Server{Engine: eng, Projects: mgr, Log: quiet, RunnerToken: "r", Auth: &api.Auth{Policy: pol, IdleTimeout: time.Hour, Lifetime: time.Hour},
-		Variables: settings.NewVariableService(settings.NewVariableStore(eng), func() (*settings.Layout, error) { return lay, nil })}
+		Variables: settings.NewVariableService(settings.NewVariableStore(eng), func(store.Scope) (*settings.Layout, error) { return lay, nil })}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { srv.Close(); eng.Close() })
 	now := time.Now().UnixMilli()

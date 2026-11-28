@@ -146,7 +146,7 @@ func (s *Server) listVariables(w http.ResponseWriter, r *http.Request) {
 	if n := q.Get("names"); n != "" {
 		names = strings.Split(n, ",")
 	}
-	v, err := svc.View(r.Context(), level, q.Get("scope"), q.Get("environment"), names)
+	v, err := svc.View(r.Context(), s.baseScope(r), level, q.Get("scope"), q.Get("environment"), names)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -163,7 +163,7 @@ func (s *Server) projectVariables(w http.ResponseWriter, r *http.Request) {
 	if n := r.URL.Query().Get("names"); n != "" {
 		names = strings.Split(n, ",")
 	}
-	v, err := svc.View(r.Context(), settings.LevelProject, r.PathValue("name"), r.URL.Query().Get("environment"), names)
+	v, err := svc.View(r.Context(), s.baseScope(r), settings.LevelProject, r.PathValue("name"), r.URL.Query().Get("environment"), names)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -197,7 +197,7 @@ func (s *Server) setVariable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, k.String(), "")
-	res, err := svc.Set(r.Context(), identityFrom(r).User, settings.SetInput{VarKey: k, Type: settings.VarType(in.Type), Of: in.Of, Value: in.Value, Description: in.Description})
+	res, err := svc.Set(r.Context(), s.baseScope(r), identityFrom(r).User, settings.SetInput{VarKey: k, Type: settings.VarType(in.Type), Of: in.Of, Value: in.Value, Description: in.Description})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -217,7 +217,7 @@ func (s *Server) deleteVariable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, k.String(), "")
-	if err := svc.Delete(r.Context(), identityFrom(r).User, k); err != nil {
+	if err := svc.Delete(r.Context(), s.baseScope(r), identityFrom(r).User, k); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -239,7 +239,7 @@ func (s *Server) lockVariable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, k.String(), in.Reason)
-	res, err := svc.Lock(r.Context(), identityFrom(r).User, k, in.Reason)
+	res, err := svc.Lock(r.Context(), s.baseScope(r), identityFrom(r).User, k, in.Reason)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -259,7 +259,7 @@ func (s *Server) unlockVariable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, k.String(), "")
-	v, err := svc.Unlock(r.Context(), identityFrom(r).User, k)
+	v, err := svc.Unlock(r.Context(), s.baseScope(r), identityFrom(r).User, k)
 	if err != nil {
 		s.fail(w, err)
 		return

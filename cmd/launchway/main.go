@@ -326,7 +326,7 @@ func cmdServer(args []string) error {
 	}
 	// Variables set at levels (schema 29): the manager binds pipelines to them, the server serves and changes them.
 	srv.Variables = store.Variables()
-	mgr.SetVariables(srv.Variables)
+	mgr.SetVariables(srv.Variables.BindIn(eng.LiveScope()))
 	// Standing orders (schema 45): the manager adds the Inspection to every
 	// run it makes, the server serves the settings and the findings.
 	stds := &standardsservice.Service{Eng: eng, Layout: store.LayoutOrFile}

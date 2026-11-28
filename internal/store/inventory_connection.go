@@ -27,7 +27,7 @@ func (i *Inventory) SaveConnection(ctx context.Context, sc Scope, c Connection, 
 	sealed := ""
 	if len(secret) > 0 {
 		var err error
-		if sealed, err = seal.Seal(ctx, string(sc.id), secret); err != nil {
+		if sealed, err = sealFor(seal, sc).seal(ctx, secret); err != nil {
 			return err
 		}
 	}
@@ -53,7 +53,7 @@ func (i *Inventory) ConnectionSecret(ctx context.Context, sc Scope, c Connection
 	if c.ConfigSealed == "" {
 		return nil, nil
 	}
-	return seal.Open(ctx, string(sc.id), c.ConfigSealed)
+	return sealFor(seal, sc).open(ctx, c.ConfigSealed)
 }
 
 // RecordSync stores what the last sync did.
@@ -217,4 +217,33 @@ func (i *Inventory) CloseIncident(sc Scope, id string, at int64) error {
 		return nil
 	})
 	return err
+}
+
+// orgSealer is a sealer that can seal under an Organization's own keys (internal/sealing's Box).
+type orgSealer interface {
+	SealIn(ctx context.Context, org, row string, plain []byte) (string, error)
+	OpenIn(ctx context.Context, org, row, stored string) ([]byte, error)
+}
+
+type connSealer struct {
+	s  AdapterSealer
+	sc Scope
+}
+
+func sealFor(s AdapterSealer, sc Scope) connSealer { return connSealer{s, sc} }
+
+// seal seals the connection's credentials for the Organization's row, under that Organization's keys when the sealer
+// can (every Organization but the default one has its own; the default one's stay under the installation's).
+func (c connSealer) seal(ctx context.Context, plain []byte) (string, error) {
+	if o, ok := c.s.(orgSealer); ok {
+		return o.SealIn(ctx, BindingOrg(c.sc), string(c.sc.id), plain)
+	}
+	return c.s.Seal(ctx, string(c.sc.id), plain)
+}
+
+func (c connSealer) open(ctx context.Context, stored string) ([]byte, error) {
+	if o, ok := c.s.(orgSealer); ok {
+		return o.OpenIn(ctx, BindingOrg(c.sc), string(c.sc.id), stored)
+	}
+	return c.s.Open(ctx, string(c.sc.id), stored)
 }

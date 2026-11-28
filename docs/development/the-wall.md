@@ -7,9 +7,13 @@ or a background job. It is a contributor page; nothing here changes how an insta
 Organization behaves, and every installation today has exactly one.
 
 **Where it stands.** In progress. Stage 1 is built: the identity area (accounts, memberships,
-sessions, API tokens, one-time links, recovery codes) lives in `internal/store` and is walled; the
-rest is registered as pending and moves stage by stage. The server refuses to start with
-`multi_base: true` until requests know their Organization (Stage 8). Nothing walled is served yet.
+sessions, API tokens, one-time links, recovery codes) lives in `internal/store` and is walled. Stage 4 has
+moved the configuration (objects, history, imports, revisions), the variables and their audit, and the keys
+(data keys, and a key-encryption key for each Organization under the root key); the rest is registered as
+pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
+`/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
+answer not-found for any Organization but the server's own. The server still refuses to start with
+`multi_base: true`, until every route is scoped.
 
 ## The words
 
@@ -97,10 +101,10 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 
 `multi_base: true` in the bootstrap file (the default is `false`). It does two things at start:
 
-1. It makes the keys of the identity tables begin with `base_id`, once, in one transaction (the
+1. It makes the keys of the identity tables and of the configuration, variable and key tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 52.
+   raises the lowest schema a build may run against to 80 (the identity tables, then the configuration, variable and key tables, are rebuilt in the same step).
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
@@ -109,10 +113,47 @@ With the switch on, `launchway bases create LABEL` makes a second Organization, 
 `suspend` and `resume` manage them. The server itself refuses to start while the switch is on, so
 nothing can answer a request from the wrong Organization.
 
+## Which Organization a request is for {#which-base}
+
+With `multi_base` on, `bases.host` (a wildcard domain, `*.example.com`) or `bases.path_prefix: true` (the path form
+`/b/<label>/...`) says how an address names an Organization. `store.Router` resolves it first of all, in
+`internal/api/base_routing.go`, and the Scope travels in the request's context (`store.ScopeFrom`); a handler gets it
+with `s.baseScope(r)`. An address that names no active Organization (unknown, suspended, reserved, malformed, the
+bare domain) gets one answer, after one lookup. Sessions and tokens are looked up inside the resolved Organization,
+so another Organization's credential is as unknown as one that never existed. A route is **Organization-aware** only
+when it is listed in `baseAware` and every statement it makes goes through a Scope; every other route answers
+not-found for an Organization other than the server's own (the default one), so it cannot show the installation's one
+set of tables. Moving a stage means making its routes aware in the same change. Who may do what in an Organization other
+than the server's own is decided by the policy `Server.BasePolicy` gives for it; without one, nobody has any role
+there (the bootstrap file's bindings are the default Organization's, never another's). **The path form shares one
+origin** (cookies, `Origin` checks and the browser's storage are common to every Organization), so it is for
+development and single-customer trials only; hosted installations use one host name for each Organization.
+A host name an Organization is given by name must be a plain domain name outside the wildcard domain (the label alone
+decides under it), and punycode (`xn--`) labels need an explicit `AllowIDN`. The reserved labels are
+`store.ReservedHandles()`.
+
+## Keys {#keys}
+
+Each Organization other than the default one has its own key-encryption key (`encryption_base_keks`), wrapped by the
+installation's root key; its data keys are wrapped by that key and its sealed values bind the Organization (the `Org`
+slot of a `keyring.Binding`, `store.BindingOrg(scope)`; `""` for the default Organization, so what was sealed before
+Organizations existed still opens). A value sealed for one Organization does not open for another. `sealing.Service`
+can rotate one Organization's key (`RotateBase`) and shred it (`ShredBase`, only for a suspended Organization).
+**What shredding does and does not defeat.** It deletes the Organization's key-encryption key and data keys from the
+database. From then on its sealed values cannot be opened from the database as it is, nor from a copy made after the
+shred; nothing makes new keys for a suspended or shredded Organization, and other servers drop what they cached within
+30 seconds. It does **not** defeat a copy of the database made *before* the shred, used together with the root key:
+the Organization's key-encryption key is wrapped only by the root key, which the operator holds. Proof against that
+needs a part of the Organization's key held outside the database (a key the customer holds); that is not built, and
+until it is, shredding is not a promise of destruction in backups. Key operations (rotation, root-key replacement, the
+orphan search, the restore drill) walk every Organization whatever its status. A registered secret column in an Organization table names its Organization column (`BaseCol`), so
+the sealing passes walk it by Organization and key.
+
 ## What is still ahead
 
 The stages and their sizes are in the design notes; in short, the Flight (run) engine and its tables (S2),
-Git hosting and pull requests (S3), settings, variables, secrets and keys (S4), runners, caches,
+Git hosting and pull requests (S3), the rest of settings (feature toggles, policies, the
+Group views, Terraform state) in S4, runners, caches,
 blobs and quotas (S5), events, webhooks, notifications and audit (S6), row-level security
 everywhere with the full isolation suite as a release gate (S7), creating, exporting and deleting
 an Organization with host-name routing (S8), the vendor console (S9) and sign-up (S10). Each leaves a

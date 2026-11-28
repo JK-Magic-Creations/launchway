@@ -82,16 +82,25 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 		if c.Where != "" {
 			where = " AND (" + c.Where + ")"
 		}
-		q := fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s <> ''%s`, c.Table, c.Column, where)
 		var total int
-		if err := s.db.QueryRow(ctx, q).Scan(&total); err != nil {
+		err := s.eachBase(ctx, c, func(base string, db, _ keyring.DB) error {
+			cond, cargs := c.inBase(base)
+			var t, sealed int
+			if err := db.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s <> ''%s%s`, c.Table, c.Column, where, cond), cargs...).Scan(&t); err != nil {
+				return err
+			}
+			if err := db.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s LIKE ?%s%s`, c.Table, c.Column, where, cond), append([]any{keyring.Prefix + "%"}, cargs...)...).Scan(&sealed); err != nil {
+				return err
+			}
+			total += t
+			cr.Sealed += sealed
+			return nil
+		})
+		if err != nil {
 			if isMissingTable(err) {
 				r.Columns = append(r.Columns, cr)
 				continue
 			}
-			return r, err
-		}
-		if err := s.db.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s LIKE ?%s`, c.Table, c.Column, where), keyring.Prefix+"%").Scan(&cr.Sealed); err != nil {
 			return r, err
 		}
 		cr.Remaining = total - cr.Sealed

@@ -3743,9 +3743,153 @@ paths:
                 - connections
             x-launchway-access: admin
             x-launchway-audit: connection.create
+    /api/v1/dashboard/custom-widgets:
+        get:
+            description: The custom widgets the caller may use (their own, their Projects' and the installation's), with the entities, filters and measures a source may name.
+            operationId: get_api_v1_dashboard_custom_widgets
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: The custom widgets the caller may use (their own, their Projects' and the installation's), with the entities, filters and measures a source may name.
+            tags:
+                - dashboard
+            x-launchway-access: signed-in
+        post:
+            description: 'Makes a custom widget from a definition: title, view, sizes, audience (person, project with the admin role on it, or organization for administrators), settings and a source that is a query (entity, filters, sort, limit up to 50), an insights measure or code (a lookup step of a Repository, which needs the operator role on it). Checked before it is kept.'
+            operationId: post_api_v1_dashboard_custom_widgets
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Makes a custom widget from a definition: title, view, sizes, audience (person, project with the admin role on it, or organization for administrators), settings and a source that is a query (entity, filters, sort, limit up to 50), an insights measure or code (a lookup step of a Repository, which needs the operator role on it).'
+            tags:
+                - dashboard
+            x-launchway-access: signed-in
+            x-launchway-audit: dashboard.widget.create
+    /api/v1/dashboard/custom-widgets/{id}:
+        delete:
+            description: Deletes a custom widget; it leaves the layouts that held it.
+            operationId: delete_api_v1_dashboard_custom_widgets_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Deletes a custom widget; it leaves the layouts that held it.
+            tags:
+                - dashboard
+            x-launchway-access: signed-in
+            x-launchway-audit: dashboard.widget.delete
+        put:
+            description: Replaces a custom widget's definition; its audience does not change.
+            operationId: put_api_v1_dashboard_custom_widgets_id
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Replaces a custom widget's definition; its audience does not change.
+            tags:
+                - dashboard
+            x-launchway-access: signed-in
+            x-launchway-audit: dashboard.widget.update
+    /api/v1/dashboard/custom-widgets/{id}/data:
+        get:
+            description: 'What a custom widget shows now: rows, a number or a series, read with the caller''s own rights. A code widget answers preparing while its step runs; only a person with the operator role starts it.'
+            operationId: get_api_v1_dashboard_custom_widgets_id_data
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'What a custom widget shows now: rows, a number or a series, read with the caller''s own rights.'
+            tags:
+                - dashboard
+            x-launchway-access: signed-in
     /api/v1/dashboard/widgets:
         get:
-            description: 'Lists the widgets a Home dashboard holds: each one''s id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard.'
+            description: 'Lists the widgets a Home dashboard holds: each one''s id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard. ?scope= (home, project, application, environment, repository or pipeline) lists only the widgets that level supports.'
             operationId: get_api_v1_dashboard_widgets
             responses:
                 "200":
@@ -6103,7 +6247,7 @@ paths:
             x-launchway-access: signed-in
             x-launchway-audit: prefs.dashboard.reset
         get:
-            description: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator).'
+            description: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator). ?scope= and ?id= read, save (PUT) or reset (DELETE) the layout at a narrower level, such as ?scope=project&id=web.'
             operationId: get_api_v1_me_dashboard
             responses:
                 "200":
@@ -6149,6 +6293,57 @@ paths:
                 - me
             x-launchway-access: signed-in
             x-launchway-audit: prefs.dashboard.set
+    /api/v1/me/dashboard/shared:
+        delete:
+            description: Stops following a Project's layout; what the caller sees stays as their own.
+            operationId: delete_api_v1_me_dashboard_shared
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Stops following a Project's layout; what the caller sees stays as their own.
+            tags:
+                - me
+            x-launchway-access: signed-in
+            x-launchway-audit: prefs.dashboard.unfollow
+        post:
+            description: 'Takes the layout a Project shares, {"project","mode"}: adopt copies it into the caller''s own, follow shows it, kept in sync, until the caller arranges their own. Needs read access to the Project.'
+            operationId: post_api_v1_me_dashboard_shared
+            parameters:
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'Takes the layout a Project shares, {"project","mode"}: adopt copies it into the caller''s own, follow shows it, kept in sync, until the caller arranges their own.'
+            tags:
+                - me
+            x-launchway-access: signed-in
+            x-launchway-audit: prefs.dashboard.adopt
     /api/v1/me/favorites:
         post:
             description: 'Adds or removes a favorite for the caller: {"item":"project:<name>" or "repository:<path>","on":true}.'
@@ -7605,6 +7800,101 @@ paths:
             tags:
                 - projects
             x-launchway-access: project-viewer
+    /api/v1/projects/{name}/dashboard:
+        delete:
+            description: Stops sharing the Project's layout; people who adopted it keep their copy, followers go back to the default of their role. Needs the admin role on the Project.
+            operationId: delete_api_v1_projects_name_dashboard
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Stops sharing the Project's layout; people who adopted it keep their copy, followers go back to the default of their role.
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+            x-launchway-audit: dashboard.project.unshare
+        get:
+            description: 'The layout of Home that the lead of a Project shared with it (shared: its name, who shared it and when, and the widgets), and whether the caller may share one (may_share).'
+            operationId: get_api_v1_projects_name_dashboard
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The layout of Home that the lead of a Project shared with it (shared: its name, who shared it and when, and the widgets), and whether the caller may share one (may_share).'
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+        put:
+            description: Shares a layout with the Project, {"name","layout"}; without layout the caller's own is shared. Needs the admin role on the Project. Checked like a person's own, and it may hold only widgets everyone of the Project can use.
+            operationId: put_api_v1_projects_name_dashboard
+            parameters:
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - $ref: '#/components/parameters/Csrf'
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "404":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: Shares a layout with the Project, {"name","layout"}; without layout the caller's own is shared.
+            tags:
+                - projects
+            x-launchway-access: project-viewer
+            x-launchway-audit: dashboard.project.share
     /api/v1/projects/{name}/draft-runs:
         post:
             description: Runs pipeline text that is not in Git against a branch.

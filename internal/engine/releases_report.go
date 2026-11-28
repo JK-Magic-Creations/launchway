@@ -133,6 +133,11 @@ type ReleaseReport struct {
 
 // BuildReleaseReport works out the report of a period for a project (all if empty).
 func (e *Engine) BuildReleaseReport(project string, from, to time.Time, visible func(string) bool) (*ReleaseReport, error) {
+	return e.buildReleaseReport(project, from, to, visible, nil)
+}
+
+// buildReleaseReport is BuildReleaseReport counting only the Launches keep accepts (nil: all of them).
+func (e *Engine) buildReleaseReport(project string, from, to time.Time, visible func(string) bool, keep func(rls.Launch) bool) (*ReleaseReport, error) {
 	if !to.After(from) || to.Sub(from) > 3*366*24*time.Hour {
 		return nil, fmt.Errorf("%w: the period must end after it starts and be at most three years", ErrInvalid)
 	}
@@ -144,6 +149,15 @@ func (e *Engine) BuildReleaseReport(project string, from, to time.Time, visible 
 		kept := ls[:0]
 		for _, l := range ls {
 			if visible(l.Project) {
+				kept = append(kept, l)
+			}
+		}
+		ls = kept
+	}
+	if keep != nil {
+		kept := ls[:0]
+		for _, l := range ls {
+			if keep(l) {
 				kept = append(kept, l)
 			}
 		}

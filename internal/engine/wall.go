@@ -16,6 +16,9 @@ type wallState struct {
 	registry  *store.Registry
 	identity  *store.Identity
 	inventory *store.Inventory
+	config    *store.Config
+	variables *store.Variables
+	keys      *store.Keys
 }
 
 // dbxConn lets the store run on the engine's database handle, so its
@@ -47,12 +50,18 @@ func (c txConn) Rollback() error                             { return c.t.Rollba
 // PostgreSQL, puts row-level security on every Base table.
 func (e *Engine) openWall(multi bool) error {
 	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock}
-	e.wall = wallState{env: env, registry: store.NewRegistry(env, multi), identity: store.NewIdentity(env), inventory: store.NewInventory(env)}
+	reg := store.NewRegistry(env, multi)
+	keys := store.NewKeys(env, reg)
+	keys.Schema = func() int { return e.schema }
+	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys}
 	if !multi {
 		return nil
 	}
 	ctx := context.Background()
 	if err := env.ContractKeys(ctx, schemaWall); err != nil {
+		return err
+	}
+	if err := env.ContractSettingsKeys(ctx, schemaWallSettings); err != nil {
 		return err
 	}
 	if err := env.EnsureRLS(ctx); err != nil {
@@ -69,6 +78,9 @@ func (e *Engine) openWall(multi bool) error {
 // a store.Scope. The architecture test limits who may call its doors.
 func (e *Engine) Bases() *store.Registry { return e.wall.registry }
 
+// VariableRows is the store of variables set at levels; every method takes a Scope from Bases().
+func (e *Engine) VariableRows() *store.Variables { return e.wall.variables }
+
 // Identity is the store of people, sessions and tokens; every method takes a
 // Scope from Bases().
 func (e *Engine) Identity() *store.Identity { return e.wall.identity }
@@ -84,3 +96,9 @@ func (e *Engine) StoreEnv() *store.Env { return e.wall.env }
 // default Base, with no context of their own.
 func (e *Engine) ident() *store.Identity { return e.wall.identity }
 func (e *Engine) scope0() store.Scope    { return e.wall.registry.DefaultScope() }
+
+// LiveScope is the Organization whose configuration this server runs on: the default one. The configuration that
+// is applied to the running server (pools, Projects, the Runner roster, ...) is the default Organization's until the
+// run engine moves (stage S2); a request for another Organization reads and writes its stored configuration through
+// its own scope and never touches the running one.
+func (e *Engine) LiveScope() store.Scope { return e.scope0() }

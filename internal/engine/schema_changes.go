@@ -1,14 +1,14 @@
 package engine
 
-// Schema 80: change records (docs/guide/changes.md). Every Launch to an Environment that asks for one makes a change
+// Schema 81: change records (docs/guide/changes.md). Every Launch to an Environment that asks for one makes a change
 // record: what was launched, why, by whom, the evidence, and how it went.
 
 // schemaChanges is the schema that brought it.
-const schemaChanges = 80
+const schemaChanges = 81
 
 func init() {
 	if len(migrations) != schemaChanges-1 {
-		panic("migration 80 must follow migrations 1 to 79")
+		panic("migration 81 must follow migrations 1 to 80")
 	}
 	migrations = append(migrations, changesMigration)
 }

@@ -141,6 +141,10 @@ type Approval struct {
 	ApprovalsNeeded     int                 `json:"approvals_needed"`
 	ApprovalsNeededFrom string              `json:"approvals_needed_from,omitempty"`
 	Approvers           *pipeline.Approvers `json:"approvers,omitempty"`
+	// Environment is the environment the approval's Launch goes to, and Protected says it is a protected one: the page asks
+	// again before such a Clearance is given (the server's flag, never a guess from a name).
+	Environment string `json:"environment,omitempty"`
+	Protected   bool   `json:"protected,omitempty"`
 	// Kind is "input" for an input step waiting for answers (Ask holds its fields); empty for an approval.
 	Kind string              `json:"kind,omitempty"`
 	Ask  *pipeline.InputStep `json:"ask,omitempty"`
