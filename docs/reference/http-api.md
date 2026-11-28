@@ -450,6 +450,13 @@ Downloads are sent as `application/octet-stream` (or `application/zip`) with `Co
 | `GET /api/v1/layouts/{page}` | `signed-in` | — | The layout of a page: each level's shared layout from the Base down (a locked level stops the ones below), the caller's own, and the result in effect. `?scope=`. |
 | `PUT /api/v1/layouts/{page}` | `signed-in` | `layout.set` | Sets the shared layout of a page at a level, and whether it is locked for the levels below. Needs the right to arrange that level. |
 | `DELETE /api/v1/layouts/{page}` | `signed-in` | `layout.reset` | Removes a level's shared layout of a page (`?scope=`). |
+| `GET /api/v1/dashboard/widgets` | `signed-in` | | Lists the widgets a Home dashboard holds: each one's id, title, sizes (s, m, l), scopes (mine, team, all) and data source, with the roles and the longest dashboard. |
+| `GET /api/v1/me/dashboard` | `signed-in` | | The caller's Home dashboard: `layout` (their own, or the default of the role), the role's `default`, and whether it is `customized`; `?role=` picks the role (developer, team-lead, approver or administrator). |
+| `PUT /api/v1/me/dashboard` | `signed-in` | `prefs.dashboard.set` | Saves the caller's own arrangement, `{"widgets":[{"id","size","scope"}]}`; known widgets only, each once, at most 24, with a size and scope the widget supports. |
+| `DELETE /api/v1/me/dashboard` | `signed-in` | `prefs.dashboard.reset` | Takes the caller back to the default of their role. |
+| `GET /api/v1/dashboards/roles/{role}` | `admin` | | The default dashboard of a role, and the built-in one it started from. |
+| `PUT /api/v1/dashboards/roles/{role}` | `admin` | `dashboard.role.set` | Sets the default dashboard of a role, checked like a person's own. |
+| `DELETE /api/v1/dashboards/roles/{role}` | `admin` | `dashboard.role.reset` | Puts a role's default back to the built-in one. |
 | `PUT /api/v1/me/layouts/{page}` | `signed-in` | `prefs.layout.set` | Saves the caller's own arrangement of a page; it follows them across devices and never changes what others see. |
 | `DELETE /api/v1/me/layouts/{page}` | `signed-in` | `prefs.layout.reset` | Resets the caller's own arrangement of a page to the shared default. |
 | `DELETE /api/v1/me/layouts` | `signed-in` | `prefs.layout.reset_all` | Resets all of the caller's own arrangements (favorites stay). |

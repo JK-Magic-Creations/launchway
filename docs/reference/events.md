@@ -541,6 +541,10 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `labels.set` | `PUT /api/v1/organize/{area}/labels`: Replaces an item's labels (up to 20, lower case) |
 | `layout.set` | `PUT /api/v1/layouts/{page}`: Sets the shared layout of a page at a level, and whether it is locked for the levels below |
 | `layout.reset` | `DELETE /api/v1/layouts/{page}`: Removes a level's shared layout of a page (`?scope=`) |
+| `dashboard.role.set` | `PUT /api/v1/dashboards/roles/{role}`: Sets the default dashboard of a role, checked like a person's own |
+| `dashboard.role.reset` | `DELETE /api/v1/dashboards/roles/{role}`: Puts a role's default dashboard back to the built-in one |
+| `prefs.dashboard.set` | `PUT /api/v1/me/dashboard`: Saves the caller's own arrangement of the Home widgets; it follows them across devices and never changes what others see |
+| `prefs.dashboard.reset` | `DELETE /api/v1/me/dashboard`: Takes the caller back to the default of their role |
 | `prefs.layout.set` | `PUT /api/v1/me/layouts/{page}`: Saves the caller's own arrangement of a page; it follows them across devices and never changes what others see |
 | `prefs.layout.reset` | `DELETE /api/v1/me/layouts/{page}`: Resets the caller's own arrangement of a page to the shared default |
 | `prefs.layout.reset_all` | `DELETE /api/v1/me/layouts`: Resets all of the caller's own arrangements (favorites stay) |
