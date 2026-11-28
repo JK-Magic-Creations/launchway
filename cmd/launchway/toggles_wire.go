@@ -58,5 +58,6 @@ func newToggles(eng *engine.Engine, store *settings.Service) *togglestore.Servic
 // made through other servers, counts are written, scheduled changes run.
 func startToggles(ctx context.Context, eng *engine.Engine, srv *api.Server) {
 	srv.Toggles = newToggles(eng, srv.Settings)
+	srv.Config = newConfig(eng, srv.Toggles)
 	go srv.Toggles.Run(ctx)
 }

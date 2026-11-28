@@ -4,131 +4,33 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/appconfig"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
-// How a runtime is given the static settings of an application.
+// The runtimes and the reload strategies are those of internal/appconfig.
 const (
-	RuntimeKubernetes = "kubernetes"
-	RuntimeVM         = "vm"
-	RuntimeBootc      = "bootc"
-	RuntimeServerless = "serverless"
+	RuntimeKubernetes = appconfig.RuntimeKubernetes
+	RuntimeVM         = appconfig.RuntimeVM
+	RuntimeBootc      = appconfig.RuntimeBootc
+	RuntimeServerless = appconfig.RuntimeServerless
+	ReloadFile        = appconfig.ReloadFile
+	ReloadRestart     = appconfig.ReloadRestart
+	ReloadNone        = appconfig.ReloadNone
 )
 
 // Runtimes lists them.
-var Runtimes = []string{RuntimeKubernetes, RuntimeVM, RuntimeBootc, RuntimeServerless}
+var Runtimes = appconfig.Runtimes
 
-// How an application picks up a changed ConfigMap.
-const (
-	// ReloadFile: the ConfigMap is mounted and the application reads the file
-	// again by itself (kubelet updates the mounted file within about a minute).
-	ReloadFile = "file"
-	// ReloadRestart: the workload is rolled (its pod template carries the
-	// hash of the settings, so a new hash makes a rolling restart).
-	ReloadRestart = "restart"
-	// ReloadNone: only the ConfigMap is written; the next restart reads it.
-	ReloadNone = "none"
+// The delivery types are shared with the runner (internal/appconfig).
+type (
+	KubeSpec       = appconfig.KubeSpec
+	HostSpec       = appconfig.HostSpec
+	ServerlessSpec = appconfig.ServerlessSpec
+	DeliverySpec   = appconfig.DeliverySpec
 )
-
-// KubeSpec is where on Kubernetes the settings go.
-type KubeSpec struct {
-	Namespace string `json:"namespace"`
-	// ConfigMap is its name; "<application>-config" when empty.
-	ConfigMap string `json:"config_map,omitempty"`
-	Reload    string `json:"reload,omitempty"`
-	// Workload is rolled for the restart strategy: Deployment, StatefulSet,
-	// DaemonSet or Rollout (Argo Rollouts).
-	WorkloadKind string `json:"workload_kind,omitempty"`
-	WorkloadName string `json:"workload_name,omitempty"`
-}
-
-// HostSpec is where on a machine (a virtual machine, or a host built from an
-// image) the settings go.
-type HostSpec struct {
-	Path          string `json:"path"`
-	Format        string `json:"format,omitempty"`
-	ReloadCommand string `json:"reload_command,omitempty"`
-}
-
-// ServerlessSpec names the function whose environment the settings belong to.
-type ServerlessSpec struct {
-	Provider string `json:"provider"`
-	Function string `json:"function"`
-}
-
-// DeliverySpec says how one place receives its static settings.
-type DeliverySpec struct {
-	Runtime    string          `json:"runtime"`
-	Kubernetes *KubeSpec       `json:"kubernetes,omitempty"`
-	Host       *HostSpec       `json:"host,omitempty"`
-	Serverless *ServerlessSpec `json:"serverless,omitempty"`
-}
-
-// Check fills defaults and refuses a spec that cannot work.
-func (d *DeliverySpec) Check(service string) error {
-	switch d.Runtime {
-	case RuntimeKubernetes:
-		k := d.Kubernetes
-		if k == nil || k.Namespace == "" {
-			return invalid("a Kubernetes delivery names the namespace")
-		}
-		if k.ConfigMap == "" {
-			k.ConfigMap = service + "-config"
-		}
-		if k.Reload == "" {
-			k.Reload = ReloadFile
-		}
-		switch k.Reload {
-		case ReloadFile, ReloadNone:
-		case ReloadRestart:
-			if k.WorkloadName == "" {
-				return invalid("a restart needs the workload to roll")
-			}
-			if k.WorkloadKind == "" {
-				k.WorkloadKind = "Deployment"
-			}
-			switch k.WorkloadKind {
-			case "Deployment", "StatefulSet", "DaemonSet", "Rollout":
-			default:
-				return invalid("the workload is a Deployment, StatefulSet, DaemonSet or Rollout")
-			}
-		default:
-			return invalid("reload is file, restart or none")
-		}
-	case RuntimeVM, RuntimeBootc:
-		h := d.Host
-		if h == nil || !strings.HasPrefix(h.Path, "/") {
-			return invalid("a machine delivery names the absolute path of the file")
-		}
-		if h.Format == "" {
-			h.Format = appconfig.FormatEnv
-		}
-		if !contains(appconfig.Formats, h.Format) {
-			return invalid("format is one of %s", strings.Join(appconfig.Formats, ", "))
-		}
-	case RuntimeServerless:
-		sl := d.Serverless
-		if sl == nil || sl.Provider == "" || sl.Function == "" {
-			return invalid("a serverless delivery names the provider and the function")
-		}
-	default:
-		return invalid("runtime is one of %s", strings.Join(Runtimes, ", "))
-	}
-	return nil
-}
-
-func contains(xs []string, v string) bool {
-	for _, x := range xs {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
 
 // Delivered is the state of one place's delivery, as shown.
 type Delivered struct {
@@ -204,7 +106,7 @@ func (s *Service) Configure(ctx context.Context, who Actor, p Place, spec Delive
 		return nil, invalid("%s is not an environment of this installation", p.Environment)
 	}
 	if err := spec.Check(p.Service); err != nil {
-		return nil, err
+		return nil, invalid("%v", err)
 	}
 	if err := s.put(ctx, p, spec, env.Target); err != nil {
 		return nil, err
@@ -280,23 +182,32 @@ func (s *Service) Deliveries(ctx context.Context, project, service string) ([]De
 
 // ---- what a runner does ----
 
-// Job is a delivery handed to a runner: what to write where, and what to roll.
-type Job struct {
-	Place
-	Spec  DeliverySpec      `json:"spec"`
-	Texts map[string]string `json:"texts"`
-	Hash  string            `json:"hash"`
-	Until int64             `json:"until"`
-}
+// Job is a delivery handed to a runner.
+type Job = appconfig.Job
+
+// ObserveEvery is how long a delivered place may go without a look at what the
+// cluster holds.
+const ObserveEvery = 5 * time.Minute
 
 // Take gives a deploy runner the next delivery for its targets.
 func (s *Service) Take(ctx context.Context, targets []string) (*Job, error) {
 	now := s.d.Now()
 	d, err := s.d.Store.TakeDelivery(s.sc(), targets, now.UnixMilli(), now.Add(2*time.Minute).UnixMilli())
-	if err != nil || d == nil {
+	if err != nil {
 		return nil, err
 	}
-	j := &Job{Place: placeOf(*d), Hash: d.Hash, Until: d.TakenUntil}
+	observe := false
+	if d == nil {
+		// Nothing to deliver: look at a place nobody has looked at lately, to
+		// find drift.
+		d, err = s.d.Store.TakeObservation(s.sc(), targets, now.UnixMilli(), now.Add(-ObserveEvery).UnixMilli())
+		if err != nil || d == nil {
+			return nil, err
+		}
+		observe = true
+	}
+	p := placeOf(*d)
+	j := &Job{Project: p.Project, Service: p.Service, Environment: p.Environment, Zone: p.Zone, Target: d.Target, Hash: d.Hash, Until: d.TakenUntil, Observe: observe}
 	_ = json.Unmarshal([]byte(d.Spec), &j.Spec)
 	var want struct {
 		Texts map[string]string `json:"texts"`
@@ -306,19 +217,18 @@ func (s *Service) Take(ctx context.Context, targets []string) (*Job, error) {
 	return j, nil
 }
 
-// Report is what a runner says after a delivery: whether it worked and what
-// it found in the cluster.
-type Report struct {
-	Place
-	Hash     string            `json:"hash"`
-	OK       bool              `json:"ok"`
-	Result   string            `json:"result,omitempty"`
-	Observed map[string]string `json:"observed,omitempty"`
-}
+// Report is what a runner says after a delivery.
+type Report = appconfig.Report
 
 // Finish records a runner's report. A delivery that moved on meanwhile (its
 // hash changed) is left pending, so the newer settings are delivered next.
 func (s *Service) Finish(ctx context.Context, r Report) error {
+	if r.Observe {
+		if !r.OK {
+			return nil
+		}
+		return s.Observe(ctx, Place{Project: r.Project, Service: r.Service, Environment: r.Environment, Zone: r.Zone}, r.Observed)
+	}
 	obs, _ := json.Marshal(map[string]any{"texts": r.Observed})
 	oh := ""
 	if r.Observed != nil {
@@ -333,6 +243,13 @@ func clip(s string, n int) string {
 		return s[:n]
 	}
 	return s
+}
+
+// Observe records what a runner saw in a place without delivering anything,
+// for the drift check.
+func (s *Service) Observe(ctx context.Context, p Place, observed map[string]string) error {
+	obs, _ := json.Marshal(map[string]any{"texts": observed})
+	return s.d.Store.Observe(s.sc(), p.Project, p.Service, p.Environment, p.Zone, string(obs), appconfig.Hash(observed), s.now())
 }
 
 // ---- for places a runner does not reach ----

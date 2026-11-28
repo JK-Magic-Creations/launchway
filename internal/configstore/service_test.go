@@ -383,3 +383,118 @@ func TestLiveSettingsAreServedWithTheToggles(t *testing.T) {
 		t.Fatalf("static values: %v", vals)
 	}
 }
+
+func TestDeliveryToARunnerAndDriftDetection(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	s := r.svc
+	define(t, s, appconfig.Def{Name: "LEVEL", Type: appconfig.String})
+	define(t, s, appconfig.Def{Name: "POOL", Type: appconfig.Number})
+	set(s, "dev", "LEVEL", "info", ada)
+	set(s, "dev", "POOL", 5.0, ada)
+	spec := DeliverySpec{Runtime: RuntimeKubernetes, Kubernetes: &KubeSpec{Namespace: "cart", Reload: ReloadRestart, WorkloadName: "cart"}}
+	d, err := s.Configure(ctx, ada, place("dev"), spec)
+	if err != nil || d.Channel != "runner" || !d.Behind || d.Spec.Kubernetes.ConfigMap != "cart-config" {
+		t.Fatalf("configure: %+v %v", d, err)
+	}
+	// A runner for another target is given nothing; the right one is given
+	// the settings as the texts a ConfigMap holds.
+	if j, _ := s.Take(ctx, []string{"prod-cluster"}); j != nil {
+		t.Fatalf("a runner of another target was given %+v", j)
+	}
+	job, err := s.Take(ctx, []string{"dev-cluster"})
+	if err != nil || job == nil || job.Texts["LEVEL"] != "info" || job.Texts["POOL"] != "5" || job.Spec.Kubernetes.Reload != ReloadRestart {
+		t.Fatalf("take: %+v %v", job, err)
+	}
+	if again, _ := s.Take(ctx, []string{"dev-cluster"}); again != nil {
+		t.Fatal("a delivery that is taken was given twice")
+	}
+	// A change while the runner works leaves the newer settings pending, and
+	// the old report does not mark them delivered.
+	set(s, "dev", "LEVEL", "debug", ada)
+	rep := Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job.Hash, OK: true, Observed: job.Texts}
+	if err := s.Finish(ctx, rep); !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("a report for settings that moved on: %v", err)
+	}
+	job2, _ := s.Take(ctx, []string{"dev-cluster"})
+	if job2 == nil || job2.Texts["LEVEL"] != "debug" || job2.Hash == job.Hash {
+		t.Fatalf("the newer settings were not offered: %+v", job2)
+	}
+	// Delivered, and the cluster agrees: in sync.
+	if err := s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job2.Hash, OK: true, Result: "written", Observed: job2.Texts}); err != nil {
+		t.Fatal(err)
+	}
+	d, _ = s.DeliveryOf(ctx, place("dev"))
+	if d.State != "done" || d.Behind || d.Drifted {
+		t.Fatalf("after delivery: %+v", d)
+	}
+	// Nothing is waiting, so a runner is asked to look, but not before the
+	// place has gone unlooked-at for a while.
+	if j, _ := s.Take(ctx, []string{"dev-cluster"}); j != nil && j.Observe {
+		// delivered just now: observed_at is the delivery time
+		t.Fatalf("looked at again at once: %+v", j)
+	}
+	r.now = r.now.Add(ObserveEvery + time.Minute)
+	look, _ := s.Take(ctx, []string{"dev-cluster"})
+	if look == nil || !look.Observe {
+		t.Fatalf("no look was asked for: %+v", look)
+	}
+	// Someone edits the ConfigMap by hand: the runner's look shows drift,
+	// and a secret-looking name is not shown.
+	seen := map[string]string{"LEVEL": "trace", "POOL": "5", "API_TOKEN": "leak"}
+	if err := s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: look.Hash, OK: true, Observe: true, Observed: seen}); err != nil {
+		t.Fatal(err)
+	}
+	d, _ = s.DeliveryOf(ctx, place("dev"))
+	kinds := map[string]string{}
+	for _, x := range d.Drift {
+		kinds[x.Name] = x.Kind
+		if x.Name == "API_TOKEN" && x.Observed != "(hidden)" {
+			t.Fatalf("a secret-looking value was shown: %+v", x)
+		}
+	}
+	if !d.Drifted || kinds["LEVEL"] != "changed" || kinds["API_TOKEN"] != "extra" || len(kinds) != 2 {
+		t.Fatalf("drift: %+v", d.Drift)
+	}
+	// A failed delivery is shown as failed and is not "delivered".
+	set(s, "dev", "POOL", 6.0, ada)
+	job3, _ := s.Take(ctx, []string{"dev-cluster"})
+	s.Finish(ctx, Report{Project: "shop", Service: "cart", Environment: "dev", Hash: job3.Hash, OK: false, Result: "forbidden"})
+	if d, _ := s.DeliveryOf(ctx, place("dev")); d.State != "failed" || !d.Behind || d.Result != "forbidden" {
+		t.Fatalf("failed delivery: %+v", d)
+	}
+}
+
+func TestMachinesAndFunctionsGetAFileAndAStepTemplate(t *testing.T) {
+	ctx := context.Background()
+	s := newRig(t).svc
+	define(t, s, appconfig.Def{Name: "level", Type: appconfig.String})
+	set(s, "dev", "level", "info", ada)
+	for _, spec := range []DeliverySpec{
+		{Runtime: RuntimeVM, Host: &HostSpec{Path: "/etc/cart/app.env"}},
+		{Runtime: RuntimeBootc, Host: &HostSpec{Path: "/etc/cart/app.json", Format: "json"}},
+		{Runtime: RuntimeServerless, Serverless: &ServerlessSpec{Provider: "aws-lambda", Function: "cart"}},
+	} {
+		p := place("dev")
+		p.Zone = spec.Runtime
+		d, err := s.Configure(ctx, ada, p, spec)
+		if err != nil || d.Channel != "manual" || d.Behind {
+			t.Fatalf("%s: %+v %v", spec.Runtime, d, err)
+		}
+		out, err := s.Render(ctx, p, "")
+		if err != nil || !strings.Contains(out.Body, "info") || !strings.Contains(out.Step, "launchway config app render") {
+			t.Fatalf("%s: %+v %v", spec.Runtime, out, err)
+		}
+		if spec.Runtime != RuntimeServerless && !strings.Contains(out.Step, "systemctl") {
+			t.Fatalf("%s: a machine step reloads the service: %s", spec.Runtime, out.Step)
+		}
+	}
+	for _, bad := range []DeliverySpec{{Runtime: "mainframe"}, {Runtime: RuntimeVM, Host: &HostSpec{Path: "relative"}}, {Runtime: RuntimeKubernetes, Kubernetes: &KubeSpec{Namespace: "x", Reload: "restart"}}} {
+		if _, err := s.Configure(ctx, ada, place("dev"), bad); !errors.Is(err, engine.ErrInvalid) {
+			t.Errorf("%+v: %v", bad, err)
+		}
+	}
+	if _, err := s.Configure(ctx, ada, place("unknown"), DeliverySpec{Runtime: RuntimeVM, Host: &HostSpec{Path: "/x"}}); !errors.Is(err, engine.ErrInvalid) {
+		t.Fatalf("an unknown environment: %v", err)
+	}
+}

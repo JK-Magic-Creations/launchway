@@ -539,3 +539,35 @@ func (a *AppConfig) Observe(sc Scope, project, service, environment, zone, obser
 		return err
 	})
 }
+
+// TakeObservation gives a runner a delivered place nobody has looked at since
+// before the time given, and marks it looked at now, so that no other runner
+// takes it for the same period.
+func (a *AppConfig) TakeObservation(sc Scope, targets []string, now, olderThan int64) (*ConfigDelivery, error) {
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	var out *ConfigDelivery
+	err := a.env.Do(sc, true, func(q *Q) error {
+		in := strings.TrimSuffix(strings.Repeat("?,", len(targets)), ",")
+		args := []any{q.Base(), olderThan}
+		for _, t := range targets {
+			args = append(args, t)
+		}
+		d, err := scanDel(q.QueryRow(`SELECT `+delCols+` FROM appcfg_deliveries WHERE base_id = ? AND state = 'done' AND observed_at < ?
+			AND target IN (`+in+`) ORDER BY observed_at, project, service, environment, zone LIMIT 1`, args...))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := q.Exec(`UPDATE appcfg_deliveries SET observed_at = ? WHERE base_id = ? AND project = ? AND service = ? AND environment = ? AND zone = ?`,
+			now, q.Base(), d.Project, d.Service, d.Environment, d.Zone); err != nil {
+			return err
+		}
+		out = &d
+		return nil
+	})
+	return out, err
+}

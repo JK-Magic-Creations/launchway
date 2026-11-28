@@ -125,11 +125,12 @@ func (d *DeployRunner) Run(ctx context.Context) error {
 		wg.Add(1)
 		go func() { defer wg.Done(); d.verifications(ctx) }()
 	}
-	wg.Add(4)
+	wg.Add(5)
 	go func() { defer wg.Done(); d.actions(ctx) }()
 	go func() { defer wg.Done(); d.observe(ctx) }()
 	go func() { defer wg.Done(); d.commands(ctx) }()
 	go func() { defer wg.Done(); d.inspections(ctx) }()
+	go func() { defer wg.Done(); d.configDeliveries(ctx) }()
 	stalled := make(chan error, 1)
 	gctx, stopGuard := context.WithCancel(ctx)
 	defer stopGuard()

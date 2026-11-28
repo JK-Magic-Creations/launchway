@@ -206,7 +206,13 @@ func (s *Service) Ruleset(ctx context.Context, project, service, env, zone strin
 		if err != nil {
 			return nil, err
 		}
-		rs = built
+		// Copied: the builder may hand out a snapshot others share.
+		cp := *built
+		cp.Toggles = make(map[string]toggles.Flag, len(built.Toggles)+8)
+		for k, f := range built.Toggles {
+			cp.Toggles[k] = f
+		}
+		rs = &cp
 	}
 	vs, err := s.Effective(ctx, Place{Project: project, Service: service, Environment: env, Zone: zone})
 	if err != nil {
