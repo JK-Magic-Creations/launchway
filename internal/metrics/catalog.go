@@ -28,48 +28,48 @@ var (
 		Help: "HTTP requests being served now."})
 
 	GitOps = Default.New(Desc{Name: "launchway_git_operations_total", Kind: Counter, Labels: []string{"operation", "outcome"},
-		Help: "Git operations served or made: operation is fetch (served to a client), push (received) or checkout (a Station's clone); outcome is ok or error."})
+		Help: "Git operations served or made: operation is fetch (served to a client), push (received) or checkout (a runner's clone); outcome is ok or error."})
 	GitDuration = Default.New(Desc{Name: "launchway_git_operation_duration_seconds", Kind: Histogram, Labels: []string{"operation"}, Buckets: durationBuckets,
 		Help: "Time a Git operation took, by operation."})
 	GitBytes = Default.New(Desc{Name: "launchway_git_transferred_bytes_total", Kind: Counter, Labels: []string{"operation", "direction"},
 		Help: "Bytes moved by Git operations; direction is in (received) or out (sent)."})
 
 	QueueDepth = Default.New(Desc{Name: "launchway_queue_depth", Kind: Gauge, Labels: []string{"pool"},
-		Help: "Steps waiting in the holding pattern for a Station, by Station pool (the pool's name, or default)."})
+		Help: "Steps waiting in the queue for a runner, by runner pool (the pool's name, or default)."})
 	QueueWait = Default.New(Desc{Name: "launchway_queue_wait_seconds", Kind: Histogram, Labels: []string{"pool"}, Buckets: waitBuckets,
-		Help: "Time a step waited in the holding pattern until a Station took it, by pool."})
+		Help: "Time a step waited in the queue until a runner took it, by pool."})
 	StationsDesired = Default.New(Desc{Name: "launchway_station_pool_desired_replicas", Kind: Gauge, Labels: []string{"pool"},
-		Help: "The Station count the built-in pool autoscaler wants, by pool. Present only when the autoscaler is on."})
+		Help: "The runner count the built-in pool autoscaler wants, by pool. Present only when the autoscaler is on."})
 	StationsReplicas = Default.New(Desc{Name: "launchway_station_pool_replicas", Kind: Gauge, Labels: []string{"pool"},
-		Help: "The replica count of the workload that runs a pool's Stations, as the built-in pool autoscaler last read or set it."})
+		Help: "The replica count of the workload that runs a pool's runners, as the built-in pool autoscaler last read or set it."})
 	StationScalings = Default.New(Desc{Name: "launchway_station_pool_scalings_total", Kind: Counter, Labels: []string{"pool", "direction"},
-		Help: "Changes the built-in pool autoscaler made to a pool's Station count; direction is up or down."})
+		Help: "Changes the built-in pool autoscaler made to a pool's runner count; direction is up or down."})
 	QueueOldest = Default.New(Desc{Name: "launchway_queue_oldest_wait_seconds", Kind: Gauge, Labels: []string{"pool"},
-		Help: "How long the longest-waiting step has waited in the holding pattern, by pool; 0 when none waits."})
+		Help: "How long the longest-waiting step has waited in the queue, by pool; 0 when none waits."})
 
 	RunsStarted = Default.New(Desc{Name: "launchway_runs_started_total", Kind: Counter,
-		Help: "Sorties started."})
+		Help: "Flights started."})
 	RunsFinished = Default.New(Desc{Name: "launchway_runs_finished_total", Kind: Counter, Labels: []string{"outcome"},
-		Help: "Sorties finished, by outcome (succeeded, failed, canceled)."})
+		Help: "Flights finished, by outcome (succeeded, failed, canceled)."})
 	RunDuration = Default.New(Desc{Name: "launchway_run_duration_seconds", Kind: Histogram, Labels: []string{"outcome"}, Buckets: durationBuckets,
-		Help: "Time from a Sortie starting to it finishing, by outcome."})
+		Help: "Time from a Flight starting to it finishing, by outcome."})
 	StepsStarted = Default.New(Desc{Name: "launchway_steps_started_total", Kind: Counter,
-		Help: "Steps (Sorties) started."})
+		Help: "Steps (Flights) started."})
 	StepsFinished = Default.New(Desc{Name: "launchway_steps_finished_total", Kind: Counter, Labels: []string{"outcome"},
 		Help: "Steps finished, by outcome (succeeded, failed, canceled, skipped)."})
 	StepDuration = Default.New(Desc{Name: "launchway_step_duration_seconds", Kind: Histogram, Labels: []string{"outcome"}, Buckets: durationBuckets,
 		Help: "Time a step ran, by outcome."})
 	FlightRuns = Default.New(Desc{Name: "launchway_flight_runs_finished_total", Kind: Counter, Labels: []string{"flight", "outcome"}, Cap: 300,
-		Help: "Sorties finished per Flight. Recorded only when observability.metrics.name_labels is on (default off), and held to 300 series."})
+		Help: "Flights finished per Repository. Recorded only when observability.metrics.name_labels is on (default off), and held to 300 series."})
 
 	StationsOnline = Default.New(Desc{Name: "launchway_stations_online", Kind: Gauge, Labels: []string{"pool"},
-		Help: "Stations that reported in recently, by pool."})
+		Help: "Runners that reported in recently, by pool."})
 	LeasesActive = Default.New(Desc{Name: "launchway_leases_active", Kind: Gauge, Labels: []string{"pool"},
-		Help: "Step leases held by Stations now, by pool."})
+		Help: "Step leases held by runners now, by pool."})
 	HeartbeatsMissed = Default.New(Desc{Name: "launchway_station_heartbeats_missed_total", Kind: Counter,
-		Help: "Leases that expired because their Station stopped reporting."})
+		Help: "Leases that expired because their runner stopped reporting."})
 	StepRoomWaits = Default.New(Desc{Name: "launchway_step_room_waits_total", Kind: Counter, Labels: []string{"reason"},
-		Help: "Times a Station could not start a step pod for lack of room and the step was put back in the holding pattern to try again; reason is quota_full or cluster_full."})
+		Help: "Times a runner could not start a step pod for lack of room and the step was put back in the queue to try again; reason is quota_full or cluster_full."})
 
 	CacheLookups = Default.New(Desc{Name: "launchway_cache_lookups_total", Kind: Counter, Labels: []string{"result"},
 		Help: "Build cache lookups; result is hit or miss."})
@@ -86,7 +86,7 @@ var (
 	Deploys = Default.New(Desc{Name: "launchway_deploys_total", Kind: Counter, Labels: []string{"verdict"},
 		Help: "Launches closed, by verdict: `deployed`, `failed`, `rolled_back`, `rollback_failed` or `abandoned`."})
 	Rollbacks = Default.New(Desc{Name: "launchway_rollbacks_total", Kind: Counter,
-		Help: "Returns to base started, automatic or asked for."})
+		Help: "Rolls back started, automatic or asked for."})
 	ApprovalsWaiting = Default.New(Desc{Name: "launchway_approvals_waiting", Kind: Gauge,
 		Help: "Approvals waiting for a decision now."})
 	ApprovalOldest = Default.New(Desc{Name: "launchway_approval_oldest_age_seconds", Kind: Gauge,
@@ -130,11 +130,11 @@ var (
 		Help: "Messages in the mail outbox by state: pending or failed."})
 
 	RunnerPollAge = Default.New(Desc{Name: "launchway_station_last_poll_age_seconds", Kind: Gauge, Labels: []string{"loop"},
-		Help: "Seconds since each loop of a Station or launch Station that takes work from the server last asked or got an answer; loop is a fixed name of the loop (lease for a Station; the launch Station has its own, such as observe and commands). A value that keeps growing is a stuck loop; the liveness check fails at five minutes."})
+		Help: "Seconds since each loop of a runner or launch runner that takes work from the server last asked or got an answer; loop is a fixed name of the loop (lease for a runner; the launch runner has its own, such as observe and commands). A value that keeps growing is a stuck loop; the liveness check fails at five minutes."})
 	RunnerActionsRunning = Default.New(Desc{Name: "launchway_station_actions_running", Kind: Gauge,
-		Help: "Actions a Station or launch Station is carrying out now."})
+		Help: "Actions a runner or launch runner is carrying out now."})
 	RunnerActionsAbandoned = Default.New(Desc{Name: "launchway_station_actions_abandoned_total", Kind: Counter,
-		Help: "Actions a launch Station stopped waiting for after their time; the work may still be running somewhere."})
+		Help: "Actions a launch runner stopped waiting for after their time; the work may still be running somewhere."})
 
 	Spans = Default.New(Desc{Name: "launchway_trace_spans_total", Kind: Counter, Labels: []string{"outcome"},
 		Help: "Trace spans handed to the exporter; outcome is exported or dropped (its buffer was full or the endpoint failed)."})

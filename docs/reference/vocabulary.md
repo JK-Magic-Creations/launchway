@@ -1,22 +1,22 @@
 # Vocabulary
 
-The glossary of record for the words Launchway uses for its own concepts. The words themselves, and how to change them, are explained for people on [The words Launchway uses](../guide/words.md); this page is the rulebook the documentation, the screens and the tools follow. The same list is data in [`docs/vocabulary.json`](https://github.com/JK-Magic-Creations/launchway/blob/main/docs/vocabulary.json), which `make vocabulary` reads.
+The glossary of record for the words Launchway uses for its own concepts. The words themselves, and how to change one, are explained for people on [The words Launchway uses](../guide/words.md); this page is the rulebook the documentation, the screens and the tools follow. The same list is data in [`docs/vocabulary.json`](https://github.com/JK-Magic-Creations/launchway/blob/main/docs/vocabulary.json), which `make vocabulary` reads.
 
-These are ordinary words used descriptively. Launchway is not affiliated with or endorsed by any military service.
+Launchway uses **plain words everywhere**, with three theme words kept from its name: **Flight**, **Launch** and **Clearance**. A theme word is used where it reads naturally and is always paired with its plain meaning where it is first introduced (a subtitle, a tooltip, the first mention on a documentation page): "Flight #42, a pipeline run", "a Launch (a deployment)", "a Clearance (an approval)". Launchway is not affiliated with or endorsed by any military service.
 
 ## The levels
 
-The four levels have one permanent name in the API, flags and files, and a word people read. Prose uses the default word (Base, Wing, Squadron, Flight); the plain word appears where the vocabulary is introduced, here, and next to a literal identifier in code font. "Installation" stays the ordinary word for a running Launchway.
+The four levels have one permanent name in the API, flags and files, and one word people read. A **Project** is a folder: it holds Repositories and pipelines, and has its own people, settings and cards. A **Repository** is one Git repository and its pipelines; its pipelines can be assigned to a different Project from the repository's own. A **Group** is a set of Projects, and the **Organization** is the whole installation, the top level.
 
-The word **Project** is no longer used for the fourth level. A Flight is one repository and its pipelines; the Squadron above it is a named folder of Flights. The permanent name of a Squadron is `unit` and of a Flight is `project`: API paths (`/api/v1/projects/...`), configuration kinds, `--project` and `--unit` flags, file keys, Terraform resources, tokens and the database keep those names, and the page of a Flight is still at `/projects/NAME`. **Flight line** is now **Ramp** (permanent name `runner_group`; the configuration kind stays `runner-pools`).
+The permanent name of a Project is `unit` and of a Repository is `project`: API paths (`/api/v1/projects/...`), configuration kinds, `--project` and `--unit` flags, file keys, Terraform resources, tokens and the database keep those names, and the page of a Repository is still at `/projects/NAME`. A plan to give the machine names new names (with the old ones kept as aliases for a long time) comes before they change. The word **Flight** used to mean a Repository; it now means a pipeline run, and the machine name for a run is still `run`.
 
 <!-- vocabulary:levels -->
-| Stable name (API, flags, files) | Default word | Plain word | What it is |
+| Stable name (API, flags, files) | Word | Plain meaning | What it is |
 |---|---|---|---|
-| `installation` | **Base** | Installation | The whole installation, and every customer's own walled-off space on the hosted service: the top level |
-| `organization (kind name today: organisation)` | **Wing** | Organization | The group that owns the Squadrons: the second level |
-| `unit` | **Squadron** | Team | A named folder of Flights with its own people, settings, measures and cards: the third level |
-| `project` | **Flight** | Codebase | One repository and its pipelines: the fourth level |
+| `installation` | **Organization** | the same | The whole installation, and every customer's own walled-off space on the hosted service: the top level |
+| `organization (kind name today: organisation)` | **Group** | the same | A set of Projects that share people and settings: the second level |
+| `unit` | **Project** | the same | A named folder of Repositories and pipelines with its own people, settings, measures and cards: the third level |
+| `project` | **Repository** | the same | One repository and its pipelines: the fourth level. Its pipelines can be assigned to a Project |
 <!-- /vocabulary:levels -->
 
 ## The words
@@ -24,122 +24,167 @@ The word **Project** is no longer used for the fourth level. A Flight is one rep
 <!-- vocabulary:terms -->
 ### Levels
 
-| Key (stable) | Default word | Plain word | Meaning | Renameable | Never call it |
+| Key (stable) | Word | Plain meaning | Meaning | Renameable | Never call it |
 |---|---|---|---|---|---|
-| `installation` | **Base** | Installation | The whole installation, and every customer's own walled-off space on the hosted service: the top level. | yes | tenant, workspace, account, instance, organization (for the top level) |
-| `organization` | **Wing** | Organization | The group that owns the Squadrons: the second level. | yes | org, organisation, company (in product text), tenant |
-| `unit` | **Squadron** | Team | A named folder of Flights with its own people, settings, measures and cards: the third level. | yes | Flight (word retired), group, namespace, workspace, team (when the default words are in effect) |
-| `project` | **Flight** | Codebase | One repository and its pipelines: the fourth level. | yes | Flight (word retired), repo (as the level), app (that is an application, a deployed thing) |
+| `installation` | **Organization** | the same | The whole installation, and every customer's own walled-off space on the hosted service: the top level. | yes | tenant, workspace, account, instance, Base (word retired) |
+| `organization` | **Group** | the same | A set of Projects that share people and settings: the second level. | yes | org, organisation, company (in product text), tenant, Wing (word retired) |
+| `unit` | **Project** | the same | A named folder of Repositories and pipelines with its own people, settings, measures and cards: the third level. | yes | Squadron (word retired), folder, namespace, workspace, team |
+| `project` | **Repository** | the same | One repository and its pipelines: the fourth level. Its pipelines can be assigned to a Project. | yes | Flight (that word now means a pipeline run), repo (as the level), app (that is an application, a deployed thing), codebase |
 
 ### Work
 
-| Key (stable) | Default word | Plain word | Meaning | Renameable | Never call it |
+| Key (stable) | Word | Plain meaning | Meaning | Renameable | Never call it |
 |---|---|---|---|---|---|
-| `runner` | **Station** | Runner | A machine or service that does the work of a pipeline's steps. | yes | agent (for a Station), worker, node |
-| `runner_group` | **Ramp** | Ramp | A group of runners that share a purpose, such as every runner that can build images. | yes | Ramp (renamed Ramp), Ramp (in text a person reads), fleet |
-| `run` | **Sortie** | Run | One execution of a pipeline, from the first step to the last. | yes | build (for any run), job (for a whole run), execution |
-| `queue` | **Holding pattern** | Queue | Where runs wait until a runner or a slot is free, and the reason each one is waiting. | yes | backlog |
-| `run_log` | **Flight recorder** | Run log | The recorded output of every step of a run, kept so you can read what happened. | yes | console output |
-| `debrief` | **Debrief** | Run summary | The report of a run's tests: what passed, what failed and why, which are flaky, and its exports. | yes | post-mortem (for every run) |
-| `schedule` | **Patrol** | Scheduled run | A run that starts by itself at set times, such as every night. | yes | cron job (in text a person reads) |
+| `runner` | **Runner** | the same | A machine or service that does the work of a pipeline's steps. | yes | Station (word retired), agent (for a runner), worker, node |
+| `runner_group` | **Runner pool** | the same | A group of runners that share a purpose, such as every runner that can build images. | yes | Ramp (word retired), runner group, fleet |
+| `run` | **Flight** | Run | One execution of a pipeline, from the first step to the last. Written Flight #42, a pipeline run. | yes | Sortie (word retired), build (for any run), job (for a whole run), execution |
+| `queue` | **Queue** | the same | Where flights wait until a runner or a slot is free, and the reason each one is waiting. | yes | Holding pattern (word retired), backlog |
+| `run_log` | **Logs** | the same | The recorded output of every step of a flight, kept so you can read what happened. | yes | Flight recorder (word retired), console output |
+| `debrief` | **Test report** | the same | The report of a flight's tests: what passed, what failed and why, which are flaky, and its exports. | yes | Debrief (word retired), post-mortem (for every run) |
+| `schedule` | **Schedule** | the same | A flight that starts by itself at set times, such as every night. | yes | Patrol (word retired), cron job (in text a person reads) |
 
 ### Delivery
 
-| Key (stable) | Default word | Plain word | Meaning | Renameable | Never call it |
+| Key (stable) | Word | Plain meaning | Meaning | Renameable | Never call it |
 |---|---|---|---|---|---|
-| `deploy` | **Launch / Launches** | Deploy | Put a version of your software into an environment, such as testing or production. | yes | release (for the act of putting live), push to production |
-| `environment` | **Airfield** | Environment | A place your software runs, such as development, testing or production. | yes | stage (for a place), target |
-| `rollback` | **Return to base / Returns to base** | Rollback | Go back to the previous working version after a deploy. | yes | revert (for a deployment), undo |
-| `emergency_rollback` | **Abort** | Emergency rollback | Go back at once, skipping the checks and waits, when production is hurt. | yes | panic button, kill (for a deployment) |
-| `canary` | **Pathfinder** | Canary | A small first share of traffic or machines that gets the new version before everyone, to catch problems early. | yes | test group |
-| `post_deploy_watch` | **Overwatch** | Post-deploy watch | The time after a deploy when Launchway keeps watching health signals and can go back by itself. | yes | soak (for the watch) |
-| `toggle` | **Switch** | Feature toggle | A setting that turns a feature on or off without a new deploy. | yes | feature flag (in text a person reads) |
-| `kill_switch` | **Master switch** | Kill switch | A switch that turns a feature off for everyone at once. | yes | kill (for the act) |
-| `release_unit` | **Formation** | Release group | Several things that are released together and move as one. | yes | bundle |
-| `preflight` | **Preflight** | Checks | The checks made before a run, a merge or a deploy. | yes | pre-checks, gate checks |
-| `checklist` | **Checklist** | Checklist | The list of things that must be true before a change goes on. | yes | gate list |
-| `clearance` | **Clearance** | Approval | A person decides whether a change may go on, by saying Go or No-go. | yes | sign-off, gate (for the thing a person gives) |
-| `go` | **Go** | Approve | The recorded answer that lets the run continue. The button says Approve in both sets. | yes | none |
-| `no_go` | **No-go** | Reject | The recorded answer that fails the step. The button says Reject in both sets. | yes | nogo, no go, NoGo |
-| `hold` | **Hold** | Freeze | A time when changes may not go out. | yes | blackout, code freeze (use freeze in the plain set) |
-| `flight_plan` | **Flight plan** | Pipeline template | A complete, ready-made pipeline for a kind of Flight, with a few things to fill in. | yes | blueprint, boilerplate |
-| `maneuver` | **Maneuver** | Step template | A reusable step, or a few steps, that a pipeline uses by name: build an image, deliver to an environment. | yes | macro, action (that is another product's word), module |
-| `hangar` | **Hangar** | Template library | The library of Flight plans and Maneuvers that ships with Launchway, and the page that shows it. | yes | marketplace, store |
-| `payload` | **Payload** | Contents | What a change delivers. | yes | delivery contents, manifest (that is a file) |
-| `in_flight` | **In flight** | In progress | A change on its way to production. | yes | none |
-| `launch_line` | **Launch line** | Launch line | The path a change travels, from commit to production. Named after the product, so the same in both sets. | yes | pipeline view (a pipeline is the definition; the launch line is the path of one change) |
+| `deploy` | **Launch / Launches** | Deploy | Put a version of your software into an environment, such as testing or production. A launch is a deployment. | yes | release (for the act of putting live), push to production |
+| `environment` | **Environment** | the same | A place your software runs, such as development, testing or production. | yes | Airfield (word retired), stage (for a place), target |
+| `rollback` | **Rollback** | the same | Go back to the previous working version after a launch. | yes | Return to base (word retired), revert (for a deployment), undo |
+| `emergency_rollback` | **Emergency rollback** | the same | Go back at once, skipping the checks and waits, when production is hurt. | yes | Abort (word retired), panic button, kill (for a deployment) |
+| `canary` | **Canary** | the same | A small first share of traffic or machines that gets the new version before everyone, to catch problems early. | yes | Pathfinder (word retired), test group |
+| `post_deploy_watch` | **Post-launch watch** | the same | The time after a launch when Launchway keeps watching health signals and can go back by itself. | yes | Overwatch (word retired), soak (for the watch) |
+| `toggle` | **Feature toggle** | the same | A setting that turns a feature on or off without a new launch. | yes | feature flag (in text a person reads) |
+| `kill_switch` | **Kill switch** | the same | A switch that turns a feature off for everyone at once. | yes | Master switch (word retired), kill (for the act) |
+| `release_unit` | **Release group** | the same | Several things that are released together and move as one. | yes | Formation (word retired), bundle |
+| `preflight` | **Checks** | the same | The checks made before a flight, a merge or a launch. | yes | Preflight (word retired), pre-checks, gate checks |
+| `checklist` | **Checklist** | the same | The list of things that must be true before a change goes on. | yes | gate list |
+| `clearance` | **Clearance** | Approval | A person decides whether a change may go on, by approving or rejecting it. A clearance is an approval. | yes | sign-off, gate (for the thing a person gives) |
+| `go` | **Approve** | the same | The recorded answer that lets the flight continue. | yes | Go (word retired) |
+| `no_go` | **Reject** | the same | The recorded answer that fails the step. | yes | No-go (word retired), nogo, no go, NoGo |
+| `hold` | **Freeze** | the same | A time when changes may not go out. | yes | Hold (word retired), blackout, code freeze |
+| `flight_plan` | **Pipeline template** | the same | A complete, ready-made pipeline for a kind of repository, with a few things to fill in. | yes | Flight plan (word retired), blueprint, boilerplate |
+| `maneuver` | **Step template** | the same | A reusable step, or a few steps, that a pipeline uses by name: build an image, deliver to an environment. | yes | Maneuver (word retired), macro, action (that is another product's word), module |
+| `hangar` | **Library** | the same | The library of pipeline templates and step templates that ships with Launchway, and the page that shows it. | yes | Hangar (word retired), marketplace, store |
+| `payload` | **Contents** | the same | What a change delivers. | yes | delivery contents, manifest (that is a file) |
+| `in_flight` | **In progress** | the same | A change on its way to production. | yes | In flight (word retired) |
+| `launch_line` | **Delivery path** | the same | The path a change travels, from commit to production. | yes | Launch line (word retired), pipeline view (a pipeline is the definition; the delivery path is the path of one change) |
 
 ### Platform
 
-| Key (stable) | Default word | Plain word | Meaning | Renameable | Never call it |
+| Key (stable) | Word | Plain meaning | Meaning | Renameable | Never call it |
 |---|---|---|---|---|---|
-| `home` | **Tower** | Home | The first page: what needs you now, and a map of everything Launchway holds. | yes | dashboard (for the first page) |
-| `monitoring` | **Radar** | Monitoring / Monitoring | Health, metrics and the map of how services talk to each other. | yes | observability (in screens) |
-| `notifications` | **Comms / Comms** | Notifications / Notifications | Messages Launchway sends when something needs attention, and where they go. | yes | none |
-| `registry` | **Depot** | Registry | Launchway's built-in store for container images and charts. | yes | repository (for the store) |
-| `artifact` | **Cargo / Cargo** | Artifact | A file or image a pipeline builds and keeps, such as a package or container image. | yes | build output |
-| `standards` | **Standing orders / Standing orders** | Standards / Standards | The checks every repository gets without asking, and the gates that block a change that introduces a serious problem. | yes | compliance rules, default policy |
-| `scan` | **Inspection** | Security scan | The stage Standing orders add to every run: the security checks, then one verdict on what the change introduces. | yes | scan job |
-| `dependency_updates` | **Maintenance / Maintenance** | Dependency updates / Dependency updates | Proposed updates to the libraries a Flight uses, opened as pull requests. | yes | none |
-| `chaos_test` | **Drill** | Chaos test | A planned failure, such as stopping a service, to prove the system recovers. | yes | none |
-| `learn` | **Flight school** | Learn | Short lessons that teach Launchway by doing. | yes | none |
-| `first_run` | **In-processing** | Setup | The guided setup the first time Launchway starts. | yes | none |
-| `guide` | **Wingman** | Guide | The helper panel beside every page: where you are and what you can do next. | yes | assistant, copilot, chatbot, bot |
-| `logbook` | **Logbook** | Audit trail | The append-only record of who did what, and when. | yes | audit log |
+| `home` | **Home** | the same | The first page: what needs you now, and a map of everything Launchway holds. | yes | Tower (word retired), dashboard (for the first page) |
+| `monitoring` | **Monitoring** | the same | Health, metrics and the map of how services talk to each other. | yes | Radar (word retired), observability (in screens) |
+| `notifications` | **Notifications** | the same | Messages Launchway sends when something needs attention, and where they go. | yes | Comms (word retired) |
+| `registry` | **Artifacts** | the same | Launchway's built-in store for container images, packages and charts. | yes | Depot (word retired), registry (in screens), repository (for the store) |
+| `artifact` | **Artifact** | the same | A file or image a pipeline builds and keeps, such as a package or container image. | yes | Cargo (word retired), build output |
+| `standards` | **Policies** | the same | The checks every repository gets without asking, and the gates that block a change that introduces a serious problem. | yes | Standing orders (word retired), compliance rules, default policy |
+| `scan` | **Security scan** | the same | The stage the policies add to every flight: the security checks, then one verdict on what the change introduces. | yes | Inspection (word retired), scan job |
+| `dependency_updates` | **Dependency updates** | the same | Proposed updates to the libraries a repository uses, opened as pull requests. | yes | Maintenance (word retired) |
+| `chaos_test` | **Chaos test** | the same | A planned failure, such as stopping a service, to prove the system recovers. | yes | Drill (word retired) |
+| `learn` | **Learn** | the same | Short lessons that teach Launchway by doing. | yes | Flight school (word retired) |
+| `first_run` | **Setup** | the same | The guided setup the first time Launchway starts. | yes | In-processing (word retired) |
+| `guide` | **Assistant** | the same | The helper panel beside every page: where you are and what you can do next. | yes | Wingman (word retired), guide, copilot, chatbot, bot |
+| `logbook` | **Audit log** | the same | The append-only record of who did what, and when. | yes | Logbook (word retired), audit trail |
+| `site_agent` | **Site agent** | the same | The small program Launchway runs inside a customer's own network, so the customer's systems never open a port to it. | yes | Detachment (word retired), delegate, remote agent, connector |
 
 ### Roles
 
-| Key (stable) | Default word | Plain word | Meaning | Renameable | Never call it |
+| Key (stable) | Word | Plain meaning | Meaning | Renameable | Never call it |
 |---|---|---|---|---|---|
-| `owner` | **Commander** | Owner | Can do everything, including who may do what. Today the stored role is admin; there is no owner role. | yes | none |
-| `approver` | **Controller** | Approver | Decides whether a change may go on. Today the stored role is operator; there is no approver role yet. | yes | none |
-| `developer` | **Pilot** | Developer | Writes code and starts runs. Today the stored role is operator; there is no developer role. | yes | none |
-| `viewer` | **Observer** | Viewer | Can read everything and change nothing. The stored role is viewer, as the word says. | yes | none |
+| `owner` | **Owner** | the same | Can do everything, including who may do what. Today the stored role is admin; there is no owner role. | yes | Commander (word retired) |
+| `approver` | **Approver** | the same | Decides whether a change may go on. Today the stored role is operator; there is no approver role yet. | yes | Controller (word retired) |
+| `developer` | **Developer** | the same | Writes code and starts flights. Today the stored role is operator; there is no developer role. | yes | Pilot (word retired) |
+| `viewer` | **Viewer** | the same | Can read everything and change nothing. The stored role is viewer, as the word says. | yes | Observer (word retired) |
 
 ### Statuses
 
-| Key (stable) | Default word | Plain word | Meaning | Renameable | Never call it |
+| Key (stable) | Word | Plain meaning | Meaning | Renameable | Never call it |
 |---|---|---|---|---|---|
-| `queued` | **Holding** | Queued | Waiting for a runner or a free slot. | no | none |
-| `running` | **Airborne** | Running | Working right now. | no | none |
-| `succeeded` | **Mission complete** | Succeeded | Finished, and everything passed. | no | none |
-| `failed` | **Failed** | Failed | Finished, and something did not pass. | no | none |
-| `canceled` | **Scrubbed** | Canceled | Stopped on purpose before it finished. | no | none |
-| `rolled_back` | **Returned to base** | Rolled back | Went back to the previous version. | no | none |
-| `waiting` | **Waiting** | Waiting | Paused until a person decides or a condition is met. | no | none |
+| `queued` | **Queued** | the same | Waiting for a runner or a free slot. | no | Holding (word retired) |
+| `running` | **Running** | the same | Working right now. | no | Airborne (word retired) |
+| `succeeded` | **Succeeded** | the same | Finished, and everything passed. | no | Mission complete (word retired) |
+| `failed` | **Failed** | the same | Finished, and something did not pass. | no | none |
+| `canceled` | **Canceled** | the same | Stopped on purpose before it finished. | no | Scrubbed (word retired) |
+| `rolled_back` | **Rolled back** | the same | Went back to the previous version. | no | Returned to base (word retired) |
+| `waiting` | **Waiting** | the same | Paused until a person decides or a condition is met. | no | none |
 <!-- /vocabulary:terms -->
 
-Every word above is a default that an installation can rename. Words everyone knows are never themed: project, pipeline, step, run, branch, commit, pull request, secret, environment, deploy, rollback, variable, template, library, runner.
+Every word above can be renamed by an installation except the statuses. A rename changes only what people read: the **Word** column is what the screens and the documentation show, and the **Plain meaning** column is what a tooltip or a first mention says beside a theme word. For every word but Flight, Launch and Clearance the two are the same.
 
 ## The rules
 
 <!-- vocabulary:rules -->
-- **people-read.** What a person reads (screens, documentation, command help and output, the `error` and `next` sentences, MCP descriptions, notices, chart comments) uses the product words. Screens and messages the server builds ask the terms system ({key}, terms().label) so a rename takes effect; documentation names the default word and, once per page that introduces a level, the plain word beside it. Never a hard-coded plain level name where the level is meant.
-- **identifiers.** Stable identifiers (API JSON fields and paths, database tables and columns, configuration keys and kind names, command-line flags, metric names, event kinds, Go identifiers) cannot follow a renameable word. Each level has one neutral, permanent name: installation, organization, unit, project. They are documented as 'the API name of a Base' and are never themed.
-- **ordinary-words.** Where an industry word is the accepted term it stays ordinary: pipeline, step, alert, branch, pull request, commit, secret, variable, template, library. Everything else Launchway names itself (runner, run, queue, deploy, environment, rollback, canary, registry, artifact and the rest of the table) uses the product word, with the plain word beside it where the word is introduced.
-- **buttons.** A button for a delivery action uses the product verb: Launch (deploy), Return to base (rollback), Abort (emergency rollback). The plain word is in the button's accessible description and in the confirmation text. Elsewhere an ordinary verb on a button stays acceptable where a newcomer must understand it (Save, Cancel, Approve, Reject).
-- **capitals.** Product words are capitalized as names, in pages as well as documents: Sortie, Station, Airfield, Launch, Tower, Radar. Level words (Base, Wing, Squadron, Flight) and feature words (Wingman, Preflight, Clearance, Logbook, Flight plan, Detachment, Payload) too. The business set reads as ordinary English: its words are lower case in the middle of a sentence, except the level words. 'launch line' stays lower case.
-- **spelling.** American English: organization, color, behavior, license (noun and verb), initialize, customize.
-- **levels-in-prose.** Where a level is meant, prose uses the default word (Base, Wing, Squadron, Flight), never the plain word: 'organization' for the second level, 'unit' or 'team' for the third, 'installation' for the top level. The plain word appears once where the vocabulary is introduced, on the vocabulary page, and in code font where a literal identifier is shown (`organization`, `--organization`, JSON fields). 'Installation' stays the ordinary word for a running Launchway deployment. 'organization' stays where it means the real-world company ('your organization's identity provider'); those uses are on the allow-list.
-- **statuses.** A status is always shown with an icon and its plain word beside the themed one ('Airborne · running'); in the business set only the plain word. Never color alone.
-- **no-combat.** Flying and ground operations only. No strike, target, kill, weapon or attack words and no real program, unit or rank names are product words.
-- **stable-addresses.** Page addresses (URLs, routes), documentation file names, anchors, flags, API fields and enum values, JSON output, and stored role names never change with a word.
+- **people-read.** What a person reads (screens, documentation, command help and output, the `error` and `next` sentences, MCP descriptions, notices, chart comments) uses these words and no others. Screens and messages the server builds ask the terms system ({key}, terms().label) so a rename takes effect; documentation writes the word itself.
+- **plain-words.** Launchway uses plain words everywhere (Project, Repository, Pipeline, Step, Environment, Runner, Runner pool, Artifacts, Policies, Library, Pipeline template, Step template, Site agent, Assistant, Audit log), except three theme words: Flight (one run of a pipeline), Launch (a deployment to an environment) and Clearance (an approval).
+- **theme-words.** A theme word is used only where it reads naturally, and it is always paired with its plain meaning where it first appears: a subtitle, a tooltip or the page's first mention in the documentation ("Flight #42, a pipeline run"). Its plain meaning is also what the machine names say: API paths, CLI commands, pipeline keys, environment variables and database columns keep the plain forms (run, deploy, approval) and never change with a word.
+- **retired-words.** The aviation words of the earlier vocabulary (Base, Wing, Squadron, Sortie, Airfield, Station, Ramp, Depot, Cargo, Standing orders, Hangar, Maneuver, Detachment, Wingman, Logbook, Holding pattern, Flight recorder, Flight school and the rest of the retired list in `retired`) are not used in text a person reads. The word Flight is not retired: it now means a run, where it once meant a repository.
+- **identifiers.** Stable identifiers (API JSON fields and paths, database tables and columns, configuration keys and kind names, command-line flags, metric names, event kinds, Go identifiers) cannot follow a renameable word. Each level has one neutral, permanent name: installation, organization, unit, project. They are documented as 'the API name of a Project' and are never themed.
+- **buttons.** A button for a delivery action uses the word's verb: Launch (deploy), Roll back, Emergency rollback. The plain meaning is in the button's accessible description and in the confirmation text. Elsewhere an ordinary verb on a button stays acceptable (Save, Cancel, Approve, Reject).
 <!-- /vocabulary:rules -->
 
-## Words of release management
+## Retired words
 
-Release management uses a few more product words. They are not renameable yet, and they are written as shown wherever a person reads them; identifiers (API paths and fields, flags, files) stay plain.
+The aviation words of the earlier vocabulary, and the business-set words nobody chose, are not used in text a person reads. The check lists them; the fixer replaces them. The word **Flight** is not retired: it now means a run.
 
-| Word | Means | In identifiers |
-|---|---|---|
-| **Airfield** | a place a release runs: what the configuration calls an environment | `environment`, `airfield` in release routes and inputs |
-| **Launch** | a delivery reaching an Airfield: what is ordinarily called a deploy | `deploy`, `deployment` |
-| **Return to base** | putting an Airfield back on the release before: a rollback | `rollback`, `release-returns` |
-| **Cargo** | the files a step keeps, and what a release carries: artifacts | `artifacts`, `assets` |
-| **Formation** | releases of several projects promoted together in an order | `formation` |
-| **Sortie** | one run, as a release names it | `run`, `run_id` |
-
-"Release", "tag", "version" and "changelog" stay ordinary words. Clearance, the checklist and the Hold (the plain word is freeze) come from the terms system like the rest.
+<!-- vocabulary:retired -->
+| Retired word | Use instead |
+|---|---|
+| Sortie | Flight |
+| flight plan | pipeline template |
+| flight recorder | logs |
+| flight school | Learn |
+| flight line | runner pool |
+| in flight | in progress |
+| holding pattern | queue |
+| standing order | policy |
+| Squadron | Project |
+| Airfield | Environment |
+| Station | Runner |
+| Ramp | Runner pool |
+| Depot | Artifacts |
+| Cargo | Artifacts |
+| Hangar | Library |
+| Maneuver | Step template |
+| Detachment | Site agent |
+| Wingman | Assistant |
+| Logbook | Audit log |
+| Tower | Home |
+| Radar | Monitoring |
+| Comms | Notifications |
+| Wing | Group |
+| Base | Organization |
+| Debrief | Test report |
+| Patrol | Schedule |
+| Pathfinders | Canary |
+| Overwatch | Post-launch watch |
+| Formation | Release group |
+| Drill | Chaos test |
+| Commander | Owner |
+| Pilot | Developer |
+| Observer | Viewer |
+| Airborne | Running |
+| Mission complete | Succeeded |
+| Scrubbed | Canceled |
+| returned to base | rolled back |
+| returning to base | rolling back |
+| returns to base | rolls back |
+| return to base | roll back |
+| master switches | kill switch |
+| Inspection | Security scan |
+| In-processing | Setup |
+| launch line | delivery path |
+| No-go | Reject |
+| Preflight | Checks |
+| run summary | test report |
+| run log | log |
+| runner groups | runner pool |
+| Abort | Emergency rollback |
+| Holding | Queued |
+| Controller | Approver |
+| Payload | Contents |
+| Maintenance | Dependency updates |
+<!-- /vocabulary:retired -->
 
 ## The two layers
 
@@ -147,30 +192,20 @@ Release management uses a few more product words. They are not renameable yet, a
 
 ## The check
 
-`make vocabulary` (part of `make check`) scans what people read in the documentation, the web interface, the command-line help, the API's sentences and MCP descriptions, the chart comments and the roadmap data. It fails when a forbidden word comes back. Existing uses are counted in `quality/vocabulary-baseline.json`, which may only shrink; justified uses (the terms system itself, another product's own word) are in `quality/vocabulary-allow.json`. `scripts/vocabulary-fix` makes the mechanical replacements and lists what needs a person; run it again after merging other work. `scripts/vocabulary-fix --docs` rewrites the tables on this page from the data.
+`make vocabulary` (part of `make check`) scans what people read in the documentation, the web interface, the command-line help, the API's sentences, the MCP descriptions, the library templates, the chart comments and the roadmap data. It fails when a retired word comes back, and when a plain word (run, deploy) is used where a theme word (Flight, Launch) belongs. Existing uses of the plain words are counted in `quality/vocabulary-baseline.json`, which may only shrink; justified uses (the terms system itself, another product's own word, this page) are in `quality/vocabulary-allow.json`. `scripts/vocabulary-fix` makes the mechanical replacements and lists what needs a person; run it again after merging other work. `scripts/vocabulary-fix --docs` rewrites the tables on this page from the data.
 
 <!-- vocabulary:checks -->
 | Rule | Kind | Use instead |
 |---|---|---|
 | `british-spelling` | fails the check | the American spelling (organization, color, behavior, license, initialize, customize ...) |
 | `org-shorthand` | fails the check | the level word through the terms system ({organization}), or write the plain word |
-| `tenant` | fails the check | the top level word ({installation}: Base) or 'customer' |
-| `audit-log` | fails the check | the Logbook ({logbook}) or, in plain description, the audit trail |
-| `detachment-synonym` | fails the check | Detachment |
-| `wingman-synonym` | fails the check | the guide ({guide}: Wingman) |
-| `assistant-in-screens` | fails the check | the guide ({guide}: Wingman); 'assistant' stays only for a third-party AI assistant that connects through MCP |
-| `hardcoded-product-word` | fails the check | the terms system: {guide}, {unit}, {preflight}, {clearance}, {logbook}, {flight_plan}, {payload}, {no_go} |
-| `hardcoded-level-word` | review list | the terms system when the level is meant ({organization}, {installation}); ordinary use (an organization's identity provider; installing software) may stay and goes on the allow list |
-| `approval-for-clearance` | review list | clearance for the thing a person gives; approval stays for pull-request reviews and the step key |
-| `template-ambiguity` | review list | flight plan (a whole ready-made pipeline) or step template (a reusable part) |
-| `level-organization` | fails the check | Wing (the second level) or, for the real-world company, add the use to the allow-list |
-| `level-unit` | fails the check | Squadron (the third level) |
-| `level-installation` | fails the check | Base (the top level); 'installation' stays for a running deployment |
-| `level-lowercase` | fails the check | Base, Wing and Squadron are proper names: capitalize them |
-| `feature-lowercase` | fails the check | capitalize the product noun (Wingman, Logbook, Detachment, Flight plan) |
-| `launch-line-capital` | fails the check | launch line stays lower case |
-| `the-audit-trail` | fails the check | the Logbook |
-| `team-as-level` | review list | Squadron when the third level is meant |
-| `installation-as-level` | review list | Base when the top level is meant |
-| `clearance-preflight-lowercase` | review list | capitalize when the product concept is meant (webhook payloads and CORS preflight are ordinary) |
+| `tenant` | fails the check | the top level word ({installation}: Organization) or 'customer' |
+| `approval-for-clearance` | review list | Clearance for the thing a person gives; approval stays for pull-request reviews and the step key |
+| `level-unit` | fails the check | Project (the third level) |
+| `level-installation` | fails the check | Organization (the top level); 'installation' stays for a running deployment |
+| `team-as-level` | review list | Project when the third level is meant |
+| `installation-as-level` | review list | Organization when the top level is meant |
+| `audit-trail` | fails the check | the audit log ({logbook}) |
+| `assistant-synonym` | fails the check | the assistant ({guide}) |
+| `site-agent-synonym` | fails the check | Site agent |
 <!-- /vocabulary:checks -->

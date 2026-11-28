@@ -260,7 +260,7 @@ steps:
 	}
 	for _, s := range b.Steps {
 		if s.IsLookup() {
-			t.Fatalf("a Sortie must not run a lookup step")
+			t.Fatalf("a Flight must not run a lookup step")
 		}
 	}
 	lp, err := LookupRun(p, "clusters")

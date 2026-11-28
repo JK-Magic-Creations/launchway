@@ -50,7 +50,7 @@ type Table struct {
 var Tables = []Table{
 	// Global.
 	{Name: "meta", Class: Global, Why: "schema version and liveness"},
-	{Name: "bases", Class: Global, Why: "the list of Bases (the operator's view)"},
+	{Name: "bases", Class: Global, Why: "the list of Organizations (the operator's view)"},
 	{Name: "accounts", Class: Global, Why: "opaque account ids only: no name, no address"},
 	{Name: "setup_state", Class: Global, Why: "the installation's one-time first-administrator code"},
 	{Name: "encryption_state", Class: Global, Why: "the installation id and the keyring's progress"},
@@ -183,13 +183,13 @@ var Tables = []Table{
 	{Name: "owner_fork_settings", Class: Pending, Stage: "S3", Why: "owner name"},
 
 	// Pending S4: settings, variables, keys.
-	{Name: "config_objects", Class: Pending, Stage: "S4", Why: "org (Wing)"},
-	{Name: "config_changes", Class: Pending, Stage: "S4", Why: "org (Wing)"},
-	{Name: "config_imports", Class: Pending, Stage: "S4", Why: "org (Wing)"},
-	{Name: "config_revisions", Class: Pending, Stage: "S4", Why: "org (Wing)"},
-	{Name: "variables", Class: Pending, Stage: "S4", Why: "org (Wing)"},
-	{Name: "variable_changes", Class: Pending, Stage: "S4", Why: "org (Wing)"},
-	{Name: "encryption_deks", Class: Pending, Stage: "S4", Why: "purpose and org: org becomes the Base"},
+	{Name: "config_objects", Class: Pending, Stage: "S4", Why: "org (Group)"},
+	{Name: "config_changes", Class: Pending, Stage: "S4", Why: "org (Group)"},
+	{Name: "config_imports", Class: Pending, Stage: "S4", Why: "org (Group)"},
+	{Name: "config_revisions", Class: Pending, Stage: "S4", Why: "org (Group)"},
+	{Name: "variables", Class: Pending, Stage: "S4", Why: "org (Group)"},
+	{Name: "variable_changes", Class: Pending, Stage: "S4", Why: "org (Group)"},
+	{Name: "encryption_deks", Class: Pending, Stage: "S4", Why: "purpose and org: org becomes the Organization"},
 	{Name: "policy_sources", Class: Pending, Stage: "S4", Why: "name"},
 	{Name: "step_resource_defaults", Class: Pending, Stage: "S4", Why: "kind"},
 	{Name: "step_resource_limits", Class: Pending, Stage: "S4", Why: "name"},
@@ -227,7 +227,7 @@ var Tables = []Table{
 	{Name: "event_sources", Class: Pending, Stage: "S2", Why: "project name"},
 	{Name: "event_source_health", Class: Pending, Stage: "S2", Why: "event source"},
 	{Name: "event_windows", Class: Pending, Stage: "S2", Why: "project name"},
-	{Name: "fleet_hosts", Class: Pending, Stage: "S4", Why: "Airfield name"},
+	{Name: "fleet_hosts", Class: Pending, Stage: "S4", Why: "Environment name"},
 	{Name: "graph_edges", Class: Pending, Stage: "S4", Why: "project name or scope"},
 	{Name: "graph_nodes", Class: Pending, Stage: "S4", Why: "project name or scope"},
 	{Name: "graph_overrides", Class: Pending, Stage: "S4", Why: "project name or scope"},

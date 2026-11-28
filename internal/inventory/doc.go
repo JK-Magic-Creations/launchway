@@ -1,4 +1,4 @@
-// Package inventory keeps the inventory of Squadrons: application services, their components, who owns them and where
+// Package inventory keeps the inventory of Projects: application services, their components, who owns them and where
 // they may deploy, and the connection to a CMDB that may be in charge of it (docs/guide/projects.md).
 //
 // A small installation never configures anything: Refresh makes components from the repositories, pipelines and

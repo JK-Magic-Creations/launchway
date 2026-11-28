@@ -260,7 +260,7 @@ func Evaluate(g Gate, f Facts) []Item {
 			}
 		}
 	} else if g.SoakMinutes > 0 {
-		add("soak", "Soak time", Skipped, "there is no previous Airfield to soak in", false)
+		add("soak", "Soak time", Skipped, "there is no previous environment to soak in", false)
 	}
 	if g.Clearances > 0 {
 		if len(f.Clearances) >= g.Clearances {

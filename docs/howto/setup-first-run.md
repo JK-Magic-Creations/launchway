@@ -1,21 +1,21 @@
 # First-run setup
 
-The first-run wizard is the quickest way from a new installation to a first Flight (codebase). It appears on
-the Configuration page while the installation has no Flights. It needs the admin role, which on a new
+The first-run wizard is the quickest way from a new installation to a first Repository. It appears on
+the Configuration page while the installation has no Repositories. It needs the admin role, which on a new
 installation means signing in as one of the people named in `auth.admins` (or, with `auth.mode:
 none`, anyone).
 
 ## What it asks
 
-1. **The words Launchway uses.** Choose the aviation words (Base, Wing, Squadron, Flight; Wingman,
-   Preflight, Clearance, Logbook) or the plain business words (Installation, Organization, Team,
-   Flight; Guide, Checks, Approval, Audit trail), watch the preview change, and rename any single word.
+1. **The words Launchway uses.** Choose the aviation words (Organization, Group, Project, Repository; assistant,
+   Checks, Clearance, audit log) or the plain business words (Installation, Organization, Team,
+   Repository; Guide, Checks, Approval, Audit log), watch the preview change, and rename any single word.
    They are labels only. See [the words Launchway uses](../guide/words.md).
-2. **Your wing and its first Squadron.** Say what your organization is called and name the first
-   Squadron (`Main` is offered). A Squadron is a named folder of Flights with its own people and shared
+2. **Your wing and its first Project.** Say what your organization is called and name the first
+   Project (`Main` is offered). A Project is a named folder of Repositories with its own people and shared
    settings, such as a team or a product line; it is always there, and you can make more at any time with
    just a name. The questions use the words you chose in the first step. See
-   [Squadrons and Flights](../guide/squadrons-and-flights.md).
+   [Projects and Repositories](../guide/squadrons-and-flights.md).
 3. **How do people sign in?**
    - *No sign-in* is for trying Launchway on your own machine: everyone is an administrator. The
      wizard says so plainly and warns against it on a server others can reach.
@@ -29,12 +29,12 @@ none`, anyone).
      (the bootstrap file's, which is also the way back in if sign-in breaks), and the wizard says so.
      If your provider is on your own network, the server refuses to contact it until an administrator
      allows its host; the wizard offers to add it to the allowed hosts.
-4. **Your first Flight.** The same steps as [Connect a repository](connect-repository.md).
+4. **Your first Repository.** The same steps as [Connect a repository](connect-repository.md).
 
 ## What it creates
 
-A summary lists exactly what will be created: the words in the Base settings, and the
-Flight. Nothing is created until you confirm, and the wizard creates it all in one step or not at all;
+A summary lists exactly what will be created: the words in the Organization settings, and the
+Repository. Nothing is created until you confirm, and the wizard creates it all in one step or not at all;
 cancelling at any step leaves nothing behind.
 
 The same thing from the command line: `launchway config check-signin ...` checks the answers and
@@ -45,19 +45,19 @@ The same thing from the command line: `launchway config check-signin ...` checks
 
 Once the first administrator exists, the browser opens the **setup guide** (Settings, Setup guide). Each step can
 be skipped and taken up again, each asks the server what can be done now (so a step that cannot work says why
-instead of offering a button that fails), and each has a short note from the helper (Wingman, in the aviation
+instead of offering a button that fails), and each has a short note from the helper (assistant, in the aviation
 words) and a link into Learn.
 
 1. **How people sign in.** Keep built-in accounts, or connect an identity provider. The provider is tested
    before anything is switched: you complete a real sign-in at the provider in a second window, and the result
-   (who the provider said signed in, with which groups) is recorded in the Logbook. Nothing about how people
+   (who the provider said signed in, with which groups) is recorded in the audit log. Nothing about how people
    sign in changes from the guide, because a server reads its provider only when it starts: after a good test the
    guide shows the exact setting to add and says that the built-in administrator stays as the way back in.
 2. **Encryption and the root key.** What is protected, in plain words, and a guarded way to take a recovery copy
    of the root key: you type your password and a code from your authenticator again, choose a passphrase (typed
    twice), and receive a file in which the key is locked with that passphrase. Launchway records that a copy was
    taken and when, never the copy and never the passphrase.
-3. **A Station (runner).** Whether one is connected, and how to add another.
+3. **A runner.** Whether one is connected, and how to add another.
 4. **Git hosting.** Turn it on (a restart is needed, because the server reads the setting only when it starts)
    and what Git over SSH needs.
 5. **Bring in your repositories.** A server to import from (its address and token; the token is pasted once and

@@ -2,7 +2,7 @@
 #
 #   build: { uses: launchway/gradle-build }
 template: gradle-build
-description: "Maneuver: gradle build, with the test results and JaCoCo coverage as reports"
+description: "Step template: gradle build, with the test results and JaCoCo coverage as reports"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   java_version: { type: string, default: "21", description: "The Java version of the image: gradle:8-jdk<version>" }

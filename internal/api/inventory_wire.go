@@ -1,8 +1,8 @@
 package api
 
-// What the inventory of Squadrons needs from the server: the repositories, pipelines, images and Squadrons Launchway
+// What the inventory of Projects needs from the server: the repositories, pipelines, images and Projects Launchway
 // knows (for the built-in inventory), the connection to a CMDB through the egress guard with its credentials sealed,
-// and a step on a Station that answers for a CMDB when no mapping can (docs/guide/projects.md).
+// and a step on a Runner that answers for a CMDB when no mapping can (docs/guide/projects.md).
 
 import (
 	"context"
@@ -47,7 +47,7 @@ func (a apiSources) layout() *settings.Layout {
 	return l
 }
 
-// Flights lists the repositories with their pipeline files and service file. A repository that cannot be read right
+// Repositories lists the repositories with their pipeline files and service file. A repository that cannot be read right
 // now is listed without them, so a refresh does not stop for it.
 func (a apiSources) Flights(ctx context.Context) ([]inventory.FlightInfo, error) {
 	if a.s.Projects == nil {
@@ -92,7 +92,7 @@ func (a apiSources) Images(context.Context) ([]string, error) {
 	return out, nil
 }
 
-// Units lists the Squadrons.
+// Units lists the Projects.
 func (a apiSources) Units(context.Context) ([]string, error) {
 	out := []string{}
 	if l := a.layout(); l != nil {
@@ -103,11 +103,11 @@ func (a apiSources) Units(context.Context) ([]string, error) {
 	return out, nil
 }
 
-// makeUnit makes the Squadron an imported application service becomes. The person who asked is on the audit entry.
+// makeUnit makes the Project an imported application service becomes. The person who asked is on the audit entry.
 func (s *Server) makeUnit(_ context.Context, name, display string) error {
 	st := s.Settings
 	if st == nil || !st.Available() {
-		return errors.New("this server does not keep its configuration in the database, so it cannot make a Squadron; make one in the configuration file and bind it")
+		return errors.New("this server does not keep its configuration in the database, so it cannot make a Project; make one in the configuration file and bind it")
 	}
 	if p := settings.UnitNameProblem(name); p != "" {
 		return errors.New(p)
@@ -155,11 +155,11 @@ func (s *Server) cmdbProvider(ctx context.Context, c store.Connection) (inventor
 
 const codeConnectionBudget = 3 * time.Minute
 
-// runCMDBCode answers one operation of a code connection by running its step as a Sortie of its own, the way a form's
+// runCMDBCode answers one operation of a code connection by running its step as a Flight of its own, the way a form's
 // lookup is run, and reading the JSON the step wrote to its options output.
 func (s *Server) runCMDBCode(ctx context.Context, cfg inventory.CodeConfig, op string, payload json.RawMessage) (json.RawMessage, error) {
 	if s.Projects == nil {
-		return nil, errors.New("running code needs the Flights of this server")
+		return nil, errors.New("running code needs the Repositories of this server")
 	}
 	ctx, cancel := context.WithTimeout(ctx, codeConnectionBudget)
 	defer cancel()
@@ -188,7 +188,7 @@ func (s *Server) runCMDBCode(ctx context.Context, cfg inventory.CodeConfig, op s
 				}
 				return json.RawMessage(out), nil
 			}
-			return nil, errors.New("the code connection's step is not in the Sortie it started")
+			return nil, errors.New("the code connection's step is not in the Flight it started")
 		}
 		select {
 		case <-ctx.Done():

@@ -321,7 +321,7 @@ func TestVMPathfinderGoodReleaseHasZeroFailedRequests(t *testing.T) {
 		Bake: 300 * time.Millisecond, Watch: time.Second, Verify: func(_ context.Context, p int) error { return probe(l.lbURL, 1500*time.Millisecond) }})
 	time.Sleep(300 * time.Millisecond)
 	sent, failed := g.finish()
-	t.Logf("MEASURED good Pathfinder 10/50/100: sent %d, failed %d, served %s, reached %d%%", sent, failed, g.served(), rep.Reached)
+	t.Logf("MEASURED good canary 10/50/100: sent %d, failed %d, served %s, reached %d%%", sent, failed, g.served(), rep.Reached)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,13 +358,13 @@ func TestVMPathfinderBadReleaseIsBoundedByItsShareThenZero(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	afterSent, afterFailed := g.sent.Load()-s1, g.failed.Load()-f1
 	sent, failed := g.finish()
-	t.Logf("MEASURED bad Pathfinder (10%% step, then weights back): sent %d, failed %d (%.2f%%); in the 10%% step window: sent %d failed %d (%.1f%%); after the return: sent %d failed %d; reached %d%% returned=%v",
+	t.Logf("MEASURED bad canary (10%% step, then weights back): sent %d, failed %d (%.2f%%); in the 10%% step window: sent %d failed %d (%.1f%%); after the return: sent %d failed %d; reached %d%% returned=%v",
 		sent, failed, 100*float64(failed)/float64(sent), stepSent, stepFailed, 100*float64(stepFailed)/float64(max(stepSent, 1)), afterSent, afterFailed, rep.Reached, rep.Returned)
 	if afterFailed != 0 || afterSent < 200 {
 		t.Fatalf("after the return, %d of %d requests failed", afterFailed, afterSent)
 	}
 	if share := float64(stepFailed) / float64(max(stepSent, 1)); share > 0.15 {
-		t.Fatalf("the failure share in the 10%% step was %.1f%%, above the Pathfinder's share plus slack", share*100)
+		t.Fatalf("the failure share in the 10%% step was %.1f%%, above the canary's share plus slack", share*100)
 	}
 	if failed == 0 {
 		t.Fatal("the bad release was never hit: the test proves nothing")

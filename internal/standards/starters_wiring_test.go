@@ -20,7 +20,7 @@ func TestStarterStepsAreTheServersOwn(t *testing.T) {
 			t.Fatal(id)
 		}
 		path := filepath.Join(lib, "scripts", "inspect-"+id+".sh")
-		want := "#!/bin/sh\n# The script of the check " + id + " of Standing orders, byte for byte (generated; see internal/standards/starters_wiring_test.go).\n" + c.Script
+		want := "#!/bin/sh\n# The script of the check " + id + " of policies, byte for byte (generated; see internal/standards/starters_wiring_test.go).\n" + c.Script
 		if os.Getenv("UPDATE_STARTER_SCRIPTS") != "" {
 			if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
 				t.Fatal(err)
@@ -56,10 +56,10 @@ func TestStarterStepsAreTheServersOwn(t *testing.T) {
 			}
 		}
 		if strings.Contains(text, "scripts/secrets.sh") && !strings.Contains(f, "secret-scan") {
-			t.Errorf("%s still runs the old secret scan beside the Inspection's", f)
+			t.Errorf("%s still runs the old secret scan beside the security scan's", f)
 		}
 	}
 	if seenSecrets < 10 || seenReach != 2 {
-		t.Errorf("the Flight plans with an inspect-secrets step: %d, with inspect-vuln-reach-go: %d", seenSecrets, seenReach)
+		t.Errorf("the pipeline templates with an inspect-secrets step: %d, with inspect-vuln-reach-go: %d", seenSecrets, seenReach)
 	}
 }

@@ -10,41 +10,41 @@ The tests fail when the code has a name this page does not list, or this page li
 does not have. Keep each list in its own section, in that form.
 -->
 
-# Run events and audit trail
+# Run events and audit log {#run-events-and-audit-trail}
 
-This page lists what Launchway records about runs and about people's actions: the Sortie (run) event log,
-the messages of the live stream the web UI listens to, and the Logbook. It is for people who
+This page lists what Launchway records about runs and about people's actions: the Flight (run) event log,
+the messages of the live stream the web UI listens to, and the audit log. It is for people who
 read these records through the API, build tools on them, or review them for evidence.
 
 > **Verified** on 2026-11-19 against commit f717337: a server started with `launchway server` on
-> 127.0.0.1 without sign-in, running the demo Flight (codebase) from `make demo`; a run was started, resumed
-> after a failure and approved, and its event log, the live stream (all Sorties and one Sortie) and the
-> audit trail were read with `curl`; refused calls to an unconfigured webhook and Git hook were made
+> 127.0.0.1 without sign-in, running the demo Repository from `make demo`; a run was started, resumed
+> after a failure and approved, and its event log, the live stream (all Flights and one Flight) and the
+> audit log were read with `curl`; refused calls to an unconfigured webhook and Git hook were made
 > to see their audit entries; then a server with OpenID Connect sign-in (a test provider) recorded
 > `auth.sign_in`, `auth.sign_out`, `token.create`, a refused `token.use`, and allowed, denied and
 > failed `run.*` and `policy.*` entries. **Not verified:** the deployment events (`deploy.*`) and the
 > `deployment` stream message, which need Argo CD; `step.lost`, `step.reused`, `run.cancel_requested` and
 > `step.rejected` were not produced in this session. Their descriptions come from the code.
 >
-> The verification events and the Station (runner) and explain audit actions were added when those features
+> The verification events and the runner and explain audit actions were added when those features
 > were merged; their descriptions come from the code and its tests, and were not produced by a live run.
 
 ## Run events
 
-Every run has an append-only log of events. Nothing changes or deletes an event: a Sortie's state is
+Every run has an append-only log of events. Nothing changes or deletes an event: a Flight's state is
 whatever its events add up to, and every server works it out the same way. Each event has these
 fields:
 
 | Field | Meaning |
 |---|---|
-| `seq` | the event's number, increasing across the whole database (not per Sortie) |
-| `run_id` | the Sortie, such as `run_06gzdc7n5e965qfptm1g` |
+| `seq` | the event's number, increasing across the whole database (not per Flight) |
+| `run_id` | the Flight, such as `run_06gzdc7n5e965qfptm1g` |
 | `type` | one of the types below |
 | `at` | when it was written, in Unix milliseconds |
 | `data` | the payload; each type uses a few of its fields, and leaves the others out |
 
 Each event type came with a database schema version (the **Schema** column). A server understands
-the events of the schemas it knows; it leaves alone a Sortie that has an event it does not know (see
+the events of the schemas it knows; it leaves alone a Flight that has an event it does not know (see
 [database migrations](../development/migrations.md)). An event may also carry `requires`, the
 oldest schema whose servers understand it.
 
@@ -53,29 +53,29 @@ oldest schema whose servers understand it.
 | Type | Schema | Written when | Main fields in `data` |
 |---|---|---|---|
 | `run.created` | 1 | a run is created: by a push, a pull request, a schedule, a webhook, a person, a draft or a re-run | `project`, `number`, `pipeline` (the whole expanded pipeline), `trigger` (`event`, `ref`, `branch`, `tag`, `sha`, `actor`, `message`, `author`, `pull_request`, `pull_request_into`, `inputs`, `schedule`, `scheduled_for`, `webhook`), `source` (`kind` git or dir, `url`, `libraries` with their commits), `draft` (`text`, `hash`, `secrets`) for a draft run, `rerun` (`of`, `of_number`, `from`, and `froms` when it starts from several steps; then the event carries `requires` 24) for a re-run, `pull_request_secrets` for a pull-request run |
-| `run.cancel_requested` | 1 | someone asks to cancel the Sortie, or a newer run supersedes it | `actor`; or `reason` (such as `superseded by run #12`) and `superseded_by` (`run`, `number`) |
+| `run.cancel_requested` | 1 | someone asks to cancel the Flight, or a newer run supersedes it | `actor`; or `reason` (such as `superseded by run #12`) and `superseded_by` (`run`, `number`) |
 | `run.resumed` | 1 | someone resumes a failed or cancelled run | `actor`; `draft_secrets` for a draft run (whether its steps may read secrets from now on) |
 | `run.finished` | 1 | every step has ended | `status`: `succeeded`, `failed` or `canceled` |
-| `run.reviewed` | 32 | an approver acknowledges an Abort (emergency Return to base (rollback)) that needed review (see [Return to base (rollback) after success](../guide/rollback-after-success.md)) | `actor`, `comment` |
+| `run.reviewed` | 32 | an approver acknowledges an emergency rollback (emergency roll back (rollback)) that needed review (see [roll back (rollback) after success](../guide/rollback-after-success.md)) | `actor`, `comment` |
 | `run.trusted` | 38 | a maintainer approved a restricted run (a pull request from an automation account or a fork): "Run with secrets" | `actor`, `comment` |
-| `run.held` | 38 | a limit on concurrent Sorties (or an operator) holds the Sortie back when it is created, or an operator holds it: no step is queued | `queue` (`code`, `reason`, and `manual` for a hold an operator put on), `actor` |
+| `run.held` | 38 | a limit on concurrent Flights (or an operator) holds the Flight back when it is created, or an operator holds it: no step is queued | `queue` (`code`, `reason`, and `manual` for a hold an operator put on), `actor` |
 | `run.admitted` | 38 | a held run may go: its lane is joined and its steps are queued; the time it waited does not count against its timeout | `actor` (set when an operator released or moved it) |
-| `run.bumped` | 38 | an operator moved a held run to the front of the Holding pattern (`reason` `release` when a person's hold was lifted instead) | `actor`, `reason` |
-| `run.lane_waiting` | 24 | a run of a pipeline with a [lane](pipeline.md#lane) arrives while another Sortie holds the lane and waits its turn: no step is queued | `lane` (`name`, `key`, `label`, and `run`, `number` of the run it waits behind) |
-| `run.lane_started` | 24 | the Sortie took a free lane, or the lane was handed to it when the run before it ended (in the same transaction), or it took the lane again on a resume | `lane` (`name`, `key`, `label`) |
-| `run.lane_replaced` | 24 | a newer run took this Sortie's place: a waiting run under `queue: newest`, or the holder and waiting runs under `when_busy: cancel`; followed by `run.cancel_requested` | `lane` (…, and `run`, `number` of the newer run) |
+| `run.bumped` | 38 | an operator moved a held run to the front of the queue (`reason` `release` when a person's hold was lifted instead) | `actor`, `reason` |
+| `run.lane_waiting` | 24 | a run of a pipeline with a [lane](pipeline.md#lane) arrives while another Flight holds the lane and waits its turn: no step is queued | `lane` (`name`, `key`, `label`, and `run`, `number` of the run it waits behind) |
+| `run.lane_started` | 24 | the Flight took a free lane, or the lane was handed to it when the run before it ended (in the same transaction), or it took the lane again on a resume | `lane` (`name`, `key`, `label`) |
+| `run.lane_replaced` | 24 | a newer run took this Flight's place: a waiting run under `queue: newest`, or the holder and waiting runs under `when_busy: cancel`; followed by `run.cancel_requested` | `lane` (…, and `run`, `number` of the newer run) |
 | `run.lane_skipped` | 24 | the lane was busy and says `when_busy: skip`: the run is canceled at once; followed by `run.cancel_requested` | `lane` (…, and `run`, `number` of the holder) |
 
 ### Step events
 
 | Type | Schema | Written when | Main fields in `data` |
 |---|---|---|---|
-| `step.queued` | 1 | a step is ready and waits for a Station; again for each retry, after a lost Station, or when a lease is handed back | `step`, `attempt`, `not_before` (a retry that waits: when a Station may be given it, Unix ms), `reason` (`retry`, `retry in 20s`, `requeued after: ...`, `handed back before it started`); for a deploy or Return to base step `deploy` (`id`, `action` apply or revert) |
-| `step.skipped` | 1 | a step will not run | `step`, `skip_kind` (`condition`: its `when` did not match; `upstream`: a step it needs failed; `not_needed` or `superseded` for deploy and Return to base steps), `reason` |
-| `step.leased` | 1 | a Station takes the step | `step`, `attempt`, `lease`, `runner`, and `inputs`: what the attempt was given apart from secret values (image, container, script, library commit, Airfield (environment) with where each value came from, template parameters, secret references) |
-| `step.started` | 1 | the Station begins running it | `step`, `attempt`, `lease` |
+| `step.queued` | 1 | a step is ready and waits for a runner; again for each retry, after a lost runner, or when a lease is handed back | `step`, `attempt`, `not_before` (a retry that waits: when a runner may be given it, Unix ms), `reason` (`retry`, `retry in 20s`, `requeued after: ...`, `handed back before it started`); for a deploy or roll back step `deploy` (`id`, `action` apply or revert) |
+| `step.skipped` | 1 | a step will not run | `step`, `skip_kind` (`condition`: its `when` did not match; `upstream`: a step it needs failed; `not_needed` or `superseded` for deploy and roll back steps), `reason` |
+| `step.leased` | 1 | a runner takes the step | `step`, `attempt`, `lease`, `runner`, and `inputs`: what the attempt was given apart from secret values (image, container, script, library commit, environment with where each value came from, template parameters, secret references) |
+| `step.started` | 1 | the runner begins running it | `step`, `attempt`, `lease` |
 | `step.finished` | 1 | the attempt ended | `step`, `attempt`, `lease`, `outcome` (`succeeded` or `failed`), `exit_code`, `outputs`, `reason`, `excerpt` (the last lines of output, masked) and `cause` (`exit`, `timeout` or `infrastructure`) when it failed, and `allowed` when its pipeline tolerates the failure (`on_failure: continue`); summaries of what it reported: `tests`, `findings`, `sbom`, `artifacts`, `caches` (for each cache of a step with `cache:`: `name`, `key`, `result` of `hit`, `fallback`, `miss`, `saved` or `not_saved`, `restored`, `bytes`, `scope`, `reason`, `seconds`), and `image` for an image step |
-| `step.lost` | 1 | the Station holding the step stopped answering and its lease expired | `step`, `attempt`, `reason`; it is then queued again, cancelled, or failed after too many tries |
+| `step.lost` | 1 | the runner holding the step stopped answering and its lease expired | `step`, `attempt`, `reason`; it is then queued again, cancelled, or failed after too many tries |
 | `step.canceled` | 1 | the run was cancelled while the step was waiting or running | `step`, `attempt`, `reason`; may carry the same report summaries as `step.finished` |
 | `step.reset` | 1 | a resume makes a failed, cancelled or upstream-skipped step pending again | `step` |
 | `step.reused` | 8 | a re-run does not run the step again, but takes its outcome and outputs from an earlier run | `step`, `outcome` (`succeeded` or `skipped`), `outputs`, `reused` (`run`, `number`, `attempt`, `decided_at`); for an approval also `actor` and `comment` |
@@ -85,33 +85,33 @@ oldest schema whose servers understand it.
 | Type | Schema | Written when | Main fields in `data` |
 |---|---|---|---|
 | `step.waiting` | 4 | an approval step starts waiting for a person | `step`, `attempt`, `deadline` (when it is rejected if nobody decides, Unix milliseconds) |
-| `step.approval_recorded` | 27 | one of several people approves an approval that asks for more than one approval (`approvers.count`, or an Airfield's `min_approvals`); the step goes on waiting until enough have | `step`, `attempt`, `actor`, `comment` |
+| `step.approval_recorded` | 27 | one of several people approves an approval that asks for more than one approval (`approvers.count`, or an environment's `min_approvals`); the step goes on waiting until enough have | `step`, `attempt`, `actor`, `comment` |
 | `step.approved` | 4 | a person approves it; the step succeeds | `step`, `attempt`, `actor`, `comment` |
 | `step.rejected` | 4 | a person rejects it, nobody decides in time, or the deployment it names failed | `step`, `attempt`, `actor` (`launchway` when the server rejected it), `comment`, `reason` (such as `nobody decided within 24h`) |
 
 ### Deployment events
 
-All of these are step events: `step` names the deploy, Return to base or rollout step they belong to,
+All of these are step events: `step` names the deploy, roll back or rollout step they belong to,
 and `deploy` holds the details. None of them holds a credential.
 
 | Type | Schema | Written when | Main fields in `data.deploy` |
 |---|---|---|---|
-| `deploy.waiting_lock` | 11 | a deploy step waits for its Airfield's lock | `environment`, `service`, `holder` (the deployment holding the lock: `deployment`, `run`, `number`, `step`, `version`) |
+| `deploy.waiting_lock` | 11 | a deploy step waits for its environment's lock | `environment`, `service`, `holder` (the deployment holding the lock: `deployment`, `run`, `number`, `step`, `version`) |
 | `deploy.opened` | 11 | a deploy step takes the lock and opens a deployment | `id` (`dep_...`), `environment`, `service`, `target`, `application`, `mode`, `version`, `previous`, `deadline` |
-| `deploy.action_done` | 11 | a launch Station finished an action: commit and sync, or revert | `action` (`apply` or `revert`), `outcome`, `facts` (`repo`, `branch`, `commit`, `changed`, `files`, `revert`, `reverted`, `sync`, `abort`) |
-| `deploy.observing` | 11 | the step waits for what launch Stations observe | `until` (such as `healthy`), `commit`, `deadline` |
+| `deploy.action_done` | 11 | a launch runner finished an action: commit and sync, or revert | `action` (`apply` or `revert`), `outcome`, `facts` (`repo`, `branch`, `commit`, `changed`, `files`, `revert`, `reverted`, `sync`, `abort`) |
+| `deploy.observing` | 11 | the step waits for what launch runners observe | `until` (such as `healthy`), `commit`, `deadline` |
 | `deploy.phase` | 11 | what is observed moved to another phase | `phase`, `detail` |
 | `deploy.closed` | 11 | every step of the deployment is done and the lock is released | `id`, `verdict`: `deployed`, `failed`, `rolled_back`, `rollback_failed` or `abandoned` |
 | `deploy.command` | 14 | someone (or a step) asks for promote, promote-full, abort or retry on a rollout | `command` (`id`, `deployment`, `action`, `actor`, `comment`, `origin`, `expect`) |
-| `deploy.command_withdrawn` | 14 | the command is withdrawn before a launch Station took it | `command` (`id`, `actor`, `detail`) |
-| `deploy.command_taken` | 14 | a launch Station takes the command, until a time | `command` (`id`, `take`, `runner`, `until`); `runner` on the event |
+| `deploy.command_withdrawn` | 14 | the command is withdrawn before a launch runner took it | `command` (`id`, `actor`, `detail`) |
+| `deploy.command_taken` | 14 | a launch runner takes the command, until a time | `command` (`id`, `take`, `runner`, `until`); `runner` on the event |
 | `deploy.command_done` | 14 | the command was applied, was already applied, was not applied, or failed | `command` (`id`, `result`: `applied`, `already_applied`, `not_applied` or `failed`, `detail`) |
 
 ### Policy events
 
 | Type | Schema | Written when | Main fields in `data.policy` |
 |---|---|---|---|
-| `policy.evaluated` | 16 | policies are judged: at the Sortie's start (also on a re-run or resume), before a deploy or rollout step acts, and before an image step that pushes is handed to a Station | `point` (`run`, `deploy` or `image`), `step`, `action`, `environment`, `at`, `verdict` (`pass`, `warn` or `block`), `policies` (each with the policy as judged, its verdict and its `rules`: `rule`, `verdict`, `found`, `want`, `evidence`, `waiver`), `input` (the facts judged), `waivers` (those considered) |
+| `policy.evaluated` | 16 | policies are judged: at the Flight's start (also on a re-run or resume), before a deploy or rollout step acts, and before an image step that pushes is handed to a runner | `point` (`run`, `deploy` or `image`), `step`, `action`, `environment`, `at`, `verdict` (`pass`, `warn` or `block`), `policies` (each with the policy as judged, its verdict and its `rules`: `rule`, `verdict`, `found`, `want`, `evidence`, `waiver`), `input` (the facts judged), `waivers` (those considered) |
 
 ### Verification events
 
@@ -121,7 +121,7 @@ The step's `data.verify` holds the fields below.
 | Type | Schema | Written when | Main fields in `data.verify` |
 |---|---|---|---|
 | `verify.started` | 19 | the verification's window begins | `environment`, `service`, `target`, `deployment`, `version`, `start`, `deadline`, `spec` (what is checked), `params` (as resolved), `baseline` (what it is judged against) |
-| `verify.interval` | 19 | a launch Station read one interval's metrics and logs | `interval`: each metric's readings and the log clusters seen |
+| `verify.interval` | 19 | a launch runner read one interval's metrics and logs | `interval`: each metric's readings and the log clusters seen |
 | `verify.verdict` | 19 | the verification is decided: passed, failed or inconclusive | `verdict` (with the reason for each check), `explanation` (a model's, if one was asked; untrusted text), `pause` (it now waits for a person) |
 | `verify.override` | 19 | a person marked a running or paused verification passed or failed | `outcome` (`passed` or `failed`); the person and the reason are the payload's `actor` and `comment` |
 
@@ -129,16 +129,16 @@ Every interval's data and the verdict are events, so any server derives the same
 log alone.
 
 The decision is written in the same database transaction as what it allows, so it can be
-reproduced from the log alone. `launchway policy run <run-id>` prints a Sortie's decisions; the
+reproduced from the log alone. `launchway policy run <run-id>` prints a Flight's decisions; the
 [policy rules](policy-rules.md) page explains the rules.
 
 ### Reading the event log
 
-`GET /api/v1/runs/{id}/events` returns a Sortie's whole log as a JSON array, oldest first, with no
+`GET /api/v1/runs/{id}/events` returns a Flight's whole log as a JSON array, oldest first, with no
 paging. Anyone who may see the run may read it (see [roles](roles.md)). Before sending it, the
 server takes out what the UI shows elsewhere or what must not leave it:
 
-- `pipeline` is removed from `run.created` (read the Sortie's graph with `GET /api/v1/runs/{id}`);
+- `pipeline` is removed from `run.created` (read the Flight's graph with `GET /api/v1/runs/{id}`);
 - a draft run's `draft.text` is removed, leaving `hash` and `secrets` (the text is at
   `GET /api/v1/runs/{id}/pipeline-file`);
 - `inputs` is removed from `step.leased` (the step view of `GET /api/v1/runs/{id}` has them);
@@ -148,7 +148,7 @@ server takes out what the UI shows elsewhere or what must not leave it:
 curl -s http://127.0.0.1:8080/api/v1/runs/run_06gzdc7n5e965qfptm1g/events
 ```
 
-An excerpt of a real run of the demo Flight (a retry, a failed step, a resume and an approval;
+An excerpt of a real run of the demo Repository (a retry, a failed step, a resume and an approval;
 lines shortened):
 
 ```json
@@ -177,7 +177,7 @@ lines shortened):
 ]
 ```
 
-`seq` has gaps within a run because it counts every Sortie's events. Step output is not in the event
+`seq` has gaps within a run because it counts every Flight's events. Step output is not in the event
 log: read it with `GET /api/v1/runs/{id}/steps/{step}/logs`, or follow it on the live stream.
 
 ## Live stream
@@ -186,16 +186,16 @@ log: read it with `GET /api/v1/runs/{id}/steps/{step}/logs`, or follow it on the
 The web UI uses it to update pages without polling. It needs the same access as the rest of the
 API: a session or an API token when sign-in is on.
 
-- Without parameters it sends `run` messages for every run of the Flights you may see.
-- With `?run=<run-id>` it sends every message about that one Sortie: `run`, `step`, `log` and
-  `deployment`. A Sortie you may not see answers `404`.
+- Without parameters it sends `run` messages for every run of the Repositories you may see.
+- With `?run=<run-id>` it sends every message about that one Flight: `run`, `step`, `log` and
+  `deployment`. A Flight you may not see answers `404`.
 
 The stream starts with a reconnect delay and a comment, sends a `: ping` comment every 15 seconds,
 and one `event:`/`data:` pair per message, the data being JSON:
 
 | Type | Sent when | `data` |
 |---|---|---|
-| `run` | a Sortie or any of its steps changed | the Debrief (run summary), as in `GET /api/v1/runs`: `id`, `project`, `number`, `status`, `event`, `ref`, `branch`, `tag`, `sha`, `actor`, `created_at`, `started_at`, `finished_at`, `steps` (`id` and `status` each), `waiting` (approval steps waiting), and more |
+| `run` | a Flight or any of its steps changed | the test report, as in `GET /api/v1/runs`: `id`, `project`, `number`, `status`, `event`, `ref`, `branch`, `tag`, `sha`, `actor`, `created_at`, `started_at`, `finished_at`, `steps` (`id` and `status` each), `waiting` (approval steps waiting), and more |
 | `step` | a step changed | the step view, as in `step_list` of `GET /api/v1/runs/{id}`: `run_id`, `id`, `status`, `attempt`, `exit_code`, `error`, `outputs`, `excerpt`, `inputs` and the step's definition |
 | `log` | a step wrote output | `step`, `attempt`, `lines` (each `seq`, `at`, `stream` (`stdout`, `stderr` or `system`), `text`, already masked) |
 | `deployment` | a deployment changed | the deployment, as in `GET /api/v1/deployments`: `id`, `run_id`, `step`, `environment`, `service`, `version`, `phase`, `verdict`, and more |
@@ -231,8 +231,8 @@ buffer this path.
 
 Work tracking sends one more event to the [webhooks](../guide/webhooks.md) of a repository: `work_item`. It
 is delivered like every other event: the same headers, the same `X-Launchway-Signature-256` signature
-over the raw body, the same delivery log and redelivery. It is sent for items of that repository's Flight,
-and only to hooks that ask for `work_item` in their events. These are not run events and not Logbook entries; the Logbook has
+over the raw body, the same delivery log and redelivery. It is sent for items of that repository's Repository,
+and only to hooks that ask for `work_item` in their events. These are not run events and not audit log entries; the audit log has
 its own rows for what people change (see the audit actions that start with `work.`).
 
 `action` says what happened, and `work` carries the item and the details:
@@ -256,12 +256,12 @@ its own rows for what people change (see the audit actions that start with `work
 }
 ```
 
-Items of a level above a Flight (a Squadron, a Wing or the Base) have no repository and send no event.
+Items of a level above a Repository (a Project, a Group or the Organization) have no repository and send no event.
 Email is not sent for any of these.
 
-## Audit trail
+## Audit log {#audit-trail}
 
-The Logbook records who did what: every call that changes something, allowed or refused, every
+The audit log records who did what: every call that changes something, allowed or refused, every
 refused API token, every webhook call, and every sign-in and sign-out. Launchway only ever adds to
 it. It never holds pipeline text, secrets, tokens or session IDs: a draft run is recorded with the
 SHA-256 of its text, and a save with its branch and commit.
@@ -276,32 +276,32 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `run.cancel` | `POST /api/v1/runs/{id}/cancel` |
 | `run.resume` | `POST /api/v1/runs/{id}/resume` |
 | `run.rerun` | `POST /api/v1/runs/{id}/rerun`: re-running from a step |
-| `run.keep` | `PUT /api/v1/runs/{id}/keep` (also `launchway history keep`); the detail says whether the Sortie is kept for good |
+| `run.keep` | `PUT /api/v1/runs/{id}/keep` (also `launchway history keep`); the detail says whether the Flight is kept for good |
 | `history.policy.set` | `PUT /api/v1/history/policy` (also `launchway history policy set`); the detail lists what changed: run days, archive, audit days, pruning |
-| `inventory.service.set` | `PUT /api/v1/units/{name}/service`: a Squadron's owner, support group, business application, CMDB id, PCI scope or business unit was set |
-| `inventory.component.set` | `PUT /api/v1/inventory/components/{id}`: a component's CMDB id or the Airfields it may launch to |
-| `inventory.component.assign` | `POST /api/v1/inventory/components/{id}/assign`: a component was put under a Squadron by hand |
-| `inventory.component.unassign` | `POST /api/v1/inventory/components/{id}/unassign`: a component was taken out of a Squadron |
+| `inventory.service.set` | `PUT /api/v1/units/{name}/service`: a Project's owner, support group, business application, CMDB id, PCI scope or business unit was set |
+| `inventory.component.set` | `PUT /api/v1/inventory/components/{id}`: a component's CMDB id or the environments it may launch to |
+| `inventory.component.assign` | `POST /api/v1/inventory/components/{id}/assign`: a component was put under a Project by hand |
+| `inventory.component.unassign` | `POST /api/v1/inventory/components/{id}/unassign`: a component was taken out of a Project |
 | `inventory.rule.add` | `POST /api/v1/inventory/rules`: an assignment rule was added |
 | `inventory.rule.delete` | `DELETE /api/v1/inventory/rules/{id}`: an assignment rule was stopped |
 | `inventory.connection.set` | `PUT /api/v1/inventory/connection`: the provider in charge of the inventory; the detail names the provider, never a credential |
 | `inventory.sync` | `POST /api/v1/inventory/sync`: the inventory was refreshed and the CMDB read; the detail counts services, components and differences |
-| `inventory.import` | `POST /api/v1/inventory/import`: a Squadron was made from an application service in the CMDB |
+| `inventory.import` | `POST /api/v1/inventory/import`: a Project was made from an application service in the CMDB |
 | `inventory.conflict.resolve` | `POST /api/v1/inventory/conflicts/{id}/resolve`: a difference from the CMDB was marked dealt with |
-| `inventory.change.add` | `POST /api/v1/units/{name}/changes`: a change record was tied to a Squadron |
-| `inventory.incident.add` | `POST /api/v1/units/{name}/incidents`: an incident was tied to a Squadron |
+| `inventory.change.add` | `POST /api/v1/units/{name}/changes`: a change record was tied to a Project |
+| `inventory.incident.add` | `POST /api/v1/units/{name}/incidents`: an incident was tied to a Project |
 | `inventory.incident.close` | `POST /api/v1/inventory/incidents/{id}/close`: an incident was closed |
 | `inventory.evidence.export` | `GET /api/v1/units/{name}/evidence`: an evidence pack was made; the detail names it |
-| `run_trigger.create` | `POST /api/v1/projects/{name}/run-triggers`: a Flight now starts a run when another Flight's run or launch ends |
-| `run_trigger.delete` | `DELETE /api/v1/projects/{name}/run-triggers/{trigger}`: a trigger on another Flight's results was removed |
-| `run_trigger.from_graph` | `POST /api/v1/projects/{name}/run-triggers/graph`: result triggers made from what the software graph says the Flight depends on; the detail says how many |
-| `run_trigger.allow` | `POST /api/v1/projects/{name}/run-trigger-allows`: the upstream Flight allowed another to trigger on its results (the detail says whether it may read step outputs) |
-| `project.move` | `POST /api/v1/unit-moves`: a request to move Flights (the answer lists which moved; see `project.moved`) |
-| `unit.create` | `POST /api/v1/units`: a Squadron was made with a name |
-| `project.create_in_unit` | `POST /api/v1/units/{name}/projects`: a Flight was made in a Squadron from a repository |
+| `run_trigger.create` | `POST /api/v1/projects/{name}/run-triggers`: a Repository now starts a run when another Repository's run or launch ends |
+| `run_trigger.delete` | `DELETE /api/v1/projects/{name}/run-triggers/{trigger}`: a trigger on another Repository's results was removed |
+| `run_trigger.from_graph` | `POST /api/v1/projects/{name}/run-triggers/graph`: result triggers made from what the software graph says the Repository depends on; the detail says how many |
+| `run_trigger.allow` | `POST /api/v1/projects/{name}/run-trigger-allows`: the upstream Repository allowed another to trigger on its results (the detail says whether it may read step outputs) |
+| `project.move` | `POST /api/v1/unit-moves`: a request to move Repositories (the answer lists which moved; see `project.moved`) |
+| `unit.create` | `POST /api/v1/units`: a Project was made with a name |
+| `project.create_in_unit` | `POST /api/v1/units/{name}/projects`: a Repository was made in a Project from a repository |
 | `project.move_preview` | `POST /api/v1/unit-moves/preview`: the effects of a move were read (nothing changed) |
-| `project.moved` | One Flight was moved to another Squadron (one entry per Flight; the detail says from and to) |
-| `unit.organize` | `POST /api/v1/unit-organize`: Squadrons were made and Flights filed in them as one change |
+| `project.moved` | One Repository was moved to another Project (one entry per Repository; the detail says from and to) |
+| `unit.organize` | `POST /api/v1/unit-organize`: Projects were made and Repositories filed in them as one change |
 | `unit.organize_undo` | `POST /api/v1/unit-organize/undo`: an organize was undone |
 | `run_trigger.revoke` | `DELETE /api/v1/projects/{name}/run-trigger-allows/{downstream}`: that permission was withdrawn |
 | `event_source.create` | `POST /api/v1/projects/{name}/event-sources`: an incoming event source was made; the signing secret was shown once and is never recorded |
@@ -310,7 +310,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `event_source.delete` | `DELETE /api/v1/projects/{name}/event-sources/{source}`: an event source was removed |
 | `event_source.call` | a call to an event source's address: the user is `event-source:<name>`; a call that cannot prove itself is recorded as denied, and one that did is recorded with what became of it (started, filtered, duplicate...) |
 | `event.replay` | `POST /api/v1/events/{id}/replay`: an event started again by an operator; the target is the event, the detail says what started |
-| `run.queue` | `POST /api/v1/runs/{id}/queue`: run next, hold or release a Sortie that waits in a Holding pattern (the action is in the detail) |
+| `run.queue` | `POST /api/v1/runs/{id}/queue`: run next, hold or release a Flight that waits in a queue (the action is in the detail) |
 | `run.trust` | `POST /api/v1/runs/{id}/trust`: a maintainer approving a restricted run, *Run with secrets* (the comment is in the detail) |
 | `approval.approve` | `POST /api/v1/runs/{id}/steps/{step}/approve` |
 | `approval.reject` | `POST /api/v1/runs/{id}/steps/{step}/reject` |
@@ -319,14 +319,14 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `deployment.promote_full` | `POST /api/v1/runs/{id}/deployments/{dep}/promote-full` |
 | `deployment.abort` | `POST /api/v1/runs/{id}/deployments/{dep}/abort` |
 | `deployment.retry` | `POST /api/v1/runs/{id}/deployments/{dep}/retry` |
-| `deployment.command_outcome` | what a launch Station did with a command it took (promote, promote full, abort, retry), written when it reports, apart from the entry for the request: `ok` for a command that got to the rollout, `failed` for one that did not, with the reason; the user is the Station |
+| `deployment.command_outcome` | what a launch runner did with a command it took (promote, promote full, abort, retry), written when it reports, apart from the entry for the request: `ok` for a command that got to the rollout, `failed` for one that did not, with the reason; the user is the runner |
 | `deployment.rollback` | `POST /api/v1/projects/{name}/rollbacks`: the request, with the reason, and then the run it made |
 | `release.settings` | `PUT /api/v1/projects/{name}/release-settings`: scheme, tag prefix, changelog file and public setting |
 | `release.create` | `POST /api/v1/projects/{name}/releases`: a draft, from which commit or tag |
 | `release.edit` | `PATCH /api/v1/projects/{name}/releases/{version}`: the notes or title of a draft |
 | `release.notes` | `POST /api/v1/projects/{name}/releases/{version}/notes`: the notes written again, with where they came from |
 | `release.delete` | `DELETE /api/v1/projects/{name}/releases/{version}`: a draft deleted |
-| `release.asset.add` | `PUT` or `POST` on a release's assets: a file uploaded or what a Sortie made attached |
+| `release.asset.add` | `PUT` or `POST` on a release's assets: a file uploaded or what a Flight made attached |
 | `release.asset.remove` | `DELETE /api/v1/projects/{name}/releases/{version}/assets/{asset}` |
 | `release.candidate` | `POST /api/v1/projects/{name}/releases/{version}/candidate` |
 | `release.asset.download` | `GET .../releases/{version}/assets/{asset}` and `GET /public/releases/...`: a release file was downloaded (the file and its size; `continued` for a resumed range) |
@@ -336,17 +336,17 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `release.outside_retry` | `POST /api/v1/projects/{name}/releases/{version}/outside/{mirror}/retry`: a failed outside publish made pending again, or a release queued for a mirror that had none |
 | `release.changelog` | `POST /api/v1/projects/{name}/releases/{version}/changelog`: the changelog branch proposed |
 | `release.installation` | `PUT /api/v1/release-installation`: public downloads allowed or forbidden for the installation |
-| `release.gate` | `PUT /api/v1/projects/{name}/release-gates/{airfield}`: what a release must pass to reach an Airfield |
-| `release.clearance` | `POST /api/v1/projects/{name}/releases/{version}/clearances`: who gave clearance for which Airfield, with the comment |
-| `release.promote` | `POST /api/v1/projects/{name}/releases/{version}/promote`: the promotion with its Sortie (run) and image digests; a refusal or an override with its reason is recorded too |
+| `release.gate` | `PUT /api/v1/projects/{name}/release-gates/{airfield}`: what a release must pass to reach an environment |
+| `release.clearance` | `POST /api/v1/projects/{name}/releases/{version}/clearances`: who gave clearance for which environment, with the comment |
+| `release.promote` | `POST /api/v1/projects/{name}/releases/{version}/promote`: the promotion with its Flight (run) and image digests; a refusal or an override with its reason is recorded too |
 | `release.plan` | `POST /api/v1/projects/{name}/releases/{version}/plan`: a promotion written on the calendar |
-| `release.return` | `POST /api/v1/projects/{name}/release-returns`: an Airfield returned to base, with the reason |
-| `release.freeze` | `POST /api/v1/release-freezes`: a freeze, for which Flight and Airfield, with the reason |
+| `release.return` | `POST /api/v1/projects/{name}/release-returns`: an environment rolled back, with the reason |
+| `release.freeze` | `POST /api/v1/release-freezes`: a freeze, for which Repository and environment, with the reason |
 | `release.freeze.cancel` | `POST /api/v1/release-freezes/{id}/cancel` |
 | `release.formation.create` | `POST /api/v1/release-formations`: the releases of a formation, in order |
-| `release.formation.promote` | `POST /api/v1/release-formations/{id}/promote`: a formation promoted to an Airfield |
+| `release.formation.promote` | `POST /api/v1/release-formations/{id}/promote`: a formation promoted to an environment |
 | `release.formation.advance` | `POST /api/v1/release-formations/{id}/advance` |
-| `rollback.review` | `POST /api/v1/runs/{id}/review`: an approver acknowledging an Abort, with the comment |
+| `rollback.review` | `POST /api/v1/runs/{id}/review`: an approver acknowledging an emergency rollback, with the comment |
 | `deployment.withdraw` | `POST /api/v1/runs/{id}/deployments/{dep}/commands/{cmd}/withdraw` |
 | `deployment.inspect` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect` (recorded once every few minutes per person, not at each refresh) |
 | `deployment.manifest` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/manifest` |
@@ -354,12 +354,12 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `deployment.events` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/events` |
 | `deployment.describe` | `GET /api/v1/runs/{id}/deployments/{dep}/inspect/describe` |
 | `access.session_open` | `POST /api/v1/runs/{id}/deployments/{dep}/access/sessions`: the request (the start itself is `access.session_start`) |
-| `access.session_start` | a shell, debug container or port-forward was opened: the session, its kind, the pod, the Airfield, whether it is read-only and recorded, and the reason |
+| `access.session_start` | a shell, debug container or port-forward was opened: the session, its kind, the pod, the environment, whether it is read-only and recorded, and the reason |
 | `access.session_end` | the session ended, whoever ended it: the pod, how long, why it ended, and the recording's key when one was kept |
 | `access.session_close` | `DELETE /api/v1/access/sessions/{sid}`: the person closed their session |
 | `access.recording_read` | `GET /api/v1/access/sessions/{sid}/recording`: an administrator read a recording |
 | `deployment.control` | `POST /api/v1/runs/{id}/deployments/{dep}/inspect/control` (the reason is in the detail) |
-| `deployment.control_outcome` | what the launch Station (runner) did with a control, recorded when it answers (outcome `ok` or `failed`) |
+| `deployment.control_outcome` | what the launch runner did with a control, recorded when it answers (outcome `ok` or `failed`) |
 | `artifact.delete` | `DELETE /api/v1/runs/{id}/artifacts/{artifact}` |
 | `token.create` | `POST /api/v1/tokens` |
 | `service_account.create` | `POST /api/v1/service-accounts` (the detail says the role) |
@@ -374,7 +374,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `config.check_repository` | `POST /api/v1/config/check/repository`: the server contacted (or refused to contact) an address a caller gave; the target is the address without credentials, the detail says whether it was readable or refused |
 | `config.check_signin` | `POST /api/v1/config/check/signin`: the same for an identity provider's address |
 | `config.apply` | `POST /api/v1/config/apply`: several changes made together; the detail says how many changed |
-| `config.import` | `POST /api/v1/config/import` with `apply` (also `launchway config import --apply`); the detail holds the import's ID and the number of changes. The first start's import of the configuration file is recorded as an import, not in the Logbook |
+| `config.import` | `POST /api/v1/config/import` with `apply` (also `launchway config import --apply`); the detail holds the import's ID and the number of changes. The first start's import of the configuration file is recorded as an import, not in the audit log |
 | `step_resources.set_limits` | `PUT /api/v1/step-resources/limits` (also `launchway step-resources set-limits`); the detail holds the limits before and after |
 | `step_resources.set_default` | `PUT /api/v1/step-resources/defaults/{kind}` (also `launchway step-resources set-default`); the detail holds the default before and after |
 | `run_limits.set` | `PUT /api/v1/run-limits` (also `launchway run-limits set`); the detail holds the limits before and after |
@@ -384,17 +384,17 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `state.unlock` | A client released its lock, or a person force-released one (`DELETE /api/v1/projects/{name}/state/{workspace}/lock`, `launchway state unlock`); the detail names the holder and the reason. A delete through the backend protocol is recorded as `state.delete` |
 | `state.lock_released` | A lock whose run had ended was released by the next `LOCK` (Terraform has no lock heartbeat) |
 | `state.rollback` | `POST /api/v1/projects/{name}/state/{workspace}/rollback` (also `launchway state rollback`); the detail says which version was stored again as which, and why |
-| `state.credential` | A Station (runner) asked, under a lease, for the state credential of one workspace; the detail says whether it is read only (pull request and draft runs) |
+| `state.credential` | A runner asked, under a lease, for the state credential of one workspace; the detail says whether it is read only (pull request and draft runs) |
 | `state.denied` | The state backend refused a credential: an invalid, expired or misused state credential, or a token without the role (outcome `denied`) |
-| `config.rerun_failed` | `POST /api/v1/runs/{id}/config-reports/{step}/rerun-failed` (also `launchway configuration rerun-failed`); the target is the new Sortie and the detail names the hosts |
+| `config.rerun_failed` | `POST /api/v1/runs/{id}/config-reports/{step}/rerun-failed` (also `launchway configuration rerun-failed`); the target is the new Flight and the detail names the hosts |
 | `cache.delete` | `DELETE /api/v1/projects/{name}/caches/{id}` and `DELETE /api/v1/projects/{name}/caches?name=` (also `launchway caches delete`); the target is the entry or the cache name and the detail says how much was ended |
-| `standards.settings_set` | `PUT /api/v1/standards/settings` (also `launchway standards set`); the target is the level and scope, the detail says the version saved, and says plainly in capitals when Standing orders were switched off, with the reason |
+| `standards.settings_set` | `PUT /api/v1/standards/settings` (also `launchway standards set`); the target is the level and scope, the detail says the version saved, and says plainly in capitals when policies were switched off, with the reason |
 | `finding.accept` | `POST /api/v1/projects/{name}/findings/{fingerprint}/accept` (also `launchway findings accept` and the MCP tool `accept_finding`); the target is the finding's fingerprint and the detail holds the decision, the end date and the reason |
 | `finding.accept_path` | `POST /api/v1/projects/{name}/findings/accept-path` (also `launchway findings accept --path` and the MCP tool `accept_finding` with `path`); the target is the path glob and the detail says how many findings were decided, the decision, its end date and the reason |
 | `finding.reopen` | `POST /api/v1/projects/{name}/findings/{fingerprint}/reopen` (also `launchway findings reopen`); the target is the finding's fingerprint |
 | `cache_policy.set` | `PUT /api/v1/cache-policy` (also `launchway caches policy set`); the detail holds the policy before and after |
 | `cache_policy.set_project` | `PUT /api/v1/projects/{name}/cache-policy`; the detail holds the policy before and after |
-| `variable.set` | `PUT /api/v1/variables/{name}` (also `launchway variables set`); the target names the level, scope, name and Airfield. The variable's own history (who, old to new, a secret only as its reference) is kept apart from this trail |
+| `variable.set` | `PUT /api/v1/variables/{name}` (also `launchway variables set`); the target names the level, scope, name and environment. The variable's own history (who, old to new, a secret only as its reference) is kept apart from this trail |
 | `variable.delete` | `DELETE /api/v1/variables/{name}` (also `launchway variables delete`) |
 | `variable.lock` | `PUT /api/v1/variables/{name}/lock` (also `launchway variables lock`); the detail is the reason |
 | `variable.unlock` | `DELETE /api/v1/variables/{name}/lock` (also `launchway variables unlock`) |
@@ -403,30 +403,30 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `toggle.create` | A toggle made; the detail is the reason |
 | `toggle.delete` | A toggle removed (it can be restored by reverting the change) |
 | `toggle.evaluate` | A context tried against a toggle; the context is not recorded |
-| `toggle.key_create` | An SDK key made; the target names the Airfield and the detail the kind and name, never the key |
+| `toggle.key_create` | An SDK key made; the target names the environment and the detail the kind and name, never the key |
 | `toggle.key_revoke` | An SDK key revoked |
 | `toggle.key_rotate` | An SDK key rotated; the old one works until its expiry |
 | `toggle.lock` | A shared toggle locked at its level |
 | `toggle.plan` | A toggles file compared with the live state |
 | `toggle.reject` | A waiting change turned down |
 | `toggle.revert` | A change reverted |
-| `toggle.revert_since` | The toggle changes of an Airfield since a time reverted together, as when a Return to base is asked to take them back |
+| `toggle.revert_since` | The toggle changes of an environment since a time reverted together, as when a roll back is asked to take them back |
 | `toggle.safeguards_set` | The safeguards changed at a level; turning one down is recorded with its reason |
 | `toggle.schedule_cancel` | A scheduled change canceled |
 | `toggle.segment_delete` | A segment removed |
 | `toggle.segment_set` | A segment made or replaced |
-| `toggle.set` | A toggle changed in an Airfield (made, or held for approval); the detail is the reason. The toggle's own history holds before and after |
+| `toggle.set` | A toggle changed in an environment (made, or held for approval); the detail is the reason. The toggle's own history holds before and after |
 | `toggle.unlock` | A lock removed |
 | `toggle.update` | A toggle's definition changed |
 | `toggle.withdraw` | A waiting change taken back by the person who asked |
 | `cache_policy.clear_project` | `DELETE /api/v1/projects/{name}/cache-policy` |
-| `registry.push` | a manifest was pushed to the built-in Depot (registry) over `/v2/` (the target is `repository:tag` or `repository@digest`, the detail names the run when a step pushed it); a push refused for lack of the operator role is recorded with outcome `denied` |
+| `registry.push` | a manifest was pushed to the built-in artifacts (registry) over `/v2/` (the target is `repository:tag` or `repository@digest`, the detail names the run when a step pushed it); a push refused for lack of the operator role is recorded with outcome `denied` |
 | `registry.pull` | a pull or read refused over `/v2/` (outcome `denied`); allowed pulls are not recorded one by one |
 | `registry.delete` | an image was deleted (over `/v2/`, the API, the CLI or an MCP tool); the detail says how many manifests went with it (signatures, SBOMs); a refused delete is recorded with outcome `denied` |
 | `registry.untag` | a tag was deleted and the image stays |
-| `registry.retention` | a retention rule deleted images (the actor is the person who ran it, or `retention` for the Patrol (scheduled run)) |
+| `registry.retention` | a retention rule deleted images (the actor is the person who ran it, or `retention` for the schedule (scheduled run)) |
 | `registry.gc` | garbage collection removed blobs; the detail has the counts and bytes |
-| `registry.quota` | a push was refused because the Flight or Wing is over its quota (outcome `denied`) |
+| `registry.quota` | a push was refused because the Repository or Group is over its quota (outcome `denied`) |
 | `registry.gc_run` | `POST /api/v1/registry/gc` (also `launchway registry gc`); the detail says dry run or collection |
 | `registry.policy` | `PUT /api/v1/registry/policy` and `PUT /api/v1/projects/{name}/registry/policy` (also `launchway registry policy set`); the target is the level and its name |
 | `registry.image_delete` | `DELETE /api/v1/projects/{name}/registry/image` (also `launchway registry delete`); the target is `repository@reference` |
@@ -450,15 +450,15 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `outside_host.delete` | `DELETE /api/v1/outside-hosts/{name}` |
 | `outside_host.test` | `POST /api/v1/outside-hosts/{name}/test`: the account the credential is and how many permissions it lacks |
 | `project.outside_webhook` | `POST /api/v1/projects/{name}/outside/webhook` (also `launchway repos outside webhook`): the webhook on the outside host was made again or its secret changed; the detail says which and the state it is in |
-| `project.outside_attach` | `PUT /api/v1/projects/{name}/outside`: a Flight attached to a repository on a connection, or its report switches changed |
+| `project.outside_attach` | `PUT /api/v1/projects/{name}/outside`: a Repository attached to a repository on a connection, or its report switches changed |
 | `project.outside_detach` | `DELETE /api/v1/projects/{name}/outside` |
-| `outside_host.status` | A commit status written to the outside host for a Sortie, by the Sortie (the detail names the status and its state) |
-| `outside_host.release` | A published release made on the outside host of a Flight that keeps its code there (the annotated tag is made there when the release is cut); the detail names the release page or says why it failed |
+| `outside_host.status` | A commit status written to the outside host for a Flight, by the Flight (the detail names the status and its state) |
+| `outside_host.release` | A published release made on the outside host of a Repository that keeps its code there (the annotated tag is made there when the release is cut); the detail names the release page or says why it failed |
 | `outside_host.write_back` | The credential for a Launchway write-back to a repository on an outside host handed to a deploy step (the detail names the mode and branch, never the credential) |
 | `outside_host.auto_merge` | A deploy step's write-back pull request on an outside host had the host's own auto-merge switched on (or the host refused, and the step waits for a person) |
 | `outside_host.pull_request` | A deploy step opened a pull request on an outside host for its write-back |
-| `outside_host.comment` | The summary comment of a pull request written or updated on the outside host, by the Sortie |
-| `webhook.outside` | An outside host's webhook: verified, its Flights polled at once (or a refusal, with the caller's address) |
+| `outside_host.comment` | The summary comment of a pull request written or updated on the outside host, by the Flight |
+| `webhook.outside` | An outside host's webhook: verified, its Repositories polled at once (or a refusal, with the caller's address) |
 | `connection.create` | `POST /api/v1/connections` (also `launchway repos connection add`): a server to import from; the detail says its kind, address and where the credential is read from, never the credential |
 | `signin.test_begin` | `POST /api/v1/signin/test` (the setup guide): an administrator started a test sign-in with an identity provider; the target is the provider's address. Nothing about how people sign in changes |
 | `signin.test_result` | the second window's return from the provider (`GET /auth/signin-test`): the detail says whether the test sign-in worked, who the provider said signed in and which groups it sent; recorded for the administrator who started it |
@@ -469,7 +469,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `repository.file_write` | `PUT /api/v1/repositories/{owner}/{name}/files` (also `launchway repos put-file`): one commit made by the server; the detail names the branch, the path and the commit range |
 | `repository.file_delete` | `DELETE /api/v1/repositories/{owner}/{name}/files` (also `launchway repos delete-file`): one commit made by the server that removes a file; the detail names the branch, the path and the commit range |
 | `repository.files_upload` | `POST /api/v1/repositories/{owner}/{name}/files` (also `launchway repos upload`): several files added in one commit by the server; the detail names the branch, the paths and the commits before and after |
-| `repository.inspect` | `POST /api/v1/repositories/{owner}/{name}/inspections` (also `launchway repos inspect`): an Inspection started by hand; the detail names the Flight (codebase), the Sortie (run) and the commit. A refusal (no Flight watches the repository, Standing orders off, no Station online) is audited with its reason |
+| `repository.inspect` | `POST /api/v1/repositories/{owner}/{name}/inspections` (also `launchway repos inspect`): a security scan started by hand; the detail names the Repository, the Flight (run) and the commit. A refusal (no Repository watches the repository, policies off, no runner online) is audited with its reason |
 | `repository.decisions_export` | `POST /api/v1/repositories/{owner}/{name}/decisions/export` (also `launchway work decisions export`): decision records written to a branch and a pull request opened; the detail names the branch and the number of files |
 | `repository.branch_create` | `POST /api/v1/repositories/{owner}/{name}/branches` (also `launchway repos branches create`): a branch made by the server; the detail names the branch and the commit |
 | `repository.branch_delete` | `DELETE /api/v1/repositories/{owner}/{name}/branches` (also `launchway repos branches delete`): a branch removed; the detail names the branch and the commit it was at, which brings it back |
@@ -492,7 +492,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `flight.badges` | `PUT /api/v1/projects/{name}/badges`; the detail says badges on or off |
 | `hosting.settings` | `PUT /api/v1/hosting-settings`; the detail says the largest snapshot and how many days a deleted repository is kept |
 | `repository.archive` | `GET /api/v1/repositories/{owner}/{name}/download`; the detail says the format, the ref, the commit, the number of files and bytes |
-| `repository.protect_tags` | `PUT /api/v1/repositories/{owner}/{name}/protected-tags`; the detail lists the patterns, who may make, move or delete a tag, and how many Flights are named |
+| `repository.protect_tags` | `PUT /api/v1/repositories/{owner}/{name}/protected-tags`; the detail lists the patterns, who may make, move or delete a tag, and how many Repositories are named |
 | `pull.create` | `POST /api/v1/repositories/{owner}/{name}/pulls`; the detail: pull request #N from a branch into another |
 | `pull.update` | `PATCH /api/v1/repositories/{owner}/{name}/pulls/{number}`; the detail: pull request #N and what changed |
 | `pull.merge` | `POST /api/v1/repositories/{owner}/{name}/pulls/{number}/merge`; the detail: pull request #N, the method, the new commit |
@@ -530,19 +530,19 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `git.push` | A push over HTTP, to `/git/{owner}/{name}.git` or `/{owner}/{name}.git`, or over SSH; the user is the person (or `run <id>`, or `deploy key <name>`), the detail the token's name or `ssh key SHA256:...` and each ref with its old and new commit, the outcome `ok`, `failed` (it lost a race or did not commit) or `denied` (no push rights, or the repository is archived) |
 | `policy.waive` | `POST /api/v1/projects/{name}/waivers`: granting a waiver (also `launchway waivers grant`) |
 | `policy.revoke_waiver` | `POST /api/v1/projects/{name}/waivers/{waiver}/revoke` |
-| `webhook.git` | `POST /api/v1/projects/{name}/git-hook`: a Git host's call that made the Flight poll (`ok`) or could not prove itself (`denied`); ignored events and repeated deliveries are not recorded |
-| `webhook.run` | `POST /api/v1/projects/{name}/webhooks/{trigger}`: a webhook trigger's call that started a Sortie (`ok`), failed, or was refused |
+| `webhook.git` | `POST /api/v1/projects/{name}/git-hook`: a Git host's call that made the Repository poll (`ok`) or could not prove itself (`denied`); ignored events and repeated deliveries are not recorded |
+| `webhook.run` | `POST /api/v1/projects/{name}/webhooks/{trigger}`: a webhook trigger's call that started a Flight (`ok`), failed, or was refused |
 | `step.explain` | `POST /api/v1/runs/{id}/steps/{step}/explain`: asking a model to explain a failed step; the detail names the model |
 | `verification.override` | `POST /api/v1/runs/{id}/steps/{step}/verify/override`: marking a verification passed or failed, with the reason |
 | `runner.join_token.create` | `POST /api/v1/runner-join-tokens`: making a join token (the detail says the pool, the uses and the expiry; the value is never recorded) |
 | `runner.join_token.revoke` | `POST /api/v1/runner-join-tokens/{id}/revoke` |
-| `runner.join` | `POST /api/runner/v2/join`: a Station enrolled with a join token |
-| `runner.rotate` | a Station moved to a new key (`POST /api/runner/v2/rotate`, or `POST /api/v1/runners/{id}/rotate` asking it to) |
-| `runner.revoke` | `POST /api/v1/runners/{id}/revoke`, or an ephemeral Station that left |
-| `runner.refused` | a Station refused a step before running it, because its own `accept:` section does not allow it; the detail says why |
-| `runner.lease_refused` | a Station asked for a lease it does not hold: the logs, results, Cargo (artifacts) or heartbeat of a step taken by another Station |
-| `runner.auth` | a Station's request refused: an unknown, revoked or expired token or identity; the target and detail say which and why |
-| `runner.identity_refused` | a Station with the shared or a pool token said it is an enrolled Station; only that Station, with its own identity, may say so. The request is refused with 403 and the detail names the claimed Station and the path |
+| `runner.join` | `POST /api/runner/v2/join`: a runner enrolled with a join token |
+| `runner.rotate` | a runner moved to a new key (`POST /api/runner/v2/rotate`, or `POST /api/v1/runners/{id}/rotate` asking it to) |
+| `runner.revoke` | `POST /api/v1/runners/{id}/revoke`, or an ephemeral runner that left |
+| `runner.refused` | a runner refused a step before running it, because its own `accept:` section does not allow it; the detail says why |
+| `runner.lease_refused` | a runner asked for a lease it does not hold: the logs, results, artifacts or heartbeat of a step taken by another runner |
+| `runner.auth` | a runner's request refused: an unknown, revoked or expired token or identity; the target and detail say which and why |
+| `runner.identity_refused` | a runner with the shared or a pool token said it is an enrolled runner; only that runner, with its own identity, may say so. The request is refused with 403 and the detail names the claimed runner and the path |
 | `auth.sign_in` | `GET /auth/callback`: a sign-in that succeeded (with the groups the provider gave) or failed (with why) |
 | `auth.sign_out` | `POST /auth/logout`, for a session that existed |
 | `auth.setup_now` | `POST /api/v1/auth/setup-now`: sign-in was asked for on an installation that ran with none; the servers' next start uses built-in accounts |
@@ -605,7 +605,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `work.settings` | `PUT /api/v1/work/settings`: how work is set up at a level, including the agent rules and autonomy policy |
 | `work.inbox_read` | `POST /api/v1/work/inbox/read` |
 | `work.agent_create` | `POST /api/v1/work/agents`: an agent was registered (its token is never recorded) |
-| `work.agent_update` | `PATCH /api/v1/work/agents/{name}`: limits, owner, budgets, class, or the Master switch (kill switch) |
+| `work.agent_update` | `PATCH /api/v1/work/agents/{name}`: limits, owner, budgets, class, or the kill switch |
 | `work.agent_delete` | `DELETE /api/v1/work/agents/{name}` |
 | `work.agent_rotate` | `POST /api/v1/work/agents/{name}/rotate-token` |
 | `work.agent_claim` | `POST /api/v1/work/agent/claim`: an agent took an item on a lease |
@@ -633,15 +633,15 @@ Each entry has these fields:
 | `user` | who: the user name, `git:<host kind>` for a Git hook, `webhook:<trigger>` for a webhook trigger, or empty for a sign-in that failed before anyone was known |
 | `source` | the client's address (behind a reverse proxy, the one the proxy saw: see [Behind a proxy](../guide/access.md#behind-a-reverse-proxy)) |
 | `action` | one of the actions above |
-| `project` | the Flight, or empty |
-| `target` | what was acted on: a Sortie ID, `run/step`, a token's name, a waiver, or a webhook delivery |
+| `project` | the Repository, or empty |
+| `target` | what was acted on: a Flight ID, `run/step`, a token's name, a waiver, or a webhook delivery |
 | `outcome` | `ok`; `denied` when the permission check or the handler refused it with `403`; `failed` when the call was allowed but did not succeed |
 | `token_id`, `token_name` | the API token the request was authenticated with (pushes, API changes, refused uses), so that an alert can tell one automation from another; absent when no token was used. Never the secret |
 | `detail` | a short description, at most 1000 bytes, such as `run #2 of main at fa0b04cb, inputs scan=quick`, or why it was refused or failed |
 
-### Reading the Logbook
+### Reading the audit log {#reading-the-logbook}
 
-Admins of every Flight read the trail on the **Audit trail** page, or with
+Admins of every Repository read the trail on the **Audit log** page, or with
 `GET /api/v1/audit`. Every parameter is optional:
 
 - `user`, `project`, `action`: only entries with exactly this value;
@@ -678,7 +678,7 @@ The trail is kept until you remove old rows from the `audit` table yourself. See
 Every audit entry is also written, right after it is saved to the database, as one JSON line on the
 server's standard output, so a log collector can alert on it (for example on repeated sign-in failures)
 without polling the API. It is on by default; `audit.stdout: false` in the configuration file turns it
-off. The stream carries the same entries as the Logbook, in the same order, and nothing else.
+off. The stream carries the same entries as the audit log, in the same order, and nothing else.
 
 | Field | Meaning |
 |---|---|
@@ -686,9 +686,9 @@ off. The stream carries the same entries as the Logbook, in the same order, and 
 | `kind` | the audit action, for example `auth.local.sign_in` |
 | `actor` | who acted; `system` when nobody did |
 | `actor_kind` | `person`, `runner` or `system` |
-| `organization` | the Wing the entry belongs to (`default`) |
-| `project` | the Flight, or an empty string |
-| `target` | what was acted on: a Sortie, a token name, a repository path |
+| `organization` | the Group the entry belongs to (`default`) |
+| `project` | the Repository, or an empty string |
+| `target` | what was acted on: a Flight, a token name, a repository path |
 | `outcome` | `ok`, `denied` or `failed` |
 | `detail` | a short note |
 | `source_addr` | the client's address |
@@ -706,7 +706,7 @@ names only. Three sample lines:
 
 ## Audit entries of the key operations
 
-These are written to the same audit trail by the keyring, not by an API route, so they have no route in the table above: by the server at start (as user `system`, source `server`) and by `launchway encryption` on the machine that has the root key. They name keys by version and never hold key material.
+These are written to the same audit log by the keyring, not by an API route, so they have no route in the table above: by the server at start (as user `system`, source `server`) and by `launchway encryption` on the machine that has the root key. They name keys by version and never hold key material.
 
 | Action | When |
 |---|---|

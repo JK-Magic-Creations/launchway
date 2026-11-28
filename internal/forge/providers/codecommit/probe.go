@@ -41,7 +41,7 @@ func (p *Provider) Probe(ctx context.Context) (Report, error) {
 			break
 		}
 	}
-	read := Check{Feature: "Choose a repository and run its Sorties", Needs: "codecommit:ListRepositories, codecommit:BatchGetRepositories, codecommit:GetBranch, codecommit:ListBranches, codecommit:GetCommit and codecommit:GitPull on the repositories", OK: r.Repositories > 0}
+	read := Check{Feature: "Choose a repository and run its Flights", Needs: "codecommit:ListRepositories, codecommit:BatchGetRepositories, codecommit:GetBranch, codecommit:ListBranches, codecommit:GetCommit and codecommit:GitPull on the repositories", OK: r.Repositories > 0}
 	if !read.OK {
 		read.Detail = "the credentials reach no repository of this region and the allowed accounts; check the region of the base address, the owners list and the IAM policy"
 	}

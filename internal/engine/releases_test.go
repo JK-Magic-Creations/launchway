@@ -175,10 +175,10 @@ func TestReleaseCarriesTheDigestsOfItsSortie(t *testing.T) {
 	run := createShop(t, e, shopPipeline, 1)
 	sha := fmt.Sprintf("%040d", 1)
 	if _, err := e.CreateRelease(NewRelease{Project: "shop", Version: "1.0.0", SHA: fmt.Sprintf("%040d", 2), RunID: run}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a Sortie of another commit is refused: %v", err)
+		t.Fatalf("a Flight of another commit is refused: %v", err)
 	}
 	if _, err := e.CreateRelease(NewRelease{Project: "other", Version: "1.0.0", SHA: sha, RunID: run}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a Sortie of another project is refused: %v", err)
+		t.Fatalf("a Flight of another project is refused: %v", err)
 	}
 	r, err := e.CreateRelease(NewRelease{Project: "shop", Version: "1.0.0", SHA: sha, RunID: run})
 	if err != nil || r.RunID != run || r.RunNumber != 1 {
@@ -223,7 +223,7 @@ func TestChecklistWindowFreezeAndClearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.SetReleaseGate("shop", "nowhere", rls.Gate{}, "root"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("an unknown Airfield: %v", err)
+		t.Fatalf("an unknown environment: %v", err)
 	}
 	if _, err := e.SetReleaseGate("shop", "prod", rls.Gate{Window: &rls.Window{From: "17:00", To: "09:00"}}, "root"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a bad window: %v", err)
@@ -269,7 +269,7 @@ func TestChecklistWindowFreezeAndClearance(t *testing.T) {
 		}
 	}
 	if ck.Ready || ck.CanOverride {
-		t.Fatalf("the unmet checks and previous Airfield cannot be overridden: %+v", ck)
+		t.Fatalf("the unmet checks and previous environment cannot be overridden: %+v", ck)
 	}
 	// Dev has no gate: only the state, and the freeze of prod does not touch it.
 	ck, _ = e.ReleaseChecklist(pub.ID, "dev")
@@ -372,7 +372,7 @@ func TestFormationsGroupInOrderAndRefuseWhatIsNotPublished(t *testing.T) {
 	if err := e.SetFormationMember(f.ID, a.ID, MemberLaunched, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.SetFormationMember(f.ID, w.ID, MemberFailed, "", "the Sortie failed"); err != nil {
+	if err := e.SetFormationMember(f.ID, w.ID, MemberFailed, "", "the Flight failed"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = e.GetFormation(f.ID)

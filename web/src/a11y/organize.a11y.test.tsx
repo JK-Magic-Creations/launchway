@@ -14,7 +14,7 @@ function Harness() {
   return <main><MoveFlightsBar selection={sel} /><ul>{["shop-api", "shop-web"].map((n) => <li key={n}><FlightCheck selection={sel} name={n} /> {n}</li>)}</ul></main>;
 }
 
-describe.each(["light", "dark"])("moving and organizing Flights, %s theme", (theme) => {
+describe.each(["light", "dark"])("moving and organizing Repositories, %s theme", (theme) => {
   beforeEach(() => { HTMLCanvasElement.prototype.getContext = (() => null) as never; document.documentElement.setAttribute("data-theme", theme); });
   afterEach(() => { document.documentElement.removeAttribute("data-theme"); vi.unstubAllGlobals(); });
   const clean = async (what: string) => {
@@ -38,12 +38,12 @@ describe.each(["light", "dark"])("moving and organizing Flights, %s theme", (the
     const { container } = render(<App />);
     await waitFor(() => screen.getByRole("main"), { timeout: 8000 });
     await screen.findByRole("toolbar", { name: /Selected/ }, { timeout: 8000 });
-    await screen.findByText(/in no (Squadron|unit)/i);
+    await screen.findByText(/in no (Project|unit)/i);
     await waitFor(() => { if (container.querySelector(".loading")) throw new Error("loading"); }, { timeout: 8000 }).catch(() => {});
     await clean("pipelines list");
   }, 20000);
 
-  it("the move dialog: choosing, then the preview with a blocked Flight", async () => {
+  it("the move dialog: choosing, then the preview with a blocked Repository", async () => {
     const r = routeFetch({ "GET /api/v1/units": squadronList(), "POST /api/v1/unit-moves/preview": movePreview() });
     vi.stubGlobal("fetch", vi.fn(r.f));
     render(<Harness />);

@@ -2,7 +2,7 @@
 #
 #   lint: { uses: launchway/node-check }
 template: node-check
-description: "Maneuver: install dependencies and run the lint, format and type checks the package defines"
+description: "Step template: install dependencies and run the lint, format and type checks the package defines"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   node_version: { type: string, default: "22", description: "The Node major version of the image: the node image tag" }

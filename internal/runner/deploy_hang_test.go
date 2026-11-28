@@ -393,7 +393,7 @@ func TestAStationsLeaseLoopIsWatchedAndItsLocksSeeTheDeadline(t *testing.T) {
 			t.Fatalf("Run returned %v", err)
 		}
 	case <-time.After(testlib.Slow(10 * time.Second)):
-		t.Fatalf("the watchdog did not end the Station; goroutines:\n%s", goroutines())
+		t.Fatalf("the watchdog did not end the runner; goroutines:\n%s", goroutines())
 	}
 
 	l := newCtxLock()

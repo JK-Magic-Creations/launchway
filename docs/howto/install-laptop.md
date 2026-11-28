@@ -11,7 +11,7 @@ machinery is built and described in [verifying downloads](../security/verify-dow
 
 | Tool | Version | Why |
 |---|---|---|
-| Git | any recent | to clone, and for the Flights (codebase) Launchway watches |
+| Git | any recent | to clone, and for the Repositories Launchway watches |
 | Go | 1.27 or newer | to build the binary |
 | Node.js | 24 or newer | to build the web UI, which is compiled into the binary |
 | Podman or Docker | any recent | steps run in containers; without either, steps run directly on your machine |
@@ -26,7 +26,7 @@ make all
 ```
 
 `make all` builds the web UI (`web/dist`) and then the binary `bin/launchway`, which contains
-everything: server, Station (runner), command line and UI. Nothing else needs installing.
+everything: server, runner, command line and UI. Nothing else needs installing.
 
 ```sh
 ~/launchway/bin/launchway version
@@ -46,17 +46,17 @@ If `launchway --help` is not found, add `~/.local/bin` to `PATH` in your shell's
 
 - **Run a pipeline locally:** in a repository with `.launchway/pipeline.yaml`, run
   `launchway validate` and `launchway run`.
-- **Run the server with demo Flights:** `make run` in the checkout; see the
+- **Run the server with demo Repositories:** `make run` in the checkout; see the
   [quick start](../start/quick-start.md).
 - **Run the server for your own repositories:** see step 5 of
   [First pipeline in 10 minutes](../tutorials/first-pipeline.md#6-let-a-server-run-it-on-every-commit).
 
 ## Which executor runs the steps
 
-`launchway run` and the built-in Station choose with `executor: auto`: Podman if it is installed,
+`launchway run` and the built-in runner choose with `executor: auto`: Podman if it is installed,
 otherwise Docker, otherwise the host itself. On the host, steps run as your user without any
 container, and `image:` is ignored. Choose explicitly with `launchway run --executor podman` (or
-`docker`, `host`). See [Station configuration](../reference/runner-config.md).
+`docker`, `host`). See [runner configuration](../reference/runner-config.md).
 
 > [!WARNING]
 > With the host executor, a step can do anything your user can. Run only pipelines you trust that way.

@@ -159,13 +159,16 @@ var ExplainedColumns = func() map[string]string {
 // explained is ExplainedColumns as written: a column and the reason.
 var explained = []struct{ column, why string }{
 	// Hashes of random values, or of public content: a fast hash is right for 256 random bits, and nothing can be recovered from it.
+	{"audit.hash", "the SHA-256 of an audit entry and the previous hash (the tamper-evident chain): public content, nothing secret"},
+	{"audit.prev_hash", "the previous audit entry's chain hash: public content, nothing secret"},
+	{"run_archive.bundle_key", "the object-store key of a Flight's archive bundle (a path, not a credential)"},
 	{"graph_nodes.key", "the natural key of a node (a repository path, a package name, an image name): an identifier"},
 	{"graph_overrides.from_key", "a repository path: an identifier"},
 	{"graph_overrides.to_key", "a repository path: an identifier"},
 	{"sessions.id_hash", "SHA-256 of a 256-bit random session id"},
 	{"api_tokens.hash", "SHA-256 of a 256-bit random token"},
-	{"audit.token_id", "the id of the API token a Logbook line was made with (the record naming it), never its value: an identifier"},
-	{"audit.token_name", "the name a person gave the API token a Logbook line was made with: a label, never its value"},
+	{"audit.token_id", "the id of the API token an audit log line was made with (the record naming it), never its value: an identifier"},
+	{"audit.token_name", "the name a person gave the API token an audit log line was made with: a label, never its value"},
 	{"work_agents.token_hash", "SHA-256 of a 160-bit random agent token"},
 	{"work_agents.token_hint", "the last four characters of the agent's token, to tell tokens apart"},
 	{"work_agents.token_at", "when the token was made"},
@@ -191,7 +194,7 @@ var explained = []struct{ column, why string }{
 	{"repo_mirrors.cred_env", "the name of an environment variable"},
 	{"repo_mirrors.cred_file", "a file path"},
 	{"runner_identities.public_key", "a public key; the private half stays on the runner"},
-	{"fleet_hosts.host_key", "a host's public key, pinned so a changed key is refused; the Station's private key is a secret reference"},
+	{"fleet_hosts.host_key", "a host's public key, pinned so a changed key is refused; the runner's private key is a secret reference"},
 	{"runner_identities.join_token", "the join token's id, not the token (whose hash is runner_join_tokens.hash)"},
 	{"findings.secret", "a flag saying a finding is a secret that was found; the secret itself is never stored"},
 

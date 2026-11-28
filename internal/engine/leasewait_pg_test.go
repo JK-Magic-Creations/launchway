@@ -58,7 +58,7 @@ func TestIdleStationIsFoundAmongBusyOnes(t *testing.T) {
 	waitingCount(t, e, busy+1)
 	start := time.Now()
 	create(t, e, wakeStep, Trigger{})
-	j := within(t, idle, 4*time.Second, "the idle Station")
+	j := within(t, idle, 4*time.Second, "the idle runner")
 	t.Logf("found after %s (%s)", time.Since(start), j.StepID)
 }
 
@@ -72,7 +72,7 @@ func TestWakeOfAGoneStationIsPassedOn(t *testing.T) {
 	}
 	e.leases.remove(e, a)
 	if got := wokenOf(e, b); !got[0] {
-		t.Fatal("the wake was lost with the Station that went away")
+		t.Fatal("the wake was lost with the runner that went away")
 	}
 }
 
@@ -82,7 +82,7 @@ func TestPassOnSkipsTheOneThatLooked(t *testing.T) {
 	a := register(e, station("a"))
 	e.leases.foundNothing(e, a, leaseTicket{&wakeHint{Project: "demo", N: 1}, 2}, true)
 	if wokenOf(e, a)[0] {
-		t.Fatal("the Station was asked again at once")
+		t.Fatal("the runner was asked again at once")
 	}
 }
 
@@ -189,7 +189,7 @@ func TestStationsSplitAcrossTwoServers(t *testing.T) {
 		create(t, []*Engine{one, two}[i%2], wakeStep, Trigger{})
 	}
 	for i, g := range gots {
-		within(t, g, 8*time.Second, fmt.Sprintf("Station %d", i))
+		within(t, g, 8*time.Second, fmt.Sprintf("Runner %d", i))
 	}
 	t.Logf("six steps taken in %s", time.Since(start))
 }
@@ -224,7 +224,7 @@ func TestDroppedListenConnectionIsMadeUpFor(t *testing.T) {
 	create(t, one, wakeStep, Trigger{}) // announced while the other server cannot hear
 	time.Sleep(300 * time.Millisecond)
 	proxy.SetDown(false)
-	within(t, got, 20*time.Second, "the Station after the connection came back")
+	within(t, got, 20*time.Second, "the runner after the connection came back")
 }
 
 // A deploy step queued on one server wakes the deploy poll of another.

@@ -3,7 +3,7 @@ package store
 import "strings"
 
 // ImageRepositories lists the image repositories builds have produced (the image name without its tag or digest),
-// each with the Flight that built it first, so that the inventory can list them as components. The images table
+// each with the Repository that built it first, so that the inventory can list them as components. The images table
 // belongs to the run engine and is not yet a Base table; the list is bounded.
 func (i *Inventory) ImageRepositories() (map[string]string, error) {
 	out := map[string]string{}

@@ -15,11 +15,11 @@ import (
 )
 
 const formUsage = `Usage:
-  launchway runs form <Flight> [--ref R] [--pipeline FILE] [-i name=value ...] [--field NAME] [--search TEXT] [--validate] [--json]
+  launchway runs form <Repository> [--ref R] [--pipeline FILE] [-i name=value ...] [--field NAME] [--search TEXT] [--validate] [--json]
       work out the start form for the answers so far: the fields shown, what each holds, the options
       to pick from, what is missing or wrong. --validate runs every check a start would.
   launchway runs form --run <run-id> --step <step> [-i name=value ...]    the same for an input step that waits
-  launchway runs form <Flight> --schema                                   the JSON Schema of the values
+  launchway runs form <Repository> --schema                                   the JSON Schema of the values
   launchway runs answer <run-id> <step> [-i name=value ...] [--json]
       answer an input step that waits (launchway approvals list shows them)
 `
@@ -57,7 +57,7 @@ type formState struct {
 
 func (cl *client) form(args []string) error {
 	fs := flag.NewFlagSet("runs form", flag.ContinueOnError)
-	ref := fs.String("ref", "", "the branch or tag; default the Flight's default branch")
+	ref := fs.String("ref", "", "the branch or tag; default the Repository's default branch")
 	file := fs.String("pipeline", "", "one of the repository's other pipelines")
 	var inputs multi
 	fs.Var(&inputs, "i", "an answer, name=value; once for each input")
@@ -65,7 +65,7 @@ func (cl *client) form(args []string) error {
 	search := fs.String("search", "", "with --field: only options containing this text")
 	validate := fs.Bool("validate", false, "check the answers as a start would")
 	schema := fs.Bool("schema", false, "print the JSON Schema of the values")
-	runID := fs.String("run", "", "instead of a Flight: the Sortie whose waiting input step this is")
+	runID := fs.String("run", "", "instead of a Repository: the Flight whose waiting input step this is")
 	stepID := fs.String("step", "", "with --run: the input step")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, err := parseArgs(fs, args)
@@ -78,7 +78,7 @@ func (cl *client) form(args []string) error {
 	}
 	if *runID != "" {
 		if *stepID == "" || len(pos) != 0 {
-			return usageErr("--run takes --step and no Flight\n\n%s", formUsage)
+			return usageErr("--run takes --step and no Repository\n\n%s", formUsage)
 		}
 		var st formState
 		path := "/api/v1/runs/" + url.PathEscape(*runID) + "/steps/" + url.PathEscape(*stepID) + "/inputs/resolve"
@@ -88,7 +88,7 @@ func (cl *client) form(args []string) error {
 		return cl.print(st, *asJSON, func() { st.write(cl) })
 	}
 	if len(pos) != 1 {
-		return usageErr("say which Flight\n\n%s", formUsage)
+		return usageErr("say which Repository\n\n%s", formUsage)
 	}
 	if *schema {
 		var out map[string]any

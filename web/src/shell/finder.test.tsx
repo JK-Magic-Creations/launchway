@@ -20,7 +20,7 @@ describe("the finder reaches across everything the server lets this person see",
     await userEvent.type(screen.getByRole("combobox"), "pay");
     const run = await screen.findByRole("option", { name: /pay-ledger #412/ });
     expect(run).toHaveAttribute("href", "/runs/run_412");
-    expect(run).toHaveAttribute("data-group", "Sorties");
+    expect(run).toHaveAttribute("data-group", "Flights");
     expect(screen.getAllByRole("option").find((o) => /pay-ledger\s+Payments/.test(o.textContent ?? ""))).toHaveAttribute("data-group", "Pipelines");
     await waitFor(() => expect(asked.some((a) => a.includes("q=pay"))).toBe(true));
   });

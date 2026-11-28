@@ -1,8 +1,8 @@
 package api
 
-// The inventory of Squadrons over HTTP: Squadrons as application services, their components, the allowed-to-deploy
+// The inventory of Projects over HTTP: Projects as application services, their components, the allowed-to-deploy
 // rules, assignment rules and suggestions, the connection to a CMDB, changes and incidents, and the evidence pack
-// (docs/guide/projects.md). The route words are the permanent names (unit for a Squadron); the pages say Squadron.
+// (docs/guide/projects.md). The route words are the permanent names (unit for a Project); the pages say Project.
 
 import (
 	"context"
@@ -49,7 +49,7 @@ func (s *Server) inventoryRoutes() []route {
 	}
 }
 
-// projectOwner says whether the person is the named owner (ATC) of the Squadron.
+// projectOwner says whether the person is the named owner (ATC) of the Project.
 func (s *Server) projectOwner(r *http.Request, project string) bool {
 	id := identityFrom(r)
 	if id == nil || id.User == "" {
@@ -59,12 +59,12 @@ func (s *Server) projectOwner(r *http.Request, project string) bool {
 	return err == nil && strings.EqualFold(svc.Owner, id.User)
 }
 
-// mayEditProject is for administrators and the Squadron's owner.
+// mayEditProject is for administrators and the Project's owner.
 func (s *Server) mayEditProject(r *http.Request, project string) bool {
 	return s.mayManage(r) || s.projectOwner(r, project)
 }
 
-const editWhy = "Only an administrator or the Squadron's owner (its ATC) may change this. Ask one of them."
+const editWhy = "Only an administrator or the Project's owner (its ATC) may change this. Ask one of them."
 
 func (s *Server) unitExists(name string) bool {
 	if s.Settings == nil || !s.Settings.Available() {
@@ -109,11 +109,11 @@ type inventoryRow struct {
 	Running             int    `json:"running"`
 	Health              string `json:"health"` // healthy, failing, running or none
 	Mine                bool   `json:"mine"`
-	LastAt              int64  `json:"last_at"` // when a Flight of it last finished a Sortie
+	LastAt              int64  `json:"last_at"` // when a Repository of it last finished a Flight
 }
 
-// GET /api/v1/inventory: the Squadrons with their application-service facts, the business applications, the
-// connection and what waits for a person (components under no Squadron, differences from the CMDB).
+// GET /api/v1/inventory: the Projects with their application-service facts, the business applications, the
+// connection and what waits for a person (components under no Project, differences from the CMDB).
 func (s *Server) inventoryOverview(w http.ResponseWriter, r *http.Request) {
 	m := s.inventoryManager()
 	if err := s.refreshIfStale(r.Context(), m); err != nil {
@@ -221,14 +221,14 @@ func (s *Server) refreshIfStale(ctx context.Context, m *inventory.Manager) error
 	return err
 }
 
-// ---- one Squadron ----
+// ---- one Project ----
 
-// GET /api/v1/units/{name}/inventory: the Squadron's page: its facts and components, what is launched where (and where
+// GET /api/v1/units/{name}/inventory: the Project's page: its facts and components, what is launched where (and where
 // a component may not launch), Flights in the air, Clearances, changes, incidents and delivery measures.
 func (s *Server) unitInventory(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !s.unitExists(name) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", name))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
 		return
 	}
 	m := s.inventoryManager()
@@ -284,8 +284,8 @@ func (s *Server) unitInventory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// visibleComponents hides the components of Flights the caller may not read. Components that belong to no Flight
-// (an image) show to anyone who sees a Flight of the Squadron, or to an administrator.
+// visibleComponents hides the components of Repositories the caller may not read. Components that belong to no Repository
+// (an image) show to anyone who sees a Repository of the Project, or to an administrator.
 func visibleComponents(all []store.Component, flights map[string]bool, admin bool) []store.Component {
 	out := []store.Component{}
 	for _, c := range all {
@@ -305,7 +305,7 @@ type launchCell struct {
 }
 
 // launchMatrix says, for each component and each environment, what is launched there and whether the component may
-// launch there at all. A component with no rules may launch anywhere; a component that has no Flight of its own shows
+// launch there at all. A component with no rules may launch anywhere; a component that has no Repository of its own shows
 // no versions.
 func (s *Server) launchMatrix(comps []store.Component, mine map[string]bool) ([]string, map[string]map[string]launchCell) {
 	states, _ := s.Engine.EnvironmentStates(func(p string) bool { return mine[p] })
@@ -376,13 +376,13 @@ type serviceIn struct {
 	Organization        *string `json:"organization"`
 }
 
-// PUT /api/v1/units/{name}/service: set the Squadron's application-service facts. What a person sets is theirs: a sync
+// PUT /api/v1/units/{name}/service: set the Project's application-service facts. What a person sets is theirs: a sync
 // from a CMDB reports a difference instead of overwriting it.
 func (s *Server) unitServiceSet(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	setAudit(r, "unit/"+name, "")
 	if !s.unitExists(name) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", name))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
 		return
 	}
 	if !s.mayEditProject(r, name) {
@@ -419,7 +419,7 @@ func (s *Server) unitServiceSet(w http.ResponseWriter, r *http.Request) {
 	}
 	if cur.CMDBID != "" && in.CMDBID != nil {
 		if other := s.serviceBoundTo(m, cur.CMDBID, name); other != "" {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("The application service %s is already the one of the Squadron %s.", cur.CMDBID, other), "next": "A Squadron is one application service; open that Squadron, or use another id."})
+			writeJSON(w, http.StatusConflict, map[string]any{"error": fmt.Sprintf("The application service %s is already the one of the Project %s.", cur.CMDBID, other), "next": "A Project is one application service; open that Project, or use another id."})
 			return
 		}
 	}
@@ -539,7 +539,7 @@ func (s *Server) inventoryComponentSet(w http.ResponseWriter, r *http.Request) {
 	if in.Allowed != nil {
 		for _, e := range *in.Allowed {
 			if !envPattern.MatchString(e) {
-				writeErr(w, http.StatusBadRequest, fmt.Sprintf("%q is not an Airfield name: use lower-case letters, digits and hyphens (* and ? match several).", e))
+				writeErr(w, http.StatusBadRequest, fmt.Sprintf("%q is not an environment name: use lower-case letters, digits and hyphens (* and ? match several).", e))
 				return
 			}
 		}
@@ -571,7 +571,7 @@ func (s *Server) inventoryAssign(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	setAudit(r, "component/"+id, "to "+in.Project)
 	if !s.unitExists(in.Project) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", in.Project))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", in.Project))
 		return
 	}
 	if !s.mayEditProject(r, in.Project) {
@@ -645,7 +645,7 @@ func (s *Server) inventoryRuleAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.unitExists(in.Project) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", in.Project))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", in.Project))
 		return
 	}
 	m := s.inventoryManager()
@@ -688,7 +688,7 @@ type inventoryChangeIn struct {
 	File         bool   `json:"file"`
 }
 
-// POST /api/v1/units/{name}/changes: tie a change record to the Squadron, or (file: true) open one in the CMDB in charge.
+// POST /api/v1/units/{name}/changes: tie a change record to the Project, or (file: true) open one in the CMDB in charge.
 func (s *Server) unitChangeAdd(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	setAudit(r, "unit/"+name, "change")
@@ -697,7 +697,7 @@ func (s *Server) unitChangeAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.unitExists(name) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", name))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
 		return
 	}
 	if !s.mayEditProject(r, name) {
@@ -728,7 +728,7 @@ type inventoryIncidentIn struct {
 	File        bool   `json:"file"`
 }
 
-// POST /api/v1/units/{name}/incidents: tie an incident to the Squadron, its component and the change likely to have
+// POST /api/v1/units/{name}/incidents: tie an incident to the Project, its component and the change likely to have
 // caused it, or (file: true) open one in the CMDB in charge.
 func (s *Server) unitIncidentAdd(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
@@ -738,7 +738,7 @@ func (s *Server) unitIncidentAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.unitExists(name) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", name))
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
 		return
 	}
 	if !s.mayEditProject(r, name) {
@@ -765,7 +765,7 @@ func (s *Server) inventoryIncidentClose(w http.ResponseWriter, r *http.Request) 
 	setAudit(r, "incident/"+id, "")
 	m := s.inventoryManager()
 	if !s.mayManage(r) {
-		// The Squadron's owner may close the incident of their own Squadron.
+		// The Project's owner may close the incident of their own Project.
 		found := false
 		for _, p := range s.ownedProjects(r, m) {
 			ins, _ := m.Store.Incidents(m.Scope, p, 0, 0)

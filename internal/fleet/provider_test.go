@@ -19,14 +19,14 @@ func TestPlanPicksWhatTheEnvironmentSupportsAndRefusesExactly(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 	// Missing permission and no KVM: refused before anything, naming both.
-	bad := &Probe{Permissions: []Permission{{Action: "elasticloadbalancing:RegisterTargets", Detail: "the Station's role lacks it"}}}
+	bad := &Probe{Permissions: []Permission{{Action: "elasticloadbalancing:RegisterTargets", Detail: "the runner's role lacks it"}}}
 	d = Plan(bad, Want{Prefer: StrategyRolling, NeedKVM: true})
 	if d.Strategy != "" || d.Err() == nil || !strings.Contains(d.Err().Error(), "elasticloadbalancing:RegisterTargets") || !strings.Contains(d.Err().Error(), "/dev/kvm") {
 		t.Fatalf("%+v", d)
 	}
 	off := false
 	d = Plan(&Probe{Internet: &off}, Want{NeedInternet: true})
-	if d.Err() == nil || !strings.Contains(d.Err().Error(), "Depot") {
+	if d.Err() == nil || !strings.Contains(d.Err().Error(), "artifacts") {
 		t.Fatalf("%+v", d)
 	}
 }

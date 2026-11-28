@@ -13,8 +13,8 @@ import (
 // SyncResult says what a sync did.
 type SyncResult struct {
 	Provider   string         `json:"provider"`
-	Services   int            `json:"services"`            // application services read that a Squadron is bound to
-	Available  int            `json:"available"`           // application services read that no Squadron is bound to yet
+	Services   int            `json:"services"`            // application services read that a Project is bound to
+	Available  int            `json:"available"`           // application services read that no Project is bound to yet
 	Components int            `json:"components"`          // components read or kept in step
 	Created    int            `json:"created"`             // components made from the CMDB's
 	Pushed     int            `json:"pushed"`              // components Launchway made in the CMDB
@@ -228,7 +228,7 @@ func (m *Manager) pullComponents(ctx context.Context, p Provider, project, servi
 	return nil
 }
 
-// push makes, in the CMDB, the components Launchway has under a bound Squadron and the CMDB lacks. It only adds.
+// push makes, in the CMDB, the components Launchway has under a bound Project and the CMDB lacks. It only adds.
 func (m *Manager) push(ctx context.Context, p Provider, byCMDB map[string]store.Service, res *SyncResult) {
 	all, err := m.Store.Components(m.Scope, "")
 	if err != nil {
@@ -270,7 +270,7 @@ func (m *Manager) push(ctx context.Context, p Provider, byCMDB map[string]store.
 	}
 }
 
-// orderedHome lists a component's Squadrons with its home first.
+// orderedHome lists a component's Projects with its home first.
 func orderedHome(c store.Component) []string {
 	out := []string{}
 	if c.HomeProject != "" {
@@ -284,7 +284,7 @@ func orderedHome(c store.Component) []string {
 	return out
 }
 
-// ImportService makes a Squadron for an application service read from the CMDB and binds it. The Squadron's name is
+// ImportService makes a Project for an application service read from the CMDB and binds it. The Project's name is
 // made from the service's name, or is the one given.
 func (m *Manager) ImportService(ctx context.Context, cmdbID, name string) (string, error) {
 	conn, err := m.Store.Connection(m.Scope)
@@ -309,7 +309,7 @@ func (m *Manager) ImportService(ctx context.Context, cmdbID, name string) (strin
 		name = Slug(rs.Name)
 	}
 	if name == "" {
-		return "", errors.New("give the Squadron a name: the service's name has no letters or digits")
+		return "", errors.New("give the Project a name: the service's name has no letters or digits")
 	}
 	local, err := m.Store.Services(m.Scope)
 	if err != nil {

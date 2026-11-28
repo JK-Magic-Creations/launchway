@@ -66,7 +66,7 @@ func (p *podCostPatcher) Run(ctx context.Context) {
 			_, err := p.client.CoreV1().Pods(p.namespace).Patch(pctx, p.pod, types.MergePatchType, body, metav1.PatchOptions{})
 			cancel()
 			if err != nil {
-				p.log.Warn("could not set the pod's deletion cost; scaling in may remove a busy Station first", "err", err)
+				p.log.Warn("could not set the pod's deletion cost; scaling in may remove a busy runner first", "err", err)
 				select {
 				case <-time.After(15 * time.Second):
 				case <-ctx.Done():

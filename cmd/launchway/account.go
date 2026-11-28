@@ -17,7 +17,7 @@ const accountUsage = `Usage:
   launchway account revoke SESSION_ID             end one of your signed-in browsers (the id is from account sessions)
   launchway account revoke --others               end all the others (from a token: all of them)
   launchway account profile NAME [--json]         a person's public face: name, and what they did lately on repositories you may read
-  launchway squadrons team NAME [--json]          a Squadron's members by role, repositories and Flights
+  launchway squadrons team NAME [--json]          a Project's members by role, repositories and Repositories
 
 Nothing private is in a profile: no address, groups, roles, tokens or sign-in times, and a repository you cannot read
 adds nothing to anyone's activity as you see it.

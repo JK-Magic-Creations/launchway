@@ -17,7 +17,7 @@ export function ConnectionsPage() {
   return (
     <div className="page page-wide">
       <PageHead eyebrow="Settings" title="Connections to Git hosts"
-        sentence="Keep a Flight's code on a Git host you already use. A connection holds a narrow service-account token, only as the name of its secret; every call is audited." />
+        sentence="Keep a Repository's code on a Git host you already use. A connection holds a narrow service-account token, only as the name of its secret; every call is audited." />
       <ErrorBox error={error} />
       {loading && !data && <Loading what="connections" />}
       {data && data.length === 0 && <Empty title="No connection yet">Add one below, then choose a repository on it when you connect a repository.</Empty>}
@@ -54,7 +54,7 @@ function ConnectionRow({ c, onRemoved }: { c: Connection; onRemoved: () => void 
   return (
     <li className="card" aria-label={`Connection ${c.name}`}>
       <h2 className="h-sm">{c.name} <span className="faint">{c.kind}{c.base_url ? ` at ${c.base_url}` : ""}</span></h2>
-      <p className="small">Token read from <code>{c.credential}</code>{c.webhook_secret ? <>; webhook secret from <code>{c.webhook_secret}</code></> : "; no webhook secret yet, so the host cannot call Launchway and Flights are polled"}.
+      <p className="small">Token read from <code>{c.credential}</code>{c.webhook_secret ? <>; webhook secret from <code>{c.webhook_secret}</code></> : "; no webhook secret yet, so the host cannot call Launchway and Repositories are polled"}.
         {c.owners && c.owners.length > 0 ? <> Reaches only the owners {c.owners.join(", ")}.</> : null}</p>
       <div className="cf-row">
         <button type="button" className="btn" disabled={!!busy} onClick={() => run("test", async () => setTest(await outsideApi.test(c.name)))}>
@@ -140,7 +140,7 @@ function AddConnection({ onAdded }: { onAdded: () => void }) {
         <TextInput label="Environment variable that holds the token" required value={cred} onChange={setCred} mono placeholder="ACME_GH_TOKEN"
           help="The name of a variable of the server, never the token itself. Use a service account." />
         <TextInput label="Environment variable that holds the webhook secret" value={hook} onChange={setHook} mono placeholder="ACME_GH_HOOK"
-          help="Optional. Without it Flights are polled." />
+          help="Optional. Without it Repositories are polled." />
         <TextInput label="Owners it may reach" value={owners} onChange={setOwners} mono placeholder="acme, acme-labs" help="Comma separated. Empty: every owner the token reaches." wide />
         {!needAddress && <CheckInput label="A self-managed install" checked={self} onChange={setSelf} help="Give its address below instead of the public service." />}
         {showAddress && <TextInput label="Address of the install" required={needAddress} value={base} onChange={setBase} mono placeholder="https://git.example.com" wide

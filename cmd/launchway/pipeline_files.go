@@ -83,7 +83,7 @@ func cmdPipelines(args []string) error {
 			return err
 		}
 		if len(pos) != 1 {
-			return usageErr("say which Flight: launchway pipelines <flight> [--ref BRANCH] [--json]")
+			return usageErr("say which Repository: launchway pipelines <flight> [--ref BRANCH] [--json]")
 		}
 		c, err := loadCredentials()
 		if err != nil {

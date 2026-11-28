@@ -1,4 +1,4 @@
-# Flights (codebase), pipelines, steps and runs {#projects-pipelines-steps-and-runs}
+# Repositories, pipelines, steps and runs {#projects-pipelines-steps-and-runs}
 
 Four words carry most of Launchway. Once they are clear, the rest follows.
 
@@ -11,10 +11,10 @@ flowchart TB
   S -->|"are done by a"| N["Runner"]
 ```
 
-## Flight {#project}
+## Repository {#project}
 
-A **Flight** is one piece of software, kept in one Git repository. Launchway watches the repository
-for new commits and pull requests. Open a Flight to see its pipeline, its Sorties (runs), and where it is
+A **Repository** is one piece of software, kept in one Git repository. Launchway watches the repository
+for new commits and pull requests. Open a Repository to see its pipeline, its Flights (runs), and where it is
 running. Add one with the [Connect a repository](app:/config/wizard/connect-repository) wizard.
 
 ## Pipeline
@@ -48,16 +48,16 @@ steps have a special kind: they build an image, wait for an approval, or deploy.
 
 ## Run
 
-A **run** is one go through the pipeline, for one commit. Runs are numbered per Flight (#1, #2, and
-so on). A Sortie starts when its pipeline says it should, or when a person starts it. A Sortie survives a
+A **run** is one go through the pipeline, for one commit. Runs are numbered per Repository (#1, #2, and
+so on). A Flight starts when its pipeline says it should, or when a person starts it. A Flight survives a
 server restart, and you can resume it from the step that failed instead of starting over. Watch runs in
 [Activity](app:/activity).
 
-## Station (runner) {#runner}
+## Runner {#runner}
 
-A **Station** is the program that does the work of steps. It asks the server for work, runs each step in
+A **runner** is the program that does the work of steps. It asks the server for work, runs each step in
 a container (or a Kubernetes pod), streams the log back and reports the result. The server has one
-built in, and you can add more on other machines. See [Stations](app:/settings/runners).
+built in, and you can add more on other machines. See [runners](app:/settings/runners).
 
 ## Next
 

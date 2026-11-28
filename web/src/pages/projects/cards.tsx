@@ -155,7 +155,7 @@ export function MetricsCard({ d, days, cf }: { d: Delivery | null; days: number;
           <dt>Time to restore</dt><dd>{hours(d.time_to_restore_median_s)}</dd>
         </dl>
       )}
-      <p className="sh-b faint small">The last {days} days of this Project's Flights.</p>
+      <p className="sh-b faint small">The last {days} days of this Project's repositories.</p>
     </Sheet>
   );
 }

@@ -294,7 +294,7 @@ func TestWebhookTurnsOffAfterSustainedFailureWithANotice(t *testing.T) {
 		audited = audited || a.Action == "webhook.disable" && a.User == "system" && a.Target == "" || a.Action == "webhook.disable"
 	}
 	if !audited {
-		t.Errorf("the automatic turn-off is not in the audit trail")
+		t.Errorf("the automatic turn-off is not in the audit log")
 	}
 	// Turning it on again clears the notice.
 	rcv.code = nil

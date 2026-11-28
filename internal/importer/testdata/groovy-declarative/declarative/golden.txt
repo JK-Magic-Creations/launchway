@@ -169,7 +169,7 @@ steps:
 --- findings
 manual    groovy.library               Jenkinsfile:1 The file uses a shared library (@Library('shared-steps') _), whose code is not in this file -> Copy what the library does into steps or a template (see libraries)
 exact     groovy.pipeline              Jenkinsfile:3 The stages became steps that run one after the other
-different groovy.agent.label           Jenkinsfile:4 The agent label linux && docker is not carried: Launchway chooses the Station by its own configuration -> Name the image the step needs, or use the runner key of the step to pick a Station
+different groovy.agent.label           Jenkinsfile:4 The agent label linux && docker is not carried: Launchway chooses the runner by its own configuration -> Name the image the step needs, or use the runner key of the step to pick a runner
 different groovy.options.timeout       Jenkinsfile:6 The time limit applies to each step of the job, instead of to the whole pipeline or the block it wrapped -> Check the limit is long enough for one step
 different groovy.options.retry         Jenkinsfile:7 The step is retried as a whole, not just the block it wrapped -> Check that running the whole step again is safe
 manual    groovy.options.concurrent    Jenkinsfile:8 Runs that must not overlap are not carried -> Set supersede: true to cancel older runs, or add a lane to make runs take turns
@@ -183,10 +183,10 @@ different groovy.triggers.cron         Jenkinsfile:19 The cron time H 4 * * 1-5 
 manual    groovy.triggers.other        Jenkinsfile:20 The trigger pollSCM is not carried -> Pushes start runs on their own; use a result trigger or a webhook for the rest
 manual    groovy.tools                 Jenkinsfile:22 The tools maven M3 are installations named in the old server's settings -> Choose an image that has them (for example a maven or JDK image) and set it on the step
 exact     groovy.environment           Jenkinsfile:23 Variables carry over as the environment of the steps
-different groovy.credentials           Jenkinsfile:25 The credential registry-login is read by name from a secret store, as the variable REG; no value was copied. If it was a user name and password, the old system also set a _USR and a _PSW variable, which are not set here -> Create the secret (or one for the user name and one for the password) in the Station's store
+different groovy.credentials           Jenkinsfile:25 The credential registry-login is read by name from a secret store, as the variable REG; no value was copied. If it was a user name and password, the old system also set a _USR and a _PSW variable, which are not set here -> Create the secret (or one for the user name and one for the password) in the runner's store
 different groovy.interp                Jenkinsfile:26 The expression ${params.TARGET} was replaced by the shell variable ${LAUNCHWAY_INPUT_TARGET} -> Check the name: Launchway sets LAUNCHWAY_* variables instead of BUILD_NUMBER and BRANCH_NAME
 exact     groovy.stage                 Jenkinsfile:29 The stage became a step that needs the stage before it
-different write.secret                 Jenkinsfile:29 Secret registry-login is read from the Station's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
+different write.secret                 Jenkinsfile:29 Secret registry-login is read from the runner's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
 exact     groovy.agent.docker          Jenkinsfile:30 The docker image became the step's image
 exact     groovy.step.checkout         Jenkinsfile:32 Launchway checks the repository out before the first step
 exact     groovy.step.sh               Jenkinsfile:33 Commands carry over
@@ -198,11 +198,11 @@ exact     groovy.step.dir              Jenkinsfile:38 The directory and the vari
 exact     groovy.step.sh               Jenkinsfile:39 Commands carry over
 exact     groovy.step.dir              Jenkinsfile:41 The directory and the variables wrap the commands inside
 exact     groovy.step.sh               Jenkinsfile:42 Commands carry over
-exact     groovy.step.archive          Jenkinsfile:44 The files became cargo of the step
+exact     groovy.step.archive          Jenkinsfile:44 The files became artifacts of the step
 exact     groovy.step.junit            Jenkinsfile:45 The test results became a tests report of the step
-manual    groovy.step.bat              Jenkinsfile:46 Windows commands cannot run in a Linux container image -> Rewrite the command for sh, or run it on a Station that runs Windows
+manual    groovy.step.bat              Jenkinsfile:46 Windows commands cannot run in a Linux container image -> Rewrite the command for sh, or run it on a runner that runs Windows
 manual    groovy.step.script           Jenkinsfile:47 The block is Groovy code, which is not run here; its text is kept as a comment in the script -> Rewrite it as shell commands
-manual    groovy.step.stash            Jenkinsfile:51 Passing files between stages with stash is not carried -> Keep the files as cargo of the first step (artifacts) and fetch them in the next
+manual    groovy.step.stash            Jenkinsfile:51 Passing files between stages with stash is not carried -> Keep the files as artifacts of the first step and fetch them in the next
 manual    groovy.step.other            Jenkinsfile:52 The step slackSend comes from a plug-in that Launchway does not know -> Replace it with the command it runs, or ask a person to decide
 different groovy.post                  Jenkinsfile:54 The post section became extra steps that run after the stage (upstream: always or failed); results of junit and archiveArtifacts there became reports of the stage's own step -> Check the order and what each extra step needs
 exact     groovy.step.junit            Jenkinsfile:55 The test results became a tests report of the step
@@ -224,8 +224,8 @@ exact     groovy.step.sh               Jenkinsfile:87 Commands carry over
 exact     groovy.stage                 Jenkinsfile:91 The stage became a step that needs the stage before it
 manual    groovy.when.expr             Jenkinsfile:92 The condition `allOf` is program code or a negation, which Launchway does not run, so the step always runs -> Write the test as a when: filter, or inside the script
 different groovy.input                 Jenkinsfile:93 The question became an approval step; submitter and parameters are not carried -> Name the approvers (users or groups) on the approval
-different groovy.credentials           Jenkinsfile:95 The credential deploy-token is read by name from a secret store, as the variable TOKEN; no value was copied. If it was a user name and password, the old system also set a _USR and a _PSW variable, which are not set here -> Create the secret (or one for the user name and one for the password) in the Station's store
-different write.secret                 Jenkinsfile:95 Secret deploy-token is read from the Station's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
+different groovy.credentials           Jenkinsfile:95 The credential deploy-token is read by name from a secret store, as the variable TOKEN; no value was copied. If it was a user name and password, the old system also set a _USR and a _PSW variable, which are not set here -> Create the secret (or one for the user name and one for the password) in the runner's store
+different write.secret                 Jenkinsfile:95 Secret deploy-token is read from the runner's secret store "vault" by name, instead of from the old system's own storage; no value was copied -> Create the secret in the store under this name (names only here; the value is never in these files)
 exact     groovy.step.sh               Jenkinsfile:96 Commands carry over
 exact     groovy.stage                 Jenkinsfile:100 The stage became a step that needs the stage before it
 manual    groovy.when.expr             Jenkinsfile:101 The condition `buildingTag expression` is program code or a negation, which Launchway does not run, so the step always runs -> Write the test as a when: filter, or inside the script

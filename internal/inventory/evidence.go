@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Pack is an evidence pack: what an auditor asks of one Squadron over a period. Each section is a list of JSON values.
+// Pack is an evidence pack: what an auditor asks of one Project over a period. Each section is a list of JSON values.
 type Pack struct {
 	Project     string                       `json:"project"`
 	From        int64                        `json:"from"`

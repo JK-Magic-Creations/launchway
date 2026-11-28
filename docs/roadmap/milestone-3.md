@@ -73,7 +73,7 @@ See and control everything you run, then deliver to it safely.
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Application hierarchy views (app-of-apps and ApplicationSet trees) with status, sync, health, history and actions, ready health checks, and a hosted or your own Argo CD. Launchway reads each application as the deploy engine sees it, shows drift, and lets you act with the same permissions as everything else. Argo CD is first-class, never required. Built: Launchway reads Argo CD applications, rollouts and their analyses through the Kubernetes API with the launch Station's own identity, lists the applications a Station has seen beside the Airfields, and shows the whole object tree of a Launch. Still to come here: hosted or your own Argo CD. The tree of every application, its context, the one-sentence diagnosis and safe control are in Milestone 8, group Argo CD, first class.
+Application hierarchy views (app-of-apps and ApplicationSet trees) with status, sync, health, history and actions, ready health checks, and a hosted or your own Argo CD. Launchway reads each application as the deploy engine sees it, shows drift, and lets you act with the same permissions as everything else. Argo CD is first-class, never required. Built: Launchway reads Argo CD applications, rollouts and their analyses through the Kubernetes API with the launch runner's own identity, lists the applications a runner has seen beside the environments, and shows the whole object tree of a Launch. Still to come here: hosted or your own Argo CD. The tree of every application, its context, the one-sentence diagnosis and safe control are in Milestone 8, group Argo CD, first class.
 
 **Depends on:** GitOps with Argo CD
 
@@ -83,7 +83,7 @@ Application hierarchy views (app-of-apps and ApplicationSet trees) with status, 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Use an Argo CD that Launchway runs for you, or connect one you already have. Both are equal in the interface. Teams that do not use Argo CD can use built-in deploys instead. Each is a served-by choice on the target, with one provider in charge: a second controller on the same namespaces is refused. A hosted controller is installed, upgraded and watched by Launchway; clusters connect outbound through their launch Station and the controller's access is limited to the Airfield's namespaces. Moving between the two is a wizard that adopts each application with a no-change dry run before the target switches.
+Use an Argo CD that Launchway runs for you, or connect one you already have. Both are equal in the interface. Teams that do not use Argo CD can use built-in deploys instead. Each is a served-by choice on the target, with one provider in charge: a second controller on the same namespaces is refused. A hosted controller is installed, upgraded and watched by Launchway; clusters connect outbound through their launch runner and the controller's access is limited to the environment's namespaces. Moving between the two is a wizard that adopts each application with a no-change dry run before the target switches.
 
 **Depends on:** Argo CD in depth
 
@@ -93,7 +93,7 @@ Use an Argo CD that Launchway runs for you, or connect one you already have. Bot
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A pipeline watches a rollout, pauses at gates, promotes or aborts, and shows each step of the rollout as a station. Promote, abort and restart a rollout from the pipeline, and an Abort even after a rollout succeeded.
+A pipeline watches a rollout, pauses at gates, promotes or aborts, and shows each step of the rollout as a station. Promote, abort and restart a rollout from the pipeline, and an emergency rollback even after a rollout succeeded.
 
 **Depends on:** Argo CD in depth.
 
@@ -123,7 +123,7 @@ Send a share of traffic, by client type, to a new version through the Gateway AP
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Ship several services as one ordered, gated release with a promotion view across Airfields. Promotion moves the same digest, never a rebuild, and every step shows who approved it. Built: Formations that group releases of several Flights, checked all or nothing before they start and promoted in the order you write or in dependency order. Still to come: one Clearance, one Overwatch and a return in reverse order for the whole Formation (see One go or no-go, one watch, one way back).
+Ship several services as one ordered, gated release with a promotion view across environments. Promotion moves the same digest, never a rebuild, and every step shows who approved it. Built: Release groups that group releases of several Repositories, checked all or nothing before they start and promoted in the order you write or in dependency order. Still to come: one Clearance, one post-launch watch and a return in reverse order for the whole release group (see One go or no-go, one watch, one way back).
 
 **Depends on:** A single pane of glass
 
@@ -133,7 +133,7 @@ Ship several services as one ordered, gated release with a promotion view across
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Move a version from one Airfield to the next with checks and approvals in between. The matrix shows what runs where, which places are behind, and a button to move a version.
+Move a version from one environment to the next with checks and approvals in between. The matrix shows what runs where, which places are behind, and a button to move a version.
 
 **Depends on:** Releases across services.
 
@@ -153,7 +153,7 @@ Keep watching after release, roll back automatically, and tie incidents to the c
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Let a verification step use AI analysis of metrics and logs to trigger automatic Return to base, off by default and able to require a person for production. Plain threshold checks remain the default, and AI can decide only where you allow it.
+Let a verification step use AI analysis of metrics and logs to trigger automatic roll back, off by default and able to require a person for production. Plain threshold checks remain the default, and AI can decide only where you allow it.
 
 **Depends on:** A built-in model gateway.
 
@@ -163,7 +163,7 @@ Let a verification step use AI analysis of metrics and logs to trigger automatic
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A verify step can call the service it just deployed, over its window, with no monitoring series to set up; a failure says how many requests got which answer. HTTP and TCP checks from the deploy Station, limited to the hosts and namespaces its operator lists; credentials are secret references. gRPC health checks are not built in yet.
+A verify step can call the service it just deployed, over its window, with no monitoring series to set up; a failure says how many requests got which answer. HTTP and TCP checks from the deploy runner, limited to the hosts and namespaces its operator lists; credentials are secret references. gRPC health checks are not built in yet.
 
 **Depends on:** Argo CD in depth.
 
@@ -173,7 +173,7 @@ A verify step can call the service it just deployed, over its window, with no mo
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Several pipelines may write one manifest at once, a tag can sit beside its digest, and a repository Launchway hosts is written with a credential made for that one deployment, directly or by pull request. Not yet: returning to base several deployments at once by pull request.
+Several pipelines may write one manifest at once, a tag can sit beside its digest, and a repository Launchway hosts is written with a credential made for that one deployment, directly or by pull request. Not yet: Rolling back several deployments at once by pull request.
 
 **Depends on:** Argo CD in depth.
 
@@ -183,7 +183,7 @@ Several pipelines may write one manifest at once, a tag can sit beside its diges
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-An approval that waits, a failed Sortie or deployment, a Return to base and a step that waited too long are told to a signed webhook or a chat channel, with a delivery log and retries. Email, per-person muting and a Return to base review on Home are not done yet.
+An approval that waits, a failed Flight or deployment, a roll back and a step that waited too long are told to a signed webhook or a chat channel, with a delivery log and retries. Email, per-person muting and a roll back review on Home are not done yet.
 
 **Depends on:** Argo CD in depth.
 
@@ -193,7 +193,7 @@ An approval that waits, a failed Sortie or deployment, a Return to base and a st
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A parameter's default can follow another parameter, any step kind or list entry of a template can be left out by a parameter, and launchway validate expands templates from a library directory with no server. Defaults derive only for string parameters, from string parameters. The offline command does not know which libraries or Airfields a server allows.
+A parameter's default can follow another parameter, any step kind or list entry of a template can be left out by a parameter, and launchway validate expands templates from a library directory with no server. Defaults derive only for string parameters, from string parameters. The offline command does not know which libraries or environments a server allows.
 
 **Depends on:** Argo CD in depth.
 
@@ -203,7 +203,7 @@ A parameter's default can follow another parameter, any step kind or list entry 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A pipeline names the Airfield; each Airfield chooses, per target, how it is served: through a GitOps controller (single application or parent with children), direct chart installs, plain manifests, a host fleet, an image-based fleet or a function platform; progressive delivery with or without the GitOps controller. None is required. The pipeline never names the machinery, so a platform team can move an Airfield from one way of serving to another without touching any pipeline; existing deploy steps that name Argo CD keep working. Short-lived Airfields for feature branches and pull requests use direct installs by default; long-lived branches and Airfields default to the GitOps path.
+A pipeline names the environment; each environment chooses, per target, how it is served: through a GitOps controller (single application or parent with children), direct chart installs, plain manifests, a host fleet, an image-based fleet or a function platform; progressive delivery with or without the GitOps controller. None is required. The pipeline never names the machinery, so a platform team can move an environment from one way of serving to another without touching any pipeline; existing deploy steps that name Argo CD keep working. Short-lived environments for feature branches and pull requests use direct installs by default; long-lived branches and environments default to the GitOps path.
 
 [Area page](delivery.md)
 
@@ -227,7 +227,7 @@ An application and its values are written as two ordered commits, the values onl
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-From a pipeline's deploy step, see the live object tree: workloads, replica sets with their role, pods, services, routes with weights, configuration and test pods; open any object for status, events, manifest and logs; watch each proof and what test traffic sent and got back. New pods take no real traffic until they pass tests through a preview path; pause, resume, promote, abort, restart and return to base are always at hand, checked against permissions and audited.
+From a pipeline's deploy step, see the live object tree: workloads, replica sets with their role, pods, services, routes with weights, configuration and test pods; open any object for status, events, manifest and logs; watch each proof and what test traffic sent and got back. New pods take no real traffic until they pass tests through a preview path; pause, resume, promote, abort, restart and roll back are always at hand, checked against permissions and audited.
 
 [Area page](delivery.md)
 
@@ -259,7 +259,7 @@ Changes, new copies starting, alerts and health on a single time line, with what
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-The whole resource tree: workloads, pods, containers, services, routes, settings, volumes, jobs and custom resources. Each node has overview, events, manifest with desired against live, and logs. Secrets show by name only. Built for the objects a Launch made: each with status, events and the live manifest, and Secrets by name only (see Drill down into everything a delivery created). Still to come: desired against live for each object, and the same tree for any application, not only a Launch's.
+The whole resource tree: workloads, pods, containers, services, routes, settings, volumes, jobs and custom resources. Each node has overview, events, manifest with desired against live, and logs. Secrets show by name only. Built for the objects a Launch made: each with status, events and the live manifest, and Secrets by name only (see chaos test down into everything a delivery created). Still to come: desired against live for each object, and the same tree for any application, not only a Launch's.
 
 **Depends on:** Why did it fail to deploy
 
@@ -269,7 +269,7 @@ The whole resource tree: workloads, pods, containers, services, routes, settings
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Container logs now and from before the last restart, with search, follow, a time range and jump to the first error. Restarts, exit codes and resource use sit beside the log. Built on the Launch page: any pod or all pods of a role, stable and Pathfinder side by side, follow, the earlier container, search, a time range and download, with redaction before anything leaves the Station. Still to come: jump to the first error, and the same for any application outside a Launch.
+Container logs now and from before the last restart, with search, follow, a time range and jump to the first error. Restarts, exit codes and resource use sit beside the log. Built on the Launch page: any pod or all pods of a role, stable and canary side by side, follow, the earlier container, search, a time range and download, with redaction before anything leaves the runner. Still to come: jump to the first error, and the same for any application outside a Launch.
 
 **Depends on:** Everything deployed
 
@@ -293,7 +293,7 @@ Clusters, virtual machines, machine images, clouds and serverless.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Deploy and return to base without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived Airfields. The deploy is a typed step with a plan, a diff, health checks and a Return to base to the last good release. The launch Station renders the chart or manifests at their digest with the Airfield's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the Depot by digest as the recorded previous state, so a Return to base re-applies the previous set exactly. Nothing is rendered or applied on the server.
+Deploy and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments. The deploy is a typed step with a plan, a diff, health checks and a roll back to the last good release. The launch runner renders the chart or manifests at their digest with the environment's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the artifacts by digest as the recorded previous state, so a roll back re-applies the previous set exactly. Nothing is rendered or applied on the server.
 
 **Depends on:** Container images
 
@@ -303,7 +303,7 @@ Deploy and return to base without Argo CD, from a chart or plain manifests with 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every pull request or branch gets its own short-lived Airfield and address, tested and cleaned up on merge. The pull request page shows the address and the verification result, and when the preview expires. A preview is an Airfield made from a template Airfield the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine.
+Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge. The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine.
 
 **Depends on:** Built-in Helm and Kubernetes deploys
 
@@ -313,7 +313,7 @@ Every pull request or branch gets its own short-lived Airfield and address, test
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Roll a change across virtual machines in batches over SSH, with verification between batches. Hosts appear next to applications on the fleet page, with what runs on each. Built and tested in code: batches of hosts drained from a load balancer, changed, health-checked and admitted, and every touched host returned to its previous release on a failed check. Not yet: the server refuses a Sortie that contains a fleet step, so it runs only from a Station's command line, outside the Airfield lock, the record, Clearance and Standing orders, and the hosts are a file rather than a fleet held in the product.
+Roll a change across virtual machines in batches over SSH, with verification between batches. Hosts appear next to applications on the fleet page, with what runs on each. Built and tested in code: batches of hosts drained from a load balancer, changed, health-checked and admitted, and every touched host returned to its previous release on a failed check. Not yet: the server refuses a Flight that contains a fleet step, so it runs only from a runner's command line, outside the environment lock, the record, Clearance and policies, and the hosts are a file rather than a fleet held in the product.
 
 **Depends on:** Fleets held in the product; Fleet Launches scheduled by the server
 
@@ -323,7 +323,7 @@ Roll a change across virtual machines in batches over SSH, with verification bet
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Bake machine images in a pipeline and roll them through instance groups. Images have contents, scan results and signatures like container images. Each image is boot-tested in a throwaway machine and given a digest over its contents list and disk manifest, with the map from that digest to each region's image identifier on the record. An instance-group Launch writes a new template version and replaces machines in batches Launchway drives, with proofs between batches and never below the floor, or swaps to a second group behind the same balancer. Machines started by scaling during the Launch take the template the Airfield wants. Return to base puts back the previous template and replaces changed machines; retention keeps every image a return may need, in every region.
+Bake machine images in a pipeline and roll them through instance groups. Images have contents, scan results and signatures like container images. Each image is boot-tested in a throwaway machine and given a digest over its contents list and disk manifest, with the map from that digest to each region's image identifier on the record. An instance-group Launch writes a new template version and replaces machines in batches Launchway drives, with proofs between batches and never below the floor, or swaps to a second group behind the same balancer. Machines started by scaling during the Launch take the template the environment wants. Roll back puts back the previous template and replaces changed machines; retention keeps every image a return may need, in every region.
 
 **Depends on:** Packer builds as a first-class step; Cloud instance groups as fleets
 
@@ -333,7 +333,7 @@ Bake machine images in a pipeline and roll them through instance groups. Images 
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Machines that are really images (built on bootc), built, signed, upgraded and returned to base like container images, with host setup done at first boot. Staged upgrades, reboots in batches and a go-back button use the same runway as an application rollout. Built and tested in code, including a test that boots a real image in a throwaway virtual machine: switch by digest, stage, drain, reboot, check, admit, and go back to the previous image with one more reboot. Not yet: the server will not schedule it inside a Sortie, there is no host list or image catalog in the product, nothing records which host booted which digest, the host's own update timer is not handled, and host setup at first boot is still planned.
+Machines that are really images (built on bootc), built, signed, upgraded and rolled back like container images, with host setup done at first boot. Staged upgrades, reboots in batches and a go-back button use the same runway as an application rollout. Built and tested in code, including a test that boots a real image in a throwaway virtual machine: switch by digest, stage, drain, reboot, check, admit, and go back to the previous image with one more reboot. Not yet: the server will not schedule it inside a Flight, there is no host list or image catalog in the product, nothing records which host booted which digest, the host's own update timer is not handled, and host setup at first boot is still planned.
 
 **Depends on:** Machine images with Packer; Fleet Launches scheduled by the server; Which host booted which digest; A host never updates itself behind a Launch
 
@@ -403,7 +403,7 @@ Deploy to the three major clouds with their own features, with no stored cloud k
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The same behavior on the major clouds, on-premises hypervisors, bare metal and sites with no internet. Before acting, Launchway discovers what the Airfield allows (quotas, permissions, network reach, services, approved images and regions) and works inside it. Anything that cannot be done there is said plainly before it is attempted.
+The same behavior on the major clouds, on-premises hypervisors, bare metal and sites with no internet. Before acting, Launchway discovers what the environment allows (quotas, permissions, network reach, services, approved images and regions) and works inside it. Anything that cannot be done there is said plainly before it is attempted.
 
 [Area page](delivery.md)
 
@@ -411,7 +411,7 @@ The same behavior on the major clouds, on-premises hypervisors, bare metal and s
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Roll a fleet in place with pinned host keys, audited commands and draining, and roll image-based hosts by digest with a staged reboot and automatic Return to base on a failed health check. Also boots a new operating-system image in a throwaway virtual machine as a test. The per-host sequence, pinned keys, audited commands, one open-source load balancer, a second group for stepped traffic, and a test that boots an operating-system image in a throwaway virtual machine are built and tested. They run today from the command line on a Station (launchway fleet run); the server does not schedule them inside a Sortie yet.
+Roll a fleet in place with pinned host keys, audited commands and draining, and roll image-based hosts by digest with a staged reboot and automatic roll back on a failed health check. Also boots a new operating-system image in a throwaway virtual machine as a test. The per-host sequence, pinned keys, audited commands, one open-source load balancer, a second group for stepped traffic, and a test that boots an operating-system image in a throwaway virtual machine are built and tested. They run today from the command line on a runner (launchway fleet run); the server does not schedule them inside a Flight yet.
 
 **Depends on:** Fleets held in the product; Fleet Launches scheduled by the server
 
@@ -421,7 +421,7 @@ Roll a fleet in place with pinned host keys, audited commands and draining, and 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Push a program to servers you own with one command and nothing to run, using the same per-host sequence, and keep a signed record that becomes Launch records when a server exists. Host keys are shown for you to confirm and then pinned. Once a server is set, even the single-server shape, the same command becomes a Sortie: the hosts become a fleet held in the product and the lock, Standing orders and Clearance apply.
+Push a program to servers you own with one command and nothing to run, using the same per-host sequence, and keep a signed record that becomes Launch records when a server exists. Host keys are shown for you to confirm and then pinned. Once a server is set, even the single-server shape, the same command becomes a Flight: the hosts become a fleet held in the product and the lock, policies and Clearance apply.
 
 **Depends on:** Fleets held in the product
 
@@ -441,7 +441,7 @@ Launch a container to a fleet of plain hosts, pinned by digest and run as a serv
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launchway pins each image-based host to a digest and turns off, or checks, the host's own update timer, so a host changes only when a Launch says so and a Return to base is never undone. Enrollment checks the timer and reports a host that would update itself as a finding. Pinning by digest makes the host's own upgrade command do nothing. A Standing order can require it for an Airfield.
+Launchway pins each image-based host to a digest and turns off, or checks, the host's own update timer, so a host changes only when a Launch says so and a roll back is never undone. Enrollment checks the timer and reports a host that would update itself as a finding. Pinning by digest makes the host's own upgrade command do nothing. A policy can require it for an environment.
 
 **Depends on:** Which host booted which digest.
 
@@ -451,7 +451,7 @@ Launchway pins each image-based host to a digest and turns off, or checks, the h
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Boot a newly built operating-system image in a throwaway virtual machine inside a Sortie, check that its services come up, and use the result as a Preflight check before the image can fly. The boot test exists in code as a test of the fleet package; this makes it a step with a Debrief, run on a Ramp whose Stations can start virtual machines.
+Boot a newly built operating-system image in a throwaway virtual machine inside a Flight, check that its services come up, and use the result as a checks check before the image can fly. The boot test exists in code as a test of the fleet package; this makes it a step with a test report, run on a runner pool whose runners can start virtual machines.
 
 [Area page](delivery.md)
 
@@ -459,7 +459,7 @@ Boot a newly built operating-system image in a throwaway virtual machine inside 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Applications that ride on image-based hosts are pinned by digest: baked into the image, pulled with it before the reboot, or launched on their own as containers, never left on a moving tag. The release of an image-based host lists the image digest and every application digest it carries. Launching the image and an application together is a Formation.
+Applications that ride on image-based hosts are pinned by digest: baked into the image, pulled with it before the reboot, or launched on their own as containers, never left on a moving tag. The release of an image-based host lists the image digest and every application digest it carries. Launching the image and an application together is a release group.
 
 **Depends on:** Image-based hosts; Containers on a host, by digest.
 
@@ -479,7 +479,7 @@ Before an image Launch, Launchway says what going back will not undo: data that 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An Airfield can hold several clusters, and one Launch reaches them in waves with one record, one lock and one Return to base. Each cluster is a target served by its own launch Station. The first wave is a single cluster or a share of clusters; the rest follow only when its verdict passes. Overwatch judges each cluster and the whole. A Return to base returns every cluster the Launch touched. Today an Airfield has one target, a rollout on another target is refused, and several clusters mean several Airfields.
+An environment can hold several clusters, and one Launch reaches them in waves with one record, one lock and one roll back. Each cluster is a target served by its own launch runner. The first wave is a single cluster or a share of clusters; the rest follow only when its verdict passes. Post-launch watch judges each cluster and the whole. A roll back returns every cluster the Launch touched. Today an environment has one target, a rollout on another target is refused, and several clusters mean several environments.
 
 **Depends on:** Delivery by choice
 
@@ -489,7 +489,7 @@ An Airfield can hold several clusters, and one Launch reaches them in waves with
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A fleet is a named set of hosts inside an Airfield, kept in the database with its groups, labels, pinned keys, load balancer and floor, and changed from every way in. The web interface, the HTTP API, the command line, the agent endpoint and Terraform all read and write the same fleet; a parity test keeps them equal. On a protected Airfield, adding or removing a host is a change that needs Clearance. The store already exists in code with no caller; this wires it.
+A fleet is a named set of hosts inside an environment, kept in the database with its groups, labels, pinned keys, load balancer and floor, and changed from every way in. The web interface, the HTTP API, the command line, the agent endpoint and Terraform all read and write the same fleet; a parity test keeps them equal. On a protected environment, adding or removing a host is a change that needs Clearance. The store already exists in code with no caller; this wires it.
 
 [Area page](delivery.md)
 
@@ -497,7 +497,7 @@ A fleet is a named set of hosts inside an Airfield, kept in the database with it
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Add hosts to a fleet by picking them from a hypervisor, a public cloud, the outputs of an infrastructure stack or an existing inventory file, instead of typing them. The source is read by a Station inside the network, so no platform credential reaches the server. Each host's public key is fetched and shown for you to confirm before it is pinned. A source can keep the fleet in step, with additions and removals proposed for review rather than applied silently.
+Add hosts to a fleet by picking them from a hypervisor, a public cloud, the outputs of an infrastructure stack or an existing inventory file, instead of typing them. The source is read by a runner inside the network, so no platform credential reaches the server. Each host's public key is fetched and shown for you to confirm before it is pinned. A source can keep the fleet in step, with additions and removals proposed for review rather than applied silently.
 
 **Depends on:** Fleets held in the product.
 
@@ -507,7 +507,7 @@ Add hosts to a fleet by picking them from a hypervisor, a public cloud, the outp
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A host joins a fleet by running one command with a one-time code; it appears as waiting until a person with the right role admits it. The code is single-use, short-lived and bound to one fleet. Enrollment gives the host its own identity, never a shared key. On a protected Airfield admitting a host needs Clearance.
+A host joins a fleet by running one command with a one-time code; it appears as waiting until a person with the right role admits it. The code is single-use, short-lived and bound to one fleet. Enrollment gives the host its own identity, never a shared key. On a protected environment admitting a host needs Clearance.
 
 **Depends on:** A host agent that pulls its work.
 
@@ -517,7 +517,7 @@ A host joins a fleet by running one command with a one-time code; it appears as 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-For hosts behind a firewall or often offline, a small agent on the host connects outward, takes the Launch meant for it, performs only the host actions on its allow-list, and reports back. Proposed as the Station program running in a host mode, so enrollment, identity, updates and the step contract are the ones Stations already have. Reach is a choice per fleet: pushed by a launch Station over SSH, or pulled by the host agent. A host that was away takes the release its Airfield currently wants when it returns.
+For hosts behind a firewall or often offline, a small agent on the host connects outward, takes the Launch meant for it, performs only the host actions on its allow-list, and reports back. Proposed as the runner program running in a host mode, so enrollment, identity, updates and the step contract are the ones runners already have. Reach is a choice per fleet: pushed by a launch runner over SSH, or pulled by the host agent. A host that was away takes the release its environment currently wants when it returns.
 
 **Depends on:** Fleets held in the product.
 
@@ -527,7 +527,7 @@ For hosts behind a firewall or often offline, a small agent on the host connects
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launch an operating-system package from the Depot to a fleet, identified by version and checksum, with the previous version kept for the way back. Launchway says plainly when a package's own scripts make the way back unclean, and the Launch page shows the package manager's output per host.
+Launch an operating-system package from the artifacts to a fleet, identified by version and checksum, with the previous version kept for the way back. Launchway says plainly when a package's own scripts make the way back unclean, and the Launch page shows the package manager's output per host.
 
 **Depends on:** Fleet Launches scheduled by the server.
 
@@ -549,7 +549,7 @@ Reviewed plans, applies that run only the reviewed plan, state kept and locked i
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Terraform and OpenTofu state is stored, versioned, encrypted and locked inside Launchway, with access rules. The HTTP backend with locks, 50 sealed versions with who, when and which run, Return to base, and run-scoped credentials; the API, command line and MCP server show no value. Not yet: diff between versions, import wizard, the S3 way, per-environment mapping.
+Terraform and OpenTofu state is stored, versioned, encrypted and locked inside Launchway, with access rules. The HTTP backend with locks, 50 sealed versions with who, when and which run, roll back, and run-scoped credentials; the API, command line and MCP server show no value. Not yet: diff between versions, import wizard, the S3 way, per-environment mapping.
 
 **Depends on:** Terraform and OpenTofu.
 
@@ -575,7 +575,7 @@ A real step with per-node results where Chef reports them, check mode before app
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Run image builds with their results, logs and Cargo attached to the Sortie. Output images go to the Depot or the image store with provenance.
+Run image builds with their results, logs and artifacts attached to the Flight. Output images go to the artifacts or the image store with provenance.
 
 [Area page](delivery.md)
 
@@ -591,7 +591,7 @@ Scan a running system read-only, understand its configuration, generate the play
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A guided path from a conventionally installed server to an image-based one that is built, tested and returned to base like a container image. Needs the adopt step first.
+A guided path from a conventionally installed server to an image-based one that is built, tested and rolled back like a container image. Needs the adopt step first.
 
 [Area page](delivery.md)
 
@@ -607,7 +607,7 @@ Ansible run reports, plan reports and a built-in state backend for OpenTofu, wit
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Rules read what an infrastructure plan destroys, replaces or makes public and what it will cost, and the Clearance card shows the plan and its cost. Typed plan facts are recorded by the plan step; the estimated monthly cost comes from the cost capability (a connected source or an estimate step, one in charge); a missing estimate is cannot tell, never pass; the same judging covers database statement facts from Preflight. The reviewed digest is still the only thing applied.
+Rules read what an infrastructure plan destroys, replaces or makes public and what it will cost, and the Clearance card shows the plan and its cost. Typed plan facts are recorded by the plan step; the estimated monthly cost comes from the cost capability (a connected source or an estimate step, one in charge); a missing estimate is cannot tell, never pass; the same judging covers database statement facts from checks. The reviewed digest is still the only thing applied.
 
 **Depends on:** A configuration change is a plan
 
@@ -617,7 +617,7 @@ Rules read what an infrastructure plan destroys, replaces or makes public and wh
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An infrastructure stack is a kind of target in an Airfield, with its own variables, state, lock and drift in every Airfield it is placed in. One stack in code becomes one instance per Airfield (dev, staging, prod), which is what other tools call a workspace. Standing orders, Holds and Clearances that guard the Airfield guard the stack. A Patrol runs a refresh-only plan for every instance and shows drift on the Airfield page as a finding; Converge now is an ordinary stack Launch of the current commit under the same Clearance, and Take into code opens a pull request that writes the change into the stack. Outputs become typed values for later steps and a source of hosts for fleets. Return to base plans the last good commit and applies it, never held by a lock, a Hold or a Clearance; a plan that would destroy or replace a resource holding data asks the person to tick each one.
+An infrastructure stack is a kind of target in an environment, with its own variables, state, lock and drift in every environment it is placed in. One stack in code becomes one instance per environment (dev, staging, prod), which is what other tools call a workspace. Policies, Holds and Clearances that guard the environment guard the stack. A schedule runs a refresh-only plan for every instance and shows drift on the environment page as a finding; Converge now is an ordinary stack Launch of the current commit under the same Clearance, and Take into code opens a pull request that writes the change into the stack. Outputs become typed values for later steps and a source of hosts for fleets. Roll back plans the last good commit and applies it, never held by a lock, a Hold or a Clearance; a plan that would destroy or replace a resource holding data asks the person to tick each one.
 
 **Depends on:** Terraform and OpenTofu; State and locking built in; Drift and converge now
 
@@ -627,9 +627,9 @@ An infrastructure stack is a kind of target in an Airfield, with its own variabl
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A plan is stored as Cargo by digest with a masked difference, typed plan facts and an estimated cost change; the Go is given on that digest and the apply refuses anything else. The plan step runs on a Station with a short-lived cloud identity and stores the plan, encrypted, in the Depot. Beside it: a readable difference with sensitive values shown as changed and hidden, and typed facts (resources added, changed, replaced and destroyed by kind, anything newly reachable from the internet, estimated monthly cost before and after, labeled as an estimate). The facts are judged by Standing orders at Preflight. The Clearance card shows destroyed and replaced resources first. The apply fetches the plan by digest and refuses if the digest, the state version it was made from, the commit or the inputs differ from what was cleared.
+A plan is stored as artifacts by digest with a masked difference, typed plan facts and an estimated cost change; the approval is given on that digest and the apply refuses anything else. The plan step runs on a runner with a short-lived cloud identity and stores the plan, encrypted, in the artifacts. Beside it: a readable difference with sensitive values shown as changed and hidden, and typed facts (resources added, changed, replaced and destroyed by kind, anything newly reachable from the internet, estimated monthly cost before and after, labeled as an estimate). The facts are judged by policies at checks. The Clearance card shows destroyed and replaced resources first. The apply fetches the plan by digest and refuses if the digest, the state version it was made from, the commit or the inputs differ from what was cleared.
 
-**Depends on:** A configuration change is a plan; Infrastructure stacks as Airfield targets
+**Depends on:** A configuration change is a plan; Infrastructure stacks as environment targets
 
 [Area page](config-as-code.md)
 
@@ -637,7 +637,7 @@ A plan is stored as Cargo by digest with a masked difference, typed plan facts a
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Compare any two versions of a stack's state with sensitive values masked, and choose per stack whether state is served built in or by your own backend. State stays stored, versioned, encrypted and locked inside Launchway with who, when and which Sortie made each version. The difference between two versions lists resources and attributes added, changed and removed, never a raw value marked sensitive. A stack may instead be served by a connected backend, one provider in charge and shown as served by; Launchway still records plans and applies, and shows versions where the backend lets it read them.
+Compare any two versions of a stack's state with sensitive values masked, and choose per stack whether state is served built in or by your own backend. State stays stored, versioned, encrypted and locked inside Launchway with who, when and which Flight made each version. The difference between two versions lists resources and attributes added, changed and removed, never a raw value marked sensitive. A stack may instead be served by a connected backend, one provider in charge and shown as served by; Launchway still records plans and applies, and shows versions where the backend lets it read them.
 
 **Depends on:** State and locking built in
 
@@ -645,13 +645,13 @@ Compare any two versions of a stack's state with sensitive values masked, and ch
 
 ### Runtime configuration {#g-runtime-configuration}
 
-Settings, keys and toggles managed together, per zone and Airfield.
+Settings, keys and toggles managed together, per zone and environment.
 
 #### Feature toggles {#feature-toggles}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A built-in toggle service that applications and agents read through the OpenFeature standard, per Airfield, with percentages and rules. It speaks an open protocol, so existing applications can read it with no Launchway library. How toggles join the zero-downtime model is in Milestone 8.
+A built-in toggle service that applications and agents read through the OpenFeature standard, per environment, with percentages and rules. It speaks an open protocol, so existing applications can read it with no Launchway library. How toggles join the zero-downtime model is in Milestone 8.
 
 [Area page](platform-services.md)
 
@@ -659,7 +659,7 @@ A built-in toggle service that applications and agents read through the OpenFeat
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Manage settings and secrets together per zone and Airfield, for virtual machines and Kubernetes alike. A zone is a named place and failure domain such as a region or a cluster. The nearest owner wins unless a higher level has enforced the value.
+Manage settings and secrets together per zone and environment, for virtual machines and Kubernetes alike. A zone is a named place and failure domain such as a region or a cluster. The nearest owner wins unless a higher level has enforced the value.
 
 [Area page](traffic.md)
 
@@ -687,9 +687,9 @@ Preview, policy check, approval where required, applied and audited, with an und
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Read secrets from more external stores, such as the cloud providers’ own secret services. Vault, OpenBao, files and the Airfield already work. The store stays authoritative and values never reach the control plane. The cloud secret services are reached with the step's short-lived identity and must pass the same conformance suite as every backend.
+Read secrets from more external stores, such as the cloud providers’ own secret services. Vault, OpenBao, files and the environment already work. The store stays authoritative and values never reach the control plane. The cloud secret services are reached with the step's short-lived identity and must pass the same conformance suite as every backend.
 
-**Depends on:** Secrets that stay with Stations
+**Depends on:** Secrets that stay with runners
 
 [Area page](traffic.md)
 
@@ -699,7 +699,7 @@ Read secrets from more external stores, such as the cloud providers’ own secre
 
 Traffic, identity and policy for services on a mesh, and for virtual machines that join it. Machines outside the mesh still appear on the map as declared.
 
-**Depends on:** Weighted Pathfinders and traffic control.
+**Depends on:** Weighted canary and traffic control.
 
 [Area page](traffic.md)
 
@@ -781,7 +781,7 @@ Services ranked by error budget, saturation and restarts, with deploys, settings
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Connect metrics, logs, analytics, traces, the mesh, a firewall and the toggle service, with a test for each. Every chart names its source and links to the query. Sources join in an order of value: the built-in health proof, metrics stores that speak the Prometheus query language, log stores, SQL, analytics and HTTP sources, load balancers in front of host pools, Gateway API gateways, service meshes, tracing stores using the open standard for traces, serverless and edge platforms' metrics, edge providers and DNS, then commercial monitoring services through connection adapters. Each is read only through the guarded query layer, tested with a known query when saved and on a Patrol, and covered by a contract test that replays recorded answers.
+Connect metrics, logs, analytics, traces, the mesh, a firewall and the toggle service, with a test for each. Every chart names its source and links to the query. Sources join in an order of value: the built-in health proof, metrics stores that speak the Prometheus query language, log stores, SQL, analytics and HTTP sources, load balancers in front of host pools, Gateway API gateways, service meshes, tracing stores using the open standard for traces, serverless and edge platforms' metrics, edge providers and DNS, then commercial monitoring services through connection adapters. Each is read only through the guarded query layer, tested with a known query when saved and on a schedule, and covered by a contract test that replays recorded answers.
 
 **Depends on:** Guarded queries for monitoring data
 
@@ -799,7 +799,7 @@ Set targets for the services you run and see whether a release is spending the b
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Connect the error tracker a team uses; each Launch sends it a release marker, and new error groups in the new version become an Overwatch proof linked to the line, pull request and work item behind them. The tracker keeps grouping, storage and alerting; Launchway reads group identifiers, titles, counts per version and top frames through the guarded query layer, never payloads or user details. One tracker in charge per Squadron, shown as served by. A tracker that does not answer gives 'not enough data', never a pass. New groups appear on the timeline and in the connected incident.
+Connect the error tracker a team uses; each Launch sends it a release marker, and new error groups in the new version become a post-launch watch proof linked to the line, pull request and work item behind them. The tracker keeps grouping, storage and alerting; Launchway reads group identifiers, titles, counts per version and top frames through the guarded query layer, never payloads or user details. One tracker in charge per Project, shown as served by. A tracker that does not answer gives 'not enough data', never a pass. New groups appear on the timeline and in the connected incident.
 
 **Depends on:** Signal sources; The watch.
 
@@ -815,7 +815,7 @@ Know what changed, who approved it, and how delivery is going.
 
 Automatic change records with risk scores, freezes and approvals, and optional two-way sync with an IT service tool. Works standalone, so a team without such a tool still has records.
 
-**Depends on:** Approvals and protected Airfields.
+**Depends on:** Approvals and protected environments.
 
 [Area page](delivery.md)
 
@@ -833,7 +833,7 @@ Create and update change records in ServiceNow or Jira Service Management and ta
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Deployment frequency, lead time, change failure rate and time to restore, with drill-down to the Sorties behind each number. Graphs are meant for people who do not use Launchway daily. Shown per Flight, Squadron, Wing and Airfield, with where lead time goes; never a ranking of people.
+Deployment frequency, lead time, change failure rate and time to restore, with drill-down to the Flights behind each number. Graphs are meant for people who do not use Launchway daily. Shown per Repository, Project, Group and environment, with where lead time goes; never a ranking of people.
 
 [Area page](delivery.md)
 
@@ -861,9 +861,9 @@ Write extra policy rules in an open policy language alongside the built-in rules
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A bill of materials across every image as well as every Flight, with export. Searching components across Flights already works. Pairs with the software graph.
+A bill of materials across every image as well as every Repository, with export. Searching components across Repositories already works. Pairs with the software graph.
 
-**Depends on:** Findings and SBOMs per Sortie.
+**Depends on:** Findings and SBOMs per Flight.
 
 [Area page](delivery.md)
 
@@ -875,7 +875,7 @@ Importers and proof for teams that already have a delivery platform.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Convert pipelines, services and Airfields from other delivery and GitOps platforms, with a report of what needs a person. The report is honest about gaps.
+Convert pipelines, services and environments from other delivery and GitOps platforms, with a report of what needs a person. The report is honest about gaps.
 
 
 #### Published proof points {#published-proof-points}
@@ -916,7 +916,7 @@ The workload description reads and writes the open Score specification, so you a
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The platform team chooses where each Airfield lands, and the same description is delivered there. Kubernetes first.
+The platform team chooses where each environment lands, and the same description is delivered there. Kubernetes first.
 
 [Area page](developer-experience.md)
 
@@ -1010,7 +1010,7 @@ Four things that sit next to your pipelines are built in and optional: object st
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A small S3-compatible front door on the storage Launchway already has, speaking the part of S3 that Terraform, Depots, backup tools and build caches use. Promised for Launchway’s own data and your pipelines. For production application data you connect your own bucket, or bundle a managed server.
+A small S3-compatible front door on the storage Launchway already has, speaking the part of S3 that Terraform, artifacts, backup tools and build caches use. Promised for Launchway’s own data and your pipelines. For production application data you connect your own bucket, or bundle a managed server.
 
 [Area page](platform-services.md)
 
@@ -1034,7 +1034,7 @@ Keep versions, expire objects by rule and send events when objects change. Secon
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Terraform and OpenTofu state is shown as a difference with secrets masked and never as raw text, with history and Return to base. Second phase, after state and locking.
+Terraform and OpenTofu state is shown as a difference with secrets masked and never as raw text, with history and roll back. Second phase, after state and locking.
 
 **Depends on:** State and locking built in.
 
@@ -1044,7 +1044,7 @@ Terraform and OpenTofu state is shown as a difference with secrets masked and ne
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Give an application a cache in an Airfield: a managed Valkey, installed through GitOps, with its credentials in the vault. Launchway is not a database vendor, and says so. PostgreSQL covers Launchway’s own needs.
+Give an application a cache in an environment: a managed Valkey, installed through GitOps, with its credentials in the vault. Launchway is not a database vendor, and says so. PostgreSQL covers Launchway’s own needs.
 
 [Area page](platform-services.md)
 
@@ -1052,7 +1052,7 @@ Give an application a cache in an Airfield: a managed Valkey, installed through 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The same pattern provisions a cache, a database, a Holding pattern or object storage for an application and wires it in as a connection. Third phase.
+The same pattern provisions a cache, a database, a queue or object storage for an application and wires it in as a connection. Third phase.
 
 [Area page](platform-services.md)
 
@@ -1096,7 +1096,7 @@ Hosts come from a static list first, then from clusters, clouds and other source
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A stack or playbook becomes a Flight plan with a form for its inputs, a schedule, credentials and role-based access. A wizard writes the pipeline for a repository it finds.
+A stack or playbook becomes a pipeline template with a form for its inputs, a schedule, credentials and role-based access. A wizard writes the pipeline for a repository it finds.
 
 [Area page](config-as-code.md)
 
@@ -1128,7 +1128,7 @@ Runs use workload identity or per-run secure shell certificates, never a stored 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Change settings on screen or in Git; each way produces a visible, reviewable change in the other. Built on the Terraform provider. A level names its settings repository and the kinds kept there. A pull request gets a check with the difference and the Standing order verdicts; a merge is applied through the same route as configuration apply, all or none, and the result is posted back. A screen change becomes a pull request ('Git leads') or is committed after it is live ('screen leads'). Every change carries the version it read, so an outdated merge is refused with a three-way difference. Changes made outside Git show as drift. The parity table says per kind whether it may live in Git.
+Change settings on screen or in Git; each way produces a visible, reviewable change in the other. Built on the Terraform provider. A level names its settings repository and the kinds kept there. A pull request gets a check with the difference and the policy verdicts; a merge is applied through the same route as configuration apply, all or none, and the result is posted back. A screen change becomes a pull request ('Git leads') or is committed after it is live ('screen leads'). Every change carries the version it read, so an outdated merge is refused with a three-way difference. Changes made outside Git show as drift. The parity table says per kind whether it may live in Git.
 
 **Depends on:** Terraform provider
 
@@ -1168,7 +1168,7 @@ Rules judged at every fixed point on the path to production, set by level with l
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Merging into a protected branch becomes one of the fixed points where Standing orders are judged: branch rules and Standing orders give one verdict on the pull request, with its reasons on the record. The branch rules that exist become the merge point's rules, settable by level with locks, and the Inspection verdict joins them; a level can require, through Standing orders, what every merge must show (signed commits, no new blocking findings, an owner's approval, a passing Debrief). The same rule is judged for a pull request on the built-in host and for the status Launchway posts to a connected host, where the verdict is a required status. A review approval is recorded with the same fields as a Clearance (who, which role, on which revision, under which rule), so evidence for a release reads one kind of decision.
+Merging into a protected branch becomes one of the fixed points where policies are judged: branch rules and policies give one verdict on the pull request, with its reasons on the record. The branch rules that exist become the merge point's rules, settable by level with locks, and the security scan verdict joins them; a level can require, through policies, what every merge must show (signed commits, no new blocking findings, an owner's approval, a passing test report). The same rule is judged for a pull request on the built-in host and for the status Launchway posts to a connected host, where the verdict is a required status. A review approval is recorded with the same fields as a Clearance (who, which role, on which revision, under which rule), so evidence for a release reads one kind of decision.
 
 **Depends on:** Branch rules and protected tags; Pull requests on the built-in host; Policy gates
 
@@ -1178,7 +1178,7 @@ Merging into a protected branch becomes one of the fixed points where Standing o
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A change to a secret's version, a variable, a Switch or a traffic route is judged like a Launch. A Master switch moved to its safe value is never judged.
+A change to a secret's version, a variable, a Switch or a traffic route is judged like a Launch. A kill switch moved to its safe value is never judged.
 
 **Depends on:** Configuration and secrets as rollouts
 
@@ -1188,7 +1188,7 @@ A change to a secret's version, a variable, a Switch or a traffic route is judge
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The cluster itself refuses images the Base's Standing orders would refuse, whoever asks it to run them, so nothing reaches an Airfield's namespaces by a side door. Launchway generates rules in the cluster's built-in admission policy, or hands them to a connected policy engine, only for the namespaces the Airfield owns, and proposes them as a change to the Base's GitOps repository that the platform team reviews; no policy engine runs in the server. Each Launch carries a signed statement of release, Airfield and Launch that the rules check, so a hand-applied image is refused while a Return to base to an earlier Launch passes. A refusal is shown as a finding with the object and the rule. An emergency path exists, and every use is in the Logbook.
+The cluster itself refuses images the Organization's policies would refuse, whoever asks it to run them, so nothing reaches an environment's namespaces by a side door. Launchway generates rules in the cluster's built-in admission policy, or hands them to a connected policy engine, only for the namespaces the environment owns, and proposes them as a change to the Organization's GitOps repository that the platform team reviews; no policy engine runs in the server. Each Launch carries a signed statement of release, environment and Launch that the rules check, so a hand-applied image is refused while a roll back to an earlier Launch passes. A refusal is shown as a finding with the object and the rule. An emergency path exists, and every use is in the audit log.
 
 **Depends on:** Signing and verification; Clusters and the fleet
 
@@ -1218,7 +1218,7 @@ See what a new rule would have stopped last month before you turn it on. Judged 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Set a rule once at the Base, Wing or Squadron; levels below add or tighten, never loosen a lock. Edited on screen or kept as files the level owns, kept in step; who may waive a locked rule is set with the lock.
+Set a rule once at the Organization, Group or Project; levels below add or tighten, never loosen a lock. Edited on screen or kept as files the level owns, kept in step; who may waive a locked rule is set with the lock.
 
 **Depends on:** Overrides, locks and the hierarchy view
 
@@ -1228,9 +1228,9 @@ Set a rule once at the Base, Wing or Squadron; levels below add or tighten, neve
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Rules and Inspection settings in one place, with one verdict list. An Inspection check set to block is judged as a rule at the merge and Sortie-start points.
+Rules and security scan settings in one place, with one verdict list. A security scan check set to block is judged as a rule at the merge and Sortie-start points.
 
-**Depends on:** Standing orders for every repository
+**Depends on:** Policies for every repository
 
 [Area page](policy-and-governance.md)
 
@@ -1238,7 +1238,7 @@ Rules and Inspection settings in one place, with one verdict list. An Inspection
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Ask a monitor, a ticket system, a business-hours calendar or your own script before a Launch, and keep its typed answer on the record. A check step runs on a Station in your network, returns pass, wait or fail with typed fields, asks again until its timeout without holding a Station, and is recorded as an event; a Standing order requires it with a freshness limit, and the server adds it when a pipeline lacks it. A timeout is never a pass.
+Ask a monitor, a ticket system, a business-hours calendar or your own script before a Launch, and keep its typed answer on the record. A check step runs on a runner in your network, returns pass, wait or fail with typed fields, asks again until its timeout without holding a runner, and is recorded as an event; a policy requires it with a freshness limit, and the server adds it when a pipeline lacks it. A timeout is never a pass.
 
 **Depends on:** Policy gates
 
@@ -1248,7 +1248,7 @@ Ask a monitor, a ticket system, a business-hours calendar or your own script bef
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Controller can say Go now and have the Launch start at a chosen time or in the next change window, and older waiting Sorties are closed as superseded. The Sortie waits without a Station and shows on the calendar; at the time the before-Launch point judges again and the Go is bound to the digest; a Hold past the grace lapses the Go; a newer Sortie for the same Airfield closes older waiting ones with a recorded reason. Return to base is never superseded.
+An approver can approve now and have the Launch start at a chosen time or in the next change window, and older waiting Flights are closed as superseded. The Flight waits without a runner and shows on the calendar; at the time the before-Launch point judges again and the approval is bound to the digest; a Hold past the grace lapses the Go; a newer Flight for the same environment closes older waiting ones with a recorded reason. Roll back is never superseded.
 
 **Depends on:** Clearances that show what they clear and ask for typed fields
 
@@ -1258,9 +1258,9 @@ A Controller can say Go now and have the Launch start at a chosen time or in the
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The owner of a Ramp, a connection, a secret store or an Airfield attaches rules every pipeline that uses it must meet. A Standing order's scope can name a resource; the pipeline's author cannot remove its rules; Who uses this and the replay are shown before a rule is attached; only the resource's owner or a level above waives them.
+The owner of a runner pool, a connection, a secret store or an environment attaches rules every pipeline that uses it must meet. A policy's scope can name a resource; the pipeline's author cannot remove its rules; Who uses this and the replay are shown before a rule is attached; only the resource's owner or a level above waives them.
 
-**Depends on:** Standing orders by level, with locks
+**Depends on:** Policies by level, with locks
 
 [Area page](policy-and-governance.md)
 
@@ -1268,9 +1268,9 @@ The owner of a Ramp, a connection, a secret store or an Airfield attaches rules 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A level imposes a Patrol on every Flight below it, such as a nightly full Inspection, and a Launch can require its last result to be fresh. The Patrol runs a pinned Maneuver or Flight plan as its own identity, is marked as added by the Standing order, cannot be removed or slowed below, records missed runs as missed, and feeds the scheduled_checks rule and a coverage view.
+A level imposes a schedule on every Repository below it, such as a nightly full security scan, and a Launch can require its last result to be fresh. The schedule runs a pinned step template or pipeline template as its own identity, is marked as added by the policy, cannot be removed or slowed below, records missed runs as missed, and feeds the scheduled_checks rule and a coverage view.
 
-**Depends on:** Standing orders by level, with locks
+**Depends on:** Policies by level, with locks
 
 [Area page](policy-and-governance.md)
 
@@ -1278,9 +1278,9 @@ A level imposes a Patrol on every Flight below it, such as a nightly full Inspec
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A trigger, connection, secret store or token is judged by the Standing orders when it is saved, and again when a Sortie first uses it. Adds the save point and the connections, secret_release, triggers and token_lifetime rules; facts include the identity a trigger runs as, the Flights, Airfields and Ramps a connection serves, and a token's life and address limits.
+A trigger, connection, secret store or token is judged by the policies when it is saved, and again when a Flight first uses it. Adds the save point and the connections, secret_release, triggers and token_lifetime rules; facts include the identity a trigger runs as, the Repositories, environments and runner pools a connection serves, and a token's life and address limits.
 
-**Depends on:** Standing orders judged when a setting changes
+**Depends on:** Policies judged when a setting changes
 
 [Area page](policy-and-governance.md)
 
@@ -1294,7 +1294,7 @@ Launchway recognizes the branching pattern a repository uses, offers what fits i
 
 When a repository is created or imported, six plain questions lead to the simplest pattern that fits, with the reason and the trade-offs, set up in one step. Help, never enforcement. For an imported repository, recognition from history comes first and the questions are asked only when history is not enough.
 
-**Depends on:** Branching patterns as Flight plans
+**Depends on:** Branching patterns as pipeline templates
 
 [Area page](dependency-order.md)
 
@@ -1302,7 +1302,7 @@ When a repository is created or imported, six plain questions lead to the simple
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each role gets its branch rules and protected tags from the pattern, with two Standing orders where needed: fixes first on the trunk, and nothing skips an Airfield. Written through the code host's connection where a repository is hosted elsewhere, saying plainly which rules that host cannot hold.
+Each role gets its branch rules and protected tags from the pattern, with two policies where needed: fixes first on the trunk, and nothing skips an environment. Written through the code host's connection where a repository is hosted elsewhere, saying plainly which rules that host cannot hold.
 
 **Depends on:** Branch rules and protected tags
 
@@ -1336,7 +1336,7 @@ The built-in Switch service in one home: changes as pipeline steps and events, a
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Compare outcomes between users with a toggle on and off. Results join delivery data, so you see effect and cost. An experiment is a Switch of the experiment kind with two or more typed variants assigned by the same sticky buckets as percentages. Outcome metrics are picked from the measures the guarded query layer offers, counted per variant, so no user data leaves the application. Before it starts you see the sample needed for the smallest effect you care about. The verdict uses the same statistics as Overwatch, with a test that stays valid when looked at every interval, and states the effect, its interval, the confidence and the sample; an uneven split between variants makes the verdict untrustworthy. Guard metrics such as errors and latency are watched by Overwatch the whole time and end the experiment early if they worsen. Every experiment has an end: the sample reached, the time limit, or a guard; the winner is then kept and the Switch becomes due for retirement.
+Compare outcomes between users with a toggle on and off. Results join delivery data, so you see effect and cost. An experiment is a Switch of the experiment kind with two or more typed variants assigned by the same sticky buckets as percentages. Outcome metrics are picked from the measures the guarded query layer offers, counted per variant, so no user data leaves the application. Before it starts you see the sample needed for the smallest effect you care about. The verdict uses the same statistics as post-launch watch, with a test that stays valid when looked at every interval, and states the effect, its interval, the confidence and the sample; an uneven split between variants makes the verdict untrustworthy. Guard metrics such as errors and latency are watched by post-launch watch the whole time and end the experiment early if they worsen. Every experiment has an end: the sample reached, the time limit, or a guard; the winner is then kept and the Switch becomes due for retirement.
 
 **Depends on:** Switches; Guarded queries for monitoring data
 
@@ -1346,7 +1346,7 @@ Compare outcomes between users with a toggle on and off. Results join delivery d
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Toggles are known to Launchway, shown beside deployments on an Airfield's timeline, and offered for reverting with a Return to base. Rolling a toggle out in steps by a plan with proofs between them, and returning it with the rest of one stable-state record, are still to come (see Switch rollouts in steps, with proofs between them).
+Toggles are known to Launchway, shown beside deployments on an environment's timeline, and offered for reverting with a roll back. Rolling a toggle out in steps by a plan with proofs between them, and returning it with the rest of one stable-state record, are still to come (see Switch rollouts in steps, with proofs between them).
 
 **Depends on:** Switches.
 
@@ -1394,7 +1394,7 @@ When a Switch is stale, Launchway finds where the code reads it and proposes a p
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Squadron can be served by an outside feature-flag service instead of the built-in one, read through OpenFeature, with its changes, Clearances and Overwatch the same. The Switches page says served by. Changes made in Launchway are sent to the outside service; changes made there arrive as events and are recorded. An import copies Switches, rules and segments from another service with a dry run and counts one for one.
+A Project can be served by an outside feature-flag service instead of the built-in one, read through OpenFeature, with its changes, Clearances and post-launch watch the same. The Switches page says served by. Changes made in Launchway are sent to the outside service; changes made there arrive as events and are recorded. An import copies Switches, rules and segments from another service with a dry run and counts one for one.
 
 **Depends on:** One provider in charge for each capability; Bring your own backend.
 
@@ -1414,16 +1414,16 @@ Switches, segments, safeguards and SDK key metadata are Terraform resources, bes
 
 This milestone is done when all of these are true.
 
-- An application, a virtual machine and an image-based host can each be deployed, verified and returned to base from the interface.
+- An application, a virtual machine and an image-based host can each be deployed, verified and rolled back from the interface.
 - A failed deployment shows a diagnosis, its evidence and the full resource tree with logs.
-- Pathfinder weights by client type work on the gateway and on a mesh, and the map shows them.
+- Canary weights by client type work on the gateway and on a mesh, and the map shows them.
 - State for infrastructure code is stored, locked and recoverable inside Launchway.
 - Toggles, settings and secrets resolve per zone with one clear rule.
 - Every lever change goes through preview, policy and audit, with an undo.
 
 ## What is deliberately not in it
 
-- The built-in Depot (Milestone 4).
+- The built-in artifacts (Milestone 4).
 - The software graph and patching loop (Milestone 5).
 - Hosted-service features (Milestone 7).
 

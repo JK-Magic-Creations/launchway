@@ -8,8 +8,8 @@ import HomeSections from "./HomeSections";
 type Body = unknown;
 let calls: { method: string; path: string; body?: Body }[] = [];
 let answer: ReturnType<typeof homeFixture>;
-const trail = { paused: false, retention_days: 90, continue: [{ kind: "run", obj: "run_9", project: "shop-api", title: "shop-api #9", href: "/runs/run_9", action: "started", state: "running", at: 1000, now_state: "failed", changed: "Sortie #9 has finished: it failed." }],
-  recent: [{ kind: "run", obj: "run_9", project: "shop-api", title: "shop-api #9", href: "/runs/run_9", action: "started", state: "running", at: 1000, changed: "Sortie #9 has finished: it failed." }, { kind: "pipeline", obj: "shop-web", project: "shop-web", title: "shop-web pipeline", href: "/projects/shop-web/pipeline", action: "viewed", state: "", at: 900 }] };
+const trail = { paused: false, retention_days: 90, continue: [{ kind: "run", obj: "run_9", project: "shop-api", title: "shop-api #9", href: "/runs/run_9", action: "started", state: "running", at: 1000, now_state: "failed", changed: "Flight #9 has finished: it failed." }],
+  recent: [{ kind: "run", obj: "run_9", project: "shop-api", title: "shop-api #9", href: "/runs/run_9", action: "started", state: "running", at: 1000, changed: "Flight #9 has finished: it failed." }, { kind: "pipeline", obj: "shop-web", project: "shop-web", title: "shop-web pipeline", href: "/projects/shop-web/pipeline", action: "viewed", state: "", at: 900 }] };
 beforeEach(() => {
   calls = [];
   answer = homeFixture();
@@ -44,7 +44,7 @@ describe("Home sections", () => {
   it("lists what needs you with why it is there and what to do, and what runs now, retrying a failure", async () => {
     render(<HomeSections />);
     const needs = (await screen.findByRole("heading", { name: /Needs you/ })).closest(".sheet") as HTMLElement;
-    expect(within(needs).getByText(/Sortie #7 of shop-api failed on main/)).toBeInTheDocument();
+    expect(within(needs).getByText(/Flight #7 of shop-api failed on main/)).toBeInTheDocument();
     expect(within(needs).getByText(/Why it is here:/).parentElement).toHaveTextContent("default branch");
     expect(within(needs).getByText(/What to do:/)).toBeInTheDocument();
     const running = screen.getByRole("heading", { name: /Running now/ }).closest(".sheet") as HTMLElement;
@@ -58,9 +58,9 @@ describe("Home sections", () => {
     expect(calls.find((c) => c.path === "/api/v1/attention/dismiss")?.body).toEqual({ key: "failed:run_7", snooze_hours: 0 });
     await userEvent.click(screen.getByRole("button", { name: "Snooze a day" }).closest("div")!.querySelector("button") as HTMLElement).catch(() => {});
   });
-  it("shows the projects by Squadron with a roll-up in words, collapsible, and a way into the Explorer", async () => {
+  it("shows the projects by Project with a roll-up in words, collapsible, and a way into the Explorer", async () => {
     render(<HomeSections />);
-    const btn = await screen.findByRole("button", { name: /Squadron Shop/ });
+    const btn = await screen.findByRole("button", { name: /Project Shop/ });
     expect(btn).toHaveAttribute("aria-expanded", "true");
     expect(btn).toHaveTextContent("1 need a look");
     expect(screen.getByRole("link", { name: "Show all in the explorer" })).toHaveAttribute("href", "/pipelines");
@@ -71,7 +71,7 @@ describe("Home sections", () => {
     render(<HomeSections />);
     await screen.findByRole("heading", { name: /Needs you/ });
     await userEvent.click(screen.getByText("Arrange"));
-    expect(screen.getByText(/changes only your Tower/)).toBeInTheDocument();
+    expect(screen.getByText(/changes only your home/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Move Running now up" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ order: ["running", "needs", "favorites", "continue", "categories", "recent"] }));
     await userEvent.click(screen.getByRole("button", { name: /^Hide\s*Recently finished/ }));
@@ -94,7 +94,7 @@ describe("Home panels", () => {
     render(<HomeSections />);
     const cont = await screen.findByRole("list", { name: "Continue" });
     expect(within(cont).getByRole("link", { name: "shop-api #9" })).toHaveAttribute("href", "/runs/run_9");
-    expect(within(cont).getByText("Sortie #9 has finished: it failed.")).toBeInTheDocument();
+    expect(within(cont).getByText("Flight #9 has finished: it failed.")).toBeInTheDocument();
     await userEvent.click(screen.getByText(/Recent history/));
     await userEvent.type(screen.getByRole("searchbox", { name: "Search your history" }), "web");
     expect(screen.getByRole("link", { name: "shop-web pipeline" })).toBeInTheDocument();

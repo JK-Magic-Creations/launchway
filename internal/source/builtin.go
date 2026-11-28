@@ -50,7 +50,7 @@ func builtinProblem(line int, path, msg string) pipeline.Problem {
 
 // StarterKinds name what a template of the built-in library is.
 const (
-	KindFlightPlan   = "flight plan"
+	KindFlightPlan   = "Pipeline template"
 	KindStepTemplate = "step template"
 )
 
@@ -62,7 +62,7 @@ func builtinInfo() []pipeline.TemplateInfo {
 		data, _ := starters.Template(name)
 		info := pipeline.DescribeTemplate(data, name)
 		info.Kind = KindStepTemplate
-		if strings.HasPrefix(info.Description, "Flight plan:") {
+		if strings.HasPrefix(info.Description, "Pipeline template:") {
 			info.Kind = KindFlightPlan
 		}
 		info.Example = StarterExample(name, info.Kind == KindFlightPlan)

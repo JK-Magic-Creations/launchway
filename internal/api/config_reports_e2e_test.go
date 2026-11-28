@@ -69,7 +69,7 @@ steps:
 		}
 	}
 	if conf == nil || conf.State != "failed" || !strings.Contains(conf.Detail, "1 failed") || !strings.Contains(conf.Detail, "to destroy") {
-		t.Fatalf("the launch line has no recap: %+v", lines[0].Stations)
+		t.Fatalf("the delivery path has no recap: %+v", lines[0].Stations)
 	}
 
 	var list struct {

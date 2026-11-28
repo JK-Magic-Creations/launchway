@@ -50,7 +50,7 @@ func startRunnerMetrics(ctx context.Context, o *runnerOptions) {
 	token := os.Getenv("LAUNCHWAY_METRICS_TOKEN")
 	addr, err := metrics.Serve(ctx, metrics.Default, o.MetricsListen, token)
 	if err != nil {
-		slog.Warn("the metrics endpoint could not start; the Station runs without it", "address", o.MetricsListen, "err", err)
+		slog.Warn("the metrics endpoint could not start; the runner runs without it", "address", o.MetricsListen, "err", err)
 		return
 	}
 	slog.Info("metrics are served on their own address", "address", addr, "token", token != "")

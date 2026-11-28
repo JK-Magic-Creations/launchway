@@ -30,7 +30,7 @@ changes nothing: items are matched by `key`.
 |---|---|---|
 | `key` | text, required | A stable name for the item in the file, unique in it. It is kept on the item (`source_key`) and is what makes a second import change nothing. Search it with `key:S01-01` |
 | `title` | text, required | The title, cut at 300 characters |
-| `epic` | text | The `key` of the epic this is under. A key that is in neither the Flight (codebase) nor the file gives a warning and no parent |
+| `epic` | text | The `key` of the epic this is under. A key that is in neither the Repository nor the file gives a warning and no parent |
 | `body` | text | The description |
 | `labels` | list of text | Lower-cased; those that are not valid labels are dropped; at most 50 |
 | `milestone` | text | The title of a milestone, made if it does not exist |
@@ -56,12 +56,12 @@ POST /api/v1/work/import/stories
 
 `preview: true` makes no change and reports what would happen. `update: true` also brings the title and description of items already
 imported up to date from the file; nothing else of them is touched. A file holds 1 to 5,000 items. Only a person who maintains the scope
-imports. MCP: `import_work_stories`. Each import is recorded in the Logbook as `work.import_stories`.
+imports. MCP: `import_work_stories`. Each import is recorded in the audit log as `work.import_stories`.
 
 ## Archive promotion
 
 A repository's [archive](archive-format.md) holds another server's issues read-only. **Promoting** it turns
-them into live items of the Flight:
+them into live items of the Repository:
 
 | In the archive | Becomes |
 |---|---|
@@ -82,12 +82,12 @@ POST /api/v1/work/import/archive
 {"repository": "acme/shop", "preview": true}
 ```
 
-Only a maintainer of the Flight promotes; MCP: `promote_archive`; Logbook: `work.import_archive`.
+Only a maintainer of the Repository promotes; MCP: `promote_archive`; audit log: `work.import_archive`.
 Importers for other trackers than this are not built.
 
 ## Settings
 
-Work is configured per level (Base, Wing, Squadron, Flight). A field left out is inherited from the next
+Work is configured per level (Organization, Group, Project, Repository). A field left out is inherited from the next
 level up; a nearer level overrides a farther one.
 
 ```text
@@ -141,11 +141,11 @@ as `work.settings`.
 | `types` | Per type: `key` (`issue`, `bug`, `story`, `task`, `epic`), `name`, a `template` the description starts from, `disabled` for no new items of the type |
 | `fields` | Custom fields: `key` (no space or dot), `name`, `type` (`text`, `number`, `date`, `select`, `boolean`), `options` for `select`, `required`, `types` it applies to (all if empty). Added to those of farther levels |
 | `close` | What merging a pull request does: `on` is `merge` (default), `review` or `never`; `state` is the state a merge moves to (default `done`); `verbs` are the closing words (default `fixes`, `closes`, `resolves`) |
-| `environments` | The Airfields (environments) the delivery status is meant to show, in order. Recorded; the delivery view does not use it to narrow the list yet |
+| `environments` | The environments the delivery status is meant to show, in order. Recorded; the delivery view does not use it to narrow the list yet |
 | `classes` | Which agent classes (`small`, `medium`, `large`) may take items of each difficulty |
 | `difficulty_rules` | Set the difficulty of a new item by a `label` it carries or by a `min_estimate` it reaches; the first rule that fits wins. Added to those of farther levels |
 | `agents` | The [agent rules](#agent-rules) |
-| `proposals` | How analyzers may file work: `max_items` (the most new items one source opens in one Flight in one Sortie (run); 0 means 10), `auto_accept` (a list of `{source, min_severity}`: sources whose findings of at least that severity become items without a review; severity is 0 to 4) and `reason` (required with `auto_accept`). See [proposals](#proposals) |
+| `proposals` | How analyzers may file work: `max_items` (the most new items one source opens in one Repository in one Flight (run); 0 means 10), `auto_accept` (a list of `{source, min_severity}`: sources whose findings of at least that severity become items without a review; severity is 0 to 4) and `reason` (required with `auto_accept`). See [proposals](#proposals) |
 
 ### Agent rules
 
@@ -182,7 +182,7 @@ as `work.settings`.
 
 | Key | Meaning |
 |---|---|
-| `enabled` | The Master switch (kill switch) of the level. `false` stops every agent there, and below. Absent means on |
+| `enabled` | The kill switch of the level. `false` stops every agent there, and below. Absent means on |
 | `human_approval` | Default `true`: an agent's work needs a person's approval. Setting it `false` needs a `reason` |
 | `allow_merge` | Default `false`: an agent may not merge its own work. Setting it `true` needs a `reason` |
 | `reason` | Why a safeguard was loosened. Recorded |
@@ -231,9 +231,9 @@ What an analyzer sends to `POST /api/v1/work/proposals` (the command `launchway 
 | Key | Meaning |
 |---|---|
 | `source` | The analyzer's name; required. It is the namespace of the dedupe keys and the group keys |
-| `run_id`, `report_url` | This Sortie, and where the full report is; kept on the item's `proposed` event |
+| `run_id`, `report_url` | This Flight, and where the full report is; kept on the item's `proposed` event |
 | `complete` | The batch holds every finding of the source: findings left out are fixed. Without it, nothing is ticked off |
-| `proposals[].dedupe_key` | The same finding has the same key in every Sortie |
+| `proposals[].dedupe_key` | The same finding has the same key in every Flight |
 | `proposals[].group_key` | Findings with the same key become one item with a checklist. Without one, a finding is its own group |
 | `proposals[].group_title` | The item's title; `{n}` stands for the open occurrences |
 | `proposals[].title`, `body` | This occurrence (a line of the checklist) and what is wrong |

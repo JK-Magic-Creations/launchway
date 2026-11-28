@@ -220,11 +220,11 @@ func (v Verdict) words(in JudgeInput) string {
 	var parts []string
 	switch {
 	case len(v.Gating) > 0 && in.DefaultBranch:
-		parts = append(parts, fmt.Sprintf("Blocked: %d finding(s) on the default branch at %s or above, and the Standing orders say the default branch must be clean.", len(v.Gating), in.Policy.FailOn))
+		parts = append(parts, fmt.Sprintf("Blocked: %d finding(s) on the default branch at %s or above, and the policies say the default branch must be clean.", len(v.Gating), in.Policy.FailOn))
 	case len(v.Gating) > 0:
 		parts = append(parts, fmt.Sprintf("Blocked: this change introduces %d finding(s) at %s or above.", len(v.Gating), in.Policy.FailOn))
 	case v.Blocked:
-		parts = append(parts, "Blocked: "+strings.Join(v.Incomplete, ", ")+" did not run, and the Standing orders say an Inspection that did not finish fails.")
+		parts = append(parts, "Blocked: "+strings.Join(v.Incomplete, ", ")+" did not run, and the policies say a security scan that did not finish fails.")
 	default:
 		parts = append(parts, fmt.Sprintf("Passed: this change introduces nothing at %s or above.", in.Policy.FailOn))
 		if in.DefaultBranch {

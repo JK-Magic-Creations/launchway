@@ -14,16 +14,16 @@ const stub = (list = squadronList()) => {
 afterEach(() => vi.unstubAllGlobals());
 const group = (name: string) => screen.getByRole("heading", { name: new RegExp("^" + name) }).closest("li") as HTMLElement;
 
-describe("Organize into Squadrons", () => {
+describe("Organize into Projects", () => {
   it("shows the proposal, lets a person rename, merge and move by keyboard-friendly controls, applies once and can undo", async () => {
     const r = stub();
     render(<OrganizePage />);
     await screen.findByRole("heading", { name: /^shop/ });
     // Rename the proposed group.
-    const name = within(group("shop")).getByRole("textbox", { name: /Name of the Squadron/ });
+    const name = within(group("shop")).getByRole("textbox", { name: /Name of the Project/ });
     await userEvent.clear(name);
     await userEvent.type(name, "storefront-team");
-    expect(within(group("storefront-team")).getByText(/A new Squadron will be made/)).toBeInTheDocument();
+    expect(within(group("storefront-team")).getByText(/A new Project will be made/)).toBeInTheDocument();
     // A name that is not allowed is said in words and Apply waits.
     await userEvent.clear(name);
     await userEvent.type(name, "bad name");
@@ -43,7 +43,7 @@ describe("Organize into Squadrons", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
     const done = await screen.findByText(/in one audited change/);
-    expect(done.textContent).toMatch(/Filed 4 Flights in one audited change, and made 1 Squadron: shop/);
+    expect(done.textContent).toMatch(/Filed 4 Repositories in one audited change, and made 1 Project: shop/);
     const sent = r.calls.find((c) => c.key === "POST /api/v1/unit-organize")!.body as { groups: { name: string; flights: string[] }[] };
     expect(sent.groups).toHaveLength(1);
     expect(sent.groups[0].name).toBe("shop");
@@ -55,18 +55,18 @@ describe("Organize into Squadrons", () => {
   });
 
   it("says why when the person may not organize", async () => {
-    stub(squadronList({ may_manage: false, why: "Making and changing Squadrons is for people who administer every Flight today." }));
+    stub(squadronList({ may_manage: false, why: "Making and changing Projects is for people who administer every Repository today." }));
     render(<OrganizePage />);
-    expect(await screen.findByText(/administer every Flight/)).toBeInTheDocument();
+    expect(await screen.findByText(/administer every Repository/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
   });
 });
 
 describe("the callout", () => {
-  it("offers the wizard only when Flights are unfiled and the person may manage", async () => {
+  it("offers the wizard only when Repositories are unfiled and the person may manage", async () => {
     stub();
     const { unmount } = render(<OrganizeCallout />);
-    expect(await screen.findByText(/3 Flights are in no Squadron/)).toBeInTheDocument();
+    expect(await screen.findByText(/3 Repositories are in no Project/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Organize them" })).toHaveAttribute("href", "/units/organize");
     unmount();
     stub(squadronList({ may_manage: false }));
@@ -74,7 +74,7 @@ describe("the callout", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("link", { name: /Organize/ })).not.toBeInTheDocument();
   });
-  it("is silent when every Flight is filed", async () => {
+  it("is silent when every Repository is filed", async () => {
     stub(squadronList({ unfiled: [] }));
     render(<OrganizeCallout />);
     await new Promise((r) => setTimeout(r, 50));

@@ -84,7 +84,7 @@ func (cl *client) reposSettings(args []string) error {
 // releaseBadges shows, or switches on or off, a Flight's badges.
 func (cl *client) releaseBadges(args []string) error {
 	fs := flag.NewFlagSet("release badges", flag.ContinueOnError)
-	on := fs.Bool("on", false, "show the badges to anyone (an administrator of the Flight)")
+	on := fs.Bool("on", false, "show the badges to anyone (an administrator of the Repository)")
 	off := fs.Bool("off", false, "hide them again")
 	asJSON := fs.Bool("json", false, "print as JSON")
 	pos, err := parseArgs(fs, args)
@@ -92,7 +92,7 @@ func (cl *client) releaseBadges(args []string) error {
 		return err
 	}
 	if len(pos) != 1 || (*on && *off) {
-		return usageErr("launchway release badges FLIGHT [--on|--off] [--json]")
+		return usageErr("launchway release badges REPOSITORY [--on|--off] [--json]")
 	}
 	path := "/api/v1/projects/" + url.PathEscape(pos[0]) + "/badges"
 	var v struct {
@@ -112,13 +112,13 @@ func (cl *client) releaseBadges(args []string) error {
 	return cl.print(v, *asJSON, func() {
 		switch {
 		case v.PublicRepository:
-			fmt.Fprintln(cl.out, "Badges are shown to anyone: the Flight's repository is public.")
+			fmt.Fprintln(cl.out, "Badges are shown to anyone: the Repository's repository is public.")
 		case v.Enabled:
-			fmt.Fprintln(cl.out, "Badges are shown to anyone: switched on for this Flight.")
+			fmt.Fprintln(cl.out, "Badges are shown to anyone: switched on for this Repository.")
 		default:
-			fmt.Fprintln(cl.out, "Badges are off: they answer not found until an administrator of the Flight turns them on (launchway release badges FLIGHT --on).")
+			fmt.Fprintln(cl.out, "Badges are off: they answer not found until an administrator of the Repository turns them on (launchway release badges REPOSITORY --on).")
 		}
-		fmt.Fprintln(cl.out, "Status of the last Sortie on a branch: "+v.Markdown["status"])
+		fmt.Fprintln(cl.out, "Status of the last Flight on a branch: "+v.Markdown["status"])
 		fmt.Fprintln(cl.out, "Latest release:                        "+v.Markdown["release"])
 	})
 }

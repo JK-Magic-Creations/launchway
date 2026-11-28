@@ -51,7 +51,7 @@ func (s *Server) runnerAuth(next http.HandlerFunc) http.HandlerFunc {
 			id, err := s.Engine.RunnerByAccessToken(got)
 			switch {
 			case errors.Is(err, engine.ErrRunnerRevoked):
-				s.runnerDenied(r, "", "a revoked Station's access token")
+				s.runnerDenied(r, "", "a revoked runner's access token")
 				writeErr(w, http.StatusUnauthorized, err.Error())
 				return
 			case errors.Is(err, engine.ErrNotFound), errors.Is(err, engine.ErrNeedsNewer):
@@ -140,10 +140,10 @@ func (s *Server) claimsEnrolled(w http.ResponseWriter, r *http.Request, said eng
 	if !enrolled {
 		return false
 	}
-	msg := "runner " + said.ID + " is enrolled; only it may say it is that Station"
+	msg := "runner " + said.ID + " is enrolled; only it may say it is that runner"
 	s.record(&engine.AuditEntry{At: s.Now().UnixMilli(), User: "runner:" + nonEmpty(callerID(r), "shared"), Source: s.clientAddr(r), RequestID: reqID(r),
 		Action: "runner.identity_refused", Target: said.ID, Outcome: "denied",
-		Detail: "a Station with a shared or pool token said it is the enrolled Station " + said.ID + " (" + r.URL.Path + ")"})
+		Detail: "a runner with a shared or pool token said it is the enrolled runner " + said.ID + " (" + r.URL.Path + ")"})
 	writeErr(w, http.StatusForbidden, msg)
 	return true
 }
@@ -152,7 +152,7 @@ func (s *Server) claimsEnrolled(w http.ResponseWriter, r *http.Request, said eng
 // the default pool takes only enrolled runners. "" if it may.
 func (s *Server) sharedRefused() string {
 	if p, ok := s.Engine.Pool(engine.DefaultPool); ok && p.RequireIdentity {
-		return "the default Ramp takes only enrolled runners (require_identity), so the shared runner token takes no work; enrol this runner with a join token (launchway runner --join)"
+		return "the default runner pool takes only enrolled runners (require_identity), so the shared runner token takes no work; enrol this runner with a join token (launchway runner --join)"
 	}
 	return ""
 }
@@ -186,7 +186,7 @@ func (s *Server) leaseAllowed(w http.ResponseWriter, r *http.Request, leaseID st
 	}
 	id := callerIdentity(r)
 	refuse := func(msg string) bool {
-		who := "a Station with a shared or pool token"
+		who := "a runner with a shared or pool token"
 		if id != nil {
 			who = id.ID
 		}
@@ -198,16 +198,16 @@ func (s *Server) leaseAllowed(w http.ResponseWriter, r *http.Request, leaseID st
 	}
 	switch {
 	case id != nil && holder != id.ID:
-		return refuse("this lease belongs to another Station")
+		return refuse("this lease belongs to another runner")
 	case id == nil && enrolled:
-		return refuse("this lease belongs to an enrolled Station; only it may act on it")
+		return refuse("this lease belongs to an enrolled runner; only it may act on it")
 	}
 	pool := callerPool(r)
 	switch {
 	case pool == nil && target != "":
-		return refuse("this lease is deploy work; only a Station pool serving target " + target + " may act on it")
+		return refuse("this lease is deploy work; only a runner pool serving target " + target + " may act on it")
 	case pool != nil && !slices.Contains(pool.Targets, target):
-		return refuse("Station pool " + pool.Name + " may not act on this lease")
+		return refuse("Runner pool " + pool.Name + " may not act on this lease")
 	}
 	return true
 }
@@ -397,9 +397,9 @@ func (s *Server) mayManageRunners(id *identity) bool {
 
 func (s *Server) manageRefusal() string {
 	if s.runnersRole() == auth.NoRole {
-		return "managing Stations is turned off (runner_admin: none)"
+		return "managing runners is turned off (runner_admin: none)"
 	}
-	return fmt.Sprintf("you need the %s role on every Flight to manage Stations (runner_admin)", s.runnersRole())
+	return fmt.Sprintf("you need the %s role on every Repository to manage runners (runner_admin)", s.runnersRole())
 }
 
 // stationScaling reports the built-in Station pool autoscaler's pools; nil while it is off.

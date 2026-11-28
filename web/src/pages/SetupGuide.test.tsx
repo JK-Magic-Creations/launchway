@@ -63,11 +63,11 @@ describe("the setup guide", () => {
     expect(JSON.parse(localStorage.getItem("launchway.guide.skipped") ?? "[]")).not.toContain("encryption");
   });
 
-  it("shows the helper's words (Wingman) and a Learn link on each step", async () => {
+  it("shows the helper's words (assistant) and a Learn link on each step", async () => {
     serve();
     await open("runner");
-    expect(screen.getByLabelText("Wingman")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Learn more about Stations/ })).toBeTruthy();
+    expect(screen.getByLabelText("Assistant")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Learn more about runners/ })).toBeTruthy();
   });
 });
 

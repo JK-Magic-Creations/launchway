@@ -7,13 +7,13 @@
 # On a pull request only the plan runs (its summary is the pull request's required check). On the apply branch the plan is followed by a Clearance (a person approves, with the plan on the request) and then the apply, which fetches the plan file and refuses it when it is stale: made for another commit, or against a state whose serial has changed since. A refused apply means plan again, so the review always matches what happens.
 # State is Launchway's own (no bucket, no backend block). The plan file is the artifact launchway-plan.
 template: tofu-apply
-description: "Maneuver: plan, Clearance, then apply exactly the reviewed plan; refused when stale"
+description: "Step template: plan, Clearance, then apply exactly the reviewed plan; refused when stale"
 params:
   tool: { type: string, default: "tofu", options: ["tofu", "terraform"], description: "The binary: tofu (open, default) or terraform (source-available)" }
   image: { type: string, default: "ghcr.io/opentofu/opentofu:1.10", description: "An image with the tool and a shell; pin it by digest in production" }
   directory: { type: string, default: ".", description: "The directory with the configuration" }
   workspace: { type: string, default: "default", description: "The state workspace of this Flight" }
-  environment: { type: string, default: "", description: "The Airfield, for the Configuration page" }
+  environment: { type: string, default: "", description: "The environment, for the Configuration page" }
   vars: { type: string, default: "{}", description: "Variables as a JSON object" }
   var_files: { type: string, default: "", description: "Variable files, separated by spaces" }
   clearance: { type: boolean, default: true, description: "A person gives Clearance between the plan and the apply" }

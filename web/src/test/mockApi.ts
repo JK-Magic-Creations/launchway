@@ -52,7 +52,7 @@ export function installServer(overrides: Record<string, unknown> = {}, who = me(
     "/api/v1/variables": { words: {}, variables: [] },
     "/api/v1/libraries": [{ name: "launchway", last_fetch: 0, builtin: true }],
     "/api/v1/libraries/launchway/templates": { library: "launchway", version: "builtin", commit: "0123456789abcdef0123456789abcdef01234567", versions: ["builtin"], templates: [
-      { name: "go-service", kind: "flight plan", description: "A Go service with a Dockerfile: format, vet, test, build, scan and image", outputs: [],
+      { name: "go-service", kind: "Pipeline template", description: "A Go service with a Dockerfile: format, vet, test, build, scan and image", outputs: [],
         params: [{ name: "go_version", type: "string", default: "1.27", description: "The Go version of the image" }, { name: "push", type: "boolean", default: "false", description: "Push the image" }],
         example: "pipeline: my-project\nsteps:\n  ci:\n    uses: launchway/go-service\n",
         graph: [{ id: "ci/check", description: "Format and vet" }, { id: "ci/test", description: "Run every test" }, { id: "ci/build", needs: ["ci/check", "ci/test"], description: "Build" }] },
@@ -318,7 +318,7 @@ export function toggleFixtures(): Record<string, unknown> {
 export function homeFixture() {
   return {
     view: "all", at: 1, counts: { needs: 1, running: 1, projects: 2 }, favorites: [{ name: "shop-api", favorite: true, last: "failed", last_number: 7, last_at: 1000, running: 1, needs: 1, history: ["succeeded", "failed"] }],
-    needs: [{ key: "failed:run_7", kind: "failed", tone: "bad", project: "shop-api", title: "Sortie #7 of shop-api failed on main", why: "It is the latest result on main, the default branch; nothing newer has run.", do: "See what went wrong, then fix it or run it again.", since: 1000, href: "/runs/run_7" }],
+    needs: [{ key: "failed:run_7", kind: "failed", tone: "bad", project: "shop-api", title: "Flight #7 of shop-api failed on main", why: "It is the latest result on main, the default branch; nothing newer has run.", do: "See what went wrong, then fix it or run it again.", since: 1000, href: "/runs/run_7" }],
     dismissed: [],
     running: [{ id: "run_2", project: "shop-web", number: 118, branch: "main", status: "running", step: "test", started_at: 1000, created_at: 900, actor: "ana", mine: true, retry_of: 117 }],
     categories: [{ id: "unit:shop", kind: "unit", label: "Shop", needs: 1, running: 1, failing: 1, projects: [

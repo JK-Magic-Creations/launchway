@@ -97,7 +97,7 @@ describe.each(["light", "dark"])("the configuration report page, %s theme", (the
 
 describe("the configuration page of a project", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("shows each Airfield's last apply, drift and plan, and the state", async () => {
+  it("shows each environment's last apply, drift and plan, and the state", async () => {
     installServer({ "/api/v1/projects/shop-api/configuration": { sealed: true,
       environments: [{ name: "prod", ansible: row, drift: { ...row, check: true, kind: "ansible", recap: "2 hosts: 1 would change, 1 ok, 0 failed" } }],
       state: [{ name: "prod", version: 3, serial: 7 }] } });

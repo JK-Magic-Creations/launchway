@@ -172,12 +172,12 @@ func TestSquadronTeamFollowsThePermissions(t *testing.T) {
 		t.Fatalf("the team: %d %s", r.status, r.body)
 	}
 	if r := otto.get(u + "/api/v1/units/payments/team"); r.status != 200 {
-		t.Fatalf("a person who sees the Flights: %d", r.status)
+		t.Fatalf("a person who sees the Repositories: %d", r.status)
 	}
 	if r := dana.get(u + "/api/v1/units/payments/team"); r.status != 404 {
-		t.Fatalf("a person who sees none of its Flights learned of it: %d %s", r.status, r.body)
+		t.Fatalf("a person who sees none of its Repositories learned of it: %d %s", r.status, r.body)
 	}
 	if r := ada.get(u + "/api/v1/units/nothing/team"); r.status != 404 {
-		t.Fatalf("a Squadron that is not there: %d", r.status)
+		t.Fatalf("a Project that is not there: %d", r.status)
 	}
 }

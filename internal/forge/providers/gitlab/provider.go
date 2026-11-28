@@ -54,7 +54,7 @@ func Additions() []forge.Addition {
 			What: "The host merges a merge request by itself once its checks pass (its auto-merge, formerly merge when pipeline succeeds); Launchway switches it on for a write-back merge request (write_back.merge: auto), so a deploy's merge request lands with no one waiting on it"},
 		{Key: "merge_trains", Title: "Merge trains", What: "The host can queue merge requests in a merge train and test each with those ahead of it before it lands; set it up on the host"},
 		{Key: "approval_rules", Title: "Approval rules", What: "The host enforces who must approve a merge request (approval rules, code owners); Launchway's statuses can be required alongside them"},
-		{Key: "status_page", Title: "Statuses on the merge request", What: "Each Sortie and failed step appears as a commit status on the merge request, with a link back to the Sortie"},
+		{Key: "status_page", Title: "Statuses on the merge request", What: "Each Flight and failed step appears as a commit status on the merge request, with a link back to the Flight"},
 	}
 }
 

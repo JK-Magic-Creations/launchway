@@ -65,13 +65,13 @@ func (s *Server) inspectionState(r *http.Request, repo forge.Repository) inspect
 	}
 	switch {
 	case s.Standards == nil || s.Engine == nil || !s.Engine.StandingsKnown():
-		st.Reason = "Standing orders are not available on this server, so there are no checks to run. Start a server of this release on its database."
+		st.Reason = "Policies are not available on this server, so there are no checks to run. Start a server of this release on its database."
 	case standardsservice.SwitchedOff():
-		st.Reason = "Standing orders are switched off for this installation (" + standardsservice.OffEnv + "=off), so no check runs. An administrator removes that setting to turn them on."
+		st.Reason = "Policies are switched off for this installation (" + standardsservice.OffEnv + "=off), so no check runs. An administrator removes that setting to turn them on."
 	case st.Project == "":
-		st.Reason = "No Flight watches this repository, and an Inspection is a Sortie, which belongs to a Flight. Add a Flight that reads " + nonEmpty(repo.Clone.HTTPS, repo.Path) + " (see the server's configuration), then come back."
+		st.Reason = "No Repository watches this repository, and a security scan is a Flight, which belongs to a Repository. Add a Repository that reads " + nonEmpty(repo.Clone.HTTPS, repo.Path) + " (see the server's configuration), then come back."
 	case !s.authorize(id, auth.Operate, st.Project):
-		st.Reason = "You need the operator role on the Flight " + st.Project + " to start an Inspection."
+		st.Reason = "You need the operator role on the Repository " + st.Project + " to start a security scan."
 	default:
 		st.Available = true
 		if rs, err := s.Engine.Runners(); err == nil {
@@ -80,7 +80,7 @@ func (s *Server) inspectionState(r *http.Request, repo forge.Repository) inspect
 				online = online || r.Online && (r.Kind == "" || r.Kind == "build")
 			}
 			if !online {
-				st.Available, st.Reason = false, "No Station is online to take the Sortie. Start one (Settings, Stations), or check that the built-in one is running."
+				st.Available, st.Reason = false, "No runner is online to take the Flight. Start one (Settings, runners), or check that the built-in one is running."
 			}
 		}
 	}

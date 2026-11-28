@@ -6,17 +6,17 @@
 
 <p class="rm-meta"><span class="rm-when when-next">Next</span> 3 available · 1 in progress · 17 planned · 21 capabilities</p>
 
-Work is planned and tracked beside the code, releases are managed as things that move through Airfields, and the services Launchway delivers are watched, diagnosed and, where you allow it, fixed.
+Work is planned and tracked beside the code, releases are managed as things that move through environments, and the services Launchway delivers are watched, diagnosed and, where you allow it, fixed.
 
 ## What it is, and who it is for
 
-Milestone 13 adds the human side of delivery. Issues, stories, boards and sprints are linked to the commits and the running software that answer them. A release is a version with notes and assets that is promoted through Airfields with checklists, windows and freezes. A first scan of an imported repository files a small, grouped set of work. After delivery, Launchway detects trouble, explains it and, only where a policy allows, applies a fix, with traffic failing over automatically.
+Milestone 13 adds the human side of delivery. Issues, stories, boards and sprints are linked to the commits and the running software that answer them. A release is a version with notes and assets that is promoted through environments with checklists, windows and freezes. A first scan of an imported repository files a small, grouped set of work. After delivery, Launchway detects trouble, explains it and, only where a policy allows, applies a fix, with traffic failing over automatically.
 
 **Who it is for.** Teams that want planning, release management and operations in the same place as their code and their delivery.
 
 ## What you will be able to do
 
-- You open a story and see the pull request, the Sortie, the release and the Airfield where the fix is running.
+- You open a story and see the pull request, the Flight, the release and the environment where the fix is running.
 - A release moves from test to production with its checklist, its freeze windows and its approvals in one record.
 - You import a repository and get a short, grouped list of things worth fixing, not a thousand tickets.
 - An alert fires; Launchway shows what changed, proposes a fix, and applies it only if a policy you set allows it.
@@ -27,7 +27,7 @@ Milestone 13 adds the human side of delivery. Issues, stories, boards and sprint
 flowchart TD
   Story["Story or issue"] --> Change["Change and pull request"]
   Change --> Release["Release"]
-  Release --> Env["Airfields"]
+  Release --> Env["Environments"]
   Env --> Watch["Detect and diagnose"]
   Watch -->|policy allows| Fix["Fix or fail over"]
   Watch -->|otherwise| Person["A person decides"]
@@ -79,7 +79,7 @@ When repositories are imported, and on demand afterwards, Launchway scans and an
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Connect a requirements tool as the provider in charge of requirements; items, tests and releases link to its requirements and the evidence is written back. Acceptance criteria on items are the built-in default. The tool owns requirement text and versions; Launchway reads keys, titles, versions and status live for pickers, and writes back linked items, pull requests, releases, the tests that verify each requirement with their latest results, and the Airfields where it runs. A changed requirement version flags what was verified against the old one. The evidence pack carries a requirement-to-test-to-release trace with gaps named. Rules read Launchway's own record, so nothing waits on the tool.
+Connect a requirements tool as the provider in charge of requirements; items, tests and releases link to its requirements and the evidence is written back. Acceptance criteria on items are the built-in default. The tool owns requirement text and versions; Launchway reads keys, titles, versions and status live for pickers, and writes back linked items, pull requests, releases, the tests that verify each requirement with their latest results, and the environments where it runs. A changed requirement version flags what was verified against the old one. The evidence pack carries a requirement-to-test-to-release trace with gaps named. Rules read Launchway's own record, so nothing waits on the tool.
 
 **Depends on:** Issues and work items; Releases with notes and evidence.
 
@@ -89,9 +89,9 @@ Connect a requirements tool as the provider in charge of requirements; items, te
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An item shows the launch line of every change it carries, from branch to production, with each station opening its evidence. Today the item states its delivery status as a sentence and a line per Airfield. This draws the same facts with the launch line component, one line per change, and updates on a Return to base.
+An item shows the delivery path of every change it carries, from branch to production, with each station opening its evidence. Today the item states its delivery status as a sentence and a line per environment. This draws the same facts with the delivery path component, one line per change, and updates on a roll back.
 
-**Depends on:** Follow a change on its launch line; Issues and work items.
+**Depends on:** Follow a change on its delivery path; Issues and work items.
 
 [Area page](guided-interface.md)
 
@@ -99,7 +99,7 @@ An item shows the launch line of every change it carries, from branch to product
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Choose an outside tracker as the provider in charge of work for a Squadron; code and delivery still link to its tickets. One provider in charge per Squadron, shown as served by. References in branches, commits and pull requests resolve to the outside keys, the delivery status is written back, release notes read the linked tickets, and agents claim through the same holding pattern. Both run at once only while migrating, with a visible end.
+Choose an outside tracker as the provider in charge of work for a Project; code and delivery still link to its tickets. One provider in charge per Project, shown as served by. References in branches, commits and pull requests resolve to the outside keys, the delivery status is written back, release notes read the linked tickets, and agents claim through the same queue. Both run at once only while migrating, with a visible end.
 
 **Depends on:** Import and sync from other trackers.
 
@@ -109,7 +109,7 @@ Choose an outside tracker as the provider in charge of work for a Squadron; code
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-New items, issue forms and custom fields use the same typed forms as Sorties, so values are picked and checked, not typed. Assignees, sprints, parents, labels and select fields come from searchable lists; a required field and a wrong value are explained in a sentence beside the field.
+New items, issue forms and custom fields use the same typed forms as Flights, so values are picked and checked, not typed. Assignees, sprints, parents, labels and select fields come from searchable lists; a required field and a wrong value are explained in a sentence beside the field.
 
 **Depends on:** Templates for changes and work; One form engine for every wizard.
 
@@ -117,13 +117,13 @@ New items, issue forms and custom fields use the same typed forms as Sorties, so
 
 ### Release management {#g-release-management}
 
-A release is what moves through Airfields.
+A release is what moves through environments.
 
 #### Releases that are promoted {#releases-that-are-promoted}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A release has a version, notes and assets, is immutable once published, and is promoted through Airfields with checklists, windows, freezes and approvals. Things released together are grouped, and four delivery measures are reported.
+A release has a version, notes and assets, is immutable once published, and is promoted through environments with checklists, windows, freezes and approvals. Things released together are grouped, and four delivery measures are reported.
 
 [Area page](git-hosting.md)
 
@@ -145,7 +145,7 @@ Detect, diagnose, remediate: native, optional and gated by policy.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Alerts on the services Launchway delivers come with the changes that preceded them, the evidence and a plain explanation. Builds on the watch after a deployment and the Airfield health view.
+Alerts on the services Launchway delivers come with the changes that preceded them, the evidence and a plain explanation. Builds on the watch after a deployment and the environment health view.
 
 [Area page](zero-downtime.md)
 
@@ -161,7 +161,7 @@ Automatic fixes are off by default and start with returning to the last good ver
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-When an Airfield or site is unhealthy, traffic moves to a healthy one under rules you set, and the move is shown and recorded. Optional; Launchway helps and does not enforce.
+When an environment or site is unhealthy, traffic moves to a healthy one under rules you set, and the move is shown and recorded. Optional; Launchway helps and does not enforce.
 
 [Area page](network.md)
 
@@ -191,7 +191,7 @@ Launchway’s own numbers, delivery measures, cost and reliability targets in on
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Pin a named panel from the dashboard tool a team runs on a Flight, Airfield or Launch page, drawn with the viewer's own permissions and with Launch, Switch and Clearance markers. The panel's query runs through the guarded query layer with selectors pinned to what the viewer may see; a panel that cannot be read or narrowed is shown as a link card with the reason. Never required; every panel names its source and opens in the tool.
+Pin a named panel from the dashboard tool a team runs on a Repository, environment or Launch page, drawn with the viewer's own permissions and with Launch, Switch and Clearance markers. The panel's query runs through the guarded query layer with selectors pinned to what the viewer may see; a panel that cannot be read or narrowed is shown as a link card with the reason. Never required; every panel names its source and opens in the tool.
 
 **Depends on:** Signal sources; Guarded queries for monitoring data.
 
@@ -201,7 +201,7 @@ Pin a named panel from the dashboard tool a team runs on a Flight, Airfield or L
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Insights show model spend by purpose, model, Flight and agent against limits, and what AI work delivered: agent changes merged, reverted and returned to base, and cost per merged change. Read from the gateway's usage entries and the record. Agents may be compared; people never are, and a person sees only their own use. Every number opens the calls and changes behind it.
+Insights show model spend by purpose, model, Repository and agent against limits, and what AI work delivered: agent changes merged, reverted and rolled back, and cost per merged change. Read from the gateway's usage entries and the record. Agents may be compared; people never are, and a person sees only their own use. Every number opens the calls and changes behind it.
 
 **Depends on:** Usage monitoring.
 
@@ -211,7 +211,7 @@ Insights show model spend by purpose, model, Flight and agent against limits, an
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Servers and Stations expose their metrics in the standard text format and can send traces to a collector, so any monitoring tool can watch Launchway. Labels come from small closed sets and never name a repository, branch, person or Sortie. The Sortie page links to its trace. Documented in the metrics reference and the server configuration.
+Servers and runners expose their metrics in the standard text format and can send traces to a collector, so any monitoring tool can watch Launchway. Labels come from small closed sets and never name a repository, branch, person or Flight. The Flight page links to its trace. Documented in the metrics reference and the server configuration.
 
 [Read the documentation](../reference/metrics.md) · [Area page](delivery.md)
 
@@ -229,7 +229,7 @@ Measure from the work item's creation to its change running in production, besid
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Connect the cost tool or cloud billing export a team already has, and see its numbers beside each Launch with the source named. One cost source in charge per Wing, shown as served by; resources map to Flights and Airfields through the software graph.
+Connect the cost tool or cloud billing export a team already has, and see its numbers beside each Launch with the source named. One cost source in charge per Group, shown as served by; resources map to Repositories and environments through the software graph.
 
 **Depends on:** The software graph.
 
@@ -239,17 +239,17 @@ Connect the cost tool or cloud billing export a team already has, and see its nu
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A typed Standing order holds production Launches when a service's error budget is nearly spent, except fixes with a Clearance, and Overwatch watches the burn rate. Advance is held; a Return to base never is. The threshold is set per Airfield and can be locked from above.
+A typed policy holds production Launches when a service's error budget is nearly spent, except fixes with a Clearance, and post-launch watch watches the burn rate. Advance is held; a roll back never is. The threshold is set per environment and can be locked from above.
 
 **Depends on:** Service reliability targets; The watch.
 
 [Area page](traffic.md)
 
-#### A picture of each Squadron and Flight {#a-picture-of-each-squadron-and-flight}
+#### A picture of each Squadron and Repository {#a-picture-of-each-squadron-and-repository}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Squadron or Flight page made of cards: needs you, delivery measures, Sortie and test health, work velocity, applications, cost and recent releases. Built from the same cards as the Tower, with a shared layout per level and personal layouts on top.
+A Project or Repository page made of cards: needs you, delivery measures, Flight and test health, work velocity, applications, cost and recent releases. Built from the same cards as the home, with a shared layout per level and personal layouts on top.
 
 **Depends on:** Shared layouts and personal layouts.
 

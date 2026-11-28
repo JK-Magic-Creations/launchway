@@ -15,7 +15,7 @@
 # The run report (hosts by plays, what changed, the failed task, drift in check mode) is the artifact launchway-config.
 # To run again on the hosts that failed, give the pipeline an input named limit and pass it: limit: { input: limit }.
 template: ansible-run
-description: "Maneuver: run an Ansible playbook; result as a run report (check mode, diff, batches, retry on failed hosts)"
+description: "Step template: run an Ansible playbook; result as a run report (check mode, diff, batches, retry on failed hosts)"
 params:
   image: { type: string, default: "localhost/ansible-ee:2.19", description: "The execution image: ansible-core and what your playbooks need (packaging/ansible-ee/Containerfile builds the default); pin it by digest in production" }
   playbook: { type: string, default: "site.yml", description: "The playbook, relative to the repository" }
@@ -36,7 +36,7 @@ params:
   host_key_checking: { type: boolean, default: true, description: "Only false in a lab: it stops authenticating the hosts" }
   connect_timeout: { type: string, default: "15", description: "SSH connect timeout in seconds" }
   requirements: { type: string, default: "requirements.yml", description: "Collections and roles to install; kept in a cache keyed by the file's hash and the image" }
-  environment: { type: string, default: "", description: "The Airfield this configures, for the Configuration page and drift" }
+  environment: { type: string, default: "", description: "The environment this configures, for the Configuration page and drift" }
   auth: { type: string, default: "none", options: ["none", "key", "key+vault"], description: "How the run authenticates: none (no private key from a store: an agent, a local connection), key (an SSH private key by reference) or key+vault (and the Ansible vault password by reference)" }
   ssh_key_store: { type: string, default: "vault", description: "With auth key: the secret store holding the SSH private key" }
   ssh_key_key: { type: string, default: "ansible/ssh", description: "The key's name in that store" }

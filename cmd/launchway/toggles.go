@@ -14,33 +14,33 @@ import (
 )
 
 const togglesUsage = `Usage:
-  launchway toggles list    FLIGHT [--json]                 the Flight's toggles, with their state in each environment
-  launchway toggles get     FLIGHT KEY [--json]             one toggle: state and rules per environment, stale mentions
-  launchway toggles create  FLIGHT KEY --type boolean|string|number|json [--default V] [--kind K]
+  launchway toggles list    REPOSITORY [--json]                 the Repository's toggles, with their state in each environment
+  launchway toggles get     REPOSITORY KEY [--json]             one toggle: state and rules per environment, stale mentions
+  launchway toggles create  REPOSITORY KEY --type boolean|string|number|json [--default V] [--kind K]
                             [--owner O] [--description D] [--expires 2027-03-01] [--client-visible] [--reason R]
-  launchway toggles set     FLIGHT KEY ENV (--on | --off | --percent N) [--serve JSON] [--reason R] [--at TIME]
+  launchway toggles set     REPOSITORY KEY ENV (--on | --off | --percent N) [--serve JSON] [--reason R] [--at TIME]
         turn a toggle on or off in an environment, or roll it out to N percent (a boolean toggle: true
         for N percent of keys, false for the rest). The rules the environment already has are kept.
-  launchway toggles rules   FLIGHT KEY ENV -f FILE [--reason R] [--at TIME]   replace the environment's whole state from a YAML file
-  launchway toggles evaluate FLIGHT KEY --context JSON      what it serves for a context, in each environment (not counted)
-  launchway toggles history FLIGHT KEY [--environment E] [--json]
-  launchway toggles revert  FLIGHT CHANGE --reason R        go back over a change (never held for approval)
-  launchway toggles waiting FLIGHT                          changes that wait for an approval
-  launchway toggles approve|reject|withdraw FLIGHT CHANGE [--comment C]
-  launchway toggles timeline FLIGHT ENV                     the toggle changes of an environment, newest first
-  launchway toggles revert-since FLIGHT ENV --since MS --reason R [--dry-run]
-  launchway toggles keys list FLIGHT | create FLIGHT ENV --kind server|client [--name N] [--origin URL]...
-                       | rotate FLIGHT ID [--overlap-hours N] | revoke FLIGHT ID
-  launchway toggles safeguards get FLIGHT [--environment E]
-  launchway toggles safeguards set FLIGHT [--environment E] [--require-reason=BOOL] [--require-approval=BOOL]
+  launchway toggles rules   REPOSITORY KEY ENV -f FILE [--reason R] [--at TIME]   replace the environment's whole state from a YAML file
+  launchway toggles evaluate REPOSITORY KEY --context JSON      what it serves for a context, in each environment (not counted)
+  launchway toggles history REPOSITORY KEY [--environment E] [--json]
+  launchway toggles revert  REPOSITORY CHANGE --reason R        go back over a change (never held for approval)
+  launchway toggles waiting REPOSITORY                          changes that wait for an approval
+  launchway toggles approve|reject|withdraw REPOSITORY CHANGE [--comment C]
+  launchway toggles timeline REPOSITORY ENV                     the toggle changes of an environment, newest first
+  launchway toggles revert-since REPOSITORY ENV --since MS --reason R [--dry-run]
+  launchway toggles keys list REPOSITORY | create REPOSITORY ENV --kind server|client [--name N] [--origin URL]...
+                       | rotate REPOSITORY ID [--overlap-hours N] | revoke REPOSITORY ID
+  launchway toggles safeguards get REPOSITORY [--environment E]
+  launchway toggles safeguards set REPOSITORY [--environment E] [--require-reason=BOOL] [--require-approval=BOOL]
                             [--approvals N] [--watch-minutes N] [--lock NAME]... --reason R
-  launchway toggles export  FLIGHT [-o FILE]                the Flight's toggles as a file (.launchway/toggles.yaml)
-  launchway toggles plan    FLIGHT -f FILE                  how the file and the live toggles differ; changes nothing
-  launchway toggles apply   FLIGHT -f FILE --reason R       make the live toggles match the file; never removes what it leaves out
-  launchway toggles usage   FLIGHT KEY                     where a toggle is evaluated and how often (counts only, nothing about who)
-  launchway toggles schedules list FLIGHT | cancel FLIGHT ID   changes scheduled for later (made with set --at)
-  launchway toggles lock|unlock FLIGHT KEY [--reason R]     for a toggle shared from a level above: stop nearer levels defining it
-  launchway toggles segments list FLIGHT | set FLIGHT NAME -f FILE [--reason R] | delete FLIGHT NAME --reason R
+  launchway toggles export  REPOSITORY [-o FILE]                the Repository's toggles as a file (.launchway/toggles.yaml)
+  launchway toggles plan    REPOSITORY -f FILE                  how the file and the live toggles differ; changes nothing
+  launchway toggles apply   REPOSITORY -f FILE --reason R       make the live toggles match the file; never removes what it leaves out
+  launchway toggles usage   REPOSITORY KEY                     where a toggle is evaluated and how often (counts only, nothing about who)
+  launchway toggles schedules list REPOSITORY | cancel REPOSITORY ID   changes scheduled for later (made with set --at)
+  launchway toggles lock|unlock REPOSITORY KEY [--reason R]     for a toggle shared from a level above: stop nearer levels defining it
+  launchway toggles segments list REPOSITORY | set REPOSITORY NAME -f FILE [--reason R] | delete REPOSITORY NAME --reason R
 
 Safeguards are on by default: a change needs a reason, and in a protected environment another person's approval.
 A team may turn them down at its level (with a reason, which is recorded); a level above may lock them.
@@ -114,7 +114,7 @@ func (cl *client) togglesGeneric(args []string, name, method, tail string) error
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway toggles %s FLIGHT", name)
+		return usageErr("launchway toggles %s REPOSITORY", name)
 	}
 	var out any
 	if err := cl.call(method, tgPath(pos[0], tail), nil, &out); err != nil {
@@ -191,7 +191,7 @@ func (cl *client) togglesList(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway toggles list FLIGHT [--json]")
+		return usageErr("launchway toggles list REPOSITORY [--json]")
 	}
 	var out struct {
 		Toggles []tgSummary `json:"toggles"`
@@ -201,7 +201,7 @@ func (cl *client) togglesList(args []string) error {
 	}
 	return cl.print(out, *asJSON, func() {
 		if len(out.Toggles) == 0 {
-			fmt.Fprintln(cl.out, "No toggles yet. Make one with: launchway toggles create FLIGHT KEY --type boolean")
+			fmt.Fprintln(cl.out, "No toggles yet. Make one with: launchway toggles create REPOSITORY KEY --type boolean")
 		}
 		for _, t := range out.Toggles {
 			cl.printToggle(t, false)
@@ -217,7 +217,7 @@ func (cl *client) togglesGet(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles get FLIGHT KEY [--json]")
+		return usageErr("launchway toggles get REPOSITORY KEY [--json]")
 	}
 	var t tgSummary
 	if err := cl.call("GET", tgPath(pos[0], "/toggles/"+url.PathEscape(pos[1])), nil, &t); err != nil {
@@ -265,7 +265,7 @@ func (cl *client) togglesCreate(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles create FLIGHT KEY --type T [...]")
+		return usageErr("launchway toggles create REPOSITORY KEY --type T [...]")
 	}
 	body := map[string]any{"key": pos[1], "type": *typ, "description": *desc, "owner": *owner, "client_visible": *visible, "reason": *reason}
 	if *kind != "" {
@@ -324,7 +324,7 @@ func (cl *client) togglesSet(args []string) error {
 		}
 	}
 	if len(pos) != 3 || n != 1 {
-		return usageErr("launchway toggles set FLIGHT KEY ENV (--on | --off | --percent N) [--reason R]")
+		return usageErr("launchway toggles set REPOSITORY KEY ENV (--on | --off | --percent N) [--reason R]")
 	}
 	st, t, err := cl.stateOf(pos[0], pos[1], pos[2])
 	if err != nil {
@@ -388,7 +388,7 @@ func (cl *client) putState(project, key, env string, st toggles.State, reason, a
 
 func (cl *client) togglesRules(args []string) error {
 	fs := flag.NewFlagSet("toggles rules", flag.ContinueOnError)
-	file := fs.String("f", "", "the YAML file of the Airfield's state (on, off_value, prerequisites, rules, fallthrough)")
+	file := fs.String("f", "", "the YAML file of the environment's state (on, off_value, prerequisites, rules, fallthrough)")
 	reason := fs.String("reason", "", "why")
 	at := fs.String("at", "", "make the change at this time instead of now")
 	pos, err := parseArgs(fs, args)
@@ -396,7 +396,7 @@ func (cl *client) togglesRules(args []string) error {
 		return err
 	}
 	if len(pos) != 3 || *file == "" {
-		return usageErr("launchway toggles rules FLIGHT KEY ENV -f FILE [--reason R]")
+		return usageErr("launchway toggles rules REPOSITORY KEY ENV -f FILE [--reason R]")
 	}
 	data, err := os.ReadFile(*file) //nolint:gosec // the person named their own file
 	if err != nil {
@@ -417,7 +417,7 @@ func (cl *client) togglesEvaluate(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles evaluate FLIGHT KEY --context JSON")
+		return usageErr("launchway toggles evaluate REPOSITORY KEY --context JSON")
 	}
 	var c map[string]any
 	if err := json.Unmarshal([]byte(*ctxText), &c); err != nil {
@@ -445,14 +445,14 @@ func (cl *client) togglesEvaluate(args []string) error {
 
 func (cl *client) togglesHistory(args []string) error {
 	fs := flag.NewFlagSet("toggles history", flag.ContinueOnError)
-	env := fs.String("environment", "", "only this Airfield")
+	env := fs.String("environment", "", "only this environment")
 	asJSON := fs.Bool("json", false, "print as JSON")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles history FLIGHT KEY [--environment E]")
+		return usageErr("launchway toggles history REPOSITORY KEY [--environment E]")
 	}
 	var out struct {
 		Changes []struct {
@@ -498,7 +498,7 @@ func (cl *client) togglesChange(args []string, what string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles %s FLIGHT CHANGE", what)
+		return usageErr("launchway toggles %s REPOSITORY CHANGE", what)
 	}
 	var out any
 	body := map[string]any{"reason": *reason, "comment": *comment}
@@ -516,7 +516,7 @@ func (cl *client) togglesTimeline(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles timeline FLIGHT ENV")
+		return usageErr("launchway toggles timeline REPOSITORY ENV")
 	}
 	var out any
 	if err := cl.call("GET", tgPath(pos[0], "/toggle-timeline?environment="+url.QueryEscape(pos[1])), nil, &out); err != nil {
@@ -535,7 +535,7 @@ func (cl *client) togglesRevertSince(args []string) error {
 		return err
 	}
 	if len(pos) != 2 || *since <= 0 {
-		return usageErr("launchway toggles revert-since FLIGHT ENV --since MS --reason R [--dry-run]")
+		return usageErr("launchway toggles revert-since REPOSITORY ENV --since MS --reason R [--dry-run]")
 	}
 	var out any
 	if err := cl.call("POST", tgPath(pos[0], "/toggle-revert-since"), map[string]any{"environment": pos[1], "since": *since, "reason": *reason, "dry_run": *dry}, &out); err != nil {
@@ -561,7 +561,7 @@ func (cl *client) togglesKeys(args []string) error {
 	switch args[0] {
 	case "list":
 		if len(pos) != 1 {
-			return usageErr("launchway toggles keys list FLIGHT")
+			return usageErr("launchway toggles keys list REPOSITORY")
 		}
 		var out any
 		if err := cl.call("GET", tgPath(pos[0], "/toggle-keys"), nil, &out); err != nil {
@@ -570,7 +570,7 @@ func (cl *client) togglesKeys(args []string) error {
 		return cl.print(out, true, nil)
 	case "create":
 		if len(pos) != 2 {
-			return usageErr("launchway toggles keys create FLIGHT ENV --kind server|client [--name N]")
+			return usageErr("launchway toggles keys create REPOSITORY ENV --kind server|client [--name N]")
 		}
 		var out struct {
 			Key  string `json:"key"`
@@ -583,7 +583,7 @@ func (cl *client) togglesKeys(args []string) error {
 		return nil
 	case "rotate":
 		if len(pos) != 2 {
-			return usageErr("launchway toggles keys rotate FLIGHT ID")
+			return usageErr("launchway toggles keys rotate REPOSITORY ID")
 		}
 		var out struct {
 			Key  string `json:"key"`
@@ -596,7 +596,7 @@ func (cl *client) togglesKeys(args []string) error {
 		return nil
 	case "revoke":
 		if len(pos) != 2 {
-			return usageErr("launchway toggles keys revoke FLIGHT ID")
+			return usageErr("launchway toggles keys revoke REPOSITORY ID")
 		}
 		if err := cl.call("DELETE", tgPath(pos[0], "/toggle-keys/"+url.PathEscape(pos[1])), nil, nil); err != nil {
 			return err
@@ -609,14 +609,14 @@ func (cl *client) togglesKeys(args []string) error {
 
 func (cl *client) togglesSafeguards(args []string) error {
 	if len(args) == 0 {
-		return usageErr("launchway toggles safeguards get|set FLIGHT ...")
+		return usageErr("launchway toggles safeguards get|set REPOSITORY ...")
 	}
 	fs := flag.NewFlagSet("toggles safeguards", flag.ContinueOnError)
-	env := fs.String("environment", "", "only this Airfield (default: all of them)")
+	env := fs.String("environment", "", "only this environment (default: all of them)")
 	reasonRequired := fs.String("require-reason", "", "true or false")
 	approval := fs.String("require-approval", "", "true or false")
 	approvals := fs.Int("approvals", 0, "how many people must approve")
-	watch := fs.Int("watch-minutes", -1, "how long after a change the Airfield is marked as watched")
+	watch := fs.Int("watch-minutes", -1, "how long after a change the environment is marked as watched")
 	reason := fs.String("reason", "", "why; required when a safeguard is turned down")
 	var locks multi
 	fs.Var(&locks, "lock", "lock a safeguard so that levels below cannot change it; give it once for each")
@@ -625,7 +625,7 @@ func (cl *client) togglesSafeguards(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway toggles safeguards get|set FLIGHT")
+		return usageErr("launchway toggles safeguards get|set REPOSITORY")
 	}
 	switch args[0] {
 	case "get":
@@ -675,7 +675,7 @@ func (cl *client) togglesExport(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway toggles export FLIGHT [-o FILE]")
+		return usageErr("launchway toggles export REPOSITORY [-o FILE]")
 	}
 	var out struct {
 		File string `json:"file"`
@@ -700,7 +700,7 @@ func (cl *client) togglesFile(args []string, what string) error {
 		return err
 	}
 	if len(pos) != 1 || *file == "" {
-		return usageErr("launchway toggles %s FLIGHT -f FILE", what)
+		return usageErr("launchway toggles %s REPOSITORY -f FILE", what)
 	}
 	data, err := os.ReadFile(*file) //nolint:gosec // the person named their own file
 	if err != nil {
@@ -730,7 +730,7 @@ func (cl *client) togglesFile(args []string, what string) error {
 
 func (cl *client) togglesSegments(args []string) error {
 	if len(args) == 0 {
-		return usageErr("launchway toggles segments list|set|delete FLIGHT ...")
+		return usageErr("launchway toggles segments list|set|delete REPOSITORY ...")
 	}
 	fs := flag.NewFlagSet("toggles segments", flag.ContinueOnError)
 	file := fs.String("f", "", "the segment as YAML or JSON: included, excluded, rules")
@@ -740,7 +740,7 @@ func (cl *client) togglesSegments(args []string) error {
 		return err
 	}
 	if len(pos) < 1 {
-		return usageErr("launchway toggles segments list|set|delete FLIGHT [NAME]")
+		return usageErr("launchway toggles segments list|set|delete REPOSITORY [NAME]")
 	}
 	switch args[0] {
 	case "list":
@@ -751,7 +751,7 @@ func (cl *client) togglesSegments(args []string) error {
 		return cl.print(out, true, nil)
 	case "set":
 		if len(pos) != 2 || *file == "" {
-			return usageErr("launchway toggles segments set FLIGHT NAME -f FILE [--reason R]")
+			return usageErr("launchway toggles segments set REPOSITORY NAME -f FILE [--reason R]")
 		}
 		data, err := os.ReadFile(*file) //nolint:gosec // the person named their own file
 		if err != nil {
@@ -776,7 +776,7 @@ func (cl *client) togglesSegments(args []string) error {
 		return nil
 	case "delete":
 		if len(pos) != 2 {
-			return usageErr("launchway toggles segments delete FLIGHT NAME --reason R")
+			return usageErr("launchway toggles segments delete REPOSITORY NAME --reason R")
 		}
 		if err := cl.call("DELETE", tgPath(pos[0], "/toggle-segments/"+url.PathEscape(pos[1])+"?reason="+url.QueryEscape(*reason)), nil, nil); err != nil {
 			return err
@@ -800,7 +800,7 @@ func (cl *client) togglesUsage(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles usage FLIGHT KEY")
+		return usageErr("launchway toggles usage REPOSITORY KEY")
 	}
 	var out any
 	if err := cl.call("GET", tgPath(pos[0], "/toggles/"+url.PathEscape(pos[1])+"/usage"), nil, &out); err != nil {
@@ -811,7 +811,7 @@ func (cl *client) togglesUsage(args []string) error {
 
 func (cl *client) togglesSchedules(args []string) error {
 	if len(args) == 0 {
-		return usageErr("launchway toggles schedules list FLIGHT | cancel FLIGHT ID")
+		return usageErr("launchway toggles schedules list REPOSITORY | cancel REPOSITORY ID")
 	}
 	fs := flag.NewFlagSet("toggles schedules", flag.ContinueOnError)
 	pos, err := parseArgs(fs, args[1:])
@@ -832,7 +832,7 @@ func (cl *client) togglesSchedules(args []string) error {
 		fmt.Fprintln(cl.out, "Canceled: it will not run.")
 		return nil
 	}
-	return usageErr("launchway toggles schedules list FLIGHT | cancel FLIGHT ID")
+	return usageErr("launchway toggles schedules list REPOSITORY | cancel REPOSITORY ID")
 }
 
 func (cl *client) togglesLock(args []string, what string) error {
@@ -843,7 +843,7 @@ func (cl *client) togglesLock(args []string, what string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageErr("launchway toggles %s FLIGHT KEY [--reason R]", what)
+		return usageErr("launchway toggles %s REPOSITORY KEY [--reason R]", what)
 	}
 	method, body := "DELETE", any(nil)
 	if what == "lock" {

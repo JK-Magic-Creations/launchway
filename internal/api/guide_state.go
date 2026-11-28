@@ -83,9 +83,9 @@ func (s *Server) setupGuide(w http.ResponseWriter, r *http.Request) {
 	run := GuideStep{ID: "runner", Title: "A runner", State: "todo"}
 	if online > 0 {
 		run.State = "done"
-		run.Summary = plural(online, "Station is", "Stations are") + " connected and can take work."
+		run.Summary = plural(online, "Runner is", "Runners are") + " connected and can take work."
 	} else {
-		run.Summary = "No Station is connected, so no step can run yet."
+		run.Summary = "No runner is connected, so no step can run yet."
 	}
 	run.Actions = []engine.Action{act("make_join_token", true, "", "")}
 	g.Steps = append(g.Steps, run)
@@ -141,11 +141,11 @@ func (s *Server) setupGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	if projects > 0 {
 		pipe.State = "done"
-		pipe.Summary = plural(projects, "Flight is", "Flights are") + " set up."
+		pipe.Summary = plural(projects, "Repository is", "Repositories are") + " set up."
 	} else {
 		pipe.Summary = "Make a first pipeline from a starter for one of your repositories."
 	}
-	pipe.Actions = []engine.Action{act("start_wizard", s.Settings != nil && s.Settings.Available(), "This server keeps its settings in its file, not in the database.", "Add the Flight to the server's settings file.")}
+	pipe.Actions = []engine.Action{act("start_wizard", s.Settings != nil && s.Settings.Available(), "This server keeps its settings in its file, not in the database.", "Add the Repository to the server's settings file.")}
 	g.Steps = append(g.Steps, pipe)
 
 	g.Checklist = securitycheck.Check(s.securityFacts(taken, g.Kubernetes, id.User != ""))

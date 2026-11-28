@@ -38,7 +38,7 @@ func TestStoreKeepsAnAirfieldsFleet(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	if got, _ := s.Hosts(ctx, "dev"); len(got) != 1 {
-		t.Fatal("another Airfield's fleet changed")
+		t.Fatal("another environment's fleet changed")
 	}
 	// A host with no pinned key, or twice, is refused and changes nothing.
 	bad := testHosts(2)

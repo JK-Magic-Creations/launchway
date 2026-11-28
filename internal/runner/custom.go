@@ -60,7 +60,7 @@ func ioDirFor(stepID string) string {
 func (r *Runner) customStart(job *engine.Job, ws string, env map[string]string, secretValues map[string]string) (*customRun, error) {
 	c := job.Custom
 	if c.Contract > stepkit.ContractVersion || c.Contract < stepkit.MinContract {
-		return nil, fmt.Errorf("the step %s speaks contract %d; this Station speaks %d to %d", c.Name, c.Contract, stepkit.MinContract, stepkit.ContractVersion)
+		return nil, fmt.Errorf("the step %s speaks contract %d; this runner speaks %d to %d", c.Name, c.Contract, stepkit.MinContract, stepkit.ContractVersion)
 	}
 	// A step is given the secrets its manifest names, and no others, whatever the graph says.
 	allowed := map[string]bool{}
@@ -228,7 +228,7 @@ func verifyManifest(ws string, c *pipeline.CustomStep) error {
 	}
 	sum := sha256.Sum256(data)
 	if hex.EncodeToString(sum[:]) != c.Digest {
-		return fmt.Errorf("%s is not the manifest this Sortie was made with (what the step may do was read from that one); not running it", rel)
+		return fmt.Errorf("%s is not the manifest this Flight was made with (what the step may do was read from that one); not running it", rel)
 	}
 	return nil
 }

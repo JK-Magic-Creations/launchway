@@ -9,7 +9,7 @@ import (
 
 const recentUsage = `usage: launchway recent [--limit N] [--json] [--clear] [--pause | --resume]
 
-What you opened and did lately, newest first, with the address of each (and, for a Sortie, what changed since you were
+What you opened and did lately, newest first, with the address of each (and, for a Flight, what changed since you were
 there). It is your own trail only; nobody else, administrators included, can read it. --clear deletes it; --pause stops
 it being written until --resume.
 `

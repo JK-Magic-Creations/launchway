@@ -126,10 +126,10 @@ manual    jobs.step.cache_path         .ci/config.yml:36 The cache path ~/.hidde
 different jobs.step.cache              .ci/config.yml:36 The cache for .cache/go-mod is kept by Launchway between runs; the key's {{ checksum "file" }} became a file list, and other parts of the key were dropped -> Check the key files and paths
 manual    jobs.step.cache_path         .ci/config.yml:36 The cache path ~/.hidden is outside the workspace, and Launchway keeps only paths below it -> Make the tool use a directory below the workspace and cache that
 different jobs.step.cache              .ci/config.yml:36 The cache for .cache/go-mod is kept by Launchway between runs; the key's {{ checksum "file" }} became a file list, and other parts of the key were dropped -> Check the key files and paths
-exact     jobs.step.artifacts          .ci/config.yml:41 The files became cargo of the step; test results became a tests report
-exact     jobs.step.artifacts          .ci/config.yml:41 The files became cargo of the step; test results became a tests report
-different jobs.step.workspace          .ci/config.yml:43 Files passed to later jobs became cargo that those jobs fetch, kept under the name workspace-main-build, instead of a shared workspace -> Check the paths the later jobs read
-different jobs.step.workspace          .ci/config.yml:43 Files passed to later jobs became cargo that those jobs fetch, kept under the name workspace-nightly-build, instead of a shared workspace -> Check the paths the later jobs read
+exact     jobs.step.artifacts          .ci/config.yml:41 The files became artifacts of the step; test results became a tests report
+exact     jobs.step.artifacts          .ci/config.yml:41 The files became artifacts of the step; test results became a tests report
+different jobs.step.workspace          .ci/config.yml:43 Files passed to later jobs became artifacts that those jobs fetch, kept under the name workspace-main-build, instead of a shared workspace -> Check the paths the later jobs read
+different jobs.step.workspace          .ci/config.yml:43 Files passed to later jobs became artifacts that those jobs fetch, kept under the name workspace-nightly-build, instead of a shared workspace -> Check the paths the later jobs read
 exact     jobs.job                     .ci/config.yml:47 The job became a step; its steps run in order in one script
 exact     jobs.job                     .ci/config.yml:47 The job became a step; its steps run in order in one script
 exact     jobs.executor.image          .ci/config.yml:48 The first image became the step's image
@@ -140,14 +140,14 @@ different jobs.parallelism             .ci/config.yml:53 The job became a loop o
 different jobs.parallelism             .ci/config.yml:53 The job became a loop of 3 members, and the old index and total variables are set as environment variables -> Check how the tests are split between members
 exact     jobs.step.checkout           .ci/config.yml:55 Launchway checks the repository out before the first step
 exact     jobs.step.checkout           .ci/config.yml:55 Launchway checks the repository out before the first step
-different jobs.step.workspace          .ci/config.yml:56 Files passed to later jobs became cargo that those jobs fetch, kept under the name workspace-<job>, instead of a shared workspace -> Check the paths the later jobs read
-different jobs.step.workspace          .ci/config.yml:56 Files passed to later jobs became cargo that those jobs fetch, kept under the name workspace-<job>, instead of a shared workspace -> Check the paths the later jobs read
+different jobs.step.workspace          .ci/config.yml:56 Files passed to later jobs became artifacts that those jobs fetch, kept under the name workspace-<job>, instead of a shared workspace -> Check the paths the later jobs read
+different jobs.step.workspace          .ci/config.yml:56 Files passed to later jobs became artifacts that those jobs fetch, kept under the name workspace-<job>, instead of a shared workspace -> Check the paths the later jobs read
 exact     jobs.step.run                .ci/config.yml:58 Commands carry over; environment and working_directory wrap that command
 exact     jobs.step.run                .ci/config.yml:58 Commands carry over; environment and working_directory wrap that command
-exact     jobs.step.artifacts          .ci/config.yml:59 The files became cargo of the step; test results became a tests report
-exact     jobs.step.artifacts          .ci/config.yml:59 The files became cargo of the step; test results became a tests report
-different jobs.step.remote_docker      .ci/config.yml:61 Not needed: image steps build with the Station's builder -> Replace docker build and docker push in the script with an image step
-different jobs.step.remote_docker      .ci/config.yml:61 Not needed: image steps build with the Station's builder -> Replace docker build and docker push in the script with an image step
+exact     jobs.step.artifacts          .ci/config.yml:59 The files became artifacts of the step; test results became a tests report
+exact     jobs.step.artifacts          .ci/config.yml:59 The files became artifacts of the step; test results became a tests report
+different jobs.step.remote_docker      .ci/config.yml:61 Not needed: image steps build with the runner's builder -> Replace docker build and docker push in the script with an image step
+different jobs.step.remote_docker      .ci/config.yml:61 Not needed: image steps build with the runner's builder -> Replace docker build and docker push in the script with an image step
 exact     jobs.job                     .ci/config.yml:63 The job became a step; its steps run in order in one script
 exact     jobs.executor.image          .ci/config.yml:64 The first image became the step's image
 exact     jobs.step.checkout           .ci/config.yml:66 Launchway checks the repository out before the first step

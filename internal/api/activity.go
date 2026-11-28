@@ -126,13 +126,13 @@ func changedSince(before, now string, number int) string {
 	}
 	switch now {
 	case "succeeded":
-		return "Sortie #" + strconv.Itoa(number) + " has finished: it passed."
+		return "Flight #" + strconv.Itoa(number) + " has finished: it passed."
 	case "failed":
-		return "Sortie #" + strconv.Itoa(number) + " has finished: it failed."
+		return "Flight #" + strconv.Itoa(number) + " has finished: it failed."
 	case "canceled":
-		return "Sortie #" + strconv.Itoa(number) + " was canceled."
+		return "Flight #" + strconv.Itoa(number) + " was canceled."
 	}
-	return "Sortie #" + strconv.Itoa(number) + " is now " + now + "."
+	return "Flight #" + strconv.Itoa(number) + " is now " + now + "."
 }
 
 func (s *Server) activityRecord(w http.ResponseWriter, r *http.Request) {

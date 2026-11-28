@@ -79,7 +79,7 @@ describe("merge rules and pull request settings", () => {
     expect(screen.queryByRole("button", { name: /Save/ })).toBeNull();
     expect(screen.getByLabelText("Approvals needed").matches(":disabled")).toBe(true);
   });
-  it("saves the settings: methods, the default and the branch and approval behaviour", async () => {
+  it("saves the settings: methods, the default and the branch and approval behavior", async () => {
     const calls = serve(true);
     render(<MergeRulesPanel path="acme/shop" />);
     const form = await screen.findByRole("form", { name: "Pull request settings" });

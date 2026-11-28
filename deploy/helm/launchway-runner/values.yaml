@@ -1,12 +1,12 @@
-# Default values for the launchway-runner chart: Launchway Stations only, connecting out to a
+# Default values for the launchway-runner chart: Launchway runners only, connecting out to a
 # Launchway server installed elsewhere (another namespace, another cluster, a VM). See
-# deploy/README.md, "Connect a Station on another machine or cluster".
+# deploy/README.md, "Connect a runner on another machine or cluster".
 #
-# Required: server.url, and token.existingSecret (build Stations) or deployRunner.token.existingSecret
-# (a launch Station).
+# Required: server.url, and token.existingSecret (build runners) or deployRunner.token.existingSecret
+# (a launch runner).
 #
-# The templates for the Stations themselves (their file, the step namespace, the RBAC of the
-# Kubernetes executor, the Deployments, the launch Station's RBAC and admission policies) are the
+# The templates for the runners themselves (their file, the step namespace, the RBAC of the
+# Kubernetes executor, the Deployments, the launch runner's RBAC and admission policies) are the
 # same as the launchway chart's: both charts copy them from deploy/helm/shared.
 
 # -- Overrides the chart name in resource names.
@@ -17,7 +17,7 @@ fullnameOverride: ""
 commonLabels: {}
 
 image:
-  # -- The Launchway Station image (the same binary as the server's image; either works).
+  # -- The Launchway runner image (the same binary as the server's image; either works).
   repository: ghcr.io/jk-magic-creations/launchway-runner
   # -- The image tag. Defaults to the chart's appVersion.
   tag: ""
@@ -29,13 +29,13 @@ image:
 imagePullSecrets: []
 
 server:
-  # -- The Launchway server's URL, as the Stations reach it (required). Stations make only
+  # -- The Launchway server's URL, as the runners reach it (required). Runners make only
   # outbound connections, to this URL and to the Kubernetes API.
   url: ""
 
 token:
-  # -- A Secret in this namespace holding the Station token, or a Ramp's token, from the
-  # server's administrator (required for build Stations). The chart never creates it.
+  # -- A Secret in this namespace holding the runner token, or a runner pool's token, from the
+  # server's administrator (required for build runners). The chart never creates it.
   existingSecret: ""
   existingSecretKey: token
 
@@ -45,7 +45,7 @@ join:
   existingSecret: ""
   existingSecretKey: join-token
 
-# -- A proxy for the Stations' connections (the server, Git, secret stores). Long polls last 25
+# -- A proxy for the runners' connections (the server, Git, secret stores). Long polls last 25
 # seconds: a proxy's idle timeout must be longer than 30 seconds. Put the Kubernetes API's address
 # (and .svc, .cluster.local) in noProxy.
 proxy:
@@ -61,35 +61,35 @@ caBundle:
   key: ca-bundle.pem
 
 runner:
-  # -- Run build Stations (steps in pods of the step namespace). Turn off to run only a deploy
-  # Station.
+  # -- Run build runners (steps in pods of the step namespace). Turn off to run only a deploy
+  # Runner.
   enabled: true
-  # -- Number of Station pods. A Sortie whose Station is lost has its step run again by another.
+  # -- Number of runner pods. A Flight whose runner is lost has its step run again by another.
   replicas: 2
   autoscaling:
-    # -- Scale the Stations with a HorizontalPodAutoscaler (replicas is then ignored).
+    # -- Scale the runners with a HorizontalPodAutoscaler (replicas is then ignored).
     enabled: false
     minReplicas: 2
     maxReplicas: 10
     targetCPUUtilizationPercentage: 70
     targetMemoryUtilizationPercentage:
-    # -- More metrics, as HPA v2 metric specs (the holding pattern's depth, from an adapter).
+    # -- More metrics, as HPA v2 metric specs (the queue's depth, from an adapter).
     extraMetrics: []
     # -- The HPA behavior.
     behavior: {}
   queueScaling:
-    # -- Scale the Stations on the work waiting for them, with an event-driven autoscaler's ScaledObject
+    # -- Scale the runners on the work waiting for them, with an event-driven autoscaler's ScaledObject
     # (keda.sh/v1alpha1). The autoscaler itself, and a Prometheus that scrapes the servers' metrics, are
     # yours to run: the chart only creates the ScaledObject. Turn off runner.autoscaling and
     # runner.stationScaling first: only one thing may set the replica count. See docs/guide/scaling-stations.md.
     keda:
       enabled: false
-      # -- The Station pool whose waiting steps are counted (launchway_queue_depth{pool}). "default" is the
-      # pool of Stations that use the shared Station token.
+      # -- The runner pool whose waiting steps are counted (launchway_queue_depth{pool}). "default" is the
+      # pool of runners that use the shared runner token.
       pool: default
       minReplicas: 2
       maxReplicas: 20
-      # -- Steps (waiting plus running) one Station takes before another is added. Default: the Stations' concurrency.
+      # -- Steps (waiting plus running) one runner takes before another is added. Default: the runners' concurrency.
       threshold:
       # -- Seconds between looks at the metric.
       pollingInterval: 15
@@ -107,31 +107,31 @@ runner:
       behavior:
         scaleUp: { stabilizationWindowSeconds: 0 }
         scaleDown: { stabilizationWindowSeconds: 300 }
-  # -- Steps each Station executes at once.
+  # -- Steps each runner executes at once.
   concurrency: 2
-  # -- Enrol each Station pod with a join token instead of using the shared Station token: a Secret
-  # holding a join token made in the UI (Stations, Add a Station) with enough uses for every pod
+  # -- Enrol each runner pod with a join token instead of using the shared runner token: a Secret
+  # holding a join token made in the UI (runners, Add a runner) with enough uses for every pod
   # start, ideally ephemeral. Unset: token.existingSecret (or the original join.* alias above).
   #   join: { existingSecret: launchway-runner-join, existingSecretKey: token }
   join:
-  # -- Labels the Stations have, for pipelines that ask for them (Station: { labels }). Written
+  # -- Labels the runners have, for pipelines that ask for them (runner: { labels }). Written
   # only when set. Unset: none.
   labels:
-  # -- The Stations' own limits on the work they take (accept: in runner.yaml), checked on the
-  # Station before anything runs. Written only when set; see the server documentation. Unset: no
+  # -- The runners' own limits on the work they take (accept: in runner.yaml), checked on the
+  # Runner before anything runs. Written only when set; see the server documentation. Unset: no
   # limits. For example:
   #   accept: { projects: [shop], images: ["registry.example.com/*"], pull_requests: false }
   accept:
   # Fast start (docs/guide/fast-start.md): keep what steps need ready so that they start at once. Everything
   # is off until set, and costs what the page says.
   warm:
-    # -- Keep the images that waiting steps need, and the ones this Station's pool uses most, on the node.
+    # -- Keep the images that waiting steps need, and the ones this runner's pool uses most, on the node.
     images: false
-    # -- How often the Station asks for the list and tends what it keeps (default 30s).
+    # -- How often the runner asks for the list and tends what it keeps (default 30s).
     interval: ""
     # -- The most images kept this way (default 20).
     maxImages:
-    # -- The most disk a Podman or Docker Station's pulled images may take (default 20Gi); the Kubernetes
+    # -- The most disk a Podman or Docker runner's pulled images may take (default 20Gi); the Kubernetes
     # executor is bounded by maxImages.
     maxBytes: ""
     # -- Idle step pods kept ready for the kinds of step used most (default 0: none). Each holds what its
@@ -142,11 +142,11 @@ runner:
     # -- Steps asking for more than these get no warm pod (defaults 2Gi and 2).
     podMaxMemory: ""
     podMaxCpu: ""
-    # -- The node the Stations run on, to warm images there; empty: wherever the scheduler puts the pull pods.
+    # -- The node the runners run on, to warm images there; empty: wherever the scheduler puts the pull pods.
     node: ""
 
   kubernetes:
-    # -- The namespace step pods run in. Default: the release namespace. Stations are granted
+    # -- The namespace step pods run in. Default: the release namespace. Runners are granted
     # access to pods in this namespace only. It must exist unless createNamespace is true.
     namespace: ""
     # -- Create the step namespace with the chart (deleted again on uninstall, with any step
@@ -162,7 +162,7 @@ runner:
     # -- The ServiceAccount step pods run as, in the step namespace. Default: none, and no
     # token is mounted into step pods.
     serviceAccount: ""
-    # -- Node selector for step pods (runner.nodeSelector is for the Station pods).
+    # -- Node selector for step pods (runner.nodeSelector is for the runner pods).
     nodeSelector: {}
     # -- The PriorityClass copied into every step pod, so that builds give way to your services when
     # the node runs short of memory (give it a low value). Default: none, and the pods are unchanged.
@@ -203,26 +203,26 @@ runner:
     # -- Secrets in the step namespace for pulling step images, by name.
     imagePullSecrets: []
     # -- A grace period before a failed or canceled run's pod is removed (a Go duration such as
-    # 10m). Default 0: the pod goes as soon as the Sortie ends, because a running pod holds
-    # namespace quota; a resume refills a new pod from the Station's checkout. See the Station
-    # configuration reference, "What happens to a Sortie's pod".
+    # 10m). Default 0: the pod goes as soon as the Flight ends, because a running pod holds
+    # namespace quota; a resume refills a new pod from the runner's checkout. See the runner
+    # configuration reference, "What happens to a Flight's pod".
     keepFailed: ""
-    # -- How much of a Sortie one step pod holds. `per-step` (the default) makes a pod for each step
+    # -- How much of a Flight one step pod holds. `per-step` (the default) makes a pod for each step
     # attempt when the step starts and deletes it when the step ends, so the step namespace's quota
     # is held only while a step runs and every step has the limits of its own container. `per-run`
-    # is the earlier behavior, one pod for the whole Sortie with a container for each image; it
+    # is the earlier behavior, one pod for the whole Flight with a container for each image; it
     # exists for one release so that an installation can go back without a downgrade, and will be
-    # removed. See the Station configuration reference, "One pod for each step".
+    # removed. See the runner configuration reference, "One pod for each step".
     pod: ""
-    # -- With `pod: per-step`: the most one Sortie's workspace may hold on a Station's disk (a
+    # -- With `pod: per-step`: the most one Flight's workspace may hold on a runner's disk (a
     # quantity such as 4Gi); a step that grows it past this fails with a message that says so.
     # Default 4Gi. Caches and `workspace.exclude` paths are not counted: they do not travel with it.
     maxWorkspace: ""
-    # -- With `pod: per-step`: the most all of a Station's workspaces and the caches it is carrying
+    # -- With `pod: per-step`: the most all of a runner's workspaces and the caches it is carrying
     # may hold together. Default 12Gi. Raise it, and runner.dataVolume.sizeLimit, together.
     maxWorkspaces: ""
-    # -- The longest any step pod lives, whatever the server says about its Sortie, unless a step
-    # of it is executing on that Station: the reaper's bound for pods that a crashed Station or a
+    # -- The longest any step pod lives, whatever the server says about its Flight, unless a step
+    # of it is executing on that runner: the reaper's bound for pods that a crashed runner or a
     # forgotten run left behind. Default 24h; 0 turns the bound off.
     maxPodAge: ""
     # -- How long to wait for a step pod's images to be pulled and its containers to start.
@@ -242,7 +242,7 @@ runner:
     # -- The group step containers run as when restricted.
     # Unset: the built-in default, 1000.
     runAsGroup:
-  # -- The port Stations serve /healthz (process up), /livez (the loop that takes steps polled within
+  # -- The port runners serve /healthz (process up), /livez (the loop that takes steps polled within
   # five minutes) and /readyz (the server answered within two minutes) on, for the probes below. It is not exposed outside the pod.
   healthPort: 8081
   livenessProbe:
@@ -250,8 +250,8 @@ runner:
     periodSeconds: 30
     timeoutSeconds: 5
     failureThreshold: 3
-  # -- A Station that cannot reach the servers is not ready, which holds back a rollout that
-  # would replace working Stations with ones that cannot work.
+  # -- A runner that cannot reach the servers is not ready, which holds back a rollout that
+  # would replace working runners with ones that cannot work.
   readinessProbe:
     httpGet: { path: /readyz, port: health }
     periodSeconds: 10
@@ -260,12 +260,12 @@ runner:
   # -- Extra arguments for `launchway Station`. Flags override the settings in the rendered
   # file.
   extraArgs: []
-  # -- Secret stores Stations may read, the same map as runner.secrets in the server
-  # configuration (see the main README); rendered into the Stations' file. Mount any token or
-  # certificate files they refer to with extraVolumes/extraVolumeMounts. Stations have only the
+  # -- Secret stores runners may read, the same map as runner.secrets in the server
+  # configuration (see the main README); rendered into the runners' file. Mount any token or
+  # certificate files they refer to with extraVolumes/extraVolumeMounts. Runners have only the
   # stores defined here: there is no "env" store unless you define one.
   secretStores: {}
-  # -- Limits on the report files (test results) Stations collect from a step pod after each
+  # -- Limits on the report files (test results) runners collect from a step pod after each
   # step. A step's log says when a file was cut short or left out.
   reports:
     # -- Files per step attempt.
@@ -279,28 +279,28 @@ runner:
     # accept: config.tests.maxUploadMiB).
     # Unset: the built-in default, 20.
     maxTotalMiB:
-  # -- Image steps (kind: image). Stations build images on BuildKit daemons you run apart from
+  # -- Image steps (kind: image). Runners build images on BuildKit daemons you run apart from
   # the step pods (deploy/buildkit/buildkitd.yaml: rootless BuildKit cannot run under Pod
-  # Security "restricted"), push them to the Depots named here, and sign them. Unset (no
-  # builders), Stations take no image steps and the Stations' file has no images section, so the
-  # release before this one can read it. Set it only once every Station is upgraded.
+  # Security "restricted"), push them to the artifacts named here, and sign them. Unset (no
+  # builders), runners take no image steps and the runners' file has no images section, so the
+  # release before this one can read it. Set it only once every runner is upgraded.
   images:
     # -- The BuildKit daemons, each { name, address: tcp://host:1234, serverName, platforms,
-    # projects }. The Stations' client certificate and the daemons' CA come from tlsSecret.
+    # projects }. The runners' client certificate and the daemons' CA come from tlsSecret.
     builders: []
     # -- A Secret with ca.crt (the CA that signed the daemons' certificates), tls.crt and
-    # tls.key (the Stations' client certificate), mounted at /var/run/launchway/buildkit.
+    # tls.key (the runners' client certificate), mounted at /var/run/launchway/buildkit.
     tlsSecret: ""
-    # -- Depots by the name pipelines use: { host, credentials: { username, password: {
+    # -- Artifacts by the name pipelines use: { host, credentials: { username, password: {
     # store, key, field } }, pullCredentials, caFile, insecure, push: [ { projects,
     # repositories } ], pullProjects: [ ... ] }. Credentials are secret references read from
-    # runner.secretStores. pullCredentials go to the builds of the Flights in pullProjects (empty:
-    # every Flight), and to pull requests only when they may read secrets.
+    # runner.secretStores. pullCredentials go to the builds of the Repositories in pullProjects (empty:
+    # every Repository), and to pull requests only when they may read secrets.
     # Mount a CA file with extraVolumes and name its path in caFile.
     registries: {}
-    # -- A Secret with the Stations' own cosign key (cosign.key, and cosign.password if it is
+    # -- A Secret with the runners' own cosign key (cosign.key, and cosign.password if it is
     # encrypted), for steps that say sign: true. Mounted at /var/run/launchway/signing, which
-    # step pods never see. Unset: sign: true fails, saying the Station has no key.
+    # step pods never see. Unset: sign: true fails, saying the runner has no key.
     signingSecret: ""
     # -- The scanner image (pinned by digest) and where it downloads its databases from.
     # Unset: the built-in Trivy, from its public database repositories.
@@ -310,10 +310,10 @@ runner:
       javaDBRepository: ""
     # -- MiB of build context a step may send. Unset: the built-in default, 2048.
     maxContextMiB:
-    # -- MiB of image the Station accepts back from a builder. Unset: the built-in default, 20480.
+    # -- MiB of image the runner accepts back from a builder. Unset: the built-in default, 20480.
     maxImageMiB:
-  # -- Let Stations take ai steps. The servers must define ai.models; a model's key is read from
-  # runner.secretStores. Written to the Stations' file only when true. Unset: false.
+  # -- Let runners take ai steps. The servers must define ai.models; a model's key is read from
+  # runner.secretStores. Written to the runners' file only when true. Unset: false.
   ai:
   resources:
     requests:
@@ -321,17 +321,17 @@ runner:
       memory: 128Mi
     limits:
       memory: 1Gi
-  # -- Stations clone each Sortie's commit into this volume and copy it into the step pod.
+  # -- Runners clone each Flight's commit into this volume and copy it into the step pod.
   dataVolume:
     sizeLimit: 10Gi
-  # -- Time allowed for a Station to stop. On SIGTERM it takes no more steps, lets the running ones
+  # -- Time allowed for a runner to stop. On SIGTERM it takes no more steps, lets the running ones
   # finish (heartbeats go on) for this long less 30 seconds, and only then stops the rest and
   # hands them back to be run again. Long, so that scaling in never cuts a step off.
   terminationGracePeriodSeconds: 3600
   nodeSelector: {}
   tolerations: []
   affinity: {}
-  # -- Spread Stations across nodes when the scheduler can (soft).
+  # -- Spread runners across nodes when the scheduler can (soft).
   spreadAcrossNodes: true
   topologySpreadConstraints: []
   priorityClassName: ""
@@ -344,19 +344,19 @@ runner:
     enabled: true
     maxUnavailable: 1
   serviceAccount:
-    # -- Create the Stations' ServiceAccount. It is bound to a Role in the step namespace.
+    # -- Create the runners' ServiceAccount. It is bound to a Role in the step namespace.
     create: true
     # -- The name of the ServiceAccount to use (default: <fullname>).
     name: ""
     annotations: {}
   rbac:
-    # -- Create the Role and RoleBinding that let Stations manage step pods: pods (create, get,
+    # -- Create the Role and RoleBinding that let runners manage step pods: pods (create, get,
     # list, delete, patch), pods/exec (create, get) and pods/log (get), in the step namespace
     # only.
     create: true
 
-# Security settings of the Station pods. The image runs as user 65532.
-# Metrics: each Station pod serves them on its own port; nothing is exposed outside the cluster.
+# Security settings of the runner pods. The image runs as user 65532.
+# Metrics: each runner pod serves them on its own port; nothing is exposed outside the cluster.
 metrics:
   # -- Serve metrics.
   enabled: true
@@ -388,7 +388,7 @@ securityContext:
 # ---------------------------------------------------------------------------------------------
 networkPolicy:
   enabled: false
-  # -- DNS, allowed for Station and step pods.
+  # -- DNS, allowed for runner and step pods.
   dns:
     enabled: true
     namespace: kube-system
@@ -402,16 +402,16 @@ networkPolicy:
     namespaceSelector: {}
     podSelector: {}
     port:
-  # -- The Kubernetes API (build Stations). With no cidrs, any address on these ports. The API
+  # -- The Kubernetes API (build runners). With no cidrs, any address on these ports. The API
   # server is often not a pod, so use the addresses of `kubectl get endpoints kubernetes`.
   kubernetesAPI:
     cidrs: []
     ports: [443, 6443]
-  # -- More egress rules for the Station pods (NetworkPolicyEgressRule objects): Git hosts,
-  # secret stores, BuildKit daemons, Depots the Stations push to, Argo CD's repositories.
+  # -- More egress rules for the runner pods (NetworkPolicyEgressRule objects): Git hosts,
+  # secret stores, BuildKit daemons, artifacts the runners push to, Argo CD's repositories.
   extraEgress: []
   # -- A policy for the step namespace: no ingress, egress only DNS and these rules (package
-  # Depots and whatever the pipelines need).
+  # Artifacts and whatever the pipelines need).
   steps:
     enabled: false
     egress: []
@@ -422,52 +422,52 @@ networkPolicy:
 
 # ---------------------------------------------------------------------------------------------
 # Health sources for verify steps, using the same entries as delivery.verification.sources in the
-# launchway chart. Register the same names, types and Flights in the server's configuration;
-# this chart gives their connection details only to the launch Station.
+# launchway chart. Register the same names, types and Repositories in the server's configuration;
+# this chart gives their connection details only to the launch runner.
 # ---------------------------------------------------------------------------------------------
 verification:
   sources: null
 
 # ---------------------------------------------------------------------------------------------
-# A launch Station: does the work of deploy and Return to base steps for one target cluster (Argo CD
+# A launch runner: does the work of deploy and roll back steps for one target cluster (Argo CD
 # Applications, Argo Rollouts) and runs no scripts. The same values as delivery.deployRunner in
 # the launchway chart, except the token, which here must be an existing Secret.
 # ---------------------------------------------------------------------------------------------
 deployRunner:
-  # -- Run a launch Station in this cluster, with the token of a deploy Ramp. It serves
+  # -- Run a launch runner in this cluster, with the token of a deploy runner pool. It serves
   # deployRunner.target, which must be this cluster.
   enabled: false
-  # -- The target this cluster is, as the server's Airfields name it (Airfields: in its
+  # -- The target this cluster is, as the server's environments name it (environments: in its
   # configuration, delivery.environments with the launchway chart).
   target: ""
   replicas: 1
   # -- Where the Argo CD Applications are.
   argocdNamespace: argocd
-  # -- Which Flights may deploy which applications. Names must be written out (no
+  # -- Which Repositories may deploy which applications. Names must be written out (no
   # patterns): the RBAC rules name each application.
   #   - { projects: [shop], names: [shop] }
   applications: []
   # -- Namespaces whose Argo Rollouts rollouts deploy steps may watch.
   rolloutNamespaces: []
   # -- GitOps repositories deploy steps may commit to, by name: the same map as deploy.repos
-  # in a launch Station's file (url, argocd_url, credentials, username, paths, author).
+  # in a launch runner's file (url, argocd_url, credentials, username, paths, author).
   # Credentials name a secret in secretStores, never a value.
   repos: {}
-  # -- Secret stores the launch Station may read (as runner.secretStores).
+  # -- Secret stores the launch runner may read (as runner.secretStores).
   secretStores: {}
   # -- Ask Argo CD to look at the repository at once after a commit (the refresh
   # annotation). Default (unset): true.
   refresh: null
-  # -- Let the launch Station call models configured on the servers to explain verification
+  # -- Let the launch runner call models configured on the servers to explain verification
   # verdicts, with keys read from deployRunner.secretStores. Written only when true. Unset: false.
   ai: null
-  # -- The launch Station's own limits on the work it takes (accept: in its runner.yaml), checked
-  # on the Station before anything runs: which Flights it serves and which Airfields it
+  # -- The launch runner's own limits on the work it takes (accept: in its runner.yaml), checked
+  # on the runner before anything runs: which Repositories it serves and which environments it
   # deploys to. Written only when set. For example:
-  #   accept: { projects: [launchway], Airfields: [launchway-dev, launchway-sandbox], executors: [deploy] }
+  #   accept: { projects: [launchway], environments: [launchway-dev, launchway-sandbox], executors: [deploy] }
   accept: null
   rbac:
-    # -- Create the Roles below and bind them to the launch Station.
+    # -- Create the Roles below and bind them to the launch runner.
     create: true
     # -- Grant patch on the named Applications, needed to request syncs and refreshes. With
     # automated sync and a Git webhook it may be turned off (deploy steps then need
@@ -482,15 +482,15 @@ deployRunner:
     # run page can show the end of a failed analysis job's log and the pods of a rollout. Off
     # by default: logs can hold anything a job prints.
     readPods: false
-    # -- Rollouts the launch Station may promote, abort and retry (rollout steps, the Sortie
+    # -- Rollouts the launch runner may promote, abort and retry (rollout steps, the Flight
     # page's buttons, abort_first, on_cancel: abort), by namespace; each namespace must be in
     # rolloutNamespaces. Grants patch on rollouts/status for exactly these names; the
     # admission policy keeps the patch to the fields those commands set. Default (unset):
-    # none, and commands are not applied (the Station reports that it may not).
+    # none, and commands are not applied (the runner reports that it may not).
     #   shop: [shop]
     controlRollouts: null
     # -- Looking into a delivery from the Launch page (each is off by default, and each also
-    # needs the matching setting in the launch Station's targets: deploy.targets.NAME.inspect).
+    # needs the matching setting in the launch runner's targets: deploy.targets.NAME.inspect).
     # Everything is limited to rolloutNamespaces.
     inspect:
       # -- Read the objects a delivery made (pods, ReplicaSets, Services, routes, ConfigMaps,
@@ -499,9 +499,9 @@ deployRunner:
       # -- Read the logs of those pods. Logs can hold anything a container prints.
       logs: false
       # -- Read Secrets, only to hide their values wherever they appear (a log line, a
-      # ConfigMap). Their values never leave the launch Station. The broadest right here.
+      # ConfigMap). Their values never leave the launch runner. The broadest right here.
       secrets: false
-      # -- Workloads the launch Station may pause, resume, restart and scale, by namespace; each
+      # -- Workloads the launch runner may pause, resume, restart and scale, by namespace; each
       # namespace must be in rolloutNamespaces. Grants patch on exactly these names (RBAC cannot
       # limit a patch to some fields). Default (unset): none.
       #   shop: [shop]
@@ -519,11 +519,11 @@ deployRunner:
       # -- Let a debug container run as root. By default it must not: the pod refuses an image
       # that would.
       debugAsRoot: false
-  # -- A ValidatingAdmissionPolicy (Kubernetes 1.30 or newer) letting the launch Station change
+  # -- A ValidatingAdmissionPolicy (Kubernetes 1.30 or newer) letting the launch runner change
   # only an Application's operation and refresh annotation, never its spec.
   admissionPolicy:
     enabled: true
-  # -- The deploy Ramp's token (runner_pools in the server's configuration, the pool
+  # -- The deploy runner pool's token (runner_pools in the server's configuration, the pool
   # deploy-<target>): a Secret in this namespace. Required when enabled.
   token:
     existingSecret: ""

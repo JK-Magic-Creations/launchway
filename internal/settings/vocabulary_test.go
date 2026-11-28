@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -27,10 +28,14 @@ func TestVocabularyIsWellFormed(t *testing.T) {
 		if strings.TrimSpace(w.Meaning) == "" || len(w.Meaning) > 160 {
 			t.Errorf("%s: needs a plain meaning of one line (got %q)", w.Key, w.Meaning)
 		}
-		if w.Aviation.One == "" || w.Plain.One == "" {
-			t.Errorf("%s: both sets need a word", w.Key)
+		if w.Word.One == "" || w.Plain.One == "" {
+			t.Errorf("%s: needs a word and its plain meaning", w.Key)
 		}
-		for _, f := range []Forms{w.Aviation, w.Plain} {
+		// Only the three theme words differ from their plain meaning (ruling 41).
+		if w.Word.One != w.Plain.One && !slices.Contains([]string{"run", "deploy", "clearance"}, w.Key) {
+			t.Errorf("%s: %q is not a theme word, so it is its own plain word (not %q)", w.Key, w.Word.One, w.Plain.One)
+		}
+		for _, f := range []Forms{w.Word, w.Plain} {
 			if strings.Contains(f.One+f.Many, "isation") || strings.ContainsAny(f.One+f.Many+f.Do, "<>&") {
 				t.Errorf("%s: %+v", w.Key, f)
 			}
@@ -46,9 +51,9 @@ func TestVocabularyIsWellFormed(t *testing.T) {
 		}
 	}
 	// The words the ruling names exist.
-	for _, k := range []string{"runner", "run", "queue", "run_log", "debrief", "schedule", "deploy", "environment", "rollback", "emergency_rollback", "canary",
+	for _, k := range []string{"runner", "runner_group", "run", "queue", "run_log", "debrief", "schedule", "deploy", "environment", "rollback", "emergency_rollback", "canary",
 		"post_deploy_watch", "toggle", "kill_switch", "release_unit", "home", "monitoring", "notifications", "registry", "artifact", "standards", "scan",
-		"dependency_updates", "chaos_test", "learn", "first_run", "owner", "approver", "developer", "viewer", "queued", "running", "succeeded", "failed", "canceled", "rolled_back", "waiting"} {
+		"site_agent", "dependency_updates", "chaos_test", "learn", "first_run", "owner", "approver", "developer", "viewer", "queued", "running", "succeeded", "failed", "canceled", "rolled_back", "waiting"} {
 		if !seen[k] {
 			t.Errorf("the ruling's word %q is missing", k)
 		}
@@ -59,8 +64,8 @@ func TestVocabularyIsWellFormed(t *testing.T) {
 func TestVocabularyHasNoCombatWords(t *testing.T) {
 	bad := regexp.MustCompile(`(?i)\b(strike|target|kill|weapon|bomb|missile|attack|fire|shoot|assault|combat|raid|war)\b`)
 	for _, w := range vocabulary {
-		for _, f := range []Forms{w.Aviation, w.Plain} {
-			if w.Key == "kill_switch" && f == w.Plain { // the plain, industry name of the thing
+		for _, f := range []Forms{w.Word, w.Plain} {
+			if w.Key == "kill_switch" { // the plain, industry name of the thing
 				continue
 			}
 			if bad.MatchString(f.One + " " + f.Many) {
@@ -71,23 +76,19 @@ func TestVocabularyHasNoCombatWords(t *testing.T) {
 }
 
 func TestWordsFormsAndSentences(t *testing.T) {
-	a, b := DefaultWords(), Terms{Set: "business"}.Words()
-	if a.One("run") != "Sortie" || a.Many("run") != "Sorties" || b.One("run") != "Run" || b.Many("run") != "Runs" {
+	a := DefaultWords()
+	if a.One("run") != "Flight" || a.Many("run") != "Flights" || a.Plain("run") != "Run" {
 		t.Fatal("run")
 	}
 	if a.Verb("deploy", "do") != "launch" || a.Verb("deploy", "did") != "launched" || a.Verb("deploy", "doing") != "launching" {
 		t.Fatal("deploy verbs")
 	}
-	if a.Verb("rollback", "did") != "returned to base" || b.Verb("rollback", "do") != "roll back" {
+	if a.Verb("rollback", "did") != "rolled back" || a.Verb("rollback", "do") != "roll back" {
 		t.Fatal("rollback verbs")
 	}
-	got := a.Say("A {run} on a {runner} may {deploy:do} to an {environment}; {runs} are {queued}.")
-	if got != "A Sortie on a Station may launch to an Airfield; Sorties are Holding." {
-		t.Fatalf("aviation: %q", got)
-	}
-	got = b.Say("A {run} on a {runner} may {deploy:do} to an {environment}; {Runs} wait in the {queue}; {unit}.")
-	if got != "A run on a runner may deploy to an environment; Runs wait in the queue; Team." {
-		t.Fatalf("business: %q", got)
+	got := a.Say("A {run} on a {runner} may {deploy:do} to an {environment}; {runs} are {queued}; {unit}, {project}.")
+	if got != "A Flight on a runner may launch to an environment; Flights are queued; Project, Repository." {
+		t.Fatalf("words: %q", got)
 	}
 	if a.Say("{run:plain} and {nothing_known} and {") != "run and {nothing_known} and {" {
 		t.Fatalf("plain/unknown: %q", a.Say("{run:plain} and {nothing_known} and {"))

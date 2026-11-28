@@ -190,7 +190,7 @@ func (h *htmlWriter) page() {
 	r := h.r
 	title := fmt.Sprintf("Debrief: %s #%d", r.Project, r.Run.Number)
 	h.p("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
-	h.p("<meta name=\"color-scheme\" content=\"light dark\"><meta name=\"generator\" content=\"Launchway Debrief v%d\">\n<title>%s</title>\n<style>%s</style></head><body>\n", Version, esc(title), css)
+	h.p("<meta name=\"color-scheme\" content=\"light dark\"><meta name=\"generator\" content=\"Launchway test report v%d\">\n<title>%s</title>\n<style>%s</style></head><body>\n", Version, esc(title), css)
 	h.p("<a class=\"skip\" href=\"#main\">Skip to the report</a>\n")
 	h.header()
 	h.p("<main id=\"main\">\n")
@@ -207,7 +207,7 @@ func (h *htmlWriter) page() {
 	h.p("</main>\n")
 	h.p("<footer>Generated %s by %s. This file is complete in itself: it needs no network.", fmtTime(r.Generated), esc(nonEmpty(r.Install.Name, "Launchway")))
 	if r.Run.Link != "" {
-		h.p(" The live Debrief is at <a href=\"%s\">%s</a>.", esc(r.Run.Link), esc(r.Run.Link))
+		h.p(" The live test report is at <a href=\"%s\">%s</a>.", esc(r.Run.Link), esc(r.Run.Link))
 	}
 	h.p("</footer></body></html>\n")
 }
@@ -225,7 +225,7 @@ func (h *htmlWriter) header() {
 	if strings.HasPrefix(r.Install.Logo, "data:image/") {
 		h.p("<img src=\"%s\" alt=\"\">", esc(r.Install.Logo))
 	}
-	h.p("<span>%s</span></div>\n<h1>Debrief: %s, run #%d</h1>\n", esc(nonEmpty(r.Install.Name, "Launchway")), esc(r.Project), r.Run.Number)
+	h.p("<span>%s</span></div>\n<h1>Test report: %s, run #%d</h1>\n", esc(nonEmpty(r.Install.Name, "Launchway")), esc(r.Project), r.Run.Number)
 	h.p("<ul class=\"meta\"><li>Branch <b>%s</b></li><li>Commit <b>%s</b></li><li>Run result <b>%s</b></li><li>Started <b>%s</b></li>", esc(nonEmpty(r.Run.Branch, r.Run.Ref)), esc(shortSHA(r.Run.SHA)), esc(r.Result), fmtTime(r.Run.CreatedAt))
 	if r.Run.Actor != "" {
 		h.p("<li>By <b>%s</b></li>", esc(r.Run.Actor))
@@ -388,7 +388,7 @@ func (h *htmlWriter) failures() {
 			if a.Data != "" && a.Kind == "image" {
 				h.p("<figure><img class=\"shot\" src=\"%s\" alt=\"%s, attached to %s\"><figcaption>%s</figcaption></figure>", esc(a.Data), esc(a.Name), esc(f.Name), esc(a.Name))
 			} else {
-				h.p("<p>Attachment: %s (%s, %d bytes), kept in the live Debrief.</p>", esc(a.Name), esc(a.Kind), a.Bytes)
+				h.p("<p>Attachment: %s (%s, %d bytes), kept in the live test report.</p>", esc(a.Name), esc(a.Kind), a.Bytes)
 			}
 		}
 		h.p("</div></details>\n")

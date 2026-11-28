@@ -325,7 +325,7 @@ func (s *ServiceNow) FileChange(ctx context.Context, c ChangeRequest) (string, e
 	if ci == "" {
 		ci = c.ServiceID
 	}
-	desc := strings.TrimSpace(fmt.Sprintf("Launched by Launchway. Environment: %s. Version: %s. Sortie: %s.", c.Environment, c.Version, c.RunID))
+	desc := strings.TrimSpace(fmt.Sprintf("Launched by Launchway. Environment: %s. Version: %s. Flight: %s.", c.Environment, c.Version, c.RunID))
 	return s.file(ctx, s.cfg.Tables.Change, map[string]string{"short_description": clip(c.Summary, 160), "description": desc, "cmdb_ci": ci, "type": "standard"})
 }
 

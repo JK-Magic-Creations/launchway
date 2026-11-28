@@ -40,7 +40,7 @@ func startStationScaling(ctx context.Context, cfg *config.Config, eng *engine.En
 	}
 	kube, err := stationscale.InCluster()
 	if err != nil {
-		log.Warn("Station scaling is on but this server is not in a cluster; it scales nothing", "err", err)
+		log.Warn("Runner scaling is on but this server is not in a cluster; it scales nothing", "err", err)
 		return
 	}
 	ns := sc.Namespace
@@ -63,5 +63,5 @@ func startStationScaling(ctx context.Context, cfg *config.Config, eng *engine.En
 		a.Run(ctx)
 		leader.Release()
 	}()
-	log.Info("Station scaling is on", "namespace", ns, "pools", len(pools), "interval", sc.IntervalOrDefault(), "stable_window", sc.StableWindowOrDefault())
+	log.Info("Runner scaling is on", "namespace", ns, "pools", len(pools), "interval", sc.IntervalOrDefault(), "stable_window", sc.StableWindowOrDefault())
 }

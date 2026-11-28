@@ -83,7 +83,7 @@ func TestHTMLIsSelfContainedAndAccessible(t *testing.T) {
 	// An empty report still reads.
 	e := string(HTML(&Report{Project: "p", Install: Brand{}}))
 	if !strings.Contains(e, "No test results were collected") {
-		t.Error("an empty Debrief should say there are no results")
+		t.Error("an empty test report should say there are no results")
 	}
 }
 
@@ -113,7 +113,7 @@ func TestPDFHasPagesFontsAndText(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(txt)
-	for _, want := range []string{"Debrief", "Contents", "Executive summary", "TestCheckoutTotals", "got 1999, want 2099", "Page 2 of", "Least covered files", "storefront"} {
+	for _, want := range []string{"Test report", "Contents", "Executive summary", "TestCheckoutTotals", "got 1999, want 2099", "Page 2 of", "Least covered files", "storefront"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("text extracted from the PDF lacks %q", want)
 		}

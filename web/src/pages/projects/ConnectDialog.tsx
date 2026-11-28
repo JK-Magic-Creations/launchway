@@ -10,7 +10,7 @@ type Kind = "builtin" | "servicenow" | "rest" | "code";
 const KINDS: { id: Kind; title: string; note: string }[] = [
   { id: "servicenow", title: "ServiceNow CMDB", note: "Business applications, application services and components of the common service data model, through the Table API." },
   { id: "rest", title: "A generic service", note: "Any service that answers the list_services, list_components and other operations in JSON." },
-  { id: "code", title: "Your own code", note: "A step on a Station answers the same operations, for anything a field mapping cannot say." },
+  { id: "code", title: "Your own code", note: "A step on a runner answers the same operations, for anything a field mapping cannot say." },
   { id: "builtin", title: "Launchway inventory", note: "Built in; exportable to a CMDB later." },
 ];
 
@@ -104,7 +104,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           <label className="field">Token<input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password" /></label>
         </>}
         {kind === "code" && <>
-          <label className="field">Flight whose pipeline holds the step<input value={flight} onChange={(e) => setFlight(e.target.value)} autoComplete="off" /></label>
+          <label className="field">Repository whose pipeline holds the step<input value={flight} onChange={(e) => setFlight(e.target.value)} autoComplete="off" /></label>
           <label className="field">Step<input value={step} onChange={(e) => setStep(e.target.value)} autoComplete="off" /></label>
         </>}
         {conn?.has_secret && kind !== "builtin" && <p className="faint small">Credentials are saved and not shown. Leave them empty to keep them.</p>}

@@ -42,15 +42,15 @@ describe("the variables hierarchy", () => {
     expect(await screen.findByText("replicas")).toBeInTheDocument();
     const struck = document.querySelectorAll(".vr-chain s");
     expect([...struck].map((s) => s.textContent)).toEqual(["3", "1"]);
-    expect(screen.getByText("from Flight shop")).toBeInTheDocument();
+    expect(screen.getByText("from Repository shop")).toBeInTheDocument();
   });
 
   it("disables override with the reason when a lock above forbids it, and names who locked it", async () => {
     show(view([entry({
       locked: { level: "installation", reason: "audited", who: "an administrator of every project" },
-      can_override: false, blocked: "replicas is locked by the Base (audited). Only an administrator of every project can change it.",
+      can_override: false, blocked: "replicas is locked by the Organization (audited). Only an administrator of every project can change it.",
     })]));
-    expect(await screen.findByText(/Locked by Base/)).toBeInTheDocument();
+    expect(await screen.findByText(/Locked by Organization/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Override here" })).toBeDisabled();
     expect(screen.getAllByText(/Only an administrator of every project can change it/).length).toBeGreaterThan(0);
   });

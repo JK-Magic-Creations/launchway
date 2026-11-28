@@ -6,7 +6,7 @@ grow from "which files" to "what in the file", for people deciding whether and h
 ## The problem
 
 A pipeline writer rule of a repository (see [Write back to Git](/guide/gitops-write-back)) admits a
-Flight's deploy steps to a protected branch for exactly the **files** they may write. That is a coarse
+Repository's deploy steps to a protected branch for exactly the **files** they may write. That is a coarse
 tool. A rule that admits `apps/shop/values.yaml` lets the step change anything in it: the image tag it
 was meant to change, but also the replica count, a resource limit, an ingress host, or a new key
 nobody expected. A review would catch that in a pull request, but in mode `direct` there is no review:
@@ -16,12 +16,12 @@ out of reach and lose automatic Launches.
 The same coarseness has a second edge. Many deployment repositories are read by a GitOps application
 in the cluster. If a file the rule admits is a manifest, or a list of manifests, then whoever may write
 the file may decide which objects that application creates, and some objects (a namespace, a role
-binding, a custom resource definition, an admission webhook) reach beyond the namespace the Flight
+binding, a custom resource definition, an admission webhook) reach beyond the namespace the Repository
 belongs to. A rule that looks narrow ("one file") can be wide in effect.
 
 ## What a rule could say
 
-A rule keeps its branch, its Flights and its files. A new optional part says **what may change in each
+A rule keeps its branch, its Repositories and its files. A new optional part says **what may change in each
 file**. Three kinds are enough to start with, chosen because each can be checked from the two versions
 of the file alone, with no cluster:
 
@@ -52,10 +52,10 @@ The server already reads the files a push changes before it accepts the push. Fo
    formatting are ignored, so a re-indented file passes only if nothing else differs; added or removed
    keys and list items are changes unless the rule's path covers them.
 4. For image references, require the new value to still look like an image reference (a name, then a
-   tag or a digest) and, if the Flight's settings list the Depots it may use, to come from one of
+   tag or a digest) and, if the Repository's settings list the artifacts it may use, to come from one of
    them.
 5. Say what was wrong in plain words and in the same shape as today's refusals: "the pipeline of
-   Flight shop may change only image references in apps/shop/values.yaml; this push also changes
+   Repository shop may change only image references in apps/shop/values.yaml; this push also changes
    replicaCount (3 to 30)".
 
 Limits worth stating: a multi-document YAML file is compared document by document, matched by kind and
@@ -64,7 +64,7 @@ not at all; a push that renames or moves a file is judged as a deletion and an a
 a way around the rule. The check is a bounded comparison of two small files, so it is cheap and runs
 inside the existing time limit of a push.
 
-## A warning for files that can reach beyond the Flight
+## A warning for files that can reach beyond the Repository
 
 When a rule is **saved**, the server would look at the files it admits on the branch as they are now
 and say so when they are manifests (a document with `apiVersion` and `kind`) that the repository's
@@ -77,11 +77,11 @@ GitOps application may apply, and:
 The warning is not a refusal, because the people saving the rule may know their cluster. It says, in
 the response and on the settings page: "This rule admits apps/platform/base.yaml. That file creates a
 ClusterRole, which is not limited to one namespace. A pipeline allowed to change it can change what
-the application grants across the cluster." It repeats in the Logbook entry of the rule, so a later
+the application grants across the cluster." It repeats in the audit log entry of the rule, so a later
 reader sees that it was shown. A rule that admits **only image references** does not get the warning
 for the file's kinds, because it cannot change them; that is a reason to prefer the narrow form.
 
-The warning needs to know which paths a GitOps application reads. The Flight's deployment settings
+The warning needs to know which paths a GitOps application reads. The Repository's deployment settings
 already name the application and its source path when one is connected; when none is, the check says
 that it could not tell and does not guess.
 
@@ -99,6 +99,6 @@ that it could not tell and does not guess.
 - Is a path notation with `[*]` and `[name=x]` enough, or are index-based paths needed for lists with
   no names?
 - Should "image references only" be the default offered when a person adds a rule for a deploy step,
-  with "anything in the file" requiring a deliberate choice and a reason in the Logbook?
+  with "anything in the file" requiring a deliberate choice and a reason in the audit log?
 - Should the cluster-scoped warning become a refusal for rules that admit anything-in-the-file on a
   manifest with cluster-scoped kinds, unless an administrator of the whole installation saves it?

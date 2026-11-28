@@ -120,7 +120,7 @@ func TestOnlyTokensActAsTerraformAndOwnershipIsKept(t *testing.T) {
 		found = found || (a.Action == "config.put" && strings.Contains(a.Detail, "took ownership from terraform"))
 	}
 	if !found {
-		t.Error("taking ownership is not in the audit trail")
+		t.Error("taking ownership is not in the audit log")
 	}
 }
 

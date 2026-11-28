@@ -34,7 +34,7 @@ func RunnerToken(dataDir string, store SharedStore) (string, error) {
 	}
 	tok, err := store.SharedValue("runner_token", proposed)
 	if err != nil {
-		return "", fmt.Errorf("reading the Station (runner) token from the database: %w", err)
+		return "", fmt.Errorf("reading the runner (runner) token from the database: %w", err)
 	}
 	if tok != local {
 		if err := os.WriteFile(path, []byte(tok+"\n"), 0o600); err != nil {

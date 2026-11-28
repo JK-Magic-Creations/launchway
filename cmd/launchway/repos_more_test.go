@@ -39,7 +39,7 @@ func TestCLIProtectedTagsSnapshotAndSettings(t *testing.T) {
 	if err := ada.protectedTags([]string{"old/shop", "--rule", "v*:create=admin,change=none,pipelines=ship-*|web", "--rule", "rc-*:create=operator,change=admin"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"v*: the admin role may make one; nobody may move or delete one; Flights admitted to make one: ship-*, web", "rc-*: the operator role may make one; the admin role may move or delete one"} {
+	for _, want := range []string{"v*: the admin role may make one; nobody may move or delete one; Repositories admitted to make one: ship-*, web", "rc-*: the operator role may make one; the admin role may move or delete one"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in\n%s", want, out.String())
 		}

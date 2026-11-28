@@ -19,50 +19,50 @@ import (
 
 const releaseUsage = `Usage:
   launchway release list [--project P] [--state draft|candidate|published|yanked] [--json]
-  launchway release show FLIGHT VERSION|latest [--json]   latest is the newest published release that is not a pre-release
-  launchway release badges FLIGHT [--on|--off] [--json]   the Flight's status and release badges: where they are, what to paste, switch them on or off
+  launchway release show REPOSITORY VERSION|latest [--json]   latest is the newest published release that is not a pre-release
+  launchway release badges REPOSITORY [--on|--off] [--json]   the Repository's status and release badges: where they are, what to paste, switch them on or off
   launchway release next --project P [--from REF] [--pre rc] [--json]
         propose the next version from the changes since the last release, with the reasoning
   launchway release notes --project P [--to REF] [--version V]   preview generated release notes
   launchway release create --project P --version V [--from REF | --adopt TAG] [--notes-file F | --generate-notes]
                            [--title T] [--run RUN] [--allow-lower] [--attach-cargo] [--publish [--public]]
-        make a draft release; with --run the image digests of that Sortie are recorded; with --attach-cargo
+        make a draft release; with --run the image digests of that Flight are recorded; with --attach-cargo
         its kept files are copied in, and with --publish the tag is made and the release published (a cut)
-  launchway release edit FLIGHT VERSION [--notes-file F] [--title T] [--regenerate-notes]
-  launchway release assets add FLIGHT VERSION --file PATH [--name N] | --run RUN [--artifact ID --path P] [--images]
-  launchway release assets remove FLIGHT VERSION NAME
-  launchway release assets get FLIGHT VERSION|latest NAME [-o FILE]
-  launchway release candidate FLIGHT VERSION
-  launchway release publish FLIGHT VERSION [--public]       create the annotated tag and fix the release
-  launchway release yank FLIGHT VERSION --reason TEXT       withdraw a release, with a reason
-  launchway release outside retry FLIGHT VERSION --mirror mir_...
+  launchway release edit REPOSITORY VERSION [--notes-file F] [--title T] [--regenerate-notes]
+  launchway release assets add REPOSITORY VERSION --file PATH [--name N] | --run RUN [--artifact ID --path P] [--images]
+  launchway release assets remove REPOSITORY VERSION NAME
+  launchway release assets get REPOSITORY VERSION|latest NAME [-o FILE]
+  launchway release candidate REPOSITORY VERSION
+  launchway release publish REPOSITORY VERSION [--public]       create the annotated tag and fix the release
+  launchway release yank REPOSITORY VERSION --reason TEXT       withdraw a release, with a reason
+  launchway release outside retry REPOSITORY VERSION --mirror mir_...
         make a published release on a push mirror's outside Git host again (after it failed, or after the
         mirror's --publish-releases was turned on); release show lists how each mirror stands
-  launchway release delete FLIGHT VERSION                   delete a draft
-  launchway release changelog FLIGHT VERSION [--base BRANCH]   propose the notes as a changelog pull request
-  launchway release compare FLIGHT VERSION-A VERSION-B
-  launchway release checklist FLIGHT VERSION --airfield A [--json]
-  launchway release clearance FLIGHT VERSION --airfield A [--comment TEXT]
-  launchway release promote FLIGHT VERSION --airfield A [--override REASON]
-        start the Flight's pipeline at the release's tag with its version and image digest
-  launchway release plan FLIGHT VERSION --airfield A --at TIME [--note TEXT]
+  launchway release delete REPOSITORY VERSION                   delete a draft
+  launchway release changelog REPOSITORY VERSION [--base BRANCH]   propose the notes as a changelog pull request
+  launchway release compare REPOSITORY VERSION-A VERSION-B
+  launchway release checklist REPOSITORY VERSION --airfield A [--json]
+  launchway release clearance REPOSITORY VERSION --airfield A [--comment TEXT]
+  launchway release promote REPOSITORY VERSION --airfield A [--override REASON]
+        start the Repository's pipeline at the release's tag with its version and image digest
+  launchway release plan REPOSITORY VERSION --airfield A --at TIME [--note TEXT]
   launchway release return --project P --airfield A --reason TEXT [--to DEPLOYMENT|VERSION] [--queue]
-        return to base: the Airfield goes back to the release before, by the existing rollback
-  launchway release matrix [--json]                          which release is in which Airfield
+        Roll back: the environment goes back to the release before, by the existing rollback
+  launchway release matrix [--json]                          which release is in which environment
   launchway release calendar [--from T] [--to T] [--json]
   launchway release report [--project P] [--from T] [--to T] [--html FILE] [--json]
-  launchway release settings FLIGHT [--scheme semver|calver|natural|created] [--tag-prefix P] [--changelog F] [--public=bool]
+  launchway release settings REPOSITORY [--scheme semver|calver|natural|created] [--tag-prefix P] [--changelog F] [--public=bool]
   launchway release installation [--public-downloads=bool]   whether this installation allows public downloads
-  launchway release gate list FLIGHT
-  launchway release gate set FLIGHT --airfield A [--checks] [--notes] [--no-findings] [--soak MINUTES] [--clearances N]
-                             [--clearance-role operator|admin] [--previous AIRFIELD]
+  launchway release gate list REPOSITORY
+  launchway release gate set REPOSITORY --airfield A [--checks] [--notes] [--no-findings] [--soak MINUTES] [--clearances N]
+                             [--clearance-role operator|admin] [--previous environment]
                              [--window-days mon,tue,...] [--window-from HH:MM] [--window-to HH:MM] [--window-zone ZONE]
   launchway release freeze list
   launchway release freeze create --to TIME --reason TEXT [--from TIME] [--project P] [--airfield A]
   launchway release freeze cancel ID
   launchway release formation list
   launchway release formation show NAME
-  launchway release formation create NAME FLIGHT@VERSION FLIGHT@VERSION ... [--note TEXT] [--order dependencies]   in promotion order, or by the software graph's dependencies
+  launchway release formation create NAME REPOSITORY@VERSION REPOSITORY@VERSION ... [--note TEXT] [--order dependencies]   in promotion order, or by the software graph's dependencies
   launchway release formation promote NAME --airfield A [--override REASON]
   launchway release formation advance NAME
 
@@ -144,7 +144,7 @@ func (cl *client) release(args []string) error {
 
 func (cl *client) releaseList(args []string) error {
 	fs := flag.NewFlagSet("release list", flag.ContinueOnError)
-	project := fs.String("project", "", "only this Flight")
+	project := fs.String("project", "", "only this Repository")
 	state := fs.String("state", "", "draft, candidate, published or yanked")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if _, err := parseArgs(fs, args); err != nil {
@@ -188,7 +188,7 @@ func (cl *client) two(fsName string, args []string, fs *flag.FlagSet) (project, 
 		return "", "", err
 	}
 	if len(pos) != 2 {
-		return "", "", usageErr("%s takes a Flight and a version: launchway release %s FLIGHT VERSION\n\n%s", fsName, fsName, releaseUsage)
+		return "", "", usageErr("%s takes a Repository and a version: launchway release %s REPOSITORY VERSION\n\n%s", fsName, fsName, releaseUsage)
 	}
 	return pos[0], pos[1], nil
 }
@@ -208,9 +208,9 @@ func (cl *client) releaseShow(args []string) error {
 		return cl.showJSON(view)
 	}
 	r, _ := view["release"].(map[string]any)
-	built := "no Sortie recorded"
+	built := "no Flight recorded"
 	if n := num(r["run_number"]); n > 0 {
-		built = fmt.Sprintf("Sortie #%.0f", n)
+		built = fmt.Sprintf("Flight #%.0f", n)
 	}
 	if r["latest"] == true {
 		fmt.Fprintln(cl.out, "Latest: the newest published release that is not a pre-release")
@@ -239,7 +239,7 @@ func (cl *client) releaseShow(args []string) error {
 
 func (cl *client) releaseNext(args []string) error {
 	fs := flag.NewFlagSet("release next", flag.ContinueOnError)
-	project := fs.String("project", "", "the Flight")
+	project := fs.String("project", "", "the Repository")
 	from := fs.String("from", "", "the branch, tag or commit to release")
 	pre := fs.String("pre", "", "propose a pre-release with this label, such as rc")
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -247,7 +247,7 @@ func (cl *client) releaseNext(args []string) error {
 		return err
 	}
 	if *project == "" {
-		return usageErr("say which Flight: --project P\n\n%s", releaseUsage)
+		return usageErr("say which Repository: --project P\n\n%s", releaseUsage)
 	}
 	var out struct {
 		Proposal struct {
@@ -283,14 +283,14 @@ func (cl *client) releaseNext(args []string) error {
 
 func (cl *client) releaseNotes(args []string) error {
 	fs := flag.NewFlagSet("release notes", flag.ContinueOnError)
-	project := fs.String("project", "", "the Flight")
+	project := fs.String("project", "", "the Repository")
 	to := fs.String("to", "", "the branch, tag or commit")
 	version := fs.String("version", "", "the version the notes are for")
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if *project == "" {
-		return usageErr("say which Flight: --project P")
+		return usageErr("say which Repository: --project P")
 	}
 	var out struct{ Notes struct{ Markdown string } }
 	if err := cl.call("GET", pp(*project)+"/releases/notes?"+url.Values{"to": {*to}, "version": {*version}}.Encode(), nil, &out); err != nil {
@@ -310,16 +310,16 @@ func readFlagFile(path string) (string, error) {
 
 func (cl *client) releaseCreate(args []string) error {
 	fs := flag.NewFlagSet("release create", flag.ContinueOnError)
-	project := fs.String("project", "", "the Flight")
+	project := fs.String("project", "", "the Repository")
 	version := fs.String("version", "", "the version")
 	from := fs.String("from", "", "the branch, tag or commit to release")
 	adopt := fs.String("adopt", "", "an existing annotated tag to release")
 	notesFile := fs.String("notes-file", "", "a Markdown file of notes")
 	gen := fs.Bool("generate-notes", false, "write the notes from the changes since the last release")
 	title := fs.String("title", "", "a title")
-	run := fs.String("run", "", "the Sortie that built it")
+	run := fs.String("run", "", "the Flight that built it")
 	lower := fs.Bool("allow-lower", false, "allow a version lower than the highest (a maintenance branch)")
-	attach := fs.Bool("attach-cargo", false, "copy the files the Sortie kept (and its image digests) into the release; with no --run, the latest successful Sortie at the commit")
+	attach := fs.Bool("attach-cargo", false, "copy the files the Flight kept (and its image digests) into the release; with no --run, the latest successful Flight at the commit")
 	publish := fs.Bool("publish", false, "make the tag and publish it at once (cut the release)")
 	public := fs.Bool("public", false, "with --publish: allow downloading its files without signing in, where the installation allows it")
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -327,7 +327,7 @@ func (cl *client) releaseCreate(args []string) error {
 		return err
 	}
 	if *project == "" || *version == "" {
-		return usageErr("say the Flight and version: --project P --version V\n\n%s", releaseUsage)
+		return usageErr("say the Repository and version: --project P --version V\n\n%s", releaseUsage)
 	}
 	notes, err := readFlagFile(*notesFile)
 	if err != nil {
@@ -392,10 +392,10 @@ func (cl *client) releaseAssets(args []string) error {
 		fs := flag.NewFlagSet("release assets add", flag.ContinueOnError)
 		file := fs.String("file", "", "a file to upload")
 		name := fs.String("name", "", "the name it has in the release (default the file's name)")
-		run := fs.String("run", "", "a Sortie whose Cargo or images to attach")
-		art := fs.String("artifact", "", "an artifact of the Sortie (with --path)")
+		run := fs.String("run", "", "a Flight whose artifacts or images to attach")
+		art := fs.String("artifact", "", "an artifact of the Flight (with --path)")
 		path := fs.String("path", "", "a file of the artifact")
-		images := fs.Bool("images", false, "record the Sortie's image digests, SBOM and scans")
+		images := fs.Bool("images", false, "record the Flight's image digests, SBOM and scans")
 		p, v, err := cl.two("assets add", args[1:], fs)
 		if err != nil {
 			return err
@@ -420,7 +420,7 @@ func (cl *client) releaseAssets(args []string) error {
 		return nil
 	case "remove":
 		if len(args) != 4 {
-			return usageErr("launchway release assets remove FLIGHT VERSION NAME")
+			return usageErr("launchway release assets remove REPOSITORY VERSION NAME")
 		}
 		return cl.call("DELETE", cl.relPath(args[1], args[2], "/assets/"+url.PathEscape(args[3])), nil, nil)
 	case "get":
@@ -431,7 +431,7 @@ func (cl *client) releaseAssets(args []string) error {
 			return err
 		}
 		if len(pos) != 3 {
-			return usageErr("launchway release assets get FLIGHT VERSION NAME [-o FILE]")
+			return usageErr("launchway release assets get REPOSITORY VERSION NAME [-o FILE]")
 		}
 		return cl.download(cl.relPath(pos[0], pos[1], "/assets/"+url.PathEscape(pos[2])), nonEmptyStr(*out, pos[2]))
 	}
@@ -508,7 +508,7 @@ func (cl *client) download(path, dest string) error {
 
 func (cl *client) releaseAction(name string, args []string) error {
 	fs := flag.NewFlagSet("release "+name, flag.ContinueOnError)
-	airfield := fs.String("airfield", "", "the Airfield")
+	airfield := fs.String("airfield", "", "the environment")
 	override := fs.String("override", "", "administrators: why the checklist is overridden")
 	reason := fs.String("reason", "", "why")
 	comment := fs.String("comment", "", "a comment")
@@ -544,7 +544,7 @@ func (cl *client) releaseAction(name string, args []string) error {
 		err = cl.call("POST", cl.relPath(p, v, "/plan"), map[string]any{"airfield": *airfield, "at": *at, "note": *note}, &out)
 	case "checklist":
 		if *airfield == "" {
-			return usageErr("say which Airfield: --airfield A")
+			return usageErr("say which environment: --airfield A")
 		}
 		err = cl.call("GET", cl.relPath(p, v, "/checklist?airfield="+url.QueryEscape(*airfield)), nil, &out)
 	}
@@ -583,7 +583,7 @@ func (cl *client) releaseCompare(args []string) error {
 		return err
 	}
 	if len(pos) != 3 {
-		return usageErr("launchway release compare FLIGHT VERSION-A VERSION-B")
+		return usageErr("launchway release compare REPOSITORY VERSION-A VERSION-B")
 	}
 	var out map[string]any
 	if err := cl.call("GET", pp(pos[0])+"/releases/compare?"+url.Values{"a": {pos[1]}, "b": {pos[2]}}.Encode(), nil, &out); err != nil {
@@ -603,8 +603,8 @@ func (cl *client) releaseCompare(args []string) error {
 
 func (cl *client) releaseReturn(args []string) error {
 	fs := flag.NewFlagSet("release return", flag.ContinueOnError)
-	project := fs.String("project", "", "the Flight")
-	airfield := fs.String("airfield", "", "the Airfield")
+	project := fs.String("project", "", "the Repository")
+	airfield := fs.String("airfield", "", "the environment")
 	to := fs.String("to", "", "a deployment or version to return to (default the previous)")
 	reason := fs.String("reason", "", "why; required")
 	queue := fs.Bool("queue", false, "wait behind a deployment that holds the lock")
@@ -612,7 +612,7 @@ func (cl *client) releaseReturn(args []string) error {
 		return err
 	}
 	if *project == "" || *airfield == "" || strings.TrimSpace(*reason) == "" {
-		return usageErr("say the Flight, the Airfield and why: --project P --airfield A --reason \"...\"")
+		return usageErr("say the Repository, the environment and why: --project P --airfield A --reason \"...\"")
 	}
 	var run map[string]any
 	if err := cl.call("POST", pp(*project)+"/release-returns", map[string]any{"airfield": *airfield, "to": *to, "reason": *reason, "queue": *queue}, &run); err != nil {
@@ -686,7 +686,7 @@ func (cl *client) releaseCalendar(args []string) error {
 
 func (cl *client) releaseReport(args []string) error {
 	fs := flag.NewFlagSet("release report", flag.ContinueOnError)
-	project := fs.String("project", "", "only this Flight")
+	project := fs.String("project", "", "only this Repository")
 	from := fs.String("from", "", "from")
 	to := fs.String("to", "", "to")
 	htmlFile := fs.String("html", "", "write the report as an HTML file")
@@ -727,13 +727,13 @@ func (cl *client) releaseSettings(args []string) error {
 	scheme := fs.String("scheme", "", "semver, calver, natural or created")
 	prefix := fs.String("tag-prefix", "", "the tag prefix, such as v")
 	changelog := fs.String("changelog", "", "the changelog file")
-	public := fs.Bool("public", false, "allow public downloads of this Flight's published releases")
+	public := fs.Bool("public", false, "allow public downloads of this Repository's published releases")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("launchway release settings FLIGHT [flags]")
+		return usageErr("launchway release settings REPOSITORY [flags]")
 	}
 	var cur struct{ Settings map[string]any }
 	if err := cl.call("GET", pp(pos[0])+"/release-settings", nil, &cur); err != nil {
@@ -767,7 +767,7 @@ func (cl *client) releaseSettings(args []string) error {
 
 func (cl *client) releaseInstallation(args []string) error {
 	fs := flag.NewFlagSet("release installation", flag.ContinueOnError)
-	pub := fs.Bool("public-downloads", false, "allow public downloads of releases that Flights and releases ask to make public")
+	pub := fs.Bool("public-downloads", false, "allow public downloads of releases that Repositories and releases ask to make public")
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
 	}
@@ -792,7 +792,7 @@ func (cl *client) releaseGate(args []string) error {
 	switch args[0] {
 	case "list":
 		if len(args) != 2 {
-			return usageErr("launchway release gate list FLIGHT")
+			return usageErr("launchway release gate list REPOSITORY")
 		}
 		var out any
 		if err := cl.call("GET", pp(args[1])+"/release-gates", nil, &out); err != nil {
@@ -801,14 +801,14 @@ func (cl *client) releaseGate(args []string) error {
 		return cl.showJSON(out)
 	case "set":
 		fs := flag.NewFlagSet("release gate set", flag.ContinueOnError)
-		airfield := fs.String("airfield", "", "the Airfield")
+		airfield := fs.String("airfield", "", "the environment")
 		checks := fs.Bool("checks", false, "checks must be green on the release's commit")
 		notes := fs.Bool("notes", false, "the release must have notes")
 		nofind := fs.Bool("no-findings", false, "no blocking findings may be open")
-		soak := fs.Int("soak", 0, "minutes in the previous Airfield")
+		soak := fs.Int("soak", 0, "minutes in the previous environment")
 		nClear := fs.Int("clearances", 0, "how many clearances")
 		role := fs.String("clearance-role", "", "operator or admin (default both)")
-		prev := fs.String("previous", "", "the Airfield it must be in first")
+		prev := fs.String("previous", "", "the environment it must be in first")
 		days := fs.String("window-days", "", "mon,tue,...")
 		wfrom := fs.String("window-from", "", "HH:MM")
 		wto := fs.String("window-to", "", "HH:MM")
@@ -818,7 +818,7 @@ func (cl *client) releaseGate(args []string) error {
 			return err
 		}
 		if len(pos) != 1 || *airfield == "" {
-			return usageErr("launchway release gate set FLIGHT --airfield A [flags]")
+			return usageErr("launchway release gate set REPOSITORY --airfield A [flags]")
 		}
 		g := map[string]any{"require_checks": *checks, "require_notes": *notes, "require_no_blocking_findings": *nofind, "soak_minutes": *soak, "clearances": *nClear, "previous_airfield": *prev}
 		if *role != "" {
@@ -847,13 +847,13 @@ func (cl *client) releaseFreeze(args []string) error {
 			return err
 		}
 		for _, f := range out {
-			fmt.Fprintf(cl.out, "%v  %s to %s  %v / %v  %v\n", f["id"], stamp(int64(num(f["from"]))), stamp(int64(num(f["to"]))), nonEmptyStr(str(f["project"], 0), "every Flight"), nonEmptyStr(str(f["airfield"], 0), "every Airfield"), f["reason"])
+			fmt.Fprintf(cl.out, "%v  %s to %s  %v / %v  %v\n", f["id"], stamp(int64(num(f["from"]))), stamp(int64(num(f["to"]))), nonEmptyStr(str(f["project"], 0), "every Repository"), nonEmptyStr(str(f["airfield"], 0), "every environment"), f["reason"])
 		}
 		return nil
 	case "create":
 		fs := flag.NewFlagSet("release freeze create", flag.ContinueOnError)
-		project := fs.String("project", "", "a Flight (default every Flight)")
-		airfield := fs.String("airfield", "", "an Airfield (default every Airfield)")
+		project := fs.String("project", "", "a Repository (default every Repository)")
+		airfield := fs.String("airfield", "", "an environment (default every environment)")
 		from := fs.String("from", "", "from (default now)")
 		to := fs.String("to", "", "until")
 		reason := fs.String("reason", "", "why")
@@ -901,14 +901,14 @@ func (cl *client) releaseFormation(args []string) error {
 			return err
 		}
 		if len(pos) < 3 {
-			return usageErr("launchway release formation create NAME FLIGHT@VERSION FLIGHT@VERSION ...")
+			return usageErr("launchway release formation create NAME REPOSITORY@VERSION REPOSITORY@VERSION ...")
 		}
 		if err := cl.call("POST", "/api/v1/release-formations", map[string]any{"name": pos[0], "note": *note, "releases": pos[1:], "order": *order}, &out); err != nil {
 			return err
 		}
 	case "promote":
 		fs := flag.NewFlagSet("release formation promote", flag.ContinueOnError)
-		airfield := fs.String("airfield", "", "the Airfield")
+		airfield := fs.String("airfield", "", "the environment")
 		override := fs.String("override", "", "administrators: why the checklists are overridden")
 		pos, err := parseArgs(fs, args[1:])
 		if err != nil {

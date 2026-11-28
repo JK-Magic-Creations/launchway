@@ -1,7 +1,7 @@
 # The step manifest
 
 `steps/<name>/step.yaml` says what a [custom step](../guide/write-your-own-step.md) is, takes, gives and
-may do. It is read before a Sortie starts, so a pipeline that uses the step is checked against it, and what
+may do. It is read before a Flight starts, so a pipeline that uses the step is checked against it, and what
 it asks for is shown to the person who adds the step.
 
 ```yaml
@@ -42,7 +42,7 @@ An **input** has a `type` (`string`, `number`, `boolean`, `list`, `record` or `s
 `default` (an input without one is required, unless it says `required: false`), `options`, and for strings a
 `pattern` (RE2) and a length range, for numbers a range, and for lists a number of entries (`min`, `max`). A secret has none of those.
 A pipeline gives a secret as `<name>_store`, `<name>_key` and, for a store with fields, `<name>_field`; the
-Station looks the value up and puts it in an environment variable named in the inputs file. A step receives
+Runner looks the value up and puts it in an environment variable named in the inputs file. A step receives
 only the secrets it names.
 
 ## What a step may do
@@ -57,12 +57,12 @@ A step runs in a **sandbox** and the manifest asks for what it needs, nothing mo
 | root filesystem | read-only | Podman, Docker and Kubernetes. A private `HOME` and `/tmp` are writable |
 | capabilities | none | All dropped, no new privileges (Podman, Docker, Kubernetes) |
 
-The **host executor** runs the step as a process of the Station. It cannot enforce any of this, so it
-refuses a custom step unless the operator sets `allow_unsandboxed_steps: true` on the Station, which then
+The **host executor** runs the step as a process of the runner. It cannot enforce any of this, so it
+refuses a custom step unless the operator sets `allow_unsandboxed_steps: true` on the runner, which then
 says in the step's log that the sandbox was not enforced.
 
 A step from a library cannot widen its own permissions: they are read from the manifest at the pinned tag or
-commit when the Sortie is created and recorded with it, and the Station refuses to give a step a secret its
+commit when the Flight is created and recorded with it, and the runner refuses to give a step a secret its
 manifest does not name. A change between versions in what a step may do is called out wherever the step is
 shown: `launchway steps get`, the step's page and `launchway step validate --against`.
 
@@ -77,5 +77,5 @@ steps:
     with: { title: Release, count: 5, token_store: vault, token_key: apps/shop/token }
 ```
 
-Every use of a step is recorded on the Sortie (the step, its library, the commit and the manifest's digest),
+Every use of a step is recorded on the Flight (the step, its library, the commit and the manifest's digest),
 for audit and for the software graph.

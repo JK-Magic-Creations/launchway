@@ -1,8 +1,8 @@
 package engine
 
-// Schema 77: the inventory of Squadrons (docs/guide/projects.md). A Squadron is an application service; its owner,
+// Schema 77: the inventory of Projects (docs/guide/projects.md). A Project is an application service; its owner,
 // support group and business application, the components (repositories, pipelines, images) that belong to it, the
-// environments each component may deploy to, and the rules that put a component under a Squadron.
+// environments each component may deploy to, and the rules that put a component under a Project.
 
 // schemaInventory is the schema that brought it.
 const schemaInventory = 77
@@ -15,11 +15,11 @@ func init() {
 }
 
 // 77: five new tables, every one of them a Base table (base_id begins every key). business_applications are the level
-// above a Squadron. project_services holds the application-service facts of a Squadron (a Squadron, stored as a unit):
+// above a Project. project_services holds the application-service facts of a Project (a Project, stored as a unit):
 // owner, support group, business application, the CMDB id, the PCI scope flag. components are what is built and run;
-// component_projects says which Squadrons a component belongs to (many to many; home marks the one that owns it);
+// component_projects says which Projects a component belongs to (many to many; home marks the one that owns it);
 // component_environments are the allowed-to-deploy rules (none for a component: no limit); assignment_rules put a
-// component under a Squadron by CMDB id, topic or name pattern.
+// component under a Project by CMDB id, topic or name pattern.
 //
 //	Compatibility: additive: new tables, ignored by an older server.
 //	Downgrade: nothing to undo; an older server does not enforce the deploy rules.

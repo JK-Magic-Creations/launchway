@@ -147,7 +147,7 @@ func TestHistoryPolicyRules(t *testing.T) {
 	}
 	d := func(n int) *int { return &n }
 	if _, err := e.SetHistoryPolicy(ctx, HistoryChange{Project: "demo", RunDays: d(30)}, "root"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a shorter Flight override: %v", err)
+		t.Errorf("a shorter Repository override: %v", err)
 	}
 	if _, err := e.SetHistoryPolicy(ctx, HistoryChange{RunDays: d(3)}, "root"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("too few days: %v", err)
@@ -192,7 +192,7 @@ func TestCrossRunLogSearchIsBounded(t *testing.T) {
 	}
 	hits = nil
 	if _, err := e.SearchLogs(ctx, LogSearch{Query: "needle", OnlyProjects: []string{"other"}}, func(h LogHit) error { hits = append(hits, h); return nil }); err != nil || len(hits) != 0 {
-		t.Fatalf("a Flight the caller cannot read: %d %v", len(hits), err)
+		t.Fatalf("a Repository the caller cannot read: %d %v", len(hits), err)
 	}
 	if _, err := e.SearchLogs(ctx, LogSearch{Query: "n"}, nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("one letter: %v", err)
@@ -330,7 +330,7 @@ func TestUpgradeDeletesNothingUntilAdministratorSaysSo(t *testing.T) {
 	e.pruneHistory(ctx)
 	time.Sleep(300 * time.Millisecond)
 	if countRows(t, e, "runs", id) != 1 {
-		t.Fatal("an upgrade removed a Sortie")
+		t.Fatal("an upgrade removed a Flight")
 	}
 	on := true
 	if _, err := e.SetHistoryPolicy(ctx, HistoryChange{Pruning: &on}, "root"); err != nil {
@@ -401,7 +401,7 @@ func TestKeptDuringPruningStopsIt(t *testing.T) {
 	c := store.PruneCandidate{ID: id, Project: "demo", CreatedAt: 0}
 	pol, _ := e.HistoryPolicy(ctx)
 	if done, err := e.pruneOne(ctx, c, pol, 0); done || err != nil || countRows(t, e, "runs", id) != 1 {
-		t.Fatalf("a kept Sortie: %v %v", done, err)
+		t.Fatalf("a kept Flight: %v %v", done, err)
 	}
 	if err := e.KeepRun(ctx, id, false); err != nil {
 		t.Fatal(err)

@@ -62,7 +62,7 @@ func NewProvider(kind string, config, secret []byte, client *http.Client, run Co
 			return nil, fmt.Errorf("the connection's settings: %v", err)
 		}
 		if cfg.Flight == "" || cfg.Step == "" {
-			return nil, errors.New("a code connection names the Flight and the step that answers")
+			return nil, errors.New("a code connection names the Repository and the step that answers")
 		}
 		if run == nil {
 			return nil, errors.New("running code is not available on this server")

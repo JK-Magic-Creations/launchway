@@ -45,7 +45,7 @@ Ideas that grow naturally from one connected platform.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-See what each service, team and Airfield costs to run, next to what it delivers. Includes the cost of Ramps. Budgets and anomalies kept by the connected cost source are shown on the cost card with the source named and the nearest Launch marked; Launchway's own meters give a plain notice when a Sortie, Ramp or agent costs far above its usual. Rules over cloud resources stay in a connected tool whose findings join the findings list.
+See what each service, team and environment costs to run, next to what it delivers. Includes the cost of runner pools. Budgets and anomalies kept by the connected cost source are shown on the cost card with the source named and the nearest Launch marked; Launchway's own meters give a plain notice when a Flight, runner pool or agent costs far above its usual. Rules over cloud resources stay in a connected tool whose findings join the findings list.
 
 **Depends on:** The software graph
 
@@ -71,7 +71,7 @@ Chat approvals, feature-flag mitigation and more event sources. Added by demand.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A forum for Flights and shareable snippets. Optional and off by default.
+A forum for Repositories and shareable snippets. Optional and off by default.
 
 **Depends on:** Built-in Git hosting.
 
@@ -80,16 +80,16 @@ A forum for Flights and shareable snippets. Optional and off by default.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Ready-made Airfields to work on a Flight from a browser. Reuses preview Airfields.
+Ready-made environments to work on a Repository from a browser. Reuses preview environments.
 
-**Depends on:** Preview Airfields.
+**Depends on:** Preview environments.
 
 
 #### Runtime and API protection {#runtime-and-api-protection}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Protect running services from known attack patterns. Builds on traffic protection. The team's own runtime protection tool reports through the events-in Hardpoint; each finding is tied to the digest that was serving and to its owner, shown in the one findings list as seen in production, and a rule can refuse a new digest that still carries the named component. Never blocks Return to base.
+Protect running services from known attack patterns. Builds on traffic protection. The team's own runtime protection tool reports through the events-in Hardpoint; each finding is tied to the digest that was serving and to its owner, shown in the one findings list as seen in production, and a rule can refuse a new digest that still carries the named component. Never blocks roll back.
 
 **Depends on:** Rate limiting and traffic protection
 
@@ -108,7 +108,7 @@ Publish signed attestations about how Launchway itself is built. Everyone can ve
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each service in the catalog shows its Standing orders verdicts as a scorecard, with what to fix and who owns it. No second rules engine: the scorecard is the verdict the repository already gets.
+Each service in the catalog shows its policies verdicts as a scorecard, with what to fix and who owns it. No second rules engine: the scorecard is the verdict the repository already gets.
 
 **Depends on:** A developer portal and service catalog.
 
@@ -118,7 +118,7 @@ Each service in the catalog shows its Standing orders verdicts as a scorecard, w
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An outside developer portal can show Launchway's services, owners, Airfields, versions and health through a published feed. Read-only, permission-filtered, versioned; Launchway stays the source of truth for delivery.
+An outside developer portal can show Launchway's services, owners, environments, versions and health through a published feed. Read-only, permission-filtered, versioned; Launchway stays the source of truth for delivery.
 
 **Depends on:** A developer portal and service catalog.
 
@@ -133,7 +133,7 @@ This milestone is done when all of these are true.
 ## What is deliberately not in it
 
 - Anything earlier in the roadmap.
-- Drill, which has moved into Milestone 8.
+- Chaos test, which has moved into Milestone 8.
 
 ---
 

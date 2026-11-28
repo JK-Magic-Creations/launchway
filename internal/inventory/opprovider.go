@@ -9,7 +9,7 @@ import (
 )
 
 // The operations of the generic contract. A CMDB that is not ServiceNow, or that needs its own logic, is reached by a
-// service that answers these (over HTTP), or by a step that runs code on a Station and prints the answer as JSON. Both
+// service that answers these (over HTTP), or by a step that runs code on a Runner and prints the answer as JSON. Both
 // get {"op": ..., "payload": {...}} and answer with the JSON shown beside each operation.
 const (
 	OpListServices   = "list_services"    // payload {} -> {"services": [AppService]}
@@ -138,12 +138,12 @@ func NewREST(cfg RESTConfig, sec RESTSecret, client *http.Client) (Provider, err
 
 // CodeConfig names the step that answers the contract.
 type CodeConfig struct {
-	Flight string `json:"flight"` // the Flight whose pipeline holds the step
+	Flight string `json:"flight"` // the Repository whose pipeline holds the step
 	File   string `json:"file,omitempty"`
 	Step   string `json:"step"`
 }
 
-// NewCode makes the provider for a step on a Station: run answers one operation by starting the step with the
+// NewCode makes the provider for a step on a Runner: run answers one operation by starting the step with the
 // operation and its payload and returning what the step printed as JSON.
 func NewCode(run func(ctx context.Context, op string, payload json.RawMessage) (json.RawMessage, error)) Provider {
 	return &opProvider{kind: "code", call: func(ctx context.Context, op string, payload any) (json.RawMessage, error) {

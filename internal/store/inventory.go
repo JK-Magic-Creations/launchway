@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Inventory is the store of the inventory of Squadrons. Every method takes the Scope of the Base it is for.
+// Inventory is the store of the inventory of Projects. Every method takes the Scope of the Base it is for.
 type Inventory struct{ env *Env }
 
 // NewInventory returns the inventory store on the environment.
@@ -48,9 +48,9 @@ func (i *Inventory) BusinessApps(sc Scope) ([]BusinessApp, error) {
 	return out, err
 }
 
-// ---- Squadrons as application services ----
+// ---- Projects as application services ----
 
-// UpsertService writes the application-service facts of a Squadron.
+// UpsertService writes the application-service facts of a Project.
 func (i *Inventory) UpsertService(sc Scope, s Service) error {
 	return i.env.Do(sc, true, func(q *Q) error {
 		_, err := q.Exec(`INSERT INTO project_services(base_id, project, owner, support_group, business_application, cmdb_id, pci_scope, organization, source, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)
@@ -71,7 +71,7 @@ func scanService(sc interface{ Scan(...any) error }) (Service, error) {
 	return s, err
 }
 
-// Services lists every Squadron that has application-service facts.
+// Services lists every Project that has application-service facts.
 func (i *Inventory) Services(sc Scope) ([]Service, error) {
 	out := []Service{}
 	err := i.env.Do(sc, false, func(q *Q) error {
@@ -92,7 +92,7 @@ func (i *Inventory) Services(sc Scope) ([]Service, error) {
 	return out, err
 }
 
-// Service finds one Squadron's facts; ErrNotFound if none were written.
+// Service finds one Project's facts; ErrNotFound if none were written.
 func (i *Inventory) Service(sc Scope, project string) (Service, error) {
 	var s Service
 	err := i.env.Do(sc, false, func(q *Q) error {
@@ -128,7 +128,7 @@ func (i *Inventory) UpsertComponent(sc Scope, c Component) error {
 	})
 }
 
-// Components lists the components with their Squadrons and allowed environments; project limits it to one Squadron.
+// Components lists the components with their Projects and allowed environments; project limits it to one Project.
 func (i *Inventory) Components(sc Scope, project string) ([]Component, error) {
 	out := []Component{}
 	err := i.env.Do(sc, false, func(q *Q) error {
@@ -253,9 +253,9 @@ func (i *Inventory) DeleteComponent(sc Scope, id string) error {
 	})
 }
 
-// ---- links between components and Squadrons ----
+// ---- links between components and Projects ----
 
-// LinkComponent puts a component under a Squadron; how says why (manual, rule, file or cmdb). With home, the Squadron
+// LinkComponent puts a component under a Project; how says why (manual, rule, file or cmdb). With home, the Project
 // becomes the component's home. A link that exists is kept as it is unless a person asks (how manual).
 func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) error {
 	return i.env.Do(sc, true, func(q *Q) error {
@@ -287,8 +287,8 @@ func (i *Inventory) LinkComponent(sc Scope, id, project, how string, home bool) 
 	})
 }
 
-// UnlinkComponent takes a component out of a Squadron. The row stays, marked excluded, so that a rule or a file does not
-// put it back; only a person linking it again does. If it was the home, the next Squadron (by name) becomes home, or none.
+// UnlinkComponent takes a component out of a Project. The row stays, marked excluded, so that a rule or a file does not
+// put it back; only a person linking it again does. If it was the home, the next Project (by name) becomes home, or none.
 func (i *Inventory) UnlinkComponent(sc Scope, id, project string) error {
 	return i.env.Do(sc, true, func(q *Q) error {
 		res, err := q.Exec(`UPDATE component_projects SET how = 'excluded' WHERE base_id = ? AND component_id = ? AND project = ? AND how <> 'excluded'`, q.Base(), id, project)
@@ -315,7 +315,7 @@ func (i *Inventory) UnlinkComponent(sc Scope, id, project string) error {
 	})
 }
 
-// HowLinked says how a component came to be under each Squadron (manual, rule, file, cmdb, builtin).
+// HowLinked says how a component came to be under each Project (manual, rule, file, cmdb, builtin).
 func (i *Inventory) HowLinked(sc Scope, id string) (map[string]string, error) {
 	out := map[string]string{}
 	err := i.env.Do(sc, false, func(q *Q) error {
@@ -365,7 +365,7 @@ func (i *Inventory) SetAllowedEnvironments(sc Scope, id string, envs []string) e
 	})
 }
 
-// DeployRefusal says why a Launch of the Flight to the environment is not allowed, or "". Only components that have
+// DeployRefusal says why a Launch of the Repository to the environment is not allowed, or "". Only components that have
 // at least one rule are limited; with no rules in the Base it asks nothing more than one count.
 func (i *Inventory) DeployRefusal(sc Scope, flight, environment string) (string, error) {
 	var why string
@@ -403,7 +403,7 @@ func (i *Inventory) DeployRefusal(sc Scope, flight, environment string) (string,
 				}
 			}
 			if !ok {
-				why = fmt.Sprintf("the %s may launch only to %s, and %s is not one of them; change the allowed environments in the Squadron's inventory to launch there",
+				why = fmt.Sprintf("the %s may launch only to %s, and %s is not one of them; change the allowed environments in the Project's inventory to launch there",
 					k, strings.Join(allowed[k], ", "), environment)
 				return nil
 			}
@@ -459,7 +459,7 @@ func (i *Inventory) DeleteRule(sc Scope, id string) error {
 	})
 }
 
-// SortedProjects returns the Squadrons that have facts or components, by name (the union).
+// SortedProjects returns the Projects that have facts or components, by name (the union).
 func (i *Inventory) SortedProjects(sc Scope) ([]string, error) {
 	set := map[string]bool{}
 	err := i.env.Do(sc, false, func(q *Q) error {

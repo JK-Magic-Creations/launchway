@@ -13,10 +13,10 @@ func TestHelpUsesTheProductWords(t *testing.T) {
 			t.Errorf("%s help has an unfilled placeholder:\n%s", name, text)
 		}
 	}
-	if !strings.Contains(runnersUsage, "Stations, their pools") || !strings.Contains(runnersUsage, "launchway runners list") {
+	if !strings.Contains(runnersUsage, "runners, their pools") || !strings.Contains(runnersUsage, "launchway runners list") {
 		t.Errorf("runners help: %s", runnersUsage)
 	}
-	if !strings.Contains(deploymentsUsage, "a Return to base") || !strings.Contains(deploymentsUsage, "deployments rollback --env E") {
+	if !strings.Contains(deploymentsUsage, "rollback") || !strings.Contains(deploymentsUsage, "deployments rollback --env E") {
 		t.Errorf("deployments help: %s", deploymentsUsage)
 	}
 }

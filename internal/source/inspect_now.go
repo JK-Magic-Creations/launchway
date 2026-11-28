@@ -33,9 +33,9 @@ func (m *Manager) InspectNow(ctx context.Context, rq StartRequest) (*engine.RunS
 	if len(nr.Pipeline.Steps) == 0 {
 		why := strings.TrimSpace(nr.Note)
 		if why == "" {
-			why = "No check applies to what this repository holds, or Standing orders are switched off for it."
+			why = "No check applies to what this repository holds, or policies are switched off for it."
 		}
-		return nil, fmt.Errorf("%w: no Inspection was made: %s", engine.ErrConflict, why)
+		return nil, fmt.Errorf("%w: no security scan was made: %s", engine.ErrConflict, why)
 	}
 	return m.eng.CreateRun(nr)
 }

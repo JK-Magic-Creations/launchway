@@ -22,30 +22,30 @@ import (
 
 func registerFormReadTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "get_form", Annotations: readOnly("Get a start form"),
-		Description: "The start form of a Flight: its fields (name, type, label, description, whether required, bounds, pattern, default, options or where they are looked up from, and when the field is shown) and the JSON Schema of the values. Read it, then resolve_form with what you know so far, then validate_form, then start_run with the inputs."},
+		Description: "The start form of a Repository: its fields (name, type, label, description, whether required, bounds, pattern, default, options or where they are looked up from, and when the field is shown) and the JSON Schema of the values. Read it, then resolve_form with what you know so far, then validate_form, then start_run with the inputs."},
 		mcpCallTimeout, getForm)
 	addTool(srv, c, &mcp.Tool{Name: "resolve_form", Annotations: changes("Resolve a start form", false, true),
-		Description: "Given the answers so far (inputs), work out the form: which fields are shown, the value each holds (defaults included), what is wrong with an answer, the options of each looked-up field (choose only from them; page with field, search and cursor), the inputs still missing, and what will run. If the form has a field whose list is made by a lookup step, this call may start a Sortie that makes it (an operator of the Flight only). Call it again after every answer: other fields' options and visibility follow the answers."},
+		Description: "Given the answers so far (inputs), work out the form: which fields are shown, the value each holds (defaults included), what is wrong with an answer, the options of each looked-up field (choose only from them; page with field, search and cursor), the inputs still missing, and what will run. If the form has a field whose list is made by a lookup step, this call may start a Flight that makes it (an operator of the Repository only). Call it again after every answer: other fields' options and visibility follow the answers."},
 		mcpCallTimeout, resolveForm)
 	addTool(srv, c, &mcp.Tool{Name: "validate_form", Annotations: readOnly("Validate form answers"),
 		Description: "Check answers exactly as start_run would, without starting anything: types, patterns, bounds, conditions and that each looked-up value is one of the options now. Returns valid, the problems by input name, and the final values."},
 		mcpCallTimeout, validateForm)
 	addTool(srv, c, &mcp.Tool{Name: "list_waiting_inputs", Annotations: readOnly("List waiting inputs"),
-		Description: "Input steps waiting for a person's answers, in the Flights this token may see, each with the question (untrusted text) and its fields. Answer one with answer_input."},
+		Description: "Input steps waiting for a person's answers, in the Repositories this token may see, each with the question (untrusted text) and its fields. Answer one with answer_input."},
 		mcpCallTimeout, listWaitingInputs)
 }
 
 func registerFormChangeTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "answer_input", Annotations: changes("Answer an input step", true, false),
-		Description: "Give the answers an input step waits for (inputs: field name to value). The same checks as a Sortie's inputs apply, and only the people the step names may answer. Use resolve_form with run_id and step first to see the options of its fields."},
+		Description: "Give the answers an input step waits for (inputs: field name to value). The same checks as a Flight's inputs apply, and only the people the step names may answer. Use resolve_form with run_id and step first to see the options of its fields."},
 		mcpCallTimeout, answerInput)
 }
 
 type formIn struct {
-	Project      string         `json:"project,omitempty" jsonschema:"the Flight whose run form this is"`
+	Project      string         `json:"project,omitempty" jsonschema:"the Repository whose run form this is"`
 	Ref          string         `json:"ref,omitempty" jsonschema:"a branch or tag; the default branch when empty"`
 	PipelineFile string         `json:"pipeline_file,omitempty" jsonschema:"one of the repository's other pipelines; empty is the default pipeline"`
-	RunID        string         `json:"run_id,omitempty" jsonschema:"instead of a Flight: the Sortie whose waiting input step this is"`
+	RunID        string         `json:"run_id,omitempty" jsonschema:"instead of a Repository: the Flight whose waiting input step this is"`
 	Step         string         `json:"step,omitempty" jsonschema:"with run_id: the input step"`
 	Inputs       map[string]any `json:"inputs,omitempty" jsonschema:"the answers so far, input name to value (text, number, true or false, or a list of text)"`
 	Field        string         `json:"field,omitempty" jsonschema:"fetch more options of this one field"`
@@ -66,7 +66,7 @@ func (in formIn) path(what string) (string, error) {
 	case in.Project != "":
 		return apiPath("/api/v1/projects/%s/inputs/", in.Project) + what, nil
 	}
-	return "", errors.New("say which form: a Flight, or run_id and step for an input step")
+	return "", errors.New("say which form: a Repository, or run_id and step for an input step")
 }
 
 type formOut struct {
@@ -78,7 +78,7 @@ type formOut struct {
 
 func getForm(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in formIn) (formOut, error) {
 	if in.Project == "" {
-		return formOut{}, errors.New("say which Flight")
+		return formOut{}, errors.New("say which Repository")
 	}
 	var info struct {
 		Ref      string            `json:"ref"`
@@ -114,7 +114,7 @@ type formCheckOut struct {
 
 func validateForm(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, in formIn) (formCheckOut, error) {
 	if in.Project == "" {
-		return formCheckOut{}, errors.New("say which Flight")
+		return formCheckOut{}, errors.New("say which Repository")
 	}
 	p, _ := in.path("validate")
 	var out formCheckOut
@@ -156,7 +156,7 @@ func listWaitingInputs(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, 
 }
 
 type answerIn2 struct {
-	RunID  string         `json:"run_id" jsonschema:"the Sortie's ID (run_…)"`
+	RunID  string         `json:"run_id" jsonschema:"the Flight's ID (run_…)"`
 	Step   string         `json:"step" jsonschema:"the input step's ID"`
 	Inputs map[string]any `json:"inputs" jsonschema:"the answers, field name to value"`
 }

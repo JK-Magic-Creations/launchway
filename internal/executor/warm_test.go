@@ -297,7 +297,7 @@ func TestKubernetesWarmIsOffWithoutOptions(t *testing.T) {
 	k.touchWarm("x")
 	k = newWarmKube(t, KubernetesOptions{Warm: WarmOptions{Pods: 1}})
 	if want, _ := k.WantsImageList(); want {
-		t.Fatal("a Station with only warm pods asks for no image list")
+		t.Fatal("a runner with only warm pods asks for no image list")
 	}
 	if k.WarmEvery() != 30*time.Second {
 		t.Fatal("every")

@@ -146,7 +146,7 @@ func (k *Kubernetes) runInStepPod(ctx context.Context, s Spec, out Sink) (int, e
 		if ctx.Err() != nil {
 			return -1, ctx.Err()
 		}
-		return -1, infra("preparing the run's workspace on the Station: %v", err)
+		return -1, infra("preparing the run's workspace on the runner: %v", err)
 	}
 	// What an earlier attempt of this run left in the namespace, which this
 	// Station made and no step of this process runs in, is released first, so
@@ -272,7 +272,7 @@ func (k *Kubernetes) deleteStepPod(ctx context.Context, name string, sys func(st
 	defer cancel()
 	err := k.client.CoreV1().Pods(k.o.Namespace).Delete(ctx, name, metav1.DeleteOptions{GracePeriodSeconds: ptr(int64(0))})
 	if err != nil && !apierrors.IsNotFound(err) {
-		sys("Could not remove the step's pod %s (%v); it is removed later by the Station's cleanup", name, err)
+		sys("Could not remove the step's pod %s (%v); it is removed later by the runner's cleanup", name, err)
 	}
 }
 
@@ -447,7 +447,7 @@ func (k *Kubernetes) mirrorFor(s Spec) (*mirror, error) {
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		if errors.Is(err, ErrTooLarge) {
-			return nil, fmt.Errorf("the checkout is more than the %s a Station keeps for one Sortie (kubernetes.max_workspace): raise the limit together with the Station's data volume", bytesText(k.maxWorkspace))
+			return nil, fmt.Errorf("the checkout is more than the %s a runner keeps for one Flight (kubernetes.max_workspace): raise the limit together with the runner's data volume", bytesText(k.maxWorkspace))
 		}
 		return nil, fmt.Errorf("copying the checkout: %w", err)
 	}
@@ -661,14 +661,14 @@ func (k *Kubernetes) checkSizes(s Spec, workspace, caches int64, sys func(string
 	_, all := k.held(s.RunID)
 	own, _ := k.held(s.RunID)
 	all += workspace - own + caches
-	sys("Workspace on this Station: %s for this Sortie (limit %s), %s for everything it holds (limit %s)",
+	sys("Workspace on this runner: %s for this Flight (limit %s), %s for everything it holds (limit %s)",
 		bytesText(workspace), limitText(k.maxWorkspace), bytesText(all), limitText(k.maxWorkspaces))
 	switch {
 	case k.maxWorkspace > 0 && workspace > k.maxWorkspace:
-		return limitError(fmt.Sprintf("the Sortie's workspace is %s, over the %s a Station keeps for one Sortie (kubernetes.max_workspace). Leave what a step makes and no later step needs out of the workspace with workspace: { exclude: [...] }, declare it as a cache:, or raise the limit together with the Station's data volume",
+		return limitError(fmt.Sprintf("the Flight's workspace is %s, over the %s a runner keeps for one Flight (kubernetes.max_workspace). Leave what a step makes and no later step needs out of the workspace with workspace: { exclude: [...] }, declare it as a cache:, or raise the limit together with the runner's data volume",
 			bytesText(workspace), bytesText(k.maxWorkspace)))
 	case k.maxWorkspaces > 0 && all > k.maxWorkspaces:
-		return limitError(fmt.Sprintf("this Station holds %s of Sortie workspaces and caches, over the %s it may (kubernetes.max_workspaces). Finish or cancel other Sorties on it, leave large paths out with workspace: { exclude: [...] }, or raise the limit together with the Station's data volume",
+		return limitError(fmt.Sprintf("this runner holds %s of Flight workspaces and caches, over the %s it may (kubernetes.max_workspaces). Finish or cancel other Flights on it, leave large paths out with workspace: { exclude: [...] }, or raise the limit together with the runner's data volume",
 			bytesText(all), bytesText(k.maxWorkspaces)))
 	}
 	return nil

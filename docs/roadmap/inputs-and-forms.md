@@ -22,7 +22,7 @@ flowchart LR
   Chk -->|refused| Why["A message per field, with the fix"]
 ```
 
-The definition is data, not a script in the browser. Options, defaults, which fields show and which values are allowed are worked out on the server from the definition and the answers so far, so the web form, the command line, the API, the agent endpoint, Patrols (schedules) and triggers all meet the same rules. A value a Patrol or a trigger supplies is checked exactly like a person's, and a refusal is written down, never replaced by a silent default.
+The definition is data, not a script in the browser. Options, defaults, which fields show and which values are allowed are worked out on the server from the definition and the answers so far, so the web form, the command line, the API, the agent endpoint, schedules and triggers all meet the same rules. A value a schedule or a trigger supplies is checked exactly like a person's, and a refusal is written down, never replaced by a silent default.
 
 ## Where the choices come from
 
@@ -35,14 +35,14 @@ flowchart TD
   Form --> Narrow["Narrowed by earlier answers<br/>and by your own rights"]
 ```
 
-Planned: when you start a release of the `storefront` Flight (codebase), the Airfield (environment) is already the one you used last, the version list shows the newest images in the Depot with whether each passed its Inspection, and choosing `prod` adds the fields a protected Airfield needs. Free text is the last resort, and when it is used it has a pattern, a plain message and a live check.
+Planned: when you start a release of the `storefront` Repository, the environment is already the one you used last, the version list shows the newest images in the artifacts with whether each passed its security scan, and choosing `prod` adds the fields a protected environment needs. Free text is the last resort, and when it is used it has a pattern, a plain message and a live check.
 
 ## The same forms everywhere
 
-The form engine that starts a Sortie (run) also asks for values halfway through, as a Clearance (approval) with fields, and draws every wizard in the product. The answers become typed values that later steps read, and the record says who gave them. A ready-made Flight plan can be offered as a job with a form, a Patrol and a "may start" right, under the same Clearance and Standing orders as everything else.
+The form engine that starts a Flight (run) also asks for values halfway through, as a Clearance (approval) with fields, and draws every wizard in the product. The answers become typed values that later steps read, and the record says who gave them. A ready-made pipeline template can be offered as a job with a form, a schedule and a "may start" right, under the same Clearance and policies as everything else.
 
 ## What it will not do
 
-A form cannot make a value true: a version that existed when you picked it is checked again when the Sortie starts. Options are only as fresh as their source, so each list says when it was read. Secrets are picked by name and never shown or typed.
+A form cannot make a value true: a version that existed when you picked it is checked again when the Flight starts. Options are only as fresh as their source, so each list says when it was read. Secrets are picked by name and never shown or typed.
 
 Go back to the [Roadmap](../public/roadmap.html).

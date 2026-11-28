@@ -70,7 +70,7 @@ func TestRefreshMakesTheBuiltInInventoryAndKeepsWhatPeopleSet(t *testing.T) {
 		t.Fatalf("shop's components: %+v", v.Counts)
 	}
 	if un, _ := m.Unassigned(); len(un) != 3 {
-		t.Fatalf("docs, its pipeline and the image have no Squadron: %d", len(un))
+		t.Fatalf("docs, its pipeline and the image have no Project: %d", len(un))
 	}
 	// A refresh again changes nothing; a person's CMDB id and rename survive it.
 	repo, _ := m.Store.ComponentByRef(m.Scope, store.ComponentRepository, "shop-api")
@@ -140,7 +140,7 @@ func TestServiceFileAndRulesAssignAndAnUnassignSticks(t *testing.T) {
 	if got, _ := m.Store.Component(m.Scope, shell.ID); got.HomeProject != "web" {
 		t.Fatalf("home: %+v", got)
 	}
-	// A component can belong to two Squadrons, with one home.
+	// A component can belong to two Projects, with one home.
 	_ = m.Assign(shell.ID, "payments", false)
 	got, _ := m.Store.Component(m.Scope, shell.ID)
 	if len(got.Projects) != 2 || got.HomeProject != "web" {
@@ -162,7 +162,7 @@ func TestSuggestRanksTheFileThenRulesThenNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(s) != 2 || s[0].Project != "payments" || s[0].Score != 100 || s[1].Project != "shop" {
-		t.Fatalf("the file first, then the name; the Squadron it already sits in is not suggested again: %+v", s)
+		t.Fatalf("the file first, then the name; the Project it already sits in is not suggested again: %+v", s)
 	}
 }
 
@@ -421,7 +421,7 @@ func TestRESTContractAndCodeContract(t *testing.T) {
 	if seen[0] != "list_services tok-for-test" {
 		t.Fatalf("the header carries the token: %v", seen)
 	}
-	// The same contract through a step on a Station.
+	// The same contract through a step on a Runner.
 	var ops []string
 	code := NewCode(func(_ context.Context, op string, payload json.RawMessage) (json.RawMessage, error) {
 		ops = append(ops, op+" "+string(payload))

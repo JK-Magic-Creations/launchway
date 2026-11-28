@@ -30,7 +30,7 @@ describe("protected tags", () => {
     const form = await screen.findByRole("form", { name: "Protected tags" });
     expect((within(form).getByLabelText("Who may move or delete one") as HTMLSelectElement).value).toBe("");
     await userEvent.selectOptions(within(form).getByLabelText("Who may make a matching tag"), "operator");
-    await userEvent.type(within(form).getByLabelText(/Flights that may make one/), "ship-*, web");
+    await userEvent.type(within(form).getByLabelText(/Repositories that may make one/), "ship-*, web");
     await userEvent.type(within(form).getByLabelText("Protect tags matching"), "rc-*");
     await userEvent.click(within(form).getByRole("button", { name: "Add the pattern" }));
     await userEvent.click(within(form).getByRole("button", { name: "Save the protected tags" }));

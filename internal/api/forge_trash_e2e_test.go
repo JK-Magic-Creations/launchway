@@ -151,7 +151,7 @@ func TestRepositoryTrashListRestoreAndPurge(t *testing.T) {
 		}
 	}
 	if restoredLine == 0 || purgeLine == 0 {
-		t.Errorf("Logbook lines: restore %d, purge %d", restoredLine, purgeLine)
+		t.Errorf("Audit log lines: restore %d, purge %d", restoredLine, purgeLine)
 	}
 
 	// The worker: the other repository is in the trash, its retention not over: it stays. Over: it goes, with a line.
@@ -175,6 +175,6 @@ func TestRepositoryTrashListRestoreAndPurge(t *testing.T) {
 		}
 	}
 	if !workerLine {
-		t.Error("no Logbook line for the worker's removal")
+		t.Error("no audit log line for the worker's removal")
 	}
 }

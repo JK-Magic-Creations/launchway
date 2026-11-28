@@ -22,11 +22,11 @@ export function BadgeBox({ project, canSwitch }: { project: string; canSwitch: b
   return (
     <Sheet title="Badges" pad>
       <PSub>{b.shown
-        ? (b.public_repository ? "Anyone can see these: the repository is public." : "Anyone can see these: they are switched on for this Flight.")
-        : "These are off: until they are switched on they answer not found, so nothing about this Flight is shown."} A badge holds only a status word or a version.</PSub>
+        ? (b.public_repository ? "Anyone can see these: the repository is public." : "Anyone can see these: they are switched on for this Repository.")
+        : "These are off: until they are switched on they answer not found, so nothing about this Repository is shown."} A badge holds only a status word or a version.</PSub>
       {(["status", "release"] as const).map((k) => (
         <div key={k} className="field">
-          <label htmlFor={`badge-${k}`}><span>{k === "status" ? "Status of the last Sortie on a branch" : "Latest release"}</span></label>
+          <label htmlFor={`badge-${k}`}><span>{k === "status" ? "Status of the last Flight on a branch" : "Latest release"}</span></label>
           <div className="row wrap">
             <input id={`badge-${k}`} readOnly className="mono grow" style={{ minWidth: 0, flex: "1 1 12rem", maxWidth: "100%" }} value={b.markdown[k]} onFocus={(e) => e.currentTarget.select()} />
             <BtnSm onClick={() => copy(k, b.markdown[k])}>Copy badge<SpanHidden> for {k}</SpanHidden></BtnSm>

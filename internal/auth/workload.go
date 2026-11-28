@@ -94,7 +94,7 @@ func NewWorkloadPolicy(gs []WorkloadGrant, l WorkloadLimits) (*WorkloadPolicy, e
 			}
 		}
 		if len(g.Airfields) == 0 {
-			errs = append(errs, where+": name the Airfields it covers; a grant with none grants nothing")
+			errs = append(errs, where+": name the environments it covers; a grant with none grants nothing")
 		}
 		for _, a := range append(slices.Clone(g.Airfields), g.Projects...) {
 			if _, err := path.Match(a, ""); err != nil || a == "" {
@@ -179,9 +179,9 @@ func (p *WorkloadPolicy) Allow(user string, groups []string, project, airfield s
 	if found {
 		return WorkloadDecision{Allowed: true, ReadOnly: !writable}
 	}
-	why := fmt.Sprintf("%s is off for you on Airfield %s: an administrator grants it in workload_access.grants", permission, airfield)
+	why := fmt.Sprintf("%s is off for you on environment %s: an administrator grants it in workload_access.grants", permission, airfield)
 	if needsName {
-		why = fmt.Sprintf("%s on Airfield %s, a production Airfield, needs a grant that names %s exactly; a pattern does not reach it", permission, airfield, airfield)
+		why = fmt.Sprintf("%s on environment %s, a production environment, needs a grant that names %s exactly; a pattern does not reach it", permission, airfield, airfield)
 	}
 	return WorkloadDecision{Why: why}
 }

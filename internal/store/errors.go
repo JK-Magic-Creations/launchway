@@ -15,7 +15,7 @@ var (
 	// ErrConflict means the change clashes with what is already there.
 	ErrConflict = errors.New("conflict")
 	// ErrDisabled means the operation needs the multi_base switch.
-	ErrDisabled = errors.New("several Bases are not turned on (multi_base)")
+	ErrDisabled = errors.New("several Organizations are not turned on (multi_base)")
 )
 
 // IsConflict reports whether err means another transaction got there first

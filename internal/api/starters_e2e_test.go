@@ -53,7 +53,7 @@ func need(t *testing.T, tools ...string) {
 	t.Helper()
 	for _, tool := range tools {
 		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is not installed on this machine, so this flight plan cannot run here", tool)
+			t.Skipf("%s is not installed on this machine, so this pipeline template cannot run here", tool)
 		}
 	}
 }
@@ -207,7 +207,7 @@ func TestStarterPythonLibraryRunsGreen(t *testing.T) {
 		t.Skipf("python3 has no venv module: %s", out)
 	}
 	if err := exec.Command("timeout", "20", "python3", "-m", "pip", "download", "--no-deps", "-q", "-d", t.TempDir(), "pytest").Run(); err != nil {
-		t.Skip("the Python flight plan installs pytest and ruff from PyPI, which cannot be reached from here")
+		t.Skip("the Python pipeline template installs pytest and ruff from PyPI, which cannot be reached from here")
 	}
 	runStarter(t, "python", "python-library", "", 2, true)
 }
@@ -246,7 +246,7 @@ func TestStarterPythonServiceRunsGreenWithoutImage(t *testing.T) {
 		t.Skipf("python3 has no venv module: %s", out)
 	}
 	if err := exec.Command("timeout", "20", "python3", "-m", "pip", "download", "--no-deps", "-q", "-d", t.TempDir(), "pytest").Run(); err != nil {
-		t.Skip("the Python flight plan installs pytest and ruff from PyPI, which cannot be reached from here")
+		t.Skip("the Python pipeline template installs pytest and ruff from PyPI, which cannot be reached from here")
 	}
 	runStarter(t, "python", "python-service", "image: false, audit: false, analysis: false, license_scan: false", 2, false)
 }

@@ -141,7 +141,7 @@ func (s *Server) adapterChoice(w http.ResponseWriter, r *http.Request, in eventS
 		return "webhook", true
 	}
 	if s.AdaptersOff {
-		writeErr(w, http.StatusForbidden, "this installation does not run adapters: a customer's systems are reached by a Detachment, not by the server")
+		writeErr(w, http.StatusForbidden, "this installation does not run adapters: a customer's systems are reached by a site agent, not by the server")
 		return "", false
 	}
 	if !admin {
@@ -572,7 +572,7 @@ func (s *Server) checkSourceSignature(r *http.Request, src *engine.EventSource, 
 // ---- MCP ----
 
 type listSourcesIn struct {
-	Project string `json:"project" jsonschema:"the Flight's name"`
+	Project string `json:"project" jsonschema:"the Repository's name"`
 }
 
 type sourceBrief struct {
@@ -587,11 +587,11 @@ type sourceBrief struct {
 }
 
 type listSourcesOut struct {
-	Sources []sourceBrief `json:"sources" jsonschema:"the Flight's event sources; the signing secret is never shown"`
+	Sources []sourceBrief `json:"sources" jsonschema:"the Repository's event sources; the signing secret is never shown"`
 }
 
 type testSourceIn struct {
-	Project string         `json:"project" jsonschema:"the Flight's name"`
+	Project string         `json:"project" jsonschema:"the Repository's name"`
 	Source  string         `json:"source" jsonschema:"the event source's name"`
 	Body    map[string]any `json:"body" jsonschema:"the JSON object to try, as a sender would post it"`
 }
@@ -605,13 +605,13 @@ type testSourceOut struct {
 }
 
 type deleteSourceIn struct {
-	Project string `json:"project" jsonschema:"the Flight's name"`
+	Project string `json:"project" jsonschema:"the Repository's name"`
 	Source  string `json:"source" jsonschema:"the event source's name"`
 }
 
 func addEventSourceTools(srv *mcp.Server, c *mcpCall) {
 	addTool(srv, c, &mcp.Tool{Name: "list_event_sources", Annotations: readOnly("List event sources"),
-		Description: "A Flight's incoming webhook sources: each one's address, what it maps from the body to the pipeline's inputs, its filter, dedupe key and window. The signing secret is never shown. Making a source is done on the console or in the web interface, because its secret is shown once."},
+		Description: "A Repository's incoming webhook sources: each one's address, what it maps from the body to the pipeline's inputs, its filter, dedupe key and window. The signing secret is never shown. Making a source is done on the console or in the web interface, because its secret is shown once."},
 		mcpCallTimeout, listEventSources)
 	addTool(srv, c, &mcp.Tool{Name: "list_event_source_kinds", Annotations: readOnly("List the kinds of event source and their settings"),
 		Description: "What can feed an event source besides a signed call: for each kind (nats, kafka, amqp, redis-stream, mqtt, sqs, s3, cron, webhook), its summary and settings with which are required and which are credentials (never shown after they are set). Making such a source is for administrators, with the console or the API."},

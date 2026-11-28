@@ -212,7 +212,7 @@ func TestKubernetesStepQuota(t *testing.T) {
 	waitQuota()
 	code, err = k.Run(ctx, kstep(t, ws, run, "waiter", alpine, "400Mi", "true"), func(string, string) {})
 	capErr, ok := AsCapacity(err)
-	if !ok || capErr.Code != WaitQuotaFull || !strings.Contains(err.Error(), "this Sortie's steps holder hold") || !strings.Contains(err.Error(), "nothing ran out of memory") {
+	if !ok || capErr.Code != WaitQuotaFull || !strings.Contains(err.Error(), "this Flight's steps holder hold") || !strings.Contains(err.Error(), "nothing ran out of memory") {
 		t.Fatalf("waiter: %d %v", code, err)
 	}
 	t.Logf("what a waiting step says: %v", err)

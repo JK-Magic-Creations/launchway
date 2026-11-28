@@ -10,14 +10,14 @@ AI wherever it saves effort, always optional, always off until an administrator 
 
 ## What it is, and who it is for
 
-Milestone 6 puts AI wherever it saves effort and keeps it entirely optional. A built-in gateway routes to any model with spending limits, local models are first-class, regulated Flights have a protected path, and a failing check can never be hidden by a model.
+Milestone 6 puts AI wherever it saves effort and keeps it entirely optional. A built-in gateway routes to any model with spending limits, local models are first-class, regulated Repositories have a protected path, and a failing check can never be hidden by a model.
 
 **Who it is for.** Anyone who wants AI help with delivery, and anyone who wants it kept out.
 
 ## What you will be able to do
 
 - An administrator turns on AI explanations for failures only, and sets a monthly limit.
-- A regulated Flight is allowed to use only models with recorded data terms.
+- A regulated Repository is allowed to use only models with recorded data terms.
 - A step calls the gateway by model name; moving to another provider needs no pipeline change.
 - You sketch a delivery and are shown a pipeline you can read and edit.
 
@@ -106,7 +106,7 @@ Change provider or model in one place, with fallbacks if one is down. No code ch
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-See usage by model, Flight and purpose, with cost. Charts feed the same dashboards as everything else.
+See usage by model, Repository and purpose, with cost. Charts feed the same dashboards as everything else.
 
 **Depends on:** A built-in model gateway.
 
@@ -116,7 +116,7 @@ See usage by model, Flight and purpose, with cost. Charts feed the same dashboar
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Budgets in money, per model, Flight and purpose, not only in tokens. Calls stop or warn when a limit is reached.
+Budgets in money, per model, Repository and purpose, not only in tokens. Calls stop or warn when a limit is reached.
 
 **Depends on:** A built-in model gateway.
 
@@ -144,7 +144,7 @@ Shrink what is sent to a model without losing file paths, line numbers or error 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Use only models whose data-handling terms you have recorded, so that regulated Flights never reach the wrong one. Adapters for the big cloud model services are included.
+Use only models whose data-handling terms you have recorded, so that regulated Repositories never reach the wrong one. Adapters for the big cloud model services are included.
 
 **Depends on:** A built-in model gateway.
 
@@ -204,7 +204,7 @@ Ready-made instructions so agents know how to use Launchway, and a list of agent
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Describe a rule in a sentence; the Wingman fills the wizard, replays it on last month and explains it, and a Commander saves it. Catalog rules first; a custom condition only if custom rules are chosen; every draft starts in report mode; an agent can never save a Standing order; the record keeps the sentence, the draft and who saved it. Every rule gains a plain-words explanation.
+Describe a rule in a sentence; the assistant fills the wizard, replays it on last month and explains it, and an owner saves it. Catalog rules first; a custom condition only if custom rules are chosen; every draft starts in report mode; an agent can never save a policy; the record keeps the sentence, the draft and who saved it. Every rule gains a plain-words explanation.
 
 **Depends on:** Try a rule against the record
 
@@ -214,7 +214,7 @@ Describe a rule in a sentence; the Wingman fills the wizard, replays it on last 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Plain-language instructions every Wingman purpose and agent at a level reads, edited only by a role and lockable from above. Kept at the Base, Wing, Squadron or Flight; add up downward; each change is a recorded difference; each AI answer records the instruction versions it was given; instructions never grant a right and a conflict with a Standing order is shown.
+Plain-language instructions every assistant purpose and agent at a level reads, edited only by a role and lockable from above. Kept at the Organization, Group, Project or Repository; add up downward; each change is a recorded difference; each AI answer records the instruction versions it was given; instructions never grant a right and a conflict with a policy is shown.
 
 **Depends on:** One inheritance rule for every setting
 
@@ -224,7 +224,7 @@ Plain-language instructions every Wingman purpose and agent at a level reads, ed
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The helper column on every page explains the page without AI and, where its purpose is on, answers questions from the record and the software graph with your permissions and its sources. It says what it could not see, never invents a number, and acts only through the API with the person's rights, recorded as by that person with the Wingman.
+The helper column on every page explains the page without AI and, where its purpose is on, answers questions from the record and the software graph with your permissions and its sources. It says what it could not see, never invents a number, and acts only through the API with the person's rights, recorded as by that person with the assistant.
 
 **Depends on:** AI off until a purpose is turned on; Code knowledge for AI, with fewer tokens.
 
@@ -234,9 +234,9 @@ The helper column on every page explains the page without AI and, where its purp
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Run forms, wizards and new items can be filled by the Wingman, each value marked as proposed, and only a person presses the final button. Uses the same typed fields and server checks as any form.
+Run forms, wizards and new items can be filled by the assistant, each value marked as proposed, and only a person presses the final button. Uses the same typed fields and server checks as any form.
 
-**Depends on:** The Wingman in every screen.
+**Depends on:** The assistant in every screen.
 
 [Area page](ai.md)
 
@@ -248,7 +248,7 @@ Documents become stories, stories become changes, and changes reach production w
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-An agent runs on a sandboxed machine of your own, works from a story, and opens a pull request under the same rules as a person; no secrets, a budget, and a Master switch from the start. Work can be assigned to a registered agent that claims it on a lease, works under the same rules as a person and hands it back for review. Missing: the sandboxed agent machine that Launchway itself provides.
+An agent runs on a sandboxed machine of your own, works from a story, and opens a pull request under the same rules as a person; no secrets, a budget, and a kill switch from the start. Work can be assigned to a registered agent that claims it on a lease, works under the same rules as a person and hands it back for review. Missing: the sandboxed agent machine that Launchway itself provides.
 
 [Area page](ai.md)
 
@@ -256,7 +256,7 @@ An agent runs on a sandboxed machine of your own, works from a story, and opens 
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Choose how much an agent may do, per Airfield, from suggesting to delivering; production stays at a low level until a person raises it with a written reason. Levels 1 and 2 are enforced by the server. Levels 3 and 4, which launch, can be written down but are not acted on: they are held to level 2. When they act, they pass the same Preflight, Standing orders and Overwatch as any Launch, and a production Launch always needs a person's Clearance.
+Choose how much an agent may do, per environment, from suggesting to delivering; production stays at a low level until a person raises it with a written reason. Levels 1 and 2 are enforced by the server. Levels 3 and 4, which launch, can be written down but are not acted on: they are held to level 2. When they act, they pass the same checks, policies and post-launch watch as any Launch, and a production Launch always needs a person's Clearance.
 
 [Area page](ai.md)
 
@@ -280,7 +280,7 @@ Route each task to the right model for its difficulty, use plain tools before an
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Assign, review and watch agent work, spend and results in one place, with the same permissions and audit trail as everything else. Bring your own agent: other agents connect through the same published points at a lower autonomy ceiling.
+Assign, review and watch agent work, spend and results in one place, with the same permissions and audit log as everything else. Bring your own agent: other agents connect through the same published points at a lower autonomy ceiling.
 
 [Area page](ai.md)
 
@@ -298,7 +298,7 @@ An agent that takes a work item to a proposed change. A person always reviews. M
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launchway's own AI can call tools that other systems offer over the open agent protocol, each registered as a connection with allow, ask or refuse per tool, level and purpose. Calls are made from a Station marked for AI with the credential from its own store; the server never sees it. Tool descriptions are pinned and a changed tool is refused until re-approved. Arguments follow the purpose's data rules and a call carrying a known secret is refused; results are untrusted text; every call is in the Logbook and counts against the purpose's budget.
+Launchway's own AI can call tools that other systems offer over the open agent protocol, each registered as a connection with allow, ask or refuse per tool, level and purpose. Calls are made from a runner marked for AI with the credential from its own store; the server never sees it. Tool descriptions are pinned and a changed tool is refused until re-approved. Arguments follow the purpose's data rules and a call carrying a known secret is refused; results are untrusted text; every call is in the audit log and counts against the purpose's budget.
 
 **Depends on:** A built-in model gateway; Per-tool rules for the agent endpoint.
 
@@ -308,7 +308,7 @@ Launchway's own AI can call tools that other systems offer over the open agent p
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Describe a step and the Wingman writes it as a real program with its manifest and unit tests, runs them, and proposes it in Git. Keeps logic out of YAML, within the inline-code limits, and never publishes to a library without review.
+Describe a step and the assistant writes it as a real program with its manifest and unit tests, runs them, and proposes it in Git. Keeps logic out of YAML, within the inline-code limits, and never publishes to a library without review.
 
 **Depends on:** A built-in model gateway.
 
@@ -318,7 +318,7 @@ Describe a step and the Wingman writes it as a real program with its manifest an
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Typed Standing orders for pull requests by agents or marked AI-assisted: tests with code, no new dependency or permission without a person, within scope, evidence per criterion. Each reports by default; a level can make it block. Judged at the same point as every other rule.
+Typed policies for pull requests by agents or marked AI-assisted: tests with code, no new dependency or permission without a person, within scope, evidence per criterion. Each reports by default; a level can make it block. Judged at the same point as every other rule.
 
 **Depends on:** Autonomy levels set by policy.
 
@@ -341,7 +341,7 @@ This milestone is done when all of these are true.
 - With every AI purpose off, no model is ever called.
 - Spending limits stop or warn before a budget is exceeded.
 - Compression never removes file paths, line numbers or error codes, and marks each omission.
-- A regulated Flight cannot reach a model it is not allowed to use.
+- A regulated Repository cannot reach a model it is not allowed to use.
 - A model verdict never overrides a failing check.
 
 ## What is deliberately not in it

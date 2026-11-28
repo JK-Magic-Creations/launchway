@@ -154,7 +154,7 @@ func (h *Hosting) audit(action, target, detail string) {
 	err := h.o.Engine.Audit(engine.AuditEntry{At: time.Now().UnixMilli(), User: "system", Source: "hosting maintenance",
 		Action: action, Target: target, Outcome: "ok", Detail: detail})
 	if err != nil {
-		h.log.Warn("hosting maintenance: the Logbook line was not written", "err", err)
+		h.log.Warn("hosting maintenance: the audit log line was not written", "err", err)
 	}
 }
 

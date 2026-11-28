@@ -59,7 +59,7 @@ func TestProtectedTagsAreEnforcedOnEveryDoor(t *testing.T) {
 		audited = audited || a.Action == "repository.protect_tags" && a.Outcome == "ok" && strings.Contains(a.Detail, "v*")
 	}
 	if !audited {
-		t.Error("the change of rules is not in the audit trail")
+		t.Error("the change of rules is not in the audit log")
 	}
 
 	refused := func(what string, out string, err error, want string) {
@@ -163,7 +163,7 @@ func TestCuttingAReleaseMeetsProtectedTags(t *testing.T) {
 		t.Fatalf("rules: %d %s", r.status, r.body)
 	}
 	if r := otto.do("POST", api+"/projects/hub/releases/0.1.0/publish", `{}`); r.status == 200 || !strings.Contains(string(r.body), "only an administrator of the repository may make a tag like it") {
-		t.Fatalf("a rule naming the Flight opened Cut a release to a person: %d %s", r.status, r.body)
+		t.Fatalf("a rule naming the Repository opened Cut a release to a person: %d %s", r.status, r.body)
 	}
 	ada.get(api+"/repositories/acme/hub/tags").json(t, &tags)
 	if len(tags.Items) != 0 {

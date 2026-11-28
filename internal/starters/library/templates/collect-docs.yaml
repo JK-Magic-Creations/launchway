@@ -2,7 +2,7 @@
 #
 #   docs: { uses: launchway/collect-docs }
 template: collect-docs
-description: "Maneuver: keep a folder of documentation as the artifact docs"
+description: "Step template: keep a folder of documentation as the artifact docs"
 params:
   docs_dir: { type: string, default: "docs", description: "The folder of documents, relative to the repository" }
   tools_image: { type: string, default: "docker.io/library/alpine:3.22", description: "An image with a shell, for the small steps" }

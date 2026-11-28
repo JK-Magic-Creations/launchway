@@ -16,8 +16,8 @@ type RefreshResult struct {
 }
 
 // Refresh makes the built-in inventory: a component for every repository, pipeline file and image repository
-// Launchway knows, linked to the Squadron its Flight sits in, then the declarations and rules put components under
-// Squadrons. It changes nothing a person set: names, CMDB ids and links made by hand stay as they are, and a built-in
+// Launchway knows, linked to the Project its Repository sits in, then the declarations and rules put components under
+// Projects. It changes nothing a person set: names, CMDB ids and links made by hand stay as they are, and a built-in
 // component whose source is gone is removed only if no person or CMDB has touched it.
 func (m *Manager) Refresh(ctx context.Context) (RefreshResult, error) {
 	var res RefreshResult
@@ -132,7 +132,7 @@ func (m *Manager) sweep(seen map[string]bool, res *RefreshResult) error {
 	return nil
 }
 
-// ProjectView is a Squadron with its inventory facts and components, for a page.
+// ProjectView is a Project with its inventory facts and components, for a page.
 type ProjectView struct {
 	Project    string            `json:"project"`
 	Service    store.Service     `json:"service"`
@@ -140,7 +140,7 @@ type ProjectView struct {
 	Counts     map[string]int    `json:"counts"`
 }
 
-// View assembles one Squadron's inventory.
+// View assembles one Project's inventory.
 func (m *Manager) View(project string) (ProjectView, error) {
 	v := ProjectView{Project: project, Counts: map[string]int{}}
 	s, err := m.Store.Service(m.Scope, project)
@@ -160,7 +160,7 @@ func (m *Manager) View(project string) (ProjectView, error) {
 	return v, nil
 }
 
-// Unassigned lists the components no Squadron holds, by name.
+// Unassigned lists the components no Project holds, by name.
 func (m *Manager) Unassigned() ([]store.Component, error) {
 	all, err := m.Store.Components(m.Scope, "")
 	if err != nil {

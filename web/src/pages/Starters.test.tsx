@@ -15,11 +15,11 @@ vi.mock("../configApi", async (orig) => ({
   configApi: {
     libraries: vi.fn().mockResolvedValue([]),
     templates: vi.fn().mockResolvedValue({ library: "launchway", version: "builtin", commit: "0123456789abcdef0123456789abcdef01234567", versions: ["builtin"], templates: [
-      { name: "go-service", kind: "flight plan", description: "Flight plan: a Go service with a Dockerfile", outputs: [],
+      { name: "go-service", kind: "Pipeline template", description: "Pipeline template: a Go service with a Dockerfile", outputs: [],
         params: [{ name: "push", type: "boolean", default: "false", description: "Push the image" }],
         example: "pipeline: my-project\nsteps:\n  ci:\n    uses: launchway/go-service\n",
         graph: [{ id: "ci/check", description: "Format and vet" }, { id: "ci/build", needs: ["ci/check"], description: "Build" }] },
-      { name: "secret-scan", kind: "step template", description: "Maneuver: look for secrets", outputs: [], params: [] },
+      { name: "secret-scan", kind: "step template", description: "Step template: look for secrets", outputs: [], params: [] },
     ] }),
   },
 }));
@@ -30,7 +30,7 @@ beforeEach(() => { history.pushState(null, "", "/library/starters"); });
 afterEach(() => resetTerms());
 
 describe("the starters gallery", () => {
-  it("lists flight plans and step templates apart, and shows a starter's inputs, example and steps on request", async () => {
+  it("lists pipeline templates and step templates apart, and shows a starter's inputs, example and steps on request", async () => {
     const m = me({});
     render(<MeContext.Provider value={m}><InstallationProvider me={m} approvals={[]}><StartersPage /></InstallationProvider></MeContext.Provider>);
     await waitFor(() => screen.getByText("launchway/go-service"));

@@ -10,7 +10,7 @@ Launchway keeps working when a database machine fails, loses no work it has ackn
 
 ## What it is, and who it is for
 
-Milestone 10 has two halves. The first makes Launchway’s own database highly available: one writer at a time, always with a copy guaranteed to be up to date, and software that promotes that copy automatically while Launchway waits, retries and buffers. The second treats a customer’s database as a known thing in an Airfield: a change set is checked before it runs, a backup is taken first, a standard tool applies it, and proofs watch the database during and after. Launchway is honest about limits: Return to base for data means roll forward, a compensating change or a restore.
+Milestone 10 has two halves. The first makes Launchway’s own database highly available: one writer at a time, always with a copy guaranteed to be up to date, and software that promotes that copy automatically while Launchway waits, retries and buffers. The second treats a customer’s database as a known thing in an environment: a change set is checked before it runs, a backup is taken first, a standard tool applies it, and proofs watch the database during and after. Launchway is honest about limits: Roll back for data means roll forward, a compensating change or a restore.
 
 **Who it is for.** Teams that run Launchway for many people and teams whose releases include changes to their data.
 
@@ -19,21 +19,21 @@ Milestone 10 has two halves. The first makes Launchway’s own database highly a
 - A database machine dies mid-push. Launchway serves again within a minute, no acknowledged push is lost, and no step is run twice.
 - You open a change set in a pull request and see the SQL it will run, what it will lock and whether it removes something a running version still uses.
 - A change runs through test, then production, only if its checksum is unchanged since you cleared it.
-- Two Airfields drift apart and Launchway shows exactly where.
+- Two environments drift apart and Launchway shows exactly where.
 
 ## How it fits together
 
 ```mermaid
 flowchart TD
-  Change["Change set<br/>in Git"] --> Pre["Preflight<br/>what it runs, locks, removes"]
+  Change["Change set<br/>in Git"] --> Pre["Checks<br/>what it runs, locks, removes"]
   Pre --> Backup["Backup or snapshot"]
   Backup --> Run["Standard tool applies it"]
   Run --> Proof["Proofs watch the database"]
-  Proof -->|pass| Promote["Promote to the next Airfield"]
+  Proof -->|pass| Promote["Promote to the next environment"]
   Proof -->|fail| Plan["Roll forward, compensate or restore"]
 ```
 
-*A database change as a plan like any other. Launchway never claims a data Return to base it cannot do.*
+*A database change as a plan like any other. Launchway never claims a data roll back it cannot do.*
 
 **Builds on:** [Milestone 8: Zero downtime](milestone-8.md). 
 
@@ -54,7 +54,7 @@ Near term. One writer at a time with a guaranteed up-to-date copy and automatic 
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Transient database errors are retried inside a stall budget, writes are safe to repeat, and Stations spool logs and results while the server is away. Today the first parts exist: store retries, repeat-safe Station writes, a Station spool and a database doctor. The rest is covered by the failure-injection tests.
+Transient database errors are retried inside a stall budget, writes are safe to repeat, and runners spool logs and results while the server is away. Today the first parts exist: store retries, repeat-safe runner writes, a runner spool and a database doctor. The rest is covered by the failure-injection tests.
 
 [Area page](databases.md)
 
@@ -72,7 +72,7 @@ One chart setting gives one primary and two copies, with the primary not reporti
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Continuous archiving, point-in-time restore and an automatic restore drill that includes stored files. A restore that has not been tested is not counted. The drill restores the newest point daily and a random point in the window weekly into a throwaway installation, checks secrets, the record chain, stored files and Git refs, and reports time to restore and data at risk. A real restore is a wizard that picks the point on the record's timeline and lists by name the Sorties, pushes and setting changes that will be lost; it restores to a throwaway copy first. Builds on 'Scheduled backups with a restore drill, on any installation'.
+Continuous archiving, point-in-time restore and an automatic restore drill that includes stored files. A restore that has not been tested is not counted. The drill restores the newest point daily and a random point in the window weekly into a throwaway installation, checks secrets, the record chain, stored files and Git refs, and reports time to restore and data at risk. A real restore is a wizard that picks the point on the record's timeline and lists by name the Flights, pushes and setting changes that will be lost; it restores to a throwaway copy first. Builds on 'Scheduled backups with a restore drill, on any installation'.
 
 **Depends on:** A highly available database mode
 
@@ -112,7 +112,7 @@ Keep large stored files in a separate database or store so replication stays fas
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A standby installation in another site with a deliberate, rehearsed promotion and the replication lag on the status page. Automatic cross-site promotion is avoided to prevent split-brain. The standby accepts no Station and sends nothing until promoted. Promotion raises the record's generation number so the old primary, Stations and Launch Stations refuse older work; Stations and Detachments reconnect by address with their own keys and deliver spooled results; the wizard lists by name what the gap loses. An isolated promotion rehearsal runs weekly on a Patrol, and a full switch-over and back runs in a window under a Clearance.
+A standby installation in another site with a deliberate, rehearsed promotion and the replication lag on the status page. Automatic cross-site promotion is avoided to prevent split-brain. The standby accepts no runner and sends nothing until promoted. Promotion raises the record's generation number so the old primary, runners and Launch runners refuse older work; runners and site agents reconnect by address with their own keys and deliver spooled results; the wizard lists by name what the gap loses. An isolated promotion rehearsal runs weekly on a schedule, and a full switch-over and back runs in a window under a Clearance.
 
 **Depends on:** A highly available database mode
 
@@ -132,7 +132,7 @@ Where the round trip allows, wait for the second site before reporting a write d
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Independent installations each owning a set of Wings, with a small directory above them. Not scheduled until a customer needs it.
+Independent installations each owning a set of Groups, with a small directory above them. Not scheduled until a customer needs it.
 
 **Depends on:** Second site, rehearsed promotion.
 
@@ -146,7 +146,7 @@ First phase. A change set is a plan like any other.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A database is a known connection in an Airfield, with its engine, version and state. Credentials are least-privilege and audited.
+A database is a known connection in an environment, with its engine, version and state. Credentials are least-privilege and audited.
 
 **Depends on:** Shared connections.
 
@@ -158,7 +158,7 @@ A database is a known connection in an Airfield, with its engine, version and st
 
 Apply a change set from your repository with Liquibase first, with dry run, apply and status. Other standard tools sit behind the same interface.
 
-**Depends on:** Databases in Airfields.
+**Depends on:** Databases in environments.
 
 [Area page](databases.md)
 
@@ -178,7 +178,7 @@ See what the change will run and lock, and clear it; the clearance is void if th
 
 Move a change set from test to production only when it passed, unchanged. It uses the same approvals as other releases.
 
-**Depends on:** Preflight and clearance.
+**Depends on:** Checks and clearance.
 
 [Area page](databases.md)
 
@@ -188,7 +188,7 @@ Move a change set from test to production only when it passed, unchanged. It use
 
 One list of every database and change, with a review page for each. It is also available in the API, the agent endpoint, the command line and Terraform.
 
-**Depends on:** Databases in Airfields.
+**Depends on:** Databases in environments.
 
 [Area page](databases.md)
 
@@ -198,7 +198,7 @@ One list of every database and change, with a review page for each. It is also a
 
 Warn when a change removes or renames something a running version still uses. It depends on knowing which versions are running.
 
-**Depends on:** Preflight and clearance.
+**Depends on:** Checks and clearance.
 
 [Area page](databases.md)
 
@@ -208,7 +208,7 @@ Warn when a change removes or renames something a running version still uses. It
 
 Estimate how long a change will lock a table and how large it is, from the engine’s own facts, before running. Launchway proposes an online method when a rewrite would block.
 
-**Depends on:** Preflight and clearance.
+**Depends on:** Checks and clearance.
 
 [Area page](databases.md)
 
@@ -236,9 +236,9 @@ Watch the database during and after a change and, for changes marked reversible,
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Show where one Airfield’s schema differs from another’s and from Git. Drift is a finding with the exact difference.
+Show where one environment’s schema differs from another’s and from Git. Drift is a finding with the exact difference.
 
-**Depends on:** Promotion through Airfields.
+**Depends on:** Promotion through environments.
 
 [Area page](databases.md)
 
@@ -256,7 +256,7 @@ Other standard change tools and online-change methods for large tables, behind t
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Short-lived databases for preview Airfields, with masking guidance for production-like data. Documented first, built if teams ask.
+Short-lived databases for preview environments, with masking guidance for production-like data. Documented first, built if teams ask.
 
 **Depends on:** More change tools and online changes.
 
@@ -278,12 +278,12 @@ This milestone is done when all of these are true.
 
 - A seeded database failure is survived with no acknowledged work lost, measured and published.
 - A change set is checked, backed up, applied by a standard tool, watched and promoted with its checksum verified.
-- The Databases list shows each database in each Airfield, its state and its drift.
+- The Databases list shows each database in each environment, its state and its drift.
 
 ## What is deliberately not in it
 
 - Making a long table rewrite zero-downtime by tooling alone: Launchway says so before running and proposes an online method.
-- Claiming a data Return to base it cannot do.
+- Claiming a data roll back it cannot do.
 - An active-active multi-writer database as the default: it would trade correctness for speed.
 
 ---

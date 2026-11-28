@@ -41,7 +41,7 @@ import { RepoPage as ProjectPage } from "./RepoPage";
 import { CodeListPage as ProjectsPage } from "./CodeList";
 import { setTerms, resetTerms } from "../terms";
 // These tests are about behavior and read the plain words: the plain business set. The themed words have their own tests (themed.test.tsx).
-beforeEach(() => setTerms({ set: "business" }));
+beforeEach(() => setTerms({}));
 afterEach(() => resetTerms());
 
 const NAMES = ["shop-api", "shop-api-staging", "staging", "platform", "go-service", "build-1"];
@@ -70,7 +70,7 @@ describe("every name is a link", () => {
   });
   it("on a project's page", async () => {
     const { container } = app(<ProjectPage name="shop-api" />);
-    await waitFor(() => expect(screen.getByText("Deployed to")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Launched to")).toBeInTheDocument());
     await screen.findByRole("link", { name: "staging" });
     expectEntitiesLinked(container, ["staging", "build-1"]);
   });
@@ -98,8 +98,8 @@ describe("honest empty states", () => {
   it("the projects list offers the action that adds one", async () => {
     vi.mocked(api.projects).mockResolvedValue([]);
     app(<ProjectsPage />);
-    expect(await screen.findByText("No Codebases yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add a Codebase" })).toHaveAttribute("href", "/projects/new");
+    expect(await screen.findByText("No Repositories yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add a Repository" })).toHaveAttribute("href", "/projects/new");
   });
   it("deployments with no environment offers the wizard", async () => {
     vi.mocked(api.environments).mockResolvedValue([]);

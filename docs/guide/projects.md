@@ -1,37 +1,37 @@
-# Squadrons as application services
+# Projects as application services {#squadrons-as-application-services}
 
-A **Squadron** is an application service: one named thing a team is accountable for, with an owner, a support group, the repositories, pipelines and images that make it, and the Airfields each may launch to. This page is the guide to the Squadrons list and page, the inventory behind it, and how to connect a CMDB (configuration management database) when you have one. A Squadron is stored as a `unit`, and the API paths, commands and file keys keep that name. Its plain word is Team (see [Squadrons and Flights](squadrons-and-flights.md)).
+A **Project** is an application service: one named thing a team is accountable for, with an owner, a support group, the repositories, pipelines and images that make it, and the environments each may launch to. This page is the guide to the Projects list and page, the inventory behind it, and how to connect a CMDB (configuration management database) when you have one. A Project is stored as a `unit`, and the API paths, commands and file keys keep that name. Its plain word is Team (see [Projects and Repositories](squadrons-and-flights.md)).
 
 You do not have to set anything up. Launchway keeps its own inventory from what it already knows, and a CMDB is something you add later.
 
 ## The small team: nothing to set up
 
-Open **Squadrons**. Launchway has already made a component for every repository, every pipeline file and every image repository it knows about, and put each under the Squadron its Flight sits in. A repository in no Squadron is listed as unassigned, and the page offers the likely Squadron for it.
+Open **Projects**. Launchway has already made a component for every repository, every pipeline file and every image repository it knows about, and put each under the Project its Repository sits in. A repository in no Project is listed as unassigned, and the page offers the likely Project for it.
 
-- **Owner** (the person accountable, also called the ATC) and **support group** are plain fields on the Squadron. Set them when you want them.
+- **Owner** (the person accountable, also called the ATC) and **support group** are plain fields on the Project. Set them when you want them.
 - **PCI scope** is a flag. It is off. Nothing becomes stricter because of it unless a policy you wrote says so.
-- There is no approval board and no allowed-to-deploy rule until you add one. A Squadron with no rules launches wherever it did before.
+- There is no approval board and no allowed-to-deploy rule until you add one. A Project with no rules launches wherever it did before.
 
 ```text
 launchway inventory list
 launchway inventory set payments --owner ada --support-group payments-oncall
 ```
 
-The inventory is refreshed when the page is opened (at most every ten minutes), when a rule is added, and with `launchway inventory sync`. A built-in component whose source has gone is removed, unless a person gave it a CMDB id, an allowed Airfield or a place by hand.
+The inventory is refreshed when the page is opened (at most every ten minutes), when a rule is added, and with `launchway inventory sync`. A built-in component whose source has gone is removed, unless a person gave it a CMDB id, an allowed environment or a place by hand.
 
 ## The list and the page
 
-The list shows each Squadron with its owner, support group, health, how many Flights and components it has, and a PCI scope tag. The tabs are **All**, **Mine** (you are its owner), **Starred** and **Last visited** (both kept in this browser, not on the server) and **PCI scope**; sort by last activity, name, health or what needs a person, and narrow by business application. The tab, the sort and the filter are in the address, so a view can be bookmarked.
+The list shows each Project with its owner, support group, health, how many Repositories and components it has, and a PCI scope tag. The tabs are **All**, **Mine** (you are its owner), **Starred** and **Last visited** (both kept in this browser, not on the server) and **PCI scope**; sort by last activity, name, health or what needs a person, and narrow by business application. The tab, the sort and the filter are in the address, so a view can be bookmarked.
 
-A Squadron's page is a page of cards: the service facts, the delivery measures, **Launches by Airfield** (what is launched where, and "not allowed" where a rule forbids it), the Flights in the air, the Clearances waiting, its repositories (home or shared, with their CMDB ids) and pipelines, its changes and incidents, and the audit evidence. People, shared settings, Operations and moving Flights are on the **Settings** page of the Squadron.
+A Project's page is a page of cards: the service facts, the delivery measures, **Launches by environment** (what is launched where, and "not allowed" where a rule forbids it), the Flights in the air, the Clearances waiting, its repositories (home or shared, with their CMDB ids) and pipelines, its changes and incidents, and the audit evidence. People, shared settings, Operations and moving Repositories are on the **Settings** page of the Project.
 
-## Components and their Squadrons
+## Components and their Projects {#components-and-their-squadrons}
 
-A component is a **repository**, a **pipeline** file or an **image** repository. A component may belong to several Squadrons (a shared library does) and has one **home** Squadron, the one that owns it.
+A component is a **repository**, a **pipeline** file or an **image** repository. A component may belong to several Projects (a shared library does) and has one **home** Project, the one that owns it.
 
-Put a component under a Squadron three ways, and every one of them can be turned off by taking the component out again:
+Put a component under a Project three ways, and every one of them can be turned off by taking the component out again:
 
-1. **By hand.** *Assign repositories and pipelines* on the Squadron page shows suggestions, best first, with the reason: the repository's service file names the Squadron's application service, a rule fits, the Flight already sits in that Squadron, or the names are alike. `launchway inventory assign ID PROJECT [--home]`.
+1. **By hand.** *Assign repositories and pipelines* on the Project page shows suggestions, best first, with the reason: the repository's service file names the Project's application service, a rule fits, the Repository already sits in that Project, or the names are alike. `launchway inventory assign ID PROJECT [--home]`.
 2. **By a file in the repository.** A repository says which application service it belongs to in `.launchway/service.yaml`:
 
    ```yaml
@@ -41,7 +41,7 @@ Put a component under a Squadron three ways, and every one of them can be turned
    ```
 
    A key that is spelt wrong is an error, not ignored. The file is read at the tip of the default branch.
-3. **By a rule that keeps assigning.** A rule matches the application service id the file names (`cmdb`), a topic (`topic`) or the repository's name (`name`), with `*` and `?`, and puts the matches (with their pipelines) under a Squadron. Rules are evaluated when they are added and at every refresh.
+3. **By a rule that keeps assigning.** A rule matches the application service id the file names (`cmdb`), a topic (`topic`) or the repository's name (`name`), with `*` and `?`, and puts the matches (with their pipelines) under a Project. Rules are evaluated when they are added and at every refresh.
 
    ```text
    launchway inventory rules add --kind name --pattern 'payments-*' --project payments
@@ -51,19 +51,19 @@ Put a component under a Squadron three ways, and every one of them can be turned
 
 ## Where a component may launch
 
-Give a component the Airfields it may launch to:
+Give a component the environments it may launch to:
 
 ```text
 launchway inventory component set CMP_ID --allow staging,prod-*
 ```
 
-From then on, a Launch of that component's Flight to any other Airfield fails at its deploy step with a message that names where it may go, for example "the repository payments-api may launch only to prod-*, staging, and production is not one of them". On the Squadron page the table of Launches by Airfield shows **not allowed** in those cells. A component with no rules is not limited, and an installation with no rules at all sees no change.
+From then on, a Launch of that component's Repository to any other environment fails at its deploy step with a message that names where it may go, for example "the repository payments-api may launch only to prod-*, staging, and production is not one of them". On the Project page the table of Launches by environment shows **not allowed** in those cells. A component with no rules is not limited, and an installation with no rules at all sees no change.
 
 ## A CMDB: one provider is in charge
 
 With a CMDB, **Connect a CMDB** (or `launchway inventory connection set`) puts one provider in charge of the inventory: ServiceNow, a generic service, or your own code. Application services, their owners, support groups, business applications and PCI scope come from it; components Launchway knows that the CMDB lacks are made there; change records and incidents are opened there.
 
-Only an administrator connects one. Credentials are sealed under the installation's root key and are never shown again, and the address must be allowed by the egress allow-list (`forge.adapter_allow`). On a hosted installation with several Bases, an outbound connection is not available; a code connection runs on a Station instead.
+Only an administrator connects one. Credentials are sealed under the installation's root key and are never shown again, and the address must be allowed by the egress allow-list (`forge.adapter_allow`). On a hosted installation with several Organizations, an outbound connection is not available; a code connection runs on a runner instead.
 
 ### ServiceNow
 
@@ -109,7 +109,7 @@ A service that answers one JSON contract can stand in for any system. Launchway 
 
 ### Your own code: a worked example
 
-When no mapping can say what your CMDB means, a step on a Station answers the same contract. It is a lookup step of a Flight's pipeline, the kind a form of a Sortie uses, with two optional inputs and the answer written to its `options` output:
+When no mapping can say what your CMDB means, a step on a runner answers the same contract. It is a lookup step of a Repository's pipeline, the kind a form of a Flight uses, with two optional inputs and the answer written to its `options` output:
 
 ```yaml
 pipeline: cmdb-bridge
@@ -127,19 +127,19 @@ steps:
 { "flight": "cmdb-bridge", "step": "answer" }
 ```
 
-Launchway starts the step as a Sortie of its own for each operation (a sync may start a few), reads the JSON it wrote and records the Sortie like any other. The step may call whatever your network allows, which is the point: an internal system, a spreadsheet or a script. Keep it small and answer only the operations you need; an operation the step does not know can print `{}`.
+Launchway starts the step as a Flight of its own for each operation (a sync may start a few), reads the JSON it wrote and records the Flight like any other. The step may call whatever your network allows, which is the point: an internal system, a spreadsheet or a script. Keep it small and answer only the operations you need; an operation the step does not know can print `{}`.
 
 ## Sync: never an overwrite
 
-`launchway inventory sync` (and the schedule) reads the CMDB, binds what is already bound, and creates in the CMDB the components it lacks. It **never overwrites** a value a person set here, and never writes over a record that exists in the CMDB. A difference is recorded and shown on the connection (and as a count on the Squadrons page): the owner here is not the owner there. Deal with it in whichever system is wrong, then mark it resolved; the next sync reports it again if it is still there. The stricter value of the PCI flag wins without a difference. *Last synced* shows on the Squadron and on the connection.
+`launchway inventory sync` (and the schedule) reads the CMDB, binds what is already bound, and creates in the CMDB the components it lacks. It **never overwrites** a value a person set here, and never writes over a record that exists in the CMDB. A difference is recorded and shown on the connection (and as a count on the Projects page): the owner here is not the owner there. Deal with it in whichever system is wrong, then mark it resolved; the next sync reports it again if it is still there. The stricter value of the PCI flag wins without a difference. *Last synced* shows on the Project and on the connection.
 
-To make a Squadron from an application service in the CMDB, choose **New Squadron, from the CMDB** (or `launchway inventory import CMDB_ID`). It is bound to that service, and the components the CMDB lists for it come with it.
+To make a Project from an application service in the CMDB, choose **New Project, from the CMDB** (or `launchway inventory import CMDB_ID`). It is bound to that service, and the components the CMDB lists for it come with it.
 
 ## Changes, incidents and evidence
 
-A Squadron page shows its **changes** and **incidents**. With a CMDB in charge, `--file` opens the record there and keeps its number; without one, give the number a person opened elsewhere. An incident can name the change it was likely caused by, and the **change failure rate** is the share of linked changes that an incident was tied to; a Squadron that links nothing shows no rate rather than a good one. The delivery measures beside it (launches a week, lead time, time to restore) are the Squadron's Flights' Insights over the last 90 days.
+A Project page shows its **changes** and **incidents**. With a CMDB in charge, `--file` opens the record there and keeps its number; without one, give the number a person opened elsewhere. An incident can name the change it was likely caused by, and the **change failure rate** is the share of linked changes that an incident was tied to; a Project that links nothing shows no rate rather than a good one. The delivery measures beside it (launches a week, lead time, time to restore) are the Project's Repositories' Insights over the last 90 days.
 
-An **evidence pack** is what an auditor asks for one Squadron over one period (at most 400 days): the inventory, the Launches with their Clearances (approvals), the change records, the incidents, the dev access given on its Flights, its entries in the Logbook (audit trail) and the result of checking the Logbook's hash chain. It is a zip with a manifest that holds a SHA-256 of every file, or one stream of lines. It is for an administrator or the Squadron's owner.
+An **evidence pack** is what an auditor asks for one Project over one period (at most 400 days): the inventory, the Launches with their Clearances (approvals), the change records, the incidents, the dev access given on its Repositories, its entries in the audit log and the result of checking the audit log's hash chain. It is a zip with a manifest that holds a SHA-256 of every file, or one stream of lines. It is for an administrator or the Project's owner.
 
 ```text
 launchway inventory evidence payments --from 2026-07-01 --to 2026-09-30 --out q3.zip
@@ -147,4 +147,4 @@ launchway inventory evidence payments --from 2026-07-01 --to 2026-09-30 --out q3
 
 ## Reference
 
-The routes are under [Squadrons as application services](../reference/http-api.md#squadrons-and-the-inventory); the commands under [launchway inventory](../reference/cli.md#launchway-inventory); every route has its MCP tool in [Interface parity](../reference/interface-parity.md).
+The routes are under [Projects as application services](../reference/http-api.md#squadrons-and-the-inventory); the commands under [launchway inventory](../reference/cli.md#launchway-inventory); every route has its MCP tool in [Interface parity](../reference/interface-parity.md).

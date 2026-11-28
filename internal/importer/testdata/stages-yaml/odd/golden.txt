@@ -35,11 +35,11 @@ different stages.retry.when            .gitlab-ci.yml:13 The job retries after a
 exact     stages.retry                 .gitlab-ci.yml:13 Failed attempts are tried again as often as written (at most 10)
 manual    stages.allow_failure.codes   .gitlab-ci.yml:15 Allowing only certain exit codes is not carried; the job is not allowed to fail -> Handle the exit code in the script and exit 0
 manual    stages.resource_group        .gitlab-ci.yml:17 Jobs that must not run at the same time (lock) are not carried -> Add a lane to the pipeline if whole runs must take turns
-manual    stages.secrets               .gitlab-ci.yml:19 The job reads secrets TOKEN from a vault by a provider block, which Launchway does not run -> Create the secrets in the Station's store and name them under the step's secrets
+manual    stages.secrets               .gitlab-ci.yml:19 The job reads secrets TOKEN from a vault by a provider block, which Launchway does not run -> Create the secrets in the runner's store and name them under the step's secrets
 manual    stages.other                 .gitlab-ci.yml:21 The keyword something_new is not carried -> Check what it did in the old file and write it by hand
 exact     stages.job                   .gitlab-ci.yml:25 The job became a step; before_script, script and after_script run in that order in one script
 manual    stages.rules.complex         .gitlab-ci.yml:25 The condition `$CI_COMMIT_BRANCH != "main"` cannot be written as a when: filter, so the job now always runs -> Write the test as a when: filter (branch, tag, event, changed, input), or in the script
-manual    stages.environment.stop      .gitlab-ci.yml:28 A job that stops an environment has no equivalent step kind -> Use a Return to base step, or run the clean-up by hand
-different stages.environment           .gitlab-ci.yml:28 The job deploys to the environment review, so it is marked as delivering; protection and review rules of the old environment were not read -> Add an approval, or protect the Airfield
+manual    stages.environment.stop      .gitlab-ci.yml:28 A job that stops an environment has no equivalent step kind -> Use a roll back step, or run the clean-up by hand
+different stages.environment           .gitlab-ci.yml:28 The job deploys to the environment review, so it is marked as delivering; protection and review rules of the old environment were not read -> Add an approval, or protect the environment
 exact     stages.when                  .gitlab-ci.yml:30 The job runs after the jobs before it, as the old value said (upstream: always or failed)
 manual    stages.parallel.multi        .gitlab-ci.yml:34 Several matrix entries each make their own combinations, which one loop cannot hold -> Write one step for each entry

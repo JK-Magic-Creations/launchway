@@ -25,7 +25,7 @@ const usersHelp = `launchway users: built-in accounts, from the server's own con
 These run on the server (or in its pod: kubectl exec -it deploy/launchway -- launchway users ...)
 and need only the bootstrap file's database address; no one has to be signed in,
 which is the point: this is the way back in when no e-mail or provider exists. Each
-use is written to the audit trail as "console". Options: --config FILE (default launchway.yaml).
+use is written to the audit log as "console". Options: --config FILE (default launchway.yaml).
 `
 
 func cmdUsers(args []string) error {

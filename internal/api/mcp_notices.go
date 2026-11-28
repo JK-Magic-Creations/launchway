@@ -21,7 +21,7 @@ func addNoticeTools(srv *mcp.Server, c *mcpCall) {
 		Description: "Mark your inbox entries (by id, from get_inbox) read or unread, or done or open again. Pull requests that wait on you cannot be marked: they leave when dealt with."},
 		mcpCallTimeout, markInbox)
 	addTool(srv, c, &mcp.Tool{Name: "get_notice_preferences", Annotations: readOnly("Your notification choices"),
-		Description: "For each kind of notice, whether you get it in the inbox only (in_app), by e-mail too (email) or not at all (off); your watch level (all, participating, none) per repository and Flight; your quiet hours and daily digest; and whether mail is on and your address known."},
+		Description: "For each kind of notice, whether you get it in the inbox only (in_app), by e-mail too (email) or not at all (off); your watch level (all, participating, none) per repository and Repository; your quiet hours and daily digest; and whether mail is on and your address known."},
 		mcpCallTimeout, getNoticePrefs)
 	addTool(srv, c, &mcp.Tool{Name: "set_notice_preferences", Annotations: changes("Set your notification choices", false, true),
 		Description: "Change your choices: kinds (kind to in_app, email or off), watches (scope repo:owner/name or flight:name, level all, participating or none), settings (quiet_start and quiet_end in minutes after midnight or -1 for none, zone, digest, digest_hour). What you leave out is unchanged."},
@@ -122,7 +122,7 @@ func getNoticePrefs(ctx context.Context, c *mcpCall, _ *mcp.CallToolRequest, _ n
 
 type setPrefsIn struct {
 	Kinds    map[string]string `json:"kinds,omitempty" jsonschema:"kind to in_app, email or off"`
-	Watches  []watchIn         `json:"watches,omitempty" jsonschema:"levels per repository or Flight; participating removes a watch"`
+	Watches  []watchIn         `json:"watches,omitempty" jsonschema:"levels per repository or Repository; participating removes a watch"`
 	Settings map[string]any    `json:"settings,omitempty" jsonschema:"quiet_start, quiet_end, zone, digest, digest_hour; give all the quiet and digest fields you want to keep"`
 }
 

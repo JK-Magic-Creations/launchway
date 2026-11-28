@@ -10,7 +10,7 @@ import (
 // FlightInfo is what Launchway knows about one repository that has pipelines.
 type FlightInfo struct {
 	Name      string
-	Unit      string   // the Squadron (Squadron) it sits in today; "" when it sits in none
+	Unit      string   // the Project (Project) it sits in today; "" when it sits in none
 	Topics    []string // topics the repository declares (from its service file)
 	Pipelines []string // pipeline file keys ("" is the default pipeline)
 	// Declaration is the content of .launchway/service.yaml, nil when the repository has none.
@@ -22,7 +22,7 @@ type Sources interface {
 	Flights(ctx context.Context) ([]FlightInfo, error)
 	// Images lists the image repositories the builds and Launches have used.
 	Images(ctx context.Context) ([]string, error)
-	// Units lists the Squadrons (Squadrons) that exist.
+	// Units lists the Projects (Projects) that exist.
 	Units(ctx context.Context) ([]string, error)
 }
 
@@ -33,7 +33,7 @@ type Manager struct {
 	Sources Sources
 	// Provider builds the connection's provider; nil means only the built-in inventory is available.
 	Provider func(ctx context.Context, c store.Connection) (Provider, error)
-	// NewProject makes a Squadron (a Squadron) for an application service read from a CMDB.
+	// NewProject makes a Project (a Project) for an application service read from a CMDB.
 	NewProject func(ctx context.Context, name, display string) error
 	Now        func() time.Time
 	NewID      func(prefix string) string

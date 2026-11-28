@@ -42,7 +42,7 @@ func TestPoolLoads(t *testing.T) {
 	// A step is counted for the one pool that serves it, not for every pool that could.
 	for _, other := range []string{"default", "nightly", "locked"} {
 		if load(other).Queued != 0 {
-			t.Fatalf("the step of a web Flight is counted for %s", other)
+			t.Fatalf("the step of a web Repository is counted for %s", other)
 		}
 	}
 	if metrics.QueueDepth.Value("web") != 0 {
@@ -65,16 +65,16 @@ func TestPoolLoads(t *testing.T) {
 	info := web.info(t, e)
 	info.Features = FeatureArtifacts + " " + FeatureImages
 	if j := leaseAs(t, e, info); j == nil {
-		t.Fatal("the web Station took nothing")
+		t.Fatal("the web runner took nothing")
 	}
 	got := load("web")
 	if got.Queued != 0 {
-		t.Fatalf("the steps of a Sortie a live Station holds call for no new Station: %+v", got)
+		t.Fatalf("the steps of a Flight a live runner holds call for no new runner: %+v", got)
 	}
 	if got.Busy != 1 || got.Leases < 1 || got.Online < 1 {
-		t.Fatalf("one web Station is busy: %+v", got)
+		t.Fatalf("one web runner is busy: %+v", got)
 	}
 	if load("default").Busy != 0 {
-		t.Fatal("another pool's Stations are not busy")
+		t.Fatal("another pool's runners are not busy")
 	}
 }

@@ -131,7 +131,7 @@ func (i *Inventory) ResolveConflict(sc Scope, id string, at int64) error {
 
 // ---- changes and incidents ----
 
-// AddChange records a change record against a Squadron.
+// AddChange records a change record against a Project.
 func (i *Inventory) AddChange(sc Scope, c ChangeLink) error {
 	return i.env.Do(sc, true, func(q *Q) error {
 		_, err := q.Exec(`INSERT INTO inventory_changes(base_id, id, external_id, project, component_id, deployment_id, run_id, summary, state, approved_by, source, created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -140,7 +140,7 @@ func (i *Inventory) AddChange(sc Scope, c ChangeLink) error {
 	})
 }
 
-// Changes lists a Squadron's change records created in [from, to) (0 means no bound), newest first.
+// Changes lists a Project's change records created in [from, to) (0 means no bound), newest first.
 func (i *Inventory) Changes(sc Scope, project string, from, to int64) ([]ChangeLink, error) {
 	out := []ChangeLink{}
 	err := i.env.Do(sc, false, func(q *Q) error {
@@ -162,7 +162,7 @@ func (i *Inventory) Changes(sc Scope, project string, from, to int64) ([]ChangeL
 	return out, err
 }
 
-// AddIncident records an incident against a Squadron.
+// AddIncident records an incident against a Project.
 func (i *Inventory) AddIncident(sc Scope, n Incident) error {
 	return i.env.Do(sc, true, func(q *Q) error {
 		_, err := q.Exec(`INSERT INTO inventory_incidents(base_id, id, external_id, title, severity, state, project, component_id, caused_by, source, opened_at, closed_at, created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -171,7 +171,7 @@ func (i *Inventory) AddIncident(sc Scope, n Incident) error {
 	})
 }
 
-// Incidents lists a Squadron's incidents opened in [from, to) (0 means no bound), newest first.
+// Incidents lists a Project's incidents opened in [from, to) (0 means no bound), newest first.
 func (i *Inventory) Incidents(sc Scope, project string, from, to int64) ([]Incident, error) {
 	out := []Incident{}
 	err := i.env.Do(sc, false, func(q *Q) error {

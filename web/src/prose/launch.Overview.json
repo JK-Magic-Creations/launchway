@@ -1,5 +1,5 @@
 {
- "t0": "This Launch is over. Nothing happens by itself; Return to base goes back to an earlier release.",
+ "t0": "This Launch is over. Nothing happens by itself; roll back goes back to an earlier release.",
  "t1": "The pipeline step has ended, but the rollout has not: ",
  "t2": "The launch {runner} has not shown a rollout for this delivery yet.",
  "t3": "The rollout was aborted: all traffic is on the stable version. Retry it, or {rollback:do}.",

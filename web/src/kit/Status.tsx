@@ -7,7 +7,7 @@ import { statusLabel } from "../components/ui";
 export type State = "ok" | "bad" | "warn" | "wait" | "run" | "hold" | "idle" | "skip";
 
 const WORD: Record<State, string> = {
-  ok: "Passed", bad: "Failed", warn: "Needs a look", wait: "Waiting for a person", run: "Running", hold: "Holding: waiting for a runner", idle: "Not started", skip: "Skipped",
+  ok: "Passed", bad: "Failed", warn: "Needs a look", wait: "Waiting for a person", run: "Running", hold: "Queued: waiting for a runner", idle: "Not started", skip: "Skipped",
 };
 const GLYPH: Partial<Record<State, IconName>> = { ok: "check", bad: "x", warn: "alert", wait: "pause", hold: "clock" };
 

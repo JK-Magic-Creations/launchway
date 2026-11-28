@@ -15,7 +15,7 @@ flowchart LR
 ## How it works
 
 1. Launchway reads what it already holds: the manifests and Containerfiles of your repositories, your pipelines,
-   the results of Sorties and what each Launch delivered.
+   the results of Flights and what each Launch delivered.
 2. Each thing becomes a **node**; each relation becomes an **edge** that says where it was found, how sure Launchway
    is, and when it held. Repositories hosted by Launchway find each other by the names of their packages and images, so
    there is nothing to configure.
@@ -27,7 +27,7 @@ flowchart LR
   deployments that run them, with the way it gets there.
 - **What order?** Repositories are built providers first. A cycle is shown with its path; you can add a correction
   (always with a reason) and Launchway shows it as yours.
-- **Where is it running, and what is in it?** From a commit or a package to the Airfields and digests, and back from a
+- **Where is it running, and what is in it?** From a commit or a package to the environments and digests, and back from a
   deployment to its images, packages and commits.
 - **What does it need, and what can run it?** Declared in `.launchway/requirements.yaml` or inferred, with the
   evidence. Launchway can write a machine specification for components that run together.

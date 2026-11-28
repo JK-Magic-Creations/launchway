@@ -191,7 +191,7 @@ func TestEventSourceEndToEnd(t *testing.T) {
 	// The audit trail names what happened, never a secret.
 	for _, a := range e.auditEntries(t) {
 		if strings.Contains(a.Detail, made.Secret) || strings.Contains(a.Detail, rot.Secret) {
-			t.Fatalf("a secret is in the audit trail: %+v", a)
+			t.Fatalf("a secret is in the audit log: %+v", a)
 		}
 	}
 }

@@ -49,7 +49,7 @@ func (s *Server) insights(w http.ResponseWriter, r *http.Request) {
 	scope, name := "installation", ""
 	switch {
 	case q.Get("flight") != "" && q.Get("squadron") != "":
-		s.fail(w, fmt.Errorf("%w: ask for a Flight or a Squadron, not both", engine.ErrInvalid))
+		s.fail(w, fmt.Errorf("%w: ask for a Repository or a Project, not both", engine.ErrInvalid))
 		return
 	case q.Get("flight") != "":
 		scope, name = "flight", q.Get("flight")
@@ -72,7 +72,7 @@ func (s *Server) insights(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !found {
-			writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Squadron called %s.", name))
+			writeErr(w, http.StatusNotFound, fmt.Sprintf("There is no Project called %s.", name))
 			return
 		}
 		in.Projects = []string{}

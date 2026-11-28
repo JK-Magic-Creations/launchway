@@ -2,7 +2,7 @@
 #
 #   site: { uses: launchway/site-check, with: { site_dir: public } }
 template: site-check
-description: "Maneuver: build a static site if you give a command, then check its pages and links"
+description: "Step template: build a static site if you give a command, then check its pages and links"
 params:
   working_directory: { type: string, default: ".", description: "The directory with the code, relative to the repository; use the template once for each directory of a monorepo" }
   site_dir: { type: string, default: ".", description: "The folder the site is in once built" }

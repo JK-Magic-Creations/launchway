@@ -15,6 +15,6 @@ func fleetStep(out *pipeline.Problems, s *pipeline.Step, line int) bool {
 		return false
 	}
 	*out = append(*out, pipeline.Problem{Line: line, Path: "steps." + s.ID + ".fleet",
-		Message: fmt.Sprintf("%s: this server does not schedule fleet deploy steps yet; a Station runs them with launchway fleet run", s.ID)})
+		Message: fmt.Sprintf("%s: this server does not schedule fleet deploy steps yet; a runner runs them with launchway fleet run", s.ID)})
 	return true
 }

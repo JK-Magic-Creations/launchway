@@ -135,7 +135,7 @@ func (s *Service) ReleaseNote(ctx context.Context, project string) string {
 	if err != nil || p.Capabilities().Has(forge.CapReleases) {
 		return ""
 	}
-	return "the Flight's repository; this host has no release object, so the tag is made there and the release page and its files stay in Launchway, which serves the files"
+	return "the Repository's repository; this host has no release object, so the tag is made there and the release page and its files stay in Launchway, which serves the files"
 }
 
 // CutRelease creates the annotated tag at a commit on the host and the

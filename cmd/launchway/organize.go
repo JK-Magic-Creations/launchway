@@ -20,7 +20,7 @@ const organizeUsage = `usage: launchway organize <command>
   import      FILE [--dry-run]                                    apply such a document; it adds and updates and never deletes
 
 Changes to the shared arrangement need the right to arrange that level and are
-recorded in the audit trail. Your own arrangement (favorites, order, hidden
+recorded in the audit log. Your own arrangement (favorites, order, hidden
 sections) is changed on the pages, and never affects anyone else.
 `
 

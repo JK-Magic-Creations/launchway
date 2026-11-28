@@ -125,10 +125,10 @@ func Plan(p *Probe, w Want) Decision {
 		d.Refusals = append(d.Refusals, fmt.Sprintf("the permission %s is not held (%s)", m.Action, orStr(m.Detail, "the identity lacks it")))
 	}
 	if w.NeedKVM && !p.KVM {
-		d.Refusals = append(d.Refusals, "this environment has no usable /dev/kvm, so an image cannot be booted for a test here; a Station with KVM is needed")
+		d.Refusals = append(d.Refusals, "this environment has no usable /dev/kvm, so an image cannot be booted for a test here; a runner with KVM is needed")
 	}
 	if w.NeedInternet && p.Internet != nil && !*p.Internet {
-		d.Refusals = append(d.Refusals, "there is no outbound internet and this plan needs it; mirror its inputs into the Depot")
+		d.Refusals = append(d.Refusals, "there is no outbound internet and this plan needs it; mirror its inputs into the artifacts")
 	}
 	if len(d.Refusals) > 0 {
 		return d

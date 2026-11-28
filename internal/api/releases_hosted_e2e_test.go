@@ -152,7 +152,7 @@ func TestCutAReleaseOnAHostedRepository(t *testing.T) {
 	}
 	for _, want := range []string{"release.create", "release.asset.add", "release.publish"} {
 		if !seen[want] {
-			t.Errorf("no %s in the Logbook: %v", want, seen)
+			t.Errorf("no %s in the audit log: %v", want, seen)
 		}
 	}
 	// A second publish of the same version is refused, not repeated.

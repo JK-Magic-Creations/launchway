@@ -7,7 +7,7 @@ import type { DependencyReport } from "../depsApi";
 const dep = (name: string, eco: string, current: string, file: string, line = 3) => ({ ecosystem: eco, name, current, direct: true, file, line, group: "prod" });
 const report: DependencyReport = {
   repository: "acme/shop", branch: "main", commit: "0123456789abcdef0123456789abcdef01234567", files: ["go.mod", "web/package.json", "Dockerfile"],
-  coming: ["Maven and Gradle", "Cargo"], ecosystems_available: ["go", "npm", "python", "container", "workflow"],
+  coming: ["Maven and Gradle", "Artifacts"], ecosystems_available: ["go", "npm", "python", "container", "workflow"],
   policy: { enabled: true, security: true, routine: true, cooldown_days: 3, ecosystems: { go: { enabled: true }, npm: { enabled: true } },
     schedule: { interval: "weekly", day: "monday", hour: 6, timezone: "UTC" }, limits: { max_open: 3, max_per_run: 2 }, auto_merge: { enabled: false }, locked: { auto_merge: "instance" } },
   updates: [
@@ -43,7 +43,7 @@ describe.each(["light", "dark"])("dependency pages, %s theme", (theme) => {
     expect(within(lib).getByRole("link", { name: "#7" }).getAttribute("href")).toBe("/repositories/acme/shop/pulls/7");
     expect(within(lib).getByText("5 days")).toBeTruthy();
     expect(screen.getByText(/Ignored by the update settings: pinned on purpose/)).toBeTruthy();
-    expect(screen.getByText(/Coming, not available yet: Maven and Gradle, Cargo/)).toBeTruthy();
+    expect(screen.getByText(/Coming, not available yet: Maven and Gradle, Artifacts/)).toBeTruthy();
     expect(screen.getByText(/yarn.lock found/)).toBeTruthy();
     const found = await scan(document.body, { page: true });
     expect(found.map((f) => f.rule + ": " + f.help)).toEqual([]);

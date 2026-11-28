@@ -88,7 +88,7 @@ func (s *Server) mintToken(w http.ResponseWriter, r *http.Request, id *identity,
 		return
 	}
 	if len(in.Repositories) > 0 && len(in.Projects) > 0 {
-		writeErr(w, http.StatusBadRequest, "a token limited to repositories can do nothing else, so it cannot also name Flights: make two tokens")
+		writeErr(w, http.StatusBadRequest, "a token limited to repositories can do nothing else, so it cannot also name Repositories: make two tokens")
 		return
 	}
 	if floor == "" {

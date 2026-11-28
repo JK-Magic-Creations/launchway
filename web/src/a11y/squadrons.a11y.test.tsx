@@ -17,7 +17,7 @@ describe.each(["light", "dark"])("squadrons and flights, %s theme", (theme) => {
   afterEach(() => { document.documentElement.removeAttribute("data-theme"); vi.unstubAllGlobals(); });
 
   const open = async (path: string, overrides: Record<string, unknown> = {}, who = me({ admin: true })) => {
-    const levels = { installation: { singular: "Base", plural: "Bases" }, organisation: { singular: "Wing", plural: "Wings" }, unit: { singular: "Squadron", plural: "Squadrons" }, project: { singular: "Flight", plural: "Flights" } };
+    const levels = { installation: { singular: "Base", plural: "Organizations" }, organisation: { singular: "Group", plural: "Groups" }, unit: { singular: "Project", plural: "Projects" }, project: { singular: "Repository", plural: "Repositories" } };
     installServer({ "/api/v1/config": { available: true, kinds: [], levels, admin: true }, ...squadronFixtures(), ...overrides }, who);
     history.replaceState(null, "", path);
     const { container } = render(<App />);
@@ -31,9 +31,9 @@ describe.each(["light", "dark"])("squadrons and flights, %s theme", (theme) => {
   };
 
   it.each([
-    ["the list", "/units"], ["adding a Squadron", "/units/new"], ["a Squadron", "/units/payments"], ["its people tab", "/units/payments?tab=people"],
-    ["its operations tab", "/units/payments?tab=operations"], ["an empty Squadron", "/units/storefront"], ["adding a Flight: the search", "/units/payments/projects/new"],
-    ["adding a Flight: a connection", "/units/payments/projects/new?connection=github-acme"], ["adding a Flight: the confirmation", "/units/payments/projects/new?pick=acme%2Fshop&from=hosted"],
+    ["the list", "/units"], ["adding a Project", "/units/new"], ["a Squadron", "/units/payments"], ["its people tab", "/units/payments?tab=people"],
+    ["its operations tab", "/units/payments?tab=operations"], ["an empty Project", "/units/storefront"], ["adding a Repository: the search", "/units/payments/projects/new"],
+    ["adding a Repository: a connection", "/units/payments/projects/new?connection=github-acme"], ["adding a Repository: the confirmation", "/units/payments/projects/new?pick=acme%2Fshop&from=hosted"],
     ["the chooser", "/projects/new"],
   ])("%s has no accessibility violations", async (what, path) => {
     await open(path);
@@ -41,22 +41,22 @@ describe.each(["light", "dark"])("squadrons and flights, %s theme", (theme) => {
   }, 20000);
 
   it("the reasons for a person who may not make anything have none", async () => {
-    const why = { squadrons: [], unfiled: [], may_manage: false, why: "You need the admin role on every Flight to make a Squadron." };
+    const why = { squadrons: [], unfiled: [], may_manage: false, why: "You need the admin role on every Repository to make a Project." };
     await open("/units/new", { "/api/v1/units": why }, me({ admin: false }));
-    await screen.findByText(/admin role on every Flight/);
-    await clean("add a Squadron, refused");
+    await screen.findByText(/admin role on every Repository/);
+    await clean("add a Project, refused");
   }, 20000);
 
   it("the validation message of the name field has none", async () => {
     await open("/units/new");
     await userEvent.type(await screen.findByLabelText(/^Name/), "bad name");
     await screen.findByText(/letters, digits/);
-    await clean("add a Squadron, with a message");
+    await clean("add a Project, with a message");
   }, 20000);
 
-  it("the starter pipeline after a Flight is added has none", async () => {
+  it("the starter pipeline after a Repository is added has none", async () => {
     await open("/units/payments/projects/new?pick=acme%2Fshop&from=hosted");
-    await userEvent.click(await screen.findByRole("button", { name: /Add the (Flight|Codebase)/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Add the (Repository|Codebase)/ }));
     await screen.findByLabelText("A starter pipeline, read only");
     await clean("the starter");
   }, 20000);

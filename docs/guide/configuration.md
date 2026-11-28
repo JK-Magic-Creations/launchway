@@ -2,7 +2,7 @@
 
 Launchway keeps everything an administrator manages in its database, not in a file. This page
 explains what that means, why, how it fits teams that want configuration in Git, and how the
-levels (Base, Wing, Squadron, Flight (codebase)) work. For the settings themselves, see
+levels (Organization, Group, Project, Repository) work. For the settings themselves, see
 [Configuration objects](../reference/config-objects.md).
 
 ## Why the database
@@ -27,13 +27,13 @@ configuration as objects in its database instead:
 ## What is not in the database: pipelines
 
 Pipelines, templates, shared libraries and custom step code are code, and **stay in Git**, the
-single place they exist. Launchway reads a pipeline from the repository at the commit a Sortie (run) is for, so a
+single place they exist. Launchway reads a pipeline from the repository at the commit a Flight (run) is for, so a
 feature branch runs its own version of it and a pull request shows the pipeline change beside the code
-change. The database holds only *settings about* them: a Flight's configuration is the reference to its
-repository (address, default branch, how runs start) and, for a Flight that uses a template, which
+change. The database holds only *settings about* them: a Repository's configuration is the reference to its
+repository (address, default branch, how runs start) and, for a Repository that uses a template, which
 library, which template and the version it is pinned to (a tag, a branch or a commit). There is no
 copy of a pipeline in the database to keep in step with Git. Saving from the browser editor is a Git
-commit: to a new branch by default, or directly where the Flight allows it. One connection to a Git
+commit: to a new branch by default, or directly where the Repository allows it. One connection to a Git
 host (the server's own credentials) covers every repository it may read; nothing is connected per
 repository.
 
@@ -48,9 +48,9 @@ The file a server starts with holds only what it needs before it can read the da
 - what runs on the server's own machine (`runner`), who actions are recorded as without sign-in
   (`user`), and `reports.origin`, the address the server is reached at.
 
-Everything else lives in the database: Flights, libraries, Airfields (environments), Ramps (Station (runner) pools), role
+Everything else lives in the database: Repositories, libraries, environments, runner pools, role
 bindings, policies, health sources, AI models, secret-store definitions, limits and retention, the
-MCP endpoint, and where Cargo (artifacts) are kept. The [server configuration reference](../reference/server-config.md)
+MCP endpoint, and where artifacts are kept. The [server configuration reference](../reference/server-config.md)
 marks each setting.
 
 Sign-in stays in the file for a reason: a server cannot ask the database "who may sign in" before
@@ -61,7 +61,7 @@ which a server reads from an environment variable.
 ## The first start: one import, then the database decides
 
 If a server of this release starts against a database that has no configuration yet, and its file
-holds settings that now live in the database (a Flight list from an older installation, say), it
+holds settings that now live in the database (a Repository list from an older installation, say), it
 **imports them once**. The import is recorded as an event you can read (`launchway config imports`),
 with what it brought in. From then on the database is the only source of truth: the file's copies
 of those settings are **ignored**, and each server says so when it starts, naming every ignored key
@@ -96,30 +96,30 @@ Launchway has four levels, from the whole installation down to one repository. T
 
 | Level | What it is | Shown |
 |---|---|---|
-| **Base** | Everything on this installation: limits, retention, the words used | always, as settings |
-| **Wing** | The one that owns the Flights. There is one today | only where it helps |
-| **Squadron** | A named folder of Flights with its own people and shared settings: a team, a product line, a department. One level, never nested. Always shown; made with just a name ([Squadrons and Flights](squadrons-and-flights.md)) | always |
-| **Flight** | One repository and its pipelines. Today each Flight has one pipeline | always |
+| **Organization** | Everything on this installation: limits, retention, the words used | always, as settings |
+| **Group** | The one that owns the Repositories. There is one today | only where it helps |
+| **Project** | A named folder of Repositories with its own people and shared settings: a team, a product line, a department. One level, never nested. Always shown; made with just a name ([Projects and Repositories](squadrons-and-flights.md)) | always |
+| **Repository** | One repository and its pipelines. Today each Repository has one pipeline | always |
 
-Objects that can be defined at a level apply to the Flights below it. A **role binding**, a
-**library**, a **policy**, an **Airfield**, a **Ramp**, a **health source**, an **AI model**
-or a **secret store** defined at a Squadron applies to the Squadron's Flights; defined at the Wing it
-applies to every Flight. A Flight can add to what it inherits, or, where a setting allows it,
-change it. The Flight page shows where each effective value comes from (`launchway config effective
-Flight` prints the same).
+Objects that can be defined at a level apply to the Repositories below it. A **role binding**, a
+**library**, a **policy**, an **environment**, a **runner pool**, a **health source**, an **AI model**
+or a **secret store** defined at a Project applies to the Project's Repositories; defined at the Group it
+applies to every Repository. A Repository can add to what it inherits, or, where a setting allows it,
+change it. The Repository page shows where each effective value comes from (`launchway config effective
+Repository` prints the same).
 
-The **words** for the levels are yours to choose: pick the plain business set, or rename the Wing
-"Company", the Squadron "Department" or "Squad", the Flight "Service" or "Repository". Words are
+The **words** for the levels are yours to choose: pick the plain business set, or rename the Group
+"Company", the Project "Department" or "Squad", the Repository "Service" or "Repository". Words are
 changed on **Settings → Words** (see [the words Launchway uses](words.md)) and are labels only: the
 configuration kinds keep their names (`organisation`, `unit`), so files and scripts do not change.
 Levels nobody uses stay hidden: with no squadron there is no squadron column, picker or page.
 
-There is exactly one Wing today. The tables carry an `org` column in their keys, so
+There is exactly one Group today. The tables carry an `org` column in their keys, so
 several wings can be added later without rewriting them; nothing isolates
 wings from each other yet, and this release does not claim to.
-The limit is in the code, not the tables: the configuration store reads and writes only the one Wing, the `organisation` kind accepts only the name `default`, and Flight names, runs, repositories and tokens are unique across the installation. To organize many repositories, use one Wing and [Squadrons](#levels): any number of Squadrons (never nested), each holding the Flights of one team or product line.
+The limit is in the code, not the tables: the configuration store reads and writes only the one Group, the `organisation` kind accepts only the name `default`, and Repository names, runs, repositories and tokens are unique across the installation. To organize many repositories, use one Group and [Projects](#levels): any number of Projects (never nested), each holding the Repositories of one team or product line.
 
-## Upgrading and returning to base {#upgrading-and-rolling-back}
+## Upgrading and rolling back {#upgrading-and-rolling-back}
 
 See [Backup, restore, upgrade](../howto/backup-restore-upgrade.md#configuration-in-the-database).
 In short: servers of the release before keep using their own file until they are replaced, the import
@@ -134,7 +134,7 @@ it all at once or not at all:
 
 - [First-run setup](../howto/setup-first-run.md)
 - [Connect a repository](../howto/connect-repository.md)
-- [Add a Station (runner)](../howto/add-runner.md)
-- [Add an Airfield](../howto/add-environment.md)
+- [Add a runner](../howto/add-runner.md)
+- [Add an environment](../howto/add-environment.md)
 - [Add a policy](../howto/add-policy.md)
 - [Add a health source](../howto/add-health-source.md) and [add an AI model](../howto/add-ai-model.md)
