@@ -187,14 +187,8 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if err != nil {
 		return fail(dbadapter.ErrInvalidInput, err.Error())
 	}
-	if err := checkEnvironment(os.Environ()); err != nil {
-		return fail(dbadapter.ErrInvalidInput, err.Error())
-	}
-	cfg, err := pgx.ParseConfig(driverAddress(norm))
+	cfg, err := driverConfig(norm, os.Environ())
 	if err != nil {
-		return fail(dbadapter.ErrInvalidInput, "the database address cannot be parsed")
-	}
-	if err := checkRuntimeParams(cfg.RuntimeParams); err != nil {
 		return fail(dbadapter.ErrInvalidInput, err.Error())
 	}
 	cfg.ConnectTimeout = ConnectTimeout
@@ -446,6 +440,22 @@ func driverAddress(norm string) string {
 		sep = "&"
 	}
 	return norm + sep + "passfile=" + os.DevNull + "&servicefile=" + os.DevNull
+}
+
+// driverConfig is the driver's configuration for an address that Normalise passed. environ is the
+// environment to check (os.Environ in Open); the driver itself always reads the process's own.
+func driverConfig(norm string, environ []string) (*pgx.ConnConfig, error) {
+	if err := checkEnvironment(environ); err != nil {
+		return nil, err
+	}
+	cfg, err := pgx.ParseConfig(driverAddress(norm))
+	if err != nil {
+		return nil, errors.New("the database address cannot be parsed")
+	}
+	if err := checkRuntimeParams(cfg.RuntimeParams); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 // allowedPGVariables are the PG* variables of the helper's own environment that the driver may read. Every

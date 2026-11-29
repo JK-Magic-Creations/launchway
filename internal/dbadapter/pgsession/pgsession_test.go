@@ -558,3 +558,24 @@ func TestTheHomeDirectoryIsNotConsulted(t *testing.T) {
 		}
 	}
 }
+
+// If a variable got past the first check, the settings the driver took from it are still refused, and a
+// service named by the environment is looked for in no file but the empty one.
+func TestTheDriversOwnSettingsAreCheckedAfterParsing(t *testing.T) {
+	svc := filepath.Join(t.TempDir(), "svc.conf")
+	if err := os.WriteFile(svc, []byte("[x]\nlock_timeout=5s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PGOPTIONS", "-c lock_timeout=5s")
+	_, err := driverConfig("postgresql://u:pw@h.example/d?sslmode=disable", nil)
+	if err == nil || !strings.Contains(err.Error(), "options") || strings.Contains(err.Error(), "5s") {
+		t.Errorf("PGOPTIONS after the first check: %v", err)
+	}
+	os.Unsetenv("PGOPTIONS")
+	t.Setenv("PGSERVICE", "x")
+	t.Setenv("PGSERVICEFILE", svc) // the address's servicefile=/dev/null wins over the environment
+	_, err = driverConfig("postgresql://u:pw@h.example/d?sslmode=disable", nil)
+	if err == nil || strings.Contains(err.Error(), "lock_timeout") {
+		t.Errorf("a service file was read: %v", err)
+	}
+}
