@@ -140,12 +140,14 @@ type Page struct {
 	Offset int     `json:"offset"`
 }
 
-// closedStates are the state keys, across all workflows, that end work.
+// closedStates are the state keys, across all workflows of the Organization the call is for, that end work. What is
+// remembered is kept for each Organization: one's own state names decide nothing in another.
 func (s *Store) closedStates(ctx context.Context) ([]string, error) {
+	base := string(s.baseOf(ctx).ID())
 	s.mu.Lock()
-	if s.closed != nil {
-		out := make([]string, 0, len(s.closed))
-		for k := range s.closed {
+	if mine, ok := s.closed[base]; ok {
+		out := make([]string, 0, len(mine))
+		for k := range mine {
 			out = append(out, k)
 		}
 		s.mu.Unlock()
@@ -154,11 +156,13 @@ func (s *Store) closedStates(ctx context.Context) ([]string, error) {
 	}
 	s.mu.Unlock()
 	set := map[string]bool{"done": true, "wont_do": true}
-	scopes, err := queryAll(ctx, s.db, scanScope, `SELECT scope_kind, scope_id FROM work_scopes WHERE settings <> '{}'`)
+	scopes, more, err := s.rd(ctx).W().Scopes(true)
 	if err != nil {
 		return nil, err
 	}
-	for _, sc := range scopes {
+	s.cutIf(ctx, more, "the projects with their own workflow")
+	for _, pair := range scopes {
+		sc := Scope{Kind: pair[0], ID: pair[1]}
 		eff, err := s.Settings(ctx, sc)
 		if err != nil {
 			return nil, err
@@ -170,7 +174,10 @@ func (s *Store) closedStates(ctx context.Context) ([]string, error) {
 		}
 	}
 	s.mu.Lock()
-	s.closed = set
+	if s.closed == nil {
+		s.closed = map[string]map[string]bool{}
+	}
+	s.closed[base] = set
 	s.mu.Unlock()
 	out := make([]string, 0, len(set))
 	for k := range set {
@@ -183,12 +190,14 @@ func (s *Store) closedStates(ctx context.Context) ([]string, error) {
 // scopeFilter builds the part of a WHERE that holds the caller to what they
 // may read, and hides confidential items from those who may not see them.
 func (s *Store) visibility(ctx context.Context, c Caller, only []Scope) (string, []any, error) {
-	scopes, err := queryAll(ctx, s.db, scanScope, `SELECT scope_kind, scope_id FROM work_scopes`)
+	scopeList, more, err := s.rd(ctx).W().Scopes(false)
 	if err != nil {
 		return "", nil, err
 	}
+	s.cutIf(ctx, more, "the projects of the Organization")
 	var readable, maintained []string
-	for _, sc := range scopes {
+	for _, pair := range scopeList {
+		sc := Scope{Kind: pair[0], ID: pair[1]}
 		if len(only) > 0 && !slices.Contains(only, sc) {
 			continue
 		}
@@ -211,7 +220,7 @@ func (s *Store) visibility(ctx context.Context, c Caller, only []Scope) (string,
 		conf += ` OR (i.scope_kind || ':' || i.scope_id) IN (` + mIn + `)`
 		args = append(args, margs...)
 	}
-	conf += ` OR i.reporter = ? OR EXISTS (SELECT 1 FROM work_assignees ca WHERE ca.item_id = i.id AND ca.who = ?)`
+	conf += ` OR i.reporter = ? OR EXISTS (SELECT 1 FROM work_assignees ca WHERE ca.base_id = i.base_id AND ca.item_id = i.id AND ca.who = ?)`
 	args = append(args, c.Name, c.Name)
 	return w + ` AND (` + conf + `)`, args, nil
 }
@@ -233,8 +242,8 @@ type termEnv struct {
 // termBuilder turns one query term into an SQL condition and its arguments.
 type termBuilder func(e *termEnv, t term) (string, []any)
 
-const noAssignee = `NOT EXISTS (SELECT 1 FROM work_assignees x WHERE x.item_id = i.id)`
-const hasAssignee = `EXISTS (SELECT 1 FROM work_assignees x WHERE x.item_id = i.id AND x.who = ?)`
+const noAssignee = `NOT EXISTS (SELECT 1 FROM work_assignees x WHERE x.base_id = i.base_id AND x.item_id = i.id)`
+const hasAssignee = `EXISTS (SELECT 1 FROM work_assignees x WHERE x.base_id = i.base_id AND x.item_id = i.id AND x.who = ?)`
 
 func (e *termEnv) openClosed(val string) (string, []any, bool) {
 	switch val {
@@ -264,7 +273,7 @@ var termBuilders = map[string]termBuilder{
 	"type":     eq("i.type"),
 	"priority": eq("i.priority"),
 	"label": func(_ *termEnv, t term) (string, []any) {
-		return `EXISTS (SELECT 1 FROM work_labels l WHERE l.item_id = i.id AND l.label = ?)`, []any{strings.ToLower(t.val)}
+		return `EXISTS (SELECT 1 FROM work_labels l WHERE l.base_id = i.base_id AND l.item_id = i.id AND l.label = ?)`, []any{strings.ToLower(t.val)}
 	},
 	"assignee": termAssignee,
 	"agent":    termAssignee,
@@ -292,7 +301,7 @@ var termBuilders = map[string]termBuilder{
 		if !ok {
 			return `1 = 0`, nil
 		}
-		return `i.number = ? AND EXISTS (SELECT 1 FROM work_scopes sc WHERE sc.scope_kind = i.scope_kind AND sc.scope_id = i.scope_id AND sc.prefix = ?)`, []any{n, prefix}
+		return `i.number = ? AND EXISTS (SELECT 1 FROM work_scopes sc WHERE sc.base_id = i.base_id AND sc.scope_kind = i.scope_kind AND sc.scope_id = i.scope_id AND sc.prefix = ?)`, []any{n, prefix}
 	},
 	"decision": func(_ *termEnv, t term) (string, []any) {
 		if !slices.Contains(DecisionStatuses, t.val) {
@@ -321,11 +330,11 @@ func termAssignee(e *termEnv, t term) (string, []any) {
 }
 
 func termParent(e *termEnv, t term) (string, []any) {
-	id, err := e.s.idOf(e.ctx, e.s.db, t.val)
+	id, err := e.s.idOf(e.ctx, e.s.rd(e.ctx), t.val)
 	if err != nil {
 		return `1 = 0`, nil
 	}
-	return `(i.parent_id = ? OR i.parent_id IN (SELECT id FROM work_items WHERE parent_id = ?))`, []any{id, id}
+	return `(i.parent_id = ? OR i.parent_id IN (SELECT p.id FROM work_items p WHERE p.base_id = i.base_id AND p.parent_id = ?))`, []any{id, id}
 }
 
 func dateTerm(col string) termBuilder {
@@ -367,7 +376,7 @@ func termIs(e *termEnv, t term) (string, []any) {
 	case "overdue":
 		return `(i.due_at <> 0 AND i.due_at < ? AND i.state NOT IN (` + e.cin + `))`, append([]any{ms(e.s.now())}, e.cargs...)
 	case "blocked":
-		return `EXISTS (SELECT 1 FROM work_links l JOIN work_items b ON b.id = l.from_id WHERE l.kind = 'blocks' AND l.to_id = i.id AND b.state NOT IN (` + e.cin + `))`, e.cargs
+		return `EXISTS (SELECT 1 FROM work_links l JOIN work_items b ON b.base_id = l.base_id AND b.id = l.from_id WHERE l.base_id = i.base_id AND l.kind = 'blocks' AND l.to_id = i.id AND b.state NOT IN (` + e.cin + `))`, e.cargs
 	}
 	return "", nil
 }
@@ -427,7 +436,7 @@ func (s *Store) List(ctx context.Context, c Caller, o ListOptions) (*Page, error
 		conds, args = append(conds, w), append(args, a...)
 	}
 	if o.Parent != "" {
-		id, err := s.idOf(ctx, s.db, o.Parent)
+		id, err := s.idOf(ctx, s.rd(ctx), o.Parent)
 		if err != nil {
 			return nil, err
 		}
@@ -437,8 +446,8 @@ func (s *Store) List(ctx context.Context, c Caller, o ListOptions) (*Page, error
 		conds, args = append(conds, store.WorkInRepositorySQL), append(args, o.Repository, o.Repository)
 	}
 	where := strings.Join(conds, " AND ")
-	var total int
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_items i WHERE `+where, args...).Scan(&total); err != nil {
+	total, err := s.rd(ctx).W().ItemCount(where, args)
+	if err != nil {
 		return nil, err
 	}
 	if o.Limit <= 0 || o.Limit > 500 {
@@ -452,26 +461,18 @@ func (s *Store) List(ctx context.Context, c Caller, o ListOptions) (*Page, error
 	if o.Desc {
 		dir = "DESC"
 	}
-	cols := itemColsI
-	qargs := append(slices.Clone(args), o.Limit, o.Offset)
-	rows, err := s.db.Query(ctx, `SELECT `+cols+` FROM work_items i WHERE `+where+` ORDER BY `+order+` `+dir+`, i.number `+dir+` LIMIT ? OFFSET ?`, qargs...)
+	var items []*Item
+	err = s.rd(ctx).W().ItemList(where, args, order+` `+dir+`, i.number `+dir, o.Limit, o.Offset, func(r store.Row) error {
+		it, err := scanItem(r)
+		if err == nil {
+			items = append(items, it)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var items []*Item
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, it)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	if err := s.hydrate(ctx, s.db, items, false); err != nil {
+	if err := s.hydrate(ctx, s.rd(ctx), items, false); err != nil {
 		return nil, err
 	}
 	if items == nil {
@@ -536,7 +537,7 @@ func (s *Store) Views(ctx context.Context, c Caller, sc Scope) ([]View, error) {
 	if !c.canRead(sc) {
 		return nil, notFound("no such project")
 	}
-	rows, err := s.db.Query(ctx, `SELECT id, owner, name, query, shared FROM work_views WHERE scope_kind = ? AND scope_id = ? AND (shared = 1 OR owner = ?) ORDER BY name`, sc.Kind, sc.ID, c.Name)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT id, owner, name, query, shared FROM work_views WHERE scope_kind = ? AND scope_id = ? AND (shared = 1 OR owner = ?) ORDER BY name`, sc.Kind, sc.ID, c.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -559,7 +560,7 @@ func (s *Store) DeleteView(ctx context.Context, c Caller, id string) error {
 	var sc Scope
 	var owner string
 	var shared int
-	err := s.db.QueryRow(ctx, `SELECT scope_kind, scope_id, owner, shared FROM work_views WHERE id = ?`, id).Scan(&sc.Kind, &sc.ID, &owner, &shared)
+	err := s.rd(ctx).QueryRow(ctx, `SELECT scope_kind, scope_id, owner, shared FROM work_views WHERE id = ?`, id).Scan(&sc.Kind, &sc.ID, &owner, &shared)
 	if isNoRows(err) || (err == nil && !c.canRead(sc)) {
 		return notFound("no view " + id)
 	}
@@ -569,6 +570,6 @@ func (s *Store) DeleteView(ctx context.Context, c Caller, id string) error {
 	if (shared == 0 && owner != c.Name) || (shared == 1 && !c.canWrite(sc)) {
 		return forbidden("this view is not yours to remove")
 	}
-	_, err = s.db.Exec(ctx, `DELETE FROM work_views WHERE id = ?`, id)
+	_, err = s.rd(ctx).Exec(ctx, `DELETE FROM work_views WHERE id = ?`, id)
 	return err
 }

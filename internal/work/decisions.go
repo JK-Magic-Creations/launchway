@@ -6,8 +6,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-
-	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Decision records: a work item of type decision is a question, the options, a recommendation and what it blocks (its
@@ -80,22 +78,23 @@ func (s *Store) Decision(ctx context.Context, c Caller, ref string) (*DecisionVi
 		return nil, err
 	}
 	v := &DecisionView{Item: it.Ref, Title: it.Title, Status: DecisionProposed, Supersedes: []string{}, Decides: []DecidedItem{}, Pulls: []DecidedPull{}, Blocks: []DecidedItem{}}
-	row, ok, err := store.DecisionGet(ctx, s.db, it.ID)
+	row, ok, err := s.rd(ctx).W().DecisionGet(it.ID)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
 		v.Status, v.Answer, v.DecidedBy, v.DecidedAt = row.Status, row.Answer, row.DecidedBy, iso(row.DecidedAt)
 		if row.SupersededBy != "" {
-			v.SupersededBy = s.refOf(ctx, s.db, row.SupersededBy)
+			v.SupersededBy = s.refOf(ctx, s.rd(ctx), row.SupersededBy)
 		}
 	}
-	older, err := store.DecisionsSuperseded(ctx, s.db, it.ID)
+	older, more, err := s.rd(ctx).W().DecisionsSuperseded(it.ID)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the decisions an item replaced")
 	for _, id := range older {
-		if o, err := s.load(ctx, s.db, id); err == nil && c.canSee(o) {
+		if o, err := s.load(ctx, s.rd(ctx), id); err == nil && c.canSee(o) {
 			v.Supersedes = append(v.Supersedes, o.Ref)
 		}
 	}
@@ -145,14 +144,14 @@ func (s *Store) AcceptDecision(ctx context.Context, c Caller, ref, answer string
 	}
 	err = s.tx(ctx, func(tx DB) error {
 		now := ms(s.now())
-		added, err := store.DecisionAccept(ctx, tx, it.ID, answer, c.Name, now)
+		added, err := tx.W().DecisionAccept(it.ID, answer, c.Name, now)
 		if err != nil {
 			return err
 		}
 		if !added {
 			return conflict("%s is already decided", it.Ref)
 		}
-		if err := store.WorkItemFinish(ctx, tx, it.ID, now); err != nil {
+		if err := tx.W().ItemFinish(it.ID, now); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, it.ID, c.Actor, "decision_accepted", 0, map[string]any{"answer": clip(answer, 200)})
@@ -185,7 +184,7 @@ func (s *Store) SupersedeDecision(ctx context.Context, c Caller, ref, byRef stri
 		return nil, invalid("a decision cannot replace itself")
 	}
 	// The replacement must stand: accepted, and not itself replaced (which would also close a loop).
-	row, ok, err := store.DecisionGet(ctx, s.db, by.ID)
+	row, ok, err := s.rd(ctx).W().DecisionGet(by.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +192,7 @@ func (s *Store) SupersedeDecision(ctx context.Context, c Caller, ref, byRef stri
 		return nil, invalid("%s must be accepted before it can replace %s", by.Ref, it.Ref)
 	}
 	err = s.tx(ctx, func(tx DB) error {
-		changed, err := store.DecisionSupersede(ctx, tx, it.ID, by.ID, ms(s.now()))
+		changed, err := tx.W().DecisionSupersede(it.ID, by.ID, ms(s.now()))
 		if err != nil {
 			return err
 		}
@@ -231,8 +230,20 @@ type DecisionRow struct {
 // ListDecisions lists the decision records the caller may see, at one level or everywhere, for one repository (its own
 // work and work tied to its code) and one status when given.
 func (s *Store) ListDecisions(ctx context.Context, c Caller, scope *Scope, repository, status string) ([]DecisionRow, error) {
+	out, more, err := s.listDecisions(ctx, c, scope, repository, status)
+	s.cutIf(ctx, more, "the decision records")
+	return out, err
+}
+
+// MaxDecisionList is the most decision records one list returns.
+const MaxDecisionList = 1000
+
+// decisionListCeiling is the ceiling in force (a test lowers it).
+var decisionListCeiling = MaxDecisionList
+
+func (s *Store) listDecisions(ctx context.Context, c Caller, scope *Scope, repository, status string) ([]DecisionRow, bool, error) {
 	if status != "" && !slices.Contains(DecisionStatuses, status) {
-		return nil, invalid("a status is proposed, accepted or superseded")
+		return nil, false, invalid("a status is proposed, accepted or superseded")
 	}
 	var only []Scope
 	if scope != nil {
@@ -240,11 +251,11 @@ func (s *Store) ListDecisions(ctx context.Context, c Caller, scope *Scope, repos
 	}
 	vis, args, err := s.visibility(ctx, c, only)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	rows, err := store.DecisionsList(ctx, s.db, vis, args, repository, status, 1000)
+	rows, more, err := s.rd(ctx).W().DecisionsList(vis, args, repository, status, decisionListCeiling)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]DecisionRow, 0, len(rows))
 	prefixes := map[Scope]string{}
@@ -252,18 +263,18 @@ func (s *Store) ListDecisions(ctx context.Context, c Caller, scope *Scope, repos
 		sc := Scope{Kind: r.ScopeKind, ID: r.ScopeID}
 		p, ok := prefixes[sc]
 		if !ok {
-			if p, err = s.prefixIn(ctx, s.db, sc); err != nil {
-				return nil, err
+			if p, err = s.prefixIn(ctx, s.rd(ctx), sc); err != nil {
+				return nil, false, err
 			}
 			prefixes[sc] = p
 		}
 		d := DecisionRow{Item: fmt.Sprintf("%s-%d", p, r.Number), Title: r.Title, Status: r.Status, Answer: r.Answer, DecidedBy: r.DecidedBy, DecidedAt: iso(r.DecidedAt)}
 		if r.SupersededBy != "" {
-			d.SupersededBy = s.refOf(ctx, s.db, r.SupersededBy)
+			d.SupersededBy = s.refOf(ctx, s.rd(ctx), r.SupersededBy)
 		}
 		out = append(out, d)
 	}
-	return out, nil
+	return out, more, nil
 }
 
 // ExportFile is one Markdown file of an export.
@@ -300,10 +311,15 @@ func slug(title string) string {
 // files, one each, named KEY-slug.md under folder. A proposed decision is not a record yet and is left out.
 func (s *Store) ExportDecisions(ctx context.Context, c Caller, repository, folder string) ([]ExportFile, error) {
 	var out []ExportFile
+	cut := false
 	for _, status := range []string{DecisionAccepted, DecisionSuperseded} {
-		rows, err := s.ListDecisions(ctx, c, nil, repository, status)
+		rows, more, err := s.listDecisions(ctx, c, nil, repository, status)
 		if err != nil {
 			return nil, err
+		}
+		if more {
+			s.cut(ctx, "the decision records")
+			cut = true
 		}
 		for _, r := range rows {
 			it, err := s.Get(ctx, c, r.Item)
@@ -316,6 +332,10 @@ func (s *Store) ExportDecisions(ctx context.Context, c Caller, repository, folde
 			}
 			out = append(out, ExportFile{Path: path.Join(folder, strings.ToLower(it.Ref)+"-"+slug(it.Title)+".md"), Content: decisionMarkdown(it, v), Item: it.Ref})
 		}
+	}
+	if cut {
+		out = append(out, ExportFile{Path: path.Join(folder, "TRUNCATED.md"),
+			Content: fmt.Sprintf("# This export is not complete\n\nThere are more than %d decision records of one status, and an export holds that many at most. Export one repository at a time to get the rest.\n", decisionListCeiling)})
 	}
 	return out, nil
 }

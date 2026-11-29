@@ -409,7 +409,7 @@ func TestAnAgentOfASwitchedOffPersonIsRefused(t *testing.T) {
 	e := newAccessEnv(t)
 	e.person(t, "lou", "local", "admin")
 	owner := work.Caller{Actor: work.Actor{Name: "lou", Kind: work.KindPerson, Via: "api"}, Maintain: func(work.Scope) bool { return true }}
-	_, tok, err := e.api.work().CreateAgent(t.Context(), owner, work.NewAgent{Name: "bot", Projects: []string{"web"}, Scope: work.Scope{Kind: work.ScopeInstallation}, Concurrency: 1, PerDay: 1})
+	_, tok, err := e.api.work().CreateAgent(store.WithScope(t.Context(), e.sc), owner, work.NewAgent{Name: "bot", Projects: []string{"web"}, Scope: work.Scope{Kind: work.ScopeInstallation}, Concurrency: 1, PerDay: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -93,10 +93,11 @@ func (s *Store) notifyAssigned(ctx context.Context, tx DB, c Caller, itemID, tit
 // item, and the watchers of items that were waiting for this one.
 func (s *Store) notifyState(ctx context.Context, tx DB, c Caller, it *Item, to string, eff *Effective) error {
 	who := map[string]bool{}
-	watchers, err := queryAll(ctx, tx, scanString, `SELECT who FROM work_watchers WHERE item_id = ?`, it.ID)
+	watchers, more, err := tx.W().WatchersOf(it.ID)
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the watchers of an item")
 	for _, w := range watchers {
 		who[w] = true
 	}
@@ -113,10 +114,11 @@ func (s *Store) notifyState(ctx context.Context, tx DB, c Caller, it *Item, to s
 		return nil
 	}
 	// Items this one blocked, that nothing else blocks now.
-	blocked, err := queryAll(ctx, tx, scanString, `SELECT to_id FROM work_links WHERE from_id = ? AND kind = 'blocks'`, it.ID)
+	blocked, more, err := tx.W().LinkBlocks(it.ID, MaxLinksPerItem)
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the items an item blocks")
 	for _, id := range blocked {
 		b, err := s.load(ctx, tx, id)
 		if err != nil {
@@ -131,10 +133,11 @@ func (s *Store) notifyState(ctx context.Context, tx DB, c Caller, it *Item, to s
 		for _, a := range b.Assignees {
 			recipients[a.Name] = true
 		}
-		ws, err := queryAll(ctx, tx, scanString, `SELECT who FROM work_watchers WHERE item_id = ?`, id)
+		ws, more, err := tx.W().WatchersOf(id)
 		if err != nil {
 			return err
 		}
+		s.cutIf(ctx, more, "the watchers of an item")
 		for _, w := range ws {
 			recipients[w] = true
 		}
@@ -162,7 +165,7 @@ func (s *Store) Inbox(ctx context.Context, who string, unreadOnly bool, limit in
 	if unreadOnly {
 		q += ` AND n.read_at = 0`
 	}
-	rows, err := s.db.Query(ctx, q+` ORDER BY n.id DESC LIMIT ?`, who, limit)
+	rows, err := s.rd(ctx).Query(ctx, q+` ORDER BY n.id DESC LIMIT ?`, who, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -184,27 +187,25 @@ func (s *Store) Inbox(ctx context.Context, who string, unreadOnly bool, limit in
 		if out[i].ItemID == "" {
 			continue
 		}
-		var n int
-		var k, id string
-		if s.db.QueryRow(ctx, `SELECT number, scope_kind, scope_id FROM work_items WHERE id = ?`, out[i].ItemID).Scan(&n, &k, &id) == nil {
+		if k, id, n, err := s.rd(ctx).W().ItemPlace(out[i].ItemID); err == nil {
 			p, _ := s.Prefix(ctx, Scope{Kind: k, ID: id})
 			out[i].Ref = p + "-" + itoa(n)
-			_ = s.db.QueryRow(ctx, `SELECT title FROM work_items WHERE id = ?`, out[i].ItemID).Scan(&out[i].Title)
+			out[i].Title, _ = s.rd(ctx).W().ItemTitle(out[i].ItemID)
 		}
 	}
 	var unread int
-	err = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_inbox WHERE who = ? AND read_at = 0`, who).Scan(&unread)
+	err = s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_inbox WHERE who = ? AND read_at = 0`, who).Scan(&unread)
 	return out, unread, err
 }
 
 // MarkRead marks entries read (all of them when ids is empty).
 func (s *Store) MarkRead(ctx context.Context, who string, ids []int64) error {
 	if len(ids) == 0 {
-		_, err := s.db.Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND read_at = 0`, ms(s.now()), who)
+		_, err := s.rd(ctx).Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND read_at = 0`, ms(s.now()), who)
 		return err
 	}
 	for _, id := range ids {
-		if _, err := s.db.Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND id = ? AND read_at = 0`, ms(s.now()), who, id); err != nil {
+		if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND id = ? AND read_at = 0`, ms(s.now()), who, id); err != nil {
 			return err
 		}
 	}

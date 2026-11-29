@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
-// DB is what the store needs of a database.
-type DB interface {
+// Querier is what the statements that have not moved into internal/store need of a database or a transaction.
+type Querier interface {
 	Exec(ctx context.Context, q string, a ...any) (sql.Result, error)
 	Query(ctx context.Context, q string, a ...any) (*sql.Rows, error)
 	QueryRow(ctx context.Context, q string, a ...any) *sql.Row
@@ -22,29 +23,69 @@ type DB interface {
 
 // Tx is a transaction.
 type Tx interface {
-	DB
+	Querier
 	Commit() error
 	Rollback() error
 }
 
-// Database starts transactions and says which database it is.
+// Database starts transactions, says which database it is and which Organization the work of a context is for.
 type Database interface {
-	DB
+	Querier
 	BeginTx(ctx context.Context) (Tx, error)
 	Postgres() bool
+	ScopeOf(ctx context.Context) store.Scope
 }
+
+// DB is the handle the work package's own statements run on: a transaction or a read handle, bound to the Organization of
+// the call. The statements of the tables behind the wall are the store's, reached with W; a statement of a table that has not
+// moved yet is run on the handle itself and, when it names a table behind the wall, binds Base to its base_id.
+type DB interface {
+	Querier
+	// W is the work tables of the Organization the handle is bound to (internal/store).
+	W() *store.WorkTx
+	// Base is that Organization's identifier, for a statement that has not moved into the store.
+	Base() string
+}
+
+// bound is a Querier with the work tables of one Organization beside it.
+type bound struct {
+	Querier
+	w    *store.WorkTx
+	base string
+}
+
+func (b bound) W() *store.WorkTx { return b.w }
+func (b bound) Base() string     { return b.base }
+
+// ctxTx lets a transaction of the work package carry the store's statements: the store's Tx has no context in its calls, so
+// the one the transaction was begun with is used.
+type ctxTx struct {
+	ctx context.Context
+	Tx
+}
+
+func (t ctxTx) Exec(q string, a ...any) (sql.Result, error) { return t.Tx.Exec(t.ctx, q, a...) }
+func (t ctxTx) Query(q string, a ...any) (*sql.Rows, error) { return t.Tx.Query(t.ctx, q, a...) }
+func (t ctxTx) QueryRow(q string, a ...any) store.Row       { return t.Tx.QueryRow(t.ctx, q, a...) }
 
 // Store is the work tables.
 type Store struct {
 	db       Database
+	env      *store.Env
 	now      func() time.Time
 	chains   Chains
 	mu       sync.Mutex
-	cache    map[Scope]cached
+	cache    map[scoped]cached
 	hook     Hook
 	inboxed  func(ctx context.Context, who, by, kind, itemID, text string)
-	closed   map[string]bool
-	prefixes map[Scope]string
+	closed   map[string]map[string]bool // the states that end work, for each Organization (by its base_id)
+	prefixes map[scoped]string
+}
+
+// scoped is a work scope inside one Organization: the key of what is remembered for a moment.
+type scoped struct {
+	base string
+	sc   Scope
 }
 
 type cached struct {
@@ -55,8 +96,9 @@ type cached struct {
 // cacheFor is how long resolved settings are reused.
 const cacheFor = 5 * time.Second
 
-// New makes a store.
-func New(db Database) *Store { return &Store{db: db, now: time.Now} }
+// New makes a store. env is the store's environment (internal/store): every statement of the tables behind the wall runs
+// through it, for the Organization the context of the call is for (Database.ScopeOf).
+func New(db Database, env *store.Env) *Store { return &Store{db: db, env: env, now: time.Now} }
 
 // SetClock replaces the clock, for tests.
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
@@ -64,20 +106,43 @@ func (s *Store) SetClock(now func() time.Time) { s.now = now }
 // Now is the store's time.
 func (s *Store) Now() time.Time { return s.now() }
 
-func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+// baseOf is the Organization the work of ctx is for; with several on and none resolved there is none and the store refuses it.
+func (s *Store) baseOf(ctx context.Context) store.Scope { return s.db.ScopeOf(ctx) }
 
-// tx runs f in one transaction, retried a few times when another writer got
-// there first.
+// rd is the handle for a read outside any transaction of the caller: each store statement is its own call for the
+// Organization of ctx (on PostgreSQL its own transaction, which sets the Organization first), and a statement of a table that
+// has not moved goes straight to the database.
+func (s *Store) rd(ctx context.Context) DB {
+	sc := s.baseOf(ctx)
+	return bound{Querier: s.db, w: s.env.WorkOf(sc), base: string(sc.ID())}
+}
+
+// isNoRows is "there is no such row" however it was said: by the database, or by the store, which answers the same for a row of
+// another Organization.
+func isNoRows(err error) bool {
+	return errors.Is(err, sql.ErrNoRows) || errors.Is(err, store.ErrNotFound)
+}
+
+// tx runs f in one transaction for the Organization of ctx, retried a few times when another writer got there first.
 func (s *Store) tx(ctx context.Context, f func(DB) error) error {
+	sc := s.baseOf(ctx)
+	if !sc.Valid() {
+		return store.ErrNotFound
+	}
 	var err error
 	for attempt := 0; attempt < 5; attempt++ {
 		var t Tx
 		if t, err = s.db.BeginTx(ctx); err != nil {
 			return err
 		}
-		if err = f(t); err == nil {
-			if err = t.Commit(); err == nil {
-				return nil
+		var held *store.ScopedTx
+		if held, err = s.env.Bind(ctxTx{ctx, t}, sc, nil); err == nil {
+			if err = f(bound{Querier: t, w: s.env.WorkIn(held), base: string(sc.ID())}); err == nil {
+				if err = t.Commit(); err == nil {
+					return nil
+				}
+			} else {
+				_ = t.Rollback()
 			}
 		} else {
 			_ = t.Rollback()
@@ -139,18 +204,15 @@ func derivePrefix(sc Scope) string {
 
 // ensureScope makes the scope's record, with a prefix nobody else has.
 func (s *Store) ensureScope(ctx context.Context, tx DB, sc Scope) error {
-	var n int
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&n); err != nil {
+	has, err := tx.W().ScopeHas(sc.Kind, sc.ID)
+	if err != nil || has {
 		return err
-	}
-	if n > 0 {
-		return nil
 	}
 	base := derivePrefix(sc)
 	prefix := base
 	for i := 2; ; i++ {
-		var taken int
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM work_scopes WHERE prefix = ?`, prefix).Scan(&taken); err != nil {
+		taken, err := tx.W().ScopePrefixCount(prefix)
+		if err != nil {
 			return err
 		}
 		if taken == 0 {
@@ -158,16 +220,15 @@ func (s *Store) ensureScope(ctx context.Context, tx DB, sc Scope) error {
 		}
 		prefix = fmt.Sprintf("%s%d", base, i)
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO work_scopes(scope_kind, scope_id, prefix, next_number, settings, created_at) VALUES(?,?,?,?,?,?)`,
-		sc.Kind, sc.ID, prefix, 1, `{}`, ms(s.now()))
-	return err
+	return tx.W().ScopeAdd(sc.Kind, sc.ID, prefix, ms(s.now()))
 }
 
 // Prefix returns the prefix of a scope's refs (making the scope's record if
 // it has none yet).
 func (s *Store) Prefix(ctx context.Context, sc Scope) (string, error) {
+	key := scoped{string(s.baseOf(ctx).ID()), sc}
 	s.mu.Lock()
-	if p, ok := s.prefixes[sc]; ok {
+	if p, ok := s.prefixes[key]; ok {
 		s.mu.Unlock()
 		return p, nil
 	}
@@ -176,9 +237,9 @@ func (s *Store) Prefix(ctx context.Context, sc Scope) (string, error) {
 	if err == nil {
 		s.mu.Lock()
 		if s.prefixes == nil {
-			s.prefixes = map[Scope]string{}
+			s.prefixes = map[scoped]string{}
 		}
-		s.prefixes[sc] = p
+		s.prefixes[key] = p
 		s.mu.Unlock()
 	}
 	return p, err
@@ -186,50 +247,48 @@ func (s *Store) Prefix(ctx context.Context, sc Scope) (string, error) {
 
 // prefixIn is Prefix reading through db (a transaction, when one is open).
 func (s *Store) prefixIn(ctx context.Context, db DB, sc Scope) (string, error) {
+	key := scoped{db.Base(), sc}
 	s.mu.Lock()
-	if p, ok := s.prefixes[sc]; ok {
+	if p, ok := s.prefixes[key]; ok {
 		s.mu.Unlock()
 		return p, nil
 	}
 	s.mu.Unlock()
-	var p string
-	err := db.QueryRow(ctx, `SELECT prefix FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&p)
+	p, err := db.W().ScopePrefix(sc.Kind, sc.ID)
 	if isNoRows(err) {
 		if err = s.ensureScope(ctx, db, sc); err == nil {
-			err = db.QueryRow(ctx, `SELECT prefix FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&p)
+			p, err = db.W().ScopePrefix(sc.Kind, sc.ID)
 		}
 	}
 	if err == nil {
 		s.mu.Lock()
 		if s.prefixes == nil {
-			s.prefixes = map[Scope]string{}
+			s.prefixes = map[scoped]string{}
 		}
-		s.prefixes[sc] = p
+		s.prefixes[key] = p
 		s.mu.Unlock()
 	}
 	return p, err
 }
 
 func (s *Store) prefixUncached(ctx context.Context, sc Scope) (string, error) {
-	var p string
-	err := s.db.QueryRow(ctx, `SELECT prefix FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&p)
+	p, err := s.rd(ctx).W().ScopePrefix(sc.Kind, sc.ID)
 	if isNoRows(err) {
 		if err := s.tx(ctx, func(tx DB) error { return s.ensureScope(ctx, tx, sc) }); err != nil {
 			return "", err
 		}
-		err = s.db.QueryRow(ctx, `SELECT prefix FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&p)
+		p, err = s.rd(ctx).W().ScopePrefix(sc.Kind, sc.ID)
 	}
 	return p, err
 }
 
 // ScopeOfPrefix finds the scope a prefix belongs to.
 func (s *Store) ScopeOfPrefix(ctx context.Context, prefix string) (Scope, error) {
-	var sc Scope
-	err := s.db.QueryRow(ctx, `SELECT scope_kind, scope_id FROM work_scopes WHERE prefix = ?`, strings.ToUpper(prefix)).Scan(&sc.Kind, &sc.ID)
+	kind, id, err := s.rd(ctx).W().ScopeByPrefix(strings.ToUpper(prefix))
 	if isNoRows(err) {
-		return sc, notFound("no project has the prefix " + prefix)
+		return Scope{}, notFound("no project has the prefix " + prefix)
 	}
-	return sc, err
+	return Scope{Kind: kind, ID: id}, err
 }
 
 // allocate gives the next number of a scope.
@@ -237,11 +296,11 @@ func (s *Store) allocate(ctx context.Context, tx DB, sc Scope) (int, error) {
 	if err := s.ensureScope(ctx, tx, sc); err != nil {
 		return 0, err
 	}
-	var n int
-	if err := tx.QueryRow(ctx, `SELECT next_number FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`+s.forUpdate(), sc.Kind, sc.ID).Scan(&n); err != nil {
+	n, err := tx.W().ScopeNext(sc.Kind, sc.ID, true)
+	if err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE work_scopes SET next_number = ? WHERE scope_kind = ? AND scope_id = ?`, n+1, sc.Kind, sc.ID); err != nil {
+	if err := tx.W().ScopeSetNext(sc.Kind, sc.ID, n+1); err != nil {
 		return 0, err
 	}
 	return n, nil
@@ -253,8 +312,7 @@ func (s *Store) reserve(ctx context.Context, tx DB, sc Scope, n int) error {
 	if err := s.ensureScope(ctx, tx, sc); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE work_scopes SET next_number = ? WHERE scope_kind = ? AND scope_id = ? AND next_number <= ?`, n+1, sc.Kind, sc.ID, n)
-	return err
+	return tx.W().ScopeReserve(sc.Kind, sc.ID, n)
 }
 
 // Event is one entry of an item's history.
@@ -314,7 +372,7 @@ func (s *Store) History(ctx context.Context, itemID string, after int64, limit i
 
 // DB exposes the database the store uses, for tests and the importers that
 // read the archive's tables.
-func (s *Store) DB() DB { return s.db }
+func (s *Store) DB() Querier { return s.db }
 
 // BeginTx starts a transaction, for the importers and tests that write many
 // rows at once.
@@ -323,7 +381,7 @@ func (s *Store) BeginTx(ctx context.Context) (Tx, error) { return s.db.BeginTx(c
 // queryAll runs a query and scans every row with scan. The rows are closed and
 // checked before it returns, so the caller may run other queries straight away
 // (a SQLite connection cannot interleave them).
-func queryAll[T any](ctx context.Context, db DB, scan func(scanner) (T, error), q string, args ...any) ([]T, error) {
+func queryAll[T any](ctx context.Context, db Querier, scan func(scanner) (T, error), q string, args ...any) ([]T, error) {
 	rows, err := db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err

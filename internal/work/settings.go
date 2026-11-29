@@ -557,12 +557,11 @@ func (s Settings) merge(over Settings) Settings {
 
 // GetSettings reads the settings stored at one scope (empty if none).
 func (s *Store) GetSettings(ctx context.Context, sc Scope) (Settings, error) {
-	return s.getSettingsIn(ctx, s.db, sc)
+	return s.getSettingsIn(ctx, s.rd(ctx), sc)
 }
 
 func (s *Store) getSettingsIn(ctx context.Context, db DB, sc Scope) (Settings, error) {
-	var raw string
-	err := db.QueryRow(ctx, `SELECT settings FROM work_scopes WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&raw)
+	raw, err := db.W().ScopeSettings(sc.Kind, sc.ID)
 	var out Settings
 	if isNoRows(err) {
 		return out, nil
@@ -590,19 +589,19 @@ func (s *Store) PutSettings(ctx context.Context, sc Scope, st Settings, actor Ac
 			return err
 		}
 		if st.Prefix != "" {
-			var other int
-			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM work_scopes WHERE prefix = ? AND NOT (scope_kind = ? AND scope_id = ?)`, st.Prefix, sc.Kind, sc.ID).Scan(&other); err != nil {
+			other, err := tx.W().ScopePrefixHeldByOther(st.Prefix, sc.Kind, sc.ID)
+			if err != nil {
 				return err
 			}
 			if other > 0 {
 				return conflict("the prefix %s belongs to another project", st.Prefix)
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE work_scopes SET settings = ? WHERE scope_kind = ? AND scope_id = ?`, string(raw), sc.Kind, sc.ID); err != nil {
+		if err := tx.W().ScopeSetSettings(sc.Kind, sc.ID, string(raw)); err != nil {
 			return err
 		}
 		if st.Prefix != "" {
-			if _, err := tx.Exec(ctx, `UPDATE work_scopes SET prefix = ? WHERE scope_kind = ? AND scope_id = ?`, st.Prefix, sc.Kind, sc.ID); err != nil {
+			if err := tx.W().ScopeSetPrefix(sc.Kind, sc.ID, st.Prefix); err != nil {
 				return err
 			}
 		}
@@ -614,7 +613,7 @@ func (s *Store) PutSettings(ctx context.Context, sc Scope, st Settings, actor Ac
 // (project, unit, organization, installation: nearest first), with the
 // defaults underneath.
 func (s *Store) Resolve(ctx context.Context, chain []Scope) (*Effective, error) {
-	return s.resolveIn(ctx, s.db, chain)
+	return s.resolveIn(ctx, s.rd(ctx), chain)
 }
 
 func (s *Store) resolveIn(ctx context.Context, db DB, chain []Scope) (*Effective, error) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Milestone is a goal with a date that items belong to.
@@ -112,7 +114,7 @@ func (s *Store) UpdateMilestone(ctx context.Context, c Caller, id string, in Mil
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE work_milestones SET title = ?, description = ?, due_at = ?, state = ? WHERE id = ?`, title, desc, d, state, id); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_milestones SET title = ?, description = ?, due_at = ?, state = ? WHERE id = ?`, title, desc, d, state, id); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 			return nil, conflict("there is already a milestone called %s", title)
 		}
@@ -125,7 +127,7 @@ func (s *Store) UpdateMilestone(ctx context.Context, c Caller, id string, in Mil
 func (s *Store) GetMilestone(ctx context.Context, c Caller, id string) (*Milestone, error) {
 	m := &Milestone{}
 	var due int64
-	err := s.db.QueryRow(ctx, `SELECT id, scope_kind, scope_id, title, description, due_at, state FROM work_milestones WHERE id = ?`, id).
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id, scope_kind, scope_id, title, description, due_at, state FROM work_milestones WHERE id = ?`, id).
 		Scan(&m.ID, &m.Scope.Kind, &m.Scope.ID, &m.Title, &m.Description, &due, &m.State)
 	if isNoRows(err) {
 		return nil, notFound("no milestone " + id)
@@ -145,21 +147,16 @@ func (s *Store) milestoneProgress(ctx context.Context, c Caller, m *Milestone) e
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.Query(ctx, `SELECT state, estimate_milli, confidential, reporter, id FROM work_items WHERE milestone_id = ?`, m.ID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	more, err := s.rd(ctx).W().ItemsOfMilestone(m.ID, func(r store.Row) error {
 		var state, rep, id string
 		var est int64
 		var conf int
-		if err := rows.Scan(&state, &est, &conf, &rep, &id); err != nil {
+		if err := r.Scan(&state, &est, &conf, &rep, &id); err != nil {
 			return err
 		}
 		cat := eff.Category(state)
 		if cat == CatCancelled {
-			continue
+			return nil
 		}
 		m.Total++
 		m.Points += fromMilli(est)
@@ -167,11 +164,16 @@ func (s *Store) milestoneProgress(ctx context.Context, c Caller, m *Milestone) e
 			m.Done++
 			m.PointsDone += fromMilli(est)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
+	s.cutIf(ctx, more, "the items of a milestone")
 	if m.Total > 0 {
 		m.Percent = m.Done * 100 / m.Total
 	}
-	return rows.Err()
+	return nil
 }
 
 // Milestones lists a scope's milestones, soonest due first.
@@ -179,7 +181,7 @@ func (s *Store) Milestones(ctx context.Context, c Caller, sc Scope) ([]*Mileston
 	if !c.canRead(sc) {
 		return nil, notFound("no such project")
 	}
-	idList, err := queryAll(ctx, s.db, scanString, `SELECT id FROM work_milestones WHERE scope_kind = ? AND scope_id = ? ORDER BY CASE WHEN due_at = 0 THEN 1 ELSE 0 END, due_at, title`, sc.Kind, sc.ID)
+	idList, err := queryAll(ctx, s.rd(ctx), scanString, `SELECT id FROM work_milestones WHERE scope_kind = ? AND scope_id = ? ORDER BY CASE WHEN due_at = 0 THEN 1 ELSE 0 END, due_at, title`, sc.Kind, sc.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +375,7 @@ func (s *Store) UpdateSprint(ctx context.Context, c Caller, id string, in Sprint
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE work_sprints SET name = ?, goal = ?, start_at = ?, end_at = ?, capacity = ? WHERE id = ?`, name, goal, start, end, capJSON, id); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_sprints SET name = ?, goal = ?, start_at = ?, end_at = ?, capacity = ? WHERE id = ?`, name, goal, start, end, capJSON, id); err != nil {
 		return nil, conflict("there is already a sprint called %s", name)
 	}
 	return s.GetSprint(ctx, c, id)
@@ -405,7 +407,7 @@ func (s *Store) StartSprint(ctx context.Context, c Caller, id string) (*Sprint, 
 			return err
 		}
 		// What each item is estimated at, as of now, is what was committed to.
-		if _, err := tx.Exec(ctx, `UPDATE work_sprint_items SET committed = 1, estimate_milli = (SELECT estimate_milli FROM work_items i WHERE i.id = work_sprint_items.item_id) WHERE sprint_id = ?`, id); err != nil {
+		if err := tx.W().SprintCommit(id); err != nil {
 			return err
 		}
 		return nil
@@ -444,13 +446,21 @@ func (s *Store) CompleteSprint(ctx context.Context, c Caller, id, carryTo string
 			id, state string
 			est       int64
 		}
-		all, err := queryAll(ctx, tx, func(r scanner) (row, error) {
+		var all []row
+		more, err := tx.W().SprintItemRows(id, func(r store.Row) error {
 			var x row
-			err := r.Scan(&x.id, &x.state, &x.est)
-			return x, err
-		}, `SELECT si.item_id, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.id = si.item_id WHERE si.sprint_id = ?`, id)
+			if err := r.Scan(&x.id, &x.state, &x.est); err != nil {
+				return err
+			}
+			all = append(all, x)
+			return nil
+		})
 		if err != nil {
 			return err
+		}
+		if more {
+			// Completing a sprint moves every item that is not done; half of them would be wrong, so none are moved.
+			return invalid("the sprint holds more than %d items, too many to complete at once", store.MaxPlanningRows)
 		}
 		now := ms(s.now())
 		for _, r := range all {
@@ -461,7 +471,7 @@ func (s *Store) CompleteSprint(ctx context.Context, c Caller, id, carryTo string
 				}
 			} else {
 				// Not finished: it carries over, and the sprint keeps the record.
-				if _, err := tx.Exec(ctx, `UPDATE work_items SET sprint_id = ?, version = version + 1, updated_at = ? WHERE id = ?`, next, now, r.id); err != nil {
+				if err := tx.W().ItemSetSprint(r.id, next, now); err != nil {
 					return err
 				}
 				if next != "" {
@@ -491,7 +501,7 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 	sp := &Sprint{}
 	var start, end int64
 	var capJSON string
-	err := s.db.QueryRow(ctx, `SELECT id, scope_kind, scope_id, name, goal, start_at, end_at, state, capacity FROM work_sprints WHERE id = ?`, id).
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id, scope_kind, scope_id, name, goal, start_at, end_at, state, capacity FROM work_sprints WHERE id = ?`, id).
 		Scan(&sp.ID, &sp.Scope.Kind, &sp.Scope.ID, &sp.Name, &sp.Goal, &start, &end, &sp.State, &capJSON)
 	if isNoRows(err) {
 		return nil, notFound("no sprint " + id)
@@ -511,17 +521,12 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 		return nil, err
 	}
 	sp.Unit = eff.Unit
-	rows, err := s.db.Query(ctx, `SELECT si.estimate_milli, si.committed, si.completed, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.id = si.item_id WHERE si.sprint_id = ?`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	more, err := s.rd(ctx).W().SprintProgressRows(id, func(r store.Row) error {
 		var snap, cur int64
 		var committed, completed int
 		var state string
-		if err := rows.Scan(&snap, &committed, &completed, &state, &cur); err != nil {
-			return nil, err
+		if err := r.Scan(&snap, &committed, &completed, &state, &cur); err != nil {
+			return err
 		}
 		sp.Items++
 		est := cur
@@ -541,7 +546,12 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 			sp.ItemsDone++
 			sp.Completed += fromMilli(est)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	s.cutIf(ctx, more, "the items of a sprint")
 	for _, v := range sp.Capacity {
 		sp.TotalCap += v
 	}
@@ -549,9 +559,9 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 		sp.Warning = "The sprint holds more work than the team's capacity. Taking something out, or raising a capacity, are both fine; nothing is changed for you."
 	}
 	if sp.State == "completed" {
-		_ = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_events e WHERE e.kind = 'carried_over' AND e.data LIKE ?`, `%"from":"`+sp.Name+`"%`).Scan(&sp.CarriedOver)
+		sp.CarriedOver, _ = s.rd(ctx).W().ItemsCarriedOver(sp.Name)
 	}
-	return sp, rows.Err()
+	return sp, nil
 }
 
 // Sprints lists a scope's sprints, newest first.
@@ -559,7 +569,7 @@ func (s *Store) Sprints(ctx context.Context, c Caller, sc Scope) ([]*Sprint, err
 	if !c.canRead(sc) {
 		return nil, notFound("no such project")
 	}
-	idList, err := queryAll(ctx, s.db, scanString, `SELECT id FROM work_sprints WHERE scope_kind = ? AND scope_id = ? ORDER BY start_at DESC`, sc.Kind, sc.ID)
+	idList, err := queryAll(ctx, s.rd(ctx), scanString, `SELECT id FROM work_sprints WHERE scope_kind = ? AND scope_id = ? ORDER BY start_at DESC`, sc.Kind, sc.ID)
 	if err != nil {
 		return nil, err
 	}

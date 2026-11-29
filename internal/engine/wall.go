@@ -135,6 +135,9 @@ func (e *Engine) openWall(multi bool) error {
 	if err := env.ContractRunnersCachesKeys(ctx, schemaWallRunnersCaches); err != nil {
 		return err
 	}
+	if err := env.ContractWorkKeys(ctx, schemaWorkWall); err != nil {
+		return err
+	}
 	if err := env.EnsureRLS(ctx); err != nil {
 		return err
 	}

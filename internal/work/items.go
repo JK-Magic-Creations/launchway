@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Chains turns a scope into the scopes whose settings apply to it, nearest
@@ -29,7 +31,7 @@ func (s *Store) chain(sc Scope) []Scope {
 
 // Settings returns what is in force for a scope.
 func (s *Store) Settings(ctx context.Context, sc Scope) (*Effective, error) {
-	return s.settingsIn(ctx, s.db, sc)
+	return s.settingsIn(ctx, s.rd(ctx), sc)
 }
 
 func (s *Store) settingsIn(ctx context.Context, db DB, sc Scope) (*Effective, error) {
@@ -67,17 +69,8 @@ type NewItem struct {
 	Repository string `json:"repository"`
 }
 
-const itemCols = `id, scope_kind, scope_id, number, type, title, body, state, resolution, priority, estimate_milli, parent_id, milestone_id, sprint_id, rank,
- start_at, due_at, reporter, reporter_kind, confidential, difficulty, custom, source_key, version, created_at, updated_at, closed_at`
-
-// itemColsI is itemCols with each column qualified by the alias i.
-var itemColsI = func() string {
-	var out []string
-	for _, c := range strings.Split(itemCols, ",") {
-		out = append(out, "i."+strings.TrimSpace(c))
-	}
-	return strings.Join(out, ", ")
-}()
+// itemCols are the columns of an item, in the order scanItem reads them (internal/store has the statements).
+const itemCols = store.WorkItemCols
 
 type scanner interface{ Scan(...any) error }
 
@@ -121,9 +114,7 @@ func (s *Store) idOf(ctx context.Context, db DB, ref string) (string, error) {
 	if !ok {
 		return "", invalid("%q is not an item reference (such as PAY-12)", ref)
 	}
-	var id string
-	err := db.QueryRow(ctx, `SELECT i.id FROM work_items i JOIN work_scopes sc ON sc.scope_kind = i.scope_kind AND sc.scope_id = i.scope_id
-		WHERE sc.prefix = ? AND i.number = ?`, prefix, n).Scan(&id)
+	id, err := db.W().ItemIDByRef(prefix, n)
 	if isNoRows(err) {
 		return "", notFound("no item " + ref)
 	}
@@ -133,11 +124,11 @@ func (s *Store) idOf(ctx context.Context, db DB, ref string) (string, error) {
 // Get returns an item by id or ref, as the caller may see it. Something the
 // caller may not see is reported as not found.
 func (s *Store) Get(ctx context.Context, c Caller, ref string) (*Item, error) {
-	id, err := s.idOf(ctx, s.db, ref)
+	id, err := s.idOf(ctx, s.rd(ctx), ref)
 	if err != nil {
 		return nil, err
 	}
-	it, err := s.load(ctx, s.db, id)
+	it, err := s.load(ctx, s.rd(ctx), id)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +143,8 @@ func (s *Store) Get(ctx context.Context, c Caller, ref string) (*Item, error) {
 
 // load reads one item with everything attached.
 func (s *Store) load(ctx context.Context, db DB, id string) (*Item, error) {
-	it, err := scanItem(db.QueryRow(ctx, `SELECT `+itemCols+` FROM work_items WHERE id = ?`, id))
+	var it *Item
+	err := db.W().ItemRow(id, func(r store.Row) (err error) { it, err = scanItem(r); return err })
 	if isNoRows(err) {
 		return nil, notFound("no item " + id)
 	}
@@ -205,9 +197,7 @@ func (s *Store) hydrate(ctx context.Context, db DB, items []*Item, full bool) er
 			_ = db.QueryRow(ctx, `SELECT name FROM work_sprints WHERE id = ?`, it.SprintID).Scan(&it.Sprint)
 		}
 		if it.ParentID != "" {
-			var pn int
-			var pk, pid string
-			if db.QueryRow(ctx, `SELECT number, scope_kind, scope_id FROM work_items WHERE id = ?`, it.ParentID).Scan(&pn, &pk, &pid) == nil {
+			if pk, pid, pn, err := db.W().ItemPlace(it.ParentID); err == nil {
 				pp, _ := s.prefixIn(ctx, db, Scope{Kind: pk, ID: pid})
 				it.ParentRef = fmt.Sprintf("%s-%d", pp, pn)
 			}
@@ -217,7 +207,7 @@ func (s *Store) hydrate(ctx context.Context, db DB, items []*Item, full bool) er
 				it.Children = &p
 			}
 		}
-		_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM work_comments WHERE item_id = ?`, it.ID).Scan(&it.Comments)
+		it.Comments, _ = db.W().CommentCountOf(it.ID)
 	}
 	return nil
 }
@@ -225,14 +215,15 @@ func (s *Store) hydrate(ctx context.Context, db DB, items []*Item, full bool) er
 // settingsCached resolves a scope's settings, remembering them for a moment
 // (settings change rarely, and a list asks for the same scope many times).
 func (s *Store) settingsCached(ctx context.Context, sc Scope) (*Effective, error) {
-	return s.settingsCachedIn(ctx, s.db, sc)
+	return s.settingsCachedIn(ctx, s.rd(ctx), sc)
 }
 
 // settingsCachedIn reads through db when it must, so that inside a transaction
 // nothing waits on another connection.
 func (s *Store) settingsCachedIn(ctx context.Context, db DB, sc Scope) (*Effective, error) {
+	key := scoped{db.Base(), sc}
 	s.mu.Lock()
-	if e, ok := s.cache[sc]; ok && s.now().Before(e.until) {
+	if e, ok := s.cache[key]; ok && s.now().Before(e.until) {
 		s.mu.Unlock()
 		return e.eff, nil
 	}
@@ -243,9 +234,9 @@ func (s *Store) settingsCachedIn(ctx context.Context, db DB, sc Scope) (*Effecti
 	}
 	s.mu.Lock()
 	if s.cache == nil {
-		s.cache = map[Scope]cached{}
+		s.cache = map[scoped]cached{}
 	}
-	s.cache[sc] = cached{eff: eff, until: s.now().Add(cacheFor)}
+	s.cache[key] = cached{eff: eff, until: s.now().Add(cacheFor)}
 	s.mu.Unlock()
 	return eff, nil
 }
@@ -253,13 +244,6 @@ func (s *Store) settingsCachedIn(ctx context.Context, db DB, sc Scope) (*Effecti
 // rollup counts an item's descendants (children and their children).
 func (s *Store) rollup(ctx context.Context, db DB, id string, eff *Effective) (Progress, error) {
 	var p Progress
-	rows, err := db.Query(ctx, `SELECT c.state, c.estimate_milli, c.id, c.type FROM work_items c WHERE c.parent_id = ?
-		UNION ALL SELECT g.state, g.estimate_milli, g.id, g.type FROM work_items g JOIN work_items c ON g.parent_id = c.id WHERE c.parent_id = ?`, id, id)
-	if err != nil {
-		return p, err
-	}
-	defer rows.Close()
-	parents := map[string]bool{}
 	type row struct {
 		state string
 		est   int64
@@ -267,17 +251,18 @@ func (s *Store) rollup(ctx context.Context, db DB, id string, eff *Effective) (P
 		typ   string
 	}
 	var all []row
-	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.state, &r.est, &r.id, &r.typ); err != nil {
-			return p, err
+	more, err := db.W().ItemDescendants(id, func(r store.Row) error {
+		var x row
+		if err := r.Scan(&x.state, &x.est, &x.id, &x.typ); err != nil {
+			return err
 		}
-		all = append(all, r)
-	}
-	if err := rows.Err(); err != nil {
+		all = append(all, x)
+		return nil
+	})
+	if err != nil {
 		return p, err
 	}
-	_ = parents
+	s.cutIf(ctx, more, "the children of an item")
 	for _, r := range all {
 		p.Total++
 		p.Points += fromMilli(r.est)
@@ -387,7 +372,7 @@ func (s *Store) Create(ctx context.Context, c Caller, in NewItem) (*Item, error)
 	if err != nil {
 		return nil, err
 	}
-	return s.load(ctx, s.db, id)
+	return s.load(ctx, s.rd(ctx), id)
 }
 
 // newPlan is a checked NewItem.
@@ -509,7 +494,7 @@ func (s *Store) prepareNew(ctx context.Context, c Caller, in NewItem) (*newPlan,
 // and returns the assignees it added.
 func (s *Store) insertNewChildren(ctx context.Context, tx DB, id string, in NewItem, labels []string) (map[string]bool, error) {
 	for _, l := range labels {
-		if _, err := tx.Exec(ctx, `INSERT INTO work_labels(item_id, label) VALUES(?,?)`, id, l); err != nil {
+		if err := tx.W().LabelAdd(id, l); err != nil {
 			return nil, err
 		}
 	}
@@ -523,7 +508,7 @@ func (s *Store) insertNewChildren(ctx context.Context, tx DB, id string, in NewI
 			continue
 		}
 		seen[a.Name] = true
-		if _, err := tx.Exec(ctx, `INSERT INTO work_assignees(item_id, who, kind) VALUES(?,?,?)`, id, a.Name, a.Kind); err != nil {
+		if err := tx.W().AssigneeAdd(id, a.Name, a.Kind); err != nil {
 			return nil, err
 		}
 	}
@@ -532,7 +517,7 @@ func (s *Store) insertNewChildren(ctx context.Context, tx DB, id string, in NewI
 		if text == "" {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO work_criteria(id, item_id, pos, text, done) VALUES(?,?,?,?,0)`, newID("wc"), id, i, text); err != nil {
+		if err := tx.W().CriterionAdd(newID("wc"), id, i, text, false); err != nil {
 			return nil, err
 		}
 	}
@@ -609,7 +594,7 @@ func (s *Store) insertNewIn(ctx context.Context, tx DB, c Caller, p *newPlan) (s
 		if res == "" && eff.Closed(in.State) {
 			res = resolutionFor(eff, in.State)
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO work_items(`+itemCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if err = tx.W().ItemInsert(
 			id, in.Scope.Kind, in.Scope.ID, n, in.Type, in.Title, in.Body, in.State, res, in.Priority, toMilli(in.Estimate), parentID, mid, sid, rank,
 			start, due, reporter, rkind, conf, difficulty, string(custom), in.SourceKey, 1, created, now, closed); err != nil {
 			return err
@@ -627,7 +612,7 @@ func (s *Store) insertNewIn(ctx context.Context, tx DB, c Caller, p *newPlan) (s
 			return err
 		}
 		if c.Kind == KindPerson || c.Kind == KindAgent {
-			if _, err = tx.Exec(ctx, `INSERT INTO work_watchers(item_id, who) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM work_watchers WHERE item_id = ? AND who = ?)`, id, c.Name, id, c.Name); err != nil {
+			if err = tx.W().WatcherAddOnce(id, c.Name); err != nil {
 				return err
 			}
 		}
@@ -683,8 +668,8 @@ func (s *Store) checkParent(ctx context.Context, tx DB, c Caller, id, typ, paren
 		if cur == id {
 			return "", invalid("that would make the item its own ancestor")
 		}
-		var next string
-		if err := tx.QueryRow(ctx, `SELECT parent_id FROM work_items WHERE id = ?`, cur).Scan(&next); err != nil {
+		next, err := tx.W().ItemParentOf(cur)
+		if err != nil {
 			break
 		}
 		cur = next
@@ -695,33 +680,28 @@ func (s *Store) checkParent(ctx context.Context, tx DB, c Caller, id, typ, paren
 // hydrateChunk loads the related rows of up to a few hundred items.
 func (s *Store) hydrateChunk(ctx context.Context, db DB, byID map[string]*Item, chunk []string, full bool) error {
 	in, args := inList(chunk)
-	labels, err := queryAll(ctx, db, func(r scanner) ([2]string, error) {
-		var x [2]string
-		err := r.Scan(&x[0], &x[1])
-		return x, err
-	}, `SELECT item_id, label FROM work_labels WHERE item_id IN (`+in+`) ORDER BY label`, args...)
-	if err != nil {
+	if err := db.W().LabelRows(chunk, func(r store.Row) error {
+		var item, label string
+		if err := r.Scan(&item, &label); err != nil {
+			return err
+		}
+		byID[item].Labels = append(byID[item].Labels, label)
+		return nil
+	}); err != nil {
 		return err
 	}
-	for _, x := range labels {
-		byID[x[0]].Labels = append(byID[x[0]].Labels, x[1])
-	}
-	type assignee struct {
-		id string
-		a  Assignee
-	}
-	assignees, err := queryAll(ctx, db, func(r scanner) (assignee, error) {
-		var x assignee
-		err := r.Scan(&x.id, &x.a.Name, &x.a.Kind)
-		return x, err
-	}, `SELECT item_id, who, kind FROM work_assignees WHERE item_id IN (`+in+`) ORDER BY who`, args...)
-	if err != nil {
+	if err := db.W().AssigneeRows(chunk, func(r store.Row) error {
+		var item string
+		var a Assignee
+		if err := r.Scan(&item, &a.Name, &a.Kind); err != nil {
+			return err
+		}
+		byID[item].Assignees = append(byID[item].Assignees, a)
+		return nil
+	}); err != nil {
 		return err
 	}
-	for _, x := range assignees {
-		byID[x.id].Assignees = append(byID[x.id].Assignees, x.a)
-	}
-	if err := s.hydrateBlockers(ctx, db, byID, in, args); err != nil {
+	if err := s.hydrateBlockers(ctx, db, byID, chunk); err != nil {
 		return err
 	}
 	if err := s.hydrateClaims(ctx, db, byID, in, args); err != nil {
@@ -730,25 +710,29 @@ func (s *Store) hydrateChunk(ctx context.Context, db DB, byID map[string]*Item, 
 	if !full {
 		return nil
 	}
-	return s.hydrateFull(ctx, db, byID, in, args)
+	return s.hydrateFull(ctx, db, byID, chunk)
 }
 
 // hydrateBlockers marks the items that an open item blocks.
-func (s *Store) hydrateBlockers(ctx context.Context, db DB, byID map[string]*Item, in string, args []any) error {
+func (s *Store) hydrateBlockers(ctx context.Context, db DB, byID map[string]*Item, ids []string) error {
 	type blk struct {
 		to, state string
 		sc        Scope
 		n         int
 	}
-	blks, err := queryAll(ctx, db, func(r scanner) (blk, error) {
+	var blks []blk
+	more, err := db.W().BlockerRows(ids, func(r store.Row) error {
 		var b blk
-		err := r.Scan(&b.to, &b.state, &b.sc.Kind, &b.sc.ID, &b.n)
-		return b, err
-	}, `SELECT l.to_id, b.state, b.scope_kind, b.scope_id, b.number FROM work_links l JOIN work_items b ON b.id = l.from_id
-			WHERE l.kind = 'blocks' AND l.to_id IN (`+in+`)`, args...)
+		if err := r.Scan(&b.to, &b.state, &b.sc.Kind, &b.sc.ID, &b.n); err != nil {
+			return err
+		}
+		blks = append(blks, b)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the items that block a page of items")
 	for _, b := range blks {
 		eff, err := s.settingsCachedIn(ctx, db, b.sc)
 		if err != nil {
@@ -793,36 +777,26 @@ func (s *Store) hydrateClaims(ctx context.Context, db DB, byID map[string]*Item,
 }
 
 // hydrateFull loads the criteria and watchers of each item.
-func (s *Store) hydrateFull(ctx context.Context, db DB, byID map[string]*Item, in string, args []any) error {
-	type crit struct {
-		id string
-		c  Criterion
-	}
-	crits, err := queryAll(ctx, db, func(r scanner) (crit, error) {
-		var x crit
+func (s *Store) hydrateFull(ctx context.Context, db DB, byID map[string]*Item, ids []string) error {
+	if err := db.W().CriteriaRows(ids, func(r store.Row) error {
+		var item string
+		var c Criterion
 		var d int
-		if err := r.Scan(&x.id, &x.c.ID, &x.c.Text, &d); err != nil {
-			return x, err
+		if err := r.Scan(&item, &c.ID, &c.Text, &d); err != nil {
+			return err
 		}
-		x.c.Done = d != 0
-		return x, nil
-	}, `SELECT item_id, id, text, done FROM work_criteria WHERE item_id IN (`+in+`) ORDER BY item_id, pos`, args...)
-	if err != nil {
+		c.Done = d != 0
+		byID[item].Criteria = append(byID[item].Criteria, c)
+		return nil
+	}); err != nil {
 		return err
 	}
-	for _, x := range crits {
-		byID[x.id].Criteria = append(byID[x.id].Criteria, x.c)
-	}
-	watchers, err := queryAll(ctx, db, func(r scanner) ([2]string, error) {
-		var x [2]string
-		err := r.Scan(&x[0], &x[1])
-		return x, err
-	}, `SELECT item_id, who FROM work_watchers WHERE item_id IN (`+in+`) ORDER BY who`, args...)
-	if err != nil {
-		return err
-	}
-	for _, x := range watchers {
-		byID[x[0]].Watchers = append(byID[x[0]].Watchers, x[1])
-	}
-	return nil
+	return db.W().WatcherRows(ids, func(r store.Row) error {
+		var item, who string
+		if err := r.Scan(&item, &who); err != nil {
+			return err
+		}
+		byID[item].Watchers = append(byID[item].Watchers, who)
+		return nil
+	})
 }

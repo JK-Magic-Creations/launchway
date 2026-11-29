@@ -15,7 +15,7 @@ import (
 // servers at once. The queue's seq is no longer generated: the statements of this package number the entries of an
 // Organization (MAX + 1 inside the write transaction), which is what they do before the step too.
 func (e *Env) ContractPullsKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s3_pulls", 7123406, contractPullsTables, minSchema)
+	return e.contractTables("wall_keys_s3_pulls", 7123406, contractPullsTables, "contractPullsTables", minSchema)
 }
 
 // PullsKeysAreComposite says whether ContractPullsKeys has run.

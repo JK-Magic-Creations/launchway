@@ -29,7 +29,7 @@ func (s *Server) work() *work.Store {
 	if v, ok := workOnce.Load(s); ok {
 		return v.(*work.Store)
 	}
-	st := work.New(workTxDB{s.Engine.Database()})
+	st := work.New(workTxDB{s.Engine.Database()}, s.Engine.StoreEnv())
 	st.SetChains(s.workChain)
 	st.SetHook(s.workHook)
 	v, _ := workOnce.LoadOrStore(s, st)
