@@ -47,13 +47,14 @@ func twoCommits(t *testing.T) (bare, first, second string) {
 // staleController is an Argo CD that caches what the branch points at: the application shows the first commit until
 // somebody asks it for a hard refresh, which makes it read the second. A refresh is the only thing it does.
 type staleController struct {
-	mu        sync.Mutex
-	bare      string
-	old, tip  string
-	refreshed bool
-	asked     int
-	forbidden bool // the credentials may not change the Application
-	after     int  // the controller re-reads only at this many hard refreshes (0: the first)
+	mu         sync.Mutex
+	bare       string
+	old, tip   string
+	refreshed  bool
+	asked      int
+	forbidden  bool   // the credentials may not change the Application
+	after      int    // the controller re-reads only at this many hard refreshes (0: the first)
+	reconciled string // status.reconciledAt, when set
 }
 
 func (c *staleController) app() map[string]any {
@@ -64,7 +65,7 @@ func (c *staleController) app() map[string]any {
 	return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
 		"metadata": map[string]any{"name": "shop", "namespace": "argocd", "resourceVersion": "7"},
 		"spec":     map[string]any{"source": map[string]any{"repoURL": c.bare, "targetRevision": "main"}},
-		"status":   map[string]any{"sync": map[string]any{"status": "Synced", "revision": rev}, "health": map[string]any{"status": "Healthy"}}}
+		"status":   map[string]any{"sync": map[string]any{"status": "Synced", "revision": rev}, "health": map[string]any{"status": "Healthy"}, "reconciledAt": c.reconciled}}
 }
 
 func (c *staleController) setup(t *testing.T) (*Agent, func() int) {
@@ -269,5 +270,31 @@ func TestTheParentIsNotRefreshedWhenTheTargetTurnsRefreshOff(t *testing.T) {
 		if strings.Contains(asJSONText(p), "argocd.argoproj.io/refresh") {
 			t.Errorf("a refresh was asked although the target says refresh: false: %v", p)
 		}
+	}
+}
+
+// An application Argo CD has not compared since before the commit was made, for longer than twice the poll, gets
+// NotPolling in its snapshot, and the snapshot is byte for byte the same at the next look: nothing in it changes on
+// its own, or the runner would report every look. A recent comparison sets nothing.
+func TestNotPollingIsASteadyFlagInTheSnapshot(t *testing.T) {
+	bare, old, tip := twoCommits(t)
+	look := func(reconciled time.Time) (deploy.Snapshot, []byte) {
+		c := &staleController{bare: bare, old: old, tip: tip, reconciled: reconciled.UTC().Format(time.RFC3339)}
+		a, _ := c.setup(t)
+		first := a.Observe(context.Background(), c.item("never"))
+		time.Sleep(1100 * time.Millisecond)
+		second := a.Observe(context.Background(), c.item("never"))
+		x, _ := json.Marshal(first)
+		y, _ := json.Marshal(second)
+		if string(x) != string(y) {
+			t.Errorf("two looks at an unchanged application differ:\n%s\n%s", x, y)
+		}
+		return second, y
+	}
+	if snap, _ := look(time.Now().Add(-20 * time.Minute)); snap.App == nil || !snap.App.NotPolling {
+		t.Errorf("an application not compared for 20 minutes, since before the commit, is not flagged: %+v", snap.App)
+	}
+	if snap, _ := look(time.Now().Add(-time.Minute)); snap.App == nil || snap.App.NotPolling {
+		t.Errorf("a recent comparison was flagged: %+v", snap.App)
 	}
 }

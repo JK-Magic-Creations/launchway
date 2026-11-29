@@ -250,8 +250,8 @@ its own rows for what people change (see the audit actions that start with `work
   "event": "work_item",
   "delivery": "d_0b1c…",
   "at": "2026-11-21T14:02:11Z",
-  "repository": {"path": "acme/shop", "owner": "acme", "name": "shop"},
-  "sender": {"name": "launchway"},
+  "repository": {"path": "acme/shop", "owner": {"login": "acme", "name": "acme"}, "name": "shop"},
+  "sender": {"login": "launchway", "name": "launchway"},
   "action": "agent.review_requested",
   "work": {"kind": "agent.review_requested", "ref": "SHOP-12", "title": "Fix the typo in the guide", "state": "in_review", "agent": "docs"}
 }

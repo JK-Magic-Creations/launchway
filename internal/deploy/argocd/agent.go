@@ -20,9 +20,11 @@ import (
 
 // Agent does a deploy runner's actions and observations.
 type Agent struct {
-	Config  Config
-	DataDir string // clones of the repositories are kept under it
-	Secrets *secrets.Resolver
+	// commitTimes caches the time of each commit (int64, Unix ms), which never changes.
+	commitTimes sync.Map
+	Config      Config
+	DataDir     string // clones of the repositories are kept under it
+	Secrets     *secrets.Resolver
 	// Connect makes a target's cluster client; default Connect. Tests give
 	// fakes.
 	Connect func(name string, t Target) (*Cluster, error)
@@ -583,13 +585,7 @@ func (a *Agent) Observe(ctx context.Context, it engine.WatchItem) deploy.Snapsho
 		return ok, err
 	}
 	snap := deploy.Snapshot{App: deploy.ReduceApplication(app, it.Spec, rc.ArgoCDURL, contains)}
-	if snap.App.Found && snap.App.Contains == nil || snap.App.Contains != nil && !*snap.App.Contains {
-		// Only the waiting text uses these: whether Argo CD has looked since the commit was made.
-		snap.App.ObservedAt = time.Now().UnixMilli()
-		if ct, err := repo.CommitTime(ctx, it.Spec.Commit); err == nil {
-			snap.App.CommitAt = ct.UnixMilli()
-		}
-	}
+	a.noticeNotPolling(ctx, repo, it.Spec.Commit, snap.App)
 	unlock()
 	a.noticeCommit(ctx, cl, t, it, snap.App)
 	a.afterReduce(ctx, cl, it, app, snap.App)
@@ -933,4 +929,25 @@ func (r *reask) again(ctx context.Context, seen bool) {
 		r.said = true
 		r.log("Asked Argo CD to re-read the repository for %s; it is asked again, with a growing pause, until it shows commit %s", r.app, short(r.commit))
 	}
+}
+
+// noticeNotPolling sets the snapshot's NotPolling flag when the application does not yet hold the commit and Argo
+// CD has not compared it since before the commit was made, for longer than twice the expected poll. The commit's
+// time never changes, so it is read once per commit, and only when the comparison is old enough to matter; nothing
+// else in the snapshot depends on the clock.
+func (a *Agent) noticeNotPolling(ctx context.Context, repo *gitops.Repo, commit string, app *deploy.App) {
+	if !app.Found || commit == "" || (app.Contains != nil && *app.Contains) || app.ReconciledAt <= 0 {
+		return
+	}
+	if time.Since(time.UnixMilli(app.ReconciledAt)) <= 2*deploy.ExpectedPoll {
+		return
+	}
+	var at int64
+	if v, ok := a.commitTimes.Load(commit); ok {
+		at = v.(int64)
+	} else if ct, err := repo.CommitTime(ctx, commit); err == nil {
+		at = ct.UnixMilli()
+		a.commitTimes.Store(commit, at)
+	}
+	app.NotPolling = deploy.StalePoll(app.ReconciledAt, at, time.Now())
 }

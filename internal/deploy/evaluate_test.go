@@ -150,49 +150,56 @@ func TestEvaluateRules(t *testing.T) {
 	}
 }
 
-// A commit Argo CD has not noticed, and an application it has not compared since before the commit was made, for
-// longer than twice the expected poll, says so in words; every other case leaves the text as it was, and no case
-// changes the verdict.
-func TestNotPollingWords(t *testing.T) {
+// StalePoll is true only when Argo CD compared the application before the commit was made and that was longer than
+// twice the expected poll ago.
+func TestStalePoll(t *testing.T) {
 	const min = int64(60_000)
 	commit := int64(1_700_000_000_000)
-	spec := Spec{Kind: "deploy", Commit: "abc", Health: "application", Windows: "wait"}
+	at := func(m int64) time.Time { return time.UnixMilli(commit + m*min) }
 	cases := []struct {
-		name string
-		edit func(a *App)
-		says bool
+		name       string
+		reconciled int64
+		commitAt   int64
+		now        time.Time
+		want       bool
 	}{
-		{"compared before the commit, long ago", func(a *App) { a.ReconciledAt, a.ObservedAt = commit-10*min, commit+30*min }, true},
-		{"the same when the revision could not be compared", func(a *App) { a.Contains, a.ReconciledAt, a.ObservedAt = nil, commit-10*min, commit+30*min }, true},
-		{"compared before the commit, but not for long", func(a *App) { a.ReconciledAt, a.ObservedAt = commit-min, commit+2*min }, false},
-		{"exactly twice the poll is not yet long", func(a *App) {
-			a.ReconciledAt, a.ObservedAt = commit-10*min, commit-10*min+int64(2*ExpectedPoll/time.Millisecond)
-		}, false},
-		{"compared after the commit", func(a *App) { a.ReconciledAt, a.ObservedAt = commit+min, commit+30*min }, false},
-		{"commit time unknown", func(a *App) { a.CommitAt, a.ReconciledAt, a.ObservedAt = 0, commit-10*min, commit+30*min }, false},
-		{"never compared", func(a *App) { a.ReconciledAt, a.ObservedAt = 0, commit+30*min }, false},
-		{"time of looking unknown", func(a *App) { a.ReconciledAt, a.ObservedAt = commit-10*min, 0 }, false},
-		{"the application holds the commit", func(a *App) { a.Contains, a.ReconciledAt, a.ObservedAt = b(true), commit-10*min, commit+30*min }, false},
+		{"compared before the commit, long ago", commit - 10*min, commit, at(30), true},
+		{"compared before the commit, not for long", commit - min, commit, at(2), false},
+		{"exactly twice the poll is not yet long", commit - 10*min, commit, time.UnixMilli(commit - 10*min).Add(2 * ExpectedPoll), false},
+		{"compared after the commit", commit + min, commit, at(30), false},
+		{"commit time unknown", commit - 10*min, 0, at(30), false},
+		{"never compared", 0, commit, at(30), false},
 	}
 	for _, c := range cases {
-		a := okApp()
-		a.Contains, a.Sync, a.CommitAt = b(false), "OutOfSync", commit
-		c.edit(a)
-		v := Evaluate(spec, Snapshot{App: a})
-		got := strings.Contains(v.Detail, "does not appear to be polling")
-		if got != c.says {
-			t.Errorf("%s: says it = %v, want %v: %q", c.name, got, c.says, v.Detail)
-		}
-		if a.Contains != nil && *a.Contains {
-			continue
-		}
-		if v.Outcome != Continue || v.Phase != PhaseSyncing {
-			t.Errorf("%s: the verdict changed: %+v", c.name, v)
+		if got := StalePoll(c.reconciled, c.commitAt, c.now); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
-	a := okApp()
-	a.Contains, a.CommitAt, a.ReconciledAt, a.ObservedAt = b(false), commit, commit-10*min, commit+30*min
-	if d := Evaluate(spec, Snapshot{App: a}).Detail; !strings.Contains(d, "since 22:03 UTC") {
-		t.Errorf("the time Argo CD last compared is missing: %q", d)
+}
+
+// The runner's NotPolling flag adds words to the waiting text and nothing else: the verdict is the same with and
+// without it, and it says nothing once the application holds the commit.
+func TestNotPollingWords(t *testing.T) {
+	spec := Spec{Kind: "deploy", Commit: "abc", Health: "application", Windows: "wait"}
+	reconciled := int64(1_700_000_000_000)
+	mk := func(contains *bool, flag bool) Verdict {
+		a := okApp()
+		a.Contains, a.Sync, a.ReconciledAt, a.NotPolling = contains, "OutOfSync", reconciled, flag
+		return Evaluate(spec, Snapshot{App: a})
+	}
+	for name, contains := range map[string]*bool{"not held": b(false), "not compared": nil} {
+		on, off := mk(contains, true), mk(contains, false)
+		if !strings.Contains(on.Detail, "does not appear to be polling") || !strings.Contains(on.Detail, "since 22:13 UTC") {
+			t.Errorf("%s: the words are missing: %q", name, on.Detail)
+		}
+		if strings.Contains(off.Detail, "polling") {
+			t.Errorf("%s: words without the flag: %q", name, off.Detail)
+		}
+		if on.Outcome != off.Outcome || on.Phase != off.Phase || on.Outcome != Continue {
+			t.Errorf("%s: the verdict changed: %+v and %+v", name, on, off)
+		}
+	}
+	if d := mk(b(true), true).Detail; strings.Contains(d, "polling") {
+		t.Errorf("words once the application holds the commit: %q", d)
 	}
 }

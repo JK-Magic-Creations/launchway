@@ -472,8 +472,8 @@ deployRunner:
     # -- Grant patch on the named Applications, needed to request syncs and refreshes. It may
     # be turned off where the applications sync by themselves and Argo CD is told of each
     # commit by a Git webhook (deploy steps then need sync.request: auto or never). Argo CD's
-    # own poll of the repository is only a slow fallback, and some versions do not run it, so
-    # without the webhook a commit can go unnoticed. The admission policy below limits what
+    # own poll of the repository is only a slow fallback: it can be turned off, and v3.3.7 did not
+    # run it, so without the webhook a commit can go unnoticed. The admission policy below limits what
     # the patch may change.
     patchApplications: true
     # -- Grant get on Deployments in the rollout namespaces, needed only for rollouts that
