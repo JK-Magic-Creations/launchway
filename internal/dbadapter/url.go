@@ -109,7 +109,7 @@ func CheckURL(raw string) error {
 		}
 		found = true
 		if len(c.password) < MinSecretLen {
-			return fmt.Errorf("the database password is shorter than %d bytes; use a longer one so that it can be hidden in output", MinSecretLen)
+			return fmt.Errorf("the database password has fewer than %d bytes; use a longer one so that it can be hidden in output", MinSecretLen)
 		}
 	}
 	if _, err := url.Parse(raw); err != nil && !found {

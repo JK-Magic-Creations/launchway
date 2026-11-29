@@ -102,6 +102,16 @@ func (r *Runner) History(ctx context.Context) ([]Revision, error) {
 	return r.read(ctx, "alembic history", "history", "-v", "-r", "base:heads")
 }
 
+// ErrorOf returns the result error a failed read carries (unknown_revision,
+// for one), and false for an error that is not one.
+func ErrorOf(err error) (dbadapter.Error, bool) {
+	var se *stateError
+	if errors.As(err, &se) {
+		return se.e, true
+	}
+	return dbadapter.Error{}, false
+}
+
 func asError(err error) dbadapter.Error {
 	var se *stateError
 	if errors.As(err, &se) {

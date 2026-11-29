@@ -142,8 +142,8 @@ func TestCheckURL(t *testing.T) {
 	bad := map[string]string{
 		"":                                       "empty",
 		"db.example/shop":                        "scheme",
-		"postgresql://app:short@db.example/shop": "shorter",
-		"postgresql://app:a@db.example/shop":     "shorter",
+		"postgresql://app:short@db.example/shop": "fewer than",
+		"postgresql://app:a@db.example/shop":     "fewer than",
 		"postgresql://%zz:%zz/shop%":             "cannot be parsed",
 	}
 	for u, want := range bad {

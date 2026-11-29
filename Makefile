@@ -23,6 +23,7 @@ $(LEARN_OUT): docs/node_modules $(LEARN_SOURCES)
 
 build: $(LEARN_OUT)
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/launchway ./cmd/launchway
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/launchway-db ./cmd/launchway-db
 
 # Builds the container image (see Dockerfile). Docker works too: CONTAINER=docker.
 CONTAINER ?= podman
@@ -265,7 +266,7 @@ vulncheck: $(TOOLS)/govulncheck
 # in-toto-golang v0.11.0; check again when they change).
 ALLOWED_LICENSES := Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT,ISC,MPL-2.0,Unlicense,0BSD
 license-check: $(TOOLS)/go-licenses
-	$(TOOLS)/go-licenses check ./cmd/launchway --allowed_licenses=$(ALLOWED_LICENSES) \
+	$(TOOLS)/go-licenses check ./cmd/launchway ./cmd/launchway-db --allowed_licenses=$(ALLOWED_LICENSES) \
 		--ignore github.com/jk-magic-creations/launchway \
 		--ignore github.com/in-toto/attestation --ignore github.com/in-toto/in-toto-golang \
 		--ignore github.com/eclipse/paho.mqtt.golang # dual-licensed EPL-2.0 or EDL-1.0; we use it under the EDL-1.0, which is the BSD-3-Clause text
@@ -425,6 +426,7 @@ image-build-check:
 	@test -n "$(REVISION)" || { echo "make image-build-check: no Git commit; set REVISION=<full commit sha> and CREATED" >&2; exit 1; }
 	$(CONTAINER) build --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg SOURCE=$(SOURCE_REPOSITORY) -t launchway-image-check -f Dockerfile .
 	$(CONTAINER) run --rm --network none launchway-image-check self-check hosted-read
+	$(CONTAINER) run --rm --network none --entrypoint /usr/libexec/launchway/launchway-db launchway-image-check self-check
 
 # Every image the product's pipeline uses is named by digest, and so is every tool it installs by version
 # (scripts/ci/check-pins.sh).

@@ -1,0 +1,401 @@
+//go:build unix
+
+// Command launchway-db is the database delivery helper: a small static
+// program that a pipeline step runs to read or change a database through the
+// database's own migration engine (Alembic in this release), and that writes
+// one result file (internal/dbadapter) saying what it did.
+//
+//	launchway-db <describe|current|pending|preview|apply|verify|revert|mark> \
+//	    --engine alembic --dir /app --url-from DB_URL --url-to DATABASE_URL \
+//	    [--config alembic.ini] [--command alembic] [--target heads] \
+//	    [--lock-wait 10m] [--retries 10] [--retry-budget 15m] [--timeout 45m] \
+//	    [--result db-result.json] [--sql db-preview.sql] [--outputs] [--pass-env NAME]...
+//
+// Exit codes: 0 done; 1 the engine failed; 2 refused before touching anything
+// (bad input, an unsafe role, a database that is busy, an unknown revision);
+// 3 the verb is not supported. A refusal for bad input has the error kind
+// "failed" in the result and exit code 2.
+//
+// The database address is read from the variable named by --url-from, which
+// is then removed from the helper's own environment, and is given to the
+// engine in the variable named by --url-to and nowhere else. It never appears
+// in the result, the outputs file, standard output or standard error. The
+// engine's environment holds only what --pass-env lists and a short list of
+// settings (see internal/dbadapter/alembic DefaultPassEnv).
+//
+// Output files (--result, --sql) must be inside the working directory and must
+// not be symbolic links. Revert and mark answer exit 3.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/dbadapter"
+	"github.com/jk-magic-creations/launchway/internal/dbadapter/alembic"
+	"github.com/jk-magic-creations/launchway/internal/dbadapter/pgsession"
+)
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+type listFlag []string
+
+func (l *listFlag) String() string     { return strings.Join(*l, ",") }
+func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
+
+type options struct {
+	engine, dir, config, command string
+	urlFrom, urlTo, target       string
+	lockWait, retryBudget        time.Duration
+	timeout                      time.Duration
+	retries                      int
+	resultPath, sqlPath          string
+	outputs                      bool
+	passEnv                      listFlag
+}
+
+// beforeExecute is called once the input is checked, before anything runs; tests
+// replace it to make the helper panic.
+var beforeExecute = func() {}
+
+const refusedBadInput = dbadapter.ExitRefused
+
+// run is main, with its streams: it returns the exit code.
+func run(args []string, stdout, stderr io.Writer) (code int) {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: launchway-db <describe|current|pending|preview|apply|verify|revert|mark|self-check> [flags]")
+		return refusedBadInput
+	}
+	verb := dbadapter.Verb(args[0])
+	if args[0] == "self-check" {
+		fmt.Fprintln(stdout, "launchway-db self-check: ok")
+		return 0
+	}
+	o, ok := parseFlags(args[1:], stderr)
+	if !ok {
+		return refusedBadInput
+	}
+
+	// What the result needs to be scrubbed is known once the address is read;
+	// until then nothing secret is in hand.
+	var runner *alembic.Runner
+	clean := func(s string) string {
+		if runner != nil {
+			return runner.CleanText(s, false)
+		}
+		return s
+	}
+	res := dbadapter.Result{Format: dbadapter.Format, Verb: verb}
+	var cwd string
+	emit := func(r dbadapter.Result, exit int) int {
+		r = dbadapter.MapText(r, clean)
+		if r.Format == "" {
+			r.Format = dbadapter.Format
+		}
+		line := fmt.Sprintf("launchway-db %s: ok", r.Verb)
+		if !r.OK && r.Error != nil {
+			line = fmt.Sprintf("launchway-db %s: %s: %s", r.Verb, r.Error.Kind, r.Error.Message)
+		}
+		fmt.Fprintln(stdout, line)
+		for _, m := range r.EngineMessages {
+			if strings.HasPrefix(m, "warning: ") {
+				fmt.Fprintln(stdout, m)
+			}
+		}
+		if o.resultPath != "" {
+			if err := dbadapter.WriteResult(o.resultPath, r); err != nil {
+				fmt.Fprintln(stderr, "launchway-db: could not write the result:", clean(err.Error()))
+				if exit == 0 {
+					exit = dbadapter.ExitEngineFailed
+				}
+			}
+		}
+		if o.outputs && cwd != "" {
+			if err := writeOutputs(r); err != nil {
+				fmt.Fprintln(stderr, "launchway-db: could not write the outputs:", clean(err.Error()))
+				if exit == 0 {
+					exit = dbadapter.ExitEngineFailed
+				}
+			}
+		}
+		return exit
+	}
+	refuse := func(msg string) int {
+		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: msg}
+		return emit(res, refusedBadInput)
+	}
+	// A result is written on every path, a panic included.
+	defer func() {
+		if rec := recover(); rec != nil {
+			res.OK = false
+			res.Error = &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: "internal error in launchway-db: " + dbadapter.Scrub(fmt.Sprint(rec))}
+			code = emit(res, dbadapter.ExitEngineFailed)
+		}
+	}()
+
+	if !verb.Valid() {
+		return refuse(fmt.Sprintf("unknown verb %q", args[0]))
+	}
+	var err error
+	if cwd, err = os.Getwd(); err != nil {
+		return refuse("cannot read the working directory")
+	}
+	for _, p := range []*string{&o.resultPath, &o.sqlPath} {
+		if *p == "" {
+			continue
+		}
+		abs, perr := safeOutputPath(cwd, *p)
+		if perr != nil {
+			o.resultPath = "" // never write a result to a path that was refused
+			return refuse(perr.Error())
+		}
+		*p = abs
+	}
+	if o.engine != "alembic" {
+		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: "only the alembic engine is supported"}
+		return emit(res, dbadapter.ExitNotSupported)
+	}
+	if verb == dbadapter.VerbRevert || verb == dbadapter.VerbMark {
+		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: string(verb) + " is not supported in this release"}
+		return emit(res, dbadapter.ExitNotSupported)
+	}
+	if o.dir == "" {
+		return refuse("--dir is required")
+	}
+	dir, err := filepath.Abs(o.dir)
+	if err != nil {
+		return refuse("--dir cannot be made absolute")
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return refuse("--dir is not a directory")
+	}
+	if !alembic.ValidTarget(o.target) {
+		return refuse("--target must be heads or a revision id")
+	}
+	if o.urlFrom == "" || o.urlTo == "" {
+		return refuse("--url-from and --url-to must name variables")
+	}
+	url := os.Getenv(o.urlFrom)
+	// The address leaves the helper's own environment now: nothing the helper
+	// starts later can inherit it, and nothing can read it back by accident.
+	_ = os.Unsetenv(o.urlFrom)
+	if url == "" {
+		return refuse("the variable named by --url-from is empty or not set")
+	}
+	runner = &alembic.Runner{
+		Command: o.command, Dir: dir, Config: o.config, URL: url, URLVar: o.urlTo,
+		Unset: []string{o.urlFrom}, PassEnv: o.passEnv,
+	}
+	if err := dbadapter.CheckURL(url); err != nil {
+		return refuse(err.Error())
+	}
+	if o.outputs && os.Getenv("LAUNCHWAY_OUTPUTS") == "" {
+		return refuse("--outputs needs LAUNCHWAY_OUTPUTS")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+
+	beforeExecute()
+	res = execute(ctx, runner, verb, o, url)
+	res.Verb = verb
+	if res.Format == "" {
+		res.Format = dbadapter.Format
+	}
+	return emit(res, res.ExitCode())
+}
+
+// parseFlags reads the flags that follow the verb. It prints its own usage
+// errors and says whether to go on.
+func parseFlags(args []string, stderr io.Writer) (options, bool) {
+	var o options
+	fs := flag.NewFlagSet("launchway-db", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.StringVar(&o.engine, "engine", "alembic", "the migration engine")
+	fs.StringVar(&o.dir, "dir", "", "the project directory (absolute, or made absolute)")
+	fs.StringVar(&o.config, "config", "", "the engine's configuration file")
+	fs.StringVar(&o.command, "command", "alembic", "the engine's program")
+	fs.StringVar(&o.urlFrom, "url-from", "DB_URL", "the variable holding the database address")
+	fs.StringVar(&o.urlTo, "url-to", alembic.DefaultURLVar, "the variable the engine reads the address from")
+	fs.StringVar(&o.target, "target", "heads", "heads, or a full revision id")
+	fs.DurationVar(&o.lockWait, "lock-wait", pgsession.DefaultLockWait, "how long to wait for the database lock")
+	fs.IntVar(&o.retries, "retries", 10, "retries after a lock timeout")
+	fs.DurationVar(&o.retryBudget, "retry-budget", alembic.DefaultRetryBudget, "the longest all retrying may take")
+	fs.DurationVar(&o.timeout, "timeout", 45*time.Minute, "the longest the whole run may take")
+	fs.StringVar(&o.resultPath, "result", "", "where to write the result JSON")
+	fs.StringVar(&o.sqlPath, "sql", "", "where to write the preview SQL")
+	fs.BoolVar(&o.outputs, "outputs", false, "append the outputs to $LAUNCHWAY_OUTPUTS")
+	fs.Var(&o.passEnv, "pass-env", "a variable the engine may inherit (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return o, false
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "launchway-db: unexpected arguments")
+		return o, false
+	}
+	return o, true
+}
+
+func execute(ctx context.Context, r *alembic.Runner, verb dbadapter.Verb, o options, url string) dbadapter.Result {
+	res := dbadapter.Result{Format: dbadapter.Format, Verb: verb, Target: o.target}
+	fail := func(e dbadapter.Error) dbadapter.Result { res.OK, res.Error = false, &e; return res }
+	switch verb {
+	case dbadapter.VerbDescribe:
+		d, err := r.Describe(ctx)
+		if err != nil {
+			return fail(dbadapter.Error{Kind: dbadapter.ErrFailed, Message: err.Error()})
+		}
+		res.Describe, res.OK = &d, true
+		return res
+	case dbadapter.VerbCurrent:
+		cur, err := r.Current(ctx)
+		if err != nil {
+			return fail(errOf(err))
+		}
+		res.RevisionBefore, res.RevisionAfter, res.OK = alembic.IDs(cur), alembic.IDs(cur), true
+		return res
+	case dbadapter.VerbPending, dbadapter.VerbVerify, dbadapter.VerbPreview:
+		p, perr := r.Plan(ctx, o.target)
+		res.RevisionBefore, res.RevisionAfter = p.Before, p.Before
+		if perr != nil {
+			return fail(*perr)
+		}
+		res.Changes = p.Changes
+		if verb == dbadapter.VerbPreview && !p.Done {
+			if o.sqlPath == "" {
+				return fail(dbadapter.Error{Kind: dbadapter.ErrFailed, Message: "preview needs --sql"})
+			}
+			r.Preview(ctx, &res, p.Current, o.target, o.sqlPath)
+			if res.PreviewError != nil {
+				e := *res.PreviewError
+				res.PreviewError = nil
+				return fail(e)
+			}
+		}
+		res.OK = true
+		return res
+	case dbadapter.VerbApply:
+		return apply(ctx, r, o, url)
+	}
+	return fail(dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: string(verb) + " is not supported"})
+}
+
+// errOf is the result error of a failed read: the kind the read chose (an
+// unknown revision is one) or failed.
+func errOf(err error) dbadapter.Error {
+	if e, ok := alembic.ErrorOf(err); ok {
+		return e
+	}
+	return dbadapter.Error{Kind: dbadapter.ErrFailed, Message: err.Error()}
+}
+
+// apply takes the lock and runs every check before the engine is asked
+// anything, and holds the one session until the result is made.
+func apply(ctx context.Context, r *alembic.Runner, o options, url string) dbadapter.Result {
+	res := dbadapter.Result{Format: dbadapter.Format, Verb: dbadapter.VerbApply, Target: o.target}
+	if dbadapter.Family(url) != "postgresql" {
+		res.Error = &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: "apply supports PostgreSQL databases only in this release"}
+		return res
+	}
+	sess, err := pgsession.Open(ctx, pgsession.Options{URL: url, LockWait: o.lockWait})
+	if err != nil {
+		var pe *pgsession.Error
+		if errors.As(err, &pe) {
+			res.Error = &dbadapter.Error{Kind: pe.Kind, Message: pe.Message}
+		} else {
+			res.Error = &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: "could not open the database session"}
+		}
+		return res
+	}
+	defer sess.Close(ctx)
+	res = r.Apply(ctx, alembic.ApplyOptions{
+		Target: o.target, Transactional: true, Retries: o.retries, SQLPath: o.sqlPath,
+		RetryBudget:   o.retryBudget,
+		BeforeUpgrade: sess.StillHeld,
+	})
+	for _, w := range sess.Warnings() {
+		res.EngineMessages = append([]string{"warning: " + w}, res.EngineMessages...)
+	}
+	if len(res.EngineMessages) > dbadapter.MaxEngineMessages {
+		res.EngineMessages = res.EngineMessages[:dbadapter.MaxEngineMessages]
+	}
+	return res
+}
+
+// writeOutputs appends the step outputs to $LAUNCHWAY_OUTPUTS.
+func writeOutputs(r dbadapter.Result) error {
+	path := os.Getenv("LAUNCHWAY_OUTPUTS")
+	if path == "" {
+		return errors.New("LAUNCHWAY_OUTPUTS is not set")
+	}
+	outcome := "failed"
+	switch {
+	case r.OK && len(r.Changes) == 0:
+		outcome = "no_change"
+	case r.OK:
+		outcome = "applied"
+	case r.Error != nil:
+		outcome = string(r.Error.Kind)
+	}
+	var b strings.Builder
+	for _, kv := range [][2]string{
+		{"outcome", outcome},
+		{"revision_before", strings.Join(r.RevisionBefore, ",")},
+		{"revision_after", strings.Join(r.RevisionAfter, ",")},
+		{"changes", fmt.Sprint(len(r.Changes))},
+		{"sql_sha256", r.SQLSHA256},
+	} {
+		fmt.Fprintf(&b, "%s=%s\n", kv[0], strings.NewReplacer("\n", " ", "\r", " ").Replace(kv[1]))
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return errors.New("cannot open the outputs file")
+	}
+	defer f.Close()
+	_, err = f.WriteString(b.String())
+	return err
+}
+
+// safeOutputPath returns the absolute form of p if it is inside cwd and is not
+// (and does not go through) a symbolic link.
+func safeOutputPath(cwd, p string) (string, error) {
+	root, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return "", errors.New("cannot resolve the working directory")
+	}
+	abs := p
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(root, abs)
+	}
+	abs = filepath.Clean(abs)
+	name := filepath.Base(abs)
+	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return "", fmt.Errorf("the directory of %s does not exist", name)
+	}
+	rel, err := filepath.Rel(root, filepath.Join(parent, name))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("%s is outside the working directory", name)
+	}
+	full := filepath.Join(parent, name)
+	if st, err := os.Lstat(full); err == nil {
+		if st.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("%s is a symbolic link", name)
+		}
+		if !st.Mode().IsRegular() {
+			return "", fmt.Errorf("%s is not a regular file", name)
+		}
+	}
+	return full, nil
+}
