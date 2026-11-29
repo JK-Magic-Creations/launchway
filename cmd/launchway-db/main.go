@@ -159,13 +159,11 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrInvalidInput, Message: msg}
 		return emit(res)
 	}
-	// The database lock (apply) is released after the result is written, so that a result exists whenever the
-	// database may have been changed and the lock is gone: a helper killed between the two would leave a changed
-	// database with no result. It is registered first, so it runs last, a panic included.
-	var release func()
+	// The database lock (apply) is let go after the result is written: a helper killed between the two would leave a
+	// changed database with no result. Registered first, so it runs last, a panic included.
 	defer func() {
-		if release != nil {
-			release()
+		if o.release != nil {
+			o.release()
 		}
 	}()
 	// A result is written on every path, a panic included.
@@ -217,20 +215,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		Command: o.command, Dir: dir, Config: o.config, URL: url, URLVar: o.urlTo,
 		Unset: []string{o.urlFrom}, PassEnv: o.passEnv,
 	}
-	if err := dbadapter.CheckURL(url); err != nil {
+	if err := checkAddress(url, o); err != nil {
 		return refuse(err.Error())
-	}
-	// The rules for the address (no options, only known parameters, a TLS setting for a host that is not this
-	// machine) hold for every verb: a read verb hands the address to the engine just the same. The helper's own
-	// PG* variables need no check here: the engine never receives them (alembic.Runner), and apply, the one verb
-	// that opens a session of its own, refuses them.
-	if dbadapter.Family(url) == "postgresql" {
-		if _, err := pgsession.Normalise(url); err != nil {
-			return refuse(err.Error())
-		}
-	}
-	if o.outputs && os.Getenv("LAUNCHWAY_OUTPUTS") == "" {
-		return refuse("--outputs needs LAUNCHWAY_OUTPUTS")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -238,11 +224,6 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 
-	release = func() {
-		if o.release != nil {
-			o.release()
-		}
-	}
 	beforeExecute()
 	res = execute(ctx, runner, verb, &o, url)
 	res.Verb = verb
@@ -252,6 +233,25 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	code = emit(res)
 	beforeRelease()
 	return code
+}
+
+// checkAddress refuses an address, or an output request, that no verb may go on with. The rules for the address (no
+// options, only known parameters, a TLS setting for a host that is not this machine) hold for every verb: a read verb
+// hands the address to the engine just the same. The helper's own PG* variables need no check here: the engine never
+// receives them (alembic.Runner), and apply, the one verb that opens a session of its own, refuses them.
+func checkAddress(url string, o options) error {
+	if err := dbadapter.CheckURL(url); err != nil {
+		return err
+	}
+	if dbadapter.Family(url) == "postgresql" {
+		if _, err := pgsession.Normalise(url); err != nil {
+			return err
+		}
+	}
+	if o.outputs && os.Getenv("LAUNCHWAY_OUTPUTS") == "" {
+		return errors.New("--outputs needs LAUNCHWAY_OUTPUTS")
+	}
+	return nil
 }
 
 // parseFlags reads the flags that follow the verb. It prints its own usage
