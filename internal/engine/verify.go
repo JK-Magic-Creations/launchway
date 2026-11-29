@@ -591,7 +591,7 @@ type VerifyAck struct {
 // LeaseVerify hands the oldest queued verify step of the given targets to
 // a deploy runner, waiting up to wait for one.
 func (e *Engine) LeaseVerify(ctx context.Context, r RunnerInfo, targets []string, wait time.Duration) (*Job, error) {
-	if err := r.needOrganization(); err != nil {
+	if err := e.needOrganization(r); err != nil {
 		return nil, err
 	}
 	if !e.knows(schemaVerify) {

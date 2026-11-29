@@ -424,7 +424,7 @@ const CommandReleased = "released"
 // TakeCommand hands a deploy runner the oldest command of its targets that
 // no runner holds, waiting up to wait for one.
 func (e *Engine) TakeCommand(ctx context.Context, r RunnerInfo, targets []string, wait time.Duration) (*CommandJob, error) {
-	if err := r.needOrganization(); err != nil {
+	if err := e.needOrganization(r); err != nil {
 		return nil, err
 	}
 	if !e.knows(schemaControl) {

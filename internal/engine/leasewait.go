@@ -315,7 +315,7 @@ func (e *Engine) Lease(ctx context.Context, r RunnerInfo, wait time.Duration) (*
 		return nil, ErrClosed
 	default:
 	}
-	if err := r.needOrganization(); err != nil {
+	if err := e.needOrganization(r); err != nil {
 		return nil, err
 	}
 	// The identity is read once for the poll's first look: touchRunner and the first tryLease take it as checked.

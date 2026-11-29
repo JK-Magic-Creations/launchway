@@ -115,3 +115,21 @@ type (
 	SQLRow    = sql.Row
 	SQLResult = sql.Result
 )
+
+// WithBinding says that the transaction a call on a pool opened with OpenPool runs in, or begins, opens with b: its
+// Organization travels with its first statement. It is the one way code outside the store makes a binding travel, so such
+// code cannot build any other setting.
+func WithBinding(ctx context.Context, b Binding) context.Context {
+	return pgpipe.WithSetup(ctx, pgpipe.Setup{Query: Rebind(true, b.Query), Args: b.Args})
+}
+
+// OpenPool opens a PostgreSQL pool that honours WithBinding.
+func OpenPool(dsn string) (*sql.DB, error) { return pgpipe.Open(dsn) }
+
+// IsPipelined reports whether db honours WithBinding. A pool of another driver would ignore the binding and run its
+// statements unbound, so a caller that depends on it checks this and refuses.
+func IsPipelined(db *sql.DB) bool { return pgpipe.IsPipelined(db) }
+
+// Refusing is a Querier that refuses every statement with ErrNotBound, for a caller that was asked for a bound read on a pool
+// that cannot carry the binding.
+func Refusing() Querier { return refusing{} }

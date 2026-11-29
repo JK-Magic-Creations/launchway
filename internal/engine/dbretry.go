@@ -200,9 +200,13 @@ type rowx struct {
 	row *sql.Row
 	run func() *sql.Row // runs the query again; nil inside a transaction
 	d   *dbx
+	err error // the read was refused and never ran
 }
 
 func (r *rowx) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
 	rt := (*retrier)(nil)
 	for {
 		err := r.row.Scan(dest...)
@@ -219,7 +223,12 @@ func (r *rowx) Scan(dest ...any) error {
 	}
 }
 
-func (r *rowx) Err() error { return r.row.Err() }
+func (r *rowx) Err() error {
+	if r.err != nil {
+		return r.err
+	}
+	return r.row.Err()
+}
 
 // retryTx runs one whole transaction (begin to commit) and repeats it when
 // a conflict or a passing database failure rolled it back. fn must be safe to

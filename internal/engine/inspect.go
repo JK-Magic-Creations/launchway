@@ -221,7 +221,7 @@ func (e *Engine) purgeInspectNow(now int64) {
 // TakeInspect hands a deploy runner the oldest request of its targets,
 // waiting up to wait for one.
 func (e *Engine) TakeInspect(ctx context.Context, r RunnerInfo, targets []string, wait time.Duration) (*InspectJob, error) {
-	if err := r.needOrganization(); err != nil {
+	if err := e.needOrganization(r); err != nil {
 		return nil, err
 	}
 	if !e.knows(schemaInspect) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 	"io"
 	"log/slog"
 	"net/url"
@@ -24,7 +23,7 @@ type Inspected struct{ d *dbx }
 func OpenInspected(addr string, wait time.Duration) (*Inspected, error) {
 	var d *dbx
 	if isPostgres(addr) {
-		db, err := pgpipe.Open(withApplicationName(addr))
+		db, err := store.OpenPool(withApplicationName(addr))
 		if err != nil {
 			return nil, err
 		}

@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
-
 	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL, for running several servers
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
 	"github.com/jk-magic-creations/launchway/internal/store"
@@ -48,7 +46,7 @@ func isPostgres(addr string) bool {
 func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx, SchemaInfo, error) {
 	var d *dbx
 	if isPostgres(addr) {
-		db, err := pgpipe.Open(withApplicationName(addr))
+		db, err := store.OpenPool(withApplicationName(addr))
 		if err != nil {
 			return nil, SchemaInfo{}, err
 		}

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
-	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 )
 
 // Every transaction of the engine is begun for one Organization and stays bound to it (docs/development/the-wall.md,
@@ -24,15 +23,29 @@ func (e *Engine) beginFor(sc store.Scope) (*txx, error) {
 }
 
 // beginGlobal begins a transaction on tables that belong to no Organization (the migration lock, the database's clock). It
-// binds nothing: a statement of it that names a Scoped table sees nothing under row-level security.
-func (e *Engine) beginGlobal() (*txx, error) { return e.beginFor(e.scope0()) }
+// binds nothing, and is what it says: a statement of it that names a table an Organization owns sees no rows under row-level
+// security. The sites that still act for the default Organization by name (beginFor(e.scope0())) are counted per file in
+// internal/archtest (scope0Uses), a list that only shrinks.
+func (e *Engine) beginGlobal() (*txx, error) { return e.db.Begin() }
+
+// needPipelined refuses a PostgreSQL pool that is not the one that carries a transaction's Organization with its first statement:
+// any other driver ignores the binding, and the statements would run unbound.
+func (d *dbx) needPipelined() error {
+	if !store.IsPipelined(d.DB) {
+		return store.ErrNotBound
+	}
+	return nil
+}
 
 // beginScoped begins a transaction bound to sc. Nothing has run yet, so a passing failure is retried within the stall budget.
 func (d *dbx) beginScoped(sc store.Scope) (*txx, error) {
 	ctx := context.Background()
 	if d.pg {
+		if err := d.needPipelined(); err != nil {
+			return nil, err
+		}
 		b := store.NewBinding(sc, 0)
-		ctx = pgpipe.WithSetup(ctx, pgpipe.Setup{Query: rebind(true, b.Query), Args: b.Args})
+		ctx = store.WithBinding(ctx, b)
 	}
 	rt := d.retrier(0, true)
 	for {
@@ -57,6 +70,9 @@ func (c ctxTx) BoundScope() store.Scope { return c.scope }
 
 // Bound is a Querier whose every statement is one complete transaction bound by b, sent as one batch (store.BoundConn).
 func (c dbxConn) Bound(ctx context.Context, b store.Binding) store.Querier {
+	if !c.d.pg || c.d.needPipelined() != nil {
+		return store.Refusing()
+	}
 	return boundQuerier{boundReader{d: c.d, ctx: ctx, b: b}}
 }
 
@@ -66,7 +82,10 @@ func (c dbxConn) BeginBound(ctx context.Context, b store.Binding) (store.BoundTx
 	if !c.d.pg {
 		return nil, store.ErrNotBound
 	}
-	open := pgpipe.WithSetup(ctx, pgpipe.Setup{Query: rebind(true, b.Query), Args: b.Args})
+	if err := c.d.needPipelined(); err != nil {
+		return nil, err
+	}
+	open := store.WithBinding(ctx, b)
 	rt := c.d.retrier(0, true)
 	for {
 		t, err := c.d.DB.BeginTx(open, nil)
@@ -93,7 +112,7 @@ type boundReader struct {
 
 // boundReader is what the reads that join the roster run on (rosterReader), and, through boundQuerier, what the store reads on.
 func (r boundReader) with() context.Context {
-	return pgpipe.WithSetup(r.ctx, pgpipe.Setup{Query: rebind(true, r.b.Query), Args: r.b.Args})
+	return store.WithBinding(r.ctx, r.b)
 }
 
 func (r boundReader) Query(q string, a ...any) (*store.SQLRows, error) {
@@ -131,6 +150,9 @@ func (q boundQuerier) QueryRow(s string, a ...any) store.Row      { return q.bou
 
 // readerFor is the reader for the reads of a call that joins the roster to the Flight engine's tables, for sc.
 func (e *Engine) readerFor(sc store.Scope) rosterReader {
+	if e.db.pg && e.db.needPipelined() != nil {
+		return refusedReader{}
+	}
 	return boundReader{d: e.db, ctx: context.Background(), b: store.NewBinding(sc, 0)}
 }
 
@@ -151,3 +173,9 @@ func (e *Engine) artifactTxFor(sc store.Scope, fn func(tx *txx, now int64) error
 		return tx.Commit()
 	})
 }
+
+// refusedReader is the reader of a PostgreSQL pool that cannot carry an Organization's binding: it runs nothing.
+type refusedReader struct{}
+
+func (refusedReader) Query(string, ...any) (*store.SQLRows, error) { return nil, store.ErrNotBound }
+func (refusedReader) QueryRow(string, ...any) *rowx                { return &rowx{err: store.ErrNotBound} }

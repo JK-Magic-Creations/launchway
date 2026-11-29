@@ -51,6 +51,10 @@ func TestABoundTransactionSeesItsOrganizationAndRefusesAnotherAsTheRestrictedRol
 	if _, err := env.Bind(tx, tb.b, bound); !errors.Is(err, store.ErrScopeConflict) {
 		t.Errorf("binding a second Organization on one transaction: %v, want ErrScopeConflict", err)
 	}
+	// The first binding of a transaction already begun for A, asked for B, is refused too (nothing is held yet).
+	if _, err := env.Bind(tx, tb.b, nil); !errors.Is(err, store.ErrScopeConflict) {
+		t.Errorf("a first binding for another Organization than the transaction was begun for: %v, want ErrScopeConflict", err)
+	}
 	if row, err := ct.Row("cch-same"); err != nil || row.Key != "k-AAA" {
 		t.Errorf("A's reads after the refused binding: %+v %v", row, err)
 	}
