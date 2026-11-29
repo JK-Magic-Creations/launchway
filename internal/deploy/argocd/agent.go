@@ -20,11 +20,13 @@ import (
 
 // Agent does a deploy runner's actions and observations.
 type Agent struct {
-	// commitTimes caches the time of each commit (int64, Unix ms), which never changes.
-	commitTimes sync.Map
-	Config      Config
-	DataDir     string // clones of the repositories are kept under it
-	Secrets     *secrets.Resolver
+	// polls holds, for each watch (by its key), the time of the commit it waits for, or that reading it failed.
+	// An entry goes when its watch ends (see Watch). commitTime is how it is read; tests replace it.
+	polls      sync.Map
+	commitTime func(ctx context.Context, repo *gitops.Repo, commit string) (time.Time, error)
+	Config     Config
+	DataDir    string // clones of the repositories are kept under it
+	Secrets    *secrets.Resolver
 	// Connect makes a target's cluster client; default Connect. Tests give
 	// fakes.
 	Connect func(name string, t Target) (*Cluster, error)
@@ -585,7 +587,7 @@ func (a *Agent) Observe(ctx context.Context, it engine.WatchItem) deploy.Snapsho
 		return ok, err
 	}
 	snap := deploy.Snapshot{App: deploy.ReduceApplication(app, it.Spec, rc.ArgoCDURL, contains)}
-	a.noticeNotPolling(ctx, repo, it.Spec.Commit, snap.App)
+	a.noticeNotPolling(ctx, repo, it.Key, it.Spec.Commit, snap.App)
 	unlock()
 	a.noticeCommit(ctx, cl, t, it, snap.App)
 	a.afterReduce(ctx, cl, it, app, snap.App)
@@ -660,6 +662,7 @@ func (a *Agent) Watch(ctx context.Context, it engine.WatchItem, changed chan<- s
 	if ro := it.Spec.Rollout; ro != nil {
 		ns, name = ro.Namespace, ro.Name
 	}
+	context.AfterFunc(ctx, func() { a.polls.Delete(it.Key) })
 	cl.WatchChanges(ctx, it.Application, ns, name, changed)
 }
 
@@ -935,19 +938,34 @@ func (r *reask) again(ctx context.Context, seen bool) {
 // CD has not compared it since before the commit was made, for longer than twice the expected poll. The commit's
 // time never changes, so it is read once per commit, and only when the comparison is old enough to matter; nothing
 // else in the snapshot depends on the clock.
-func (a *Agent) noticeNotPolling(ctx context.Context, repo *gitops.Repo, commit string, app *deploy.App) {
+func (a *Agent) noticeNotPolling(ctx context.Context, repo *gitops.Repo, key, commit string, app *deploy.App) {
 	if !app.Found || commit == "" || (app.Contains != nil && *app.Contains) || app.ReconciledAt <= 0 {
 		return
 	}
 	if time.Since(time.UnixMilli(app.ReconciledAt)) <= 2*deploy.ExpectedPoll {
 		return
 	}
-	var at int64
-	if v, ok := a.commitTimes.Load(commit); ok {
-		at = v.(int64)
-	} else if ct, err := repo.CommitTime(ctx, commit); err == nil {
-		at = ct.UnixMilli()
-		a.commitTimes.Store(commit, at)
+	st, _ := a.polls.Load(key)
+	ps, _ := st.(pollState)
+	if ps.commit != commit {
+		// Read once per watch and commit, whether it works or not: a failing read is not repeated at every look.
+		ps = pollState{commit: commit}
+		read := a.commitTime
+		if read == nil {
+			read = func(ctx context.Context, r *gitops.Repo, c string) (time.Time, error) { return r.CommitTime(ctx, c) }
+		}
+		if ct, err := read(ctx, repo, commit); err == nil {
+			ps.at = ct.UnixMilli()
+		}
+		if ctx.Err() == nil { // a watch that has ended leaves nothing behind
+			a.polls.Store(key, ps)
+		}
 	}
-	app.NotPolling = deploy.StalePoll(app.ReconciledAt, at, time.Now())
+	app.NotPolling = deploy.StalePoll(app.ReconciledAt, ps.at, time.Now())
+}
+
+// pollState is what is known of the commit a watch waits for: its time (0 when it could not be read).
+type pollState struct {
+	commit string
+	at     int64
 }

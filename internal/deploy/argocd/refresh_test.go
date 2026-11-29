@@ -19,6 +19,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/jk-magic-creations/launchway/internal/deploy"
+	"github.com/jk-magic-creations/launchway/internal/deploy/gitops"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 )
 
@@ -296,5 +297,46 @@ func TestNotPollingIsASteadyFlagInTheSnapshot(t *testing.T) {
 	}
 	if snap, _ := look(time.Now().Add(-time.Minute)); snap.App == nil || snap.App.NotPolling {
 		t.Errorf("a recent comparison was flagged: %+v", snap.App)
+	}
+}
+
+func pollKeys(a *Agent) (n int) {
+	a.polls.Range(func(any, any) bool { n++; return true })
+	return n
+}
+
+// The commit's time is read once per watch and commit even when reading it fails, and nothing is kept once the
+// watch has ended.
+func TestTheCommitTimeIsReadOncePerWatchAndForgottenWhenItEnds(t *testing.T) {
+	bare, old, tip := twoCommits(t)
+	c := &staleController{bare: bare, old: old, tip: tip, reconciled: time.Now().Add(-20 * time.Minute).UTC().Format(time.RFC3339)}
+	a, _ := c.setup(t)
+	reads := 0
+	a.commitTime = func(context.Context, *gitops.Repo, string) (time.Time, error) {
+		reads++
+		return time.Time{}, errors.New("no such commit")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	it := c.item("never")
+	a.Watch(ctx, it, make(chan struct{}, 1))
+	for i := 0; i < 4; i++ {
+		snap := a.Observe(ctx, it)
+		if snap.App.NotPolling {
+			t.Fatal("flagged without knowing the commit's time")
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("the failing read was made %d times, want 1", reads)
+	}
+	if pollKeys(a) != 1 {
+		t.Fatalf("%d entries kept during the watch, want 1", pollKeys(a))
+	}
+	cancel()
+	for i := 0; i < 200 && pollKeys(a) != 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pollKeys(a) != 0 {
+		t.Fatalf("%d entries left after the watch ended", pollKeys(a))
 	}
 }
