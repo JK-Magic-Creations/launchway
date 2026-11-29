@@ -203,17 +203,17 @@ func (a *Agent) check(project string, d *engine.DeployJob) (Target, error) {
 	if !ok {
 		return t, fmt.Errorf("this runner does not serve target %s", d.Target)
 	}
-	if !t.AppAllowed(project, d.Application) {
-		return t, fmt.Errorf("project %s may not deploy application %s on target %s (see deploy.targets.%s.applications in the runner's configuration)",
-			project, d.Application, d.Target, d.Target)
+	if !t.AppAllowedIn(project, d.Environment, d.Application) {
+		return t, fmt.Errorf("project %s may not deploy application %s on target %s for environment %q (see deploy.targets.%s.applications in the runner's configuration)",
+			project, d.Application, d.Target, d.Environment, d.Target)
 	}
 	rc, ok := a.Config.Repos[d.Repo]
 	if !ok {
 		return t, fmt.Errorf("repository %s is not in this deploy runner's configuration (deploy.repos)", d.Repo)
 	}
 	for _, c := range d.Changes {
-		if !rc.FileAllowed(project, c.File) {
-			return t, fmt.Errorf("project %s may not change %s in repository %s (see deploy.repos.%s.paths)", project, c.File, d.Repo, d.Repo)
+		if !rc.FileAllowedIn(project, d.Environment, c.File) {
+			return t, fmt.Errorf("project %s may not change %s in repository %s for environment %q (see deploy.repos.%s.paths)", project, c.File, d.Repo, d.Environment, d.Repo)
 		}
 	}
 	return t, nil

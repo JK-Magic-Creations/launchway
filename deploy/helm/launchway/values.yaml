@@ -1239,6 +1239,9 @@ delivery:
     argocdNamespace: argocd
     # -- Which Repositories may launch which applications. Names must be written out (no
     # patterns): the RBAC rules name each application.
+    # environments: [shop-prod] on a rule limits it to deploy steps for those environments (names or
+    # patterns); a step for another environment, or one that names none, is refused. Without it
+    # the rule holds for any environment.
     #   - { projects: [shop], names: [shop] }
     applications: []
     # -- Namespaces whose Argo Rollouts rollouts deploy steps may watch.

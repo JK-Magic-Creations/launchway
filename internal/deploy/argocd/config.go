@@ -100,6 +100,12 @@ type Kubernetes struct {
 type AppRule struct {
 	Projects []string `yaml:"projects"` // names or patterns
 	Names    []string `yaml:"names"`    // application names or patterns
+	// Environments, when set, limits the rule to deploy steps for these
+	// environments (names or patterns). A step for another environment, or one
+	// that names none, is refused. Empty: any environment, as before. It binds
+	// deploy and revert actions only; observing, commands and looking into a
+	// delivery carry no environment and match the rule by project and name.
+	Environments []string `yaml:"environments"`
 }
 
 // Repo is a GitOps repository.
@@ -127,6 +133,10 @@ type Repo struct {
 type PathRule struct {
 	Projects []string `yaml:"projects"`
 	Files    []string `yaml:"files"`
+	// Environments, when set, limits the rule to deploy steps for these
+	// environments (names or patterns): a step for another environment, or
+	// one that names none, may not change the files. Empty: any environment.
+	Environments []string `yaml:"environments"`
 }
 
 // Author is who the runner's commits are by.
@@ -164,7 +174,7 @@ func (c *Config) Check() error {
 			if len(r.Projects) == 0 || len(r.Names) == 0 {
 				return fmt.Errorf("%s.applications: every rule needs projects and names", where)
 			}
-			if err := checkPatterns(append(slices.Clone(r.Projects), r.Names...)); err != nil {
+			if err := checkPatterns(slices.Concat(r.Projects, r.Names, r.Environments)); err != nil {
 				return fmt.Errorf("%s.applications: %w", where, err)
 			}
 		}
@@ -203,7 +213,7 @@ func (c *Config) Check() error {
 			if len(p.Projects) == 0 || len(p.Files) == 0 {
 				return fmt.Errorf("%s.paths: every rule needs projects and files", where)
 			}
-			if err := checkPatterns(p.Projects); err != nil {
+			if err := checkPatterns(slices.Concat(p.Projects, p.Environments)); err != nil {
 				return fmt.Errorf("%s.paths: %w", where, err)
 			}
 		}
@@ -242,11 +252,36 @@ func matchAny(patterns []string, v string) bool {
 	return false
 }
 
+// envAllowed reports whether a rule's environments let a step for env
+// through: no environments listed means any; otherwise env must be named, and
+// match one of them. An empty env never matches a list (not even "*"): a step
+// that does not say where it deploys is refused by a rule that does.
+func envAllowed(environments []string, env string) bool {
+	if len(environments) == 0 {
+		return true
+	}
+	return env != "" && matchAny(environments, env)
+}
+
 // AppAllowed reports whether a project may deploy an application on the
-// target.
+// target, whatever the environment. It is for requests that carry no
+// environment (observing a deployment, a command on a rollout, looking into a
+// delivery); a deploy or revert action asks AppAllowedIn.
 func (t Target) AppAllowed(project, app string) bool {
 	for _, r := range t.Applications {
 		if matchAny(r.Projects, project) && matchAny(r.Names, app) {
+			return true
+		}
+	}
+	return false
+}
+
+// AppAllowedIn reports whether a project may deploy an application on the
+// target for an environment: a rule that lists environments applies only to
+// those, and refuses an empty one.
+func (t Target) AppAllowedIn(project, env, app string) bool {
+	for _, r := range t.Applications {
+		if matchAny(r.Projects, project) && matchAny(r.Names, app) && envAllowed(r.Environments, env) {
 			return true
 		}
 	}
@@ -267,11 +302,16 @@ func (t Target) ConfigAllowed(namespace string) bool {
 // Refresh reports whether to set the refresh annotation after a commit.
 func (t Target) Refresh() bool { return t.RefreshAnnotation == nil || *t.RefreshAnnotation }
 
-// FileAllowed reports whether a project may change a file of the
-// repository.
-func (r Repo) FileAllowed(project, file string) bool {
+// FileAllowed reports whether a project may change a file of the repository
+// in a step that names no environment: only rules that list none apply.
+func (r Repo) FileAllowed(project, file string) bool { return r.FileAllowedIn(project, "", file) }
+
+// FileAllowedIn reports whether a project may change a file of the
+// repository in a step for an environment: a rule that lists environments
+// applies only to those, and refuses an empty one.
+func (r Repo) FileAllowedIn(project, env, file string) bool {
 	for _, rule := range r.Paths {
-		if !matchAny(rule.Projects, project) {
+		if !matchAny(rule.Projects, project) || !envAllowed(rule.Environments, env) {
 			continue
 		}
 		for _, f := range rule.Files {

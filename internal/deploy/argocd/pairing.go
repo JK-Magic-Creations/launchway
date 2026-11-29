@@ -404,7 +404,7 @@ func (a *Agent) syncParent(ctx context.Context, cl *Cluster, t Target, job *engi
 		log("The parent %s syncs by itself; waiting", parent)
 		return
 	}
-	if !t.AppAllowed(job.Project, parent) {
+	if !t.AppAllowedIn(job.Project, job.Deploy.Environment, parent) {
 		log("The parent %s does not sync by itself, and this runner may not sync it for project %s (deploy.targets.%s.applications): sync it yourself", parent, job.Project, job.Deploy.Target)
 		return
 	}
