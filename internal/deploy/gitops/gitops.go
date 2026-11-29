@@ -390,7 +390,7 @@ func (r *Repo) refresh(ctx context.Context) (string, error) {
 		return "", err
 	}
 	tip, err := do()
-	if err != nil && reused && ctx.Err() == nil {
+	if err != nil && reused && ctx.Err() == nil && !errors.Is(err, ErrTransport) {
 		r.logf("Could not use the existing clone (%v); cloning again", err)
 		if err := r.recreate(ctx); err != nil {
 			return "", err
@@ -408,7 +408,7 @@ func (r *Repo) fetch(ctx context.Context) error {
 		return err
 	}
 	err = r.fetchOnce(ctx)
-	if err != nil && reused && ctx.Err() == nil {
+	if err != nil && reused && ctx.Err() == nil && !errors.Is(err, ErrTransport) {
 		r.logf("Could not fetch into the existing clone (%v); cloning again", err)
 		if err := r.recreate(ctx); err != nil {
 			return err
@@ -652,7 +652,7 @@ func (r *Repo) push(ctx context.Context) error {
 			return errMoved
 		}
 	}
-	return fmt.Errorf("git push: %s", r.clean(out))
+	return r.gitFailure("git push", out)
 }
 
 // buildMessage builds a commit message: msg, an extra line for its body if any,
@@ -770,7 +770,7 @@ func (r *Repo) git(ctx context.Context, stdin []byte, args ...string) (string, e
 		return "", err
 	}
 	if code != 0 {
-		return "", fmt.Errorf("git %s: %s", args[0], r.clean(out))
+		return "", r.gitFailure("git "+args[0], out)
 	}
 	return out, nil
 }

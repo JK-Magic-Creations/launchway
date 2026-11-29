@@ -222,6 +222,23 @@ func (a *Agent) check(project string, d *engine.DeployJob) (Target, error) {
 // Apply commits a deployment's changes (unless an earlier try did) and asks
 // Argo CD to sync if it must.
 func (a *Agent) Apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
+	facts, err := a.apply(ctx, job, log)
+	return facts, gitUnavailable(err)
+}
+
+// gitUnavailable makes a failure to reach the Git server (it may be
+// restarting, because the deploy is of the Git host itself) an
+// ErrUnavailable, so the runner waits and tries the action again. Doing an
+// action again is safe: a commit already made is found by its trailer. Any
+// other error is returned as it is.
+func gitUnavailable(err error) error {
+	if err != nil && errors.Is(err, gitops.ErrTransport) && !errors.Is(err, ErrUnavailable) {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return err
+}
+
+func (a *Agent) apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	d := job.Deploy
 	if _, err := a.check(job.Project, d); err != nil {
 		return nil, err
@@ -327,6 +344,11 @@ func fileEdit(d *engine.DeployJob, c engine.DeployChange, log func(string, ...an
 // nothing to revert. The revert of a rollback run names several deployments
 // (d.Reverts): they are reverted together, newest first, or not at all.
 func (a *Agent) Revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
+	facts, err := a.revert(ctx, job, log)
+	return facts, gitUnavailable(err)
+}
+
+func (a *Agent) revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	d := job.Deploy
 	if _, err := a.check(job.Project, d); err != nil {
 		return nil, err
