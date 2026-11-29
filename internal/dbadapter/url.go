@@ -112,6 +112,18 @@ func CheckURL(raw string) error {
 			return fmt.Errorf("the database password has fewer than %d bytes; use a longer one so that it can be hidden in output", MinSecretLen)
 		}
 	}
+	if u, perr := url.Parse(raw); perr == nil {
+		for k, vs := range u.Query() {
+			switch strings.ToLower(k) {
+			case "password", "sslpassword", "passwd", "token", "secret":
+				for _, v := range vs {
+					if v != "" && len(v) < MinSecretLen {
+						return fmt.Errorf("the %s in the database address has fewer than %d bytes; use a longer one so that it can be hidden in output", strings.ToLower(k), MinSecretLen)
+					}
+				}
+			}
+		}
+	}
 	if _, err := url.Parse(raw); err != nil && !found {
 		return errors.New("the database address cannot be parsed and its password cannot be found; refusing to use it")
 	}
@@ -164,7 +176,7 @@ func passwordForms(pw string) []string {
 		bases = append(bases, d)
 	}
 	for _, b := range bases {
-		for _, f := range []string{b, url.QueryEscape(b), url.PathEscape(b), pyQuote(b)} {
+		for _, f := range []string{b, url.QueryEscape(b), url.PathEscape(b), pyQuote(b), pyQuoteSafe(b, " +"), sqlaOldQuote(b)} {
 			set.add(f)
 			set.add(lowerHex(f))
 			set.add(upperHex(f))
@@ -180,14 +192,32 @@ func upperHex(s string) string { return hexEscape.ReplaceAllStringFunc(s, string
 
 // pyQuote is urllib.parse.quote(s, safe=""): everything but letters, digits
 // and "_.-~" is escaped.
-func pyQuote(s string) string {
+func pyQuote(s string) string { return pyQuoteSafe(s, "") }
+
+// pyQuoteSafe is urllib.parse.quote(s, safe=safe). SQLAlchemy 2.0 writes a
+// password as quote(password, safe=" +").
+func pyQuoteSafe(s, safe string) string {
 	var b strings.Builder
 	for _, c := range []byte(s) {
 		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '.', c == '-', c == '~':
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '.', c == '-', c == '~', strings.IndexByte(safe, c) >= 0:
 			b.WriteByte(c)
 		default:
 			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
+// sqlaOldQuote is how SQLAlchemy 1.4 writes a password in str(url): only ":",
+// "@" and "/" are escaped, "%" and everything else is left as it is.
+func sqlaOldQuote(s string) string {
+	var b strings.Builder
+	for _, c := range []byte(s) {
+		if c == ':' || c == '@' || c == '/' {
+			fmt.Fprintf(&b, "%%%X", c)
+		} else {
+			b.WriteByte(c)
 		}
 	}
 	return b.String()

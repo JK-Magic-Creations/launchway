@@ -176,3 +176,30 @@ func TestURLIdentityAndFamily(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLAlchemyEncodingsOfThePasswordAreListed(t *testing.T) {
+	pw := "ab#cd%ef/gh:ij k+l"
+	got := URLSecrets("postgresql://app:" + url.QueryEscape(pw) + "@db.example/shop")
+	for name, want := range map[string]string{
+		"1.4 (only : @ / escaped)": "ab#cd%ef%2Fgh%3Aij k+l",
+		"2.0 (safe space and +)":   "ab%23cd%25ef%2Fgh%3Aij k+l",
+	} {
+		if !has(got, want) {
+			t.Errorf("%s: %q is not listed in %q", name, want, got)
+		}
+		if text := Scrub("url "+want+" end", got...); strings.Contains(text, "ij k") {
+			t.Errorf("%s survived Scrub: %q", name, text)
+		}
+	}
+}
+
+func TestCheckURLHoldsQueryPasswordsToTheMinimum(t *testing.T) {
+	for _, q := range []string{"password=abc", "sslpassword=abc", "passwd=abc", "token=abc"} {
+		if err := CheckURL("postgresql://app@db.example/shop?" + q); err == nil || strings.Contains(err.Error(), "abc") {
+			t.Errorf("%s: %v", q, err)
+		}
+	}
+	if err := CheckURL("postgresql://app@db.example/shop?password=long-enough-1"); err != nil {
+		t.Error(err)
+	}
+}
