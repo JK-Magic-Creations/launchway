@@ -200,7 +200,7 @@ func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, e
 
 func (c *conn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
 	if c.tx != nil {
-		if _, has := setupFrom(ctx); has && c.tx.pending {
+		if _, has := setupFrom(ctx); has {
 			return nil, errNoSetupHere
 		}
 		if c.tx.pending || c.tx.failed != nil {
@@ -225,7 +225,7 @@ func (c *conn) ExecContext(ctx context.Context, q string, args []driver.NamedVal
 
 func (c *conn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	if c.tx != nil {
-		if _, has := setupFrom(ctx); has && c.tx.pending {
+		if _, has := setupFrom(ctx); has {
 			return nil, errNoSetupHere
 		}
 		if c.tx.pending || c.tx.failed != nil {
@@ -448,8 +448,21 @@ func (r *bufRows) Next(dest []driver.Value) error {
 	return nil
 }
 
+// The most a result read in full may hold. A bound read is buffered where a plain one streams, so it is bounded: a statement
+// that would return more fails with ErrResultTooLarge instead of filling the server's memory. They are variables so that a
+// test can lower them.
+var (
+	MaxBufferedRows  = 1_000_000
+	MaxBufferedBytes = 256 << 20
+)
+
+// ErrResultTooLarge says a statement returned more rows or bytes than MaxBufferedRows or MaxBufferedBytes allow. Read in
+// pages (LIMIT) instead.
+var ErrResultTooLarge = errors.New("pgpipe: the result is larger than a bound read may hold; read it in pages")
+
 func collect(m *pgtype.Map, r pgx.Rows) (*bufRows, error) {
 	defer r.Close()
+	bytes := 0
 	fds := r.FieldDescriptions()
 	out := &bufRows{cols: make([]string, len(fds))}
 	conv := make([]func([]byte) (driver.Value, error), len(fds))
@@ -459,6 +472,15 @@ func collect(m *pgtype.Map, r pgx.Rows) (*bufRows, error) {
 	}
 	for r.Next() {
 		raw := r.RawValues()
+		if len(out.rows) >= MaxBufferedRows {
+			return nil, ErrResultTooLarge
+		}
+		for _, v := range raw {
+			bytes += len(v)
+		}
+		if bytes > MaxBufferedBytes {
+			return nil, ErrResultTooLarge
+		}
 		row := make([]driver.Value, len(raw))
 		for i, v := range raw {
 			if v == nil {

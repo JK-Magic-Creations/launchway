@@ -351,3 +351,58 @@ func TestIsPipelined(t *testing.T) {
 		t.Error("a pool of pgx's own driver is reported as pipelined")
 	}
 }
+
+// A statement that carries a Setup of its own inside an open transaction is refused, whether or not the transaction's first
+// statement has gone: it would run under the first Setup, not its own.
+func TestASetupInsideAnOpenTransactionIsRefused(t *testing.T) {
+	db, _ := open(t)
+	ctx := WithSetup(context.Background(), setBase)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	other := WithSetup(context.Background(), Setup{Query: `SELECT set_config('app.base_id', $1, true)`, Args: []any{"bs_b"}})
+	// Pending: nothing has run yet.
+	if err := tx.QueryRowContext(other, `SELECT 1`).Scan(new(int)); err == nil {
+		t.Fatal("a Setup on the first statement of a transaction that has its own ran")
+	}
+	var s string
+	if err := tx.QueryRow(`SELECT current_setting('app.base_id', true)`).Scan(&s); err != nil || s != "bs_a" {
+		t.Fatalf("first statement saw %q, %v", s, err)
+	}
+	// Opened: the first statement has gone.
+	if _, err := tx.ExecContext(other, `SELECT 1`); !errors.Is(err, errNoSetupHere) {
+		t.Fatalf("a Setup on a later statement: %v", err)
+	}
+	if err := tx.QueryRowContext(other, `SELECT current_setting('app.base_id', true)`).Scan(&s); err == nil {
+		t.Fatalf("a Setup on a later statement ran, seeing %q", s)
+	}
+}
+
+// A result larger than the ceiling is an error, not an unbounded buffer.
+func TestAResultOverTheCeilingIsRefused(t *testing.T) {
+	db, _ := open(t)
+	rows, was := MaxBufferedRows, MaxBufferedBytes
+	defer func() { MaxBufferedRows, MaxBufferedBytes = rows, was }()
+	ctx := WithSetup(context.Background(), setBase)
+	MaxBufferedRows = 10
+	if _, err := db.QueryContext(ctx, `SELECT generate_series(1, 11)`); !errors.Is(err, ErrResultTooLarge) {
+		t.Fatalf("eleven rows over a ceiling of ten: %v", err)
+	}
+	r, err := db.QueryContext(ctx, `SELECT generate_series(1, 10)`)
+	if err != nil {
+		t.Fatalf("ten rows over a ceiling of ten: %v", err)
+	}
+	r.Close()
+	MaxBufferedRows, MaxBufferedBytes = rows, 100
+	if _, err := db.QueryContext(ctx, `SELECT repeat('x', 200)`); !errors.Is(err, ErrResultTooLarge) {
+		t.Fatalf("200 bytes over a ceiling of 100: %v", err)
+	}
+	// The connection is usable afterwards.
+	MaxBufferedBytes = was
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT 1`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("after a refused result: %v", err)
+	}
+}
