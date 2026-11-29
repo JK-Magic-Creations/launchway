@@ -336,8 +336,9 @@ steps:
       version=$LAUNCHWAY_EACH_ALEMBIC
       unset LAUNCHWAY_EACH_ALEMBIC
       export PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1
-      python -m venv ".cache/db-contract-venv-$version"
-      . ".cache/db-contract-venv-$version/bin/activate"
+      # The environment is outside the workspace, so that it (about 56 MB) is not carried to the steps that follow.
+      python -m venv "$HOME/db-contract-venv-$version"
+      . "$HOME/db-contract-venv-$version/bin/activate"
       pip install --require-hashes --no-deps -r "scripts/ci/db-contract/alembic-$version.txt"
       alembic --version
       mkdir -p reports
@@ -349,10 +350,12 @@ steps:
       status=0
       (cd cmd/launchway-db && "$root/bin/launchway-db-contract.test" -test.v -test.count=1 -test.timeout=10m -test.run '^TestContract') > "reports/db-contract-$version.log" 2>&1 || status=$?
       cat "reports/db-contract-$version.log"
-      # A skipped test proves nothing: with LAUNCHWAY_TEST_ALEMBIC=1 none may skip, and the whole list must have run.
+      # A skipped test proves nothing, and neither does a list that lost a test: with LAUNCHWAY_TEST_ALEMBIC=1 none may skip, and
+      # exactly the tests named in cmd/launchway-db/testdata/contract-tests.txt must have passed (a test of the package that checks
+      # that file against the test source keeps the two in step).
       if grep -q -- '--- SKIP' "reports/db-contract-$version.log"; then echo "db-contract: a test was skipped" >&2; status=1; fi
-      ran=$(grep -c -- '^--- PASS' "reports/db-contract-$version.log" || true)
-      if [ "$ran" -lt 10 ]; then echo "db-contract: only $ran tests passed" >&2; status=1; fi
+      grep -o -- '^--- PASS: TestContract[A-Za-z0-9_]*' "reports/db-contract-$version.log" | sed 's/^--- PASS: //' | LC_ALL=C sort > "reports/db-contract-passed-$version.txt" || true
+      if ! diff "cmd/launchway-db/testdata/contract-tests.txt" "reports/db-contract-passed-$version.txt"; then echo "db-contract: the tests that passed are not the tests listed" >&2; status=1; fi
       exit "$status"
     artifacts:
       - { name: db-contract, paths: [reports/db-contract-*.log], when: always }

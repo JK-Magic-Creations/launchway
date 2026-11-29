@@ -883,3 +883,26 @@ func TestContractNothingSecretIsLeftBehind(t *testing.T) {
 		t.Errorf("a failed first change must leave no revision: %v", r.result.RevisionAfter)
 	}
 }
+
+// TestContractTestListMatchesTheSource keeps testdata/contract-tests.txt, the list the pipeline step checks the passed
+// tests against, in step with the tests of this file: a test added, renamed or deleted without the list fails here.
+// It always runs.
+func TestContractTestListMatchesTheSource(t *testing.T) {
+	src, err := os.ReadFile("contract_alembic_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inSource []string
+	for _, m := range regexp.MustCompile(`(?m)^func (TestContract[A-Za-z0-9_]*)\(t \*testing\.T\)`).FindAllStringSubmatch(string(src), -1) {
+		inSource = append(inSource, m[1])
+	}
+	list, err := os.ReadFile(filepath.Join("testdata", "contract-tests.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := strings.Fields(string(list))
+	slices.Sort(inSource)
+	if !slices.Equal(listed, inSource) || !slices.IsSorted(listed) {
+		t.Fatalf("testdata/contract-tests.txt (sorted, one name per line) lists\n%v\nbut the file has\n%v", listed, inSource)
+	}
+}

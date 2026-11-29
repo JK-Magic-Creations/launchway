@@ -63,13 +63,14 @@ database, that this build can do the work. A Runner runs `self-check` when it st
 | `describe` | Says which engine and version, the database family (from the address's scheme), the verbs supported, and whether the family's DDL is transactional | no |
 | `current` | The revisions the database is at | no |
 | `pending` | The changes between the database and the target, oldest first, each with its file and checksum | no |
-| `preview` | `pending`, and the SQL they would run, written to `--sql` with its `sha256`. Needs `--sql`. Fails if the engine cannot produce the SQL (see [preview](#preview)) | no |
+| `preview` | `pending`, and the SQL they would run, written to `--sql` with its `sha256`. Needs `--sql`: without it the answer is `invalid_input`, exit 2, before anything is asked. Fails if the engine cannot produce the SQL (see [preview](#preview)) | no |
 | `apply` | Brings the database to the target. Does the [checks and takes the lock](#what-apply-does) first | **yes** |
 | `verify` | In this release the same as `pending`: it reads the database and the change files, refuses an unknown revision or two heads, and lists what is pending. It does **not** compare checksums yet | no |
 | `revert`, `mark` | Not supported: exit 3 and `not_supported`. There is no downgrade | no |
 
 Only `apply` opens a session of its own to the database. The read verbs run Alembic with the address and nothing else,
-so they do not check the role, the timeouts or the lock.
+so they do not check the role, the timeouts or the lock. The [rules for the address](#the-database-address) hold for
+every verb.
 
 ### What `apply` does
 
@@ -92,8 +93,9 @@ In this order. Steps 1 to 5 change nothing. A refusal in them exits 2; a read of
 5. **Previews**: writes the SQL for the pending changes when `--sql` is given. If the engine cannot, the reason goes in
    `preview_error` and the apply goes on.
 6. **Applies**: `alembic upgrade`, after checking again that the lock is still held. On a lock timeout it may [retry](#retry).
-7. **Checks**: reads the revisions again and requires them to be the target. The result is written, then the lock is
-   released.
+7. **Checks**: reads the revisions again and requires them to be the target. The result is written, and only then
+   is the lock released, so that a helper that is killed between the two leaves a result and not a changed database with
+   none, and a second helper cannot start on a database whose result is not yet there.
 
 ## The database address
 
@@ -102,6 +104,8 @@ The address is a URL, in the form SQLAlchemy and the migration project's own `en
 exactly as given. For its own session it uses the same address with the `+driver` part removed.
 
 - `apply` supports **PostgreSQL** (`postgresql://` and `postgres://`) only; another family answers `not_supported`.
+- These rules are applied for every verb, to PostgreSQL addresses. (The helper's own `PG*` variables are refused by `apply`,
+  the verb that opens a session; the engine never receives any `PG*` variable but three, whichever verb it is asked for.)
 - Only these query parameters are accepted: `sslmode`, `ssl`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`,
   `application_name`, `connect_timeout`, `target_session_attrs`, `channel_binding` and `gssencmode`. Any other is
   refused. `asyncpg`'s `ssl=true` is read as `sslmode=verify-full`.
@@ -116,8 +120,9 @@ exactly as given. For its own session it uses the same address with the `+driver
 
 ## The result: `launchway-db/1` {#result}
 
-One JSON document, at most 1 MiB. It is written whatever happens: on success, on a refusal, on a failure, and when the
-program itself fails. It is written atomically, so a reader never sees half of it. The reader the program ships
+One JSON document, at most 1 MiB. It is written whatever happens once the flags are read: on success, on a refusal, on a failure, and when the
+program itself fails. A flag the program cannot parse (an unknown flag, a missing value) is answered on the error output
+with exit 2 and no result, because there is no `--result` to trust yet; so is a call with no verb. It is written atomically, so a reader never sees half of it. The reader the program ships
 (`internal/dbadapter`) is strict: an unknown `format`, an unknown error kind, a missing required field or any value over
 the limits below is refused.
 
@@ -161,7 +166,7 @@ the limits below is refused.
 | `changes[].checksum` | text | yes | The `sha256` of the change file, lower-case hex, with line endings read as `\n` so that the same file on another machine gives the same value |
 | `changes[].file` | text | yes | The change file, relative to `--dir`, with `/` separators. No machine path |
 | `changes[].duration_ms` | number | yes | **Approximate**: the time between the arrival of Alembic's "Running upgrade" lines on its error output. `0` for a change that was not applied |
-| `changes[].transactional` | boolean | yes | Whether the database family's DDL is transactional (true for PostgreSQL). It says what the family can do, not that Alembic put this change in a transaction of its own: by default Alembic runs all pending changes in one |
+| `changes[].transactional` | boolean | yes | Set by `apply` only: whether the database family's DDL is transactional (true for PostgreSQL). The read verbs always give `false`, because they do not apply anything. It says what the family can do, not that Alembic put this change in a transaction of its own: by default Alembic runs all pending changes in one |
 | `sql_file` | text | when written | The preview file, as named by `--sql` |
 | `sql_sha256` | text | when written | The `sha256` of that file |
 | `engine_messages` | list of text | yes | What the engine said, at most the last 200 lines, each at most 4096 bytes. The address, the password in every form, the host name and the user name are replaced by `[redacted]` |
@@ -198,8 +203,11 @@ database was untouched.
 
 ## Outputs {#outputs}
 
-With `--outputs`, and the variable `LAUNCHWAY_OUTPUTS` set (the runner sets it for every step), the program appends these
-to the step's [outputs](pipeline.md#outputs), so a later step can read them:
+With `--outputs` the program appends these to the step's [outputs](pipeline.md#outputs), so a later step can read them. It
+needs the variable `LAUNCHWAY_OUTPUTS`, which the runner sets for every step: with the flag and no variable the program
+refuses (`invalid_input`, exit 2) and starts nothing, because a step that asked for outputs and has nowhere to put them
+is a mistake.
+
 
 | Output | Value |
 |---|---|
@@ -217,7 +225,9 @@ to the step's [outputs](pipeline.md#outputs), so a later step can read them:
 | The preview SQL file | 8 MiB |
 | Changes in one result | 10,000 |
 | Engine messages in one result | 200 lines, each at most 4096 bytes |
-| Revisions in one list; the length of an id, a file name or a target | 1000; 4096 bytes |
+| Revisions in one list of a result; the length of a file name or a target | 1000; 4096 bytes |
+| Revisions Alembic may list (`history`) | 10,000: a project with more migrations cannot be used |
+| One revision id; the parents, dependencies and labels of one revision | 256 bytes; 1000 |
 | What Alembic may print | 8 MiB on its standard output (the history and the preview SQL), 1 MiB on its error output. A read that prints more fails with `failed` |
 | One Alembic command | 15 minutes |
 | The whole program | `--timeout`, 45 minutes |
@@ -293,8 +303,9 @@ worse than failing once:
   files and calls `begin_transaction`;
 - the count of `--retries` and the `--retry-budget` are not used up.
 
-The wait before retry *n* starts at 5 seconds, doubles up to 2 minutes, and adds up to a quarter of jitter; ten retries
-take about 13 minutes. It is strict on purpose: a lock timeout on the third of three changes cannot be told from one
+The wait before retry *n* starts at 5 seconds, doubles up to 2 minutes, and adds up to a quarter of jitter. Ten retries
+wait about 12 minutes without the jitter, about 14 on average with it and up to about 15; the `--retry-budget` of 15
+minutes is checked before each retry, so the tenth is often cut off and the last wait can end after the budget. It is strict on purpose: a lock timeout on the third of three changes cannot be told from one
 that committed along the way, so it is not retried, and a person decides.
 
 ### No downgrade

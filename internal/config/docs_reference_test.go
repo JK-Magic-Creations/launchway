@@ -40,6 +40,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -371,9 +372,15 @@ func examples(t *testing.T, file string) []example {
 	return out
 }
 
+// howtoExampleFiles are guides, not references, whose configuration examples are checked the same way.
+var howtoExampleFiles = []string{"../../docs/howto/database-changes-from-a-step.md"}
+
 func TestReferenceConfigExamples(t *testing.T) {
 	n := 0
-	for _, file := range []string{serverReference, runnerReference, helmReference} {
+	for _, file := range append([]string{serverReference, runnerReference, helmReference}, howtoExampleFiles...) {
+		if slices.Contains(howtoExampleFiles, file) && len(examples(t, file)) == 0 {
+			t.Errorf("%s has no configuration example marked for validation", file)
+		}
 		for _, ex := range examples(t, file) {
 			n++
 			switch ex.kind {

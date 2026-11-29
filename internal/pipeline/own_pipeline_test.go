@@ -164,6 +164,12 @@ func TestOwnPipelineRunsTheDatabaseContractForReal(t *testing.T) {
 	if !strings.Contains(test.Run, "LAUNCHWAY_TEST_POSTGRES=") || !strings.Contains(test.Run, "--- SKIP") {
 		t.Error("test-db-contract does not point the test at the PostgreSQL service, or does not fail on a skipped test")
 	}
+	if !strings.Contains(test.Run, "cmd/launchway-db/testdata/contract-tests.txt") {
+		t.Error("test-db-contract does not check the tests that passed against the list of contract tests")
+	}
+	if strings.Contains(test.Run, ".cache/db-contract-venv") || !strings.Contains(test.Run, "$HOME/db-contract-venv") {
+		t.Error("test-db-contract builds its Python environment in the workspace, which later steps then carry")
+	}
 	if !strings.Contains(test.Run, "--require-hashes") {
 		t.Error("test-db-contract installs Alembic without --require-hashes: a new upstream release could change the check")
 	}

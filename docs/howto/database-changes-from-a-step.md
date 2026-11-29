@@ -45,11 +45,12 @@ GRANT CONNECT ON DATABASE shop TO shop_migrate;
 
 Two things to know:
 
-- **Set the timeouts on the role**, not in the address. The program refuses an `options` parameter in the address and any
-  `PG*` variable (`PGOPTIONS` and the like) in its environment. Drivers differ in what they read (`asyncpg` ignores
-  `PGOPTIONS`), so a timeout set there could pass the check the program makes and still not apply to Alembic's own
-  connection. A setting on the role applies to every connection that logs in as it. With no `lock_timeout` a migration
-  that needs a lock a busy table never gives up waits for it, and meanwhile queues every query behind it.
+- **Set the timeouts on the role**, not in the address. The program refuses an `options` parameter in the address, and
+  `apply` refuses any `PG*` variable (`PGOPTIONS` and the like) in its environment. Drivers differ in what they read
+  (`asyncpg` ignores `PGOPTIONS`), so a timeout set there could pass the check the program makes and still not apply to
+  Alembic's own connection. A setting on the role applies to every connection that logs in as it. Without a
+  `lock_timeout`, a migration that needs a lock held by a busy table waits for it without limit, and every query that
+  needs that table queues behind the migration.
 - **The application should not log in as this role.** Give the application its own role with only the data access it
   needs, and let `ALTER DEFAULT PRIVILEGES FOR ROLE shop_migrate ...` grant it access to what migrations create.
   Connect to the database directly or through a connection-pooling proxy in session mode: the program holds a session-level advisory lock,
@@ -100,13 +101,13 @@ secrets:
 - `tools: [launchway-db]` makes this Runner place the program in every step container it runs, at
   `/launchway/bin/launchway-db`, and set `LAUNCHWAY_TOOLS` for the step. It needs `kubernetes.pod: per-step`, the default.
   See [Tools](../reference/runner-config.md#tools).
-- A limited store must list `projects`, `branches` and `events`, and the only event allowed is `push`. A `manual` run
+- A limited store must list `projects`, `branches` and `events`, and the only event allowed is `push`. A `manual` Flight (run)
   (started by a person, a token, a result trigger or a replay) can run library templates nobody reviewed with
   the branch still reading `main`, so it is refused until the server can mark such runs. A Runner whose store lists
   another event, or leaves one of the three out, does not start. Read [why](../reference/runner-config.md#limit-a-store-by-branch-and-event).
 - The limits mean nothing where a step can reach what backs the store another way: a Runner with the `host` executor, a
   Vault token in the environment or a file the step can read, or the same value in another store with no limits.
-- A pull-request run is refused twice, by `accept.pull_requests: false` and by the store.
+- A pull-request Flight is refused twice, by `accept.pull_requests: false` and by the store.
 - Protect `main` on your Git host (reviews required, no force pushes, only people you trust may push): a push to
   `main` is what may read the credential.
 
@@ -249,8 +250,10 @@ And they do **not** protect against:
   `env.py` that commits per migration can leave some applied: `revision_after` says how far it got.
 - **A change made outside Alembic**, or a change file edited after it ran. The checksum of each file is recorded in
   the result, and nothing compares it with anything yet (`verify` does not either).
-- **The limited store, where it does not apply.** On a Runner without `tools`, or a Runner whose steps can read the store
-  another way, the limits are not enforced.
+- **The "helper alone" check, on a Runner without `tools`.** The project, branch and event limits of the store are still
+  enforced there. What such a Runner skips is the check that the step's `run` is the helper and nothing else, so any
+  command in the step can read the value. The limits also mean nothing where a step can reach what backs the store another
+  way (the `host` executor, a token the step can read, the same value in an unlimited store).
 - **A copy of your data.** There is no backup before the change and no rehearsal on a copy. Take your own backup (or a
   checked dump) before a change you cannot afford to lose, and try risky migrations on a copy.
 - **`push` without a protected branch.** The store is limited to `main`, so whoever can push to `main` can read the
