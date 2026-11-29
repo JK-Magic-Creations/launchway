@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
@@ -154,7 +155,7 @@ func (e *Engine) reviewRefusal(st *RunState, actor string, groups []string) stri
 // AcknowledgeRollback records an approver's review of an emergency rollback,
 // with the comment that says what they looked at. It refuses what is not
 // waiting for review, and a person who may not review it.
-func (e *Engine) AcknowledgeRollback(runID, actor string, groups []string, comment string) error {
+func (e *Engine) AcknowledgeRollback(sc store.Scope, runID, actor string, groups []string, comment string) error {
 	comment = strings.TrimSpace(comment)
 	if comment == "" {
 		return fmt.Errorf("%w: say what you checked: a review needs a comment, which is recorded", ErrInvalid)
@@ -162,7 +163,7 @@ func (e *Engine) AcknowledgeRollback(runID, actor string, groups []string, comme
 	if len(comment) > maxReasonLen {
 		return fmt.Errorf("%w: the comment is longer than %d characters", ErrInvalid, maxReasonLen)
 	}
-	return e.withRun(runID, func(c *cmd) error {
+	return e.withRun(sc, runID, func(c *cmd) error {
 		st := c.st
 		rs := st.restoreStep()
 		switch {

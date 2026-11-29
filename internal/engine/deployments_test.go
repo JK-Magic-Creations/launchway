@@ -48,7 +48,7 @@ steps:
 
 var prodEnv = []Environment{{Name: "prod", Target: "cluster-a", Projects: []string{"shop"}}}
 
-var deployer = RunnerInfo{ID: "deployer-1", Name: "deployer one", Targets: []string{"cluster-a"}, Pool: "deploy"}
+var deployer = RunnerInfo{Scope: testScope, ID: "deployer-1", Name: "deployer one", Targets: []string{"cluster-a"}, Pool: "deploy"}
 
 func openDeploy(t *testing.T, addr string, clk *clock, envs []Environment) *Engine {
 	t.Helper()
@@ -71,7 +71,7 @@ var gitSource = Source{Kind: "git", URL: "https://git.example/shop.git"}
 func createShop(t *testing.T, e *Engine, src string, number int) string {
 	t.Helper()
 	sha := fmt.Sprintf("%040d", number)
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, src), Source: gitSource,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, src), Source: gitSource,
 		Trigger: Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main", SHA: sha}})
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func buildOutputs(t *testing.T, e *Engine, runID string, outputs map[string]stri
 	var back []*Job
 	defer func() {
 		for _, j := range back {
-			if err := e.Release(j.LeaseID); err != nil && !errors.Is(err, ErrLeaseLost) {
+			if err := e.Release(e.LiveScope(), j.LeaseID); err != nil && !errors.Is(err, ErrLeaseLost) {
 				t.Fatal(err)
 			}
 		}
@@ -106,7 +106,7 @@ func buildOutputs(t *testing.T, e *Engine, runID string, outputs map[string]stri
 			back = append(back, j)
 			continue
 		}
-		if _, err := e.Start(j.LeaseID); err != nil {
+		if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		ok(t, e, j, outputs)
@@ -124,7 +124,7 @@ func leaseDeploy(t *testing.T, e *Engine, r RunnerInfo) *Job {
 	if j == nil {
 		t.Fatal("expected a deploy action, found none")
 	}
-	if _, err := e.Start(j.LeaseID); err != nil {
+	if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	return j
@@ -144,7 +144,7 @@ func noDeploy(t *testing.T, e *Engine, r RunnerInfo) {
 // applied finishes an apply action as a deploy runner that committed.
 func applied(t *testing.T, e *Engine, j *Job, commit string) {
 	t.Helper()
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Repo: "gitops", Branch: "main", Commit: commit, Changed: true,
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Repo: "gitops", Branch: "main", Commit: commit, Changed: true,
 		Sync: "not needed: the application syncs by itself"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestDeployHappyPath(t *testing.T) {
 	// Ordinary runners never get deploy work; a runner of another target
 	// neither.
 	none(t, e)
-	noDeploy(t, e, RunnerInfo{ID: "other", Targets: []string{"elsewhere"}})
+	noDeploy(t, e, RunnerInfo{Scope: testScope, ID: "other", Targets: []string{"elsewhere"}})
 
 	j := leaseDeploy(t, e, deployer)
 	d := j.Deploy
@@ -241,7 +241,7 @@ func TestDeployHappyPath(t *testing.T) {
 	if st, _ := e.State(id); st.Runner == deployer.ID {
 		t.Fatal("the deploy runner took the run's workspace")
 	}
-	if err := e.AppendLogs(j.LeaseID, []LogLine{{Text: "committed"}}); err != nil {
+	if err := e.AppendLogs(e.LiveScope(), j.LeaseID, []LogLine{{Text: "committed"}}); err != nil {
 		t.Fatal(err)
 	}
 	applied(t, e, j, "c0ffee")
@@ -320,7 +320,7 @@ func TestRollbackAfterSmokeFails(t *testing.T) {
 		!strings.Contains(j.Deploy.Message, "Roll back shop in prod to 1.0.0") {
 		t.Fatalf("revert job: %+v", j.Deploy)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Commit: "c2", Revert: "r2", Reverted: true, Changed: true}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Commit: "c2", Revert: "r2", Reverted: true, Changed: true}}); err != nil {
 		t.Fatal(err)
 	}
 	it := watchOf(t, e, deployer, "rollback-prod")
@@ -366,7 +366,7 @@ func TestDegradedDeploymentIsRolledBack(t *testing.T) {
 	// A deployment Git already held changes nothing: there is nothing to
 	// revert, and the rollback says so.
 	j := leaseDeploy(t, e, deployer)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{}}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "failed", "rollback-prod", "succeeded")
@@ -401,7 +401,7 @@ func TestRevertConflictNeedsAPerson(t *testing.T) {
 	deployToHealthy(t, e, id, "1.0.0", "c1")
 	fail(t, e, take(t, e))
 	j := leaseDeploy(t, e, deployer)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "failed", Error: "the revert of c1 does not apply to main"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", Error: "the revert of c1 does not apply to main"}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "failed", "rollback-prod", "failed")
@@ -561,7 +561,7 @@ func TestObserverTakeover(t *testing.T) {
 	build(t, e, id, "1")
 	applied(t, e, leaseDeploy(t, e, deployer), "c1")
 	it := watchOf(t, e, deployer, "deploy-prod")
-	other := RunnerInfo{ID: "deployer-2", Name: "deployer two", Targets: []string{"cluster-a"}, Pool: "deploy"}
+	other := RunnerInfo{Scope: testScope, ID: "deployer-2", Name: "deployer two", Targets: []string{"cluster-a"}, Pool: "deploy"}
 	if items, _, _ := e.Watch(context.Background(), other, other.Targets, "-", 0); len(items) != 0 {
 		t.Fatalf("a second runner observes too: %+v", items)
 	}
@@ -595,7 +595,7 @@ func TestLostActionIsTriedAgain(t *testing.T) {
 	id := createShop(t, e, shopPipeline, 1)
 	build(t, e, id, "1")
 	j := leaseDeploy(t, e, deployer)
-	if err := e.AppendLogs(j.LeaseID, []LogLine{{Text: "pushing"}}); err != nil {
+	if err := e.AppendLogs(e.LiveScope(), j.LeaseID, []LogLine{{Text: "pushing"}}); err != nil {
 		t.Fatal(err)
 	}
 	clk.Add(ttl + time.Second)
@@ -616,7 +616,7 @@ func TestCancelAbandonsTheDeployment(t *testing.T) {
 	id := createShop(t, e, shopPipeline, 1)
 	build(t, e, id, "1")
 	applied(t, e, leaseDeploy(t, e, deployer), "c1")
-	if err := e.Cancel(id, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "canceled", "deploy-prod", "canceled", "rollback-prod", "canceled")
@@ -651,7 +651,7 @@ func TestNoDeployRunnerTimesOut(t *testing.T) {
 func TestWhereDeployStepsDoNotRun(t *testing.T) {
 	e, _ := newDeployEngine(t, prodEnv)
 	p := parse(t, shopPipeline)
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: p, Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: p, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -661,7 +661,7 @@ func TestWhereDeployStepsDoNotRun(t *testing.T) {
 		t.Fatalf("reason %q", v.Error)
 	}
 
-	d, err := e.CreateRun(NewRun{Project: "shop", Pipeline: p, Source: gitSource, Draft: &Draft{Text: shopPipeline}, Trigger: Trigger{Branch: "main", SHA: "s"}})
+	d, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: p, Source: gitSource, Draft: &Draft{Text: shopPipeline}, Trigger: Trigger{Branch: "main", SHA: "s"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,13 +675,13 @@ func TestWhereDeployStepsDoNotRun(t *testing.T) {
 		t.Fatal("a refused step took a lock")
 	}
 
-	_, err = e.CreateRun(NewRun{Project: "other", Pipeline: p, Source: gitSource})
+	_, err = e.CreateRun(e.LiveScope(), NewRun{Project: "other", Pipeline: p, Source: gitSource})
 	var ps pipeline.Problems
 	if !errors.As(err, &ps) || ps[0].Line != 9 || !strings.Contains(ps[0].Message, "project other may not deploy to prod") {
 		t.Fatalf("a project not allowed: %v", err)
 	}
 	staging := strings.Replace(shopPipeline, "environment: prod", "environment: staging", 1)
-	_, err = e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, staging), Source: gitSource})
+	_, err = e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, staging), Source: gitSource})
 	if !errors.As(err, &ps) || !strings.Contains(ps[0].Message, `environment "staging" is not configured on this server; it knows prod`) {
 		t.Fatalf("an unknown environment: %v", err)
 	}
@@ -720,7 +720,7 @@ func TestLockContentionAcrossServers(t *testing.T) {
 		finish := func(e *Engine, j *Job) {
 			defer wg.Done()
 			zero := 0
-			if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": j.RunID}}); err != nil {
+			if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": j.RunID}}); err != nil {
 				t.Error(err)
 			}
 		}
@@ -811,15 +811,15 @@ func TestOlderBuildLeavesDeployRunsAlone(t *testing.T) {
 	if !d.NeedsNewerServer || len(d.NotUnderstood) == 0 || !strings.Contains(strings.Join(d.NotUnderstood, ";"), "deploy") {
 		t.Fatalf("older build's view: needs newer %v, not understood %v", d.NeedsNewerServer, d.NotUnderstood)
 	}
-	if err := old.Cancel(id, "ann"); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Cancel(old.LiveScope(), id, "ann"); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("older build canceled a deploy run: %v", err)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, shopPipeline), Source: gitSource}); !errors.Is(err, ErrConflict) {
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, shopPipeline), Source: gitSource}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("older build created a deploy run: %v", err)
 	}
 	// An older server lists waiting deploy steps among its approvals (it
 	// cannot tell them apart), but cannot decide them.
-	if err := old.Decide(id, "deploy-prod", true, "ann", ""); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Decide(old.LiveScope(), id, "deploy-prod", true, "ann", ""); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("older build decided a deploy step: %v", err)
 	}
 	// Past the deadline, the older build's reaper leaves the step alone.
@@ -835,14 +835,14 @@ func TestOlderBuildLeavesDeployRunsAlone(t *testing.T) {
 	// Its own runs go on.
 	own := create(t, old, linear, Trigger{Event: "manual"})
 	for range 3 {
-		j, err := old.Lease(context.Background(), RunnerInfo{ID: "old-runner", Name: "old"}, 0)
+		j, err := old.Lease(context.Background(), RunnerInfo{Scope: testScope, ID: "old-runner", Name: "old"}, 0)
 		if err != nil || j == nil {
 			t.Fatalf("older build's lease: %v %v", j, err)
 		}
 		if j.RunID != own {
 			t.Fatalf("older build leased %s/%s", j.RunID, j.StepID)
 		}
-		if _, err := old.Start(j.LeaseID); err != nil {
+		if _, err := old.Start(old.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		ok(t, old, j, nil)

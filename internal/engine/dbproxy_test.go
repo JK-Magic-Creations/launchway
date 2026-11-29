@@ -18,7 +18,7 @@ func TestStoreRidesThroughRealConnectionLoss(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 
 	proxy.SetDelay(15 * time.Millisecond)
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 		t.Fatalf("a slow network must only slow it: %v", err)
 	}
 	proxy.SetDelay(0)
@@ -26,7 +26,7 @@ func TestStoreRidesThroughRealConnectionLoss(t *testing.T) {
 	proxy.SetDown(true)
 	time.AfterFunc(4*time.Second, func() { proxy.SetDown(false) })
 	start := time.Now()
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatalf("the command should have waited for the database: %v", err)
 	}

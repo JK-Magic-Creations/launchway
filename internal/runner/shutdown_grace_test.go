@@ -44,7 +44,7 @@ func stopStation(t *testing.T, grace time.Duration, sleep string) (engine.RunSta
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p, Trigger: engine.Trigger{Event: "manual"}, Source: engine.Source{Kind: "dir", Path: dir}})
+	run, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p, Trigger: engine.Trigger{Event: "manual"}, Source: engine.Source{Kind: "dir", Path: dir}})
 	if err != nil {
 		t.Fatal(err)
 	}

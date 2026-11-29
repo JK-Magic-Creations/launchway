@@ -74,12 +74,12 @@ func (r *answerRecorder) Flush() {
 // sends the offset of the batch; lines the server has are skipped, and a
 // batch that starts beyond what the server has is answered 409 with the
 // count it has, so that the runner sends from there.
-func (s *Server) appendLogs(w http.ResponseWriter, in leaseReq) {
+func (s *Server) appendLogs(w http.ResponseWriter, r *http.Request, in leaseReq) {
 	offset := -1
 	if in.Offset != nil {
 		offset = max(*in.Offset, 0)
 	}
-	err := s.Engine.AppendLogsAt(in.LeaseID, offset, in.Lines)
+	err := s.Engine.AppendLogsAt(s.baseScope(r), in.LeaseID, offset, in.Lines)
 	var gap *engine.LogGapError
 	if errors.As(err, &gap) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "received": gap.Have})

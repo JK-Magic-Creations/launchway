@@ -298,7 +298,7 @@ func TestAFlightAStartedByABotForMyCommitIsMineEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.eng.CreateRun(engine.NewRun{Project: "pay-api", Pipeline: p, Trigger: engine.Trigger{Event: "push", Branch: "main", Actor: "build-bot", Author: "otto@example.com"}, Source: engine.Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "pay-api", Pipeline: p, Trigger: engine.Trigger{Event: "push", Branch: "main", Actor: "build-bot", Author: "otto@example.com"}, Source: engine.Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}

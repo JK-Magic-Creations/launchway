@@ -8,43 +8,39 @@ import (
 // runs and leases (the Flight engine's tables, stage S2) read through it. They are the default Organization's until that
 // stage, and every join says so (o.base_id = scope0).
 //
-// On PostgreSQL the read ALWAYS runs in a transaction bound to the Organization (BEGIN, set_config, the reads, rolled back):
-// row-level security is installed one way by any server or command that opens the database with several Organizations on, and
-// it binds every role including the owner, so a server's own configuration says nothing about whether a read of the roster sees
-// rows without the setting. There is no switch on the mode here. One bound transaction can carry several reads of the same poll.
-func (e *Engine) rosterRead(fn func(r rosterReader) error) error {
-	err := e.rosterReadOnce(fn)
+// On PostgreSQL every statement of the read ALWAYS runs as one transaction bound to the Organization, sent as one batch
+// (BEGIN, the setting, the statement, COMMIT: one round trip each): row-level security is installed one way by any server or
+// command that opens the database with several Organizations on, and it binds every role including the owner, so a server's
+// own configuration says nothing about whether a read of the roster sees rows without the setting. There is no switch on the
+// mode here. Several reads of one poll are several such transactions, which under READ COMMITTED is what they always were.
+func (e *Engine) rosterRead(sc store.Scope, fn func(r rosterReader) error) error {
+	err := e.rosterReadOnce(sc, fn)
 	if err != nil && rosterErrorHook(e, err) {
-		err = e.rosterReadOnce(fn) // a test database that was given the columns just now (wall_fixture_test.go)
+		err = e.rosterReadOnce(sc, fn) // a test database that was given the columns just now (wall_fixture_test.go)
 	}
 	return err
 }
 
-func (e *Engine) rosterReadOnce(fn func(r rosterReader) error) error {
+func (e *Engine) rosterReadOnce(sc store.Scope, fn func(r rosterReader) error) error {
 	if !e.db.pg {
 		return fn(e.db)
 	}
-	tx, err := e.db.Begin()
-	if err != nil {
-		return err
+	if !sc.Valid() {
+		return store.ErrNotFound
 	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := e.bindTx(tx, e.scope0()); err != nil {
-		return err
-	}
-	return fn(tx)
+	return fn(e.readerFor(sc))
 }
 
 // rosterMetrics runs fn with the store's reader for the metrics that join the roster to the leases, inside the Organization's
 // own transaction (store.Env.Do).
-func (e *Engine) rosterMetrics(fn func(q *store.Q) error) error {
-	return e.wall.env.Do(e.scope0(), false, fn)
+func (e *Engine) rosterMetrics(sc store.Scope, fn func(q *store.Q) error) error {
+	return e.wall.env.Do(sc, false, fn)
 }
 
-// rosterJoin is the condition that names the default Organization's roster in a join with the roster; the argument it
-// binds comes first among the statement's.
-func (e *Engine) rosterJoin(alias string) (cond string, args []any) {
-	return alias + ".base_id = ? AND ", []any{string(e.scope0().ID())}
+// rosterJoin is the condition that names an Organization's roster in a join with the roster; the argument it binds comes first
+// among the statement's.
+func (e *Engine) rosterJoin(sc store.Scope, alias string) (cond string, args []any) {
+	return alias + ".base_id = ? AND ", []any{string(sc.ID())}
 }
 
 // targetObservers is who observes each deployment target (the roster names the Station): one read for all of them.

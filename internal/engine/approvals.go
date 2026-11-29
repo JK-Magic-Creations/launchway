@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
@@ -19,8 +20,8 @@ const MaxCommentLen = 2000
 // It fails with ErrConflict if the step is not waiting, including when its
 // deadline has passed: from then on only expiry decides, so a decision and
 // an expiry racing each other can never both happen.
-func (e *Engine) Decide(runID, stepID string, approve bool, actor, comment string) error {
-	_, err := e.DecideAs(runID, stepID, approve, Decider{Actor: actor}, comment)
+func (e *Engine) Decide(sc store.Scope, runID, stepID string, approve bool, actor, comment string) error {
+	_, err := e.DecideAs(sc, runID, stepID, approve, Decider{Actor: actor}, comment)
 	return err
 }
 
@@ -58,7 +59,10 @@ func (c *cmd) markVerifyByPerson(stepID string, def *pipeline.Step, approve bool
 // once, because the ending is an event and two servers cannot both append
 // the same run_seq. The loser retries, finds the step no longer waiting, and
 // stops.
-func (e *Engine) expireWaits() {
+func (e *Engine) expireWaits() { e.eachFlightScope(e.expireWaitsIn) }
+
+// expireWaitsIn is expireWaits for the Flights of one Organization.
+func (e *Engine) expireWaitsIn(sc store.Scope) {
 	e.openHolds() // Launches held by a window or a freeze whose hold is over
 	now := e.now().UnixMilli()
 	q, args := `SELECT run_id, step_id FROM steps WHERE status = ? AND deadline <= ?`, []any{StepWaitingS, now}
@@ -91,7 +95,7 @@ func (e *Engine) expireWaits() {
 	}
 	rows.Close()
 	for _, d := range found {
-		err := e.withRun(d.runID, func(c *cmd) error {
+		err := e.withRun(sc, d.runID, func(c *cmd) error {
 			s := c.st.Steps[d.stepID]
 			def := c.st.Pipeline.Step(d.stepID)
 			if s == nil || def == nil || s.Deadline == 0 || c.now < s.Deadline {

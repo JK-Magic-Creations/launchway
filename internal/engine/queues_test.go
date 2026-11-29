@@ -23,7 +23,7 @@ const prPipeline = "pipeline: demo\non: { pull_request: {}, push: { branches: [m
 
 func prRun(t *testing.T, e *Engine, n int, automation bool) *RunSummary {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, prPipeline), Automation: automation, Source: Source{Kind: "dir", Path: "/tmp"},
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, prPipeline), Automation: automation, Source: Source{Kind: "dir", Path: "/tmp"},
 		Trigger: Trigger{Event: "pull_request", Ref: fmt.Sprintf("refs/pull/%d/head", n), PullRequest: n}})
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func prRun(t *testing.T, e *Engine, n int, automation bool) *RunSummary {
 
 func pushRun(t *testing.T, e *Engine, protected bool) *RunSummary {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, prPipeline), Protected: protected, Source: Source{Kind: "dir", Path: "/tmp"},
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, prPipeline), Protected: protected, Source: Source{Kind: "dir", Path: "/tmp"},
 		Trigger: Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main"}})
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestPullRequestRunsSupersedeByDefault(t *testing.T) {
 	}
 	off := strings.Replace(prPipeline, "pipeline: demo\n", "pipeline: demo\nsupersede: false\n", 1)
 	mk := func() *RunSummary {
-		r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, off), Source: Source{Kind: "dir", Path: "/tmp"},
+		r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, off), Source: Source{Kind: "dir", Path: "/tmp"},
 			Trigger: Trigger{Event: "pull_request", Ref: "refs/pull/9/head", PullRequest: 9}})
 		if err != nil {
 			t.Fatal(err)
@@ -154,7 +154,7 @@ func TestHeldRunsGoByPriorityAndOperatorActions(t *testing.T) {
 	if !names[QueueRunNext] || !names[QueueHold] || names[QueueRelease] {
 		t.Fatalf("actions %+v", d.Actions)
 	}
-	if err := e.QueueAction(pr.ID, QueueHold, "ada"); err != nil {
+	if err := e.QueueAction(e.LiveScope(), pr.ID, QueueHold, "ada"); err != nil {
 		t.Fatal(err)
 	}
 	q, _ := e.Queue("")
@@ -166,13 +166,13 @@ func TestHeldRunsGoByPriorityAndOperatorActions(t *testing.T) {
 	if d, _ := e.GetRun(pr.ID); !d.Queue.Held {
 		t.Fatal("a run held by a person went by itself")
 	}
-	if err := e.QueueAction(pr.ID, QueueRelease, "ada"); err != nil {
+	if err := e.QueueAction(e.LiveScope(), pr.ID, QueueRelease, "ada"); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := e.GetRun(pr.ID); d.Queue.Held {
 		t.Fatal("released, with room free, it should go")
 	}
-	if err := e.QueueAction(running.ID, QueueHold, "ada"); err == nil || !strings.Contains(err.Error(), "not waiting in a queue") {
+	if err := e.QueueAction(e.LiveScope(), running.ID, QueueHold, "ada"); err == nil || !strings.Contains(err.Error(), "not waiting in a queue") {
 		t.Fatalf("holding a run that is not waiting: %v", err)
 	}
 }
@@ -192,7 +192,7 @@ func TestQueueOrderPutsPushBeforePullRequestAndBumpFirst(t *testing.T) {
 	if fmt.Sprint(order) != fmt.Sprint([]int{push2.Number, pr2.Number, pr3.Number}) {
 		t.Fatalf("order %v", order)
 	}
-	if err := e.QueueAction(pr3.ID, QueueRunNext, "ada"); err != nil {
+	if err := e.QueueAction(e.LiveScope(), pr3.ID, QueueRunNext, "ada"); err != nil {
 		t.Fatal(err)
 	}
 	q, _ = e.Queue("")

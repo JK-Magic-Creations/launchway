@@ -109,7 +109,7 @@ func (e *Engine) expireCaches(sc store.Scope, now int64) error {
 			{old, fmt.Sprintf("older than the maximum age of %d days", int(lim.maxAge/(24*time.Hour)))},
 		} {
 			for _, id := range x.ids {
-				err := e.artifactTx(func(tx *txx, now int64) error {
+				err := e.artifactTxFor(sc, func(tx *txx, now int64) error {
 					ct, err := e.cachesIn(tx, sc)
 					if err != nil {
 						return err
@@ -148,7 +148,7 @@ func (e *Engine) failStaleCacheUploads(sc store.Scope, now int64) error {
 		if err != nil {
 			continue
 		}
-		if err := e.artifactTx(func(tx *txx, now int64) error {
+		if err := e.artifactTxFor(sc, func(tx *txx, now int64) error {
 			ct, err := e.cachesIn(tx, sc)
 			if err != nil {
 				return err
@@ -202,7 +202,7 @@ func (e *Engine) trimCaches(sc store.Scope) error {
 		if u.Bytes <= lim.maxProject {
 			continue
 		}
-		err = e.artifactTx(func(tx *txx, now int64) error {
+		err = e.artifactTxFor(sc, func(tx *txx, now int64) error {
 			ct, err := e.cachesIn(tx, sc)
 			if err != nil {
 				return err
@@ -252,7 +252,7 @@ func (e *Engine) removeCacheBytes(ctx context.Context, sc store.Scope, blobs blo
 			continue // a download of its bytes is in progress; they go once it is over and the grace has passed
 		}
 		var claimed bool
-		err := e.artifactTx(func(tx *txx, now int64) error {
+		err := e.artifactTxFor(sc, func(tx *txx, now int64) error {
 			ct, err := e.cachesIn(tx, sc)
 			if err != nil {
 				return err
@@ -274,7 +274,7 @@ func (e *Engine) removeCacheBytes(ctx context.Context, sc store.Scope, blobs blo
 		if err := blobs.Delete(ctx, c.Key); err != nil && !errors.Is(err, blobstore.ErrNotFound) {
 			return fmt.Errorf("deleting the bytes of cache entry %s: %w", c.ID, err)
 		}
-		err = e.artifactTx(func(tx *txx, now int64) error {
+		err = e.artifactTxFor(sc, func(tx *txx, now int64) error {
 			ct, err := e.cachesIn(tx, sc)
 			if err != nil {
 				return err

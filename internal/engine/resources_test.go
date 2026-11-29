@@ -198,7 +198,7 @@ func TestARunAskingForMoreThanTheInstallationAllowsIsRefusedBeforeItStarts(t *te
 		t.Fatal(err)
 	}
 	p := parse(t, "pipeline: p\nsteps:\n  build:\n    image: x\n    run: a\n    resources: { memory: 12Gi }\n  ok: { image: x, run: b, resources: { memory: 8Gi, cpu: 8 } }\n")
-	_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+	_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 	var ps pipeline.Problems
 	if !errors.As(err, &ps) || len(ps) != 1 {
 		t.Fatalf("want one problem, got %v", err)
@@ -217,7 +217,7 @@ func TestARunAskingForMoreThanTheInstallationAllowsIsRefusedBeforeItStarts(t *te
 	}
 	// A container's own memory is held to the same limit.
 	p = parse(t, "pipeline: p\ncontainers:\n  big: { image: x, memory: 16Gi }\nsteps:\n  a: { container: big, run: a }\n")
-	_, err = e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+	_, err = e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if !errors.As(err, &ps) || !strings.Contains(ps[0].Message, "container big asks for memory 16Gi") {
 		t.Fatalf("%v", err)
 	}
@@ -296,7 +296,7 @@ func TestABuildWithoutStepResourcesSizesNothing(t *testing.T) {
 	if c := firstContainer(t, take(t, e)); c.Memory != "" || c.Threads != 0 {
 		t.Fatalf("%+v", c)
 	}
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\nsteps:\n  a: { image: x, run: a, resources: { memory: 1Gi } }\n"),
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\nsteps:\n  a: { image: x, run: a, resources: { memory: 1Gi } }\n"),
 		Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err == nil || !strings.Contains(err.Error(), "does not know step resources") {
 		t.Fatalf("%v", err)
 	}

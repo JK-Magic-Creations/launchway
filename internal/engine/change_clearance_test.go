@@ -25,7 +25,7 @@ func addPeople(t *testing.T, e *Engine, names ...string) {
 // createBy is createShop for a person: ann pushed it and started it.
 func createBy(t *testing.T, e *Engine, number int, actor string) string {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, shopPipeline), Source: gitSource,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, shopPipeline), Source: gitSource,
 		Trigger: Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("a", 39) + string(rune('0'+number)), Actor: actor, Author: actor, Message: "Round the totals"}})
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestMediumRiskWaitsForAClearance(t *testing.T) {
 	want(t, statuses(t, e, id), "deploy-prod", "waiting")
 
 	// It is decided through the same call as any approval.
-	d0, err := e.DecideAs(id, "deploy-prod", true, Decider{Actor: "bob"}, "Looks right")
+	d0, err := e.DecideAs(e.LiveScope(), id, "deploy-prod", true, Decider{Actor: "bob"}, "Looks right")
 	if err != nil || !d0.Done || len(d0.Approvals) != 1 || d0.Approvals[0].Actor != "bob" {
 		t.Fatalf("decision: %+v, %v", d0, err)
 	}

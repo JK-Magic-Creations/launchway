@@ -31,8 +31,8 @@ func TestTheLeaseJoinUsesTheDefaultOrganizationsRosterRowOfAHoldersID(t *testing
 	}
 	candidates := func() int {
 		var n int
-		err := e.rosterRead(func(rd rosterReader) error {
-			c, err := e.leaseCandidates(rd, RunnerInfo{ID: "other", Pool: DefaultPool}, clk.Now(), false, "", nil)
+		err := e.rosterRead(e.LiveScope(), func(rd rosterReader) error {
+			c, err := e.leaseCandidates(rd, RunnerInfo{Scope: testScope, ID: "other", Pool: DefaultPool}, clk.Now(), false, "", nil)
 			n = len(c)
 			return err
 		})
@@ -96,7 +96,7 @@ func TestTheLeaseQueryJoinUsesTheRostersKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	spy := &spyReader{tx: tx, t: t}
-	_, err = e.leaseCandidates(spy, RunnerInfo{ID: "r", Pool: DefaultPool}, time.Now(), false, "", nil)
+	_, err = e.leaseCandidates(spy, RunnerInfo{Scope: testScope, ID: "r", Pool: DefaultPool}, time.Now(), false, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

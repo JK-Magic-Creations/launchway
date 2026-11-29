@@ -33,7 +33,7 @@ steps:
     run: echo $LAUNCHWAY_NEEDS_IMAGE_DIGEST
 `
 
-var imageRunner = RunnerInfo{ID: "runner-images", Name: "builder", Features: FeatureArtifacts + " " + FeatureImages}
+var imageRunner = RunnerInfo{Scope: testScope, ID: "runner-images", Name: "builder", Features: FeatureArtifacts + " " + FeatureImages}
 
 const testDigest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 
@@ -46,7 +46,7 @@ func takeAs(t *testing.T, e *Engine, r RunnerInfo) *Job {
 	if j == nil {
 		t.Fatal("expected a queued step, found none")
 	}
-	if _, err := e.Start(j.LeaseID); err != nil {
+	if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	return j
@@ -89,7 +89,7 @@ func TestImageStepRunsAndIsRecorded(t *testing.T) {
 	}
 	zero := 0
 	// The runner's own outputs are not taken: the image's are.
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"digest": "forged"}, Image: record()}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"digest": "forged"}, Image: record()}); err != nil {
 		t.Fatal(err)
 	}
 	smoke := takeAs(t, e, imageRunner)
@@ -148,7 +148,7 @@ func TestImageStepNeverPushesForPullRequestsOrDrafts(t *testing.T) {
 		zero := 0
 		rec := record()
 		rec.Pushed, rec.Image, rec.Signed = false, "", false
-		if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Image: rec}); err != nil {
+		if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Image: rec}); err != nil {
 			t.Fatal(err)
 		}
 		ok(t, e, takeAs(t, e, imageRunner), nil)
@@ -206,7 +206,7 @@ func TestImageRecordIsCleaned(t *testing.T) {
 	rec.Pushed, rec.Image, rec.NotPushed = false, "", "the vulnerability scan failed the step"
 	rec.Scan.Failed = true
 	one := 1
-	if err := e.Finish(j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "the scan found 1 vulnerability", Image: rec}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "the scan found 1 vulnerability", Image: rec}); err != nil {
 		t.Fatal(err)
 	}
 	imgs, _ := e.RunImages(id)
@@ -251,11 +251,11 @@ func TestOlderBuildLeavesImageRunsAlone(t *testing.T) {
 		if !d.NeedsNewerServer {
 			t.Fatalf("older build's view of %s: %v", id, d.NotUnderstood)
 		}
-		if err := old.Cancel(id, "x"); !errors.Is(err, ErrNeedsNewer) {
+		if err := old.Cancel(old.LiveScope(), id, "x"); !errors.Is(err, ErrNeedsNewer) {
 			t.Fatalf("older build cancelled %s: %v", id, err)
 		}
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, imagePipeline), Trigger: Trigger{Event: "manual"},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, imagePipeline), Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("older build made a run with an image step: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestDeployPinsTheImageByDigest(t *testing.T) {
 	ok(t, e, takeAs(t, e, imageRunner), map[string]string{"version": "1"})
 	j := takeAs(t, e, imageRunner)
 	zero := 0
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Image: record()}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Image: record()}); err != nil {
 		t.Fatal(err)
 	}
 	d := leaseDeploy(t, e, deployer)
@@ -358,7 +358,7 @@ func TestImageJobPullCredentials(t *testing.T) {
 			t.Fatalf("%s: %s %+v", c.name, j.RunID, j.ImageBuild)
 		}
 		zero := 0
-		if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Image: record()}); err != nil {
+		if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Image: record()}); err != nil {
 			t.Fatal(err)
 		}
 		ok(t, e, takeAs(t, e, imageRunner), nil)

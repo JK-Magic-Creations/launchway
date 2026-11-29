@@ -24,7 +24,7 @@ func TestPolicyBlockedDeployStartsNoVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { e.Close() })
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, verifiedCanary), Trigger: Trigger{Event: "manual", Actor: "dana"}, Source: gitSource})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, verifiedCanary), Trigger: Trigger{Event: "manual", Actor: "dana"}, Source: gitSource})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestVerificationRollbackIsNotJudged(t *testing.T) {
 	if ack := report(t, e, clk, j, 2, 0.044, 0.003); !ack.Final || ack.Verdict.Outcome != "failed" {
 		t.Fatalf("verdict: %+v", ack.Verdict)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	if c := takeCommand(t, e); c.Action != "abort" {

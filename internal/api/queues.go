@@ -69,7 +69,7 @@ func (s *Server) changeQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, in.Action, "")
-	if err := s.Engine.QueueAction(r.PathValue("id"), in.Action, identityFrom(r).User); err != nil {
+	if err := s.Engine.QueueAction(s.baseScope(r), r.PathValue("id"), in.Action, identityFrom(r).User); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -155,7 +155,7 @@ func (s *Server) trustRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, "run with secrets", clip(in.Comment, 200))
-	if err := s.Engine.TrustRun(r.PathValue("id"), identityFrom(r).User, in.Comment); err != nil {
+	if err := s.Engine.TrustRun(s.baseScope(r), r.PathValue("id"), identityFrom(r).User, in.Comment); err != nil {
 		s.fail(w, err)
 		return
 	}

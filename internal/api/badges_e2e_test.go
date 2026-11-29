@@ -52,7 +52,7 @@ func TestBadgesShowOnlyStatusAndOnlyWhenSwitchedOn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run, err := e.eng.CreateRun(engine.NewRun{Project: "pay-ship", Pipeline: p, Trigger: engine.Trigger{Event: "push", Branch: branch, Ref: "refs/heads/" + branch, Actor: "ada-secret", Message: "a secret commit message"}, Source: engine.Source{Kind: "dir", Path: "/tmp"}})
+		run, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "pay-ship", Pipeline: p, Trigger: engine.Trigger{Event: "push", Branch: branch, Ref: "refs/heads/" + branch, Actor: "ada-secret", Message: "a secret commit message"}, Source: engine.Source{Kind: "dir", Path: "/tmp"}})
 		if err != nil {
 			t.Fatal(err)
 		}

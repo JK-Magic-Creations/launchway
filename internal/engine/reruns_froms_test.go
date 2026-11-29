@@ -45,7 +45,7 @@ func TestRerunFailedCoversTwoBranches(t *testing.T) {
 		!reflect.DeepEqual(plan.Run, []string{"a1", "a2", "b1", "b2", "join"}) || !reflect.DeepEqual(plan.Reuse, []string{"setup"}) {
 		t.Fatalf("%+v", plan)
 	}
-	re, err := e.Rerun(RerunRequest{Run: id, Failed: true, Actor: "ann"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, Failed: true, Actor: "ann"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestRerunFromSeveralSteps(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	// Naming the same step twice, in two ways, is one step.
-	re, err := e.Rerun(RerunRequest{Run: id, From: "a1", Froms: []string{"a1", "b1"}, Actor: "ann"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "a1", Froms: []string{"a1", "b1"}, Actor: "ann"})
 	if err != nil || !reflect.DeepEqual(re.RerunFroms, []string{"a1", "b1"}) {
 		t.Fatalf("%+v %v", re, err)
 	}
@@ -103,7 +103,7 @@ func TestRerunFromOneStepIsUnchanged(t *testing.T) {
 	id := create(t, e, linear, Trigger{Event: "manual"})
 	ok(t, e, take(t, e), nil)
 	fail(t, e, take(t, e))
-	re, err := e.Rerun(RerunRequest{Run: id, From: "b", Actor: "ann"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "b", Actor: "ann"})
 	if err != nil || re.RerunFrom != "b" || re.RerunFroms != nil || re.MinSchema >= schemaFlow {
 		t.Fatalf("%+v %v", re, err)
 	}
@@ -113,7 +113,7 @@ func TestRerunFromOneStepIsUnchanged(t *testing.T) {
 	ok(t, e, take(t, e), nil)
 	ok(t, e, take(t, e), nil)
 	fail(t, e, take(t, e))
-	re, err = e.Rerun(RerunRequest{Run: id2, Failed: true, Actor: "ann"})
+	re, err = e.Rerun(e.LiveScope(), RerunRequest{Run: id2, Failed: true, Actor: "ann"})
 	if err != nil || re.RerunFrom != "c" || re.RerunFroms != nil || re.MinSchema >= schemaFlow {
 		t.Fatalf("%+v %v", re, err)
 	}
@@ -142,10 +142,10 @@ steps:
 		j1, j2 = j2, j1
 	}
 	fail(t, e, j1)
-	if err := e.Cancel(id, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Finish(j2.LeaseID, Result{Outcome: "canceled"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j2.LeaseID, Result{Outcome: "canceled"}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "canceled", "lint", "failed", "a", "canceled", "b", "canceled")
@@ -179,7 +179,7 @@ func TestOlderServerLeavesAMultiStepRerunAlone(t *testing.T) {
 	clk, addr := newClock(), testdb.New(t)
 	cur := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 	id := failBoth(t, cur)
-	re, err := cur.Rerun(RerunRequest{Run: id, Failed: true, Actor: "ann"})
+	re, err := cur.Rerun(cur.LiveScope(), RerunRequest{Run: id, Failed: true, Actor: "ann"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,13 +187,13 @@ func TestOlderServerLeavesAMultiStepRerunAlone(t *testing.T) {
 	old := mustOpenAs(t, addr, clk, schemaResources, &syncBuffer{})
 	before := countEvents(t, old, re.ID, StepQueued, RunCancelRequested, StepSkipped)
 	none(t, old)
-	if err := old.Cancel(re.ID, "ann"); err == nil {
+	if err := old.Cancel(old.LiveScope(), re.ID, "ann"); err == nil {
 		t.Fatal("an older server changed a run it does not understand")
 	}
 	if got := countEvents(t, old, re.ID, StepQueued, RunCancelRequested, StepSkipped); got != before {
 		t.Fatalf("events changed: %d -> %d", before, got)
 	}
-	if _, err := old.Rerun(RerunRequest{Run: re.ID, From: "a1"}); err == nil {
+	if _, err := old.Rerun(old.LiveScope(), RerunRequest{Run: re.ID, From: "a1"}); err == nil {
 		t.Fatal("an older server re-ran a run it does not understand")
 	}
 }

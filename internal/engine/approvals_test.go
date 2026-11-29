@@ -79,7 +79,7 @@ func TestApprovalApproved(t *testing.T) {
 	}
 
 	clk.Add(time.Minute)
-	if err := e.Decide(id, "approve", true, "sam", "  looks good "); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", "  looks good "); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "running", "approve", "succeeded", "deploy", "queued")
@@ -102,13 +102,13 @@ func TestApprovalApproved(t *testing.T) {
 	}
 
 	// Deciding again, or deciding something that is not an approval, is a conflict.
-	if err := e.Decide(id, "approve", false, "dana", ""); !errors.Is(err, ErrConflict) {
+	if err := e.Decide(e.LiveScope(), id, "approve", false, "dana", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second decision: %v", err)
 	}
-	if err := e.Decide(id, "build", true, "sam", ""); !errors.Is(err, ErrConflict) {
+	if err := e.Decide(e.LiveScope(), id, "build", true, "sam", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("approving a plain step: %v", err)
 	}
-	if err := e.Decide(id, "nope", true, "sam", ""); !errors.Is(err, ErrNotFound) {
+	if err := e.Decide(e.LiveScope(), id, "nope", true, "sam", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("approving a missing step: %v", err)
 	}
 	ok(t, e, take(t, e), nil)
@@ -118,7 +118,7 @@ func TestApprovalApproved(t *testing.T) {
 func TestApprovalRejectedThenResumed(t *testing.T) {
 	e, clk := newEngine(t)
 	id := toApproval(t, e)
-	if err := e.Decide(id, "approve", false, "dana", "not today"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", false, "dana", "not today"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "failed", "approve", "failed", "deploy", "skipped")
@@ -140,7 +140,7 @@ func TestApprovalRejectedThenResumed(t *testing.T) {
 	if s.Attempt != 2 || s.Deadline != clk.Now().Add(24*time.Hour).UnixMilli() || s.DecidedBy != "" || s.Comment != "" || s.Error != "" {
 		t.Fatalf("after resume %+v", s)
 	}
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, e, take(t, e), nil)
@@ -160,7 +160,7 @@ func TestApprovalExpires(t *testing.T) {
 	clk.Add(time.Second)
 	// Once the deadline has passed only expiry decides, even before a
 	// reaper has got round to it.
-	if err := e.Decide(id, "approve", true, "sam", ""); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "nobody decided within 24h") {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "nobody decided within 24h") {
 		t.Fatalf("deciding after the deadline: %v", err)
 	}
 	e.expireWaits()
@@ -178,12 +178,12 @@ func TestApprovalExpires(t *testing.T) {
 func TestCancelWhileWaiting(t *testing.T) {
 	e, _ := newEngine(t)
 	id := toApproval(t, e)
-	if err := e.Cancel(id, "dana"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "dana"); err != nil {
 		t.Fatal(err)
 	}
 	// Nothing is running, so the run is canceled at once.
 	want(t, statuses(t, e, id), "run", "canceled", "approve", "canceled", "deploy", "canceled")
-	if err := e.Decide(id, "approve", true, "sam", ""); !errors.Is(err, ErrConflict) {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("deciding a canceled approval: %v", err)
 	}
 	if err := e.Resume(id, "dana"); err != nil {
@@ -224,7 +224,7 @@ steps:
 	if len(runs) != 1 || runs[0].Status.Terminal() || runs[0].FinishedAt != 0 || len(runs[0].Waiting) != 1 || runs[0].Waiting[0] != "ok" {
 		t.Fatalf("runs %+v", runs[0])
 	}
-	if err := e.Decide(id, "ok", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "ok", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "succeeded")
@@ -239,19 +239,19 @@ func TestSelfApproval(t *testing.T) {
 	}
 	defer e.Close()
 	id := toApproval(t, e) // started by dana
-	err = e.Decide(id, "approve", true, "dana", "")
+	err = e.Decide(e.LiveScope(), id, "approve", true, "dana", "")
 	if !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "dana started this run, so someone else must approve it") {
 		t.Fatalf("self-approval: %v", err)
 	}
 	want(t, statuses(t, e, id), "approve", "waiting")
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatalf("someone else approving: %v", err)
 	}
 	ok(t, e, take(t, e), nil) // deploy
 
 	// Rejecting your own run is always allowed.
 	id = toApproval(t, e)
-	if err := e.Decide(id, "approve", false, "dana", "changed my mind"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", false, "dana", "changed my mind"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "approve", "failed")
@@ -259,10 +259,10 @@ func TestSelfApproval(t *testing.T) {
 	// By default, self-approval is allowed: there is no sign-in yet.
 	d, _ := newEngine(t)
 	id = toApproval(t, d)
-	if err := d.Decide(id, "approve", true, "dana", ""); err != nil {
+	if err := d.Decide(d.LiveScope(), id, "approve", true, "dana", ""); err != nil {
 		t.Fatalf("self-approval by default: %v", err)
 	}
-	if err := d.Decide(id, "approve", true, " ", ""); !errors.Is(err, ErrInvalid) {
+	if err := d.Decide(d.LiveScope(), id, "approve", true, " ", ""); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("no actor: %v", err)
 	}
 }
@@ -304,7 +304,7 @@ steps:
 		t.Fatalf("approval %+v", a)
 	}
 
-	if err := e.Decide(second, "one", false, "dana", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), second, "one", false, "dana", ""); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := e.Approvals(); len(list) != 2 || list[0].StepID != "two" {
@@ -319,8 +319,8 @@ func TestConcurrentDecisionsHaveOneOutcome(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		id := create(t, a, lone, Trigger{Actor: "dana"})
 		errs := make(chan error, 2)
-		go func() { errs <- a.Decide(id, "ok", true, "sam", "") }()
-		go func() { errs <- b.Decide(id, "ok", false, "dana", "") }()
+		go func() { errs <- a.Decide(a.LiveScope(), id, "ok", true, "sam", "") }()
+		go func() { errs <- b.Decide(b.LiveScope(), id, "ok", false, "dana", "") }()
 		e1, e2 := <-errs, <-errs
 		if (e1 == nil) == (e2 == nil) {
 			t.Fatalf("want exactly one decision to succeed: %v, %v", e1, e2)
@@ -350,7 +350,7 @@ func TestExpiryHappensOnce(t *testing.T) {
 		go func() {
 			defer func() { done <- struct{}{} }()
 			e.expireWaits()
-			errs[i] = e.Decide(racing, "ok", i%2 == 0, "sam", "")
+			errs[i] = e.Decide(e.LiveScope(), racing, "ok", i%2 == 0, "sam", "")
 		}()
 	}
 	for range errs {
@@ -378,7 +378,7 @@ func TestDecisionReachesOtherServer(t *testing.T) {
 	id := create(t, a, lone, Trigger{Actor: "dana"})
 	ch, stop := b.Hub().Subscribe(nil)
 	defer stop()
-	if err := a.Decide(id, "ok", true, "sam", "go"); err != nil {
+	if err := a.Decide(a.LiveScope(), id, "ok", true, "sam", "go"); err != nil {
 		t.Fatal(err)
 	}
 	var sawStep, sawRun bool

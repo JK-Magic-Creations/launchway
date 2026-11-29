@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 	"log/slog"
 	"net/url"
 	"sort"
@@ -627,7 +628,7 @@ func appRole(t *testing.T, e *Engine, addr string) *sql.DB {
 		_, _ = e.db.Exec(`DROP ROLE IF EXISTS ` + role)
 	})
 	u.User = url.UserPassword(role, "wall")
-	db, err := sql.Open("pgx", u.String())
+	db, err := pgpipe.Open(u.String()) // as the server's own pool is: it carries a transaction's Organization with its first statement
 	if err != nil {
 		t.Fatal(err)
 	}

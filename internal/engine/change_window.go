@@ -77,15 +77,15 @@ func (c *cmd) holdChange(id string, ch *store.Change, env Environment, hold *Cha
 	}
 	ch.State, ch.Receipt = store.ChangeScheduled, false
 	c.emit(DeployWaitingChange, Payload{Step: id, Requires: schemaChangeClearance, Deploy: &DeployEvent{Environment: env.Name, Service: ch.Service, Change: ch.ID}})
-	tx, cs, sc := c.storeTx(), c.e.Changes(), c.e.scope0()
+	tx, cs := c.storeTx(), c.e.Changes()
 	var err error
 	if exists {
-		err = cs.SetStateIn(sc, tx, ch.ID, store.ChangeScheduled, c.now, store.ChangeImplementing, store.ChangeScheduled)
+		err = cs.SetStateIn(tx, ch.ID, store.ChangeScheduled, c.now, store.ChangeImplementing, store.ChangeScheduled)
 	} else {
-		_, err = cs.InsertIn(sc, tx, *ch)
+		_, err = cs.InsertIn(tx, *ch)
 	}
 	if err == nil {
-		err = cs.AddEventIn(sc, tx, ch.ID, store.ChangeEvent{At: c.now, Kind: "held", Actor: ch.Starter, Detail: hold.Why})
+		err = cs.AddEventIn(tx, ch.ID, store.ChangeEvent{At: c.now, Kind: "held", Actor: ch.Starter, Detail: hold.Why})
 	}
 	if err != nil {
 		c.dbFail(err)

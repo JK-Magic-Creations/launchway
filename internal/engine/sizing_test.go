@@ -40,7 +40,7 @@ func runOnce(t *testing.T, e *Engine, src string, peak int64) *Job {
 	t.Helper()
 	create(t, e, src, Trigger{Event: "push", Branch: "main"})
 	j := take(t, e)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: true, Method: "cgroup2", MemoryPeak: peak, ReservedMemory: 6 << 30}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: true, Method: "cgroup2", MemoryPeak: peak, ReservedMemory: 6 << 30}}); err != nil {
 		t.Fatal(err)
 	}
 	return j
@@ -75,7 +75,7 @@ func TestStepMemoryIsLearnedFromEarlierRuns(t *testing.T) {
 	if u := d.StepList[0].Usage; u == nil || u.Sizing != SizingLearned || u.SizingRuns != 3 || u.SizingText != "learned from 3 runs" {
 		t.Fatalf("the run page must say where the numbers came from while the step runs: %+v", u)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: true, MemoryPeak: 5 << 30, ReservedMemory: 6400 << 20}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: true, MemoryPeak: 5 << 30, ReservedMemory: 6400 << 20}}); err != nil {
 		t.Fatal(err)
 	}
 	d, _ = e.GetRun(id)
@@ -120,7 +120,7 @@ func TestMemoryKillRaisesOnceAndSaysSo(t *testing.T) {
 		return Result{Outcome: "failed", ExitCode: &ec, Error: "the step was killed because it used more memory than its limit",
 			Usage: &StepUsage{Measured: true, MemoryPeak: had, ReservedMemory: had}}
 	}
-	if err := e.Finish(j.LeaseID, kill(j, 6<<30)); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, kill(j, 6<<30)); err != nil {
 		t.Fatal(err)
 	}
 	j2 := take(t, e)
@@ -130,7 +130,7 @@ func TestMemoryKillRaisesOnceAndSaysSo(t *testing.T) {
 	if j2.Sizing.Text == "" {
 		t.Fatal("the log line is empty")
 	}
-	if err := e.Finish(j2.LeaseID, kill(j2, 12<<30)); err != nil {
+	if err := e.Finish(e.LiveScope(), j2.LeaseID, kill(j2, 12<<30)); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := e.GetRun(id)
@@ -140,7 +140,7 @@ func TestMemoryKillRaisesOnceAndSaysSo(t *testing.T) {
 	// A step with its own memory is not retried for memory.
 	id = create(t, e, "pipeline: demo\nsteps:\n  a: {image: x, run: y, resources: {memory: 1Gi}}\n", Trigger{Event: "push", Branch: "main"})
 	j = take(t, e)
-	if err := e.Finish(j.LeaseID, kill(j, 1<<30)); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, kill(j, 1<<30)); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := e.GetRun(id); d.Status != "failed" {
@@ -160,7 +160,7 @@ func TestJobCarriesTheServicesAStepLists(t *testing.T) {
 		if j.ScopedServices != want.scoped || len(j.Services) != len(want.list) {
 			t.Fatalf("%s: scoped %v services %v", j.StepID, j.ScopedServices, j.Services)
 		}
-		if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+		if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -134,7 +134,7 @@ func TestOlderServerLeavesFetchFromLoopRunsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: bound, Trigger: Trigger{Event: "manual"},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: bound, Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/tmp"}}); err == nil || !strings.Contains(err.Error(), "schema 27") {
 		t.Fatalf("%v", err)
 	}

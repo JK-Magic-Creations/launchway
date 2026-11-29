@@ -62,7 +62,7 @@ flowchart TD
 | `deployed_images` | mapping | before deploying | every image the deployment writes is pinned by digest, built by this Flight, signed and scanned, as asked |
 | `approvals` | mapping | before deploying | at least `min` people other than the person who started the Flight approved an approval step before the deploy step |
 | `allowed_failures` | mapping | before deploying | at most `max` (none by default) of the steps before the deploy step failed and were allowed to (`on_failure: continue`) |
-| `refs` | mapping | before deploying | the Flight is of a branch or tag that matches the patterns |
+| `refs` | mapping | before deploying | the Flight is of a branch or tag that matches the patterns, and, when asked, was started by one of the listed events |
 | `image_push` | mapping | before an image push | an image step that pushes scans with `mode: enforce`, signs, makes an SBOM and provenance, and pushes only to allowed artifacts (registries), as asked |
 <!-- rule-catalogue:end -->
 
@@ -264,12 +264,13 @@ policies:
 
 ### Refs
 
-`refs` limits deployments to runs of some branches or tags. Give `branches`, `tags` or both. A pull-request or draft run is of neither, so it fails.
+`refs` limits deployments to Flights of some branches or tags, and to Flights that some events started. Give `branches`, `tags`, `events`, or a mix. The Flight passes when it is of a branch or tag that matches (if you list any) and its event is one of the listed events (if you list any). A pull-request or draft Flight is of neither branch nor tag, so it fails a rule that lists branches or tags.
 
 | Option | Type | Default | Values |
 |---|---|---|---|
 | `branches` | list of patterns | none | branch names such as `main` or `release/*` |
 | `tags` | list of patterns | none | tag names such as `v*` |
+| `events` | list of names | any | `push`, `manual`, `draft`, `pull_request`, `schedule` or `webhook`; any other name is refused when the file is read |
 
 ```yaml
 policies:
@@ -278,6 +279,35 @@ policies:
     rules:
       refs: { branches: [main], tags: ["v*"] }
 ```
+
+#### Only a push to main may launch to an Environment
+
+A policy's `scope` cannot say this. `scope.events` only chooses which Flights the policy governs: a manual Flight is outside a policy scoped to `push`, so the policy would not judge it at all and it would go ahead. The `events` option of `refs` is a rule: a Flight it does not name is refused.
+
+```yaml
+policies:
+  - name: only-main-pushes-reach-prod
+    mode: enforce
+    scope: { environments: [shop-prod] }
+    rules:
+      refs: { branches: [main], events: [push] }
+```
+
+The pipeline file cannot change this. It is judged on the server, before the Launch is queued, with the event that started the Flight:
+
+| Flight | Event |
+|---|---|
+| a push to a branch, or a push of a tag | `push` |
+| a pull request | `pull_request` (its deploy steps are refused before any policy is judged) |
+| a draft (unsaved pipeline text) | `draft` (likewise) |
+| started by hand, from the web interface, the command line or the API | `manual` |
+| started by a schedule | `schedule` |
+| started by a webhook trigger | `webhook` |
+| started by a trigger on another Flight's or Launch's result, or by a replay of an event | `manual` |
+| a re-run | the event of the Flight it repeats |
+| a rollback or restore | `rollback`: these are never judged by the rules that judge a Launch, and the `events` option does not change that |
+
+To allow a tag push as well, list the tag pattern: `refs: { branches: [main], tags: ["v*"], events: [push] }`.
 
 ### Image push
 

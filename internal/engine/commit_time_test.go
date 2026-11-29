@@ -75,7 +75,7 @@ func TestNoCommitTimeWithoutCommit(t *testing.T) {
 // commit time, naming the step, instead of building with an empty value.
 func TestCommitTimeRequiredWhenUsed(t *testing.T) {
 	e, _ := newEngine(t)
-	_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, commitTimePipeline), Trigger: Trigger{Event: "manual"},
+	_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, commitTimePipeline), Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/tmp"}})
 	if !errors.Is(err, ErrInvalid) || err == nil || !strings.Contains(err.Error(), "step image uses { run: commit_time }") {
 		t.Fatalf("err = %v", err)

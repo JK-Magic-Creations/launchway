@@ -27,7 +27,7 @@ func finishedRun(t *testing.T, e *Engine, lines ...string) string {
 	for _, s := range lines {
 		ll = append(ll, LogLine{Stream: "stdout", Text: s})
 	}
-	if err := e.AppendLogs(j.LeaseID, ll); err != nil {
+	if err := e.AppendLogs(e.LiveScope(), j.LeaseID, ll); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, e, j, nil)

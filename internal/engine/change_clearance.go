@@ -181,10 +181,10 @@ func (c *cmd) decideChange(id string, ch *store.Change, env Environment, pci boo
 		ch.RiskReasons = append(ch.RiskReasons, store.RiskFact{Rule: "No board named", Why: need.warning})
 	}
 	c.emit(DeployWaitingChange, Payload{Step: id, Requires: schemaChangeClearance, Deploy: &DeployEvent{Environment: env.Name, Service: ch.Service, Change: ch.ID, Needed: need.count}})
-	tx, cs, sc := c.storeTx(), c.e.Changes(), c.e.scope0()
-	_, err = cs.InsertIn(sc, tx, *ch)
+	tx, cs := c.storeTx(), c.e.Changes()
+	_, err = cs.InsertIn(tx, *ch)
 	if err == nil {
-		err = cs.AddEventIn(sc, tx, ch.ID, store.ChangeEvent{At: c.now, Kind: "assessed", Actor: ch.Starter,
+		err = cs.AddEventIn(tx, ch.ID, store.ChangeEvent{At: c.now, Kind: "assessed", Actor: ch.Starter,
 			Detail: fmt.Sprintf("%s change, %s risk (%d); needs %d %s", ch.Type, ch.RiskLevel, ch.RiskScore, ch.Needed, stageWord(need.stage))})
 	}
 	if err != nil {
@@ -501,7 +501,7 @@ func (e *Engine) endChange(id, state, result, reason string, now int64, fail boo
 
 // resumeChangeStep wakes the deploy step waiting for a change: it goes on (failReason empty) or fails with the reason.
 func (e *Engine) resumeChangeStep(changeID, runID, stepID, failReason string) error {
-	err := e.withRun(runID, func(c *cmd) error {
+	err := e.withRun(e.scope0(), runID, func(c *cmd) error {
 		s, def := c.st.Steps[stepID], c.st.Pipeline.Step(stepID)
 		if s == nil || def == nil || s.Status != StepWaitingS || s.WaitKind != WaitChange || c.st.CancelRequested {
 			return nil // the Flight ended or moved on while the change waited
@@ -646,7 +646,7 @@ func (c *cmd) openConflicts(ch *store.Change, env Environment) ([]store.Change, 
 // flagConflicts says on the new change, and on each one it conflicts with, that another is open to the same service here. It
 // is a warning: it names the other change and who started it, and blocks nothing. It is written in the command's transaction.
 func (c *cmd) flagConflicts(ch *store.Change, others []store.Change) {
-	tx, cs, sc := c.storeTx(), c.e.Changes(), c.e.scope0()
+	tx, cs := c.storeTx(), c.e.Changes()
 	var theirs []string
 	for _, o := range others {
 		ch.RiskReasons = append(ch.RiskReasons, store.RiskFact{Rule: "Another change is open here",
@@ -654,7 +654,7 @@ func (c *cmd) flagConflicts(ch *store.Change, others []store.Change) {
 		theirs = append(theirs, o.ID)
 	}
 	for _, id := range theirs {
-		if err := cs.AddEventIn(sc, tx, id, store.ChangeEvent{At: c.now, Kind: "conflict", Detail: "change " + ch.ID + " to the same service in the same Environment is open too"}); err != nil {
+		if err := cs.AddEventIn(tx, id, store.ChangeEvent{At: c.now, Kind: "conflict", Detail: "change " + ch.ID + " to the same service in the same Environment is open too"}); err != nil {
 			c.dbFail(err)
 			return
 		}

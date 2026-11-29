@@ -432,7 +432,7 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) {
 	}
 	if job != nil && r.Context().Err() != nil {
 		// Leased in the instant the runner disconnected: hand it straight back.
-		_ = s.Engine.Release(job.LeaseID)
+		_ = s.Engine.Release(s.baseScope(r), job.LeaseID)
 		return
 	}
 	if job == nil {
@@ -454,7 +454,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) || !s.leaseAllowed(w, r, in.LeaseID) {
 		return
 	}
-	cancel, err := s.Engine.Start(in.LeaseID)
+	cancel, err := s.Engine.Start(s.baseScope(r), in.LeaseID)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -467,7 +467,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) || !s.leaseAllowed(w, r, in.LeaseID) {
 		return
 	}
-	cancel, err := s.Engine.Heartbeat(in.LeaseID)
+	cancel, err := s.Engine.Heartbeat(s.baseScope(r), in.LeaseID)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -480,7 +480,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) || !s.leaseAllowed(w, r, in.LeaseID) {
 		return
 	}
-	s.appendLogs(w, in)
+	s.appendLogs(w, r, in)
 }
 
 // finish records how a step attempt ended. Its body may carry the step's
@@ -523,7 +523,7 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request) {
 		refused = &engine.AuditEntry{At: s.Now().UnixMilli(), User: "runner:" + nonEmpty(callerID(r), "shared"), Source: s.clientAddr(r), RequestID: reqID(r),
 			Action: "runner.refused", Project: project, Target: runID, Outcome: "ok", Detail: in.Result.Error}
 	}
-	if err := s.Engine.Finish(in.LeaseID, in.Result); err != nil {
+	if err := s.Engine.Finish(s.baseScope(r), in.LeaseID, in.Result); err != nil {
 		s.fail(w, err)
 		return
 	}

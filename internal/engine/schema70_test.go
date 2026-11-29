@@ -81,7 +81,7 @@ func TestSupersedeKeepsSiblingPipelines(t *testing.T) {
 	e := mustOpenAs(t, testdb.New(t), newClock(), 0, &syncBuffer{})
 	defer e.Close()
 	start := func(file string) *RunSummary {
-		r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, "supersede: true\n"+linear), Trigger: Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main", SHA: "abc"},
+		r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, "supersede: true\n"+linear), Trigger: Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main", SHA: "abc"},
 			Source: Source{Kind: "dir", Path: "/tmp"}, PipelineFile: file})
 		if err != nil {
 			t.Fatal(err)

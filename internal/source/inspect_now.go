@@ -37,5 +37,5 @@ func (m *Manager) InspectNow(ctx context.Context, rq StartRequest) (*engine.RunS
 		}
 		return nil, fmt.Errorf("%w: no security scan was made: %s", engine.ErrConflict, why)
 	}
-	return m.eng.CreateRun(nr)
+	return m.eng.CreateRun(m.eng.ScopeOf(ctx), nr)
 }

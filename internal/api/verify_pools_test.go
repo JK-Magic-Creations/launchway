@@ -45,7 +45,7 @@ steps:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.CreateRun(engine.NewRun{Project: "shop", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
+	if _, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: "shop", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
 		Source: engine.Source{Kind: "git", URL: "https://git.example/shop.git"}}); err != nil {
 		t.Fatal(err)
 	}

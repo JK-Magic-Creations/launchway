@@ -55,7 +55,7 @@ func libSource(commit string) Source {
 
 func TestRunsRecordTheirLibraries(t *testing.T) {
 	e, _ := newEngine(t)
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: expanded(t, commitA), Trigger: Trigger{Event: "manual"}, Source: libSource(commitA)})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: expanded(t, commitA), Trigger: Trigger{Event: "manual"}, Source: libSource(commitA)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestRunsRecordTheirLibraries(t *testing.T) {
 // tags have moved since: nothing is resolved again.
 func TestResumeUsesTheRecordedCommit(t *testing.T) {
 	e, _ := newEngine(t)
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: expanded(t, commitA), Trigger: Trigger{Event: "manual"}, Source: libSource(commitA)})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: expanded(t, commitA), Trigger: Trigger{Event: "manual"}, Source: libSource(commitA)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestResumeUsesTheRecordedCommit(t *testing.T) {
 	want(t, statuses(t, e, r.ID), "run", "failed", "ci/test", "failed", "deploy", "skipped")
 
 	// Meanwhile another run is created after v3 moved to commit B.
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: expanded(t, commitB), Trigger: Trigger{Event: "manual"}, Source: libSource(commitB)}); err != nil {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: expanded(t, commitB), Trigger: Trigger{Event: "manual"}, Source: libSource(commitB)}); err != nil {
 		t.Fatal(err)
 	}
 	j := take(t, e) // the new run's first step
@@ -145,7 +145,7 @@ func TestResumeUsesTheRecordedCommit(t *testing.T) {
 func TestCreateRunRefusesWhatCannotRun(t *testing.T) {
 	e, _ := newEngine(t)
 	// Not expanded.
-	_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, libPipeline), Source: libSource(commitA)})
+	_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, libPipeline), Source: libSource(commitA)})
 	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "have not been expanded") {
 		t.Fatalf("unexpanded: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestCreateRunRefusesWhatCannotRun(t *testing.T) {
 	// another commit.
 	for _, src := range []Source{{Kind: "git", URL: "/srv/app.git"}, libSource(commitB), {Kind: "dir", Path: "/tmp",
 		Libraries: []LibrarySource{{Name: "platform", URL: "/srv/lib.git", Commit: commitA}}}} {
-		_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: expanded(t, commitA), Source: src})
+		_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: expanded(t, commitA), Source: src})
 		if !errors.Is(err, ErrConflict) {
 			t.Fatalf("%+v: %v", src, err)
 		}
@@ -167,7 +167,7 @@ func TestCreateRunRefusesWhatCannotRun(t *testing.T) {
 // for one, as they do any step.
 func TestDraftSecretsAndTemplates(t *testing.T) {
 	e, _ := newEngine(t)
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: expanded(t, commitA), Source: libSource(commitA),
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: expanded(t, commitA), Source: libSource(commitA),
 		Draft: &Draft{Text: libPipeline, Secrets: false}})
 	if err != nil {
 		t.Fatal(err)

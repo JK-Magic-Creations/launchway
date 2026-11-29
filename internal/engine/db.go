@@ -28,7 +28,8 @@ type dbx struct {
 type txx struct {
 	*sql.Tx
 	pg    bool
-	bound *store.ScopedTx // the Organization it acts for, once the store needed one (bindTx)
+	scope store.Scope     // the Organization it was begun for (begin); the zero Scope for a global one (beginGlobal)
+	bound *store.ScopedTx // the store's view of it, once the store needed one (bindTx)
 }
 
 func rebind(pg bool, q string) string { return store.Rebind(pg, q) }
@@ -45,7 +46,7 @@ func isPostgres(addr string) bool {
 func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx, SchemaInfo, error) {
 	var d *dbx
 	if isPostgres(addr) {
-		db, err := sql.Open("pgx", withApplicationName(addr))
+		db, err := store.OpenPool(withApplicationName(addr))
 		if err != nil {
 			return nil, SchemaInfo{}, err
 		}
@@ -120,32 +121,6 @@ func connect(d *dbx, wait time.Duration, log *slog.Logger) error {
 
 // render fills in the few types that differ between the two databases.
 func render(pg bool, m string) string { return store.Render(pg, m) }
-
-// compat says whether a build that knows only the migrations before one can
-// keep running against a database that has it. See
-// docs/development/migrations.md.
-type compat int
-
-const (
-	// additive: older code keeps working. New tables, new columns that
-	// are nullable or have a default, new indexes, and nothing that older
-	// code would misread: no new meaning for old columns, no constraint
-	// that older writes break. Event types and pipeline keys that older
-	// code does not know are allowed from schema 8 on, because servers
-	// from then on leave alone runs they do not fully understand (see
-	// RunState.NotUnderstood).
-	additive compat = iota + 1
-	// breaking: code older than this migration must not run against the
-	// database. Applying one raises the database's minimum code schema.
-	breaking
-)
-
-func (c compat) String() string {
-	if c == breaking {
-		return "breaking"
-	}
-	return "additive"
-}
 
 // migration is one step of the schema.
 type migration struct {

@@ -141,7 +141,7 @@ func mergeUsed(a, b []pipeline.BoundVariable) []pipeline.BoundVariable {
 func (m *Manager) createRun(ctx context.Context, nr engine.NewRun, rec *varRecord) (*engine.RunSummary, error) {
 	m.classifyRun(&nr)
 	m.inspect(ctx, &nr)
-	run, err := m.eng.CreateRun(nr)
+	run, err := m.eng.CreateRun(m.eng.ScopeOf(ctx), nr)
 	if err == nil && run != nil {
 		m.record(ctx, run.ID, rec)
 	}

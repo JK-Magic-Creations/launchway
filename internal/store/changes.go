@@ -292,32 +292,16 @@ func insertChangeRecord(q Querier, base string, c Change) (bool, error) {
 
 // In the transaction of a command. The engine writes a change record in the same transaction as the events that make the
 // Launch wait or go, so that there is never a Launch without its record, or a record of a Launch that did not happen. The
-// caller holds the transaction (and, on SQLite, the write lock). With several Organizations on PostgreSQL the transaction is
-// first bound to the Base, as Do does.
-func (s *Changes) bind(sc Scope, tx Querier) error {
-	if !sc.Valid() {
-		return ErrNotFound
-	}
-	if s.env.PG {
-		_, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, string(sc.id))
-		return err
-	}
-	return nil
-}
-
+// caller holds the transaction (and, on SQLite, the write lock) and has bound it to its Organization when it began
+// (Env.Bind): the methods take that binding, and set nothing themselves.
 // InsertIn is Insert in the caller's transaction.
-func (s *Changes) InsertIn(sc Scope, tx Querier, c Change) (bool, error) {
-	if err := s.bind(sc, tx); err != nil {
-		return false, err
-	}
-	return insertChangeRecord(tx, string(sc.id), c)
+func (s *Changes) InsertIn(t *ScopedTx, c Change) (bool, error) {
+	return insertChangeRecord(t.q, string(t.sc.id), c)
 }
 
 // SetStateIn moves a change to a state in the caller's transaction, if it is in one of the states from.
-func (s *Changes) SetStateIn(sc Scope, tx Querier, id, state string, at int64, from ...string) error {
-	if err := s.bind(sc, tx); err != nil {
-		return err
-	}
+func (s *Changes) SetStateIn(t *ScopedTx, id, state string, at int64, from ...string) error {
+	sc, tx := t.sc, t.q
 	marks := strings.TrimSuffix(strings.Repeat("?,", len(from)), ",")
 	args := []any{state, at, string(sc.id), id}
 	for _, f := range from {
@@ -328,20 +312,16 @@ func (s *Changes) SetStateIn(sc Scope, tx Querier, id, state string, at int64, f
 }
 
 // LaunchedIn gives a change the deployment its Launch opened and makes it implementing, in the caller's transaction.
-func (s *Changes) LaunchedIn(sc Scope, tx Querier, id, deploymentID string, at int64) error {
-	if err := s.bind(sc, tx); err != nil {
-		return err
-	}
+func (s *Changes) LaunchedIn(t *ScopedTx, id, deploymentID string, at int64) error {
+	sc, tx := t.sc, t.q
 	_, err := tx.Exec(`UPDATE changes SET deployment_id = ?, state = 'implementing', updated_at = ? WHERE base_id = ? AND id = ? AND state IN ('draft','assess','scheduled','implementing')`,
 		deploymentID, at, string(sc.id), id)
 	return err
 }
 
 // AddEventIn is AddEvent in the caller's transaction.
-func (s *Changes) AddEventIn(sc Scope, tx Querier, id string, ev ChangeEvent) error {
-	if err := s.bind(sc, tx); err != nil {
-		return err
-	}
+func (s *Changes) AddEventIn(t *ScopedTx, id string, ev ChangeEvent) error {
+	sc, tx := t.sc, t.q
 	var seq int
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM change_events WHERE base_id = ? AND change_id = ?`, string(sc.id), id).Scan(&seq); err != nil {
 		return err

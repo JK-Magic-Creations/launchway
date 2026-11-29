@@ -786,19 +786,7 @@ func leaseHeld(tx *txx, leaseID string) error {
 // artifactTx runs fn in a transaction, retrying on conflicts between
 // servers.
 func (e *Engine) artifactTx(fn func(tx *txx, now int64) error) error {
-	return e.db.retryTx(maxAttempts, false, func() error {
-		unlock := e.writeLock()
-		defer unlock()
-		tx, err := e.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		if err := fn(tx, e.now().UnixMilli()); err != nil {
-			return err
-		}
-		return tx.Commit()
-	})
+	return e.artifactTxFor(e.scope0(), fn)
 }
 
 // uploadingFile is a file of an artifact being uploaded, checked against the

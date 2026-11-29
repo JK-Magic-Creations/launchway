@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"maps"
 	"slices"
 	"strings"
@@ -148,6 +149,30 @@ func failedStarts(orig *RunState) []string {
 	return out
 }
 
+// skipReusedOnRerun says whether a step skipped for this kind of reason is
+// reused by a re-run (it blocked nothing, so there is nothing to run again)
+// or counts as a step that did not succeed. A step that decided to skip by
+// its own rule is reused; a skip caused by something that went wrong, or by
+// the circumstances of that one run, is not. Every known kind is decided
+// here, and a test fails when a new kind is added without a decision.
+func skipReusedOnRerun(kind string) bool {
+	switch kind {
+	case "condition": // its when expression said no: it would say the same
+		return true
+	case SkipNotNeeded: // a rollback nothing called for: nothing was undone, nothing to redo
+		return true
+	case SkipPaths: // its path rule kept it out for this commit's changes, which a re-run keeps
+		return true
+	case "upstream": // a step it needs failed or was canceled: it never got its turn
+		return false
+	case SkipSuperseded: // a newer run took its place in the environment's queue, so it never deployed
+		return false
+	case SkipRestricted: // the run was restricted; an approval since may lift that, so it is not settled
+		return false
+	}
+	return false // a kind this code does not know is not reused
+}
+
 // planRerun works out a re-run of a finished run from steps (or, with failed,
 // from the failed and canceled ones), or explains why there can be none.
 func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
@@ -183,7 +208,7 @@ func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
 		}
 		plan.Reuse = append(plan.Reuse, id)
 		s := orig.Steps[id]
-		if s.Status == StepSucceeded || (s.Status == StepSkippedS && s.SkipKind == "condition") || (s.Status == StepFailed && s.Allowed) {
+		if s.Status == StepSucceeded || (s.Status == StepSkippedS && skipReusedOnRerun(s.SkipKind)) || (s.Status == StepFailed && s.Allowed) {
 			continue // an allowed failure is reused too: it blocked nothing
 		}
 		desc := fmt.Sprintf("%s (%s)", id, s.Status)
@@ -269,7 +294,7 @@ func (e *Engine) finishedRun(runID string) (*RunState, error) {
 // the step wait for a decision again; approvals before it are reused with
 // the decision made in the original. A draft run's re-run is a draft run
 // of the same text.
-func (e *Engine) Rerun(rq RerunRequest) (*RunSummary, error) {
+func (e *Engine) Rerun(sc store.Scope, rq RerunRequest) (*RunSummary, error) {
 	orig, err := e.finishedRun(rq.Run)
 	if err != nil {
 		return nil, err
@@ -306,7 +331,7 @@ func (e *Engine) Rerun(rq RerunRequest) (*RunSummary, error) {
 		rerun.Froms, requires = plan.From, schemaFlow
 	}
 	runID := ids.New("run")
-	err = e.runTx(runID, true, func(c *cmd) error {
+	err = e.runTx(sc, runID, true, func(c *cmd) error {
 		var number int
 		if err := c.tx.QueryRow(`INSERT INTO run_counters(project, last) VALUES(?, 1)
 			ON CONFLICT(project) DO UPDATE SET last = run_counters.last + 1 RETURNING last`, orig.Project).Scan(&number); err != nil {

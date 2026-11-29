@@ -84,7 +84,7 @@ func (s *Server) rerunRun(w http.ResponseWriter, r *http.Request) {
 		secrets := s.Drafts.For(sum.Project).Secrets
 		rq.DraftSecrets = &secrets
 	}
-	run, err := s.Engine.Rerun(rq)
+	run, err := s.Engine.Rerun(s.baseScope(r), rq)
 	if err != nil {
 		s.fail(w, err)
 		return

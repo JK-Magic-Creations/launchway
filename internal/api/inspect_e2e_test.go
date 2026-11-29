@@ -285,7 +285,7 @@ func answerInspects(t *testing.T, e *authEnv, doc string) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		r := engine.RunnerInfo{ID: "d", Name: "deployer", Targets: []string{"kind"}}
+		r := engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "d", Name: "deployer", Targets: []string{"kind"}}
 		for ctx.Err() == nil {
 			j, err := e.eng.TakeInspect(ctx, r, r.Targets, 300*time.Millisecond)
 			if err != nil || j == nil {

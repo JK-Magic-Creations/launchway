@@ -480,7 +480,7 @@ func (e *Engine) RecordExplanation(in *ExplainInput, model, actor, text string, 
 	}
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return nil, err
 	}

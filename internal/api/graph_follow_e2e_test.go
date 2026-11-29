@@ -76,7 +76,7 @@ func TestGraphDependenciesBecomeResultTriggers(t *testing.T) {
 		t.Fatalf("%+v", trs)
 	}
 	// The trigger is the ordinary one: a result of pay-api is judged for it, and one that did not end well starts nothing.
-	e.eng.Cancel(e.startRun(t, "pay-api"), "ada")
+	e.eng.Cancel(e.eng.LiveScope(), e.startRun(t, "pay-api"), "ada")
 	e.api.Projects.ProcessResults(ctx)
 	evs, _ := e.eng.EventLog(engine.EventFilter{Project: "pay-inputs", Decision: engine.DecFiltered})
 	if len(evs) != 1 || !strings.Contains(evs[0].Decisions[0].Reason, "waits for succeeded") {

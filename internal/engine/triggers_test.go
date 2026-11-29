@@ -32,7 +32,7 @@ func createBound(t *testing.T, e *Engine, src string, given map[string]string, t
 	t.Helper()
 	p, vals := bound(t, src, given)
 	trig.Inputs = vals
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,21 +107,21 @@ func TestCreateRunChecksInputValues(t *testing.T) {
 		"not canonical": {"environment": "dev", "version": "v1", "dry_run": "true", "regions": "eu"},
 	}
 	for name, v := range cases {
-		_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual", Inputs: v}, Source: Source{Kind: "dir", Path: "/x"}})
+		_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual", Inputs: v}, Source: Source{Kind: "dir", Path: "/x"}})
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A pipeline that was not bound is refused.
 	raw := parse(t, loopPipeline)
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: raw, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: raw, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("unbound: %v", err)
 	}
 	// A run of event schedule must be for a firing, and only it.
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "schedule", Inputs: vals}, Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "schedule", Inputs: vals}, Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("schedule without a firing: %v", err)
 	}
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual", Inputs: vals}, Fire: &Firing{Key: "k", At: 1},
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual", Inputs: vals}, Fire: &Firing{Key: "k", At: 1},
 		Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a firing for a manual run: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestResumeAndRerunKeepInputs(t *testing.T) {
 	}
 	ok(t, e, j, nil)
 	want(t, statuses(t, e, id), "run", "succeeded")
-	re, err := e.Rerun(RerunRequest{Run: id, From: "apply", Actor: "cy"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "apply", Actor: "cy"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,10 +236,10 @@ func TestLoopFailFastStopsTheOthers(t *testing.T) {
 	}
 	// The runners holding the others learn at their next heartbeat, and
 	// what they report afterwards is refused.
-	if _, err := e.Heartbeat(b.LeaseID); !errors.Is(err, ErrLeaseLost) {
+	if _, err := e.Heartbeat(e.LiveScope(), b.LeaseID); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("heartbeat of a stopped member: %v", err)
 	}
-	if err := e.Finish(b.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrLeaseLost) {
+	if err := e.Finish(e.LiveScope(), b.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("finish of a stopped member: %v", err)
 	}
 	d, _ := e.GetRun(id)
@@ -270,7 +270,7 @@ func TestOlderBuildLeavesTriggerRunsAlone(t *testing.T) {
 	looped := createBound(t, cur, loopPipeline, nil, Trigger{Event: "manual"})
 	withInputs := createBound(t, cur, deployInputs, map[string]string{"version": "v1"}, Trigger{Event: "manual"})
 	p, vals := bound(t, linear, nil)
-	scheduled, err := cur.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "schedule", Inputs: vals, Schedule: "0 3 * * *"},
+	scheduled, err := cur.CreateRun(cur.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "schedule", Inputs: vals, Schedule: "0 3 * * *"},
 		Fire: &Firing{Key: "k1", At: 1}, Source: Source{Kind: "dir", Path: "/x"}})
 	if err != nil {
 		t.Fatal(err)
@@ -297,16 +297,16 @@ func TestOlderBuildLeavesTriggerRunsAlone(t *testing.T) {
 		if !d.NeedsNewerServer {
 			t.Fatalf("older build understands run %s: %v", id, d.NotUnderstood)
 		}
-		if err := old.Cancel(id, "x"); !errors.Is(err, ErrNeedsNewer) {
+		if err := old.Cancel(old.LiveScope(), id, "x"); !errors.Is(err, ErrNeedsNewer) {
 			t.Fatalf("older build cancelled %s: %v", id, err)
 		}
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual", Inputs: map[string]string{}},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "manual", Inputs: map[string]string{}},
 		Source: Source{Kind: "dir", Path: "/x"}}); err != nil {
 		t.Fatalf("older build, plain run: %v", err)
 	}
 	ip, ivals := bound(t, deployInputs, map[string]string{"version": "v2"})
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: ip, Trigger: Trigger{Event: "manual", Inputs: ivals},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: ip, Trigger: Trigger{Event: "manual", Inputs: ivals},
 		Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("older build made a run with inputs: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestOlderBuildLeavesTriggerRunsAlone(t *testing.T) {
 		if j == nil {
 			break
 		}
-		if _, err := cur.Start(j.LeaseID); err != nil {
+		if _, err := cur.Start(cur.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		ok(t, cur, j, nil)
@@ -356,7 +356,7 @@ func TestScheduleFiresOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "schedule", Inputs: vals},
+			_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "schedule", Inputs: vals},
 				Fire: &Firing{Key: "nightly", At: 1000}, Source: Source{Kind: "dir", Path: "/x"}})
 			mu.Lock()
 			defer mu.Unlock()
@@ -403,7 +403,7 @@ func TestWebhookDeliveriesAreClaimedOnce(t *testing.T) {
 	a, b := twoServers(t)
 	p, vals := bound(t, linear, nil)
 	mk := func(e *Engine, key string) (*RunSummary, error) {
-		return e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "webhook", Webhook: "deploy", Inputs: vals},
+		return e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: Trigger{Event: "webhook", Webhook: "deploy", Inputs: vals},
 			Delivery: &Delivery{Hook: "deploy", Key: key, BodyHash: "h1"}, Source: Source{Kind: "dir", Path: "/x"}})
 	}
 	r1, err := mk(a, "key-1")
@@ -515,7 +515,7 @@ func TestUpstreamAlwaysAndFailed(t *testing.T) {
 		e, _ := newEngine(t)
 		id := createBound(t, e, cleanupPipeline, nil, Trigger{Event: "manual"})
 		take(t, e) // build is running
-		if err := e.Cancel(id, "ann"); err != nil {
+		if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 			t.Fatal(err)
 		}
 		want(t, statuses(t, e, id), "ship", "canceled", "notify-failure", "canceled", "cleanup", "canceled")
@@ -562,7 +562,7 @@ func TestDeployFromInputs(t *testing.T) {
 	e, _ := newDeployEngine(t, prodEnv)
 	mk := func(given map[string]string) (*RunSummary, error) {
 		p, vals := bound(t, shopWithInputs, given)
-		return e.CreateRun(NewRun{Project: "shop", Pipeline: p, Source: gitSource,
+		return e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: p, Source: gitSource,
 			Trigger: Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("1", 40), Inputs: vals}})
 	}
 	if _, err := mk(map[string]string{"target": "staging", "version": "2.0.0"}); err == nil || !strings.Contains(err.Error(), "staging") {

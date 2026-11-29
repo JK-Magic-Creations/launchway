@@ -17,7 +17,7 @@ func prTrigger(n int, sha string) Trigger {
 
 func createPR(t *testing.T, e *Engine, text string, n int, sha string, secrets bool) string {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, text), Trigger: prTrigger(n, sha),
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, text), Trigger: prTrigger(n, sha),
 		Source: Source{Kind: "git", URL: "/srv/repo"}, PullRequestSecrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestPullRequestRun(t *testing.T) {
 	want(t, statuses(t, e, id), "publish", "failed")
 
 	// A re-run of it is a pull-request run too, with the same rule.
-	re, err := e.Rerun(RerunRequest{Run: id, From: "publish", Actor: "dana"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "publish", Actor: "dana"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestPullRequestWithSecretsAllowed(t *testing.T) {
 		t.Fatalf("job %+v", j)
 	}
 	ok(t, e, j, nil)
-	if _, err := e.Rerun(RerunRequest{Run: id, From: "a", Actor: "dana"}); err != nil {
+	if _, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "a", Actor: "dana"}); err != nil {
 		t.Fatal(err)
 	}
 	if j := take(t, e); j.Secrets["T"].Key != "K" {
@@ -148,13 +148,13 @@ func TestPullRequestTriggerIsChecked(t *testing.T) {
 		"the merge ref":   {Event: "pull_request", Ref: "refs/pull/4/merge", PullRequest: 4},
 		"negative number": {Event: "pull_request", Ref: "refs/pull/-4/head", PullRequest: -4},
 	} {
-		_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, prLinear), Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
+		_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, prLinear), Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
 		if !errors.Is(err, ErrConflict) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// The trigger is right, but the pipeline does not ask for pull requests.
-	_, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: prTrigger(4, "c4"), Source: Source{Kind: "dir", Path: "/tmp"}})
+	_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: prTrigger(4, "c4"), Source: Source{Kind: "dir", Path: "/tmp"}})
 	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "must ask for pull requests") {
 		t.Errorf("a pipeline without on.pull_request: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestSupersede(t *testing.T) {
 	create(t, e, supersedeText, Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: "s2"}) // #8
 	want(t, statuses(t, e, old), "run", "running")
 
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", "s3"),
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", "s3"),
 		Source: Source{Kind: "dir", Path: "/tmp"}}) // #9
 	if err != nil {
 		t.Fatal(err)
@@ -231,10 +231,10 @@ func TestSupersede(t *testing.T) {
 		t.Fatalf("step a of the superseded run: %q", s.Error)
 	}
 	want(t, statuses(t, e, old), "run", "running", "a", "running", "b", "canceled")
-	if cancel, err := e.Heartbeat(ja.LeaseID); err != nil || !cancel {
+	if cancel, err := e.Heartbeat(e.LiveScope(), ja.LeaseID); err != nil || !cancel {
 		t.Fatalf("the runner should be told to stop: %v %v", cancel, err)
 	}
-	if err := e.Finish(ja.LeaseID, Result{Outcome: "canceled"}); err != nil {
+	if err := e.Finish(e.LiveScope(), ja.LeaseID, Result{Outcome: "canceled"}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, old), "run", "canceled", "a", "canceled")
@@ -252,7 +252,7 @@ func TestSupersede(t *testing.T) {
 
 	// A cancel by hand gives no reason. Resuming a superseded run clears
 	// the reason.
-	if err := e.Cancel(other, "dana"); err != nil {
+	if err := e.Cancel(e.LiveScope(), other, "dana"); err != nil {
 		t.Fatal(err)
 	}
 	if sum, _ := e.Summary(other); !sum.CancelRequested || sum.CancelReason != "" || sum.SupersededBy != "" {
@@ -284,7 +284,7 @@ func TestSupersedePullRequests(t *testing.T) {
 		ok(t, e, j, nil)
 	}
 	// first and other have finished; a re-run of first is going.
-	re, err := e.Rerun(RerunRequest{Run: first, From: "b", Actor: "dana"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: first, From: "b", Actor: "dana"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestSupersedeIsAllOrNothing(t *testing.T) {
 	if _, err := e.db.Exec(trigger); err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", "s2"),
+	_, err = e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", "s2"),
 		Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err == nil || !strings.Contains(err.Error(), "kept changing") {
 		t.Fatalf("creating the superseding run: %v", err)
@@ -350,7 +350,7 @@ func TestSupersedeIsAllOrNothing(t *testing.T) {
 		t.Fatalf("the older run has %d events, had %d", now, last)
 	}
 	// Once the way is clear, it works, and takes the next number.
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", "s2"),
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", "s2"),
 		Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil || r.Number != 2 {
 		t.Fatalf("%+v, %v", r, err)
@@ -376,7 +376,7 @@ func TestSupersedeRace(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			e := servers[i%len(servers)]
-			if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", fmt.Sprint(i)),
+			if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, supersedeText), Trigger: pushTo("main", fmt.Sprint(i)),
 				Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 				t.Error(err)
 			}
@@ -402,7 +402,7 @@ func TestSupersedeRace(t *testing.T) {
 					return
 				}
 				if j != nil {
-					if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil && !errors.Is(err, ErrLeaseLost) {
+					if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil && !errors.Is(err, ErrLeaseLost) {
 						t.Error(err)
 						return
 					}

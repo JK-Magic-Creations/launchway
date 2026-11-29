@@ -34,7 +34,7 @@ func (s *Server) stepLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
-	if err := s.Engine.Cancel(r.PathValue("id"), identityFrom(r).User); err != nil {
+	if err := s.Engine.Cancel(s.baseScope(r), r.PathValue("id"), identityFrom(r).User); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -89,7 +89,7 @@ func (s *Server) decide(approve bool) http.HandlerFunc {
 			return
 		}
 		id := identityFrom(r)
-		d, err := s.Engine.DecideAs(r.PathValue("id"), r.PathValue("step"), approve, engine.Decider{Actor: id.User, Groups: id.Groups, Emails: emailsOf(id)}, in.Comment)
+		d, err := s.Engine.DecideAs(s.baseScope(r), r.PathValue("id"), r.PathValue("step"), approve, engine.Decider{Actor: id.User, Groups: id.Groups, Emails: emailsOf(id)}, in.Comment)
 		if err != nil {
 			s.fail(w, err)
 			return

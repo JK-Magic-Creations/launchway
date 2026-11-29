@@ -259,7 +259,7 @@ func (e *Engine) rejectOnAbort(runID, depID string, snap deploy.Snapshot, hash s
 	if !deploy.AbortedOn(snap, hash) {
 		return nil
 	}
-	err := e.withRun(runID, func(c *cmd) error {
+	err := e.withRun(e.scope0(), runID, func(c *cmd) error {
 		deployID, ds := c.st.deploymentStep(depID)
 		if ds == nil || ds.Dep.Closed || !c.st.waitingLinked(deployID) {
 			return nil

@@ -86,6 +86,30 @@ a compile error go away: the request or job you are in already has a scope, or i
 background job iterates with `ForEachBase`, which gives each Organization its own scope and its own
 error).
 
+## One binding per transaction {#one-binding}
+
+Every transaction of the engine is begun for one Organization and stays bound to it. The Organization is a parameter of
+`beginFor(scope)`, so a transaction that acts for none cannot be made by accident; the few that act on tables no
+Organization owns say so by name (`beginGlobal`), and the files that may call it are listed in `internal/archtest`. The
+entry points of the engine that a Runner, a person or the API calls take the `store.Scope` they act for (`Lease`, `Start`,
+`Heartbeat`, `Finish`, `Release`, `CreateRun`, `Cancel`, `RequestCommand` and the rest), and a command (`cmd`) carries it:
+`runTx(scope, runID, ...)` begins its transaction for it, and the store is used on that transaction without asking for
+another Organization. A second Organization on one transaction is `store.ErrScopeConflict`.
+
+A Runner's Organization (`RunnerInfo.Scope`) is set by the server and never read from what the Runner sends: an enrolled
+Runner has the one its identity was found in, and the shared and the pools' tokens have the default Organization's.
+Every call that hands out work (`Lease`, `LeaseDeploy`, `LeaseVerify`, `TakeCommand`, `TakeInspect`) refuses a Runner with none, with an error (`ErrInvalid`), never with "no work".
+
+On PostgreSQL the binding (`app.base_id`, for the transaction only) travels with the transaction's first statement, so
+`BEGIN`, the setting and the statement are one exchange with the database (`internal/store/pgpipe`, a driver that wraps the
+PostgreSQL one); a read that is one statement is one complete transaction in one exchange (`store.BoundConn.Bound`). A
+connection that was not opened through `pgpipe` cannot carry a binding and the call is refused (`store.ErrNotBound`), never
+run without its Organization.
+
+Two things are held by `internal/archtest` (`engine_scope_test.go`): no new package-level `sync.Map` in `internal/engine` or
+`internal/api` (state that lives in the package is shared by every Organization; the list of those that remain only
+shrinks), and the files that may begin a transaction that binds no Organization.
+
 ## What an Organization must not be able to learn {#what-a-base-must-not-be-able-to-learn}
 
 Not only rows. An Organization must not learn that another exists, how many there are, what they are

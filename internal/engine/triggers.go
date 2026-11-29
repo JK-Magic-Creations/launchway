@@ -330,7 +330,7 @@ func (e *Engine) ScheduleSeen(project, key string, now int64) (firstSeen, lastFi
 func (e *Engine) RecordFire(project string, f Firing, outcome, detail string) (bool, error) {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return false, err
 	}

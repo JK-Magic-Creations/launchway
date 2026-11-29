@@ -90,7 +90,7 @@ func TestEventLogRecordsFilteredPushes(t *testing.T) {
 	// A push that starts a run, a moment later (events are listed newest first, and two at one instant have no order).
 	clk.Add(time.Second)
 	p, _ := bound(t, lanePipeline("{when_busy: wait}"), nil)
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: p, Trigger: mainPush("s9"), Source: Source{Kind: "dir", Path: "/tmp"},
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: p, Trigger: mainPush("s9"), Source: Source{Kind: "dir", Path: "/tmp"},
 		Push: &RefChange{Ref: "refs/heads/main", Old: "abcdef1234567", New: "s9", SeenAt: 2}}); err != nil {
 		t.Fatal(err)
 	}

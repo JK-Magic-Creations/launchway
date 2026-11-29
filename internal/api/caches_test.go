@@ -30,14 +30,14 @@ func TestCacheRoutes(t *testing.T) {
 	p.Steps[0].Cache = []*pipeline.Cache{{Name: "pip", Paths: []string{".cache"}, Key: pipeline.CacheKey{Text: "v1"}}}
 	lease := func(trig engine.Trigger) string {
 		t.Helper()
-		if _, err := e.eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p, Trigger: trig, Source: engine.Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+		if _, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p, Trigger: trig, Source: engine.Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 			t.Fatal(err)
 		}
-		j, err := e.eng.Lease(t.Context(), engine.RunnerInfo{ID: "r1", Name: "r1", Features: engine.FeatureArtifacts + " " + engine.FeatureCache}, 0)
+		j, err := e.eng.Lease(t.Context(), engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "r1", Name: "r1", Features: engine.FeatureArtifacts + " " + engine.FeatureCache}, 0)
 		if err != nil || j == nil {
 			t.Fatalf("%+v %v", j, err)
 		}
-		if _, err := e.eng.Start(j.LeaseID); err != nil {
+		if _, err := e.eng.Start(e.eng.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		return j.LeaseID
@@ -220,7 +220,7 @@ func TestCacheListSaysWhatThePipelineAsksFor(t *testing.T) {
 		if cache {
 			p.Steps[0].Cache = []*pipeline.Cache{{Name: "go", Paths: []string{".cache/go-build"}, Key: pipeline.CacheKey{Files: []string{"**/go.sum"}, Text: "go-1.27"}}}
 		}
-		if _, err := e.eng.CreateRun(engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: pipeline.EventManual}, Source: engine.Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+		if _, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: pipeline.EventManual}, Source: engine.Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -119,10 +119,10 @@ func TestOlderBuildRunsAgainstNewerAdditiveSchema(t *testing.T) {
 			t.Fatalf("older build read test totals it does not know: %+v", d.Tests)
 		}
 	}
-	if err := old.Cancel(re.ID, "ann"); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Cancel(old.LiveScope(), re.ID, "ann"); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("older build canceled a run it does not understand: %v", err)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, reportsLinear), Trigger: Trigger{Event: "manual"},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, reportsLinear), Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/tmp"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("older build made a run with reports, which it does not know: %v", err)
 	}
@@ -151,14 +151,14 @@ func TestOlderBuildRunsAgainstNewerAdditiveSchema(t *testing.T) {
 		if step == "b" && j.Env["LAUNCHWAY_NEEDS_A_OUT"] != "from a" {
 			t.Fatalf("b did not receive a's output: %v", j.Env)
 		}
-		if err := old.AppendLogs(j.LeaseID, []LogLine{{Text: "working on " + step}}); err != nil {
+		if err := old.AppendLogs(old.LiveScope(), j.LeaseID, []LogLine{{Text: "working on " + step}}); err != nil {
 			t.Fatal(err)
 		}
 		// A runner that knows reports sends none for a job that asks for
 		// none; if one did, the older build would ignore them.
 		res := Result{Outcome: "succeeded", Outputs: map[string]string{"out": "from " + step},
 			Tests: &CollectedReports{Files: []ReportFile{junitFile("x.xml", "pass")}}}
-		if err := old.Finish(j.LeaseID, res); err != nil {
+		if err := old.Finish(old.LiveScope(), j.LeaseID, res); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -219,7 +219,7 @@ func TestOlderBuildIgnoresTestSummaries(t *testing.T) {
 	cur := mustOpenAs(t, addr, clk, 0, &buf)
 	id := create(t, cur, linear, Trigger{Event: "manual"})
 	j := take(t, cur)
-	if err := cur.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+	if err := cur.Finish(cur.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	// As a newer server would record it, summary and all.
@@ -419,14 +419,14 @@ func TestRunsThisServerDoesNotUnderstandAreLeftAlone(t *testing.T) {
 			}
 			// Nothing changes it...
 			for name, err := range map[string]error{
-				"cancel": e.Cancel(strange, "x"),
+				"cancel": e.Cancel(e.LiveScope(), strange, "x"),
 				"resume": e.Resume(strange, "x"),
 			} {
 				if !errors.Is(err, ErrNeedsNewer) {
 					t.Fatalf("%s: %v", name, err)
 				}
 			}
-			if _, err := e.Rerun(RerunRequest{Run: strange, From: "a", Actor: "x"}); !errors.Is(err, ErrNeedsNewer) {
+			if _, err := e.Rerun(e.LiveScope(), RerunRequest{Run: strange, From: "a", Actor: "x"}); !errors.Is(err, ErrNeedsNewer) {
 				t.Fatalf("re-run: %v", err)
 			}
 			before, _ := e.Events(strange)
@@ -458,7 +458,7 @@ func TestLeasesOfRunsNotUnderstoodAreLeftAlone(t *testing.T) {
 	id := create(t, e, linear, Trigger{Event: "manual"})
 	j := take(t, e)
 	appendRaw(t, e, id, "step.teleported", `{"step":"b"}`)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrNeedsNewer) {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("finish: %v", err)
 	}
 	// The derived row says the run needs schema 99, as a newer server would

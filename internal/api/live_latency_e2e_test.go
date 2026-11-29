@@ -222,7 +222,7 @@ func TestLiveAcrossTwoServers(t *testing.T) {
 	}
 	work := filepath.Join(dir, "work")
 	os.MkdirAll(work, 0o755)
-	run, err := e.eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
+	run, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
 		Source: engine.Source{Kind: "dir", Path: work}})
 	if err != nil {
 		t.Fatal(err)

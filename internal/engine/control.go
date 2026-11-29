@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jk-magic-creations/launchway/internal/store"
+
 	"github.com/jk-magic-creations/launchway/internal/deploy"
 	"github.com/jk-magic-creations/launchway/internal/ids"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
@@ -302,37 +304,13 @@ func (c *cmd) commandRefusal(depID, action, actor string) (string, deploy.Expect
 	return deployID, x, nil
 }
 
-func whoOf(cs *CommandState) string {
-	switch cs.Origin {
-	case OriginStep:
-		return "step " + cs.Step
-	case OriginPauses:
-		return "step " + cs.Step + " (pauses: promote)"
-	}
-	return cs.Actor
-}
-
-func stateWords(cs *CommandState) string {
-	if cs.State == CommandTaken {
-		return "taken it"
-	}
-	return "not taken it yet"
-}
-
-func verbOf(action string) string {
-	if action == pipeline.ActionPromoteFull {
-		return "full promotion"
-	}
-	return action
-}
-
 // RequestCommand gives a person's command to a deployment's rollout. It
 // fails with ErrConflict when the rollout is not where the command makes
 // sense, or the same command is already given, naming who gave it; with
 // ErrForbidden when the person started the run and the environment is
 // protected (Promote, Promote full and Retry; Abort is always allowed).
 // The caller checks the person's role.
-func (e *Engine) RequestCommand(rq CommandRequest) (*CommandView, error) {
+func (e *Engine) RequestCommand(sc store.Scope, rq CommandRequest) (*CommandView, error) {
 	if !e.knows(schemaControl) {
 		return nil, fmt.Errorf("%w: this server does not know commands on deployments", ErrConflict)
 	}
@@ -346,7 +324,7 @@ func (e *Engine) RequestCommand(rq CommandRequest) (*CommandView, error) {
 		return nil, fmt.Errorf("%w: the comment is longer than %d characters", ErrInvalid, MaxCommentLen)
 	}
 	var id string
-	err := e.withRun(rq.Run, func(c *cmd) error {
+	err := e.withRun(sc, rq.Run, func(c *cmd) error {
 		deployID, x, err := c.commandRefusal(rq.Deployment, rq.Action, rq.Actor)
 		if err != nil {
 			return err
@@ -388,7 +366,7 @@ func (c *cmd) failStepsWaitingFor(cmdID, reason string) {
 }
 
 // WithdrawCommand withdraws a command no deploy runner has taken.
-func (e *Engine) WithdrawCommand(runID, cmdID, actor string) error {
+func (e *Engine) WithdrawCommand(sc store.Scope, runID, cmdID, actor string) error {
 	if !e.knows(schemaControl) {
 		return fmt.Errorf("%w: this server does not know commands on deployments", ErrConflict)
 	}
@@ -396,7 +374,7 @@ func (e *Engine) WithdrawCommand(runID, cmdID, actor string) error {
 	if actor == "" {
 		return fmt.Errorf("%w: withdrawing needs someone to do it", ErrInvalid)
 	}
-	return e.withRun(runID, func(c *cmd) error {
+	return e.withRun(sc, runID, func(c *cmd) error {
 		cs := c.st.command(cmdID)
 		switch {
 		case cs == nil:
@@ -446,6 +424,9 @@ const CommandReleased = "released"
 // TakeCommand hands a deploy runner the oldest command of its targets that
 // no runner holds, waiting up to wait for one.
 func (e *Engine) TakeCommand(ctx context.Context, r RunnerInfo, targets []string, wait time.Duration) (*CommandJob, error) {
+	if err := e.needOrganization(r); err != nil {
+		return nil, err
+	}
 	if !e.knows(schemaControl) {
 		return nil, fmt.Errorf("%w: this server does not know commands on deployments", ErrConflict)
 	}
@@ -516,7 +497,7 @@ func (e *Engine) tryTake(r RunnerInfo, targets []string) (*CommandJob, error) {
 	}
 	for _, cd := range cands {
 		var job *CommandJob
-		err := e.withRun(cd.run, func(c *cmd) error {
+		err := e.withRun(r.Scope, cd.run, func(c *cmd) error {
 			job = nil
 			cs := c.st.command(cd.id)
 			if cs == nil || !(cs.State == CommandPending || (cs.State == CommandTaken && cs.TakenUntil < c.now)) {
@@ -576,7 +557,7 @@ func (e *Engine) FinishCommand(r RunnerInfo, targets []string, res CommandResult
 	if !slices.Contains(targets, target) {
 		return fmt.Errorf("%w: the command is for target %s", ErrForbidden, target)
 	}
-	return e.withRun(runID, func(c *cmd) error {
+	return e.withRun(r.Scope, runID, func(c *cmd) error {
 		cs := c.st.command(cmdID)
 		if ok, err := commandReport(cs, res); !ok {
 			return err
@@ -967,7 +948,7 @@ func (e *Engine) addControl(out []DeploymentView) error {
 // rolled back: for reading what a command would decide, without changing
 // anything.
 func (e *Engine) readRun(runID string, fn func(c *cmd) error) error {
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}

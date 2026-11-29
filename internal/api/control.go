@@ -70,7 +70,7 @@ func (s *Server) command(action string) http.HandlerFunc {
 			writeErr(w, http.StatusBadRequest, "promote full skips the remaining steps and checks of the rollout: say why in the comment, which is kept in the audit log")
 			return
 		}
-		cmd, err := s.Engine.RequestCommand(engine.CommandRequest{Run: r.PathValue("id"), Deployment: dep, Action: action,
+		cmd, err := s.Engine.RequestCommand(s.baseScope(r), engine.CommandRequest{Run: r.PathValue("id"), Deployment: dep, Action: action,
 			Actor: identityFrom(r).User, Comment: in.Comment})
 		if err != nil {
 			s.fail(w, err)
@@ -87,7 +87,7 @@ func (s *Server) withdrawCommand(w http.ResponseWriter, r *http.Request) {
 	if !s.deploymentAccess(w, r, dep) {
 		return
 	}
-	if err := s.Engine.WithdrawCommand(r.PathValue("id"), r.PathValue("cmd"), identityFrom(r).User); err != nil {
+	if err := s.Engine.WithdrawCommand(s.baseScope(r), r.PathValue("id"), r.PathValue("cmd"), identityFrom(r).User); err != nil {
 		s.fail(w, err)
 		return
 	}

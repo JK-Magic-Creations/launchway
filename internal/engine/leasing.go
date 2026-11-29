@@ -1,6 +1,8 @@
 package engine
 
-import "time"
+import (
+	"time"
+)
 
 // leaseCand is a queued step a runner may be given: the next candidates are
 // found in SQL, and each is checked again against its run's state.
@@ -17,7 +19,7 @@ func (e *Engine) leaseCandidates(rd rosterReader, r RunnerInfo, now time.Time, o
 	// them to others, of runs no live runner holds. The transaction below
 	// checks again, against the run's current state.
 	// The join names the default Organization's roster (the runs are its own until the Flight engine moves): the first argument.
-	joinCond, joinArgs := e.rosterJoin("o")
+	joinCond, joinArgs := e.rosterJoin(r.Scope, "o")
 	where, args := `runs.runner = ?`, append(joinArgs, r.ID)
 	if !ownOnly {
 		where = `(runs.runner = ? OR runs.runner = '' OR o.last_seen IS NULL OR o.last_seen < ?)`
@@ -76,7 +78,7 @@ func (e *Engine) leaseCandidates(rd rosterReader, r RunnerInfo, now time.Time, o
 // leaseReads is the two reads of a poll that join the roster, in one bound read transaction on PostgreSQL (roster_read.go):
 // whether the runner should leave new runs to an idle one, and the candidates.
 func (e *Engine) leaseReads(r RunnerInfo, now time.Time, poolWhere string, poolArgs []any) (ownOnly bool, cands []leaseCand, err error) {
-	err = e.rosterRead(func(rd rosterReader) (err error) {
+	err = e.rosterRead(r.Scope, func(rd rosterReader) (err error) {
 		if ownOnly, err = e.leaveNewRunsToIdle(rd, r, now); err != nil {
 			return err
 		}

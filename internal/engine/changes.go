@@ -284,18 +284,18 @@ func (c *cmd) changeLaunched(ch *store.Change, depID string) {
 	if ch == nil {
 		return
 	}
-	rec, tx, cs, sc := *ch, c.storeTx(), c.e.Changes(), c.e.scope0()
+	rec, tx, cs := *ch, c.storeTx(), c.e.Changes()
 	rec.DeploymentID, rec.State = depID, store.ChangeImplementing
-	inserted, err := cs.InsertIn(sc, tx, rec)
+	inserted, err := cs.InsertIn(tx, rec)
 	if err == nil && !inserted {
-		err = cs.LaunchedIn(sc, tx, rec.ID, depID, c.now) // it waited for a Clearance or a window first
+		err = cs.LaunchedIn(tx, rec.ID, depID, c.now) // it waited for a Clearance or a window first
 	}
 	kind, detail := "opened", rec.Summary
 	if !inserted {
 		kind, detail = "launched", "the Launch went on and opened a deployment"
 	}
 	if err == nil {
-		err = cs.AddEventIn(sc, tx, rec.ID, store.ChangeEvent{At: c.now, Kind: kind, Actor: rec.Starter, Detail: detail})
+		err = cs.AddEventIn(tx, rec.ID, store.ChangeEvent{At: c.now, Kind: kind, Actor: rec.Starter, Detail: detail})
 	}
 	if err != nil {
 		c.dbFail(err)
@@ -304,7 +304,13 @@ func (c *cmd) changeLaunched(ch *store.Change, depID string) {
 
 // storeTx is the command's transaction as the store takes it: the change record is written in it, with the events that make the
 // Launch wait or go, so that there is never a Launch without its record or a record of a Launch that did not happen.
-func (c *cmd) storeTx() store.Querier { return txConn{c.tx} }
+func (c *cmd) storeTx() *store.ScopedTx {
+	t, err := c.e.bindTx(c.tx, c.scope)
+	if err != nil { // the command's transaction was begun for c.scope, so this is a programming error
+		panic("engine: a command's transaction is not bound to the command's Organization: " + err.Error())
+	}
+	return t
+}
 
 // changeEvent adds an entry to a change's timeline; a failure is logged, never fatal, because the record is evidence
 // and the Launch has happened.

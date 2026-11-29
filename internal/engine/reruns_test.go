@@ -33,7 +33,7 @@ func finishedWithFailedDeploy(t *testing.T, e *Engine) string {
 
 func rerun(t *testing.T, e *Engine, runID, from, actor string) *RunSummary {
 	t.Helper()
-	r, err := e.Rerun(RerunRequest{Run: runID, From: from, Actor: actor})
+	r, err := e.Rerun(e.LiveScope(), RerunRequest{Run: runID, From: from, Actor: actor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ steps:
 		{running, "a", ErrConflict, "run #4 is queued; only a finished run can be re-run"},
 		{side, "b", ErrConflict, "x (failed) did not succeed in run #2 and does not come after b"},
 	} {
-		_, err := e.Rerun(RerunRequest{Run: c.run, From: c.from, Actor: "ann"})
+		_, err := e.Rerun(e.LiveScope(), RerunRequest{Run: c.run, From: c.from, Actor: "ann"})
 		if !errors.Is(err, c.err) || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("re-run of %s from %s: %v, want %v saying %q", c.run, c.from, err, c.err, c.says)
 		}
@@ -186,7 +186,7 @@ func TestRerunAndApprovals(t *testing.T) {
 	}
 	t.Cleanup(func() { e.Close() })
 	id := toApproval(t, e) // started by dana
-	if err := e.Decide(id, "approve", true, "ann", "ship it"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "ann", "ship it"); err != nil {
 		t.Fatal(err)
 	}
 	fail(t, e, take(t, e))
@@ -203,10 +203,10 @@ func TestRerunAndApprovals(t *testing.T) {
 	re2 := rerun(t, e, id, "approve", "bob")
 	want(t, statuses(t, e, re2.ID), "approve", "waiting", "deploy", "pending", "build", "succeeded")
 	// bob asked for the re-run, so with self-approval off he may not approve it.
-	if err := e.Decide(re2.ID, "approve", true, "bob", ""); !errors.Is(err, ErrForbidden) {
+	if err := e.Decide(e.LiveScope(), re2.ID, "approve", true, "bob", ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("bob approving his own re-run: %v", err)
 	}
-	if err := e.Decide(re2.ID, "approve", true, "ann", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), re2.ID, "approve", true, "ann", ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, re2.ID), "approve", "succeeded")
@@ -222,11 +222,11 @@ func TestRerunOfADraft(t *testing.T) {
 	}
 	want(t, statuses(t, e, id), "run", "failed", "publish", "failed")
 
-	if _, err := e.Rerun(RerunRequest{Run: id, From: "publish", Actor: "dana"}); !errors.Is(err, ErrConflict) {
+	if _, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "publish", Actor: "dana"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("draft re-run without saying about secrets: %v", err)
 	}
 	yes := true
-	re, err := e.Rerun(RerunRequest{Run: id, From: "publish", Actor: "dana", DraftSecrets: &yes})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "publish", Actor: "dana", DraftSecrets: &yes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestRerunOfADraft(t *testing.T) {
 	}
 
 	plain := finishedWithFailedDeploy(t, e)
-	if _, err := e.Rerun(RerunRequest{Run: plain, From: "deploy", Actor: "dana", DraftSecrets: &yes}); !errors.Is(err, ErrConflict) {
+	if _, err := e.Rerun(e.LiveScope(), RerunRequest{Run: plain, From: "deploy", Actor: "dana", DraftSecrets: &yes}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a run that is not a draft, re-run as one: %v", err)
 	}
 }
@@ -254,7 +254,7 @@ func TestRerunOfADraft(t *testing.T) {
 // A re-run uses the libraries at the commits the original recorded.
 func TestRerunKeepsTheLibraryCommits(t *testing.T) {
 	e, _ := newEngine(t)
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: expanded(t, commitA), Trigger: Trigger{Event: "manual"}, Source: libSource(commitA)})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: expanded(t, commitA), Trigger: Trigger{Event: "manual"}, Source: libSource(commitA)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,11 +308,11 @@ func TestRerunAcrossServers(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, err := []*Engine{a, b}[i%2].Rerun(RerunRequest{Run: orig, From: "verify", Actor: "ann"})
+			r, err := []*Engine{a, b}[i%2].Rerun(a.LiveScope(), RerunRequest{Run: orig, From: "verify", Actor: "ann"})
 			if err == nil {
 				t.Errorf("a re-run from verify, which needs the failed deploy, was made: #%d", r.Number)
 			}
-			r, err = []*Engine{a, b}[i%2].Rerun(RerunRequest{Run: re.ID, From: "verify", Actor: "ann"})
+			r, err = []*Engine{a, b}[i%2].Rerun(a.LiveScope(), RerunRequest{Run: re.ID, From: "verify", Actor: "ann"})
 			if err != nil {
 				t.Error(err)
 				return

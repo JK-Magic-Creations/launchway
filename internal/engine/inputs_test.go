@@ -57,7 +57,7 @@ func TestInputsAreRecordedPerAttempt(t *testing.T) {
 	if err != nil || j == nil {
 		t.Fatalf("lease: %v, %v", j, err)
 	}
-	if err := e.Release(j.LeaseID); err != nil {
+	if err := e.Release(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, e, take(t, e), nil)

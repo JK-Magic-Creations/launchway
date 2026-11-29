@@ -497,7 +497,7 @@ func (e *Engine) RequestRollback(rq RollbackRequest) (*RunSummary, error) {
 		steps = []*pipeline.Step{ap, step}
 	}
 	p := &pipeline.Pipeline{Name: "rollback", Steps: steps}
-	return e.CreateRun(NewRun{Project: rq.Project, Pipeline: p, Source: src,
+	return e.CreateRun(e.scope0(), NewRun{Project: rq.Project, Pipeline: p, Source: src,
 		Trigger: Trigger{Event: pipeline.EventRollback, Actor: rq.Actor, Message: RollbackHeadline(r, rq.Project, rq.Environment, rq.Service)}})
 }
 

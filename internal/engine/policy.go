@@ -501,7 +501,7 @@ func (e *Engine) StorePolicySource(name, ref, commit string, ps []policy.Policy,
 	unlock := e.writeLock()
 	defer unlock()
 	now := e.now().UnixMilli()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}
@@ -718,7 +718,7 @@ func (e *Engine) RevokeWaiver(project, id, actor, reason string) (*WaiverView, e
 func (e *Engine) waiverTx(fn func(tx *txx) error) error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}

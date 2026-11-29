@@ -92,8 +92,8 @@ func cliServer(t *testing.T, po ...engine.PolicyOptions) (credentials, *engine.E
 			if err != nil || j == nil {
 				continue
 			}
-			eng.Start(j.LeaseID)
-			eng.AppendLogs(j.LeaseID, []engine.LogLine{{Text: "hello from " + j.StepID}})
+			eng.Start(eng.LiveScope(), j.LeaseID)
+			eng.AppendLogs(eng.LiveScope(), j.LeaseID, []engine.LogLine{{Text: "hello from " + j.StepID}})
 			res := engine.Result{Outcome: "succeeded"}
 			switch j.Env["LAUNCHWAY_INPUT_OUTCOME"] {
 			case "fail":
@@ -103,7 +103,7 @@ func cliServer(t *testing.T, po ...engine.PolicyOptions) (credentials, *engine.E
 			case "slow":
 				time.Sleep(300 * time.Millisecond)
 			}
-			eng.Finish(j.LeaseID, res)
+			eng.Finish(eng.LiveScope(), j.LeaseID, res)
 		}
 	}()
 	return credentials{Server: srv.URL, Token: tok}, eng

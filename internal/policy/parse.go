@@ -535,18 +535,7 @@ func (ps *parser) rule(r *Rules, key string, v *yaml.Node, where string) {
 	case RuleApprovals, RuleAllowedFailures:
 		ps.countRule(r, key, v, where)
 	case RuleRefs:
-		rf := &Refs{}
-		ps.mapping(v, where, []string{"branches", "tags"}, func(key string, _, x *yaml.Node) {
-			if key == "branches" {
-				rf.Branches = ps.patterns(x, where+".branches")
-			} else {
-				rf.Tags = ps.patterns(x, where+".tags")
-			}
-		})
-		if v.Kind == yaml.MappingNode && len(rf.Branches) == 0 && len(rf.Tags) == 0 {
-			ps.add(v, where, "list the branches or tags (patterns) runs may deploy from")
-		}
-		r.Refs = rf
+		r.Refs = ps.refs(v, where)
 	case RuleImagePush:
 		ip := &ImagePush{}
 		ps.mapping(v, where, []string{"scan", "sign", "sbom", "provenance", "registries"}, func(key string, _, x *yaml.Node) {
@@ -594,4 +583,23 @@ func Check(sets ...[]Policy) error {
 		return problems
 	}
 	return nil
+}
+
+// refs reads the refs rule: branches, tags and events a run may deploy from.
+func (ps *parser) refs(v *yaml.Node, where string) *Refs {
+	rf := &Refs{}
+	ps.mapping(v, where, []string{"branches", "tags", "events"}, func(key string, _, x *yaml.Node) {
+		switch key {
+		case "branches":
+			rf.Branches = ps.patterns(x, where+".branches")
+		case "tags":
+			rf.Tags = ps.patterns(x, where+".tags")
+		case "events":
+			rf.Events = ps.events(x, where+".events")
+		}
+	})
+	if v.Kind == yaml.MappingNode && len(rf.Branches) == 0 && len(rf.Tags) == 0 && len(rf.Events) == 0 {
+		ps.add(v, where, "list the branches or tags (patterns) or the events runs may deploy from")
+	}
+	return rf
 }

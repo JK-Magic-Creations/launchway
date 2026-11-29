@@ -40,18 +40,18 @@ func TestInputStepAnswered(t *testing.T) {
 	if as, err := e.Approvals(); err != nil || len(as) != 1 || as[0].Kind != pipeline.KindInput || as[0].Ask == nil || as[0].Message != "Which version?" {
 		t.Fatalf("the waiting list: %+v %v", as, err)
 	}
-	if _, err := e.Answer(id, "ask", Decider{Actor: "eve"}, map[string]string{"version": "v2"}); !errors.Is(err, ErrForbidden) {
+	if _, err := e.Answer(e.LiveScope(), id, "ask", Decider{Actor: "eve"}, map[string]string{"version": "v2"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("someone the step does not name: %v", err)
 	}
 	var ie pipeline.InputErrors
-	if _, err := e.Answer(id, "ask", Decider{Actor: "sam"}, map[string]string{"version": "latest"}); !errors.As(err, &ie) || ie["version"] == "" {
+	if _, err := e.Answer(e.LiveScope(), id, "ask", Decider{Actor: "sam"}, map[string]string{"version": "latest"}); !errors.As(err, &ie) || ie["version"] == "" {
 		t.Fatalf("an answer that does not match its pattern: %v", err)
 	}
-	if err := e.Decide(id, "ask", true, "sam", ""); !errors.Is(err, ErrConflict) {
+	if err := e.Decide(e.LiveScope(), id, "ask", true, "sam", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("an input step is not decided: %v", err)
 	}
 	clk.Add(time.Minute)
-	got, err := e.Answer(id, "ask", Decider{Actor: "sam"}, map[string]string{"version": "v7"})
+	got, err := e.Answer(e.LiveScope(), id, "ask", Decider{Actor: "sam"}, map[string]string{"version": "v7"})
 	if err != nil || got.Answers["version"] != "v7" {
 		t.Fatalf("answer: %+v %v", got, err)
 	}
@@ -60,7 +60,7 @@ func TestInputStepAnswered(t *testing.T) {
 	if s.Outputs["version"] != "v7" || s.DecidedBy != "sam" {
 		t.Fatalf("outputs %+v", s)
 	}
-	if _, err := e.Answer(id, "ask", Decider{Actor: "sam"}, map[string]string{"version": "v8"}); !errors.Is(err, ErrConflict) {
+	if _, err := e.Answer(e.LiveScope(), id, "ask", Decider{Actor: "sam"}, map[string]string{"version": "v8"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("answered twice: %v", err)
 	}
 }
@@ -119,10 +119,10 @@ steps:
       version: { type: string, default: v1 }
   ship: {image: x, run: s, needs: ask}
 `)
-	if _, err := e.Answer(id, "ask", Decider{Actor: "dana"}, nil); !errors.Is(err, ErrForbidden) {
+	if _, err := e.Answer(e.LiveScope(), id, "ask", Decider{Actor: "dana"}, nil); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("the person who started the Flight answered a gated step: %v", err)
 	}
-	if _, err := e.Answer(id, "ask", Decider{Actor: "sam"}, nil); err != nil {
+	if _, err := e.Answer(e.LiveScope(), id, "ask", Decider{Actor: "sam"}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

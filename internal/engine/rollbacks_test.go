@@ -38,7 +38,7 @@ func rollbackPlanOf(t *testing.T, e *Engine) *RollbackPlan {
 func finishRollback(t *testing.T, e *Engine, revert string) *Job {
 	t.Helper()
 	j := leaseDeploy(t, e, deployer)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Repo: "gitops", Branch: "main", Revert: revert, Reverted: true,
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Repo: "gitops", Branch: "main", Revert: revert, Reverted: true,
 		Sync: "not needed: the application syncs by itself"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestRollbackAfterSuccessIsARunOfItsOwn(t *testing.T) {
 		d.Repo != "gitops" || d.Branch != "main" || d.Application != "shop" {
 		t.Fatalf("job: %+v", d)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Repo: "gitops", Branch: "main", Revert: "rv2", Reverted: true}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{Repo: "gitops", Branch: "main", Revert: "rv2", Reverted: true}}); err != nil {
 		t.Fatal(err)
 	}
 	observe(t, e, deployer, watchOf(t, e, deployer, "rollback"), healthy(true))
@@ -222,7 +222,7 @@ func TestRollbackRunCannotBeResumedOrRerun(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := leaseDeploy(t, e, deployer)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "failed", Error: "the revert of c2 does not apply"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", Error: "the revert of c2 does not apply"}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, sum.ID), "run", "failed", "rollback", "failed")
@@ -236,7 +236,7 @@ func TestRollbackRunCannotBeResumedOrRerun(t *testing.T) {
 	if err := e.Resume(sum.ID, "ann"); err == nil || err.Error() != "conflict: "+resume.Reason {
 		t.Fatalf("resume: %v", err)
 	}
-	if _, err := e.Rerun(RerunRequest{Run: sum.ID, From: "rollback", Actor: "ann"}); err == nil || err.Error() != "conflict: "+rerun.Reason {
+	if _, err := e.Rerun(e.LiveScope(), RerunRequest{Run: sum.ID, From: "rollback", Actor: "ann"}); err == nil || err.Error() != "conflict: "+rerun.Reason {
 		t.Fatalf("rerun: %v", err)
 	}
 	// The failed rollback leaves Git in an unknown state: no rollback is offered until a person looks.
@@ -281,17 +281,17 @@ func TestEmergencyRollbackOnAProtectedEnvironmentNeedsReview(t *testing.T) {
 	if self[0].Acknowledge.Available || !strings.Contains(self[0].Acknowledge.Reason, "someone else must review") {
 		t.Fatalf("%+v", self[0].Acknowledge)
 	}
-	if err := e.AcknowledgeRollback(sum.ID, "ann", nil, "looks fine"); !errors.Is(err, ErrForbidden) || err.Error() != ErrForbidden.Error()+": "+self[0].Acknowledge.Reason {
+	if err := e.AcknowledgeRollback(e.LiveScope(), sum.ID, "ann", nil, "looks fine"); !errors.Is(err, ErrForbidden) || err.Error() != ErrForbidden.Error()+": "+self[0].Acknowledge.Reason {
 		t.Fatalf("the refusal must be the reported reason: %v", err)
 	}
 	stranger, _ := e.RollbacksNeedingReview("carl", nil, nil)
 	if stranger[0].Acknowledge.Available || !strings.Contains(stranger[0].Acknowledge.Reason, "only") {
 		t.Fatalf("%+v", stranger[0].Acknowledge)
 	}
-	if err := e.AcknowledgeRollback(sum.ID, "bob", nil, "  "); !errors.Is(err, ErrInvalid) {
+	if err := e.AcknowledgeRollback(e.LiveScope(), sum.ID, "bob", nil, "  "); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a review without a comment: %v", err)
 	}
-	if err := e.AcknowledgeRollback(sum.ID, "bob", nil, "checked the logs: the revert matches the incident"); err != nil {
+	if err := e.AcknowledgeRollback(e.LiveScope(), sum.ID, "bob", nil, "checked the logs: the revert matches the incident"); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := e.RollbacksNeedingReview("bob", nil, nil); len(list) != 0 {
@@ -301,7 +301,7 @@ func TestEmergencyRollbackOnAProtectedEnvironmentNeedsReview(t *testing.T) {
 	if rd.Rollback.Review == nil || rd.Rollback.Review.By != "bob" || !strings.Contains(rd.Rollback.Review.Comment, "revert matches") {
 		t.Fatalf("%+v", rd.Rollback.Review)
 	}
-	if err := e.AcknowledgeRollback(sum.ID, "bob", nil, "again"); !errors.Is(err, ErrConflict) {
+	if err := e.AcknowledgeRollback(e.LiveScope(), sum.ID, "bob", nil, "again"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a second review: %v", err)
 	}
 	ds := runDeployments(t, e, sum.ID)
@@ -326,10 +326,10 @@ func TestEmergencyRollbackCanRequireApproval(t *testing.T) {
 	}
 	want(t, statuses(t, e, sum.ID), "approve", "waiting", "rollback", "pending")
 	noDeploy(t, e, deployer)
-	if err := e.Decide(sum.ID, "approve", true, "ann", "me"); err == nil {
+	if err := e.Decide(e.LiveScope(), sum.ID, "approve", true, "ann", "me"); err == nil {
 		t.Fatal("the person who asked approved their own emergency rollback")
 	}
-	if err := e.Decide(sum.ID, "approve", true, "bob", "agreed"); err != nil {
+	if err := e.Decide(e.LiveScope(), sum.ID, "approve", true, "bob", "agreed"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, sum.ID), "rollback", "queued")
@@ -442,7 +442,7 @@ func TestQueuedRollbackStartsWhenTheLockIsFree(t *testing.T) {
 	if j.RunID != third {
 		t.Fatalf("the deploy runner was given %s first", j.RunID)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Deploy: &DeployFacts{}}); err != nil {
 		t.Fatal(err)
 	}
 	e.dispatchLocks()

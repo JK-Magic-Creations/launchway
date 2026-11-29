@@ -105,7 +105,7 @@ steps:
 		t.Fatal(err)
 	}
 	e.runner(t, "r1")
-	r, err := e.eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p,
+	r, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p,
 		Trigger: engine.Trigger{Event: "manual", SHA: strings.TrimSpace(string(sha)), Ref: "refs/heads/main", Branch: "main"},
 		Source:  engine.Source{Kind: "git", URL: repo}})
 	if err != nil {
@@ -117,7 +117,7 @@ steps:
 	}
 	// A re-run from check reuses build: check runs in the new run's own,
 	// fresh workspace, and fetches the artifact the first run kept.
-	re, err := e.eng.Rerun(engine.RerunRequest{Run: id, From: "check", Actor: "tester"})
+	re, err := e.eng.Rerun(e.eng.LiveScope(), engine.RerunRequest{Run: id, From: "check", Actor: "tester"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,16 +303,16 @@ func keepOne(t *testing.T, eng *engine.Engine, project string) (string, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := eng.CreateRun(engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
+	r, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
 		Source: engine.Source{Kind: "dir", Path: t.TempDir()}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := eng.Lease(context.Background(), engine.RunnerInfo{ID: "r", Features: engine.FeatureArtifacts}, 0)
+	j, err := eng.Lease(context.Background(), engine.RunnerInfo{Scope: eng.LiveScope(), ID: "r", Features: engine.FeatureArtifacts}, 0)
 	if err != nil || j == nil {
 		t.Fatalf("lease: %v", err)
 	}
-	eng.Start(j.LeaseID)
+	eng.Start(eng.LiveScope(), j.LeaseID)
 	data := []byte("<script>alert(document.cookie)</script>")
 	sum := sha256.Sum256(data)
 	hexSum := hex.EncodeToString(sum[:])
@@ -326,7 +326,7 @@ func keepOne(t *testing.T, eng *engine.Engine, project string) (string, string) 
 	if _, err := eng.CommitArtifact(context.Background(), j.LeaseID, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Finish(j.LeaseID, engine.Result{Outcome: "succeeded"}); err != nil {
+	if err := eng.Finish(eng.LiveScope(), j.LeaseID, engine.Result{Outcome: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	return r.ID, b.ID
