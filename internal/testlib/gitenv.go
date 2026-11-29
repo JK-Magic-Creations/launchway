@@ -3,11 +3,11 @@ package testlib
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 )
 
 // NoPrompt makes every Git or ssh client a test starts unable to ask a person
@@ -37,8 +37,9 @@ import (
 //
 // NoPrompt returns a function that removes the one small directory it made in
 // the temporary directory; TestMain calls it after m.Run(). A process that is
-// killed leaves that directory (a file of a few bytes) behind, and the next
-// test process of the same user removes it once it is an hour old.
+// killed, or a helper the tests start from the same binary, leaves it (a file
+// of a few bytes) behind, and the next NoPrompt of the same user removes it
+// once the process that made it is gone.
 func NoPrompt() (cleanup func()) {
 	os.Unsetenv("SSH_ASKPASS")
 	os.Setenv("SSH_ASKPASS_REQUIRE", "never")
@@ -81,7 +82,7 @@ var (
 func safeConfigFile() string {
 	configOnce.Do(func() {
 		configPath = os.DevNull
-		dir, err := os.MkdirTemp("", "launchway-test-git-")
+		dir, err := os.MkdirTemp("", "launchway-test-git-"+strconv.Itoa(os.Getpid())+"-")
 		if err != nil {
 			return
 		}
@@ -97,16 +98,25 @@ func safeConfigFile() string {
 }
 
 // removeStaleConfigDirs removes the directories of earlier test processes of
-// this user that were killed before they could clean up (older than an hour,
-// so a process still running is never touched).
+// this user that are gone (a killed process, or a helper the tests started
+// that exited without a chance to clean up): the process number in the name
+// is no longer running. A process still running is never touched.
 func removeStaleConfigDirs() {
 	old, err := filepath.Glob(filepath.Join(os.TempDir(), "launchway-test-git-*"))
 	if err != nil {
 		return
 	}
 	for _, d := range old {
+		rest := strings.TrimPrefix(filepath.Base(d), "launchway-test-git-")
+		pid, err := strconv.Atoi(strings.SplitN(rest, "-", 2)[0])
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+			continue
+		}
 		fi, err := os.Lstat(d)
-		if err != nil || !fi.IsDir() || time.Since(fi.ModTime()) < time.Hour {
+		if err != nil || !fi.IsDir() {
 			continue
 		}
 		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
