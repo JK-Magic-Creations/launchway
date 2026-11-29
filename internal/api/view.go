@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/store"
@@ -126,18 +128,17 @@ func (f rowFilter) RunCond(projectCol, actorCol, authorCol string) (string, []an
 }
 
 // verifiedAddresses are the addresses a commit's author may carry for the person: the address the provider gave, only when the
-// provider vouched for it for this very person (the users table says so, and says it for one person only). A display name never
-// matches, so two people with the same name cannot match each other's rows, and a local account's address matches nothing.
-func (s *Server) verifiedAddresses(id *identity) []string {
+// provider vouched for it for this very person (the users table says so, and says it for one person only, so an address two
+// people vouch for names neither). A display name never matches, so two people with the same name cannot match each other's rows,
+// and a local account's address matches nothing. The commit author is self-asserted in Git: "Mine" is a view, never a permission.
+func (s *Server) verifiedAddresses(id *identity) []string { return s.viewMemoOf(id).names }
+
+func (s *Server) computeAddresses(id *identity) []string {
 	e := strings.TrimSpace(id.Profile.Email)
 	if e == "" || id.User == "" {
 		return nil
 	}
-	sc := id.base
-	if !sc.Valid() {
-		sc = s.Engine.LiveScope()
-	}
-	who, err := s.Engine.Changes().PeopleByEmail(sc, []string{e})
+	who, err := s.Engine.Changes().PeopleByEmail(s.baseOf(id), []string{e})
 	if err != nil || who[strings.ToLower(e)] != id.User {
 		return nil
 	}
@@ -146,6 +147,69 @@ func (s *Server) verifiedAddresses(id *identity) []string {
 		out = append(out, l)
 	}
 	return out
+}
+
+func (s *Server) baseOf(id *identity) store.Scope {
+	if id.base.Valid() {
+		return id.base
+	}
+	return s.Engine.LiveScope()
+}
+
+// viewMemo is what a viewing filter works out about a caller that does not change from one request to the next: the addresses
+// that name them and the hosted repositories they may read. It is kept a few seconds per caller, so the several reads of one Home
+// load do the work once.
+type viewMemo struct {
+	at     time.Time
+	names  []string
+	hosted []string // hosted repository paths this caller may read (at most hostedCap, in path order)
+}
+
+const (
+	viewMemoTTL = 5 * time.Second
+	viewMemoMax = 512
+)
+
+var viewMemos sync.Map // *Server -> *memoTable
+
+type memoTable struct {
+	mu sync.Mutex
+	m  map[string]viewMemo
+}
+
+// callerKey tells callers apart by everything that can make their rights differ: who, in which Organization, how they
+// authenticated, which token and what it is limited to. Callers with different limits never share an entry.
+func callerKey(id *identity) string {
+	return strings.Join([]string{id.User, string(id.base.ID()), id.Via, id.tokenID, id.tokenTag, strings.Join(id.scope, ","), id.capRole.String(), id.repoAccess, id.floor.String(), id.Profile.Email}, "\x00")
+}
+
+func (s *Server) viewMemoOf(id *identity) viewMemo {
+	v, _ := viewMemos.LoadOrStore(s, &memoTable{m: map[string]viewMemo{}})
+	t := v.(*memoTable)
+	key, now := callerKey(id), s.Now()
+	t.mu.Lock()
+	if m, ok := t.m[key]; ok && now.Sub(m.at) < viewMemoTTL {
+		t.mu.Unlock()
+		return m
+	}
+	t.mu.Unlock()
+	m := viewMemo{at: now, names: s.computeAddresses(id)}
+	if s.Forge != nil {
+		if paths, err := s.Engine.ForgeRows().RepositoryPaths(s.baseOf(id), hostedCap); err == nil {
+			for _, p := range paths {
+				if s.authorize(id, auth.Read, p) {
+					m.hosted = append(m.hosted, p)
+				}
+			}
+		}
+	}
+	t.mu.Lock()
+	if len(t.m) >= viewMemoMax {
+		t.m = map[string]viewMemo{}
+	}
+	t.m[key] = m
+	t.mu.Unlock()
+	return m
 }
 
 func isASCIIText(s string) bool {
@@ -191,7 +255,7 @@ func (s *Server) memberRepositories(id *identity, known []string) []string {
 // viewFilter is the one function that says what a viewing and an entity mean for a person. It returns errNoSuchEntity
 // for a named Project, Repository, application or environment that is unknown or that the person may not read.
 func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
-	f := rowFilter{Context: c, User: id.User, Names: s.verifiedAddresses(id)}
+	f := rowFilter{Context: c, User: id.User, Names: s.viewMemoOf(id).names}
 	readable, err := s.visibleProjects(id) // nil: everything
 	if err != nil {
 		return f, err
@@ -201,31 +265,25 @@ func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
 		return f, err
 	}
 	// A hosted repository that has never had a Flight is known to nothing else: it is added (at most hostedCap of them, in path
-	// order) so that naming it, and My Projects, count it. What the person may read of them is checked as everything is.
-	if s.Forge != nil {
-		sc := id.base
-		if !sc.Valid() {
-			sc = s.Engine.LiveScope()
+	// order; the ones this caller may read, worked out once per caller, see viewMemo) so that naming it, and My Projects, count it.
+	if hosted := s.viewMemoOf(id).hosted; len(hosted) > 0 {
+		have := make(map[string]bool, len(known))
+		for _, k := range known {
+			have[k] = true
 		}
-		if paths, perr := s.Engine.ForgeRows().RepositoryPaths(sc, hostedCap); perr == nil {
-			known = append([]string(nil), known...)
-			have := make(map[string]bool, len(known))
-			for _, k := range known {
-				have[k] = true
+		known = append([]string(nil), known...)
+		var add []string
+		for _, p := range hosted {
+			if !have[p] {
+				have[p] = true
+				known = append(known, p)
+				add = append(add, p)
 			}
-			for _, p := range paths {
-				if !have[p] {
-					have[p] = true
-					known = append(known, p)
-					if readable != nil && s.authorize(id, auth.Read, p) {
-						readable = append(readable, p)
-					}
-				}
-			}
-			slices.Sort(known)
-			if readable != nil {
-				slices.Sort(readable)
-			}
+		}
+		slices.Sort(known)
+		if readable != nil && len(add) > 0 {
+			readable = append(append([]string(nil), readable...), add...)
+			slices.Sort(readable)
 		}
 	}
 	// pool is what the person may read, as a sorted list; entities and the viewing only take away from it.

@@ -92,7 +92,7 @@ func (s *Server) squadronData(r *http.Request) (map[string][]flightRow, *setting
 		}
 	}
 	sort.Strings(in.names)
-	in.by = aggregateRuns(runs, in.defaults, func(actor, author string) bool { return id.User != "" && actor == id.User })
+	in.by = aggregateRuns(runs, in.defaults, rowFilter{User: id.User, Names: s.viewMemoOf(id).names}.MadeBy)
 	for _, n := range open {
 		in.needsBy[n.Project]++
 	}

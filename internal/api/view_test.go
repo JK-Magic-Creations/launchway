@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -451,6 +452,7 @@ func TestAnAddressTwoPeopleVouchForNamesNobody(t *testing.T) {
 	if err := e.eng.SignIn("mallory", nil, engine.Profile{Email: "OTTO@example.com", Verified: true}, "mallory-session-hash", now, now+3600_000, now-1); err != nil {
 		t.Fatal(err)
 	}
+	viewMemos.Delete(e.api) // the memo of a few seconds would still hold otto's earlier answer
 	mallory := &identity{User: "mallory", Profile: store.Profile{Email: "OTTO@example.com"}}
 	if got := e.api.verifiedAddresses(mallory); len(got) != 0 {
 		t.Errorf("mallory matches %v", got)
@@ -489,5 +491,32 @@ func TestHomeNarrowsToOnePipeline(t *testing.T) {
 	}
 	if n := count("?project=pay-api&pipeline=no-such-pipeline"); n != 0 {
 		t.Errorf("another pipeline: %d", n)
+	}
+}
+
+// The per-caller memo of a viewing filter is never shared between callers whose rights can differ (a session and a limited token
+// of the same person, two tokens), and it stays bounded.
+func TestTheViewMemoIsPerCallerAndBounded(t *testing.T) {
+	e, _ := viewEnv(t)
+	session := &identity{User: "ada", Via: viaSession, Profile: store.Profile{Email: "ada@example.com"}}
+	wide := &identity{User: "ada", Via: viaToken, tokenID: "tok_wide", Profile: store.Profile{Email: "ada@example.com"}}
+	narrow := &identity{User: "ada", Via: viaToken, tokenID: "tok_narrow", scope: []string{"pay-*"}, Profile: store.Profile{Email: "ada@example.com"}}
+	keys := map[string]bool{callerKey(session): true, callerKey(wide): true, callerKey(narrow): true}
+	if len(keys) != 3 {
+		t.Fatalf("callers share a key: %v", keys)
+	}
+	if callerKey(session) != callerKey(&identity{User: "ada", Via: viaSession, Profile: store.Profile{Email: "ada@example.com"}}) {
+		t.Error("the same caller has two keys")
+	}
+	for i := 0; i < viewMemoMax*2; i++ {
+		e.api.viewMemoOf(&identity{User: fmt.Sprintf("user-%d", i), Via: viaSession})
+	}
+	v, _ := viewMemos.Load(e.api)
+	tab := v.(*memoTable)
+	tab.mu.Lock()
+	n := len(tab.m)
+	tab.mu.Unlock()
+	if n > viewMemoMax {
+		t.Errorf("the memo holds %d callers, at most %d", n, viewMemoMax)
 	}
 }
