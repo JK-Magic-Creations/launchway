@@ -1,12 +1,13 @@
 // Command gitleaksbaseline compares a gitleaks JSON report with quality/gitleaks-baseline.json, the secrets
 // known to be test fixtures and documentation examples. The baseline may only shrink.
 //
-//	gitleaksbaseline check  [-head] found.json baseline.json   fail on a finding beyond the baseline, or on an entry that matches nothing
+//	gitleaksbaseline check  [-held FILE] found.json baseline.json   fail on a finding beyond the baseline, or on an entry that matches nothing
 //	gitleaksbaseline update [-init] found.json baseline.json   rewrite the baseline; refuses to add an entry unless -init
 //
-// -head limits the judgement to the history of the checked-out commit: a baseline entry whose commit is not an
-// ancestor of HEAD is left alone. An entry whose commit this checkout does not hold is always left alone, so a
-// shallow checkout cannot fail the check for history it does not have.
+// -held names a file of commit ids, one per line: the commits this checkout holds (and, for a scan of the checked-out
+// history alone, that are in it). A baseline entry that matches nothing fails only when its commit is listed, so a
+// shallow checkout cannot fail the check for history it does not have. The shell script knows Git; this program does
+// not start it (only internal/gitexec may).
 //
 // It replaces the jq pipeline scripts/security/gitleaks.sh used, so the check runs where only Go and Git exist
 // (the product's own pipeline).
@@ -16,7 +17,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 )
@@ -35,15 +35,19 @@ func main() {
 
 func run(args []string) int {
 	if len(args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: gitleaksbaseline check|update [-head|-init] found.json baseline.json")
+		fmt.Fprintln(os.Stderr, "usage: gitleaksbaseline check|update [-held FILE|-init] found.json baseline.json")
 		return 2
 	}
 	mode, args := args[0], args[1:]
-	head, initial := false, false
+	held, initial := "", false
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
-		case "-head":
-			head = true
+		case "-held":
+			if len(args) < 2 {
+				fmt.Fprintln(os.Stderr, "gitleaksbaseline: -held needs a file")
+				return 2
+			}
+			held, args = args[1], args[1:]
 		case "-init":
 			initial = true
 		default:
@@ -53,7 +57,7 @@ func run(args []string) int {
 		args = args[1:]
 	}
 	if len(args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: gitleaksbaseline check|update [-head|-init] found.json baseline.json")
+		fmt.Fprintln(os.Stderr, "usage: gitleaksbaseline check|update [-held FILE|-init] found.json baseline.json")
 		return 2
 	}
 	found, err := read(args[0])
@@ -68,7 +72,7 @@ func run(args []string) int {
 	}
 	switch mode {
 	case "check":
-		return check(found, base, head)
+		return check(found, base, held)
 	case "update":
 		return update(found, base, args[1], initial)
 	}
@@ -110,11 +114,27 @@ func sortedKeys(m map[string]bool) []string {
 	return k
 }
 
-func git(args ...string) bool {
-	return exec.Command("git", args...).Run() == nil
+func heldCommits(path string) (map[string]bool, error) {
+	m := map[string]bool{}
+	if path == "" {
+		return m, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range strings.Fields(string(b)) {
+		m[l] = true
+	}
+	return m, nil
 }
 
-func check(found, base []finding, head bool) int {
+func check(found, base []finding, heldPath string) int {
+	held, err := heldCommits(heldPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gitleaksbaseline:", err)
+		return 2
+	}
 	baseFP, nowFP := fingerprints(base), fingerprints(found)
 	newFP := map[string]bool{}
 	for fp := range nowFP {
@@ -128,10 +148,7 @@ func check(found, base []finding, head bool) int {
 			continue
 		}
 		commit, _, _ := strings.Cut(fp, ":")
-		if head && !git("merge-base", "--is-ancestor", commit, "HEAD") {
-			continue
-		}
-		if !git("cat-file", "-e", commit+"^{commit}") {
+		if !held[commit] {
 			continue
 		}
 		stale = append(stale, fp)
