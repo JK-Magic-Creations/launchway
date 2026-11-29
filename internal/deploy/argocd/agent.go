@@ -22,7 +22,10 @@ import (
 type Agent struct {
 	// polls holds, for each watch (by its key), the time of the commit it waits for, or that reading it failed.
 	// An entry goes when its watch ends (see Watch). commitTime is how it is read; tests replace it.
-	polls      sync.Map
+	polls sync.Map
+	// intended is kept per deployment id and dropped when its watch ends (see Watch). A rollback is watched under
+	// the deployment id its revert names, which may differ from job.Deploy.Deployment: if it does, no pins are found
+	// for it and it is judged against the application's current pin.
 	intended   sync.Map // deployment id -> []pinned: the chart pins this runner last wrote for it (a rollback overwrites them with the old ones)
 	commitTime func(ctx context.Context, repo *gitops.Repo, commit string) (time.Time, error)
 	Config     Config
@@ -681,6 +684,9 @@ func (a *Agent) afterReduce(ctx context.Context, cl *Cluster, it engine.WatchIte
 
 // Watch makes changed fire when what an item watches changes.
 func (a *Agent) Watch(ctx context.Context, it engine.WatchItem, changed chan<- struct{}) {
+	// What is kept for a watch ends with it: the commit's time, and the pins this runner wrote for the deployment
+	// (a later watch of the same deployment is then judged against the application's current pin).
+	context.AfterFunc(ctx, func() { a.polls.Delete(it.Key); a.intended.Delete(it.Deployment) })
 	cl, _, err := a.cluster(it.Target)
 	if err != nil {
 		return
@@ -689,7 +695,6 @@ func (a *Agent) Watch(ctx context.Context, it engine.WatchItem, changed chan<- s
 	if ro := it.Spec.Rollout; ro != nil {
 		ns, name = ro.Namespace, ro.Name
 	}
-	context.AfterFunc(ctx, func() { a.polls.Delete(it.Key) })
 	cl.WatchChanges(ctx, it.Application, ns, name, changed)
 }
 

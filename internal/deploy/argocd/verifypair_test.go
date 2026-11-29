@@ -349,3 +349,34 @@ func TestAChangedPinIsInTheSnapshot(t *testing.T) {
 		t.Fatalf("%+v", snap.App)
 	}
 }
+
+// The pins kept for a deployment end with its watch, so a long-lived runner does not collect them.
+func TestThePinsKeptForADeploymentEndWithItsWatch(t *testing.T) {
+	bare, _, values := valuesCommit(t)
+	s := &syncState{bare: bare, revisions: []any{"2.0.0", values}}
+	a, _ := s.setup(t)
+	a.intended.Store("dep_1", chartPin)
+	a.intended.Store("dep_other", chartPin)
+	it := engine.WatchItem{Key: "k", Deployment: "dep_1", Project: "shop", Target: "cluster-a", Application: "shop", Repo: "gitops", Branch: "main"}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Watch(ctx, it, make(chan struct{}, 1)); close(done) }()
+	if _, ok := a.intended.Load("dep_1"); !ok {
+		t.Fatal("the pins went while the watch was running")
+	}
+	cancel()
+	<-done
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, ok := a.intended.Load("dep_1"); !ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the pins of the deployment are still kept after its watch ended")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, ok := a.intended.Load("dep_other"); !ok {
+		t.Fatal("another deployment's pins were dropped")
+	}
+}
