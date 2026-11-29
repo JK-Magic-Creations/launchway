@@ -81,6 +81,11 @@ func read(path string) ([]finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A report that is JSON null is no report: gitleaks writes a list, and a scan that failed must not read as
+	// "no findings".
+	if strings.TrimSpace(string(b)) == "null" {
+		return nil, fmt.Errorf("%s: the report is null, not a list of findings", path)
+	}
 	var f []finding
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

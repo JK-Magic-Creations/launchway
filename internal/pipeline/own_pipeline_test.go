@@ -90,6 +90,12 @@ func TestOwnPipelineAllowedFailuresAreListed(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
+	// A loop's continue_for lets named members fail without failing the run: a shard allowed to fail unseen.
+	for _, s := range p.Steps {
+		if s.ForEach != nil && len(s.ForEach.ContinueFor) > 0 {
+			t.Errorf("step %q has a continue_for: members of its loop may fail unseen", s.ID)
+		}
+	}
 	// check-lint: make lint fails on main until its baseline is brought down (see the comment above the step).
 	// Remove it from this list when the step becomes required; adding another needs a reason in the pipeline file.
 	want := []string{"check-lint"}
@@ -126,8 +132,8 @@ func TestOwnPipelineApprovalsStillGateTheDeploys(t *testing.T) {
 	// The image and everything after it is for main only.
 	for _, id := range []string{"image-context", "image", "approve-sandbox", "deploy-sandbox", "approve-dev", "deploy-dev"} {
 		s := byID[id]
-		if s.When == nil || len(s.When.Branch) == 0 {
-			t.Errorf("%s is no longer limited to a branch", id)
+		if s.When == nil || !slices.Equal(s.When.Branch, []string{"main"}) {
+			t.Errorf("%s must run on the branch main and no other", id)
 		}
 	}
 }

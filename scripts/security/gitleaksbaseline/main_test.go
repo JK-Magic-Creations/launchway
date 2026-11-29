@@ -48,3 +48,11 @@ func TestUpdateRefusesGrowth(t *testing.T) {
 		t.Fatalf("update -init: exit %d", got)
 	}
 }
+
+// A report of "null" is refused, not read as no findings.
+func TestNullReportIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	if got := run([]string{"check", write(t, dir, "found.json", "null\n"), write(t, dir, "base.json", "[]")}); got != 2 {
+		t.Fatalf("null report: exit %d, want 2", got)
+	}
+}

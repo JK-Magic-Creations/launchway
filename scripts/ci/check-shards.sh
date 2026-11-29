@@ -52,7 +52,8 @@ twice=$(sort -u "$work/pkgs" | awk '{ n[$1]++ } n[$1] > 1 { print $1 }' | sort -
 for group in api engine storage; do
 	pkg=$(sed -n "s/^\\(.*\\) $group\$/\\1/p" "$work/pkgs" | sort -u)
 	[ "$(printf '%s\n' "$pkg" | grep -c .)" = 1 ] || { bad "group $group does not name exactly one package"; continue; }
-	go test -list '.' "$pkg" 2>/dev/null | grep -E '^(Test|Fuzz|Example)' | LC_ALL=C sort > "$work/all-$group"
+	go test -list '.' "$pkg" > "$work/list-$group" 2> "$work/err-$group" || { bad "go test -list failed for $pkg:"; cat "$work/err-$group" "$work/list-$group" >&2; continue; }
+	grep -E '^(Test|Fuzz|Example)' "$work/list-$group" | LC_ALL=C sort > "$work/all-$group"
 	sed -n "s/^$group //p" "$work/tests" | LC_ALL=C sort > "$work/got-$group"
 	dup=$(uniq -d "$work/got-$group")
 	[ -z "$dup" ] || { bad "tests in two shards of $group:"; printf '%s\n' "$dup" | sed 's/^/  /' >&2; }

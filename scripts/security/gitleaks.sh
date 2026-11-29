@@ -17,7 +17,11 @@ cd "$ROOT"
 out="$(mktemp -d)"; chmod 777 "$out"; trap 'rm -rf "$out"' EXIT
 scope=--all
 [ "${GITLEAKS_SCOPE:-}" != head ] || scope="$(git rev-parse HEAD)"
-[ "$(git rev-parse --is-shallow-repository)" != true ] || echo "gitleaks: this checkout is shallow; the history before it is not scanned" >&2
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+  echo "gitleaks: this checkout is shallow; the history before it is not scanned" >&2
+  # The product's pipeline sets GITLEAKS_REQUIRE_FULL=1: a scan that cannot see the history must not pass.
+  [ -z "${GITLEAKS_REQUIRE_FULL:-}" ] || exit 1
+fi
 flags="--no-banner --redact --config $ROOT/quality/gitleaks.toml --report-format json --exit-code 0"
 if [ "${GITLEAKS_RUNNER:-container}" = go ]; then
   # shellcheck disable=SC2086 # flags is a few words

@@ -326,12 +326,14 @@ a result: use the fake clock or a polling helper with a deadline.
 browser test, and only then builds the image. Every step below runs in its own pod, in the image the file names, and
 steps with no `needs` between them run side by side. The image step waits for every required step, so a red step
 stops the image, both approvals and both Launches (deploys) after it (`TestOwnPipelineEveryRequiredStepGatesTheImage` in
-`internal/pipeline` fails if a check is added and not wired into that wait).
+`internal/pipeline` fails if a check is added and not wired into that wait; the same file fails on any
+`on_failure: continue` or `continue_for` other than the one listed, and if the image, the approvals or the Launches
+stop being limited to `main`).
 
 | Step | What it runs | Local command |
 |---|---|---|
-| `docs` | the documentation site, and that every Learn page and diagram is valid | `make docs learn-check` |
-| `check-code` | gofmt, `go vet`, no build output tracked in Git | `make fmt-check vet tracked-files` |
+| `docs` | what `make docs` runs: the site, its links, the roadmap, the Learn pages and diagrams, spelling | `make docs` |
+| `check-code` | formatting, `go vet`, no build output tracked in Git | `make fmt-check vet tracked-files` |
 | `check-architecture` | allowed imports, no other product named, size ratchet, SQL only in the store | `make arch originality ratchet` |
 | `check-lint` | golangci-lint against the baseline. **Reporting only for now**: it fails on main (see below) | `make lint` |
 | `check-web` | eslint and the type check | `make web-lint` |
@@ -363,7 +365,7 @@ Wiring the gates showed what main does not pass. Each is listed so it is fixed, 
 
 ### The Go tests in shards
 
-The `test` step is one step repeated over `for_each: shard`. `scripts/ci/test-shards.txt` names each shard and what it
+The `test` step is one step repeated over `for_each: shard` (`max_parallel: 3`, the shards of one package listed apart so they do not run together, because the node is shared). `scripts/ci/test-shards.txt` names each shard and what it
 runs (`scripts/ci/race-group.sh` takes the group: `api` split into four by test name, `engine` and `storage` into
 two, the rest of `internal/forge`, `internal/forge/storagespike` (which the race jobs leave out), and every other
 package in three). The run is the one the single step made: no race detector, no `-short`, 28 minutes per package.
@@ -378,7 +380,7 @@ Every `image:` in the pipeline files, and every scanner image in `scripts/securi
 (`name:tag@sha256:...`), and the pipeline installs its tools at an exact version (`go run ...@v1.2.3`). `make
 check-pins` fails when one is not, and when a scanner image in the pipeline differs from the one `lib.sh` pins. To
 move to a new release, change the tag and digest in one commit and let the pipeline run on it: `skopeo inspect
---format '{{.Digest}}' docker://IMAGE:TAG` prints the digest.
+docker://IMAGE:TAG` shows the digest.
 
 ### Scheduled scans
 
@@ -390,11 +392,32 @@ code change; a red scheduled run is the notice. It builds nothing and launches n
 
 `when: { changed: [...] }` compares a push with the branch's *previous head*. Suppose a push of code fails in
 `deploy-dev` or is never approved, and the next push changes only documentation: every step with a path rule is
-skipped for that push, no image is built, and the last good code change stays undeployed until a later push touches
+skipped for that push, no image is built, and the last good code change is not Launched until a later push touches
 code (or someone starts the pipeline by hand, which has no change to compare and so runs everything). The pipeline
 language has no way to compare with the last *successful* Flight, so this is a known gap, not a setting to change. In
 practice: after a failed or declined Launch (deploy), start the pipeline by hand on `main` (Pipelines page, "Run") rather than
 pushing a documentation change and expecting it to catch up.
+
+### Caches and the workspace
+
+Every Go step restores the `go` cache; only `check-code` and `build-binary` save it (`save: never` on the others), so the
+multi-gigabyte entry is written once per key and not by a dozen pods. `node_modules` is left out of the workspace that
+travels between pods (`workspace.exclude`); the steps that need it run `npm ci`.
+
+### Known gaps
+
+- `check-pins` is shell. It should be Go over the parsed pipeline: it misses flow-style steps, list-item images, `{ each }`
+  images, `npm exec --yes`, `pip install`, `curl | sh`, pre-release versions, the Dockerfile's ARGs and the Makefile's
+  `SHELLCHECK_IMAGE`.
+- A push that changes only documentation skips the Go tests, including those that read `docs/`. A light step that runs
+  them on such pushes is missing.
+- kubeconform fetches its schemas at run time.
+- The pinned images are not mirrored by digest into the internal registry; a Flight depends on the public ones.
+- `check-lint` only reports until its 305 findings beyond the baseline are fixed. They are never accepted into the baseline
+  without the owner.
+- The coverage floors (`make coverage-check`) are not wired.
+- The `allowed_failures` policy rule would refuse a Launch from a Flight that carries `check-lint`'s allowed failure if an
+  installation sets it (`max: 0`); the repository's own files set no such rule.
 
 ### Time
 

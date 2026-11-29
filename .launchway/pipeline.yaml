@@ -31,6 +31,10 @@ supersede: true
 defaults:
   image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
 
+# node_modules is never carried from pod to pod: a step that needs it runs npm ci, and web/dist, bin/ and build/ still travel.
+workspace:
+  exclude: [web/node_modules, docs/node_modules]
+
 steps:
   # ---- checks: what `make check` covers, in parallel ---------------------------------------------
   # A push that changes only documentation (docs/ or Markdown files) builds the docs and scans for secrets and nothing
@@ -51,11 +55,15 @@ steps:
       export NODE_OPTIONS="--max-old-space-size=3072"
       cd docs
       npm ci --no-audit --no-fund
-      npx vitepress build .
+      DOCS_BASE=/launchway/ npx vitepress build .
       # make learn-check: every page the product's Learn area shows is valid, and every diagram is drawn.
       cd ..
       node scripts/docs/render-diagrams.mjs --check
       node scripts/docs/build-learn.mjs --check
+      # the rest of make docs: links in the built site, the roadmap, spelling
+      node scripts/docs/check-links.mjs docs/.vitepress/dist /launchway/
+      node scripts/docs/build-roadmap.mjs --check .
+      (cd docs && npx cspell --no-progress --config cspell.json "**/*.md")
     resources: { cpu: 1, memory: 4Gi }
 
   check-code:
@@ -80,6 +88,7 @@ steps:
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+        save: never
     run: |
       . scripts/ci/go-env.sh
       make arch originality ratchet
@@ -92,6 +101,7 @@ steps:
   # deleting the on_failure line, the day make lint passes on main.
   check-lint:
     description: Go lint against the baseline (reporting only until main passes it)
+    needs: check-code
     on_failure: continue
     cache:
       - name: go
@@ -99,6 +109,7 @@ steps:
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+        save: never
       - name: lint-tool
         paths: [bin/tools]
         key: { versions: ["grep -m1 '^GOLANGCI_LINT_VERSION' Makefile"], text: golangci-lint }
@@ -159,12 +170,14 @@ steps:
 
   check-shards:
     description: Every Go package and test is in exactly one test shard
+    needs: check-code
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+        save: never
     run: |
       . scripts/ci/go-env.sh
       sh scripts/ci/check-shards.sh
@@ -184,6 +197,7 @@ steps:
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+        save: never
       - name: tools
         paths: [bin/tools]
         key: { versions: ["grep -m1 '^HELM_VERSION' Makefile"], text: helm }
@@ -219,8 +233,8 @@ steps:
   # Every Go test, no race detector, no -short, as the whole suite ran when it was one step: the same packages and the same
   # per-package limit, in shards that run side by side. scripts/ci/test-shards.txt names the shards and what each runs
   # (the api, engine and storage packages are split by test name, the rest by package); check-shards fails when this list
-  # and that file differ, or when a package or test is in no shard. max_parallel keeps the cluster from running all of
-  # them at once: each pod asks for 2 CPUs and compiles a large package.
+  # and that file differ, or when a package or test is in no shard. max_parallel: 3 keeps the shards from taking the shared node (the first of each
+  # group is listed apart from its siblings, so the four api shards do not run together): each pod asks for 2 CPUs and compiles a large package.
   test:
     description: Run every Go test, in shards
     cache:
@@ -229,10 +243,11 @@ steps:
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+        save: never
     needs: check-code
     for_each:
-      shard: [api-1, api-2, api-3, api-4, engine-1, engine-2, storage-1, storage-2, forge, spike, rest-1, rest-2, rest-3]
-    max_parallel: 6
+      shard: [api-1, engine-1, rest-1, api-2, storage-1, rest-2, api-3, engine-2, rest-3, api-4, storage-2, forge, spike]
+    max_parallel: 3
     run: |
       . scripts/ci/go-env.sh
       sh scripts/ci/test-shard.sh "$LAUNCHWAY_EACH_SHARD"
@@ -242,7 +257,7 @@ steps:
     # The api package alone ran about 18 minutes on 2 CPUs in one piece and was killed for memory twice as the suite grew;
     # a shard holds a quarter of it. 28 minutes per package (go test's own limit) and 35 for the step leave room for a
     # loaded node; 8Gi is what the local pipeline-like run (make test-like-ci) uses.
-    resources: { cpu: 2, cpu_limit: 4, memory: 4Gi, memory_limit: 8Gi }
+    resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
     timeout: 35m
 
   # Security gates that need only the toolchain (docs/security/how-launchway-is-scanned.md): reachable Go
@@ -257,6 +272,7 @@ steps:
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+        save: never
       - name: tools
         paths: [bin/tools]
         key: { versions: ["grep -E '^(GOVULNCHECK|GO_LICENSES)_VERSION' Makefile"], text: tools }
@@ -289,9 +305,10 @@ steps:
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+        save: never
     run: |
       . scripts/ci/go-env.sh
-      GITLEAKS_RUNNER=go GITLEAKS_SCOPE=head sh scripts/security/gitleaks.sh
+      GITLEAKS_RUNNER=go GITLEAKS_SCOPE=head GITLEAKS_REQUIRE_FULL=1 sh scripts/security/gitleaks.sh
     resources: { cpu: 1, memory: 2Gi }
     timeout: 15m
 
@@ -354,6 +371,7 @@ steps:
     description: Drive the sidebar, Home and the other pages in a real browser
     image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     needs: build-binary
+    retry: { times: 1, on: [infrastructure] }   # a pod or an image pull that failed, never a test that did
     run: |
       export npm_config_cache="$PWD/.cache/npm" LAUNCHWAY_E2E_NO_SANDBOX=1
       (cd web && npm ci --no-audit --no-fund --ignore-scripts)
@@ -362,7 +380,7 @@ steps:
     cache:
       - name: npm
         paths: [.cache/npm]
-        key: { files: ["web/package-lock.json"], text: node-26 }
+        key: { files: ["web/package-lock.json"], text: playwright-image-node }
         fallback: latest
         max_age: 7d
     resources: { cpu: 1, memory: 3Gi }
@@ -375,7 +393,7 @@ steps:
   #
   # `needs` here is the list of everything that must have passed before an image exists: this step is what stops the
   # deploy steps after a red check, because the image, both approvals and both deploys come after it. A step left off the
-  # list would be a check that cannot stop anything (internal/archtest's pipeline test fails if one is).
+  # list would be a check that cannot stop anything (internal/pipeline/own_pipeline_test.go fails if one is).
   image-context:
     description: Set the sources apart for the image build
     needs:
