@@ -38,6 +38,7 @@ var allowedImports = map[string][]string{
 	"internal/config":                                      {"internal/change", "internal/accept", "internal/ai", "internal/auth", "internal/blobstore", "internal/deploy/argocd", "internal/engine", "internal/executor", "internal/forge/egress", "internal/imagebuild", "internal/notify", "internal/pipeline", "internal/policy", "internal/secrets", "internal/source", "internal/starters", "internal/verify/source", "internal/mail"},
 	"internal/coverage":                                    {},
 	"internal/debrief":                                     {},
+	"internal/dbadapter":                                   {},
 	"internal/depupdate":                                   {},
 	"internal/depupdate/gitfs":                             {"internal/gitexec"},
 	"internal/depupdate/container":                         {"internal/depupdate"},

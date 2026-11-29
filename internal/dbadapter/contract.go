@@ -1,0 +1,191 @@
+// Package dbadapter is the contract between the database delivery helper and
+// whatever reads its answer. An adapter turns one verb into a database
+// engine's own command and turns the engine's output into one Result, a JSON
+// document written to a file. This package holds the types, the error kinds,
+// the exit codes and the size limits; it uses the standard library only so
+// that any program, inside or outside the product, can link it.
+package dbadapter
+
+import "strings"
+
+// Format is the value of Result.Format: the name and version of the document.
+const Format = "launchway-db/1"
+
+// Verb names one thing an adapter can be asked to do.
+type Verb string
+
+const (
+	VerbDescribe Verb = "describe" // engine, version, supported verbs, transactional DDL
+	VerbCurrent  Verb = "current"  // the revisions the database is at
+	VerbPending  Verb = "pending"  // changes between current and the target
+	VerbPreview  Verb = "preview"  // the SQL the pending changes would run
+	VerbApply    Verb = "apply"    // apply up to the target
+	VerbVerify   Verb = "verify"   // applied changes match the files
+	VerbRevert   Verb = "revert"   // go back to a revision (not supported yet)
+	VerbMark     Verb = "mark"     // record a revision without running it (not supported yet)
+)
+
+// Verbs lists every verb, in the order the documentation shows them.
+func Verbs() []Verb {
+	return []Verb{VerbDescribe, VerbCurrent, VerbPending, VerbPreview, VerbApply, VerbVerify, VerbRevert, VerbMark}
+}
+
+// Valid reports whether v is one of the known verbs.
+func (v Verb) Valid() bool {
+	for _, k := range Verbs() {
+		if v == k {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrorKind says why a verb did not succeed.
+type ErrorKind string
+
+const (
+	ErrLockTimeout      ErrorKind = "lock_timeout"      // the engine waited for a lock and gave up
+	ErrChecksumMismatch ErrorKind = "checksum_mismatch" // an applied change no longer matches its file
+	ErrMultipleHeads    ErrorKind = "multiple_heads"    // the change files have more than one head
+	ErrUnknownRevision  ErrorKind = "unknown_revision"  // the database is at a revision these files do not know
+	ErrFailed           ErrorKind = "failed"            // the engine failed
+	ErrNotSupported     ErrorKind = "not_supported"     // the verb or the feature is not supported
+	ErrBusy             ErrorKind = "busy"              // the database lock was not obtained in time
+	ErrUnsafeRole       ErrorKind = "unsafe_role"       // the database role has more power than a migration may use
+)
+
+// ErrorKinds lists every kind.
+func ErrorKinds() []ErrorKind {
+	return []ErrorKind{ErrLockTimeout, ErrChecksumMismatch, ErrMultipleHeads, ErrUnknownRevision, ErrFailed, ErrNotSupported, ErrBusy, ErrUnsafeRole}
+}
+
+// Valid reports whether k is one of the known kinds.
+func (k ErrorKind) Valid() bool {
+	for _, x := range ErrorKinds() {
+		if k == x {
+			return true
+		}
+	}
+	return false
+}
+
+// Exit codes of the helper.
+const (
+	ExitDone         = 0 // done
+	ExitEngineFailed = 1 // the engine failed
+	ExitRefused      = 2 // refused before anything was touched; safe to retry
+	ExitNotSupported = 3 // the verb is not supported; nothing was touched
+)
+
+// ExitCode maps an error kind to the helper's exit code. An unknown kind is an
+// engine failure, the one code that never claims the database was untouched.
+func (k ErrorKind) ExitCode() int {
+	switch k {
+	case ErrChecksumMismatch, ErrMultipleHeads, ErrUnknownRevision, ErrBusy, ErrUnsafeRole:
+		return ExitRefused
+	case ErrNotSupported:
+		return ExitNotSupported
+	default:
+		return ExitEngineFailed
+	}
+}
+
+// Describe is what an adapter says about its engine.
+type Describe struct {
+	Engine           string `json:"engine"`
+	EngineVersion    string `json:"engine_version"`
+	Family           string `json:"family"` // the database family, for example postgresql
+	Verbs            []Verb `json:"verbs"`
+	TransactionalDDL bool   `json:"transactional_ddl"`
+}
+
+// Change is one change file of the engine.
+type Change struct {
+	ID            string   `json:"id"`
+	Parents       []string `json:"parents"`
+	Checksum      string   `json:"checksum"` // sha256 of the change file's bytes, lower-case hex
+	File          string   `json:"file"`
+	DurationMS    int64    `json:"duration_ms"`
+	Transactional bool     `json:"transactional"`
+}
+
+// Error is the reason a verb did not succeed.
+type Error struct {
+	Kind    ErrorKind `json:"kind"`
+	Message string    `json:"message"`
+}
+
+// Result is the one document an adapter writes.
+type Result struct {
+	Format         string    `json:"format"`
+	Verb           Verb      `json:"verb"`
+	OK             bool      `json:"ok"`
+	Describe       *Describe `json:"describe,omitempty"`
+	RevisionBefore []string  `json:"revision_before"`
+	RevisionAfter  []string  `json:"revision_after"`
+	Target         string    `json:"target,omitempty"`
+	Changes        []Change  `json:"changes"`
+	SQLFile        string    `json:"sql_file,omitempty"`
+	SQLSHA256      string    `json:"sql_sha256,omitempty"`
+	EngineMessages []string  `json:"engine_messages"`
+	Error          *Error    `json:"error,omitempty"`
+}
+
+// ExitCode is the exit code that goes with r: 0 when it is ok, otherwise the
+// code of its error kind.
+func (r Result) ExitCode() int {
+	if r.OK {
+		return ExitDone
+	}
+	if r.Error == nil {
+		return ExitEngineFailed
+	}
+	return r.Error.Kind.ExitCode()
+}
+
+// Redacted is what replaces a secret in text.
+const Redacted = "[redacted]"
+
+// Scrub replaces every occurrence of each non-empty secret in s. Longer
+// secrets are replaced first, so a secret that contains another is hidden
+// whole.
+func Scrub(s string, secrets ...string) string {
+	order := make([]string, 0, len(secrets))
+	for _, x := range secrets {
+		if x != "" {
+			order = append(order, x)
+		}
+	}
+	for i := 1; i < len(order); i++ { // insertion sort, longest first; the list is tiny
+		for j := i; j > 0 && len(order[j]) > len(order[j-1]); j-- {
+			order[j], order[j-1] = order[j-1], order[j]
+		}
+	}
+	for _, x := range order {
+		s = strings.ReplaceAll(s, x, Redacted)
+	}
+	return s
+}
+
+// ScrubResult returns r with every secret removed from its text fields: the
+// messages, the error message and the file names. It copies; r is unchanged.
+func ScrubResult(r Result, secrets ...string) Result {
+	out := r
+	out.EngineMessages = make([]string, len(r.EngineMessages))
+	for i, m := range r.EngineMessages {
+		out.EngineMessages[i] = Scrub(m, secrets...)
+	}
+	if r.Error != nil {
+		e := *r.Error
+		e.Message = Scrub(e.Message, secrets...)
+		out.Error = &e
+	}
+	out.Target = Scrub(r.Target, secrets...)
+	out.SQLFile = Scrub(r.SQLFile, secrets...)
+	out.Changes = make([]Change, len(r.Changes))
+	for i, c := range r.Changes {
+		c.File = Scrub(c.File, secrets...)
+		out.Changes[i] = c
+	}
+	return out
+}
