@@ -16,50 +16,93 @@ import (
 // No test may ask a person for a username, a password or a passphrase. Git
 // falls back to SSH_ASKPASS when a server answers 401, and ssh does the same
 // for passwords; on a desktop session that is a graphical dialog. The cure is
-// testlib.NoPrompt(), called first thing from TestMain, so this test fails for
-// every package whose tests can start a Git or ssh client, directly or through
-// code that does, and whose TestMain does not call it.
+// testlib.NoPrompt(), called first thing from TestMain. It costs nothing, so
+// the rule is simple and has no way round it: a directory with tests is
+// flagged when
+//   - one of its files (tests or not) imports os/exec or internal/executor, so
+//     it can start any program, "sh -c 'git ...'" and a built command-line
+//     tool included, or
+//   - one of its files imports a package of this module that does so,
+//     however far down (a helper, a Git wrapper, a step runner).
 //
-// "Can start" is decided from the source, never from a list of packages that
-// were once seen to prompt:
-//   - a file that imports os/exec and holds a string literal naming Git or an
-//     ssh program ("git", "ssh", "scp", "sftp", "ssh-keygen", "git-*")
-//     runs one, and so does a file that imports internal/gitexec;
-//   - a package with such a non-test file is a Git runner, and so is every
-//     package that imports (transitively) a Git runner;
-//   - a directory with test files is flagged when its test files run one
-//     themselves or its package (non-test code and tests) is a Git runner.
-
-// isGitProgram says whether s names a Git or ssh program.
-func isGitProgram(s string) bool {
-	switch s {
-	case "git", "ssh", "scp", "sftp", "ssh-keygen", "ssh-add", "ssh-agent":
-		return true
-	}
-	return strings.HasPrefix(s, "git-") && !strings.ContainsAny(s, " /.")
-}
-
-// gitRunnerPackages are packages that run Git without the signs the scan can
-// see (a client reached through a library, say). Each needs a reason.
-var gitRunnerPackages = map[string]string{
-	"internal/gitexec": "the one place product code starts Git",
-}
+// A flagged directory needs a TestMain whose first statement is
+// testlib.NoPrompt(). Nothing is decided from what a program is called.
 
 // noPromptExempt lists directories whose tests are exempt, each with the
 // reason. It is empty on purpose: an exemption is a decision, not a default.
 var noPromptExempt = map[string]string{}
 
 type npFile struct {
-	test     bool
-	runsGit  bool
-	imports  []string // internal packages, module-relative
-	testMain *ast.FuncDecl
-	callsNP  bool
-	npFirst  bool
+	test    bool
+	execs   bool     // imports os/exec or internal/executor
+	imports []string // packages of this module, module-relative
+	callsNP bool
+	npFirst bool
 }
 
 type npDir struct {
 	files []npFile
+}
+
+// scanFile reads one Go file (src nil reads path from disk). pkg is the
+// module-relative directory.
+func scanFile(fset *token.FileSet, pkg, path string, src any) (npFile, error) {
+	f, err := parser.ParseFile(fset, path, src, 0)
+	if err != nil {
+		return npFile{}, err
+	}
+	nf := npFile{test: strings.HasSuffix(path, "_test.go")}
+	alias := map[string]bool{} // local names of internal/testlib
+	for _, imp := range f.Imports {
+		p, _ := strconv.Unquote(imp.Path.Value)
+		switch {
+		case p == "os/exec":
+			nf.execs = true
+		case strings.HasPrefix(p, modulePath):
+			rp := strings.TrimPrefix(p, modulePath)
+			nf.imports = append(nf.imports, rp)
+			if rp == "internal/executor" {
+				nf.execs = true
+			}
+			if rp == "internal/testlib" {
+				name := "testlib"
+				if imp.Name != nil {
+					name = imp.Name.Name
+				}
+				alias[name] = true
+			}
+		}
+	}
+	if !nf.test {
+		return nf, nil
+	}
+	for _, decl := range f.Decls {
+		fd, ok := decl.(*ast.FuncDecl)
+		if !ok || fd.Recv != nil || fd.Name.Name != "TestMain" || fd.Body == nil {
+			continue
+		}
+		for i, st := range fd.Body.List {
+			es, ok := st.(*ast.ExprStmt)
+			if !ok {
+				continue
+			}
+			call, ok := es.X.(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			switch fn := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if id, ok := fn.X.(*ast.Ident); ok && alias[id.Name] && fn.Sel.Name == "NoPrompt" {
+					nf.callsNP, nf.npFirst = true, i == 0
+				}
+			case *ast.Ident:
+				if fn.Name == "NoPrompt" && pkg == "internal/testlib" {
+					nf.callsNP, nf.npFirst = true, i == 0
+				}
+			}
+		}
+	}
+	return nf, nil
 }
 
 func scanNoPrompt(t *testing.T) map[string]*npDir {
@@ -83,73 +126,9 @@ func scanNoPrompt(t *testing.T) map[string]*npDir {
 		}
 		rel, _ := filepath.Rel(root, filepath.Dir(path))
 		pkg := filepath.ToSlash(rel)
-		f, err := parser.ParseFile(fset, path, nil, 0)
+		nf, err := scanFile(fset, pkg, path, nil)
 		if err != nil {
 			return err
-		}
-		nf := npFile{test: strings.HasSuffix(path, "_test.go")}
-		alias := map[string]bool{} // local names of internal/testlib
-		execImported := false
-		for _, imp := range f.Imports {
-			p, _ := strconv.Unquote(imp.Path.Value)
-			switch {
-			case p == "os/exec":
-				execImported = true
-			case strings.HasPrefix(p, modulePath):
-				rp := strings.TrimPrefix(p, modulePath)
-				nf.imports = append(nf.imports, rp)
-				if rp == "internal/gitexec" {
-					nf.runsGit = true
-				}
-				if rp == "internal/testlib" {
-					name := "testlib"
-					if imp.Name != nil {
-						name = imp.Name.Name
-					}
-					alias[name] = true
-				}
-			}
-		}
-		if execImported {
-			ast.Inspect(f, func(n ast.Node) bool {
-				if bl, ok := n.(*ast.BasicLit); ok && bl.Kind == token.STRING {
-					if s, err := strconv.Unquote(bl.Value); err == nil && isGitProgram(s) {
-						nf.runsGit = true
-					}
-				}
-				return true
-			})
-		}
-		if nf.test {
-			for _, decl := range f.Decls {
-				fd, ok := decl.(*ast.FuncDecl)
-				if !ok || fd.Recv != nil || fd.Name.Name != "TestMain" || fd.Body == nil {
-					continue
-				}
-				nf.testMain = fd
-				for i, st := range fd.Body.List {
-					es, ok := st.(*ast.ExprStmt)
-					if !ok {
-						continue
-					}
-					call, ok := es.X.(*ast.CallExpr)
-					if !ok {
-						continue
-					}
-					switch fn := call.Fun.(type) {
-					case *ast.SelectorExpr:
-						if id, ok := fn.X.(*ast.Ident); ok && alias[id.Name] && fn.Sel.Name == "NoPrompt" {
-							nf.callsNP = true
-							nf.npFirst = i == 0
-						}
-					case *ast.Ident:
-						if fn.Name == "NoPrompt" && pkg == "internal/testlib" {
-							nf.callsNP = true
-							nf.npFirst = i == 0
-						}
-					}
-				}
-			}
 		}
 		if dirs[pkg] == nil {
 			dirs[pkg] = &npDir{}
@@ -163,23 +142,18 @@ func scanNoPrompt(t *testing.T) map[string]*npDir {
 	return dirs
 }
 
-// gitRunners is the set of packages (directories) whose non-test code runs Git
-// or ssh, or imports a package that does.
+// gitRunners is the set of packages (directories) whose non-test code can
+// start a program, or imports a package that can. (The name is kept for the
+// rule's history: Git is the program that prompts.)
 func gitRunners(dirs map[string]*npDir) map[string]bool {
 	run := map[string]bool{}
-	for p := range gitRunnerPackages {
-		run[p] = true
-	}
 	for p, d := range dirs {
 		for _, f := range d.files {
-			if !f.test && f.runsGit {
+			if !f.test && f.execs {
 				run[p] = true
 			}
 		}
 	}
-	// testlib's Git helper runs Git, but always under GitEnv, which cannot
-	// prompt; its importers do not become Git runners by importing it.
-	delete(run, "internal/testlib")
 	for changed := true; changed; {
 		changed = false
 		for p, d := range dirs {
@@ -201,8 +175,8 @@ func gitRunners(dirs map[string]*npDir) map[string]bool {
 	return run
 }
 
-// whyFlagged says why the tests in dir can start a Git or ssh client, or ""
-// when they cannot.
+// whyFlagged says why the tests in dir can start a program, or "" when they
+// cannot.
 func whyFlagged(p string, d *npDir, run map[string]bool) string {
 	hasTests := false
 	for _, f := range d.files {
@@ -214,18 +188,15 @@ func whyFlagged(p string, d *npDir, run map[string]bool) string {
 		return ""
 	}
 	if run[p] {
-		return "the package runs or reaches Git or ssh"
+		return "the package can start programs"
 	}
 	for _, f := range d.files {
-		if !f.test {
-			continue
-		}
-		if f.runsGit {
-			return "its tests start a Git or ssh client"
+		if f.test && f.execs {
+			return "its tests import os/exec or internal/executor"
 		}
 		for _, imp := range f.imports {
-			if run[imp] {
-				return "its tests use " + imp + ", which runs or reaches Git or ssh"
+			if f.test && run[imp] {
+				return "its tests use " + imp + ", which can start programs"
 			}
 		}
 	}
@@ -280,11 +251,6 @@ func TestNoPromptTablesHaveNoStaleEntries(t *testing.T) {
 			t.Errorf("exempt entry %s is not flagged any more; remove it", p)
 		}
 	}
-	for p := range gitRunnerPackages {
-		if dirs[p] == nil {
-			t.Errorf("gitRunnerPackages entry %s does not exist; remove it", p)
-		}
-	}
 }
 
 // networkGit matches a shell line that starts a Git command that can reach a
@@ -337,5 +303,61 @@ func TestShellScriptsThatReachGitNeverPrompt(t *testing.T) {
 	sort.Strings(bad)
 	for _, b := range bad {
 		t.Errorf("%s runs Git or ssh against a server but does not set GIT_ASKPASS and unset SSH_ASKPASS at the top", b)
+	}
+}
+
+// The rule must catch the ways round a check on program names. Each case is a
+// package parsed from memory; every one must be flagged, and one that starts
+// nothing must not be.
+func TestNoPromptRuleCannotBeBypassed(t *testing.T) {
+	const m = modulePath
+	for _, c := range []struct {
+		name  string
+		files map[string]string // path -> source, in package x/y
+		flag  bool
+	}{
+		{"a shell line that runs git", map[string]string{"y_test.go": `package y
+import ("os/exec";"testing")
+func TestX(t *testing.T) { exec.Command("sh", "-c", "git ls-remote https://example.invalid/r.git").Run() }`}, true},
+		{"a program named in a variable", map[string]string{"y_test.go": `package y
+import ("os/exec";"testing")
+var tool = "g" + "it"
+func TestX(t *testing.T) { exec.Command(tool).Run() }`}, true},
+		{"a step script run through the executor", map[string]string{"y_test.go": `package y
+import ("testing"; _ "` + m + `internal/executor")
+func TestX(t *testing.T) {}`}, true},
+		{"the project's own tool built and run", map[string]string{"y_test.go": `package y
+import ("os/exec";"testing")
+func TestX(t *testing.T) { exec.Command("go", "build", "./cmd/launchway").Run() }`}, true},
+		{"a helper package that starts programs", map[string]string{"y_test.go": `package y
+import ("testing"; _ "` + m + `internal/helper")
+func TestX(t *testing.T) {}`}, true},
+		{"nothing that starts a program", map[string]string{"y_test.go": `package y
+import "testing"
+func TestX(t *testing.T) {}`}, false},
+	} {
+		fset := token.NewFileSet()
+		dirs := map[string]*npDir{
+			"x/y": {}, "internal/helper": {}, "internal/executor": {},
+		}
+		for name, src := range c.files {
+			nf, err := scanFile(fset, "x/y", "x/y/"+name, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dirs["x/y"].files = append(dirs["x/y"].files, nf)
+		}
+		helper, err := scanFile(fset, "internal/helper", "internal/helper/h.go", `package helper
+import "os/exec"
+var _ = exec.Command`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs["internal/helper"].files = append(dirs["internal/helper"].files, helper)
+		dirs["internal/executor"].files = append(dirs["internal/executor"].files, helper)
+		got := whyFlagged("x/y", dirs["x/y"], gitRunners(dirs)) != ""
+		if got != c.flag {
+			t.Errorf("%s: flagged = %v, want %v", c.name, got, c.flag)
+		}
 	}
 }
