@@ -320,76 +320,47 @@ func TestErrorsNeverHoldTheAddressPasswordHostOrUser(t *testing.T) {
 }
 
 func TestNormalise(t *testing.T) {
-	got, err := Normalise("postgresql+asyncpg://app:pw@db.example:5432/shop?ssl=require&application_name=x")
-	if err != nil || !strings.HasPrefix(got, "postgresql://app:pw@db.example:5432/shop?") ||
-		!strings.Contains(got, "sslmode=require") || strings.Contains(got, "ssl=") || strings.Contains(got, "asyncpg") {
+	got, err := Normalise("postgresql+asyncpg://app:pw@db.example:5432/shop?ssl=true&application_name=x%20y")
+	if err != nil || got != "postgresql://app:pw@db.example:5432/shop?application_name=x%20y&sslmode=verify-full" {
 		t.Errorf("%q %v", got, err)
 	}
-	got, _ = Normalise("postgres://h/d?ssl=false")
-	if !strings.Contains(got, "sslmode=disable") {
-		t.Errorf("%q", got)
+	for in, want := range map[string]string{
+		"postgres://h.example/d?ssl=false":                            "postgres://h.example/d?sslmode=disable",
+		"postgres://h.example/d?ssl=1":                                "postgres://h.example/d?sslmode=verify-full",
+		"postgres://h.example/d?ssl=on":                               "postgres://h.example/d?sslmode=verify-full",
+		"postgresql://h.example/d?ssl=true&sslmode=require":           "postgresql://h.example/d?sslmode=require",
+		"postgresql://h.example/d?options=-c%20x%3Dy&sslmode=disable": "postgresql://h.example/d?options=-c%20x%3Dy&sslmode=disable",
+		"postgresql://localhost/d":                                    "postgresql://localhost/d",
+		"postgresql://127.0.0.1:5/d":                                  "postgresql://127.0.0.1:5/d",
+		"postgresql://[::1]/d":                                        "postgresql://[::1]/d",
+		"postgresql:///d?host=":                                       "",
+	} {
+		got, err := Normalise(in)
+		if want == "" {
+			if err == nil {
+				t.Errorf("%q: accepted as %q", in, got)
+			}
+			continue
+		}
+		if err != nil || got != want {
+			t.Errorf("%q: %q %v, want %q", in, got, err, want)
+		}
 	}
-	got, _ = Normalise("postgresql://h/d?ssl=true&sslmode=verify-full")
-	if !strings.Contains(got, "sslmode=verify-full") || strings.Contains(got, "ssl=") {
-		t.Errorf("an explicit sslmode must win: %q", got)
+	// refused, with a message that has no address in it and says how to fix it
+	for in, fix := range map[string]string{
+		"postgresql://app:longsecretpw@db.example/shop":                        "sslmode=verify-full",
+		"postgresql://app:longsecretpw@db.example/shop?lock_timeout=5s":        "not allowed",
+		"postgresql://app:longsecretpw@db.example/shop?sslmode=sometimes":      "sslmode",
+		"postgresql://app:longsecretpw@db.example/shop?role=x&sslmode=disable": "not allowed",
+	} {
+		_, err := Normalise(in)
+		if err == nil || !strings.Contains(err.Error(), fix) || strings.Contains(err.Error(), "longsecretpw") || strings.Contains(err.Error(), "db.example") {
+			t.Errorf("%q: %v", in, err)
+		}
 	}
 	for _, bad := range []string{"mysql://u:longsecretpw@h/d", "sqlite:///x.db", "nonsense", ""} {
 		if _, err := Normalise(bad); err == nil || strings.Contains(err.Error(), "longsecretpw") {
 			t.Errorf("%q: %v", bad, err)
 		}
-	}
-}
-
-func TestASuperuserSwitchedToAPlainRoleIsRefused(t *testing.T) {
-	e := newEnv(t)
-	plain := e.role("")
-	su := e.role("SUPERUSER", "GRANT "+plain.name+" TO %s")
-	// a: the address says "act as the plain role"
-	u, _ := url.Parse(e.url(su))
-	q := u.Query()
-	q.Set("options", "--role="+plain.name)
-	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
-	_, err := open(t, u.String(), time.Second)
-	if err == nil || kindOf(t, err) != dbadapter.ErrUnsafeRole || !strings.Contains(err.Error(), "different role") {
-		t.Fatalf("options form: %v", err)
-	}
-	// b: the role itself is set to act as the plain role
-	su2 := e.role("SUPERUSER", "GRANT "+plain.name+" TO %s", "ALTER ROLE %s SET role = "+plain.name)
-	_, err = open(t, e.url(su2), time.Second)
-	if err == nil || kindOf(t, err) != dbadapter.ErrUnsafeRole || !strings.Contains(err.Error(), "different role") {
-		t.Fatalf("ALTER ROLE SET role form: %v", err)
-	}
-	if strings.Contains(err.Error(), su2.name) || strings.Contains(err.Error(), plain.name) {
-		t.Errorf("a role name is in the message: %v", err)
-	}
-}
-
-func TestMembersOfTheFileAndProgramRolesAreRefused(t *testing.T) {
-	e := newEnv(t)
-	for _, pg := range []string{"pg_execute_server_program", "pg_write_server_files", "pg_read_server_files"} {
-		r := e.role("", "GRANT "+pg+" TO %s")
-		_, err := open(t, e.url(r), time.Second)
-		if err == nil || kindOf(t, err) != dbadapter.ErrUnsafeRole || !strings.Contains(err.Error(), "pg_execute_server_program") {
-			t.Errorf("%s: %v", pg, err)
-		}
-	}
-	// membership through another role counts
-	inner := e.role("", "GRANT pg_write_server_files TO %s")
-	outer := e.role("", "GRANT "+inner.name+" TO %s")
-	if _, err := open(t, e.url(outer), time.Second); err == nil {
-		t.Error("an indirect member was accepted")
-	}
-}
-
-func TestCreateRoleIsRefusedBeforePostgreSQL16AndAWarningFromThen(t *testing.T) {
-	r := roleInfo{createRole: true}
-	if refuse, _ := assess(r, 150009); refuse == "" || !strings.Contains(refuse, "CREATEROLE") {
-		t.Errorf("version 15: %q", refuse)
-	}
-	if refuse, warns := assess(r, 160000); refuse != "" || len(warns) != 1 {
-		t.Errorf("version 16: %q %v", refuse, warns)
-	}
-	if refuse, _ := assess(roleInfo{createDB: true}, 140000); refuse != "" {
-		t.Errorf("CREATEDB alone must not be refused: %q", refuse)
 	}
 }

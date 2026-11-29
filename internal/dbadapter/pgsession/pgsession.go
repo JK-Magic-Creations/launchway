@@ -72,37 +72,99 @@ type Session struct {
 // Warnings are things the checks found that do not stop the run.
 func (s *Session) Warnings() []string { return s.warnings }
 
+var sslModes = map[string]bool{"disable": true, "allow": true, "prefer": true, "require": true, "verify-ca": true, "verify-full": true}
+
+// allowedParams are the query parameters of an address that Normalise keeps.
+// Others are refused: a driver-specific parameter can change what the check
+// sees (for example a lock_timeout in the address that the migration engine's
+// driver would ignore or reject).
+var allowedParams = map[string]bool{
+	"sslmode": true, "ssl": true, "sslrootcert": true, "sslcert": true, "sslkey": true, "sslpassword": true,
+	"application_name": true, "connect_timeout": true, "options": true, "target_session_attrs": true,
+	"channel_binding": true, "gssencmode": true,
+}
+
 // Normalise returns the address in the form the driver reads: without a
 // "+driver" part in the scheme (postgresql+asyncpg:// is postgresql://), and
-// with the "ssl" parameter of asyncpg turned into "sslmode". It returns an
-// error, which never contains the address, when the address is not a
-// PostgreSQL address or cannot be parsed.
+// with asyncpg's "ssl" parameter turned into "sslmode". The query text is
+// edited, not parsed and written again, so escapes such as %20 stay as they
+// were. It returns an error, which never contains the address, when:
+//
+//   - the address is not a PostgreSQL address or cannot be parsed;
+//   - it has a query parameter outside the allowlist;
+//   - it has no TLS setting (neither ssl nor sslmode) and the host is not this
+//     machine: the driver would then fall back to plaintext without a word. Say
+//     what you mean: sslmode=verify-full, or sslmode=disable to accept plaintext
+//     on purpose.
+//
+// ssl=true, 1 or on means sslmode=verify-full, as asyncpg verifies the
+// certificate and the host name when it is given True.
 func Normalise(raw string) (string, error) {
 	if dbadapter.Family(raw) != "postgresql" {
 		return "", errors.New("the database address is not a PostgreSQL address")
 	}
 	i := strings.Index(raw, "://")
 	scheme, _, _ := strings.Cut(raw[:i], "+")
-	u, err := url.Parse(scheme + raw[i:])
+	out := scheme + raw[i:]
+	u, err := url.Parse(out)
 	if err != nil {
 		return "", errors.New("the database address cannot be parsed")
 	}
-	q := u.Query()
-	if v, ok := q["ssl"]; ok && len(v) > 0 {
-		delete(q, "ssl")
-		if q.Get("sslmode") == "" {
-			switch strings.ToLower(v[0]) {
-			case "true", "1", "require", "on":
-				q.Set("sslmode", "require")
-			case "false", "0", "disable", "off":
-				q.Set("sslmode", "disable")
+	base, query, hasQuery := strings.Cut(out, "?")
+	var kept []string
+	sslmode, ssl := "", ""
+	if hasQuery {
+		for _, pair := range strings.Split(query, "&") {
+			if pair == "" {
+				continue
+			}
+			key, val, _ := strings.Cut(pair, "=")
+			k, err := url.QueryUnescape(key)
+			if err != nil || !allowedParams[k] {
+				return "", fmt.Errorf("the database address has a query parameter that is not allowed: %q", dbadapter.Scrub(key))
+			}
+			switch k {
+			case "ssl":
+				ssl, _ = url.QueryUnescape(val)
+			case "sslmode":
+				sslmode, _ = url.QueryUnescape(val)
+				kept = append(kept, pair)
 			default:
-				q.Set("sslmode", strings.ToLower(v[0]))
+				kept = append(kept, pair)
 			}
 		}
 	}
-	u.RawQuery = q.Encode()
-	return u.String(), nil
+	if sslmode == "" && ssl != "" {
+		switch strings.ToLower(ssl) {
+		case "true", "1", "on", "verify-full":
+			sslmode = "verify-full"
+		case "false", "0", "off", "disable":
+			sslmode = "disable"
+		default:
+			sslmode = strings.ToLower(ssl)
+		}
+		kept = append(kept, "sslmode="+sslmode)
+	}
+	if sslmode != "" && !sslModes[sslmode] {
+		return "", errors.New("the database address has an sslmode that is not one of disable, allow, prefer, require, verify-ca, verify-full")
+	}
+	if sslmode == "" && !isLocal(u.Hostname()) {
+		return "", errors.New("the database address has no TLS setting and the server is not on this machine, so the connection could silently be plaintext; add sslmode=verify-full to the address (or sslmode=disable to accept plaintext on purpose)")
+	}
+	if len(kept) == 0 {
+		return base, nil
+	}
+	return base + "?" + strings.Join(kept, "&"), nil
+}
+
+// isLocal says whether a host name is this machine: empty (a socket), a
+// directory (a socket), localhost, or a loopback address.
+func isLocal(host string) bool {
+	if host == "" || strings.HasPrefix(host, "/") || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Open connects, runs the checks and takes the lock. On any error nothing is
