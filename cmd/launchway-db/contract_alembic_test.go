@@ -794,6 +794,12 @@ func TestContractNothingSecretIsLeftBehind(t *testing.T) {
 	s := newSuite(t)
 	d := s.newDB(t)
 	wrongPassword := d.urlFor(d.role, "not-"+d.password)
+	// A server that trusts every local connection (the default of the PostgreSQL container image) would let a wrong
+	// password in, and this case would prove nothing: that is a problem of the test setup, so it is a failure.
+	if c, err := pgx.Connect(context.Background(), strings.Replace(wrongPassword, "postgresql+psycopg2://", "postgres://", 1)); err == nil {
+		_ = c.Close(context.Background())
+		t.Fatal("the test server accepts a wrong password: its pg_hba.conf trusts local connections; start it with password authentication (initdb --auth-host=scram-sha-256)")
+	}
 	r := d.helper("two", "apply", ctOpts{url: wrongPassword})
 	if r.code == 0 || r.result.OK {
 		t.Fatalf("a wrong password succeeded: %+v", r.result)
