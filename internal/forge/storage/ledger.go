@@ -137,7 +137,7 @@ func (l *Ledger) Commit(ctx context.Context, repo string, ups []RefUpdate, pack 
 		in[i] = istore.LedgerRefUpdate{Name: u.Name, Old: norm(u.Old), New: u.New}
 	}
 	hit := func(point string) func() error { return func() error { return f.Hit(point) } }
-	gen, err := l.rows.LedgerCommit(l.sc(ctx), repo, in, pack, istore.LedgerSteps{
+	gen, err := l.rows.LedgerCommit(ctx, l.sc(ctx), repo, in, pack, istore.LedgerSteps{
 		AfterCheck: hit(PtTxAfterCheck), AfterRefs: hit(PtTxAfterRefs), AfterPack: hit(PtTxAfterPack),
 		// The connection is lost just before the commit statement: nothing is kept.
 		BeforeCommit: func() error {
@@ -194,7 +194,7 @@ func (l *Ledger) Snapshot(ctx context.Context, repo string) (Snapshot, error) {
 // caches notice. Packs that arrived after the snapshot stay live: the
 // consolidated pack does not contain them.
 func (l *Ledger) Consolidate(ctx context.Context, repo string, snapshotGen int64, np Pack) error {
-	return l.rows.LedgerConsolidate(l.sc(ctx), repo, snapshotGen, np.ID, nowMS())
+	return l.rows.LedgerConsolidate(ctx, l.sc(ctx), repo, snapshotGen, np.ID, nowMS())
 }
 
 // packsWhere lists packs of a repository in a state, older than a cut-off

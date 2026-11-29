@@ -98,7 +98,7 @@ Launchway has four levels, from the whole installation down to one repository. T
 |---|---|---|
 | **Organization** | Everything on this installation: limits, retention, the words used | always, as settings |
 | **Group** | The one that owns the Repositories. There is one today | only where it helps |
-| **Project** | A named folder of Repositories with its own people and shared settings: a team, a product line, a department. One level, never nested. Always shown; made with just a name ([Projects and Repositories](squadrons-and-flights.md)) | always |
+| **Project** | A named folder of Repositories with its own people and shared settings: a team, a product line, a department. One level, never nested. Always shown; made with just a name ([Projects and Repositories](projects-and-repositories.md)) | always |
 | **Repository** | One repository and its pipelines. Today each Repository has one pipeline | always |
 
 Objects that can be defined at a level apply to the Repositories below it. A **role binding**, a

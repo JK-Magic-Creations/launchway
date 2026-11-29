@@ -49,6 +49,7 @@ func newWallGitWith(t *testing.T, tune func(*hosting.Options)) *wallGit {
 	ho.Hooks.OnDisabled = e.api.WebhookDisabled
 	ho.Hooks.Client = &http.Client{Timeout: 5 * time.Second} // the receivers of the tests are on loopback, which the egress guard refuses
 	e.api.Secrets = ho.Secrets
+	ho.CloneHost = e.api.Router.CloneHost // each Organization's repositories show clone addresses on its own host
 	if tune != nil {
 		tune(&ho)
 	}

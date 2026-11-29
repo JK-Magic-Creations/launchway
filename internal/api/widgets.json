@@ -12,7 +12,14 @@
       "levels": [
         "home"
       ],
-      "scopes": [],
+      "viewing": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "filters": [
+        "project"
+      ],
       "settings": {
         "type": "object",
         "properties": {}
@@ -32,7 +39,7 @@
         "repository",
         "pipeline"
       ],
-      "scopes": [
+      "viewing": [
         "mine",
         "team",
         "all"
@@ -64,7 +71,7 @@
         "application",
         "environment"
       ],
-      "scopes": [
+      "viewing": [
         "mine",
         "team",
         "all"
@@ -95,7 +102,11 @@
         "application",
         "environment"
       ],
-      "scopes": [],
+      "viewing": [
+        "mine",
+        "team",
+        "all"
+      ],
       "filters": [
         "project"
       ],
@@ -116,7 +127,7 @@
         "home",
         "project"
       ],
-      "scopes": [
+      "viewing": [
         "mine",
         "team",
         "all"
@@ -150,7 +161,7 @@
         "repository",
         "pipeline"
       ],
-      "scopes": [],
+      "viewing": [],
       "multiple": true,
       "settings": {
         "type": "object",
@@ -186,7 +197,7 @@
         "repository",
         "pipeline"
       ],
-      "scopes": [],
+      "viewing": [],
       "multiple": true,
       "settings": {
         "type": "object",
@@ -217,7 +228,7 @@
       "levels": [
         "home"
       ],
-      "scopes": [
+      "viewing": [
         "mine",
         "team",
         "all"
@@ -238,7 +249,14 @@
       "levels": [
         "home"
       ],
-      "scopes": [],
+      "viewing": [
+        "mine",
+        "team",
+        "all"
+      ],
+      "filters": [
+        "project"
+      ],
       "settings": {
         "type": "object",
         "properties": {}
@@ -255,7 +273,7 @@
       "levels": [
         "home"
       ],
-      "scopes": [],
+      "viewing": [],
       "who": "runners",
       "settings": {
         "type": "object",
@@ -276,7 +294,7 @@
         "repository",
         "pipeline"
       ],
-      "scopes": [
+      "viewing": [
         "mine",
         "team",
         "all"
@@ -305,7 +323,7 @@
       "levels": [
         "home"
       ],
-      "scopes": [
+      "viewing": [
         "mine",
         "team",
         "all"
@@ -326,7 +344,7 @@
       "levels": [
         "home"
       ],
-      "scopes": [],
+      "viewing": [],
       "who": "administrator",
       "hide_when_empty": true,
       "settings": {
@@ -345,7 +363,7 @@
       "levels": [
         "home"
       ],
-      "scopes": [],
+      "viewing": [],
       "settings": {
         "type": "object",
         "properties": {}

@@ -11,10 +11,10 @@ import (
 
 const dashboardUsage = `usage: launchway dashboard <command>
 
-  show     [--role R] [--scope L --id X]
-                                      your Home widgets, and the default of your role; with --scope project|application|environment|repository|pipeline and --id, the layout at that level (set, reset and widgets take the same flags)
-  widgets                             the catalog: each widget's question, sizes, scopes and levels
-  set      FILE [--role R]            replace your arrangement with a JSON document: {"widgets":[{"id":"needs","size":"m","scope":"mine"}]}
+  show     [--role R] [--level L --id X]
+                                      your Home widgets, and the default of your role; with --level project|application|environment|repository|pipeline and --id, the layout at that level (set, reset and widgets take the same flags)
+  widgets                             the catalog: each widget's question, sizes, levels and whether it follows the viewing
+  set      FILE [--role R]            replace your arrangement with a JSON document: {"widgets":[{"id":"needs","size":"m"}],"viewing":"team","period":30}
   reset    [--role R]                 go back to your role's default
   role     show|set|reset R [FILE]    the default of a role (developer, team-lead, approver, administrator); an administrator changes it
   shared   show|share|unshare P [FILE] [--name N]
@@ -40,8 +40,8 @@ func cmdDashboard(args []string) error {
 		cl := newClient(c, os.Stdout)
 		fs := flag.NewFlagSet("dashboard "+args[0], flag.ContinueOnError)
 		role := fs.String("role", "", "developer, team-lead, approver or administrator")
-		scope := fs.String("scope", "", "a level below Home: project, application, environment, repository or pipeline")
-		scopeID := fs.String("id", "", "with --scope: what the layout is for, such as web or web/prod")
+		level := fs.String("level", "", "a level below Home: project, application, environment, repository or pipeline")
+		levelID := fs.String("id", "", "with --level: what the layout is for, such as web or web/prod")
 		follow := fs.Bool("follow", false, "use: keep the shared layout in sync instead of copying it")
 		name := fs.String("name", "", "shared share: what the shared layout is called")
 		rest, err := parseArgs(fs, args[1:])
@@ -52,12 +52,12 @@ func cmdDashboard(args []string) error {
 		if *role != "" {
 			q = "?role=" + url.QueryEscape(*role)
 		}
-		if *scope != "" {
+		if *level != "" {
 			sep := "?"
 			if q != "" {
 				sep = "&"
 			}
-			q += sep + "scope=" + url.QueryEscape(*scope) + "&id=" + url.QueryEscape(*scopeID)
+			q += sep + "level=" + url.QueryEscape(*level) + "&id=" + url.QueryEscape(*levelID)
 		}
 		var out json.RawMessage
 		call := func(method, path string, body any) error {
@@ -80,8 +80,8 @@ func cmdDashboard(args []string) error {
 		case "show":
 			return call("GET", "/api/v1/me/dashboard"+q, nil)
 		case "widgets":
-			if *scope != "" {
-				return call("GET", "/api/v1/dashboard/widgets?scope="+url.QueryEscape(*scope), nil)
+			if *level != "" {
+				return call("GET", "/api/v1/dashboard/widgets?level="+url.QueryEscape(*level), nil)
 			}
 			return call("GET", "/api/v1/dashboard/widgets", nil)
 		case "reset":

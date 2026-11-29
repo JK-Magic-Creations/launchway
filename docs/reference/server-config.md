@@ -175,7 +175,7 @@ servers of the version before an upgrade can still read it; a key written here w
 
 The built-in runner pool autoscaler: off unless enabled. A bootstrap setting, read before the database. It needs the
 server to run in the cluster whose Deployments or StatefulSets it scales, with a service account that may get and update
-their `scale` subresource. See [Scaling runners](../guide/scaling-stations.md). The Helm chart writes this section only
+their `scale` subresource. See [Scaling runners](../guide/scaling-runners.md). The Helm chart writes this section only
 when `runner.stationScaling.enabled` is true.
 
 <!-- keys: server -->

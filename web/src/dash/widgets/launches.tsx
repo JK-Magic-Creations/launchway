@@ -1,10 +1,9 @@
-import { api, type DeploymentView } from "../../api";
+import type { DeploymentView } from "../../api";
 import { terms } from "../../terms";
 import type { State } from "../../kit/Status";
 import { defineWidget } from "../contract";
 import { mayOperate, rollbackActions } from "../actions";
-import { shared } from "../api";
-import { byScope, narrow } from "../legacy";
+import { read } from "../api";
 
 const stateOf = (d: DeploymentView): State => (d.verdict === "failed" || ["sync_failed", "degraded", "rollout_aborted", "source_error"].includes(d.phase) ? "bad" : d.closed_at ? "ok" : "run");
 
@@ -18,8 +17,7 @@ export default defineWidget<DeploymentView[]>({
   live: ["launch", "run"],
   every: 30000,
   load: async (ctx, o) => {
-    const list = await shared("deployments:12", () => api.deployments({ limit: 12 }, o.background), o.background);
-    return narrow({ project: ctx.repository ?? "", branch: "" }, byScope(ctx.viewing, ctx.viewer, list, (d) => d.project), (d) => d.project);
+    return read<DeploymentView[]>("/api/v1/deployments", ctx, o.background, { limit: 12 });
   },
   show: {
     kind: "list",

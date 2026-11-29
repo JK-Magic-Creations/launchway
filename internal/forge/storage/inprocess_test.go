@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -80,6 +81,7 @@ func TestInProcessLifecycle(t *testing.T) {
 	if err := w.st.Create(ctx, "BAD ID"); err == nil {
 		t.Error("an invalid repository id was accepted")
 	}
+	forgetest.SeedRepository(t, w.eng, w.repo)
 	if err := w.st.Create(ctx, w.repo); err != nil {
 		t.Errorf("creating twice: %v", err)
 	}

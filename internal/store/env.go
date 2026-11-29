@@ -1,11 +1,15 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"github.com/jackc/pgx/v5/pgconn"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Row is what a single-row query returns.
@@ -42,13 +46,49 @@ type Env struct {
 	// WriteLock takes the SQLite write lock and returns its release; nil or a
 	// no-op on PostgreSQL.
 	WriteLock func() func()
-	// Legacy says that a table has no base_id column in this database (the engine knows the schema it runs at): the
-	// roster and the caches then run without it (legacy.go). Nil: every table has it.
-	Legacy func(table string) bool
+	// WriteLockCtx is WriteLock that gives up when the context ends (SQLite): the wait for the process's one writer
+	// honours the bound of a caller that has one. Nil: DoCtx falls back to WriteLock.
+	WriteLockCtx func(ctx context.Context) (func(), error)
 
-	// rlsOn says that EnsureRLS has put row-level security on the database through this Env, so that a statement that
-	// joins a transaction of the caller's (In) must begin by naming its Organization, as Do does for its own.
-	rlsOn atomic.Bool
+	// Legacy and rlsOn: see legacy.go and env_join.go (removed by the commits that follow the merge).
+	Legacy func(table string) bool
+	rlsOn  atomic.Bool
+}
+
+// CtxConn is a Conn that can begin a transaction bound to a context: when the context ends the transaction is rolled
+// back, and the statements it runs are cut off with it.
+type CtxConn interface {
+	BeginCtx(ctx context.Context) (Tx, error)
+}
+
+// ErrTimedOut says a call bound by a context did not finish in time and its transaction was rolled back before the commit
+// was sent: nothing it changed was kept. When the commit itself was sent and its answer did not come, the outcome is
+// ErrOutcomeUnknown instead.
+var ErrTimedOut = errors.New("the database did not finish in time; nothing was changed")
+
+// ErrOutcomeUnknown says the commit of a transaction was sent and its answer did not come (the bound ended, or the
+// connection was lost): the change may or may not have been kept. A caller that can must look at the state before it tries
+// again.
+var ErrOutcomeUnknown = errors.New("the database did not answer the commit in time; the change may or may not have been kept")
+
+type outcomeUnknown struct{ err error }
+
+func (o *outcomeUnknown) Error() string        { return ErrOutcomeUnknown.Error() + ": " + o.err.Error() }
+func (o *outcomeUnknown) Unwrap() error        { return o.err }
+func (o *outcomeUnknown) Is(target error) bool { return target == ErrOutcomeUnknown }
+
+// OutcomeUnknown marks an error from a commit that may have left the change stored (a Conn's Commit says so for a
+// failure of that kind), so that DoCtx hands it on as ErrOutcomeUnknown.
+func OutcomeUnknown(err error) error { return &outcomeUnknown{err} }
+
+// timeoutCode says whether err is PostgreSQL's statement_timeout (57014) or lock_timeout (55P03).
+func timeoutCode(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return pg.Code == "57014" || pg.Code == "55P03"
+	}
+	// A driver of another kind: the text is all there is.
+	return strings.Contains(err.Error(), "statement timeout") || strings.Contains(err.Error(), "lock timeout")
 }
 
 func (e *Env) lock() func() {
@@ -126,6 +166,13 @@ func (e *Env) doGlobal(write bool, fn func(q Querier) error) error {
 
 // Rebind turns ? placeholders into $1, $2 ... for PostgreSQL.
 func Rebind(pg bool, q string) string {
+	if strings.Contains(q, ArrayMarker) { // one JSON array bound as one value: see WhereIn
+		if pg {
+			q = strings.ReplaceAll(q, ArrayMarker, "(SELECT value FROM json_array_elements_text(?::json))")
+		} else {
+			q = strings.ReplaceAll(q, ArrayMarker, "(SELECT value FROM json_each(?))")
+		}
+	}
 	if !pg || !strings.Contains(q, "?") {
 		return q
 	}
@@ -205,3 +252,79 @@ func (t sqlTx) QueryRow(q string, a ...any) Row {
 }
 
 func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
+// DoCtx is Do for a call that has a bound (the commit point of a push): the transaction begins with the context, so
+// that it is rolled back and its statements cut off when the context ends; on PostgreSQL its first statement also sets
+// statement_timeout and lock_timeout to what is left of the context's deadline, because a statement that waits for a
+// row lock or on a half-dead connection is not interrupted by the context alone; on SQLite the wait for the process's
+// writer honours the context. What the call changed is kept only if the transaction committed before the bound, and an
+// expired bound is ErrTimedOut.
+func (e *Env) DoCtx(ctx context.Context, sc Scope, write bool, fn func(q *Q) error) error {
+	if !sc.Valid() {
+		return ErrNotFound
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w: %v", ErrTimedOut, err)
+	}
+	out := func(err error) error {
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil || timeoutCode(err) {
+			return fmt.Errorf("%w: %v", ErrTimedOut, err)
+		}
+		return err
+	}
+	if write && !e.PG {
+		switch {
+		case e.WriteLockCtx != nil:
+			unlock, err := e.WriteLockCtx(ctx)
+			if err != nil {
+				return out(err)
+			}
+			defer unlock()
+		default:
+			defer e.lock()()
+		}
+	}
+	var tx Tx
+	var err error
+	if cc, ok := e.DB.(CtxConn); ok {
+		tx, err = cc.BeginCtx(ctx)
+	} else {
+		tx, err = e.DB.Begin()
+	}
+	if err != nil {
+		return out(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if e.PG {
+		if dl, ok := ctx.Deadline(); ok {
+			ms := max(time.Until(dl).Milliseconds(), 1)
+			if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true), set_config('statement_timeout', ?, true), set_config('lock_timeout', ?, true)`,
+				string(sc.id), strconv.FormatInt(ms, 10), strconv.FormatInt(ms, 10)); err != nil {
+				return out(err)
+			}
+		} else if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, string(sc.id)); err != nil {
+			return out(err)
+		}
+	}
+	if err := fn(&Q{Querier: tx, scope: sc, pg: e.PG}); err != nil {
+		return out(err)
+	}
+	// An error from the commit is not a timeout of a call that kept nothing: unless the transaction was already rolled
+	// back (the context ended before the commit was sent, database/sql says so with ErrTxDone), the server may have
+	// committed.
+	if err := tx.Commit(); err != nil {
+		switch {
+		case errors.Is(err, sql.ErrTxDone):
+			return fmt.Errorf("%w: %v", ErrTimedOut, err)
+		case errors.Is(err, ErrOutcomeUnknown):
+			return err
+		case ctx.Err() != nil:
+			return &outcomeUnknown{err}
+		}
+		return err
+	}
+	return nil
+}

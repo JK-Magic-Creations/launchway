@@ -51,7 +51,7 @@ launchway version
 
 ## squadrons
 
-Friendly aliases over the same routes the web pages use. A Project's permanent name is `unit` and a Repository's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Projects and Repositories](../guide/squadrons-and-flights.md).
+Friendly aliases over the same routes the web pages use. A Project's permanent name is `unit` and a Repository's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Projects and Repositories](../guide/projects-and-repositories.md).
 
 ```text
 launchway squadrons list [--json]
@@ -633,12 +633,12 @@ The numbers of the Insights pages, for the Repositories you may read.
 
 | Command | What it does |
 |---|---|
-| `launchway insights [--flight NAME \| --squadron NAME] [--from T] [--to T] [--branch B] [--bucket hour\|day\|week\|month] [--json]` | Flight success rate and duration (median and 95th percentile), time in the queue, the slowest and flakiest steps, test totals and the delivery measures. Without `--flight` and `--squadron`, every Repository you may read |
+| `launchway insights [--project NAME \| --unit NAME] [--view team\|all] [--from T] [--to T] [--branch B] [--bucket hour\|day\|week\|month] [--json]` | Flight success rate and duration (median and 95th percentile), time in the queue, the slowest and flakiest steps, test totals and the delivery measures. Without `--project` and `--unit`, every Repository you may read |
 | `launchway insights ... --csv FILE` | Write the series as a CSV file |
 
 ## launchway debrief and launchway tests
 
-The report of a Flight's tests, and what the history of a Repository's tests says. See [The test report](../guide/debrief.md).
+The report of a Flight's tests, and what the history of a Repository's tests says. See [The test report](../guide/the-test-report.md).
 
 | Command | What it does |
 |---|---|

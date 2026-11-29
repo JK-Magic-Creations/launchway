@@ -167,6 +167,35 @@ may name one until credentials are kept per Organization; the mirror of any othe
 off beyond the repository is done for the default Organization only until the engine moves: watching Projects, closing work
 items and the graph (they read the installation's one set of Projects, work items and graph, stage S2).
 
+A suspended Organization gets no mirror syncs and no storage maintenance (the loops walk the active Organizations only);
+its address answers as an unknown one, so nothing of it is served. The commit point of a push is bound
+by the push's context (`Env.DoCtx`): the transaction begins with it, on PostgreSQL it sets `statement_timeout` and
+`lock_timeout` to what is left of the bound, and on SQLite the wait for the writer honours it, so a commit that waits for a
+row lock or on a dead connection is cut off and keeps nothing. A repository shows the clone addresses of the Organization
+that asks, on that Organization's own host (the router's `CloneHost`), not the address stored when it was made. Import
+connections follow the mirror's rule for credentials: only the default Organization may name a variable, file or sealed
+token of the server. The server's outbound proxy settings (the egress policy) are shared by every Organization's mirror and
+webhook traffic; an Organization cannot set its own. The repository cache directory and its lock are keyed by the repository
+ID only, which is safe while IDs are random and globally unique; they should move under the Organization's ID (follow-up).
+
+Upgrade note: migration 89 is one transaction. It adds a column and builds indexes on the repository ledger tables
+(`repo_refs`, `repo_packs`, `repo_generation`, `repo_maintenance`) and on the mirror and import tables, and on PostgreSQL the
+exclusive locks it takes on them are held until the last index is built. Fetches wait behind them as well as pushes. On a large
+installation, plan a short maintenance window for the upgrade.
+
+### Follow-ups before a second Organization is allowed
+
+- Outside hosts: `Service.Add` in `internal/forge/hosts/hosts.go` (lines 123 to 157, `POST /api/v1/outside-hosts`) accepts
+  environment variable, file and sealed credential references and webhook-secret references from any Organization, and
+  resolves them. It must get the same rule as import connections (only the default Organization may name one). It is used by
+  `internal/release/outside` too.
+- The guided connection flow (`guide_connection.go`, line 76) cannot be used by a non-default Organization until credentials
+  are kept per Organization.
+- The per-server cache directory and the repository lock are keyed by the repository ID only; they should sit under the
+  Organization's ID.
+- On PostgreSQL, send BEGIN, `set_config`, the statement and COMMIT as one batch, to bring a scoped read from 4 round trips
+  to 1. The transaction is not to be skipped: it is what makes the Organization setting local to the call.
+
 ## Runners {#runners}
 
 A join token, a runner's identity, its access tokens and the assertions it signed belong to the Organization whose

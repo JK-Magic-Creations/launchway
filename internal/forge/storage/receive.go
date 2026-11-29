@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/gitexec"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // hookNames are the hooks git runs for a push. Each is a symlink to the
@@ -219,6 +220,9 @@ func (st *pushState) handle(ctx context.Context, req hookRequest) hookReply {
 			cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 			defer cancel()
 			gen, err := st.store.l.Commit(cctx, st.repo, req.Updates, pack, st.faults)
+			if errors.Is(err, istore.ErrOutcomeUnknown) {
+				err = fmt.Errorf("the push may or may not have been recorded (the database did not answer in time): fetch to see where the branch is, and push again if it did not move: %w", err)
+			}
 			st.mu.Lock()
 			if gen > 0 {
 				st.result.Committed, st.result.Generation = true, gen

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 )
@@ -67,6 +68,9 @@ func lockRow(q *Q) string {
 // LedgerCreate makes a repository exist in the ledger: generation 0, no refs. Creating one that exists changes nothing.
 func (f *Forge) LedgerCreate(sc Scope, repo string, now int64) error {
 	return f.env.Do(sc, true, func(q *Q) error {
+		if err := q.hasRepo(repo); err != nil { // once per repository, when it is made: never on the push path
+			return err
+		}
 		_, err := q.Exec(`INSERT INTO repo_generation(base_id, repo_id, gen, created_at) VALUES(?, ?, 0, ?) ON CONFLICT(base_id, repo_id) DO NOTHING`, q.Base(), repo, now)
 		return err
 	})
@@ -103,9 +107,9 @@ func (f *Forge) LedgerRegisterPack(sc Scope, repo string, p LedgerPack, now int6
 // swaps every ref, makes the pack live (if the push had one) and bumps the generation. When any ref is not where the
 // pusher said it returns *LedgerStale and changes nothing; a repository the ledger does not know is ErrNotFound. The
 // steps run between the statements.
-func (f *Forge) LedgerCommit(sc Scope, repo string, ups []LedgerRefUpdate, pack string, steps LedgerSteps) (int64, error) {
+func (f *Forge) LedgerCommit(ctx context.Context, sc Scope, repo string, ups []LedgerRefUpdate, pack string, steps LedgerSteps) (int64, error) {
 	var out int64
-	err := f.env.Do(sc, true, func(q *Q) error {
+	err := f.env.DoCtx(ctx, sc, true, func(q *Q) error {
 		var gen int64
 		if err := noRowsToNotFound(q.QueryRow(`SELECT gen FROM repo_generation WHERE base_id = ? AND repo_id = ?`+lockRow(q), q.Base(), repo).Scan(&gen)); err != nil {
 			return err
@@ -245,8 +249,8 @@ func (f *Forge) LedgerSnapshot(sc Scope, repo string) (LedgerSnapshot, error) {
 // LedgerConsolidate adds a consolidated pack as live and retires every live pack born at or before snapshotGen, in one
 // transaction, bumping the generation so caches notice. Packs that arrived after the snapshot stay live: the
 // consolidated pack does not contain them.
-func (f *Forge) LedgerConsolidate(sc Scope, repo string, snapshotGen int64, newPack string, now int64) error {
-	return f.env.Do(sc, true, func(q *Q) error {
+func (f *Forge) LedgerConsolidate(ctx context.Context, sc Scope, repo string, snapshotGen int64, newPack string, now int64) error {
+	return f.env.DoCtx(ctx, sc, true, func(q *Q) error {
 		var gen int64
 		if err := q.QueryRow(`SELECT gen FROM repo_generation WHERE base_id = ? AND repo_id = ?`+lockRow(q), q.Base(), repo).Scan(&gen); err != nil {
 			return err
@@ -296,10 +300,21 @@ func (f *Forge) LedgerSetPackState(sc Scope, repo, pack, from, to string) error 
 	})
 }
 
-// LedgerLease takes the repository's maintenance lease for until (Unix ms), or reports that another holder has it.
+// LedgerLease takes the repository's maintenance lease for until (Unix ms), or reports that another holder has it;
+// ErrNotFound for a repository the ledger does not know in this Organization.
 func (f *Forge) LedgerLease(sc Scope, repo, holder string, until, now int64) (bool, error) {
 	var ok bool
 	err := f.env.Do(sc, true, func(q *Q) error {
+		// A lease is taken on a repository the ledger knows (its generation, or what is left of its packs and refs while a
+		// removal finishes); a repository id the Organization does not hold gets no row.
+		var hit int
+		if err := q.QueryRow(`SELECT CASE WHEN EXISTS(SELECT 1 FROM repo_generation WHERE base_id = ? AND repo_id = ?) OR EXISTS(SELECT 1 FROM repo_packs WHERE base_id = ? AND repo_id = ?)
+			OR EXISTS(SELECT 1 FROM repo_refs WHERE base_id = ? AND repo_id = ?) THEN 1 ELSE 0 END`, q.Base(), repo, q.Base(), repo, q.Base(), repo).Scan(&hit); err != nil {
+			return err
+		}
+		if hit == 0 {
+			return ErrNotFound
+		}
 		res, err := q.Exec(`INSERT INTO repo_maintenance(base_id, repo_id, holder, until_at) VALUES(?, ?, ?, ?)
 			ON CONFLICT(base_id, repo_id) DO UPDATE SET holder = excluded.holder, until_at = excluded.until_at
 			WHERE repo_maintenance.until_at < ? OR repo_maintenance.holder = excluded.holder`, q.Base(), repo, holder, until, now)
@@ -445,13 +460,18 @@ type ForkLedger struct {
 // consolidation lock it, so refs and packs are read as one generation's state; on SQLite the transaction holds the write
 // lock. Objects pushed to the parent afterwards are in packs the child has no row for: they are never reachable through
 // it. Both repositories are the Organization's: another Organization's has no generation here.
-func (f *Forge) ForkLedgerCopy(sc Scope, parent, child string, now int64, hit func(point string) error) (ForkLedger, error) {
+func (f *Forge) ForkLedgerCopy(ctx context.Context, sc Scope, parent, child string, now int64, hit func(point string) error) (ForkLedger, error) {
 	var out ForkLedger
 	if hit == nil {
 		hit = func(string) error { return nil }
 	}
-	err := f.env.Do(sc, true, func(q *Q) error {
+	err := f.env.DoCtx(ctx, sc, true, func(q *Q) error {
 		out = ForkLedger{}
+		for _, r := range []string{parent, child} { // both are the Organization's own, once per fork
+			if err := q.hasRepo(r); err != nil {
+				return err
+			}
+		}
 		var pgen int64
 		var flagged string
 		if err := q.QueryRow(`SELECT gen, flagged FROM repo_generation WHERE base_id = ? AND repo_id = ?`+lockRow(q), q.Base(), parent).Scan(&pgen, &flagged); err != nil {

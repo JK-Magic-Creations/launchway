@@ -604,7 +604,8 @@ type MappedAuthor struct {
 
 // PeopleByEmail says which people the e-mail addresses belong to, by lower-cased address: those whose identity provider vouched
 // for the address when they signed in (email_verified true). An address nobody vouched for, and the address of a local account
-// (which is not confirmed by anything), names nobody here: it could be anyone's.
+// (which is not confirmed by anything), names nobody here: it could be anyone's. An address more than one person vouched for names
+// none of them, and a non-ASCII address names nobody (lower-casing is not the same in every database).
 func (s *Changes) PeopleByEmail(sc Scope, emails []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(emails) == 0 {
@@ -614,8 +615,12 @@ func (s *Changes) PeopleByEmail(sc Scope, emails []string) (map[string]string, e
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(emails)), ",")
 		args := []any{q.Base()}
 		for _, e := range emails {
+			if !isASCII(e) { // lower-casing differs between Go, PostgreSQL and SQLite for other characters: such an address names nobody
+				return nil
+			}
 			args = append(args, strings.ToLower(e))
 		}
+		shared := map[string]bool{}
 		rows, err := q.Query(`SELECT username, LOWER(email) FROM users WHERE base_id = ? AND email_verified = 1 AND email <> '' AND LOWER(email) IN (`+marks+`) ORDER BY username`, args...)
 		if err != nil {
 			return err
@@ -626,11 +631,25 @@ func (s *Changes) PeopleByEmail(sc Scope, emails []string) (map[string]string, e
 			if err := rows.Scan(&u, &e); err != nil {
 				return err
 			}
-			if _, dup := out[e]; !dup {
+			if first, seen := out[e]; !seen {
 				out[e] = u
+			} else if first != u {
+				shared[e] = true
 			}
+		}
+		for e := range shared { // two people vouched for the same address: it names neither
+			delete(out, e)
 		}
 		return rows.Err()
 	})
 	return out, err
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }

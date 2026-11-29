@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 4 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available · 3 in progress · 16 planned · 24 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available · 3 in progress · 18 planned · 26 capabilities</p>
 
 Images, Helm charts and other OCI artifacts stored beside the code, under the same permissions and policies.
 
@@ -46,7 +46,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [The registry](#g-the-registry) | 24 | 5 | 3 | 16 |
+| [The registry](#g-the-registry) | 26 | 5 | 3 | 18 |
 
 ### The registry {#g-the-registry}
 
@@ -58,7 +58,7 @@ Images, charts and other artifacts stored beside the code, under the same permis
 
 Store container images, Helm charts and other OCI artifacts in Launchway, passing the OCI conformance suite, with nothing else to run. It lives in the same database and blob store as everything else, so permissions, audit, quotas and retention are one model. The protocol is small and well specified, so the hard parts are cleanup, tenancy and policy. Tested with the common command-line clients for images and charts, a client library, and every endpoint class, on SQLite and PostgreSQL. The official OCI conformance suite has not been run yet; running it is the next step before conformance is claimed.
 
-**Depends on:** Built-in artifacts storage.
+**Depends on:** Built-in artifact storage.
 
 [Read the documentation](../guide/registry.md) · [Area page](registry.md)
 
@@ -102,7 +102,7 @@ Clean up old images without ever deleting one that is deployed. Retention rules 
 
 [Area page](registry.md)
 
-#### Policy on push and deploy {#policy-on-push-and-deploy}
+#### Policy on push and Launch {#policy-on-push-and-deploy}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -138,7 +138,7 @@ Keep unchecked images away from sandboxed builds, and fetch every image through 
 
 Copy images to and from other registries on a rule. Useful for a disaster-recovery copy or a customer-facing mirror. A copy carries the item's signatures, contents lists, provenance and scan results with it, and the signature is checked at the far end before the copy is called done. A rule names the repositories and tag patterns, the direction and the schedule or 'on arrival'. The artifacts page shows each rule's lag, last copy and last error, and a rule that falls behind raises an alert.
 
-**Depends on:** A built-in OCI registry; Signing and verification
+**Depends on:** A built-in OCI registry; Signing and verification.
 
 [Area page](registry.md)
 
@@ -158,7 +158,7 @@ A packages tab in each Repository that is a filtered view of the artifacts, with
 
 Sign images on build and verify signatures on pull and deploy. On the main branch: signatures and attestations an image step writes are stored next to the image and shown. Verifying signatures on pull and deploy is not built: verifying them against the Organization's trust policy at every Launch, on every kind of target, and in the cluster's admission policy.
 
-**Depends on:** A built-in OCI registry
+**Depends on:** A built-in OCI registry.
 
 [Area page](registry.md)
 
@@ -166,9 +166,9 @@ Sign images on build and verify signatures on pull and deploy. On the main branc
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Language and system packages under one model, with cleanup rules and quotas: generic files and release assets, Go modules, npm, Python, Maven and Gradle, NuGet, Rust crates, RubyGems, Helm charts with a classic index, the two common Linux system package formats, and Terraform modules and providers. Added in order of demand, with a shared storage model: retention, immutability, promotion between stages, provenance and signatures, scanning, quotas and per-Squadron permissions are one model across all kinds, with proxy and cache of each upstream. Proposed order: Go and npm, then Maven and Gradle, Python, NuGet, Rust crates and RubyGems, then the Linux system packages and Terraform. Each format has three kinds of repository: your own (you publish), cached (a copy of one outside source) and one address that reads your own first and then the cached ones in a fixed order. A name published in your own repository is never resolved from a cached one, so nobody can slip in a public package with your name. A published version can never be overwritten; it can be withdrawn, which keeps it for exact pins and lock files but stops it being chosen for a range. Retention, quotas, permissions, security scan and provenance are the same model as for images.
+Language and system packages under one model, with cleanup rules and quotas: generic files and release assets, Go modules, npm, Python, Maven and Gradle, NuGet, Rust crates, RubyGems, Helm charts with a classic index, the two common Linux system package formats, and Terraform modules and providers. Added in order of demand, with a shared storage model: retention, immutability, promotion between stages, provenance and signatures, scanning, quotas and per-Project permissions are one model across all kinds, with proxy and cache of each upstream. Proposed order: Go and npm, then Maven and Gradle, Python, NuGet, Rust crates and RubyGems, then the Linux system packages and Terraform. Each format has three kinds of repository: your own (you publish), cached (a copy of one outside source) and one address that reads your own first and then the cached ones in a fixed order. A name published in your own repository is never resolved from a cached one, so nobody can slip in a public package with your name. A published version can never be overwritten; it can be withdrawn, which keeps it for exact pins and lock files but stops it being chosen for a range. Retention, quotas, permissions, security scan and provenance are the same model as for images.
 
-**Depends on:** A built-in OCI registry; Native endpoints for package clients
+**Depends on:** A built-in OCI registry; Native endpoints for package clients.
 
 [Area page](registry.md)
 
@@ -204,7 +204,7 @@ A library page shows which Repositories fetched which version and which are behi
 
 [Area page](dependency-order.md)
 
-#### The Depot: one area for everything stored {#the-depot-one-area-for-everything-stored}
+#### Artifacts: one area for everything stored {#artifacts-one-area-for-everything-stored}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
@@ -218,7 +218,7 @@ Container images, charts, packages, operating-system and machine images, build c
 
 Only what your Flights built and your people cleared can run, on Kubernetes, machines, image-based hosts and functions. The build record and the list of contents are checked against the Organization's trust policy at the before-Launch point and again where the target runs.
 
-**Depends on:** Signing and verification
+**Depends on:** Signing and verification.
 
 [Area page](registry.md)
 
@@ -228,7 +228,7 @@ Only what your Flights built and your people cleared can run, on Kubernetes, mac
 
 Sign with the Flight's short-lived identity instead of a stored signing key. The Organization's own key stays the default so air-gapped installations work.
 
-**Depends on:** Workload identity and dynamic credentials
+**Depends on:** Workload identity and dynamic credentials.
 
 [Area page](registry.md)
 
@@ -242,27 +242,27 @@ Who may read, publish, withdraw and delete is set per package or per repository 
 
 [Area page](registry.md)
 
-#### Retention keeps every version a Return to base may need {#retention-keeps-every-version-a-return-to-base-may-need}
+#### Retention keeps every version a rollback may need {#retention-keeps-every-version-a-rollback-may-need}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 Retention never deletes the digest an environment runs, the digests in each environment's recent stable states, any digest a published release references, nor what a running host or function reports, so a roll back always finds what it returns to. How many stable states are kept is a setting per environment with a floor a level can lock. The retention preview names each digest kept for this reason and the environment that needs it. The protected set is worked out from the record and the software graph just before each sweep, and the retention preview names each digest kept and the reason (runs in, stable state of, referenced by release, reported by host). A published release keeps its digests for as long as the release is kept.
 
-**Depends on:** Retention that protects what runs; The stable state; One graph from code to hardware
+**Depends on:** Retention that protects what runs; The stable state; One graph from code to hardware.
 
 [Area page](registry.md)
 
-#### Search across everything the Depot holds {#search-across-everything-the-depot-holds}
+#### Search across everything Artifacts lists {#search-across-everything-artifacts-lists}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 Find anything in the artifacts by name, version, tag, digest, a file inside a package or image layer, a component at a version, an advisory, a license or who uses it, filtered by what you may read. One search from the artifacts page, the do bar, the HTTP API and the command line, with the same answers. It reads records the artifacts already keeps (names, digests, contents lists, licenses, findings, fetch records) and the file list security scan writes when it unpacks an item; there is no separate search service. Rights are checked at query time and an item you may not pull is neither listed nor counted. Infrastructure state is found by stack and resource address only, never by value. Filters are picked: kind, level, format, runs in an environment, severity of findings, signed or not.
 
-**Depends on:** The artifacts: one area for everything stored; More package formats.
+**Depends on:** Artifacts: one area for everything stored; More package formats.
 
 [Area page](registry.md)
 
-#### Infrastructure state as a kind the Depot holds {#infrastructure-state-as-a-kind-the-depot-holds}
+#### Infrastructure state as a kind Artifacts holds {#infrastructure-state-as-a-kind-artifacts-holds}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -272,13 +272,33 @@ Infrastructure state versions appear in the artifacts beside everything else sto
 
 [Area page](platform-services.md)
 
-#### An event when something arrives in the Depot {#an-event-when-something-arrives-in-the-depot}
+#### An event when something arrives in Artifacts {#an-event-when-something-arrives-in-artifacts}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person. A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered in the same expression language. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.
+Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person. A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered with a decision expression. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.
 
 **Depends on:** A built-in OCI registry; A triggers page.
+
+[Area page](registry.md)
+
+#### A catalog of everything, stored or reached {#a-catalog-of-everything-stored-or-reached}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+One catalog lists every image, package, chart and file, whether Launchway stores it or reaches it through a Connection to an outside store, with rights, search and the Git releases beside them. Launchway indexes what exists wherever it is kept, and stores only what you choose to store with it.
+
+**Depends on:** One Connection model for every outside system.
+
+[Area page](registry.md)
+
+#### Where is this running {#where-is-this-running}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+For any image or package, see which Environments and applications run it now, by digest, and which do not yet. The answer comes from what is recorded about each Launch, so it needs no extra tool.
+
+**Depends on:** A catalog of everything, stored or reached.
 
 [Area page](registry.md)
 

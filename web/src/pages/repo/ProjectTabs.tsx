@@ -17,6 +17,8 @@ import { useLinked, useProject, useProjectRuns } from "./linked";
 import { groupOf, pullCycleHours, span, type SecurityGroup } from "./stats";
 import { CutReleaseButton } from "../../components/CutRelease";
 import "../../dash/dash.css";
+import "../../kit/list/list.css";
+import "./overview.css";
 
 /** Nothing runs for this repository yet: said once, with the way to make something run. */
 function NoPipeline({ what }: { what: string }) {
@@ -64,10 +66,10 @@ function PipelinesList({ project, path }: { project: string; path: string }) {
               const r = lastOf(f.key);
               return (
                 <tr key={f.key || "default"}>
-                  <td><Link href={`/projects/${encodeURIComponent(project)}/pipeline${f.key ? `?file=${encodeURIComponent(f.key)}` : ""}`}>{f.name || (f.key || "default")}</Link>{f.problem && <> <Chip tone="bad">cannot be used</Chip></>}{f.problem && <div className="faint small">{f.problem}</div>}</td>
+                  <td><Link href={`/projects/${encodeURIComponent(project)}/pipeline${f.key ? `?file=${encodeURIComponent(f.key)}` : ""}`}>{f.name || (f.key || "default")}</Link>{f.problem && <> <Chip tone="bad">cannot be used</Chip></>}{f.problem && <div className="wmuted">{f.problem}</div>}</td>
                   <td className="mono small">{f.path}</td>
-                  <td>{f.triggers.length ? f.triggers.join(", ") : <span className="faint">by hand only</span>}</td>
-                  <td>{r ? <><Status state={stateOf(r.status)} /> <Link href={`/runs/${r.id}`}>#{r.number}</Link> <span className="faint small">{ago(r.created_at)}</span></> : <span className="faint">none yet</span>}</td>
+                  <td>{f.triggers.length ? f.triggers.join(", ") : <span className="wempty">by hand only</span>}</td>
+                  <td>{r ? <><Status state={stateOf(r.status)} /> <Link href={`/runs/${r.id}`}>#{r.number}</Link> <span className="wmuted">{ago(r.created_at)}</span></> : <span className="wempty">none yet</span>}</td>
                   <td className="td-actions">{canOperate(me, project) && !f.problem && <button type="button" className="btn btn-sm" onClick={() => setStarting(true)}>Run</button>}</td>
                 </tr>
               );
@@ -80,7 +82,7 @@ function PipelinesList({ project, path }: { project: string; path: string }) {
           <p className="sh-b">The template <code>{proj.pipeline.template}</code> of the library <code>{proj.pipeline.library}@{proj.pipeline.version}</code> is used when a commit has no pipeline file.</p>
         </Sheet>
       )}
-      <p className="faint small"><Link href={`/projects/${encodeURIComponent(project)}/pipeline/edit`}>Edit the pipeline</Link> · <Link href={`/repositories/${path}/code?path=.launchway`}>See the files</Link></p>
+      <p className="wmuted"><Link href={`/projects/${encodeURIComponent(project)}/pipeline/edit`}>Edit the pipeline</Link> · <Link href={`/repositories/${path}/code?path=.launchway`}>See the files</Link></p>
       {starting && proj && <StartDialog project={proj} onClose={() => setStarting(false)} />}
     </>
   );
@@ -109,15 +111,15 @@ function FlightsList({ project }: { project: string; path: string }) {
   return (
     <>
       <ErrorBox error={runs.error} />
-      <div className="rl-toolbar">
+      <div className="lk-toolbar"><div className="lk-controls">
         <div className="seg" role="group" aria-label="Which Flights">
           {FILTERS.map((x) => <button key={x} type="button" className={"btn btn-sm" + (f === x ? " btn-on" : "")} aria-pressed={f === x} onClick={() => setF(x)}>{x === "all" ? "All" : x === "mine" ? "Mine" : x === "failed" ? "Failed" : "Running"}</button>)}
         </div>
-        <div className="rl-filters">
+        <div className="lk-selects">
           <select aria-label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">Branch: all</option>{branches.map((b) => <option key={b} value={b}>{b}</option>)}</select>
           <select aria-label="Pipeline" value={pipeline} onChange={(e) => setPipeline(e.target.value)}><option value="">Pipeline: all</option>{pipelines.map((b) => <option key={b} value={b}>{b}</option>)}</select>
         </div>
-      </div>
+      </div></div>
       <Sheet>
         {!runs.data ? <p className="sh-b faint">Loading…</p> : list.length === 0 ? <EmptyState title="No Flight matches">Change the filters to see more.</EmptyState> : (
           <ul className="rowlist">{list.map((r) => (
@@ -147,7 +149,7 @@ function ReleasesList({ project }: { project: string }) {
   return (
     <>
       <ErrorBox error={error} />
-      <div className="rl-toolbar"><span className="rl-filters"><CutReleaseButton project={project} kind="pri" /></span></div>
+      <div className="lk-toolbar"><div className="lk-controls"><span className="lk-selects"><CutReleaseButton project={project} kind="pri" /></span></div></div>
       <Sheet>
         {!list ? <p className="sh-b faint">Loading…</p> : list.length === 0 ? <EmptyState title="No release yet">Cut the first one from a commit of the default branch.</EmptyState> : (
           <table className="table">
@@ -170,9 +172,9 @@ function ReleaseRow({ r }: { r: Release }) {
   return (
     <tr>
       <td><Link href={releasesApi.pageUrl(r.project, r.version)}>{r.version}</Link>{r.latest && <> <Chip tone="ok">latest</Chip></>}</td>
-      <td><Chip tone={r.state === "published" ? "ok" : r.state === "yanked" ? "bad" : undefined}>{r.state}</Chip>{where && where.length > 0 && <span className="faint small"> launched to {where.join(", ")}</span>}</td>
+      <td><Chip tone={r.state === "published" ? "ok" : r.state === "yanked" ? "bad" : undefined}>{r.state}</Chip>{where && where.length > 0 && <span className="wmuted"> launched to {where.join(", ")}</span>}</td>
       <td>{(r.assets ?? []).length}</td>
-      <td className="faint small">{r.published_at ? ago(r.published_at) : "not yet"}</td>
+      <td className="wmuted">{r.published_at ? ago(r.published_at) : "not yet"}</td>
     </tr>
   );
 }
@@ -205,11 +207,11 @@ function TestsPanel({ project }: { project: string }) {
       {t && withTests.length === 0 && <Sheet><EmptyState title="No test report yet">A step that reports its test results (JUnit, TRX and others) makes them appear here. <Link href={`/projects/${encodeURIComponent(project)}/tests`}>How to report tests</Link></EmptyState></Sheet>}
       {t && withTests.length > 0 && (
         <>
-          <div className="hgrid">
-            <section className="w s"><div className="wh"><h2>Pass rate</h2></div><div className="big">{rate}%</div><div className="wmuted">{last!.passed} of {last!.total} in the last report</div></section>
-            <section className="w s"><div className="wh"><h2>Line coverage</h2></div><div className="big">{cov.length ? `${cov[cov.length - 1].toFixed(0)}%` : "—"}</div><div className="wmuted">{cov.length > 1 ? `${cov.length} reports: ${cov.map((x) => Math.round(x)).slice(-8).join(" → ")}` : "no coverage report"}</div></section>
-            <section className="w s"><div className="wh"><h2>Flaky tests</h2></div><div className="big">{t.flaky.length}</div><div className="wmuted">that passed on a retry</div></section>
-            <section className="w s"><div className="wh"><h2>Slowest suite</h2></div><div className="big">{t.slowest[0] ? span((t.slowest[0].avg_ms ?? 0) / 1000) : "—"}</div><div className="wmuted">{t.slowest[0]?.name ?? ""}</div></section>
+          <div className="ov-grid">
+            <section className="w"><div className="wh"><h2>Pass rate</h2></div><div className="wbig">{rate}%</div><div className="wmuted">{last!.passed} of {last!.total} in the last report</div></section>
+            <section className="w"><div className="wh"><h2>Line coverage</h2></div><div className="wbig">{cov.length ? `${cov[cov.length - 1].toFixed(0)}%` : "—"}</div><div className="wmuted">{cov.length > 1 ? `${cov.length} reports: ${cov.map((x) => Math.round(x)).slice(-8).join(" → ")}` : "no coverage report"}</div></section>
+            <section className="w"><div className="wh"><h2>Flaky tests</h2></div><div className="wbig">{t.flaky.length}</div><div className="wmuted">that passed on a retry</div></section>
+            <section className="w"><div className="wh"><h2>Slowest suite</h2></div><div className="wbig">{t.slowest[0] ? span((t.slowest[0].avg_ms ?? 0) / 1000) : "—"}</div><div className="wmuted">{t.slowest[0]?.name ?? ""}</div></section>
           </div>
           <Sheet title="Flaky tests">
             {t.flaky.length === 0 ? <p className="sh-b faint">None.</p> : <ul className="rowlist">{t.flaky.slice(0, 8).map((x) => <li key={x.key}><div className="main"><div className="nm">{x.name}</div><div className="sb">{x.suite}</div></div><div className="cell faint small">{x.failures ?? 0} failures in {x.runs}</div></li>)}</ul>}
@@ -217,7 +219,7 @@ function TestsPanel({ project }: { project: string }) {
           <Sheet title="Slowest tests">
             <ul className="rowlist">{t.slowest.slice(0, 8).map((x) => <li key={x.key}><div className="main"><div className="nm">{x.name}</div><div className="sb">{x.suite}</div></div><div className="cell faint small">{span((x.avg_ms ?? 0) / 1000)}</div></li>)}</ul>
           </Sheet>
-          <p className="faint small"><Link href={`/projects/${encodeURIComponent(project)}/tests`}>All the detail: history of one test, branches</Link></p>
+          <p className="wmuted"><Link href={`/projects/${encodeURIComponent(project)}/tests`}>All the detail: history of one test, branches</Link></p>
         </>
       )}
     </>
@@ -250,17 +252,17 @@ function InsightsPanel({ project, path }: { project: string; path: string }) {
       <ErrorBox error={error} />
       {!ins && !error && <div className="loading" role="status">Loading…</div>}
       {ins && (
-        <div className="hgrid">
-          <section className="w s"><div className="wh"><h2>Deployment frequency</h2></div><div className="big">{d ? d.frequency_per_week.toFixed(1) : "—"}</div><div className="wmuted">launches a week</div></section>
-          <section className="w s"><div className="wh"><h2>Lead time</h2></div><div className="big">{d ? hours(d.lead_time_median_s) : "—"}</div><div className="wmuted">commit to launch, median</div></section>
-          <section className="w s"><div className="wh"><h2>Change failure rate</h2></div><div className="big">{d && d.launches ? `${Math.round(d.change_failure_rate * 100)}%` : "—"}</div><div className="wmuted">of launches</div></section>
-          <section className="w s"><div className="wh"><h2>Time to restore</h2></div><div className="big">{d ? hours(d.time_to_restore_median_s) : "—"}</div><div className="wmuted">median</div></section>
-          <section className="w s"><div className="wh"><h2>{terms().say("{Run}")} success</h2></div><div className="big">{ins.runs ? `${Math.round(ins.success_rate * 100)}%` : "—"}</div><div className="wmuted">{ins.runs} Flights, median {span(ins.duration_p50_s)}</div></section>
-          <section className="w s"><div className="wh"><h2>Pull request cycle</h2></div><div className="big">{cycle ? (cycle >= 48 ? `${(cycle / 24).toFixed(1)} days` : `${cycle.toFixed(1)} h`) : "—"}</div><div className="wmuted">open to merged, median</div></section>
+        <div className="ov-grid">
+          <section className="w"><div className="wh"><h2>Deployment frequency</h2></div><div className="wbig">{d ? d.frequency_per_week.toFixed(1) : "—"}</div><div className="wmuted">launches a week</div></section>
+          <section className="w"><div className="wh"><h2>Lead time</h2></div><div className="wbig">{d ? hours(d.lead_time_median_s) : "—"}</div><div className="wmuted">commit to launch, median</div></section>
+          <section className="w"><div className="wh"><h2>Change failure rate</h2></div><div className="wbig">{d && d.launches ? `${Math.round(d.change_failure_rate * 100)}%` : "—"}</div><div className="wmuted">of launches</div></section>
+          <section className="w"><div className="wh"><h2>Time to restore</h2></div><div className="wbig">{d ? hours(d.time_to_restore_median_s) : "—"}</div><div className="wmuted">median</div></section>
+          <section className="w"><div className="wh"><h2>{terms().say("{Run}")} success</h2></div><div className="wbig">{ins.runs ? `${Math.round(ins.success_rate * 100)}%` : "—"}</div><div className="wmuted">{ins.runs} Flights, median {span(ins.duration_p50_s)}</div></section>
+          <section className="w"><div className="wh"><h2>Pull request cycle</h2></div><div className="wbig">{cycle ? (cycle >= 48 ? `${(cycle / 24).toFixed(1)} days` : `${cycle.toFixed(1)} h`) : "—"}</div><div className="wmuted">open to merged, median</div></section>
         </div>
       )}
-      {ins && !d && <p className="faint small">The delivery measures appear once a Flight of this repository launches to an environment.</p>}
-      <p className="faint small"><Link href={`/projects/${encodeURIComponent(project)}/insights`}>All the charts</Link> · <Link href={`/repositories/${path}/graph`}>Graph of what depends on it</Link> · <Link href={`/repositories/${path}/dependencies`}>Dependencies</Link></p>
+      {ins && !d && <p className="wmuted">The delivery measures appear once a Flight of this repository launches to an environment.</p>}
+      <p className="wmuted"><Link href={`/projects/${encodeURIComponent(project)}/insights`}>All the charts</Link> · <Link href={`/repositories/${path}/graph`}>Graph of what depends on it</Link> · <Link href={`/repositories/${path}/dependencies`}>Dependencies</Link></p>
     </>
   );
 }
@@ -279,9 +281,9 @@ export function SecurityTiles({ project }: { project: string }) {
     return m;
   }, [open]);
   return (
-    <div className="hgrid" aria-label="Open findings by kind of check">
+    <div className="ov-grid" aria-label="Open findings by kind of check">
       {GROUPS.filter(([g]) => g !== "other" || counts.other > 0).map(([g, label]) => (
-        <section key={g} className="w s" data-tile={g}><div className="wh"><h2>{label}</h2></div><div className="big">{open ? counts[g] : "…"}</div><div className="wmuted">open</div></section>
+        <section key={g} className="w" data-tile={g}><div className="wh"><h2>{label}</h2></div><div className="wbig">{open ? counts[g] : "…"}</div><div className="wmuted">open</div></section>
       ))}
     </div>
   );

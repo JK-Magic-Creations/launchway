@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Bringing work in · <a href="../roadmap-list.html">as a list</a></p>
 
-Point Launchway at what you have and see it running here, with an honest account, construct by construct, of what came across. **Status:** a pipeline importer for five file formats, with a report of what converted, a dry mode that keeps delivery off, a web wizard, a command and an API call, is **available today** (see [move your pipelines over](../guide/move-your-pipelines.md)); importing templates, libraries, triggers, delivery and policies, and the side-by-side comparison page, are planned in [Milestone 2](milestone-2.md).
+Point Launchway at what you have and see it running here, with an honest account, construct by construct, of what came across. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 12 milestone items on this page: 0 available, 0 in progress, 12 planned. <!-- /roadmap-status --> **In short:** a pipeline importer for five file formats, with a report of what converted, a dry mode that keeps delivery off, a web wizard, a command and an API call, is **available today** (see [move your pipelines over](../guide/move-your-pipelines.md)); importing templates, libraries, triggers, delivery and policies, and the side-by-side comparison page, are planned in [Milestone 2](milestone-2.md).
 
 ## Three outcomes, nothing dropped
 
@@ -38,7 +38,7 @@ Today a dry import writes every delivering step behind one input, `enable_delive
 
 ## What comes across
 
-Planned: pipelines and jobs, conditions and passed values, variables and the names of secrets, templates, packaged steps and shared libraries, triggers and schedules, run forms, environments, approvals that become Clearances, deployments that become Launch steps, and policies and freezes that become policies and Holds. The repository itself can come first, with its issues, pull requests and releases, and Switches can come across from another service with a dry run.
+Planned: pipelines and jobs, conditions and passed values, variables and the names of secrets, templates, packaged steps and shared libraries, triggers and schedules, run forms, environments, approvals that become Clearances, deployments that become Launch steps, and policies and freezes that become policies and Freezes. The repository itself can come first, with its issues, pull requests and releases, and Switches can come across from another service with a dry run.
 
 ## What it will not do
 

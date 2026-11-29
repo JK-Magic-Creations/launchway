@@ -1,6 +1,6 @@
 # Stations in this cluster that scale with the work waiting for them, through an event-driven
 # autoscaler's ScaledObject (the autoscaler and a Prometheus that scrapes the servers are yours to run).
-# See docs/guide/scaling-stations.md.
+# See docs/guide/scaling-runners.md.
 server:
   url: https://launchway.example.com
 token:

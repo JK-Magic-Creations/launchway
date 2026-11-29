@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 )
 
 // Role is what someone may do on a project. Each role includes the ones
@@ -300,4 +301,34 @@ func (p *Policy) BindingsOn(project string) []Binding {
 		}
 	}
 	return out
+}
+
+// NamedOn reports whether a binding names this person (or one of their groups) on specific Repositories and covers
+// project among them. A binding that covers every Repository (no list, or a bare "*") does not count: it says who may
+// see everything, not which Repositories someone works in. It is what "My Projects" is built from.
+func (p *Policy) NamedOn(user string, groups []string, project string) bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.bindings {
+		b := &p.bindings[i]
+		if b.Role > NoRole && len(b.Projects) > 0 && b.applies(user, groups) && b.coversNamed(project) {
+			return true
+		}
+	}
+	return false
+}
+
+// coversNamed is covers for the patterns that name something: a pattern made only of wildcards says "everything", which names no
+// membership, so a binding like ["pay-*", "*"] names only what "pay-*" matches.
+func (b *Binding) coversNamed(project string) bool {
+	for _, p := range b.Projects {
+		if strings.Trim(p, "*/") == "" {
+			continue
+		}
+		if ok, _ := path.Match(p, project); ok {
+			return true
+		}
+	}
+	return false
 }

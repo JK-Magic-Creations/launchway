@@ -6,7 +6,6 @@ import { terms } from "../../terms";
 import { defineWidget } from "../contract";
 import { mayOperate, rerunFailed } from "../actions";
 import { home } from "../api";
-import { byScope, narrow } from "../legacy";
 
 export default defineWidget<HomeRecent[]>({
   id: "finished",
@@ -18,8 +17,7 @@ export default defineWidget<HomeRecent[]>({
   live: ["run"],
   every: 10000,
   load: async (ctx, o) => {
-    const data = await home(ctx.viewing === "mine" ? "mine" : "all", o.background);
-    return narrow({ project: ctx.repository ?? "", branch: ctx.branch ?? "" }, byScope(ctx.viewing, ctx.viewer, data.recent, (r) => r.project), (r) => r.project, (r) => r.branch);
+    return (await home(ctx, o.background)).recent;
   },
   show: {
     kind: "list",

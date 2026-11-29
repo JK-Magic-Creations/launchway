@@ -184,6 +184,19 @@ func (r *Registry) List(_ context.Context) ([]Base, error) {
 	return out, rows.Err()
 }
 
+// base returns one Base by its ID, or ErrNotFound. Like List it is the operator's view and takes no scope.
+func (r *Registry) base(_ context.Context, id BaseID) (Base, error) {
+	var b Base
+	var got string
+	err := r.env.DB.QueryRow(`SELECT id, handle, name, host, status, created_at, created_by FROM bases WHERE id = ?`, string(id)).
+		Scan(&got, &b.Handle, &b.Name, &b.Host, &b.Status, &b.CreatedAt, &b.CreatedBy)
+	if isNoRows(err) {
+		return Base{}, ErrNotFound
+	}
+	b.ID = BaseID(got)
+	return b, err
+}
+
 // NewBase says what a new Base is called.
 type NewBase struct {
 	Handle    string // lower-case label: its host name and path

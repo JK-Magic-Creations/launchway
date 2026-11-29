@@ -168,3 +168,26 @@ func TestRoleOnEnvironment(t *testing.T) {
 		t.Error("a bad environment pattern was accepted")
 	}
 }
+
+func TestNamedOnIgnoresBindingsThatCoverEverything(t *testing.T) {
+	p, err := NewPolicy([]Binding{
+		{User: "a", Role: Viewer, Projects: []string{"*"}}, {User: "b", Role: Viewer, Projects: []string{"*/*"}}, {User: "c", Role: Viewer, Projects: []string{"**", "*"}},
+		{User: "d", Role: Viewer, Projects: []string{"pay-*"}}, {User: "e", Role: Viewer},
+		{User: "f", Role: Viewer, Projects: []string{"pay-*", "*"}}, {User: "g", Role: Viewer, Projects: []string{"web", "*/*"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for user, want := range map[string]bool{"a": false, "b": false, "c": false, "d": true, "e": false, "f": true, "g": false} {
+		if got := p.NamedOn(user, nil, "pay-api"); got != want {
+			t.Errorf("%s: %v, want %v", user, got, want)
+		}
+	}
+}
+
+func TestNamedOnOfAMixedBindingIsOnlyWhatItNames(t *testing.T) {
+	p, _ := NewPolicy([]Binding{{User: "f", Role: Viewer, Projects: []string{"pay-*", "*"}}})
+	if !p.NamedOn("f", nil, "pay-api") || p.NamedOn("f", nil, "web") {
+		t.Errorf("pay-api %v, web %v", p.NamedOn("f", nil, "pay-api"), p.NamedOn("f", nil, "web"))
+	}
+}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
@@ -39,7 +41,7 @@ func fillRest(t *testing.T, e *Engine, sc store.Scope, canary string) {
 	if err := f.LedgerRegisterPack(sc, repo, pack, 6); err != nil {
 		t.Fatal(err)
 	}
-	gen, err := f.LedgerCommit(sc, repo, []store.LedgerRefUpdate{{Name: "refs/heads/main", New: "sha-" + canary}}, "pack-same", store.LedgerSteps{})
+	gen, err := f.LedgerCommit(context.Background(), sc, repo, []store.LedgerRefUpdate{{Name: "refs/heads/main", New: "sha-" + canary}}, "pack-same", store.LedgerSteps{})
 	if err != nil || gen != 1 {
 		t.Fatalf("a push in %s: %d %v", canary, gen, err)
 	}
@@ -148,19 +150,23 @@ func TestTheRestOfTheGitHostingOfOneOrganizationIsNotReachableFromAnother(t *tes
 	if _, err := f.ContributorsRequest(a, repoB, "90d", "c", 1); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("contributors for another Organization's repository: %v", err)
 	}
-	if _, err := f.LedgerCommit(a, repoB, []store.LedgerRefUpdate{{Name: "refs/heads/main", Old: "sha-BBB", New: "evil"}}, "", store.LedgerSteps{}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.LedgerCommit(context.Background(), a, repoB, []store.LedgerRefUpdate{{Name: "refs/heads/main", Old: "sha-BBB", New: "evil"}}, "", store.LedgerSteps{}); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a push to another Organization's repository: %v", err)
 	}
-	if err := f.LedgerConsolidate(a, repoB, 1, "pack-same", 1); err == nil {
+	if err := f.LedgerConsolidate(context.Background(), a, repoB, 1, "pack-same", 1); err == nil {
 		t.Error("a consolidation of another Organization's repository")
 	}
-	if _, err := f.ForkLedgerCopy(a, repoB, "rep_AAA", 1, nil); !errors.Is(err, store.ErrForkSource) {
+	if _, err := f.ForkLedgerCopy(context.Background(), a, repoB, "rep_AAA", 1, nil); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a fork of another Organization's repository: %v", err)
 	}
-	if ok, _ := f.LedgerLease(a, repoB, "thief", 1<<50, 1<<40); !ok {
-		// A's own, new lease row for the id: it is the thief's in A's Organization and is B's lease no more than a row of a
-		// repository that does not exist.
-		t.Log("a lease for a repository A does not have is refused")
+	if _, err := f.LedgerLease(a, repoB, "thief", 1<<50, 1<<40); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a lease for a repository A does not have: %v", err)
+	}
+	if err := f.LedgerCreate(a, repoB, 1); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a ledger made for a repository A does not have: %v", err)
+	}
+	if n := scalar(t, e, `SELECT count(*) FROM repo_maintenance WHERE base_id = '`+string(a.ID())+`' AND repo_id = 'rep_BBB'`) + scalar(t, e, `SELECT count(*) FROM repo_generation WHERE base_id = '`+string(a.ID())+`' AND repo_id = 'rep_BBB'`); n != 0 {
+		t.Errorf("A holds %d stray ledger rows for B's repository", n)
 	}
 	_ = f.MarkMirrorsDirty(a, repoB, 99)
 	_ = f.UpdateMirror(a, store.MirrorRow{ID: "mir_BBB", Enabled: false, IntervalSecs: 1}, 1)
@@ -244,7 +250,7 @@ func TestTheRestOfTheGitHostingOfOneOrganizationIsNotReachableFromAnother(t *tes
 		}
 	}
 	for _, table := range []string{"repo_generation", "repo_refs", "repo_packs", "repo_maintenance"} {
-		if n := scalar(t, e, `SELECT count(*) FROM `+table+` WHERE base_id = '`+string(a.ID())+`' AND repo_id = 'rep_AAA' AND `+map[string]string{"repo_maintenance": "holder <> 'thief'", "repo_generation": "1 = 1", "repo_refs": "1 = 1", "repo_packs": "1 = 1"}[table]); n != 0 {
+		if n := scalar(t, e, `SELECT count(*) FROM `+table+` WHERE base_id = '`+string(a.ID())+`' AND repo_id = 'rep_AAA' AND `+map[string]string{"repo_maintenance": "1 = 1", "repo_generation": "1 = 1", "repo_refs": "1 = 1", "repo_packs": "1 = 1"}[table]); n != 0 {
 			t.Errorf("%s still holds A's removed storage: %d", table, n)
 		}
 		if n := scalar(t, e, `SELECT count(*) FROM `+table+` WHERE base_id = '`+string(b.ID())+`' AND repo_id = 'rep_BBB'`); n != 1 {
@@ -295,11 +301,11 @@ func TestContractGitRestKeysChecksTheColumnsItRebuilds(t *testing.T) {
 	if err := f.InsertMirror(sc, store.MirrorRow{ID: "mir_4", RepoID: "rep_AAA", Direction: "push", URL: "https://another.example/y.git", NextAt: 1, CreatedAt: 1}); err != nil {
 		t.Errorf("another push mirror after the contraction: %v", err)
 	}
-	if gen, err := f.LedgerCommit(sc, "rep_AAA", []store.LedgerRefUpdate{{Name: "refs/heads/main", Old: "sha-AAA", New: "sha2"}, {Name: "refs/tags/v1", New: "sha2"}}, "pack-same", store.LedgerSteps{}); err != nil || gen != 2 {
+	if gen, err := f.LedgerCommit(context.Background(), sc, "rep_AAA", []store.LedgerRefUpdate{{Name: "refs/heads/main", Old: "sha-AAA", New: "sha2"}, {Name: "refs/tags/v1", New: "sha2"}}, "pack-same", store.LedgerSteps{}); err != nil || gen != 2 {
 		t.Errorf("a push after the contraction: %d %v", gen, err)
 	}
 	var stale *store.LedgerStale
-	if _, err := f.LedgerCommit(sc, "rep_AAA", []store.LedgerRefUpdate{{Name: "refs/heads/main", Old: "sha-AAA", New: "sha3"}}, "", store.LedgerSteps{}); !errors.As(err, &stale) || stale.Have != "sha2" {
+	if _, err := f.LedgerCommit(context.Background(), sc, "rep_AAA", []store.LedgerRefUpdate{{Name: "refs/heads/main", Old: "sha-AAA", New: "sha3"}}, "", store.LedgerSteps{}); !errors.As(err, &stale) || stale.Have != "sha2" {
 		t.Errorf("a stale push after the contraction: %v", err)
 	}
 	if _, err := f.ImportIssues(sc, "rep_AAA", []store.ImportedIssueWith{{Issue: store.ImportedIssueRow{Number: 1, Title: "again", Labels: "[]", Assignees: "[]"}}}); err != nil {
@@ -380,5 +386,91 @@ func TestUpgradeFromSchema88KeepsTheRestOfTheGitHostingInTheDefaultOrganization(
 		if _, err := cur.db.Exec(q); err != nil {
 			t.Errorf("a statement of the build of schema 88 against schema 89: %s: %v", q, err)
 		}
+	}
+}
+
+// The commit point of a push is bound by its context: behind a held writer (SQLite) or a held row lock (PostgreSQL) it
+// gives up within the bound with an error that says so and changes nothing; a context that ends before the commit leaves
+// nothing half written.
+func TestTheCommitPointOfAPushHonoursItsContext(t *testing.T) {
+	e := openMulti(t, testdb.New(t), newClock())
+	tb := newTwoBases(t, e)
+	f := e.ForgeRows()
+	fillRest(t, e, tb.a, "AAA")
+	repo := "rep_AAA"
+	move := []store.LedgerRefUpdate{{Name: "refs/heads/main", Old: "sha-AAA", New: "sha-NEW"}, {Name: "refs/heads/topic", New: "sha-NEW"}}
+	unchanged := func(what string) {
+		t.Helper()
+		s, err := f.LedgerSnapshot(tb.a, repo)
+		if err != nil || s.Gen != 1 || len(s.Refs) != 1 || s.Refs["refs/heads/main"] != "sha-AAA" {
+			t.Errorf("after %s the ledger is %+v %v", what, s, err)
+		}
+	}
+
+	// A regression must fail in seconds, not hang to the package timeout: the sequence runs under a watchdog, and the held
+	// transaction is released however it ends.
+	var once sync.Once
+	finished := make(chan struct{})
+	held, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		defer once.Do(func() { close(release) })
+		// Hold the repository's generation row (PostgreSQL) or the writer (SQLite) from another transaction.
+		done := make(chan error, 1)
+		go func() {
+			done <- e.StoreEnv().Do(tb.a, true, func(q *store.Q) error {
+				if e.db.pg {
+					var g int64
+					if err := q.QueryRow(`SELECT gen FROM repo_generation WHERE base_id = ? AND repo_id = ? FOR UPDATE`, q.Base(), repo).Scan(&g); err != nil {
+						return err
+					}
+				}
+				close(held)
+				<-release
+				return nil
+			})
+		}()
+		<-held
+		ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+		start := time.Now()
+		_, err := f.LedgerCommit(ctx, tb.a, repo, move, "", store.LedgerSteps{})
+		cancel()
+		if !errors.Is(err, store.ErrTimedOut) || time.Since(start) > 5*time.Second {
+			t.Errorf("a commit behind a held lock: %v after %v", err, time.Since(start))
+		}
+		once.Do(func() { close(release) })
+		if err := <-done; err != nil {
+			t.Errorf("the transaction that held the lock: %v", err)
+		}
+		unchanged("a commit that timed out")
+
+		// A context that has ended before the commit starts.
+		dead, stop := context.WithCancel(context.Background())
+		stop()
+		if _, err := f.LedgerCommit(dead, tb.a, repo, move, "", store.LedgerSteps{}); !errors.Is(err, store.ErrTimedOut) {
+			t.Errorf("a commit with an ended context: %v", err)
+		}
+		unchanged("a commit with an ended context")
+
+		// A context that ends between the refs and the commit: the transaction is rolled back, the push is not committed.
+		mid, stopMid := context.WithCancel(context.Background())
+		_, err = f.LedgerCommit(mid, tb.a, repo, move, "", store.LedgerSteps{AfterRefs: func() error { stopMid(); return nil }})
+		if err == nil || !errors.Is(err, store.ErrTimedOut) {
+			t.Errorf("a commit whose context ended before it committed: %v", err)
+		}
+		unchanged("a commit whose context ended before it committed")
+
+		// With time to spare it commits.
+		ok, cancel2 := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel2()
+		if gen, err := f.LedgerCommit(ok, tb.a, repo, move, "", store.LedgerSteps{}); err != nil || gen != 2 {
+			t.Errorf("a commit within its bound: %d %v", gen, err)
+		}
+	}()
+	select {
+	case <-finished:
+	case <-time.After(45 * time.Second):
+		once.Do(func() { close(release) })
+		t.Fatal("the commit point did not honour its bound: the test was still waiting after 45 seconds")
 	}
 }

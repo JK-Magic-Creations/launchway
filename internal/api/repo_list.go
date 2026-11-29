@@ -140,7 +140,7 @@ func (s *Server) repositoryList(w http.ResponseWriter, r *http.Request) {
 			names = append(names, b.Name)
 		}
 	}
-	by := aggregateRuns(runs, defaults, id.User)
+	by := aggregateRuns(runs, defaults, rowFilter{User: id.User, Names: s.viewMemoOf(id).names}.MadeBy)
 	needs := map[string]int{}
 	for _, n := range res.Needs {
 		needs[n.Project]++

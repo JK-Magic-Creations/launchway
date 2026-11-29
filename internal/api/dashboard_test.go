@@ -19,7 +19,7 @@ func TestEveryRoleDefaultIsAValidDashboard(t *testing.T) {
 
 func TestTheCatalogHasNoNullLists(t *testing.T) {
 	for _, d := range DashboardCatalog {
-		if d.Scopes == nil || d.Sizes == nil || d.Settings == nil || d.Title == "" || d.Summary == "" {
+		if d.Viewing == nil || d.Sizes == nil || d.Settings == nil || d.Title == "" || d.Summary == "" {
 			t.Errorf("%s: a null list or an empty field", d.ID)
 		}
 	}
@@ -30,7 +30,8 @@ func TestCheckDashboardRefusesWhatTheCatalogDoesNot(t *testing.T) {
 		"unknown widget": {Widgets: []DashboardItem{{ID: "nope", Size: "s"}}},
 		"twice":          {Widgets: []DashboardItem{{ID: "needs", Size: "m"}, {ID: "needs", Size: "m"}}},
 		"bad size":       {Widgets: []DashboardItem{{ID: "setup", Size: "l"}}},
-		"bad scope":      {Widgets: []DashboardItem{{ID: "finished", Size: "m", Scope: "bogus"}}},
+		"bad viewing":    {Widgets: []DashboardItem{{ID: "finished", Size: "m"}}, Viewing: "bogus"},
+		"bad period":     {Widgets: []DashboardItem{{ID: "finished", Size: "m"}}, Period: 45},
 	}
 	for name, l := range cases {
 		if _, bad := checkDashboard(l); bad == "" {
@@ -44,9 +45,9 @@ func TestCheckDashboardRefusesWhatTheCatalogDoesNot(t *testing.T) {
 	if _, bad := checkDashboard(long); bad == "" {
 		t.Error("an over-long dashboard was accepted")
 	}
-	got, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "needs", Size: "m"}, {ID: "setup", Size: "s", Scope: "mine"}}})
-	if bad != "" || got.Widgets[0].Scope != "mine" || got.Widgets[1].Scope != "" {
-		t.Errorf("scopes not cleaned: %+v %q", got, bad)
+	got, bad := checkDashboard(DashboardLayout{Widgets: []DashboardItem{{ID: "needs", Size: "m"}}, Viewing: "mine", Period: 90})
+	if bad != "" || got.Viewing != "mine" || got.Period != 90 {
+		t.Errorf("the page's viewing and period are kept with the layout: %+v %q", got, bad)
 	}
 }
 
@@ -172,15 +173,15 @@ func TestShippedWidgetsTakeAViewAndFilters(t *testing.T) {
 	}
 }
 
-// Recent activity was renamed Finished Flights: a stored layout keeps it, with its size, scope and settings, unless the new
+// Recent activity was renamed Finished Flights: a stored layout keeps it, with its size and settings, unless the new
 // one is already there. The widgets that were removed outright are dropped.
 func TestARenamedWidgetKeepsItsPlace(t *testing.T) {
 	in := DashboardLayout{Widgets: []DashboardItem{
 		{ID: "needs", Size: "m"}, {ID: "changes", Size: "l"},
-		{ID: "activity", Size: "l", Scope: "all", Settings: map[string]any{"view": "number"}}, {ID: "failed", Size: "s"},
+		{ID: "activity", Size: "l", Settings: map[string]any{"view": "number"}}, {ID: "failed", Size: "s"},
 	}}
 	got := dropUnknown(in)
-	if len(got.Widgets) != 2 || got.Widgets[1].ID != "finished" || got.Widgets[1].Size != "l" || got.Widgets[1].Scope != "all" || got.Widgets[1].Settings["view"] != "number" {
+	if len(got.Widgets) != 2 || got.Widgets[1].ID != "finished" || got.Widgets[1].Size != "l" || got.Widgets[1].Settings["view"] != "number" {
 		t.Errorf("renamed: %+v", got.Widgets)
 	}
 	both := dropUnknown(DashboardLayout{Widgets: []DashboardItem{{ID: "finished", Size: "m"}, {ID: "activity", Size: "m"}}})

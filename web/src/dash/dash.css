@@ -1,14 +1,11 @@
 /* The Home dashboard: a grid of widgets, four columns wide, two on a tablet, one on a phone. */
 .hgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; grid-auto-rows: minmax(150px, auto); }
 .w { container: w / inline-size; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r2); padding: 14px 16px; position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.w.s { grid-column: span 1; } .w.m { grid-column: span 2; } .w.l { grid-column: span 4; } /* Home sets its own spans (pack.ts); the repository Overview and its tabs draw plain cards in .hgrid and rely on these */
 .wh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; min-height: 2rem; }
 .wh h2 { margin: 0; font: 650 14px var(--font); display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
-/* A narrow card that has a scope select gives the title its own line and puts the select and View all on the next, so nothing overlaps. */
-@container w (max-width: 26rem) { .wh:has(.wscope) h2 { flex-basis: 100%; } .wscope { margin-left: 0; } }
 .wn { background: var(--sheet-3); border-radius: 10px; padding: 0 8px; font: 600 12px var(--font); color: var(--ink-2); white-space: nowrap; }
-.wscope { margin-left: auto; background: var(--sheet-2); color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 6px; font-size: 12px; padding: 2px 4px; max-width: 100%; }
-.wscope + .wmore { margin-left: 4px; }
+.wnote { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.wnote + .wmore { margin-left: 8px; }
 .wmore { margin-left: auto; font-weight: 600; font-size: 13px; white-space: nowrap; }
 .wsub, .wmuted { color: var(--ink-3); font-size: 12.5px; }
 .wb { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
@@ -42,18 +39,18 @@
 .wtools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .wgrip { color: var(--ink-3); margin-right: auto; }
 .wsizes { display: inline-flex; gap: 2px; margin-right: 6px; }
-.wsizes .btn[aria-pressed="true"] { background: var(--signal-wash); border-color: var(--signal); color: var(--signal-ink); }
+@media (max-width: 640px) { .hview { width: 100%; } .hview .btn { flex: 1 1 0; } }
+.hview { display: inline-flex; gap: 2px; }
+.hview .btn[aria-pressed="true"], .wsizes .btn[aria-pressed="true"] { background: var(--signal-wash); border-color: var(--signal); color: var(--signal-ink); }
 .hcat { width: min(520px, calc(100vw - 32px)); }
 .hcat-l { list-style: none; margin: 0; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
 .hcat-l li { display: flex; gap: 12px; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: var(--r1); padding: 10px 12px; }
 
 @media (max-width: 1100px) {
   .hgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .w.l { grid-column: span 2; }
 }
 @media (max-width: 640px) {
   .hgrid { grid-template-columns: minmax(0, 1fr); }
-  .w.s, .w.m, .w.l { grid-column: span 1; }
   .wmetrics { grid-template-columns: minmax(0, 1fr); }
 }
 .hset { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }

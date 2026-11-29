@@ -78,7 +78,7 @@ var allowedImports = map[string][]string{
 	"internal/forge/archive":                               {"internal/forge", "internal/store"}, // the archive's statements, which the wall keeps in internal/store
 	"internal/forge/egress":                                {},
 	"internal/forge/files":                                 {"internal/forge", "internal/forge/signing", "internal/forge/storage", "internal/gitexec"},
-	"internal/forge/forgetest":                             {"internal/forge"},
+	"internal/forge/forgetest":                             {"internal/forge", "internal/engine", "internal/store"}, // SeedRepository, for tests that give the storage a ledger
 	"internal/forge/hookfake":                              {},
 	"internal/eventsrc":                                    {"internal/awssig", "internal/pipeline"},
 	"internal/eventsrc/brokers":                            {"internal/eventsrc"},

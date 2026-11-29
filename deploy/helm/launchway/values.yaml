@@ -724,7 +724,7 @@ runner:
     # -- Scale the runners on the work waiting for them, with an event-driven autoscaler's ScaledObject
     # (keda.sh/v1alpha1). The autoscaler itself, and a Prometheus that scrapes the servers' metrics, are
     # yours to run: the chart only creates the ScaledObject. Turn off runner.autoscaling and
-    # runner.stationScaling first: only one thing may set the replica count. See docs/guide/scaling-stations.md.
+    # runner.stationScaling first: only one thing may set the replica count. See docs/guide/scaling-runners.md.
     keda:
       enabled: false
       # -- The runner pool whose waiting steps are counted (launchway_queue_depth{pool}). "default" is the
@@ -756,7 +756,7 @@ runner:
     # Runners' Deployment through the scale subresource. Target = busy + waiting, between minReplicas and
     # maxReplicas; up at once, down only after stableWindow and never below the busy runners. Turn off
     # runner.autoscaling and runner.queueScaling.keda first. Gives the server pods the service account token and a
-    # Role limited to get and update on deployments/scale of the named workloads. See docs/guide/scaling-stations.md.
+    # Role limited to get and update on deployments/scale of the named workloads. See docs/guide/scaling-runners.md.
     enabled: false
     minReplicas: 2
     maxReplicas: 20

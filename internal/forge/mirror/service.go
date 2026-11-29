@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/forge"
@@ -84,6 +85,7 @@ type Service struct {
 	scope func(ctx context.Context) istore.Scope
 	live  func() istore.Scope
 	cmu   sync.Mutex
+	rot   atomic.Uint32
 	conns map[istore.BaseID]forge.Connection // the connection of the hosting, by Organization
 	st    *store.Store
 	sto   Storage
@@ -499,6 +501,12 @@ func (s *Service) tick(ctx context.Context, sem chan struct{}, wg *sync.WaitGrou
 		return nil
 	}); err != nil {
 		s.o.Log.Warn("walking the Organizations for mirrors that are due", "err", err)
+	}
+	// The Organization that goes first changes every tick, so that when the busy ones fill the slots the later ones are
+	// not starved.
+	if n := len(queues); n > 1 {
+		k := int(s.rot.Add(1)) % n
+		queues = append(queues[k:], queues[:k]...)
 	}
 	// One from each Organization in turn, so that one with many due mirrors does not keep the slots from the others.
 	for round := 0; ; round++ {

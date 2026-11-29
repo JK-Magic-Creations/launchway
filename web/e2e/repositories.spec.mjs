@@ -128,7 +128,7 @@ describe("one repository", () => {
     assert.deepEqual(await page.$$eval('nav[aria-label="Repository"] a', (a) => a.map((x) => x.textContent)), TABS);
     for (const b of ["Star", "Clone"]) assert.ok(await page.getByRole("button", { name: new RegExp(b) }).count(), `${b} is in the head`);
     assert.ok(await page.locator(".repo-head .vchip").count(), "the health is in the head");
-    for (const w of ["readme", "about", "flight", "security", "tests", "pulls", "launches", "releases", "activity", "deps", "contributors"]) assert.ok(await page.locator(`[data-widget="${w}"]`).count(), `the ${w} widget`);
+    for (const w of ["readme", "about", "pipeline-note", "pulls", "activity", "deps", "contributors"]) assert.ok(await page.locator(`[data-widget="${w}"]`).count(), `the ${w} card (this repository has no pipeline)`);
     for (const [tab, path] of [["Code", "code"], ["Commits", "commits"], ["Branches", "branches"], ["Pull requests", "pulls"], ["Pipelines", "pipelines"], ["Flights", "flights"],
       ["Releases", "releases"], ["Security", "security"], ["Tests", "tests"], ["Insights", "insights"], ["Settings", "settings"], ["Overview", ""]]) {
       await page.locator('nav[aria-label="Repository"]').getByRole("link", { name: tab, exact: true }).click();
@@ -161,6 +161,29 @@ describe("one repository", () => {
     await page.locator(".commit-list .msg-link").first().click();
     await page.waitForFunction(() => /\/commit\/[0-9a-f]{40}$/.test(location.pathname));
     await page.getByText(/Flights for this commit/).waitFor();
+    await ctx.close();
+  });
+  it("lays the front page out like the design: no card stretched, About readable, one call to add a pipeline", async () => {
+    const { page, ctx } = await open(`/repositories/${HOSTED}`);
+    await page.waitForSelector('[data-widget="about"]');
+    await page.waitForSelector('[data-widget="no-pipeline"]');
+    const box = (w) => page.locator(`[data-widget="${w}"]`).boundingBox();
+    const [readme, about, note, pulls] = await Promise.all(["readme", "about", "pipeline-note", "pulls"].map(box));
+    assert.ok(readme.x < about.x && about.x < note.x, "the README is on the left, About and the note on the right");
+    assert.ok(await page.locator('[data-widget="about"]').evaluate((e) => parseFloat(getComputedStyle(e).paddingLeft) >= 12), "a card's content is inset from its edge");
+    assert.ok(Math.abs(about.height - note.height) <= 1, `cards of one row are as tall as each other: ${about.height} and ${note.height}`);
+    assert.equal(await page.locator("section.readme").count(), 0, "the README is drawn once, not inside another card");
+    assert.ok(about.height < 400, `About is compact, not ${about.height}px tall`);
+    assert.ok(note.height < 300, `the pipeline note is compact, not ${note.height}px tall`);
+    assert.ok(pulls.y >= about.y + about.height - 1 || pulls.x < about.x, "pull requests come below the first cards");
+    // Values do not break inside words: the default branch is one line.
+    assert.ok(await page.locator('[data-widget="about"] dd').first().evaluate((e) => e.getBoundingClientRect().height < 40), "a value is not one letter per line");
+    assert.equal(await page.getByRole("link", { name: "Add a pipeline" }).count(), 1);
+    assert.equal(await page.locator('[data-widget="flight"], [data-widget="security"], [data-widget="tests"]').count(), 0);
+    assert.equal(await page.locator(".eyebrow").count(), 0, "no eyebrow above the name");
+    assert.ok(await page.locator("header.repo-head").getByText("No Project").count(), "the Project is said plainly");
+    assert.ok(await page.locator("header.repo-head").getByText("hosted on Launchway").count());
+    assert.equal(await page.locator("h2.h-md", { hasText: /^Overview$/ }).count(), 0, "no second Overview title under the tabs");
     await ctx.close();
   });
   it("has settings in sections that open one by one", async () => {

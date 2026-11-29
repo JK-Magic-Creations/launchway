@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
@@ -89,9 +91,8 @@ func readRunQuery(q url.Values) (runQuery, error) {
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
-	only, err := s.visibleProjects(identityFrom(r))
-	if err != nil {
-		s.fail(w, err)
+	f, ok := s.viewFilterPipeline(w, r, true)
+	if !ok {
 		return
 	}
 	rq, err := readRunQuery(r.URL.Query())
@@ -99,7 +100,18 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	rq.f.OnlyProjects = only
+	// A Repository named by project= is the filter's, which has already checked it may be read.
+	rq.f.OnlyProjects = f.Repos
+	if f.Mine {
+		rq.f.Cond, rq.f.CondArgs = store.WhereMadeBy("actor", "author", f.User, f.Names)
+	}
+	if f.Context.Pipeline != "" {
+		rq.f.PipelineFile = f.Context.Pipeline
+	}
+	if f.None() {
+		writeJSON(w, http.StatusOK, []*engine.RunSummary{})
+		return
+	}
 	runs, err := s.Engine.ListRuns(rq.f)
 	if err != nil {
 		s.fail(w, err)

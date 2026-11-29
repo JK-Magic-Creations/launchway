@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Zero-downtime delivery · <a href="../roadmap-list.html">as a list</a></p>
 
-Every deployment is the same journey: bring the new version up beside the old one, prove it, move traffic or work over in steps you can see and control, and keep the way back open until you are sure. **Status:** planned, in [Milestone 8](milestone-8.md). Today Launchway reads rollouts, watches them, and a failed command says so; the pieces below are built on that.
+Every deployment is the same journey: bring the new version up beside the old one, prove it, move traffic or work over in steps you can see and control, and keep the way back open until you are sure. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 62 milestone items on this page: 4 available, 2 in progress, 56 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 8](milestone-8.md). Today Launchway reads rollouts, watches them, and a failed command says so; the pieces below are built on that.
 
 ## One model for every deployment
 

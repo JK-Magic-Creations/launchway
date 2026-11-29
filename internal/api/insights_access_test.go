@@ -20,7 +20,7 @@ func TestInsightsObeyPermissions(t *testing.T) {
 		"ada":    {200, 2}, // administrator
 	} {
 		b := e.signIn(t, user)
-		if got := b.statusOf("GET", e.srv.URL+"/api/v1/insights?flight=pay-api", ""); got != w.flight {
+		if got := b.statusOf("GET", e.srv.URL+"/api/v1/insights?project=pay-api", ""); got != w.flight {
 			t.Errorf("%s: insights of pay-api gave %d, want %d", user, got, w.flight)
 		}
 		var out struct {
@@ -37,7 +37,8 @@ func TestInsightsObeyPermissions(t *testing.T) {
 			t.Errorf("%s: the installation scope counted %d runs, want %d", user, out.Insights.Runs, w.runs)
 		}
 	}
-	if got := e.signIn(t, "ada").statusOf("GET", e.srv.URL+"/api/v1/insights?flight=pay-api&squadron=x", ""); got != 400 {
-		t.Errorf("a Repository and a Project together gave %d, want 400", got)
+	// A Project that does not exist, with or without a Repository, is not found; the old names of the parameters name nothing.
+	if got := e.signIn(t, "ada").statusOf("GET", e.srv.URL+"/api/v1/insights?project=pay-api&unit=x", ""); got != 404 {
+		t.Errorf("a Repository in a Project that is not there gave %d, want 404", got)
 	}
 }
