@@ -79,6 +79,15 @@ func (w *WorkTx) UsageByScope(scan func(Row) error) error {
 	})
 }
 
+// UsageByItem reads (item id, cents, tokens, seconds, an agent that worked it) of the Organization's costliest items, the most
+// spent first, at most limit: ranked among this Organization's items alone, so another's spending never fills the list.
+func (w *WorkTx) UsageByItem(limit int, scan func(Row) error) error {
+	return w.run(false, func(q *Q) error {
+		return rowsScan(q, `SELECT u.item_id, COALESCE(SUM(u.cents),0), COALESCE(SUM(u.tokens),0), COALESCE(SUM(u.seconds),0), MAX(u.agent) FROM work_usage u JOIN work_items i ON i.base_id = ? AND i.id = u.item_id
+			GROUP BY u.item_id ORDER BY 2 DESC, u.item_id LIMIT ?`, []any{q.Base(), limit}, scan)
+	})
+}
+
 // ItemsCarriedOver counts the history entries that say an item of the Organization was carried over from the sprint of this
 // name (the entry's text holds the name; another Organization's sprint of the same name is not counted).
 func (w *WorkTx) ItemsCarriedOver(sprintName string) (int, error) {

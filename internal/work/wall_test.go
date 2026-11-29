@@ -3,6 +3,7 @@ package work_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -691,5 +692,55 @@ func TestACallersConditionWithAnOrDoesNotReachAnotherOrganization(t *testing.T) 
 	dec, err := b.DecisionsList("1 = 0 OR 1 = 1", nil, "", "", 100)
 	if err != nil || len(dec) != 1 {
 		t.Errorf("DecisionsList with an OR returns %d rows, want B's 1: %v", len(dec), err)
+	}
+}
+
+// The costliest items are ranked inside the Organization: when A holds the 20 costliest, B still gets its own list.
+func TestSpendRanksTheCostliestItemsInsideTheOrganization(t *testing.T) {
+	w := openWall(t)
+	ca, cb := w.in(w.a), w.in(w.b)
+	use := func(sc store.Scope, itemID string, cents int) {
+		t.Helper()
+		if _, err := w.env.DB.Exec(`INSERT INTO work_usage(agent, item_id, at, tokens, cents, seconds, note) VALUES('someone', ?, 1, 1, ?, 1, '')`, itemID, cents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 20; i++ {
+		it, err := w.s.Create(ca, ada, work.NewItem{Scope: proj, Title: fmt.Sprintf("A costly %d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		use(w.a, it.ID, 1000+i)
+	}
+	mine, err := w.s.Create(cb, ada, work.NewItem{Scope: proj, Title: "B cheap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	use(w.b, mine.ID, 3)
+	rows, err := w.s.Spend(cb, ada)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []work.SpendRow
+	for _, r := range rows {
+		if r.Kind == "item" {
+			items = append(items, r)
+		}
+	}
+	if len(items) != 1 || items[0].Name != mine.Ref || items[0].SpentCents != 3 {
+		t.Errorf("B's costliest items are its one item (%s, 3 cents); got %+v", mine.Ref, items)
+	}
+	if rowsA, err := w.s.Spend(ca, ada); err != nil {
+		t.Fatal(err)
+	} else {
+		n := 0
+		for _, r := range rowsA {
+			if r.Kind == "item" {
+				n++
+			}
+		}
+		if n != 20 {
+			t.Errorf("A's list holds %d items, want its 20", n)
+		}
 	}
 }

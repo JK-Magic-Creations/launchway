@@ -430,11 +430,15 @@ func (s *Store) Spend(ctx context.Context, c Caller) ([]SpendRow, error) {
 		c, t, s int64
 		agent   string
 	}
-	its, err := queryAll(ctx, s.rd(ctx), func(r scanner) (it, error) {
+	var its []it
+	err = s.rd(ctx).W().UsageByItem(20, func(r store.Row) error {
 		var x it
-		err := r.Scan(&x.id, &x.c, &x.t, &x.s, &x.agent)
-		return x, err
-	}, `SELECT u.item_id, COALESCE(SUM(u.cents),0), COALESCE(SUM(u.tokens),0), COALESCE(SUM(u.seconds),0), MAX(u.agent) FROM work_usage u GROUP BY u.item_id ORDER BY 2 DESC LIMIT 20`)
+		if err := r.Scan(&x.id, &x.c, &x.t, &x.s, &x.agent); err != nil {
+			return err
+		}
+		its = append(its, x)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
