@@ -276,7 +276,7 @@ Infrastructure state versions appear in the artifacts beside everything else sto
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person. A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered in the same expression language. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.
+Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person. A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered with a decision expression. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.
 
 **Depends on:** A built-in OCI registry; A triggers page.
 

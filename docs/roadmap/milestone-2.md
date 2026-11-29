@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 2 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 14 available · 11 in progress · 123 planned · 148 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 15 available · 13 in progress · 118 planned · 146 capabilities</p>
 
 Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.
 
@@ -46,19 +46,19 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Write pipelines your way](#g-write-pipelines-your-way) | 31 | 5 | 6 | 20 |
+| [Write pipelines your way](#g-write-pipelines-your-way) | 31 | 6 | 7 | 18 |
 | [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 13 | 0 | 2 | 11 |
 | [Reports people want to read](#g-reports-people-want-to-read) | 11 | 1 | 0 | 10 |
 | [Design visually](#g-design-visually) | 4 | 0 | 0 | 4 |
 | [Move off a self-hosted automation server](#g-move-off-a-self-hosted-automation-server) | 3 | 0 | 0 | 3 |
 | [Share and reuse across projects](#g-share-and-reuse-across-projects) | 16 | 2 | 2 | 12 |
 | [Every popular build tool, with a cache that is never stale](#g-every-popular-build-tool-with-a-cache-that-is-never-stale) | 14 | 5 | 0 | 9 |
-| [The developer comes first](#g-the-developer-comes-first) | 22 | 1 | 1 | 20 |
+| [The developer comes first](#g-the-developer-comes-first) | 20 | 1 | 1 | 18 |
 | [One record for everything](#g-one-record-for-everything) | 4 | 0 | 0 | 4 |
 | [Bring work in from any system](#g-bring-work-in-from-any-system) | 13 | 0 | 0 | 13 |
 | [Run forms, complete](#g-run-forms-complete) | 2 | 0 | 0 | 2 |
 | [The fastest safe path](#g-the-fastest-safe-path) | 7 | 0 | 0 | 7 |
-| [What starts a Flight](#g-what-starts-a-flight) | 8 | 0 | 0 | 8 |
+| [What starts a Flight](#g-what-starts-a-flight) | 8 | 0 | 1 | 7 |
 
 ### Write pipelines your way {#g-write-pipelines-your-way}
 
@@ -110,13 +110,13 @@ A step can print more steps in any language; Launchway checks them against the s
 
 [Area page](pipelines.md)
 
-#### Expressions for conditions {#expressions-for-conditions}
+#### Two expression languages, each with a stated place {#two-expression-languages-each-with-a-stated-place}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A small typed expression language with no loops and no side effects, checked before the Flight; today's conditions keep working. Because expressions cannot loop or change anything, a pipeline is always checkable without running it.
+A small expression language for decisions and another for values, neither able to loop or change anything, each field taking the one that fits it, checked when it is saved. Built: event source filters, result trigger filters and the conditions on run form fields use the decision language; input mappings, deduplication keys, run form defaults and the parameters of an option source use the value language; a field refuses the other language with a message that names the right one; the expressions reference lists every field and its language. A step in a pipeline has no expression language of its own: its values are written in place or taken from a small closed set of value forms. Not built: expressions in step conditions.
 
-[Read the documentation](../reference/pipeline.md#when) · [Area page](pipelines.md)
+[Read the documentation](../reference/expressions.md) · [Area page](pipelines.md)
 
 #### Typed outputs between steps {#typed-outputs-between-steps}
 
@@ -240,9 +240,9 @@ A step names a main image and helper tool images that share its workspace, so a 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each typed kind of failure on a step gets its own declared response: retry, wait for a person without holding a runner, allow, stop, abort, or run recovery steps. Every failure is given a kind when it happens and recorded on the step: exit, timeout, infrastructure, station_lost, contract or refused. on_failure becomes a mapping from kind to response; today's single word stops and continues as before. hold puts the step in a server-settled 'Waiting for a person' state, releases its runner, keeps its logs and artifacts, and offers Retry, Allow, Stop and Run recovery on a decision card, with a time limit and what happens when it runs out. recover runs ordinary steps named in the file, then retries, allows or stops. abort cancels running steps and still runs clean-up. A refusal by a policy or a reject can never be answered away. Launch steps roll back first, as today; a response may only add what happens after it. Every move is an event with its reason.
+Each typed kind of failure on a step gets its own declared response: retry, wait for a person without holding a runner, allow, stop, abort, or run recovery steps. Every failure is given a kind when it happens and recorded on the step: exit, timeout, infrastructure, station_lost, contract or refused. on_failure becomes a mapping from kind to response, and the single word is replaced by it. hold puts the step in a server-settled 'Waiting for a person' state, releases its runner, keeps its logs and artifacts, and offers Retry, Allow, Stop and Run recovery on a decision card, with a time limit and what happens when it runs out. recover runs ordinary steps named in the file, then retries, allows or stops. abort cancels running steps and still runs clean-up. A refusal by a policy or a reject can never be answered away. Launch steps roll back first, as today; a response may only add what happens after it. Every move is an event with its reason.
 
-**Depends on:** Conditions, retries, lanes and re-runs; Expressions for conditions.
+**Depends on:** Conditions, retries, lanes and re-runs; Two expression languages, each with a stated place.
 
 [Read the documentation](../reference/pipeline.md#retry) · [Area page](pipelines.md)
 
@@ -272,7 +272,7 @@ Clean-up and reporting steps run whatever happened, read how the Flight stands, 
 
 A step can wait on the server for a signed call from another system, with a timeout, holding no machine, and turn the answer into typed outputs. kind: wait runs nothing and is settled on the server like a Clearance. The answer arrives through one of the Repository's event sources, so it is signed, fresh, accepted once and stored first. match is one expression over event and the outputs of needed steps; a call that matches nothing is kept and shown, and a call that arrives early is held for the step until the Flight ends. outputs map the payload to typed values; a body without a schema gives untrusted outputs. Without a matching call by timeout the step fails with the kind timeout and follows on_failure.
 
-**Depends on:** Expressions for conditions; Typed outputs between steps.
+**Depends on:** Two expression languages, each with a stated place; Typed outputs between steps.
 
 [Area page](pipelines.md)
 
@@ -312,7 +312,7 @@ A unit test gives a custom step chosen inputs and secrets and reads back its out
 
 The checker knows which values exist before a Flight starts and which only while it flies, and refuses a value used too early, before anything runs. Run facts, inputs, variables, the environment, the event and written lists are known before a Flight starts; step outputs, step results and lists a step produced are known in progress. Where a step may run, which environment a Launch lands on, timeouts, retries and lanes must be known before a Flight starts, so the queue, locks, Clearances and policies can be judged and shown. A flight-time value in such a field is an error on its line that says what to use instead.
 
-**Depends on:** Expressions for conditions.
+**Depends on:** Two expression languages, each with a stated place.
 
 [Area page](pipelines.md)
 
@@ -322,7 +322,7 @@ The checker knows which values exist before a Flight starts and which only while
 
 Before a Flight each step shows as will run, will not run, or depends on a named value; afterwards a skipped step says why, with the values filled in. The checker folds in every value known before a Flight starts and shows what remains. Each decision made in progress is recorded on the event record with the expression and the values it read, so the Flight page, the command line, the agent endpoint and the audit log give the same answer later. The pipeline editor shows the same labels for an event you pick.
 
-**Depends on:** Expressions for conditions.
+**Depends on:** Two expression languages, each with a stated place.
 
 [Area page](pipelines.md)
 
@@ -332,7 +332,7 @@ Before a Flight each step shows as will run, will not run, or depends on a named
 
 A for_each can take a list an earlier step wrote, so one step becomes as many steps as the data needs, each with its own log and test report. The producer must be needed and must declare the output as a list. When it ends, a recorded event adds the members, so every server rebuilds the same steps from the record. The plan shows the step as fanning out over the named output. The existing limits apply: 64 members by default, up to 500 by server setting, and safe member names; a list that breaks a rule fails the fan-out with the reason.
 
-**Depends on:** Typed outputs between steps. Expressions for conditions.
+**Depends on:** Typed outputs between steps. Two expression languages, each with a stated place.
 
 [Area page](pipelines.md)
 
@@ -346,15 +346,13 @@ A pipeline publishes typed outputs, such as an image digest, and a pipeline star
 
 [Area page](pipelines.md)
 
-#### Saved event filters moved to the one expression language {#saved-event-filters-moved-to-the-one-expression-language}
+#### Saved event filters converted to the two languages {#saved-event-filters-converted-to-the-two-languages}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Event source filters, input mappings, deduplication keys and result trigger filters are written in the same language as pipeline conditions, so there is one syntax everywhere. Today these use a small hand-written language. The move: collect every saved expression with the events it judged; translate mechanically (glob becomes a function, default becomes ??, paths into bodies without a schema use optional steps, text comparisons get an explicit conversion); run both side by side for a release and note differences on each event; switch one source at a time with an audit log entry; refuse the old syntax only in the next major release, offering the translation. Names move under event: body becomes event.body.
+Event source filters, input mappings, deduplication keys and result trigger filters are converted once, automatically, when the server starts after an upgrade, to the language their field takes. The old syntax is not kept beside the new one. A definition that cannot be converted keeps its old text, is named in the server log and is refused rather than read as the wrong language. Names move under event: body becomes event.body.
 
-**Depends on:** Expressions for conditions.
-
-[Area page](triggers.md)
+[Read the documentation](../reference/expressions.md) · [Area page](triggers.md)
 
 ### Builds use every machine sensibly {#g-builds-use-every-machine-sensibly}
 
@@ -997,14 +995,6 @@ A flaky test still runs and reports but stops blocking, with an owner and an exp
 
 [Area page](developer-experience.md)
 
-#### A preview environment for every pull request {#a-preview-environment-for-every-pull-request}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-An environment that expires by itself and has a cost cap, with its link posted on the pull request. A mobile equivalent is an install link per pull request. The pull request also shows the preview's spend against its cap, updated while it runs: an estimate from what it runs and for how long, replaced by the billed figure where a cost source is connected. At 80 percent of the cap the line becomes a warning; at the cap the preview scales to zero and wakes on the next visit or push, keeping its data until it expires.
-
-[Area page](developer-experience.md)
-
 #### Why is my run waiting {#why-is-my-run-waiting}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
@@ -1036,14 +1026,6 @@ Detect the tool, apply the recipe and its pipeline template, and get a green bui
 Lead time, failure rate, time to restore, queue time and flaky rate for teams; an individual sees only their own numbers. No per-person ranking anywhere.
 
 [Area page](developer-experience.md)
-
-#### A preview address for every pull request {#a-preview-address-for-every-pull-request}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-Each pull request gets a live address to show a client or colleague, torn down when it closes. Static site starters with quality reports and static-host providers come with it.
-
-[Area page](pipelines.md)
 
 #### An Organization per client, with hand-over {#an-organization-per-client-with-hand-over}
 
@@ -1405,7 +1387,7 @@ A step that declares its paths gets those paths and what they need, not the whol
 
 ### What starts a Flight {#g-what-starts-a-flight}
 
-Every trigger declared beside the pipeline, filtered in one language, tried before it fires, and explained on the record.
+Every trigger declared beside the pipeline, each condition written in the language its field takes, tried before it fires, and explained on the record.
 
 #### Trust rules for every kind of trigger {#trust-rules-for-every-kind-of-trigger}
 
@@ -1453,19 +1435,19 @@ A pipeline can start when a release is published, promoted or returned, or when 
 
 A trigger can wait until several named events have all happened within a window, such as both halves of an application built from the same commit, and passes every one of them to the inputs. An event with no partner inside the window is recorded as waiting, then as filtered with the reason when the window closes. A condition on the whole can require the parts to agree, for example on the commit.
 
-**Depends on:** One filter language for every trigger.
+**Depends on:** One condition for every trigger.
 
 [Area page](triggers.md)
 
-#### One filter language for every trigger {#one-filter-language-for-every-trigger}
+#### One condition for every trigger {#one-condition-for-every-trigger}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Every trigger can carry one condition and map event data to inputs in the same expression language as steps and run forms, checked when the pipeline is validated. Branch, tag and path patterns stay. The home-grown expression language of event sources and the closed mapping of webhooks are read as the same language, so existing filters keep working. A condition with an error is recorded as an error with the value, never as a quiet false. Mapped values are checked like a person's answers.
+Every trigger can carry one condition, a decision, and map event data to inputs as values, each in the language its field takes, checked when the pipeline is validated. Built for event sources and result triggers. Branch, tag and path patterns stay as they are. A condition with an error is recorded as an error with the value, never as a quiet false. Mapped values are checked like a person’s answers. Not built: a condition on the triggers a pipeline file declares for pushes and pull requests.
 
-**Depends on:** Expressions for conditions.
+**Depends on:** Two expression languages, each with a stated place.
 
-[Area page](triggers.md)
+[Read the documentation](../guide/result-triggers.md) · [Area page](triggers.md)
 
 #### Start another pipeline and wait for its answer {#start-another-pipeline-and-wait-for-its-answer}
 
@@ -1483,7 +1465,7 @@ A step can start a pipeline of another Repository with typed inputs, wait withou
 
 Pick a past event or a sample and see what each trigger of a pipeline, as it is or as a change would make it, would decide and which inputs it would map, without starting anything. It works in the web, the command line, the API and the agent endpoint, and is the trigger half of testing a pipeline without running it. Event sources can already be tested with a sample body today.
 
-**Depends on:** One filter language for every trigger.
+**Depends on:** One condition for every trigger.
 
 [Area page](triggers.md)
 

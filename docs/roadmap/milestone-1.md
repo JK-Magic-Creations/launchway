@@ -564,7 +564,7 @@ A token that works on one repository only, with the actions it may take, and a l
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Let other tools sign in with accounts that live in Launchway. Useful for small teams that run a handful of internal tools and want one place for identity.
+Let other tools sign in with accounts that live in Launchway. Useful for small teams that run a handful of internal tools and want one place for identity. Launchway is a complete identity service for its own world; it is not a general-purpose directory server.
 
 **Depends on:** Built-in accounts with MFA.
 
@@ -600,11 +600,11 @@ A translated interface, light and dark, and custom themes. Accessibility checks 
 
 [Area page](git-hosting.md)
 
-#### Four roles, stored as four roles {#four-roles-stored-as-four-roles}
+#### One catalog of permissions, seven built-in roles {#one-catalog-of-permissions-seven-built-in-roles}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Owner, approver, developer and viewer become four stored roles, so a team can give the right to start Flights without the right to approve them, or the reverse. Today the server stores admin, operator and viewer, and the words page maps owner to admin and both approver and developer to operator. On upgrade, admin becomes owner and operator becomes both developer and approver, so nobody gains or loses a right. Environment-limited bindings, tokens and agents keep their rules: never more than their maker. Custom roles and directory groups build on the same four.
+Every action is a named permission in one catalog, and seven built-in roles (Viewer, Developer, Operator, Approver, Maintainer, Owner and Auditor) are sets of those permissions, so a team can give the right to start Flights without the right to approve them, or the reverse. Today the server stores three role levels: admin, operator and viewer. On upgrade nobody gains or loses a right. Environment-limited bindings, tokens and agents keep their rules: never more than their maker. Custom roles and groups of people are built from the same catalog.
 
 [Area page](git-hosting.md)
 
@@ -965,11 +965,11 @@ Every topic follows one pattern: a picture of what is going on, one thing in foc
 
 [Area page](guided-interface.md)
 
-#### Nothing lost for a nicer look {#nothing-lost-for-a-nicer-look}
+#### No capability lost in a redesign {#no-capability-lost-in-a-redesign}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every detail the current interface shows is kept, and the new one adds to it. Each screen of today has a recorded place in the new layout, and a check confirms nothing has been dropped.
+When a screen is redesigned, everything you could do on it stays possible; the screens and widgets themselves may change. Each capability of today has a recorded place in the new layout, and a check confirms none has been dropped.
 
 **Depends on:** The guided interface.
 

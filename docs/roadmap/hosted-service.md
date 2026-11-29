@@ -16,7 +16,7 @@ flowchart TD
 
 With runners on your own servers or clusters, code and secrets stay inside your network.
 
-## What stays with you, and what never crosses
+## What stays with you, and what crosses
 
 ```mermaid
 flowchart TD
@@ -32,10 +32,20 @@ flowchart TD
     Keep["Your logs and audit"]
   end
   C -->|"calls out only"| H
-  Never["Never crosses: secrets, traffic,<br/>logs, code, database contents"] -.-> H
+  Never["Never crosses: traffic, logs, code,<br/>database contents. Secrets cross only<br/>if you choose that placement"] -.-> H
 ```
 
 The hosted service is the control plane: it remembers who you are, what you have configured and what should happen next. Your side does the work and holds the data. It sees names, states, counts and timings, and the pages you read are drawn in your browser from data fetched live from your site agent. It has no way to open a connection into your network.
+
+### Where secrets live
+
+In every setup secrets are encrypted at all times except the moment of use. What differs is where they are held:
+
+- **Fully hosted:** secrets are held on the platform, sealed with the Organization's own key, and are never readable by the vendor console.
+- **Hosted with your own Runners:** you may keep every secret in your own cloud secret manager or vault, or on your own premises. The Runner reads the value at the moment of use, and the hosted service then never holds the values.
+- **Self-hosted:** everything stays on your side.
+
+Today pipelines hold references and a Runner reads the value from a vault, the environment or a file; stored secrets and tokens are sealed under a key outside the database. A built-in secret store, secret stores as shared connections and keeping values at your site are planned.
 
 ## Your own Organization, and what the service sees {#your-own-base-and-what-the-service-sees}
 
@@ -81,21 +91,25 @@ Each layer assumes the one before it can fail. The same profile is available to 
 
 The first customers are start-ups, freelancers and small teams, so the front door is short: an email address or an existing account, proof of the address, a strong second factor (a passkey, or an authenticator app, with recovery codes shown once), a name for your Organization, plain terms and a guided first Repository. Text-message codes are not offered on purpose, because they can be taken over. Recovery goes through your other factors or a waiting period with notices; staff cannot reset a second factor or let anyone in.
 
-## Three ways to run, and easy moves between them
+## Five ways to run, and easy moves between them
 
 ```mermaid
 flowchart LR
-  H["Fully hosted<br/>everything in your own Organization"]
-  D["Hosted with your own site agent<br/>builds, secrets and files on your side"]
-  S["Self-hosted<br/>everything on your machines"]
+  H["Shared hosted<br/>everything in your own Organization"]
+  X["Dedicated hosted<br/>one installation per customer"]
+  D["Hybrid<br/>your Runners in your datacentres and clouds"]
+  S["Self-hosted<br/>including air-gapped"]
+  C["One public cloud<br/>everything in one cloud account"]
   H <-->|"previewed, verified, reversible"| D
+  X <--> D
   D <--> S
   H <--> S
+  S <--> C
 ```
 
-Fully hosted needs nothing installed, and the service says plainly that it then stores your code and secrets, encrypted in your own Organization. If you would rather keep your files, one command on your machine connects it outward to the service: nothing is opened and no tunnel is set up. In the smallest form, two people each Flight (run) that command and both reach the files through Launchway over an end-to-end encrypted session; the relay in the middle carries only ciphertext, and the hosted side keeps only accounts, who is on the team, which machines are online and opaque identifiers. With two machines every repository has a full copy on each; protected branches have one home at a time, and a true disagreement is kept visible, never overwritten.
+Shared hosted needs nothing installed, and the service says plainly that it then stores your code and secrets, encrypted in your own Organization. Dedicated hosted is the same product as one installation for one customer, run for them by the vendor. Hybrid keeps the control plane hosted (or self-hosted) and puts your Runners in your own datacentres and clouds. Self-hosted includes networks with no outside access. And everything can run in a single public cloud account. All five are planned unless a milestone item says otherwise. If you would rather keep your files, one command on your machine connects it outward to the service: nothing is opened and no tunnel is set up. In the smallest form, two people each enter that command and both reach the files through Launchway over an end-to-end encrypted session; the relay in the middle carries only ciphertext, and the hosted side keeps only accounts, who is on the team, which machines are online and opaque identifiers. With two machines every repository has a full copy on each; protected branches have one home at a time, and a true disagreement is kept visible, never overwritten.
 
-Moving is one operation for one Repository or a whole Organization, in either direction. It shows a preview first, mirrors the repositories while you keep working, verifies every reference, switches in seconds, keeps the old address redirecting and offers a roll back (rollback) window before the source is deleted. Secret values travel re-sealed to the destination, never in the clear.
+Moving is one operation for one Repository or a whole Organization, in either direction. It shows a preview first, mirrors the repositories while you keep working, verifies every reference, switches in seconds, keeps the old address redirecting and offers a rollback window before the source is deleted. Secret values travel re-sealed to the destination, never in the clear.
 
 ## Limits, and never a place to park files
 

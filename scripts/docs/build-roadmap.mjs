@@ -122,7 +122,7 @@ const AREAS = [
   ['traffic', 'Live traffic, protection and reliability', 'The traffic map, limits and attack signals, reliability targets and toggles in one view.'],
   ['software-graph', 'The software graph and automated patching', 'What is deployed where, and the loop that patches it safely.'],
   ['ai', 'AI as an optional helper', 'The gateway, local models, spending limits and the protected path.'],
-  ['hosted-service', 'The hosted service and sandboxed runners', 'Sign-up, three ways to run with easy moves, size limits, never public file storage, opening in stages, isolation layers and the public demo.'],
+  ['hosted-service', 'The hosted service and sandboxed runners', 'Sign-up, five ways to run with easy moves, size limits, never public file storage, opening in stages, isolation layers and the public demo.'],
   ['guided-interface', 'The guided interface', 'Follow a change on its delivery path, and the overview, focus and detail pattern.'],
   ['zero-downtime', 'Zero-downtime delivery', 'One model for every deployment: a plan, a shifter, proofs, controls and the last stable state, with the watch afterward.'],
   ['network', 'Network and traffic', 'The path of a request from the edge to a workload, where findings come from, DNS and service meshes.'],
@@ -279,7 +279,7 @@ ${wf.map((x) => `      <li><b>${esc(x.who)}.</b> ${esc(x.wants)} <i>${esc(x.toda
   </section>` : ''
 const queueHtml = (src.buildQueue || []).length ? `<section class="what-changed" aria-labelledby="h-queue">
     <h2 id="h-queue">The order we are building in</h2>
-    <p class="wc-date">After what is already in flight, in this order.</p>
+    <p class="wc-date">In this order. What the owner has parked for later is marked Later in its text.</p>
     <ol>
 ${src.buildQueue.map((q) => `      <li><b>${q.area ? `<a href="./roadmap/${q.area}.html">${esc(q.title)}</a>` : esc(q.title)}.</b> ${esc(q.value)}</li>`).join('\n')}
     </ol>
@@ -383,7 +383,7 @@ ${st ? `## Where Launchway stands today\n\n**Already strong.**\n\n${st.strong.ma
 
 ${wf.length ? `## Who Launchway is for\n\n${src.whoForNote || ''}\n\n${wf.map((x) => `- **${x.who}.** ${x.wants} *${x.today}*`).join('\n')}\n` : ''}
 
-${(src.buildQueue || []).length ? `## The order we are building in\n\nAfter what is already in flight, in this order.\n\n${src.buildQueue.map((q, n) => `${n + 1}. **${q.title}.** ${q.value}${q.area ? ` ([area page](roadmap/${q.area}.md))` : ''}`).join('\n')}\n` : ''}
+${(src.buildQueue || []).length ? `## The order we are building in\n\nIn this order. What the owner has parked for later is marked Later in its text.\n\n${src.buildQueue.map((q, n) => `${n + 1}. **${q.title}.** ${q.value}${q.area ? ` ([area page](roadmap/${q.area}.md))` : ''}`).join('\n')}\n` : ''}
 
 ${wc ? `**What changed in the roadmap, ${wc.date}.**\n\n${wc.items.map((x) => `- ${x}`).join('\n')}\n` : ''}
 

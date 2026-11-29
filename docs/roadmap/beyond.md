@@ -82,7 +82,7 @@ A forum for Repositories and shareable snippets. Optional and off by default.
 
 Ready-made environments to work on a Repository from a browser. Reuses preview environments.
 
-**Depends on:** Preview environments.
+**Depends on:** Preview environments for pull requests.
 
 
 #### Runtime and API protection {#runtime-and-api-protection}

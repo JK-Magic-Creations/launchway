@@ -203,7 +203,7 @@ A parameter's default can follow another parameter, any step kind or list entry 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A pipeline names the environment; each environment chooses, per target, how it is served: through a GitOps controller (single application or parent with children), direct chart installs, plain manifests, a host fleet, an image-based fleet or a function platform; progressive delivery with or without the GitOps controller. None is required. The pipeline never names the machinery, so a platform team can move an environment from one way of serving to another without touching any pipeline; existing deploy steps that name Argo CD keep working. Short-lived environments for feature branches and pull requests use direct installs by default; long-lived branches and environments default to the GitOps path.
+A pipeline names the environment; each environment chooses, per target, how it is served: through a GitOps controller (single application or parent with children), direct chart installs, plain manifests, a host fleet, an image-based fleet or a function platform; progressive delivery with or without the GitOps controller. None is required. The pipeline never names the machinery, so a platform team can move an environment from one way of serving to another without touching any pipeline. Short-lived environments for feature branches and pull requests use direct installs by default; long-lived branches and environments default to the GitOps path.
 
 [Area page](delivery.md)
 
@@ -211,7 +211,7 @@ A pipeline names the environment; each environment chooses, per target, how it i
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Use the rollout controller alone, or plain chart installs, when the GitOps controller is not wanted. The rollout resource and its operator must be present; Launchway checks and says so.
+Later: Use the rollout controller alone, or plain chart installs, when the GitOps controller is not wanted. The rollout resource and its operator must be present; Launchway checks and says so.
 
 [Area page](delivery.md)
 
@@ -309,17 +309,17 @@ Clusters, virtual machines, machine images, clouds and serverless.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launch and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments. The deploy is a typed step with a plan, a diff, health checks and a roll back to the last good release. The launch runner renders the chart or manifests at their digest with the environment's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the artifacts by digest as the recorded previous state, so a roll back re-applies the previous set exactly. Nothing is rendered or applied on the server.
+Later: Launch and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments. The deploy is a typed step with a plan, a diff, health checks and a roll back to the last good release. The launch runner renders the chart or manifests at their digest with the environment's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the artifacts by digest as the recorded previous state, so a roll back re-applies the previous set exactly. Nothing is rendered or applied on the server.
 
 **Depends on:** Container images
 
 [Area page](delivery.md)
 
-#### Preview environments {#preview-environments}
+#### Preview environments for pull requests {#preview-environments-for-pull-requests}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge. The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine.
+Later: every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge. The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine. The link is posted on the pull request with the preview’s spend against its cost cap, updated while it runs; at the cap the preview scales to zero and wakes on the next visit. Static site starters with quality reports come with it.
 
 **Depends on:** Built-in Helm and Kubernetes Launches
 

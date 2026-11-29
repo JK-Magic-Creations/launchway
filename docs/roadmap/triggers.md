@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Triggers · <a href="../roadmap-list.html">as a list</a></p>
 
-Something happens; Launchway decides in the open whether it starts a Flight (run), which pipeline at which commit and with which values, and writes down why, every time. <!-- roadmap-status --> **Status.** As of 28 November 2026, 9 milestone items name this page: 0 available, 0 in progress and 9 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** pushes, pull requests, tags, path filters, schedules, webhooks, event sources and triggers on the results of other pipelines are **available today** (see [triggers](../guide/triggers.md) and [result triggers](../guide/result-triggers.md)); one filter language, trying a trigger before it fires and the full record of every decision are planned in [Milestone 2](milestone-2.md).
+Something happens; Launchway decides in the open whether it starts a Flight (run), which pipeline at which commit and with which values, and writes down why, every time. <!-- roadmap-status --> **Status.** As of 28 November 2026, 9 milestone items name this page: 1 available, 1 in progress and 7 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** pushes, pull requests, tags, path filters, schedules, webhooks, event sources and triggers on the results of other pipelines are **available today** (see [triggers](../guide/triggers.md) and [result triggers](../guide/result-triggers.md)); one filter language, trying a trigger before it fires and the full record of every decision are planned in [Milestone 2](milestone-2.md).
 
 ## From "something happened" to "a Flight started" {#from-something-happened-to-a-sortie-started}
 
@@ -27,7 +27,7 @@ Every kind of event takes the same path. Only reviewed code can arm a trigger: a
 
 ## Declared beside the pipeline
 
-Triggers live in the pipeline file under `on:`, in Git, so they are reviewed like any other change. Planned: each trigger can carry a condition in the same expression language the pipeline uses inside `${{ }}`, every moment of a pull request's life can start a Flight, and a person who may write can start one by typing a command in a comment. Secrets and permissions for incoming endpoints stay in the product, never in the file.
+Triggers live in the pipeline file under `on:`, in Git, so they are reviewed like any other change. Planned: each trigger can carry a condition, a yes-or-no decision written in the expression language that decides (the same one event sources and result triggers use today, see [expressions](../reference/expressions.md)), every moment of a pull request's life can start a Flight, and a person who may write can start one by typing a command in a comment. Secrets and permissions for incoming endpoints stay in the product, never in the file.
 
 ## Tried before, explained after
 

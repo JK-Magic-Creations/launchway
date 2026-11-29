@@ -123,13 +123,13 @@
     {
       "theme": "Security",
       "title": "Sign-in and access",
-      "value": "OpenID Connect sign-in with groups, roles per Repository and environment, scoped API tokens and an audit log.",
+      "value": "OpenID Connect sign-in with groups, three roles (admin, operator, viewer) per Repository and environment, scoped API tokens and an audit log.",
       "link": "guide/access"
     },
     {
       "theme": "Security",
-      "title": "Secrets that stay with runners",
-      "value": "Pipelines hold references; runners read values from Vault, OpenBao, files or the environment, and mask them.",
+      "title": "Secrets as references, read on the Runner",
+      "value": "Pipelines hold references; a Runner reads the value at the moment of use from Vault, OpenBao, a file or the environment, and masks it. Stored secrets and tokens are sealed under a key kept outside the database.",
       "link": "guide/secrets"
     },
     {
@@ -950,7 +950,7 @@
               "status": "planned",
               "title": "Launchway as a sign-in provider",
               "value": "Let other tools sign in with accounts that live in Launchway.",
-              "detail": "Useful for small teams that run a handful of internal tools and want one place for identity.",
+              "detail": "Useful for small teams that run a handful of internal tools and want one place for identity. Launchway is a complete identity service for its own world; it is not a general-purpose directory server.",
               "needs": "Built-in accounts with MFA.",
               "area": "git-hosting"
             },
@@ -980,9 +980,9 @@
             },
             {
               "status": "planned",
-              "title": "Four roles, stored as four roles",
-              "value": "Owner, approver, developer and viewer become four stored roles, so a team can give the right to start Flights without the right to approve them, or the reverse.",
-              "detail": "Today the server stores admin, operator and viewer, and the words page maps owner to admin and both approver and developer to operator. On upgrade, admin becomes owner and operator becomes both developer and approver, so nobody gains or loses a right. Environment-limited bindings, tokens and agents keep their rules: never more than their maker. Custom roles and directory groups build on the same four.",
+              "title": "One catalog of permissions, seven built-in roles",
+              "value": "Every action is a named permission in one catalog, and seven built-in roles (Viewer, Developer, Operator, Approver, Maintainer, Owner and Auditor) are sets of those permissions, so a team can give the right to start Flights without the right to approve them, or the reverse.",
+              "detail": "Today the server stores three role levels: admin, operator and viewer. On upgrade nobody gains or loses a right. Environment-limited bindings, tokens and agents keep their rules: never more than their maker. Custom roles and groups of people are built from the same catalog.",
               "area": "git-hosting"
             }
           ]
@@ -1307,9 +1307,9 @@
             },
             {
               "status": "planned",
-              "title": "Nothing lost for a nicer look",
-              "value": "Every detail the current interface shows is kept, and the new one adds to it.",
-              "detail": "Each screen of today has a recorded place in the new layout, and a check confirms nothing has been dropped.",
+              "title": "No capability lost in a redesign",
+              "value": "When a screen is redesigned, everything you could do on it stays possible; the screens and widgets themselves may change.",
+              "detail": "Each capability of today has a recorded place in the new layout, and a check confirms none has been dropped.",
               "needs": "The guided interface.",
               "area": "guided-interface"
             },
@@ -1824,12 +1824,12 @@
               "area": "pipelines"
             },
             {
-              "status": "planned",
-              "title": "Expressions for conditions",
-              "value": "A small typed expression language with no loops and no side effects, checked before the Flight; today's conditions keep working.",
-              "detail": "Because expressions cannot loop or change anything, a pipeline is always checkable without running it.",
+              "status": "in-progress",
+              "title": "Two expression languages, each with a stated place",
+              "value": "A small expression language for decisions and another for values, neither able to loop or change anything, each field taking the one that fits it, checked when it is saved.",
+              "detail": "Built: event source filters, result trigger filters and the conditions on run form fields use the decision language; input mappings, deduplication keys, run form defaults and the parameters of an option source use the value language; a field refuses the other language with a message that names the right one; the expressions reference lists every field and its language. A step in a pipeline has no expression language of its own: its values are written in place or taken from a small closed set of value forms. Not built: expressions in step conditions.",
               "area": "pipelines",
-              "link": "reference/pipeline#when"
+              "link": "reference/expressions"
             },
             {
               "status": "in-progress",
@@ -1935,8 +1935,8 @@
               "status": "planned",
               "title": "Declared responses to each kind of failure",
               "value": "Each typed kind of failure on a step gets its own declared response: retry, wait for a person without holding a runner, allow, stop, abort, or run recovery steps.",
-              "detail": "Every failure is given a kind when it happens and recorded on the step: exit, timeout, infrastructure, station_lost, contract or refused. on_failure becomes a mapping from kind to response; today's single word stops and continues as before. hold puts the step in a server-settled 'Waiting for a person' state, releases its runner, keeps its logs and artifacts, and offers Retry, Allow, Stop and Run recovery on a decision card, with a time limit and what happens when it runs out. recover runs ordinary steps named in the file, then retries, allows or stops. abort cancels running steps and still runs clean-up. A refusal by a policy or a reject can never be answered away. Launch steps roll back first, as today; a response may only add what happens after it. Every move is an event with its reason.",
-              "needs": "Conditions, retries, lanes and re-runs; Expressions for conditions.",
+              "detail": "Every failure is given a kind when it happens and recorded on the step: exit, timeout, infrastructure, station_lost, contract or refused. on_failure becomes a mapping from kind to response, and the single word is replaced by it. hold puts the step in a server-settled 'Waiting for a person' state, releases its runner, keeps its logs and artifacts, and offers Retry, Allow, Stop and Run recovery on a decision card, with a time limit and what happens when it runs out. recover runs ordinary steps named in the file, then retries, allows or stops. abort cancels running steps and still runs clean-up. A refusal by a policy or a reject can never be answered away. Launch steps roll back first, as today; a response may only add what happens after it. Every move is an event with its reason.",
+              "needs": "Conditions, retries, lanes and re-runs; Two expression languages, each with a stated place.",
               "area": "pipelines",
               "link": "reference/pipeline#retry"
             },
@@ -1962,7 +1962,7 @@
               "title": "A step that waits for an outside answer",
               "value": "A step can wait on the server for a signed call from another system, with a timeout, holding no machine, and turn the answer into typed outputs.",
               "detail": "kind: wait runs nothing and is settled on the server like a Clearance. The answer arrives through one of the Repository's event sources, so it is signed, fresh, accepted once and stored first. match is one expression over event and the outputs of needed steps; a call that matches nothing is kept and shown, and a call that arrives early is held for the step until the Flight ends. outputs map the payload to typed values; a body without a schema gives untrusted outputs. Without a matching call by timeout the step fails with the kind timeout and follows on_failure.",
-              "needs": "Expressions for conditions; Typed outputs between steps.",
+              "needs": "Two expression languages, each with a stated place; Typed outputs between steps.",
               "area": "pipelines"
             },
             {
@@ -1994,7 +1994,7 @@
               "title": "Values known before a Flight starts and while it runs",
               "value": "The checker knows which values exist before a Flight starts and which only while it flies, and refuses a value used too early, before anything runs.",
               "detail": "Run facts, inputs, variables, the environment, the event and written lists are known before a Flight starts; step outputs, step results and lists a step produced are known in progress. Where a step may run, which environment a Launch lands on, timeouts, retries and lanes must be known before a Flight starts, so the queue, locks, Clearances and policies can be judged and shown. A flight-time value in such a field is an error on its line that says what to use instead.",
-              "needs": "Expressions for conditions.",
+              "needs": "Two expression languages, each with a stated place.",
               "area": "pipelines"
             },
             {
@@ -2002,7 +2002,7 @@
               "title": "Every condition explained before and after a Flight",
               "value": "Before a Flight each step shows as will run, will not run, or depends on a named value; afterwards a skipped step says why, with the values filled in.",
               "detail": "The checker folds in every value known before a Flight starts and shows what remains. Each decision made in progress is recorded on the event record with the expression and the values it read, so the Flight page, the command line, the agent endpoint and the audit log give the same answer later. The pipeline editor shows the same labels for an event you pick.",
-              "needs": "Expressions for conditions.",
+              "needs": "Two expression languages, each with a stated place.",
               "area": "pipelines"
             },
             {
@@ -2010,7 +2010,7 @@
               "title": "Fan-out over a list a step produced",
               "value": "A for_each can take a list an earlier step wrote, so one step becomes as many steps as the data needs, each with its own log and test report.",
               "detail": "The producer must be needed and must declare the output as a list. When it ends, a recorded event adds the members, so every server rebuilds the same steps from the record. The plan shows the step as fanning out over the named output. The existing limits apply: 64 members by default, up to 500 by server setting, and safe member names; a list that breaks a rule fails the fan-out with the reason.",
-              "needs": "Typed outputs between steps. Expressions for conditions.",
+              "needs": "Typed outputs between steps. Two expression languages, each with a stated place.",
               "area": "pipelines"
             },
             {
@@ -2022,12 +2022,12 @@
               "area": "pipelines"
             },
             {
-              "status": "planned",
-              "title": "Saved event filters moved to the one expression language",
-              "value": "Event source filters, input mappings, deduplication keys and result trigger filters are written in the same language as pipeline conditions, so there is one syntax everywhere.",
-              "detail": "Today these use a small hand-written language. The move: collect every saved expression with the events it judged; translate mechanically (glob becomes a function, default becomes ??, paths into bodies without a schema use optional steps, text comparisons get an explicit conversion); run both side by side for a release and note differences on each event; switch one source at a time with an audit log entry; refuse the old syntax only in the next major release, offering the translation. Names move under event: body becomes event.body.",
-              "needs": "Expressions for conditions.",
-              "area": "triggers"
+              "status": "available",
+              "title": "Saved event filters converted to the two languages",
+              "value": "Event source filters, input mappings, deduplication keys and result trigger filters are converted once, automatically, when the server starts after an upgrade, to the language their field takes.",
+              "detail": "The old syntax is not kept beside the new one. A definition that cannot be converted keeps its old text, is named in the server log and is refused rather than read as the wrong language. Names move under event: body becomes event.body.",
+              "area": "triggers",
+              "link": "reference/expressions"
             }
           ]
         },
@@ -2583,13 +2583,6 @@
               "area": "developer-experience"
             },
             {
-              "status": "planned",
-              "title": "A preview environment for every pull request",
-              "value": "An environment that expires by itself and has a cost cap, with its link posted on the pull request.",
-              "detail": "A mobile equivalent is an install link per pull request. The pull request also shows the preview's spend against its cap, updated while it runs: an estimate from what it runs and for how long, replaced by the billed figure where a cost source is connected. At 80 percent of the cap the line becomes a warning; at the cap the preview scales to zero and wakes on the next visit or push, keeping its data until it expires.",
-              "area": "developer-experience"
-            },
-            {
               "status": "in-progress",
               "title": "Why is my run waiting",
               "value": "One answer to why something is not moving: no runner with the capability, a Flight ahead, a lock, an approval, a quota.",
@@ -2616,13 +2609,6 @@
               "value": "Lead time, failure rate, time to restore, queue time and flaky rate for teams; an individual sees only their own numbers.",
               "detail": "No per-person ranking anywhere.",
               "area": "developer-experience"
-            },
-            {
-              "status": "planned",
-              "title": "A preview address for every pull request",
-              "value": "Each pull request gets a live address to show a client or colleague, torn down when it closes.",
-              "detail": "Static site starters with quality reports and static-host providers come with it.",
-              "area": "pipelines"
             },
             {
               "status": "planned",
@@ -2928,7 +2914,7 @@
         },
         {
           "name": "What starts a Flight",
-          "blurb": "Every trigger declared beside the pipeline, filtered in one language, tried before it fires, and explained on the record.",
+          "blurb": "Every trigger declared beside the pipeline, each condition written in the language its field takes, tried before it fires, and explained on the record.",
           "items": [
             {
               "status": "planned",
@@ -2967,16 +2953,17 @@
               "title": "When several things have happened",
               "value": "A trigger can wait until several named events have all happened within a window, such as both halves of an application built from the same commit, and passes every one of them to the inputs.",
               "detail": "An event with no partner inside the window is recorded as waiting, then as filtered with the reason when the window closes. A condition on the whole can require the parts to agree, for example on the commit.",
-              "needs": "One filter language for every trigger.",
+              "needs": "One condition for every trigger.",
               "area": "triggers"
             },
             {
-              "status": "planned",
-              "title": "One filter language for every trigger",
-              "value": "Every trigger can carry one condition and map event data to inputs in the same expression language as steps and run forms, checked when the pipeline is validated.",
-              "detail": "Branch, tag and path patterns stay. The home-grown expression language of event sources and the closed mapping of webhooks are read as the same language, so existing filters keep working. A condition with an error is recorded as an error with the value, never as a quiet false. Mapped values are checked like a person's answers.",
-              "needs": "Expressions for conditions.",
-              "area": "triggers"
+              "status": "in-progress",
+              "title": "One condition for every trigger",
+              "value": "Every trigger can carry one condition, a decision, and map event data to inputs as values, each in the language its field takes, checked when the pipeline is validated.",
+              "detail": "Built for event sources and result triggers. Branch, tag and path patterns stay as they are. A condition with an error is recorded as an error with the value, never as a quiet false. Mapped values are checked like a person’s answers. Not built: a condition on the triggers a pipeline file declares for pushes and pull requests.",
+              "needs": "Two expression languages, each with a stated place.",
+              "area": "triggers",
+              "link": "guide/result-triggers"
             },
             {
               "status": "planned",
@@ -2991,7 +2978,7 @@
               "title": "Try an event before it arrives",
               "value": "Pick a past event or a sample and see what each trigger of a pipeline, as it is or as a change would make it, would decide and which inputs it would map, without starting anything.",
               "detail": "It works in the web, the command line, the API and the agent endpoint, and is the trigger half of testing a pipeline without running it. Event sources can already be tested with a sample body today.",
-              "needs": "One filter language for every trigger.",
+              "needs": "One condition for every trigger.",
               "area": "triggers"
             }
           ]
@@ -3174,13 +3161,13 @@
               "status": "planned",
               "title": "Delivery by choice",
               "value": "A pipeline names the environment; each environment chooses, per target, how it is served: through a GitOps controller (single application or parent with children), direct chart installs, plain manifests, a host fleet, an image-based fleet or a function platform; progressive delivery with or without the GitOps controller.",
-              "detail": "None is required. The pipeline never names the machinery, so a platform team can move an environment from one way of serving to another without touching any pipeline; existing deploy steps that name Argo CD keep working. Short-lived environments for feature branches and pull requests use direct installs by default; long-lived branches and environments default to the GitOps path.",
+              "detail": "None is required. The pipeline never names the machinery, so a platform team can move an environment from one way of serving to another without touching any pipeline. Short-lived environments for feature branches and pull requests use direct installs by default; long-lived branches and environments default to the GitOps path.",
               "area": "delivery"
             },
             {
               "status": "planned",
               "title": "Progressive delivery without the GitOps controller",
-              "value": "Use the rollout controller alone, or plain chart installs, when the GitOps controller is not wanted.",
+              "value": "Later: Use the rollout controller alone, or plain chart installs, when the GitOps controller is not wanted.",
               "detail": "The rollout resource and its operator must be present; Launchway checks and says so.",
               "area": "delivery"
             },
@@ -3268,16 +3255,16 @@
             {
               "status": "planned",
               "title": "Built-in Helm and Kubernetes Launches",
-              "value": "Launch and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments.",
+              "value": "Later: Launch and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments.",
               "detail": "The deploy is a typed step with a plan, a diff, health checks and a roll back to the last good release. The launch runner renders the chart or manifests at their digest with the environment's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the artifacts by digest as the recorded previous state, so a roll back re-applies the previous set exactly. Nothing is rendered or applied on the server.",
               "needs": "Container images",
               "area": "delivery"
             },
             {
               "status": "planned",
-              "title": "Preview environments",
-              "value": "Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge.",
-              "detail": "The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine.",
+              "title": "Preview environments for pull requests",
+              "value": "Later: every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge.",
+              "detail": "The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine. The link is posted on the pull request with the preview’s spend against its cost cap, updated while it runs; at the cap the preview scales to zero and wakes on the next visit. Static site starters with quality reports come with it.",
               "needs": "Built-in Helm and Kubernetes Launches",
               "area": "delivery"
             },
@@ -4469,7 +4456,7 @@
               "status": "planned",
               "title": "An event when something arrives in Artifacts",
               "value": "Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person.",
-              "detail": "A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered in the same expression language. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.",
+              "detail": "A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered with a decision expression. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.",
               "needs": "A built-in OCI registry; A triggers page.",
               "area": "registry"
             }
@@ -4718,7 +4705,7 @@
             {
               "status": "planned",
               "title": "One approval, one watch, one way back",
-              "value": "A release group has one decision, one timeline and one watch, and returns to the stable state in reverse order.",
+              "value": "Later: A release group has one decision, one timeline and one watch, and returns to the stable state in reverse order.",
               "detail": "If part of a release group fails, the others return to the stable state. One Clearance card lists every member with its digest, its difference against what runs now, its checks verdict and the order of the way back; one Go covers the set of digests and is voided by a change to any member, and the person who gives it wrote none of the members. Members launch in graph order or the written order, a database change first and only its expand half. Each member keeps its own post-launch watch and the release group adds a joint proof, such as checkout success at the edge or contract tests between members; the release group passes only when all pass. On a fail, members already launched return in reverse order, each taking its lock in that order, never blocked; the expand half of a database change stays and is named as safe for both versions. One release group record links the member Launches, the Clearance, the joint verdict and the return.",
               "needs": "Release groups: things that go together; Database first, then the application",
               "area": "dependency-order"
@@ -5035,13 +5022,13 @@
       "when": "next",
       "name": "The hosted service, the public demo and enterprise controls",
       "short": "Hosted service",
-      "promise": "Sign up and go, or keep your files on your own machines; hosted, hosted with your own machines, or self-hosted, with easy moves between them, and a wall around every customer’s Organization.",
+      "promise": "Sign up and go, or keep your files on your own machines; shared hosted, dedicated hosted, hybrid with your own Runners, self-hosted including air-gapped, or all in one public cloud, with easy moves between them, and a wall around every customer’s Organization.",
       "audience": "Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.",
-      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Three ways to run it share one product: fully hosted, hosted with your own machines doing the work and holding the files, or self-hosted, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
+      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product: shared hosted, dedicated hosted (one installation per customer), self-hosted including air-gapped, hybrid (a hosted or self-hosted control plane with your Runners in your own datacentres and clouds), and everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
       "scenarios": [
         "Two friends at two houses sign up, protect their accounts with a passkey, and have a first green build in minutes, with no network set-up on either side.",
         "A team that does not want its files on anyone else’s server chooses to keep them on its own machines, and both people reach them through Launchway over an encrypted relay that cannot read them.",
-        "A team that started fully hosted moves one Repository to its own hardware with a preview first, and keeps working during the move.",
+        "A team that started on the shared hosted service moves one Repository to its own hardware with a preview first, and keeps working during the move.",
         "An Organization nearing the hosted size limit gets plain notices and a guided move, and is never locked out of its own data.",
         "A regulated team enables encryption keys with rotation and a retention rule.",
         "An auditor exports a tamper-evident audit log to the security tools.",
@@ -5056,7 +5043,7 @@
         "Audit entries are chained, each holding the hash of the one before it; a check names the first entry that breaks the chain, and the trail exports as NDJSON. Not built: anchoring the chain outside the installation.",
         "The compliance pack lists each control with its evidence.",
         "Someone can sign up, protect the account, and run a first build in a few minutes, using only a browser and one command.",
-        "Every move between the three ways to run is previewed, verified and reversible for a stated time, and ends with the source cleanly deleted only when the owner confirms.",
+        "Every move between the ways to run is previewed, verified and reversible for a stated time, and ends with the source cleanly deleted only when the owner confirms.",
         "Nothing on the hosted service is public or anonymous, and the tests that prove it run on every release."
       ],
       "notIncluded": [
@@ -5166,7 +5153,7 @@
               "status": "planned",
               "title": "Passkeys, authenticator apps and recovery codes",
               "value": "The account is bound to something only its owner has: a passkey, preferably, or an authenticator app, with recovery codes shown once. The owner and every administrator must use one of the strong ones.",
-              "detail": "Text-message codes are not offered on purpose, because they can be taken over. An email code proves an address; it is never treated as a second factor for owners. Passkeys come to the built-in accounts of every installation, self-hosted included, not only the hosted service; today built-in accounts offer authenticator codes and say passkeys are not built yet.",
+              "detail": "Text-message codes are not offered on purpose, because they can be taken over. An email code proves an address; it is never treated as a second factor for owners. Passkeys come to the built-in accounts of every installation, self-hosted included, not only the hosted service; today built-in accounts offer authenticator codes and say passkeys are not built yet. Step-up sign-in asks for the second factor again before a sensitive action.",
               "needs": "Built-in accounts with MFA.",
               "area": "hosted-service"
             },
@@ -5217,16 +5204,22 @@
           ]
         },
         {
-          "name": "Three ways to run, and easy moves between them",
-          "blurb": "One product, three places to keep your work. Choose at sign-up, change your mind later, and nothing is held hostage.",
+          "name": "Five ways to run, and easy moves between them",
+          "blurb": "One product, five ways to run it. Choose at sign-up, change your mind later, and nothing is held hostage.",
           "items": [
             {
               "status": "planned",
-              "title": "Fully hosted",
-              "value": "The default: repositories, pipelines, runners, secrets, artifacts and reports all on the hosted service, with nothing to install.",
-              "detail": "The honest trade is stated at sign-up: the service stores your code and secrets, in your own Organization, encrypted, walled off and never readable by the vendor console.",
+              "title": "Shared hosted",
+              "value": "The default: repositories, pipelines, runners, secrets, artifacts and reports all on the hosted service, which many customers use, each in an Organization walled off from the others, with nothing to install.",
+              "detail": "The honest trade is stated at sign-up: the service stores your code and secrets, in your own Organization, encrypted, walled off and never readable by the vendor console. Secrets are held on the platform, sealed with the Organization’s own key.",
               "needs": "Every customer has its own Organization.",
               "area": "hosted-service"
+            },
+            {
+              "status": "planned",
+              "title": "Dedicated hosted",
+              "value": "One installation of Launchway for one customer, run for them by the vendor, with its own database, keys and address, so nothing is shared with any other customer.",
+              "detail": "The same product and the same export format as the shared service, for a team that needs its own installation without running it."
             },
             {
               "status": "planned",
@@ -5237,8 +5230,8 @@
             },
             {
               "status": "planned",
-              "title": "Hosted with your own site agent",
-              "value": "The hosted screens and coordination, with builds, secrets and deployments on your side.",
+              "title": "Hybrid, with Runners in your own datacentres and clouds",
+              "value": "The control plane is hosted, or self-hosted, and the customer’s Runners run in their own datacentres and clouds, with builds, secrets and Launches on their side.",
               "detail": "A Repository can move here one at a time. The site agent only calls out, so no port is opened and no tunnel is needed.",
               "needs": "The site agent.",
               "area": "hosted-service"
@@ -5269,15 +5262,21 @@
             },
             {
               "status": "planned",
-              "title": "Self-hosted, the same product",
-              "value": "Everything on your own machines, installed with the guided installer, with the same features and the same export format.",
-              "detail": "Nothing about the hosted service is needed to run it.",
+              "title": "Self-hosted, including air-gapped",
+              "value": "Everything on your own machines, installed with the guided installer, with the same features and the same export format, including on networks with no outside access.",
+              "detail": "Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks.",
               "needs": "One command, three targets.",
               "area": "installing"
             },
             {
               "status": "planned",
-              "title": "Guided moves between the three",
+              "title": "Everything in one public cloud",
+              "value": "Launchway and everything it launches in a single public cloud account, using that cloud’s own storage, database and identity services, with nothing leaving the account.",
+              "detail": "It is the same product with the cloud’s services behind each built-in capability."
+            },
+            {
+              "status": "planned",
+              "title": "Guided moves between the ways to run",
               "value": "Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide.",
               "detail": "A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and extension point credentials are re-granted; the switch waits for no airborne Launch; roll back runs at the source until the switch and at the destination after.",
               "needs": "Leave completely",
@@ -5286,9 +5285,9 @@
             {
               "status": "planned",
               "title": "Secrets move without being exposed",
-              "value": "Secret values are re-sealed to the destination’s key, exported under a passphrase only you know, or re-entered and rotated, so they are never in the clear on the way.",
+              "value": "Secret values are re-sealed to the destination’s key, exported under a passphrase only you know, or re-entered and rotated; a secret you keep in your own vault does not move at all.",
               "detail": "You choose the way in the preview.",
-              "needs": "Guided moves between the three.",
+              "needs": "Guided moves between the ways to run.",
               "area": "hosted-service"
             }
           ]
@@ -5302,7 +5301,7 @@
               "title": "Size ceilings on hosted Organizations",
               "value": "Each hosted Organization has a ceiling. As it approaches, Launchway says what is growing, offers cleanup and offers the guided move, and at the ceiling only the growing kind of data stops.",
               "detail": "Reading, cloning, downloading, exporting and moving always keep working, builds on your own runners keep running, and data is never deleted for being over a ceiling. The limits themselves are not decided yet.",
-              "needs": "Guided moves between the three.",
+              "needs": "Guided moves between the ways to run.",
               "area": "hosted-service"
             },
             {
@@ -5408,14 +5407,22 @@
           ]
         },
         {
-          "name": "A hosted service that never holds your network or secrets",
-          "blurb": "Before the first outside customer. The hosted side coordinates; a small program on your side, the site agent, does the work.",
+          "name": "Keeping your network and secrets on your side",
+          "blurb": "Before the first outside customer. The hosted side coordinates; a small program on your side, the site agent, does the work and, if you choose, holds the secrets.",
           "items": [
+            {
+              "status": "in-progress",
+              "title": "Where your secrets live, in every way to run",
+              "value": "Fully hosted, secrets are held on the platform, sealed with the Organization’s own key. With your own Runners you may keep every secret in your own cloud secret manager or vault, or on your own premises, and the hosted service then never holds the values. Self-hosted keeps everything on your side.",
+              "detail": "In every setup secrets are encrypted at all times except the moment of use. Built today: pipelines hold references, a Runner reads the value at the moment of use from a vault, the environment or a file, and stored secrets and tokens are sealed under a key outside the database. Planned: a built-in secret store, secret stores as shared connections, and keeping values at your site (see Milestone 12).",
+              "needs": "The site agent.",
+              "link": "guide/secrets"
+            },
             {
               "status": "planned",
               "title": "The site agent",
               "value": "One small program on your side starts your runners, looks things up in your secret store and reads your clusters, metrics, logs and DNS.",
-              "detail": "It only calls out; nothing is opened into your network. It holds your secrets, reaches your systems and sees your traffic, so the hosted side never does.",
+              "detail": "It only calls out; nothing is opened into your network. When you keep your secrets on your side, it holds them; it reaches your systems and sees your traffic, so the hosted side never does.",
               "needs": "Runners on your machines.",
               "area": "hosted-service"
             },
@@ -5423,7 +5430,7 @@
               "status": "planned",
               "title": "The boundary, data kind by data kind",
               "value": "A published table says what stays with you, what crosses and what the hosted side may see, such as names, states, counts and timings.",
-              "detail": "Secrets, traffic, logs and code never cross by default.",
+              "detail": "Traffic, logs and code never cross by default. Secrets cross only when you choose the placement that keeps them on the platform.",
               "needs": "The site agent.",
               "area": "hosted-service"
             },
@@ -5545,17 +5552,39 @@
             },
             {
               "status": "planned",
-              "title": "Directory groups and custom roles",
-              "value": "LDAP and Active Directory groups mapped to roles at each level, leavers removed automatically, and a view of who can do what, and why.",
-              "detail": "Roles are custom and permissions are clear. A custom role is a named set of actions from the server's own route table, granted at any level and per environment, never above the granter's rights, never silently widened by an upgrade, on every plan with no cap.",
+              "title": "Custom roles and groups of people",
+              "value": "Custom roles made from the catalog of named permissions, and groups of people as real objects that hold access, granted at any level and per Environment.",
+              "detail": "A custom role never grants more than the person who grants it holds, is never silently widened by an upgrade, and is on every plan with no cap. A group can be filled by hand or from a connected directory.",
+              "needs": "One catalog of permissions, seven built-in roles.",
               "area": "security-trust"
             },
             {
               "status": "planned",
-              "title": "Other single sign-on and provisioning",
-              "value": "SAML sign-in and automatic user provisioning for larger companies.",
-              "detail": "Works beside directory groups.",
-              "needs": "Directory groups and custom roles."
+              "title": "An Access view on every resource",
+              "value": "Every Project, Repository, Environment and application has an Access view that answers who can do this, and why.",
+              "detail": "The answer names the role, the group and the grant that give the right, so a person can see a right and trace where it comes from.",
+              "needs": "One catalog of permissions, seven built-in roles."
+            },
+            {
+              "status": "planned",
+              "title": "Time-boxed access on request",
+              "value": "A person asks for a role or a permission for a stated time, an approver says yes, and the access ends by itself.",
+              "detail": "Every request, approval and use is in the audit log.",
+              "needs": "Custom roles and groups of people."
+            },
+            {
+              "status": "planned",
+              "title": "Access reviews",
+              "value": "Owners are asked on a schedule whether each person and group should keep their access; what is not confirmed is removed, and the record is kept.",
+              "detail": "The review lists what each person can do and why, using the Access view.",
+              "needs": "An Access view on every resource."
+            },
+            {
+              "status": "planned",
+              "title": "Connect your own identity system",
+              "value": "Connect the identity system an organization already has: any standard single sign-on provider, SAML, automatic user provisioning, and LDAP and Active Directory, with leavers removed automatically.",
+              "detail": "Launchway is a complete identity service for its own world and connects to the directory an organization already has; it does not become a general-purpose directory server. Today one single sign-on provider works (see Sign-in and access).",
+              "needs": "Custom roles and groups of people."
             },
             {
               "status": "in-progress",
@@ -5612,7 +5641,7 @@
               "title": "The audit log at every level",
               "value": "An owner reads the audit log of their own level and below, without being an administrator of the Organization.",
               "detail": "Sign-ins, tokens, monitoring queries and vendor actions need a second, higher permission.",
-              "needs": "Directory groups and custom roles",
+              "needs": "Custom roles and groups of people",
               "area": "policy-and-governance"
             },
             {
@@ -5626,7 +5655,7 @@
               "status": "planned",
               "title": "Read-only access for auditors, granted for a time",
               "value": "A viewer with the evidence permission reads and exports evidence for a scope until the grant ends.",
-              "detail": "No new role; every page opened and every export is in the audit log of the scope.",
+              "detail": "The Auditor is one of the seven built-in roles; every page opened and every export is in the audit log of the scope.",
               "needs": "The audit log at every level",
               "area": "policy-and-governance"
             },
@@ -7326,7 +7355,7 @@
               "status": "planned",
               "title": "Secret release rules by branch and kind of Flight",
               "value": "A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner.",
-              "detail": "A condition in the one expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.",
+              "detail": "A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.",
               "needs": "Secrets that stay with runners",
               "area": "security-trust"
             }
@@ -7567,7 +7596,7 @@
               "status": "planned",
               "title": "Quality gates as policies",
               "value": "No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers.",
-              "detail": "Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under keeps working.",
+              "detail": "Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under stays a check of that step.",
               "needs": "Policy gates; Exceptions with an owner and an expiry",
               "area": "quality-and-reports"
             },
@@ -8008,7 +8037,7 @@
               "title": "Cloud development environments",
               "value": "Ready-made environments to work on a Repository from a browser.",
               "detail": "Reuses preview environments.",
-              "needs": "Preview environments."
+              "needs": "Preview environments for pull requests."
             },
             {
               "status": "planned",
@@ -8073,7 +8102,7 @@
     },
     {
       "title": "Security first",
-      "value": "Everything Launchway holds is encrypted at rest, every part runs with least privilege, and the secure choice is the default."
+      "value": "Secrets are encrypted at all times except the moment of use, every part runs with least privilege, and the secure choice is the default."
     },
     {
       "title": "Help, never enforce or overwrite",
@@ -8092,8 +8121,8 @@
       "value": "Each capability has a built-in default and a popular backend you can use instead, so an installation needs the fewest tools."
     },
     {
-      "title": "The hosted service holds nothing sensitive",
-      "value": "Your network and your secrets stay with you, seen only through a small program that runs on your side."
+      "title": "Secrets are encrypted, and held where you choose",
+      "value": "In every setup secrets are encrypted at all times except the moment of use. Fully hosted, they are held on the platform, sealed with the Organization’s own key; with your own Runners you may keep every secret in your own cloud or on your own premises, and the hosted service then never holds the values; self-hosted keeps everything on your side."
     },
     {
       "title": "Accessible to everyone",
@@ -8116,8 +8145,8 @@
       "value": "Build order, release order and branching patterns are worked out from your code, shown with their reasons, and open to correction."
     },
     {
-      "title": "One expression language, written one way",
-      "value": "Decisions and values in a pipeline use one existing, documented open-source expression language, always written inside ${{ }} and never inside script text. A field that is only an expression keeps the expression's type, and every expression is type-checked before a Flight starts. Today's structured references and closed when tests keep working."
+      "title": "Two expression languages, each with its place",
+      "value": "A decision (yes or no) is written in one small open-source expression language and a value is made in another. Each field takes exactly one of them, the field decides which and never the person writing it, and a field given the wrong one is refused when it is saved, with a message that names the right one. Neither can loop or change anything. Where each is used is written down in the expressions reference."
     },
     {
       "title": "Logic is tested code; YAML holds only glue",
@@ -8168,43 +8197,43 @@
   },
   "buildQueue": [
     {
-      "title": "The wall between Organizations, then sign-up",
-      "value": "Several Organizations on one installation, isolated and proven by tests, then sign-up with the least setup.",
+      "title": "Finishing isolation between Organizations",
+      "value": "Every table and route scoped and proven by tests, so several Organizations can share one installation without seeing each other.",
       "area": "hosted-service"
     },
     {
-      "title": "The upgrade gate and network detection",
-      "value": "Upgrades that cannot half-apply, chart values that stay compatible, and detection of network problems before they bite.",
-      "area": "installing"
+      "title": "Walking every page of the interface",
+      "value": "Each page reviewed against the guided design, so what you see is consistent, plain and complete.",
+      "area": "guided-interface"
     },
     {
-      "title": "Works alongside a hosted code host",
-      "value": "Connect repositories without moving them, run pipelines on your own machines and report back to the pull request there.",
-      "area": "git-hosting"
+      "title": "Hardening what is built",
+      "value": "Checks in the pipeline, availability, backups and access control, so what exists is dependable before more is added.",
+      "area": "security-trust"
     },
     {
-      "title": "Delivery by choice",
-      "value": "GitOps controller, direct chart installs or plain manifests, and previews for every pull request.",
-      "area": "delivery"
+      "title": "Connections, secrets and identity",
+      "value": "One model for every outside system, a built-in secret store, short-lived identity for Flights, and access control with custom roles and groups.",
+      "area": "platform-services"
     },
     {
-      "title": "Artifacts as one area",
-      "value": "Everything stored in one place, with scans and a proxy cache.",
+      "title": "Sites and the ways to run",
+      "value": "Dedicated hosting, hybrid with your own Runners, air-gapped installs and guided moves between the five ways to run.",
+      "area": "hosted-service"
+    },
+    {
+      "title": "Publishing, promotion and Artifacts",
+      "value": "One build published to many places, promotion to protected Environments through a pull request and a change record, and one catalog of everything stored or reached.",
       "area": "registry"
     },
     {
-      "title": "Editor plug-ins and one-step setup for agent tools",
-      "value": "Launchway where developers already work.",
-      "area": "developer-experience"
+      "title": "Launches, Projects and dashboards",
+      "value": "Launches organized by Project and application, controlled terminal access, Projects as business application records, and one dashboard of widgets at every level.",
+      "area": "delivery"
     },
     {
-      "title": "Agents that deliver, natively",
-      "value": "A sandboxed agent machine and the model gateway.",
-      "area": "ai"
-    },
-    {
-      "title": "Windows and macOS runners",
-      "value": "A first basic version, then signing and store upload.",
+      "title": "A cleaner pipeline syntax",
+      "value": "One meaning per key, outcome tests per step, triggers from another pipeline written in the file, and local templates.",
       "area": "pipelines"
     }
   ],

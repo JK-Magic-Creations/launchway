@@ -206,7 +206,7 @@ Every dependency has a built-in default and a popular external option, with the 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner. A condition in the one expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.
+A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner. A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.
 
 **Depends on:** Secrets that stay with runners
 
@@ -480,7 +480,7 @@ Evaluation reports of AI features are read like test results, shown in the test 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers. Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under keeps working.
+No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers. Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under stays a check of that step.
 
 **Depends on:** Policy gates; Exceptions with an owner and an expiry
 
