@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Developer experience · <a href="../roadmap-list.html">as a list</a></p>
 
-Push code, and Launchway does the rest. **Status:** planned, in [Milestone 3](milestone-3.md) and [Milestone 2](milestone-2.md); waiting reasons are in progress.
+Push code, and Launchway does the rest. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 42 capabilities that name this page, 11 are available, 2 in progress and 29 planned. <!-- /roadmap-status --> **In short:** change records and Freezes are available today (see [changes](../guide/changes.md)) and waiting reasons are in progress; the rest is planned in [Milestone 3](milestone-3.md) and [Milestone 2](milestone-2.md).
 
 ## The golden path
 

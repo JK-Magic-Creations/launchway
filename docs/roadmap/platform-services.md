@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Platform services · <a href="../roadmap-list.html">as a list</a></p>
 
-Four things that sit next to your pipelines, built in and optional. **Status:** planned, in [Milestone 3](milestone-3.md). What you install is Launchway, and PostgreSQL for production.
+Four things that sit next to your pipelines, built in and optional. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 17 capabilities that name this page, 2 are available, 2 in progress and 13 planned. <!-- /roadmap-status --> **In short:** feature toggles and application configuration are available today; object storage, a managed cache and backing services are planned in [Milestone 3](milestone-3.md). What you install is Launchway, and PostgreSQL for production.
 
 ## Four services, each swappable
 

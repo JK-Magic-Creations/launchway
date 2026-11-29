@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Triggers · <a href="../roadmap-list.html">as a list</a></p>
 
-Something happens; Launchway decides in the open whether it starts a Flight (run), which pipeline at which commit and with which values, and writes down why, every time. **Status:** pushes, pull requests, tags, path filters, schedules, webhooks, event sources and triggers on the results of other pipelines are **available today** (see [triggers](../guide/triggers.md) and [result triggers](../guide/result-triggers.md)); one filter language, trying a trigger before it fires and the full record of every decision are planned in [Milestone 2](milestone-2.md).
+Something happens; Launchway decides in the open whether it starts a Flight (run), which pipeline at which commit and with which values, and writes down why, every time. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 9 capabilities that name this page, 0 are available, 0 in progress and 9 planned. <!-- /roadmap-status --> **In short:** pushes, pull requests, tags, path filters, schedules, webhooks, event sources and triggers on the results of other pipelines are **available today** (see [triggers](../guide/triggers.md) and [result triggers](../guide/result-triggers.md)); one filter language, trying a trigger before it fires and the full record of every decision are planned in [Milestone 2](milestone-2.md).
 
 ## From "something happened" to "a Flight started" {#from-something-happened-to-a-sortie-started}
 

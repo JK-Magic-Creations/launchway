@@ -7,8 +7,8 @@
 //
 // Writes docs/public/roadmap.html (self-contained, readable without JavaScript),
 // docs/roadmap-list.md (the same items as Markdown) and one detail page per milestone,
-// docs/roadmap/milestone-N.md and docs/roadmap/beyond.md. With --check, writes nothing and exits 1 if
-// either file is out of date. The build refuses data that has unknown fields, a bad status, a
+// docs/roadmap/milestone-N.md and docs/roadmap/beyond.md, and the generated status line of every area page
+// (between <!-- roadmap-status --> markers). With --check, writes nothing and exits 1 if any of them is out of date. The build refuses data that has unknown fields, a bad status, a
 // link to a page that does not exist, or text on the DENY list.
 // Usage: node scripts/docs/build-roadmap.mjs [--check] [repo-root]
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -484,7 +484,27 @@ ${nav}
 }
 for (const [a] of AREAS) if (!existsSync(p(`docs/roadmap/${a}.md`))) fail(`the capability page docs/roadmap/${a}.md does not exist`)
 
-const outputs = [['docs/public/roadmap.html', html], ['docs/roadmap-list.md', md], ...src.milestones.map((m, n) => [`docs/roadmap/${pageName(m)}.md`, milestonePage(m, n)])]
+// The status line of each hand-written area page is generated here, between two markers, from the items
+// of the roadmap data that name the page, so that it cannot drift from the data. The prose around it is
+// written by hand; the date is the data's own date.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const [uy, um, ud] = src.updated.split('-').map(Number)
+const prettyDate = `${ud} ${MONTHS[um - 1]} ${uy}`
+const areaStatus = (a) => {
+  const list = allMilestoneItems.filter((i) => i.area === a)
+  if (!list.length) return `**Status.** As of ${prettyDate}. This page describes an order, not a schedule.`
+  const c = count(list)
+  return `**Status.** As of ${prettyDate}, of the ${list.length} capabilities that name this page, ${c.available} ${c.available === 1 ? 'is' : 'are'} available, ${c['in-progress']} in progress and ${c.planned} planned.`
+}
+const START = '<!-- roadmap-status -->', END = '<!-- /roadmap-status -->'
+const areaPage = (a) => {
+  const f = `docs/roadmap/${a}.md`
+  const cur = readFileSync(p(f), 'utf8')
+  const i = cur.indexOf(START), k = cur.indexOf(END)
+  if (i < 0 || k < i) fail(`${f} has no ${START} ... ${END} for its generated status line`)
+  return [f, cur.slice(0, i + START.length) + ' ' + areaStatus(a) + ' ' + cur.slice(k)]
+}
+const outputs = [['docs/public/roadmap.html', html], ['docs/roadmap-list.md', md], ...src.milestones.map((m, n) => [`docs/roadmap/${pageName(m)}.md`, milestonePage(m, n)]), ...AREAS.map(([a]) => areaPage(a))]
 for (const [f, content] of outputs.slice(1)) for (const d of DENY) if (d.test(content)) fail(`${f} matches ${d}, which must not be published`)
 let stale = 0
 for (const [f, content] of outputs) {
