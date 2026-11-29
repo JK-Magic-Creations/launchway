@@ -123,7 +123,7 @@ func (e *Engine) beginCache(ctx context.Context, sc istore.Scope, leaseID string
 	}
 	var out *BegunCache
 	won := false
-	err = e.artifactTx(func(tx *txx, now int64) error {
+	err = e.artifactTxFor(sc, func(tx *txx, now int64) error {
 		out, won = nil, false
 		if err := leaseHeld(tx, leaseID); err != nil {
 			return err

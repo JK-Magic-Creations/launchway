@@ -59,7 +59,7 @@ func (e *Engine) endCacheByID(id, by, note string) error {
 	if err != nil {
 		return err
 	}
-	return e.artifactTx(func(tx *txx, now int64) error {
+	return e.artifactTxFor(sc, func(tx *txx, now int64) error {
 		ct, err := e.cachesIn(tx, sc)
 		if err != nil {
 			return err
@@ -265,7 +265,7 @@ func (e *Engine) DeleteCachesOf(sc store.Scope, project, id, name, actor string)
 	}
 	out := &CachesDeleted{}
 	for _, r := range victims {
-		err := e.artifactTx(func(tx *txx, now int64) error {
+		err := e.artifactTxFor(sc, func(tx *txx, now int64) error {
 			ct, err := e.cachesIn(tx, sc)
 			if err != nil {
 				return err
