@@ -9,7 +9,7 @@ package pipeline
 // more than the rule alone would, never less.
 //
 // A step that runs brings every step it needs, however far back, so that a step that runs is never "not run because a
-// step it needs was skipped". A step with no path rule counts as running when any step it needs runs.
+// step it needs was skipped". A step with no path rule counts as running whenever its own conditions allow it.
 
 import (
 	"crypto/sha256"
@@ -220,47 +220,17 @@ func BuildPathPlan(in PlanInput) *PathPlan {
 	return plan
 }
 
-// mayRunSet is the steps that may run. A step with a path rule runs by the plan's decision. A step with no rule runs
-// whenever its own conditions allow it and it has no needs or at least one need may run: it then brings every need
-// (Close), so it is never "not run because a need was skipped" while another need runs. A step all of whose needs are
-// skipped is blocked, as before: nothing it depends on has changed. A cycle (which Bind refuses) counts as not running.
+// mayRunSet is the steps that may run. A step with a path rule runs by the plan's decision. A step with no rule has no
+// record that it already passed, so it may run whenever its own conditions allow it, whatever its needs did, and it then
+// brings every need (Close): a rule-less deploy after a docs-only push still deploys the code its need built.
 func mayRunSet(steps []*Step, ctx Context, plan *PathPlan) map[string]bool {
-	byID := make(map[string]*Step, len(steps))
-	for _, s := range steps {
-		byID[s.ID] = s
-	}
-	const inProgress, yes, no = 1, 2, 3
-	state := map[string]int{}
-	var walk func(s *Step) bool
-	walk = func(s *Step) bool {
-		switch state[s.ID] {
-		case inProgress, no:
-			return false
-		case yes:
-			return true
-		}
-		state[s.ID] = inProgress
-		ok := true
-		if sp, ruled := plan.Steps[s.ID]; ruled {
-			ok = sp.Runs
-		} else if len(s.Needs) > 0 {
-			ok = false
-			for _, n := range s.Needs {
-				if d := byID[n]; d != nil && walk(d) {
-					ok = true
-				}
-			}
-		}
-		ok = ok && MayRun(s, ctx, true)
-		state[s.ID] = no
-		if ok {
-			state[s.ID] = yes
-		}
-		return ok
-	}
 	may := map[string]bool{}
 	for _, s := range steps {
-		if walk(s) {
+		pathRuns := true
+		if sp, ruled := plan.Steps[s.ID]; ruled {
+			pathRuns = sp.Runs
+		}
+		if MayRun(s, ctx, pathRuns) {
 			may[s.ID] = true
 		}
 	}
@@ -288,10 +258,6 @@ func MayRun(s *Step, ctx Context, pathRuns bool) bool {
 		c.Output, c.Equals = "", nil
 	}
 	ctx.Changed = nil
-	if ctx.Event == EventDraft {
-		// With Changed cleared, Match would no longer treat a rule that only watches paths as free of the draft guard.
-		return false
-	}
 	return c.Match(ctx)
 }
 

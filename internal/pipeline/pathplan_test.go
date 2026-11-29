@@ -31,12 +31,11 @@ const (
 	headSHA = "8ddf9b9a000000000000000000000000000000aa"
 )
 
-// chain is U (src) <- D (src, deploy) <- A (no rule), as in a build, a deploy and an approval.
+// chain is U (src) <- D (src, deploy): a build and the deploy that needs it, each with its own path rule.
 func chain() *Pipeline {
 	return &Pipeline{Name: "p", Steps: []*Step{
 		{ID: "U", Image: "i", Run: "test", When: &Condition{Changed: []string{"src/**"}}},
 		{ID: "D", Image: "i", Run: "deploy", Needs: []string{"U"}, When: &Condition{Changed: []string{"src/**", "deploy/**"}}},
-		{ID: "A", Image: "i", Run: "approve", Needs: []string{"D"}},
 	}}
 }
 
@@ -514,12 +513,12 @@ func TestPathPlanStepWithoutRuleBringsEveryNeed(t *testing.T) {
 	}
 }
 
-// When everything X needs is skipped, nothing it depends on changed and X stays blocked as before.
-func TestPathPlanStepWithoutRuleStaysSkippedWhenAllNeedsAre(t *testing.T) {
+// Even when everything X needs is skipped, X has no record that it passed, so it runs and brings them all.
+func TestPathPlanStepWithoutRuleRunsEvenWhenAllNeedsAreSkipped(t *testing.T) {
 	p := xPipeline()
 	lk := &fakeLookup{sets: map[string]*ChangeSet{baseSHA + ".." + headSHA: files("docs/a.md")}}
 	pl := buildPlan(p, &PathBase{Commit: baseSHA}, recordsFor(p, nil), lk)
-	if pl.Steps["R1"].Runs || pl.Steps["R2"].Runs {
+	if !pl.Steps["R1"].Runs || !pl.Steps["R2"].Runs {
 		t.Fatalf("plan: %+v", pl.Steps)
 	}
 }
@@ -587,5 +586,33 @@ func TestPathPlanInputsReachTheFingerprint(t *testing.T) {
 	in.Ctx.Inputs = map[string]string{"env": "b"}
 	if !BuildPathPlan(in).Steps["U"].Runs {
 		t.Fatal("other inputs: U should run")
+	}
+}
+
+// A rule-less deploy needs a build with a path rule. Flight 1: the build passed and the deploy failed. Flight 2 is a
+// docs-only push: the build has nothing new to run, but the deploy has no record that it ever passed, so it runs and
+// brings the build, and the built code is deployed.
+func TestPathPlanRuleLessDeployAfterFailedDeployRunsAndBringsBuild(t *testing.T) {
+	p := &Pipeline{Steps: []*Step{
+		{ID: "build", Image: "i", Run: "build", When: &Condition{Changed: []string{"src/**"}}},
+		{ID: "deploy", Image: "i", Run: "deploy", Needs: []string{"build"}},
+	}}
+	lk := &fakeLookup{sets: map[string]*ChangeSet{baseSHA + ".." + headSHA: files("docs/a.md")}}
+	pl := buildPlan(p, &PathBase{Commit: baseSHA}, recordsFor(p, nil), lk)
+	if !pl.Steps["build"].Runs {
+		t.Fatalf("the build was skipped, so the deploy would be blocked: %+v", pl.Steps)
+	}
+	if got := pl.RunReason("build"); got != "needed by deploy" {
+		t.Fatalf("reason %q", got)
+	}
+}
+
+// A path rule on the leaf is what lets a docs-only push skip it all.
+func TestPathPlanDocsOnlyPushSkipsRuledSteps(t *testing.T) {
+	p := chain()
+	lk := &fakeLookup{sets: map[string]*ChangeSet{baseSHA + ".." + headSHA: files("docs/a.md")}}
+	pl := buildPlan(p, &PathBase{Commit: baseSHA}, recordsFor(p, nil), lk)
+	if pl.Steps["U"].Runs || pl.Steps["D"].Runs {
+		t.Fatalf("plan: %+v", pl.Steps)
 	}
 }
