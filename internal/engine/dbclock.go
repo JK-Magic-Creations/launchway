@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync/atomic"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Leases are judged on the database's time. Servers sharing a PostgreSQL
@@ -84,6 +86,16 @@ func (e *Engine) markAlive() {
 }
 
 func (e *Engine) markAliveTx() error {
+	// After the database was unreachable for a while the runners of every Organization are revived; the Organizations are
+	// listed before the transaction begins.
+	var bases []store.Scope
+	revive := false
+	if last := e.db.clk.lastGood.Load(); last != 0 && e.db.clk.realNow().Sub(time.Unix(0, last)) > e.ttl/2 {
+		revive = true
+		if err := e.eachBase(context.Background(), func(sc store.Scope) error { bases = append(bases, sc); return nil }); err != nil {
+			return err
+		}
+	}
 	tx, err := e.db.Begin()
 	if err != nil {
 		return err
@@ -91,15 +103,20 @@ func (e *Engine) markAliveTx() error {
 	defer func() { _ = tx.Rollback() }()
 	now := e.now()
 	clk := e.db.clk
-	if last := clk.lastGood.Load(); last != 0 && clk.realNow().Sub(time.Unix(0, last)) > e.ttl/2 {
+	if revive {
 		until := now.Add(e.ttl).UnixMilli()
 		res, err := tx.Exec(`UPDATE leases SET expires_at = ? WHERE expires_at < ?`, until, until)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE runners SET last_seen = ? WHERE last_seen < ? AND last_seen > ?`,
-			now.UnixMilli(), now.UnixMilli(), now.Add(-3*e.runnerTimeout).UnixMilli()); err != nil {
-			return err
+		for _, sc := range bases {
+			t, err := e.wall.roster.In(txConn{tx}, sc)
+			if err != nil {
+				return err
+			}
+			if err := t.Revive(now.UnixMilli(), now.Add(-3*e.runnerTimeout).UnixMilli()); err != nil {
+				return err
+			}
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			e.log.Warn("the database was not available to this server; running steps keep their leases for a fresh TTL", "leases", n)

@@ -1,11 +1,11 @@
 package engine
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ---- the policy ----
@@ -89,33 +89,30 @@ func CheckCachePolicy(p CachePolicy) error {
 	return nil
 }
 
-func (e *Engine) readCacheLimits(q querier, project string) (cacheLimits, error) {
+// readCacheLimits reads the policy that applies to a project of the Organization: its own, or the Organization's default
+// (the row of the project ""), or the built-in one.
+func (e *Engine) readCacheLimits(ct *store.CacheTx, project string) (cacheLimits, error) {
 	for _, row := range []struct{ project, source string }{{project, "project"}, {"", "installation"}} {
 		if row.project == "" && row.source == "project" {
 			continue
 		}
 		var l cacheLimits
-		var enabled int
-		var idleDays, ageDays int
 		// max_age_days is schema 35's; against an older database the column
 		// is not there (and a failed statement would abort a PostgreSQL
 		// transaction).
-		ageCol := "0"
-		if e.knows(schemaCacheTrust) {
-			ageCol = "max_age_days"
-		}
-		err := q.QueryRow(`SELECT enabled, max_project_bytes, max_entry_bytes, idle_days, `+ageCol+`, updated_at, updated_by FROM cache_policy WHERE project = ?`,
-			row.project).Scan(&enabled, &l.maxProject, &l.maxEntry, &idleDays, &ageDays, &l.updatedAt, &l.updatedBy)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
+		p, ok, err := ct.ReadPolicy(row.project, e.knows(schemaCacheTrust))
 		if err != nil {
 			return l, err
 		}
+		if !ok {
+			continue
+		}
+		l.maxProject, l.maxEntry, l.updatedAt, l.updatedBy = p.MaxProject, p.MaxEntry, p.UpdatedAt, p.UpdatedBy
+		ageDays := p.MaxAgeDays
 		if ageDays == 0 {
 			ageDays = defaultCachePolicy.MaxAgeDays // a policy written before max age existed
 		}
-		l.enabled, l.idle, l.maxAge, l.source = enabled != 0, time.Duration(idleDays)*24*time.Hour, time.Duration(ageDays)*24*time.Hour, row.source
+		l.enabled, l.idle, l.maxAge, l.source = p.Enabled, time.Duration(p.IdleDays)*24*time.Hour, time.Duration(ageDays)*24*time.Hour, row.source
 		if row.source == "project" {
 			l.project = project
 		}
@@ -126,28 +123,51 @@ func (e *Engine) readCacheLimits(q querier, project string) (cacheLimits, error)
 	return l, nil
 }
 
-// CachePolicyFor returns the policy that applies to a project: its own, or
-// the installation's.
+// cacheLimitsOf reads a project's policy on a transaction of the store's own.
+func (e *Engine) cacheLimitsOf(sc store.Scope, project string) (l cacheLimits, err error) {
+	err = e.cacheDo(sc, false, func(ct *store.CacheTx) error {
+		l, err = e.readCacheLimits(ct, project)
+		return err
+	})
+	return l, err
+}
+
+// CachePolicyFor returns the policy that applies to a project of the Organization: its own, or the Organization's.
 func (e *Engine) CachePolicyFor(project string) (CachePolicyView, error) {
+	return e.CachePolicyForOf(e.scope0(), project)
+}
+
+// CachePolicyForOf is CachePolicyFor for one Organization.
+func (e *Engine) CachePolicyForOf(sc store.Scope, project string) (CachePolicyView, error) {
 	if !e.knows(schemaCache) {
 		return CachePolicyView{}, fmt.Errorf("%w: this server does not know build caches (schema %d)", ErrConflict, schemaCache)
 	}
-	l, err := e.readCacheLimits(e.db, project)
+	l, err := e.cacheLimitsOf(sc, project)
 	return l.view(), err
 }
 
-// CachePolicyInstallation returns the installation's policy.
+// CachePolicyInstallation returns the Organization's default policy.
 func (e *Engine) CachePolicyInstallation() (CachePolicyView, error) {
+	return e.CachePolicyInstallationOf(e.scope0())
+}
+
+// CachePolicyInstallationOf is CachePolicyInstallation for one Organization.
+func (e *Engine) CachePolicyInstallationOf(sc store.Scope) (CachePolicyView, error) {
 	if !e.knows(schemaCache) {
 		return CachePolicyView{}, fmt.Errorf("%w: this server does not know build caches (schema %d)", ErrConflict, schemaCache)
 	}
-	l, err := e.readCacheLimits(e.db, "")
+	l, err := e.cacheLimitsOf(sc, "")
 	return l.view(), err
 }
 
-// SetCachePolicy replaces the installation's policy (project empty) or a
-// project's override. It returns the policy that applied before and after.
+// SetCachePolicy replaces the Organization's default policy (project empty) or a project's override. It returns the
+// policy that applied before and after.
 func (e *Engine) SetCachePolicy(project string, p CachePolicy, actor string) (before, after CachePolicyView, err error) {
+	return e.SetCachePolicyOf(e.scope0(), project, p, actor)
+}
+
+// SetCachePolicyOf is SetCachePolicy for one Organization.
+func (e *Engine) SetCachePolicyOf(sc store.Scope, project string, p CachePolicy, actor string) (before, after CachePolicyView, err error) {
 	if !e.knows(schemaCache) {
 		return before, after, fmt.Errorf("%w: this server does not know build caches (schema %d)", ErrConflict, schemaCache)
 	}
@@ -155,45 +175,46 @@ func (e *Engine) SetCachePolicy(project string, p CachePolicy, actor string) (be
 		return before, after, err
 	}
 	l := limitsOf(p)
-	err = e.runWrite(func(tx *txx) error {
-		b, err := e.readCacheLimits(tx, project)
+	err = e.cacheDo(sc, true, func(ct *store.CacheTx) error {
+		b, err := e.readCacheLimits(ct, project)
 		if err != nil {
 			return err
 		}
 		before = b.view()
-		now := e.now().UnixMilli()
-		if _, err := tx.Exec(`INSERT INTO cache_policy(project, enabled, max_project_bytes, max_entry_bytes, idle_days, max_age_days, updated_at, updated_by)
-			VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project) DO UPDATE SET enabled = excluded.enabled, max_project_bytes = excluded.max_project_bytes,
-			max_entry_bytes = excluded.max_entry_bytes, idle_days = excluded.idle_days, max_age_days = excluded.max_age_days, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-			project, boolInt(l.enabled), l.maxProject, l.maxEntry, p.IdleDays, int(l.maxAge/(24*time.Hour)), now, actor); err != nil {
+		if err := ct.SetPolicy(project, store.CachePolicyRow{Enabled: l.enabled, MaxProject: l.maxProject, MaxEntry: l.maxEntry, IdleDays: p.IdleDays,
+			MaxAgeDays: int(l.maxAge / (24 * time.Hour)), UpdatedAt: e.now().UnixMilli(), UpdatedBy: actor}); err != nil {
 			return err
 		}
-		a, err := e.readCacheLimits(tx, project)
+		a, err := e.readCacheLimits(ct, project)
 		after = a.view()
 		return err
 	})
 	return before, after, err
 }
 
-// ClearCachePolicy removes a project's override, so the installation's
-// policy applies to it again.
+// ClearCachePolicy removes a project's override, so the Organization's default policy applies to it again.
 func (e *Engine) ClearCachePolicy(project, actor string) (before, after CachePolicyView, err error) {
+	return e.ClearCachePolicyOf(e.scope0(), project, actor)
+}
+
+// ClearCachePolicyOf is ClearCachePolicy for one Organization.
+func (e *Engine) ClearCachePolicyOf(sc store.Scope, project, actor string) (before, after CachePolicyView, err error) {
 	if !e.knows(schemaCache) {
 		return before, after, fmt.Errorf("%w: this server does not know build caches (schema %d)", ErrConflict, schemaCache)
 	}
 	if project == "" {
 		return before, after, fmt.Errorf("%w: the installation's policy cannot be removed, only changed", ErrInvalid)
 	}
-	err = e.runWrite(func(tx *txx) error {
-		b, err := e.readCacheLimits(tx, project)
+	err = e.cacheDo(sc, true, func(ct *store.CacheTx) error {
+		b, err := e.readCacheLimits(ct, project)
 		if err != nil {
 			return err
 		}
 		before = b.view()
-		if _, err := tx.Exec(`DELETE FROM cache_policy WHERE project = ?`, project); err != nil {
+		if err := ct.ClearPolicy(project); err != nil {
 			return err
 		}
-		a, err := e.readCacheLimits(tx, project)
+		a, err := e.readCacheLimits(ct, project)
 		after = a.view()
 		return err
 	})

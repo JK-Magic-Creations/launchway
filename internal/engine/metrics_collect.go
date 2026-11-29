@@ -48,13 +48,13 @@ func (e *Engine) collectMetrics() {
 		fillQueue(q)
 	}
 	metrics.StationsOnline.Reset()
-	if rows, err := store.StationsByPool(e.db, now-RunnerOffline.Milliseconds()); err == nil {
+	if rows, err := store.StationsByPool(e.rosterQ(), e.scope0(), now-RunnerOffline.Milliseconds()); err == nil {
 		for _, r := range rows {
 			metrics.StationsOnline.Set(float64(r.N), r.Pool)
 		}
 	}
 	metrics.LeasesActive.Reset()
-	if rows, err := store.LeasesByPool(e.db); err == nil {
+	if rows, err := store.LeasesByPool(e.rosterQ(), e.scope0()); err == nil {
 		for _, r := range rows {
 			metrics.LeasesActive.Set(float64(r.N), r.Pool)
 		}

@@ -35,14 +35,14 @@ func QueuedStepsAll(q Queryer) ([]PoolCount, error) {
 }
 
 // StationsByPool counts the Stations seen since the given time (Unix milliseconds), by pool.
-func StationsByPool(q Queryer, sinceMS int64) ([]PoolCount, error) {
-	return poolCounts(q, `SELECT COALESCE(NULLIF(pool, ''), 'default'), COUNT(*), 0 FROM runners WHERE last_seen >= ? GROUP BY 1`, sinceMS)
+func StationsByPool(q Queryer, sc Scope, sinceMS int64) ([]PoolCount, error) {
+	return poolCounts(q, `SELECT COALESCE(NULLIF(pool, ''), 'default'), COUNT(*), 0 FROM runners WHERE base_id = ? AND last_seen >= ? GROUP BY 1`, string(sc.id), sinceMS)
 }
 
 // LeasesByPool counts the step leases held, by the pool of the Station holding them.
-func LeasesByPool(q Queryer) ([]PoolCount, error) {
+func LeasesByPool(q Queryer, sc Scope) ([]PoolCount, error) {
 	return poolCounts(q, `SELECT COALESCE(NULLIF(ru.pool, ''), 'default'), COUNT(*), 0
-		FROM leases l LEFT JOIN runners ru ON ru.id = l.runner GROUP BY 1`)
+		FROM leases l LEFT JOIN runners ru ON ru.id = l.runner AND ru.base_id = ? GROUP BY 1`, string(sc.id))
 }
 
 // ApprovalsWaiting counts approvals waiting for a decision and the time (Unix milliseconds) the oldest began waiting.
@@ -62,9 +62,9 @@ func ApprovalsWaiting(q Queryer) (n, oldestMS int64, err error) {
 
 // BusyStationsByPool counts the Stations that hold at least one step lease, by pool. A Station that
 // holds several leases is counted once.
-func BusyStationsByPool(q Queryer) ([]PoolCount, error) {
+func BusyStationsByPool(q Queryer, sc Scope) ([]PoolCount, error) {
 	return poolCounts(q, `SELECT COALESCE(NULLIF(ru.pool, ''), 'default'), COUNT(DISTINCT l.runner), 0
-		FROM leases l JOIN runners ru ON ru.id = l.runner GROUP BY 1`)
+		FROM leases l JOIN runners ru ON ru.id = l.runner AND ru.base_id = ? GROUP BY 1`, string(sc.id))
 }
 
 // QueuedCombo is a group of steps waiting for a new Station: the same Flight, the same event that
@@ -89,12 +89,12 @@ type QueuedFilter struct {
 }
 
 // QueuedCombos counts the build steps waiting for a Station by Flight, event and pool asked for.
-func QueuedCombos(q Queryer, f QueuedFilter) ([]QueuedCombo, error) {
+func QueuedCombos(q Queryer, sc Scope, f QueuedFilter) ([]QueuedCombo, error) {
 	pool := `runs.runner_pool`
 	if f.StepPools {
 		pool = `CASE WHEN s.own_workspace = 1 THEN s.runner_pool ELSE runs.runner_pool END`
 	}
-	where, args := ``, []any{}
+	where, args := ``, []any{string(sc.id)}
 	if f.DueBy != 0 {
 		where += ` AND s.not_before <= ?`
 		args = append(args, f.DueBy)
@@ -104,7 +104,7 @@ func QueuedCombos(q Queryer, f QueuedFilter) ([]QueuedCombo, error) {
 		args = append(args, f.HeldSince)
 	}
 	rows, err := q.Query(`SELECT runs.project, runs.event, `+pool+`, COUNT(*), COALESCE(MIN(s.queued_at), 0) FROM steps s
-		JOIN runs ON runs.id = s.run_id LEFT JOIN runners o ON o.id = runs.runner
+		JOIN runs ON runs.id = s.run_id LEFT JOIN runners o ON o.id = runs.runner AND o.base_id = ?
 		WHERE s.status = 'queued' AND s.target = ''`+where+` GROUP BY 1, 2, 3`, args...)
 	if err != nil {
 		return nil, err

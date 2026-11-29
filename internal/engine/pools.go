@@ -316,18 +316,14 @@ func (e *Engine) poolHint(st *RunState, steps []StepView) (string, error) {
 		}
 	}
 	// The runners seen lately, and why each may not take it.
-	rows, err := e.db.Query(`SELECT id, name, pool, kind, auth, labels, accept FROM runners WHERE last_seen >= ?`, e.now().Add(-RunnerOffline).UnixMilli())
+	live, err := e.wall.roster.Live(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
 	reasons := map[string]int{}
 	seen := 0
-	for rows.Next() {
-		var id, name, pool, kind, auth, labels, acc string
-		if err := rows.Scan(&id, &name, &pool, &kind, &auth, &labels, &acc); err != nil {
-			return "", err
-		}
+	for _, x := range live {
+		id, pool, kind, auth, labels, acc := x.ID, x.Pool, x.Kind, x.Auth, x.Labels, x.Accept
 		if kind == PoolDeploy || (kind == "" && pool != "") {
 			continue // a deploy runner
 		}
@@ -338,9 +334,6 @@ func (e *Engine) poolHint(st *RunState, steps []StepView) (string, error) {
 			return "", nil
 		}
 		reasons[why]++
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
 	}
 	want := "a runner"
 	if sel != nil && sel.Pool != "" {

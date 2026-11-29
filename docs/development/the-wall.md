@@ -14,8 +14,8 @@ core (connections, repositories, events, delivery keys, the hooks on outside hos
 keys), stage 3 has since moved the rules of a repository (protected branches and their merge rules, pipeline writers,
 protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings) and the rest of the Git hosting
 (mirrors, the storage ledger of a repository's refs and packs, imported issues, languages, contributors and an owner's
-fork switch), which completes stage 3, and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
-Organization's limits; the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
+fork switch), which completes stage 3, and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions), an
+Organization's limits, the Runners' roster and the build caches (their usage and policy too); the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
 `/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
 answer not-found for any Organization but the server's own. The server still refuses to start with
 `multi_base: true`, until every route is scoped.
@@ -109,7 +109,7 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks, pull requests, mirrors and storage ledger too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 89 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables and the Runner identity tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 90 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables, the Runner identity tables, the Runners' roster and the cache tables, are rebuilt in the same step).
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
@@ -179,6 +179,26 @@ the share of the Runners, a ceiling on its running steps and one on its reposito
 now); `store.FairShare` divides places by weight, never gives an Organization more than it wants or than its ceiling, and
 leaves nothing idle while another waits.
 
+The roster (`runners`: which runners were seen lately and what they say they are and accept) is the same Organization's
+own. A runner is listed to, counted by, forgotten by and told why a step waits by its own Organization only, and the
+sweeps that forget the long-gone and revive the roster after a database outage walk every Organization (`ForEachBase`).
+What is still shared is only what joins the roster to the Flight engine: the lease queries read a runner by its id beside
+the leases and runs, which are the default Organization's until stage S2, and keep the SQL they had.
+
+## Build caches {#caches}
+
+An entry (`caches`), what a project of the Organization has charged against its quota (`cache_usage`) and the policy
+(`cache_policy`, whose row for the project `""` is the Organization's own default) belong to the Organization whose Flight
+saved them. Two Organizations can have a project of one name, an entry of one key, even an entry of one ID: each lookup,
+charge, eviction, expiry, trim and removal names its Organization, so an entry of another Organization is not found (the
+answer is the one a missing entry gets), is not charged to the same-named project, and is never ended by this Organization's
+pruner. The pruner walks every Organization; the bytes of an Organization other than the default one are under
+`bases/<id>/caches/` in the blob store (the default Organization's stay under `caches/`, where they always were, so nothing
+is copied). A cache entry is saved and charged in the same transaction that checks the lease of its step, so until the Flight
+engine moves the cache statements run on that transaction through `store.Env.In`; the Scope they run under is the one the
+caller was given. The quota is per Organization by construction (each has its own usage rows and policy) and the Organization's
+`base_limits` still say how many steps it may run.
+
 ## Keys {#keys}
 
 Each Organization other than the default one has its own key-encryption key (`encryption_base_keks`), wrapped by the
@@ -201,7 +221,7 @@ the sealing passes walk it by Organization and key.
 The stages and their sizes are in the design notes; in short, the Flight (run) engine and its tables (S2),
 Git hosting and pull requests (S3), the rest of settings (feature toggles, policies, the
 Group views, Terraform state) in S4, runners, caches,
-blobs and quotas (S5), events, webhooks, notifications and audit (S6), row-level security
+blobs and the built-in registry (the rest of S5), events, webhooks, notifications and audit (S6), row-level security
 everywhere with the full isolation suite as a release gate (S7), creating, exporting and deleting
 an Organization with host-name routing (S8), the vendor console (S9) and sign-up (S10). Each leaves a
 single-Base installation unchanged, and each is finished when its files are off the baseline and

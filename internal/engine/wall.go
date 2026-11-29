@@ -22,6 +22,7 @@ type wallState struct {
 	forge     *store.Forge
 	pulls     *store.Pulls
 	runners   *store.RunnerAuth
+	roster    *store.Roster
 	appconfig *store.AppConfig
 }
 
@@ -53,11 +54,11 @@ func (c txConn) Rollback() error                             { return c.t.Rollba
 // it first makes the identity keys composite (once, one-way) and, on
 // PostgreSQL, puts row-level security on every Base table.
 func (e *Engine) openWall(multi bool) error {
-	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock}
+	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock, Legacy: e.hasNoBaseColumn}
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
 	keys.Schema = func() int { return e.schema }
-	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys, forge: store.NewForge(env), pulls: store.NewPulls(env), runners: store.NewRunnerAuth(env), appconfig: store.NewAppConfig(env)}
+	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys, forge: store.NewForge(env), pulls: store.NewPulls(env), runners: store.NewRunnerAuth(env), roster: store.NewRoster(env), appconfig: store.NewAppConfig(env)}
 	if !multi {
 		return nil
 	}
@@ -78,6 +79,9 @@ func (e *Engine) openWall(multi bool) error {
 		return err
 	}
 	if err := env.ContractGitRestKeys(ctx, schemaWallRestOfGit); err != nil {
+		return err
+	}
+	if err := env.ContractRunnersCachesKeys(ctx, schemaWallRunnersCaches); err != nil {
 		return err
 	}
 	if err := env.EnsureRLS(ctx); err != nil {
@@ -145,3 +149,24 @@ func (e *Engine) scope0() store.Scope    { return e.wall.registry.DefaultScope()
 // run engine moves (stage S2); a request for another Organization reads and writes its stored configuration through
 // its own scope and never touches the running one.
 func (e *Engine) LiveScope() store.Scope { return e.scope0() }
+
+// hasNoBaseColumn says that a table has no base_id in the database this engine runs at: the build is limited to an older
+// schema (tests that run an older release against a newer database), so the roster (schema 82) and the caches (schema 90)
+// are as they were.
+func (e *Engine) hasNoBaseColumn(table string) bool {
+	switch table {
+	case "runners":
+		return e.schema < schemaWallGit
+	case "caches":
+		return e.schema < schemaWallRunnersCaches
+	}
+	return false
+}
+
+// rosterQ is the engine's database for the metric queries that read the roster beside the leases.
+func (e *Engine) rosterQ() store.Queryer {
+	if e.hasNoBaseColumn("runners") {
+		return store.WithoutBase(e.db)
+	}
+	return e.db
+}

@@ -843,7 +843,7 @@ func (s *Server) runPipelineFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listRunners(w http.ResponseWriter, r *http.Request) {
-	rs, err := s.Engine.Runners()
+	rs, err := s.Engine.RunnersOf(s.baseScope(r))
 	if err != nil {
 		s.fail(w, err)
 		return

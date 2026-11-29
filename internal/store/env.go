@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // Row is what a single-row query returns.
@@ -41,6 +42,13 @@ type Env struct {
 	// WriteLock takes the SQLite write lock and returns its release; nil or a
 	// no-op on PostgreSQL.
 	WriteLock func() func()
+	// Legacy says that a table has no base_id column in this database (the engine knows the schema it runs at): the
+	// roster and the caches then run without it (legacy.go). Nil: every table has it.
+	Legacy func(table string) bool
+
+	// rlsOn says that EnsureRLS has put row-level security on the database through this Env, so that a statement that
+	// joins a transaction of the caller's (In) must begin by naming its Organization, as Do does for its own.
+	rlsOn atomic.Bool
 }
 
 func (e *Env) lock() func() {

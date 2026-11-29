@@ -736,23 +736,19 @@ func (e *Engine) verifyHint(st *RunState) (string, error) {
 		return "", nil
 	}
 	sort.Slice(waiting, func(i, j int) bool { return waiting[i].step < waiting[j].step })
-	rows, err := e.db.Query(`SELECT id, pool, kind, accept FROM runners WHERE last_seen >= ?`, e.now().Add(-RunnerOffline).UnixMilli())
+	live, err := e.wall.roster.Live(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
 	reasons := map[string]int{}
 	seen := 0
-	for rows.Next() {
-		var id, pool, kind, acc string
-		if err := rows.Scan(&id, &pool, &kind, &acc); err != nil {
-			return "", err
-		}
+	for _, x := range live {
+		pool, kind, acc := x.Pool, x.Kind, x.Accept
 		if !(kind == PoolDeploy || (kind == "" && pool != "")) {
 			continue // a build runner
 		}
 		seen++
-		r := RunnerInfo{ID: id, Accept: decodeAccept(acc)}
+		r := RunnerInfo{ID: x.ID, Accept: decodeAccept(acc)}
 		for _, w := range waiting {
 			why := r.refusesVerify(st.Project, w.env, st.Trigger.Event)
 			if why == "" {
@@ -760,9 +756,6 @@ func (e *Engine) verifyHint(st *RunState) (string, error) {
 			}
 			reasons[why]++
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
 	}
 	if seen == 0 {
 		return "", nil

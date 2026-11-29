@@ -585,9 +585,8 @@ func (e *Engine) imageRunnerHint(st *RunState, steps []StepView) (string, error)
 	if !queued {
 		return "", nil
 	}
-	var n int
-	if err := e.db.QueryRow(`SELECT COUNT(*) FROM runners WHERE last_seen >= ? AND (features = ? OR features LIKE ? OR features LIKE ?)`,
-		e.now().Add(-RunnerOffline).UnixMilli(), FeatureImages, FeatureImages+" %", "% "+FeatureImages+"%").Scan(&n); err != nil {
+	n, err := e.wall.roster.CountWithFeature(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli(), FeatureImages, FeatureImages+" %", "% "+FeatureImages+"%")
+	if err != nil {
 		return "", err
 	}
 	if n > 0 {

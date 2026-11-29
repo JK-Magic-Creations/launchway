@@ -32,20 +32,20 @@ func (e *Engine) PoolLoads() ([]PoolLoad, error) {
 	for pool, q := range queues {
 		get(pool).Queued = q.N
 	}
-	rows, err := store.StationsByPool(e.db, e.now().Add(-RunnerOffline).UnixMilli())
+	rows, err := store.StationsByPool(e.rosterQ(), e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
 		get(r.Pool).Online = int(r.N)
 	}
-	if rows, err = store.BusyStationsByPool(e.db); err != nil {
+	if rows, err = store.BusyStationsByPool(e.rosterQ(), e.scope0()); err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
 		get(r.Pool).Busy = int(r.N)
 	}
-	if rows, err = store.LeasesByPool(e.db); err != nil {
+	if rows, err = store.LeasesByPool(e.rosterQ(), e.scope0()); err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
@@ -91,7 +91,7 @@ func (e *Engine) queueByPool() (map[string]PoolQueue, error) {
 	if e.knows(schemaFlow) {
 		f.DueBy = e.now().UnixMilli()
 	}
-	combos, err := store.QueuedCombos(e.db, f)
+	combos, err := store.QueuedCombos(e.rosterQ(), e.scope0(), f)
 	if err != nil {
 		return nil, err
 	}

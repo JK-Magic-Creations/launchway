@@ -382,7 +382,7 @@ func TestRoutingAnswersOneWayForEveryAddressThatNamesNoOrganization(t *testing.T
 // would show the installation's one set of tables.
 func TestRoutesNotYetScopedAnswerNotFoundForOtherOrganizations(t *testing.T) {
 	e := newWallEnv(t)
-	for _, p := range []string{"/api/v1/runs", "/api/v1/projects", "/api/v1/tokens", "/api/v1/audit", "/api/v1/runners"} {
+	for _, p := range []string{"/api/v1/runs", "/api/v1/projects", "/api/v1/tokens", "/api/v1/audit"} {
 		code, body := e.as(t, "acme", "GET", p, "")
 		_, other := e.as(t, "bravo", "GET", p, "")
 		if code != 404 {

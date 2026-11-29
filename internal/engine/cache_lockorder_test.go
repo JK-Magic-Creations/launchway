@@ -49,7 +49,7 @@ func TestCacheTrimTakesTheUsageRowBeforeTheEntry(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		pruneErr = r.e.trimCaches()
+		pruneErr = r.e.trimCaches(r.e.scope0())
 	}()
 	time.Sleep(300 * time.Millisecond) // the pruner reaches the usage row and waits
 

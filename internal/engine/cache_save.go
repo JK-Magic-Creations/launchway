@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ---- saving ----
@@ -89,16 +89,23 @@ func (e *Engine) BeginCache(ctx context.Context, leaseID string, in BeginCache) 
 		return r.CreatedRun == cc.l.runID && r.CreatedStep == cc.l.stepID && r.CreatedAttempt == cc.l.attempt && r.SHA256 == in.SHA256 && r.Bytes == in.Bytes
 	}
 	// Entries are immutable: one that exists is not replaced.
-	existing := func(q querier) (*cacheRowT, error) {
-		r, err := scanCache(q.QueryRow(`SELECT `+cacheCols+` FROM caches WHERE project = ? AND scope = ? AND pipeline = ? AND name = ? AND key = ? AND platform = ?
-			AND status IN (?, ?) ORDER BY generation DESC LIMIT 1`, project, scope, ns, in.Name, in.Key, in.Platform, cacheUploading, cacheKept))
-		if errors.Is(err, sql.ErrNoRows) {
+	sc := e.scope0()
+	existing := func(ct *istore.CacheTx) (*cacheRowT, error) {
+		x, err := ct.Existing(project, scope, ns, in.Name, in.Key, in.Platform, cacheUploading, cacheKept)
+		if errors.Is(err, istore.ErrNotFound) {
 			return nil, nil
 		}
+		if err != nil {
+			return nil, err
+		}
+		return cacheFrom(x)
+	}
+	existingNow := func() (r *cacheRowT, err error) {
+		err = e.cacheDo(sc, false, func(ct *istore.CacheTx) error { r, err = existing(ct); return err })
 		return r, err
 	}
 	decide := func(r *cacheRowT) (int, *BegunCache) { return decideGeneration(r, r != nil && same(r), in.Base, scope) }
-	if r, err := existing(e.db); err != nil {
+	if r, err := existingNow(); err != nil {
 		return nil, err
 	} else if _, answer := decide(r); answer != nil && answer.ID == "" {
 		return answer, nil
@@ -116,7 +123,11 @@ func (e *Engine) BeginCache(ctx context.Context, leaseID string, in BeginCache) 
 		if err := leaseHeld(tx, leaseID); err != nil {
 			return err
 		}
-		r, err := existing(tx)
+		ct, err := e.cachesIn(tx, sc)
+		if err != nil {
+			return err
+		}
+		r, err := existing(ct)
 		if err != nil {
 			return err
 		}
@@ -126,24 +137,24 @@ func (e *Engine) BeginCache(ctx context.Context, leaseID string, in BeginCache) 
 			return nil
 		}
 		born := now
-		if base := e.cacheBase(tx, cc, in.Base); base != nil && base.BornAt >= now-cc.maxAge(in.Name).Milliseconds() {
+		if base := e.cacheBase(ct, cc, in.Base); base != nil && base.BornAt >= now-cc.maxAge(in.Name).Milliseconds() {
 			born = base.BornAt
 		}
 		// The bytes are charged to the project's quota from here, until the
 		// entry ends: what is being uploaded takes room as much as what is
 		// kept, so that a loop of declarations cannot park more than the
 		// quota allows.
-		evicted, _, fits, err := reserveCacheBytes(tx, project, in.Bytes, cc.limits.maxProject, now)
+		evicted, _, fits, err := reserveCacheBytes(ct, project, in.Bytes, cc.limits.maxProject, now)
 		if err != nil {
 			return err
 		}
 		if !fits {
 			return errCacheFull
 		}
-		if _, err := tx.Exec(`INSERT INTO caches(id, project, scope, name, key, platform, blob_key, store, sha256, bytes, files, created_run, created_step,
-			created_attempt, created_at, last_used_at, status, upload_id, pipeline, sensitive, generation, content, born_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			id, project, scope, in.Name, in.Key, in.Platform, blobKey, store.Name(), in.SHA256, in.Bytes, in.Files, cc.l.runID, cc.l.stepID,
-			cc.l.attempt, now, now, cacheUploading, uploadID, ns, sensitive, gen, in.Content, born); err != nil {
+		if err := ct.Insert(istore.CacheRow{ID: id, Project: project, Scope: scope, Name: in.Name, Key: in.Key, Platform: in.Platform, BlobKey: blobKey,
+			Store: store.Name(), SHA256: in.SHA256, Bytes: in.Bytes, Files: in.Files, CreatedRun: cc.l.runID, CreatedStep: cc.l.stepID,
+			CreatedAttempt: cc.l.attempt, CreatedAt: now, LastUsedAt: now, Status: cacheUploading, UploadID: uploadID, Pipeline: ns,
+			Sensitive: sensitive != 0, Generation: gen, Content: in.Content, BornAt: born}); err != nil {
 			return err
 		}
 		won = true
@@ -153,7 +164,7 @@ func (e *Engine) BeginCache(ctx context.Context, leaseID string, in BeginCache) 
 	if isConflict(err) {
 		// Another run saved the same generation of the key at the same moment.
 		_ = store.AbortUpload(context.WithoutCancel(ctx), blobKey, uploadID)
-		if r, qerr := existing(e.db); qerr == nil && r != nil {
+		if r, qerr := existingNow(); qerr == nil && r != nil {
 			return existsAnswer(r, scope), nil
 		}
 		return nil, err
@@ -253,14 +264,12 @@ func (e *Engine) PutCacheChunk(ctx context.Context, leaseID, id string, offset i
 	moved := false
 	err = e.artifactTx(func(tx *txx, now int64) error {
 		moved = false
-		res, err := tx.Exec(`UPDATE caches SET received = ?, hash_state = ?, parts = ?, last_used_at = ? WHERE id = ? AND status = ? AND received = ?`,
-			end, base64.StdEncoding.EncodeToString(state), string(partsJSON), now, r.ID, cacheUploading, r.Received)
+		ct, err := e.cachesIn(tx, e.scope0())
 		if err != nil {
 			return err
 		}
-		k, _ := res.RowsAffected()
-		moved = k == 1
-		return nil
+		moved, err = ct.Progress(r.ID, cacheUploading, r.Received, end, base64.StdEncoding.EncodeToString(state), string(partsJSON), now)
+		return err
 	})
 	if err != nil {
 		return 0, err
@@ -268,7 +277,7 @@ func (e *Engine) PutCacheChunk(ctx context.Context, leaseID, id string, offset i
 	if !moved {
 		// Another server took the same chunk at the same moment, or the
 		// entry ended.
-		nr, err := cacheRow(e.db, r.ID)
+		nr, err := e.cacheRowOf(e.scope0(), r.ID)
 		if err != nil {
 			return 0, err
 		}
@@ -309,7 +318,7 @@ func (e *Engine) completeCache(ctx context.Context, store blobstore.Store, r *ca
 // uploadingCache finds an entry being saved by the step attempt a lease
 // holds.
 func (e *Engine) uploadingCache(leaseID, id string) (*cacheRowT, *cacheContext, error) {
-	r, err := cacheRow(e.db, id)
+	r, err := e.cacheRowOf(e.scope0(), id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -346,7 +355,7 @@ func (e *Engine) CommitCache(ctx context.Context, leaseID, id string) (*Committe
 	if err != nil {
 		return nil, err
 	}
-	r, err := cacheRow(e.db, id)
+	r, err := e.cacheRowOf(e.scope0(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -380,27 +389,30 @@ func (e *Engine) CommitCache(ctx context.Context, leaseID, id string) (*Committe
 		if err := leaseHeld(tx, leaseID); err != nil {
 			return err
 		}
-		if err := lockCacheUsage(tx, r.Project); err != nil {
+		ct, err := e.cachesIn(tx, e.scope0())
+		if err != nil {
+			return err
+		}
+		if err := lockCacheUsage(ct, r.Project); err != nil {
 			return err
 		}
 		// The entry's bytes were charged to the project when it began (see
 		// BeginCache), so committing only makes it kept.
-		res, err := tx.Exec(`UPDATE caches SET status = ?, last_used_at = ?, hash_state = '', parts = '[]' WHERE id = ? AND status = ?`,
-			cacheKept, now, r.ID, cacheUploading)
+		won, err := ct.Commit(r.ID, cacheUploading, cacheKept, now)
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		if !won {
 			// Another server committed it first (or it ended).
 			return errCacheMoved
 		}
 		out = &CommittedCache{ID: r.ID, Bytes: r.Bytes}
-		return endOlderGenerations(tx, r, now)
+		return endOlderGenerations(ct, r, now)
 	})
 	if err != nil {
 		if errors.Is(err, errCacheMoved) || isConflict(err) {
 			// Two committers of the same entry: whoever lost sees it kept.
-			if cur, gerr := cacheRow(e.db, id); gerr == nil && cur.Status == cacheKept {
+			if cur, gerr := e.cacheRowOf(e.scope0(), id); gerr == nil && cur.Status == cacheKept {
 				return &CommittedCache{ID: r.ID, Bytes: r.Bytes, Exists: true}, nil
 			} else if gerr == nil {
 				return nil, fmt.Errorf("%w: cache entry %s is %s", ErrConflict, id, cur.Status)

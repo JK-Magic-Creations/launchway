@@ -92,23 +92,19 @@ func (e *Engine) waitingFor(st *RunState, def *pipeline.Step) string {
 	if def == nil || def.Runner == nil {
 		return ""
 	}
-	rows, err := e.db.Query(`SELECT id, pool, kind, auth, labels, accept FROM runners WHERE last_seen >= ?`, e.now().Add(-RunnerOffline).UnixMilli())
+	live, err := e.wall.roster.Live(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
 		return ""
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, pool, kind, auth, labels, acc string
-		if rows.Scan(&id, &pool, &kind, &auth, &labels, &acc) != nil || kind == PoolDeploy || (kind == "" && pool != "") {
+	for _, x := range live {
+		id, pool, kind, auth, labels, acc := x.ID, x.Pool, x.Kind, x.Auth, x.Labels, x.Accept
+		if kind == PoolDeploy || (kind == "" && pool != "") {
 			continue
 		}
 		r := RunnerInfo{ID: id, Pool: pool, Kind: kind, Auth: auth, Labels: strings.Fields(labels), Accept: decodeAccept(acc)}
 		if e.refusesRun(r, st.Project, st.Trigger.Event, def.Runner) == "" {
 			return ""
 		}
-	}
-	if rows.Err() != nil {
-		return ""
 	}
 	want := "a runner"
 	if def.Runner.Pool != "" {

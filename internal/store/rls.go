@@ -45,7 +45,7 @@ func (e *Env) EnsureRLS(_ context.Context) error {
 	if !e.PG {
 		return nil
 	}
-	return e.doGlobal(true, func(q Querier) error {
+	err := e.doGlobal(true, func(q Querier) error {
 		for _, name := range Names(Scoped) {
 			for _, stmt := range RLSStatements(name) {
 				if _, err := q.Exec(stmt); err != nil {
@@ -55,6 +55,10 @@ func (e *Env) EnsureRLS(_ context.Context) error {
 		}
 		return nil
 	})
+	if err == nil {
+		e.rlsOn.Store(true)
+	}
+	return err
 }
 
 // RLSState says, for each Scoped table, whether row-level security is on and
