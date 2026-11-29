@@ -595,10 +595,13 @@ Things to know before relying on this:
   whoever can change the pipeline file on a branch chooses it. This binding stops a step for
   one environment from writing another's files; it does not stop a step from naming the
   production environment. Pair it with rules the pipeline cannot change: the server's
-  environment `projects` and `protected` setting, this runner's `accept.environments`, and a
-  [policy](policy-rules.md) scoped to the production environment with a `refs` rule (for
-  example `branches: [main]`), which lives in the server's configuration and not in the pipeline
-  file.
+  environment `projects`, this runner's `accept.environments`, and [policies](policy-rules.md)
+  scoped to the production environment, which live in the server's configuration and not in the
+  pipeline file: a `refs` rule (for example `branches: [main]`) and an `approvals: { min: 1 }`
+  rule, which fails a deploy unless an approval step by someone other than the person who started
+  the Flight succeeded before it. An environment's `protected` setting only strengthens an
+  approval step that exists, and a pipeline's author can delete that step, so do not rely on it
+  alone.
 - Watching a deployment, rollout commands and looking into a delivery do not carry the
   environment yet, so they match the `applications` rules by project and name only. Keep the
   cluster rights of the runner that serves production read-only until they do.

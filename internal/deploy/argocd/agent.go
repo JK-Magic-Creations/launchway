@@ -374,8 +374,7 @@ func (a *Agent) revert(ctx context.Context, job *engine.Job, log func(string, ..
 	}
 	if commit == "" {
 		unlock()
-		log("Deployment %s made no commit on %s, so there is nothing to revert", d.Deployment, d.Branch)
-		return facts, nil
+		return a.revertPinOnly(ctx, job, facts, log)
 	}
 	if err := a.checkRevertable(ctx, repo, job, commit); err != nil {
 		unlock()

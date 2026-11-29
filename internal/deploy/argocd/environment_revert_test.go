@@ -108,7 +108,7 @@ func TestPinRevertsRefuseFilesOfAnotherEnvironment(t *testing.T) {
 // step's environment.
 func TestSyncParentIsBoundToTheEnvironment(t *testing.T) {
 	bare, _ := bareRepo(t)
-	_, cl := fakeCluster(t, map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+	dyn, cl := fakeCluster(t, map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
 		"metadata": map[string]any{"name": "parent", "namespace": "argocd", "resourceVersion": "1"},
 		"spec":     map[string]any{"source": map[string]any{"repoURL": bare, "targetRevision": "main"}}})
 	a := agentFor(t, bare, cl)
@@ -123,6 +123,16 @@ func TestSyncParentIsBoundToTheEnvironment(t *testing.T) {
 		if got != refused {
 			t.Errorf("environment %q: refused = %v, want %v (%v)", env, got, refused, lines)
 		}
+		synced := 0
+		for _, p := range patches(dyn) {
+			if p["operation"] != nil {
+				synced++
+			}
+		}
+		if (synced > 0) == refused {
+			t.Errorf("environment %q: %d sync request(s) with refused = %v", env, synced, refused)
+		}
+		dyn.ClearActions()
 	}
 }
 
@@ -189,5 +199,101 @@ func TestGitRetryCountGoesWhenTheActionEnds(t *testing.T) {
 	}
 	if size() != 0 {
 		t.Fatalf("%d counts after the action ended, want 0", size())
+	}
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=h", "-c", "user.email=h@h"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %s", args, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// Only a commit with exactly one parent is reverted, and one whose files
+// cannot be read is refused.
+func TestCheckRevertableFailsClosed(t *testing.T) {
+	bare, _ := bareRepo(t)
+	_, cl := fakeCluster(t, map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+		"metadata": map[string]any{"name": "shop", "namespace": "argocd"}})
+	a := agentFor(t, bare, cl)
+	ctx, log := context.Background(), func(string, ...any) {}
+
+	// A merge commit and a first commit, made in another clone.
+	work := t.TempDir()
+	gitIn(t, "", "clone", "-q", bare, work)
+	root := gitIn(t, work, "rev-list", "--max-parents=0", "HEAD")
+	gitIn(t, work, "checkout", "-q", "-b", "side")
+	os.WriteFile(filepath.Join(work, "s.yaml"), []byte("x: 1\n"), 0o644)
+	gitIn(t, work, "add", "-A")
+	gitIn(t, work, "commit", "-qm", "side")
+	gitIn(t, work, "checkout", "-q", "main")
+	os.WriteFile(filepath.Join(work, "m.yaml"), []byte("x: 2\n"), 0o644)
+	gitIn(t, work, "add", "-A")
+	gitIn(t, work, "commit", "-qm", "main")
+	gitIn(t, work, "merge", "-q", "--no-ff", "-m", "merge", "side")
+	merge := gitIn(t, work, "rev-parse", "HEAD")
+	gitIn(t, work, "push", "-q", "origin", "HEAD:main")
+
+	if _, err := a.Apply(ctx, applyJob("dep_1", "2"), log); err != nil {
+		t.Fatal(err)
+	}
+	j := job("never")
+	repo, unlock, err := a.repoWrite(ctx, j, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if _, err := repo.Tip(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]string{"merge": merge, "first commit": root} {
+		if err := a.checkRevertable(ctx, repo, j, c); err == nil || !strings.Contains(err.Error(), "by hand in Git") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	// A commit whose tree is missing: its files cannot be read.
+	c, err := repo.Find(ctx, "dep_1")
+	if err != nil || c == "" {
+		t.Fatalf("%q %v", c, err)
+	}
+	tree := gitIn(t, repo.Dir, "rev-parse", c+"^{tree}")
+	obj := filepath.Join(repo.Dir, ".git", "objects", tree[:2], tree[2:])
+	os.Chmod(obj, 0o644)
+	if err := os.Remove(obj); err != nil {
+		t.Skipf("the tree is not a loose object: %v", err)
+	}
+	if err := a.checkRevertable(ctx, repo, j, c); err == nil || !strings.Contains(err.Error(), "reading the files") {
+		t.Fatalf("unreadable files: %v", err)
+	}
+}
+
+// A deployment that pushed only its pin commit is rolled back: the pin is
+// reverted although there is no values commit.
+func TestRollbackRevertsAPinWhoseValuesNeverLanded(t *testing.T) {
+	bare, _ := bareRepo(t)
+	_, cl := fakeCluster(t, map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+		"metadata": map[string]any{"name": "shop", "namespace": "argocd"}})
+	a := agentFor(t, bare, cl)
+	a.PairSettle = time.Millisecond
+	ctx, log := context.Background(), func(string, ...any) {}
+	if _, err := a.Apply(ctx, applyJob("dep_1-pin", "2"), log); err != nil {
+		t.Fatal(err)
+	}
+	facts, err := a.Revert(ctx, revertOf("dep_1"), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !facts.Reverted || bareFile(t, bare) != "image: team/shop:1" {
+		t.Fatalf("%+v, a.yaml %q", facts, bareFile(t, bare))
+	}
+	// With neither commit there is still nothing to revert.
+	none, err := a.Revert(ctx, revertOf("dep_9"), log)
+	if err != nil || none.Reverted {
+		t.Fatalf("%+v %v", none, err)
 	}
 }

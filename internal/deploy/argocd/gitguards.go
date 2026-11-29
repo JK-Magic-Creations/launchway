@@ -40,7 +40,7 @@ func (a *Agent) gitUnavailable(ctx context.Context, job *engine.Job, err error) 
 	}
 	if n >= limit {
 		a.gitFails.Delete(key)
-		return fmt.Errorf("the Git server could not be reached %d times in a row; giving up (change the deploy runner's retries, or run the step again): %v", n, err)
+		return fmt.Errorf("the Git server could not be reached %d times in a row; giving up (run the step again once the Git server is back): %v", n, err)
 	}
 	a.gitFails.Store(key, n)
 	return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -59,11 +59,18 @@ func (a *Agent) checkRevertable(ctx context.Context, repo *gitops.Repo, job *eng
 	}
 	files, err := repo.CommitFiles(ctx, commit)
 	if err != nil {
-		return fmt.Errorf("reading the files of %s to check what may be reverted: %w", short(commit), err)
+		return fmt.Errorf("reading the files of %s to check what may be reverted: %w. Revert it by hand in Git if it must be reverted", short(commit), err)
+	}
+	parents, err := repo.Parents(ctx, commit)
+	if err != nil {
+		return fmt.Errorf("reading the parents of %s: %w. Revert it by hand in Git if it must be reverted", short(commit), err)
+	}
+	if len(parents) != 1 {
+		return fmt.Errorf("%s is a merge or a first commit (%d parents), which a revert here does not undo. Revert it by hand in Git", short(commit), len(parents))
 	}
 	for _, f := range files {
 		if !rc.FileAllowedIn(job.Project, d.Environment, f) {
-			return fmt.Errorf("project %s may not change %s in repository %s for environment %q, so it may not revert %s, which changed it (see deploy.repos.%s.paths)",
+			return fmt.Errorf("project %s may not change %s in repository %s for environment %q, so it may not revert %s, which changed it (see deploy.repos.%s.paths). The operator can revert it by hand in Git",
 				job.Project, f, d.Repo, d.Environment, short(commit), d.Repo)
 		}
 	}
@@ -84,4 +91,38 @@ func (a *Agent) checkPinRevertable(ctx context.Context, repo *gitops.Repo, job *
 		return err
 	}
 	return a.checkRevertable(ctx, repo, job, pin)
+}
+
+// revertPinOnly ends a revert whose deployment has no values commit: when a
+// pairing pushed only its pin commit (the values never landed), the pin is
+// still rolled back; with no pin commit either there is nothing to revert.
+func (a *Agent) revertPinOnly(ctx context.Context, job *engine.Job, facts *engine.DeployFacts, log func(string, ...any)) (*engine.DeployFacts, error) {
+	d := job.Deploy
+	none := func() (*engine.DeployFacts, error) {
+		log("Deployment %s made no commit on %s, so there is nothing to revert", d.Deployment, d.Branch)
+		return facts, nil
+	}
+	if d.WriteBack != nil && d.WriteBack.Mode == engine.WriteBackPullRequest {
+		return none()
+	}
+	repo, unlock, err := a.repoWrite(ctx, job, log)
+	if err != nil {
+		return nil, err
+	}
+	pin, err := repo.Find(ctx, d.Deployment+"-pin")
+	unlock()
+	if err != nil {
+		return nil, err
+	}
+	if pin == "" {
+		return none()
+	}
+	log("Deployment %s made no values commit, but its pin commit %s is on %s; reverting that", d.Deployment, short(pin), d.Branch)
+	rev, err := a.revertPin(ctx, job, nil, log)
+	if err != nil {
+		return facts, err
+	}
+	facts.Commit, facts.Revert, facts.Reverted = pin, rev, true
+	facts.Sync, err = a.requestSync(ctx, job, rev, log)
+	return facts, err
 }
