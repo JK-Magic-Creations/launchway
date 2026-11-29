@@ -1,10 +1,13 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Row is what a single-row query returns.
@@ -41,7 +44,19 @@ type Env struct {
 	// WriteLock takes the SQLite write lock and returns its release; nil or a
 	// no-op on PostgreSQL.
 	WriteLock func() func()
+	// WriteLockCtx is WriteLock that gives up when the context ends (SQLite): the wait for the process's one writer
+	// honours the bound of a caller that has one. Nil: DoCtx falls back to WriteLock.
+	WriteLockCtx func(ctx context.Context) (func(), error)
 }
+
+// CtxConn is a Conn that can begin a transaction bound to a context: when the context ends the transaction is rolled
+// back, and the statements it runs are cut off with it.
+type CtxConn interface {
+	BeginCtx(ctx context.Context) (Tx, error)
+}
+
+// ErrTimedOut says a call bound by a context did not finish in time; nothing it changed was kept.
+var ErrTimedOut = errors.New("the database did not finish in time; nothing was changed")
 
 func (e *Env) lock() func() {
 	if e.PG || e.WriteLock == nil {
@@ -197,3 +212,65 @@ func (t sqlTx) QueryRow(q string, a ...any) Row {
 }
 
 func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
+// DoCtx is Do for a call that has a bound (the commit point of a push): the transaction begins with the context, so
+// that it is rolled back and its statements cut off when the context ends; on PostgreSQL its first statement also sets
+// statement_timeout and lock_timeout to what is left of the context's deadline, because a statement that waits for a
+// row lock or on a half-dead connection is not interrupted by the context alone; on SQLite the wait for the process's
+// writer honours the context. What the call changed is kept only if the transaction committed before the bound, and an
+// expired bound is ErrTimedOut.
+func (e *Env) DoCtx(ctx context.Context, sc Scope, write bool, fn func(q *Q) error) error {
+	if !sc.Valid() {
+		return ErrNotFound
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w: %v", ErrTimedOut, err)
+	}
+	out := func(err error) error {
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil || strings.Contains(err.Error(), "statement timeout") || strings.Contains(err.Error(), "lock timeout") {
+			return fmt.Errorf("%w: %v", ErrTimedOut, err)
+		}
+		return err
+	}
+	if write && !e.PG {
+		switch {
+		case e.WriteLockCtx != nil:
+			unlock, err := e.WriteLockCtx(ctx)
+			if err != nil {
+				return out(err)
+			}
+			defer unlock()
+		default:
+			defer e.lock()()
+		}
+	}
+	var tx Tx
+	var err error
+	if cc, ok := e.DB.(CtxConn); ok {
+		tx, err = cc.BeginCtx(ctx)
+	} else {
+		tx, err = e.DB.Begin()
+	}
+	if err != nil {
+		return out(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if e.PG {
+		if dl, ok := ctx.Deadline(); ok {
+			ms := max(time.Until(dl).Milliseconds(), 1)
+			if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true), set_config('statement_timeout', ?, true), set_config('lock_timeout', ?, true)`,
+				string(sc.id), strconv.FormatInt(ms, 10), strconv.FormatInt(ms, 10)); err != nil {
+				return out(err)
+			}
+		} else if _, err := tx.Exec(`SELECT set_config('app.base_id', ?, true)`, string(sc.id)); err != nil {
+			return out(err)
+		}
+	}
+	if err := fn(&Q{Querier: tx, scope: sc, pg: e.PG}); err != nil {
+		return out(err)
+	}
+	return out(tx.Commit())
+}

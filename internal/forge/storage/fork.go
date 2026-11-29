@@ -49,7 +49,7 @@ func (s *Store) Fork(ctx context.Context, parent, child string) (ForkResult, err
 	if err := f.Hit(PtForkBefore); err != nil {
 		return ForkResult{}, err
 	}
-	r, err := s.l.rows.ForkLedgerCopy(s.l.sc(ctx), parent, child, nowMS(), f.Hit)
+	r, err := s.l.rows.ForkLedgerCopy(ctx, s.l.sc(ctx), parent, child, nowMS(), f.Hit)
 	if err != nil {
 		return ForkResult{}, err
 	}

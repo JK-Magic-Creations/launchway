@@ -526,6 +526,26 @@ func (e *Engine) writeLock() (unlock func()) {
 	return e.writeMu.Unlock
 }
 
+// writeLockCtx is writeLock that stops waiting when ctx ends: a caller with a bound is not held behind another writer past
+// it. The lock, if it is taken after the caller left, is given back at once.
+func (e *Engine) writeLockCtx(ctx context.Context) (func(), error) {
+	if e.db.pg {
+		return func() {}, nil
+	}
+	got := make(chan struct{})
+	go func() {
+		e.writeMu.Lock()
+		close(got)
+	}()
+	select {
+	case <-got:
+		return e.writeMu.Unlock, nil
+	case <-ctx.Done():
+		go func() { <-got; e.writeMu.Unlock() }()
+		return nil, ctx.Err()
+	}
+}
+
 // recoverLeases prepares the leases of steps that were in flight when the
 // last server stopped. If no server has been alive for a while, every lease
 // gets a fresh period: a runner that is still working carries on, and one

@@ -41,6 +41,34 @@ func (c dbxConn) Begin() (store.Tx, error) {
 	return txConn{t}, nil
 }
 
+// BeginCtx begins a transaction bound to ctx: its statements run with the context, so the end of the context cuts them
+// off and rolls the transaction back.
+func (c dbxConn) BeginCtx(ctx context.Context) (store.Tx, error) {
+	t, err := c.d.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return ctxTx{t: t, pg: c.d.pg, ctx: ctx}, nil
+}
+
+type ctxTx struct {
+	t   *sql.Tx
+	pg  bool
+	ctx context.Context
+}
+
+func (c ctxTx) Exec(q string, a ...any) (sql.Result, error) {
+	return c.t.ExecContext(c.ctx, rebind(c.pg, q), a...)
+}
+func (c ctxTx) Query(q string, a ...any) (*sql.Rows, error) {
+	return c.t.QueryContext(c.ctx, rebind(c.pg, q), a...)
+}
+func (c ctxTx) QueryRow(q string, a ...any) store.Row {
+	return c.t.QueryRowContext(c.ctx, rebind(c.pg, q), a...)
+}
+func (c ctxTx) Commit() error   { return c.t.Commit() }
+func (c ctxTx) Rollback() error { return c.t.Rollback() }
+
 type txConn struct{ t *txx }
 
 func (c txConn) Exec(q string, a ...any) (sql.Result, error) { return c.t.Exec(q, a...) }
@@ -53,7 +81,7 @@ func (c txConn) Rollback() error                             { return c.t.Rollba
 // it first makes the identity keys composite (once, one-way) and, on
 // PostgreSQL, puts row-level security on every Base table.
 func (e *Engine) openWall(multi bool) error {
-	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock}
+	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock, WriteLockCtx: e.writeLockCtx}
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
 	keys.Schema = func() int { return e.schema }
