@@ -2,7 +2,6 @@ package mirror
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -10,8 +9,8 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/forge"
-	"github.com/jk-magic-creations/launchway/internal/forge/store"
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Direction of a mirror.
@@ -209,9 +208,9 @@ func checkOutsideAPI(a string) error {
 }
 
 // ---------------------------------------------------------------- tables
-
-const cols = `id, repo_id, direction, url, username, cred_env, cred_file, interval_secs, enabled, prune, state, last_try_at, last_ok_at,
-	last_error, failures, next_at, synced_gen, dirty_since, ref_count, lease_until, created_at, created_by, publish_releases, outside_api`
+//
+// The statements are in internal/store (Forge.InsertMirror and the others) and act for the Organization the context
+// belongs to: a mirror of another Organization is not found, claimed, changed or deleted here, as one that does not exist.
 
 func ms(t time.Time) int64 {
 	if t.IsZero() {
@@ -227,19 +226,6 @@ func fromMS(v int64) time.Time {
 	return time.UnixMilli(v).UTC()
 }
 
-func scan(sc interface{ Scan(...any) error }) (Mirror, error) {
-	var m Mirror
-	var interval, tried, ok, next, dirty, lease, created int64
-	var enabled, prune, publish int
-	err := sc.Scan(&m.ID, &m.RepoID, &m.Direction, &m.URL, &m.Username, &m.Credential.Env, &m.Credential.File, &interval, &enabled, &prune, &m.State,
-		&tried, &ok, &m.LastError, &m.Failures, &next, &m.SyncedGen, &dirty, &m.Refs, &lease, &created, &m.CreatedBy, &publish, &m.OutsideAPI)
-	m.Interval = time.Duration(interval) * time.Second
-	m.Enabled, m.Prune, m.PublishReleases = enabled != 0, prune != 0, publish != 0
-	m.LastTry, m.LastOK, m.NextAt, m.DirtySince = fromMS(tried), fromMS(ok), fromMS(next), fromMS(dirty)
-	m.LeaseUntil, m.CreatedAt = fromMS(lease), fromMS(created)
-	return m, err
-}
-
 func b2i(b bool) int {
 	if b {
 		return 1
@@ -247,91 +233,93 @@ func b2i(b bool) int {
 	return 0
 }
 
+func mirrorOf(r istore.MirrorRow) Mirror {
+	return Mirror{ID: r.ID, RepoID: r.RepoID, Direction: r.Direction, URL: r.URL, Username: r.Username, Credential: forge.SecretRef{Env: r.CredEnv, File: r.CredFile},
+		Interval: time.Duration(r.IntervalSecs) * time.Second, Enabled: r.Enabled, Prune: r.Prune, State: r.State, LastTry: fromMS(r.LastTryAt), LastOK: fromMS(r.LastOKAt),
+		LastError: r.LastError, Failures: r.Failures, NextAt: fromMS(r.NextAt), SyncedGen: r.SyncedGen, DirtySince: fromMS(r.DirtySince), Refs: r.RefCount,
+		LeaseUntil: fromMS(r.LeaseUntil), CreatedAt: fromMS(r.CreatedAt), CreatedBy: r.CreatedBy, PublishReleases: r.PublishReleases, OutsideAPI: r.OutsideAPI}
+}
+
+func rowOf(m Mirror) istore.MirrorRow {
+	return istore.MirrorRow{ID: m.ID, RepoID: m.RepoID, Direction: m.Direction, URL: m.URL, Username: m.Username, CredEnv: m.Credential.Env, CredFile: m.Credential.File,
+		IntervalSecs: int64(m.Interval / time.Second), Enabled: m.Enabled, Prune: m.Prune, State: m.State, NextAt: ms(m.NextAt), CreatedAt: ms(m.CreatedAt), CreatedBy: m.CreatedBy,
+		PublishReleases: m.PublishReleases, OutsideAPI: m.OutsideAPI}
+}
+
+func mirrorsOf(rows []istore.MirrorRow, err error) ([]Mirror, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Mirror, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mirrorOf(r))
+	}
+	return out, nil
+}
+
+// notFound turns the store's "not the Organization's, or nowhere" into the forge's.
+func notFound(err error, what string) error {
+	if errors.Is(err, istore.ErrNotFound) {
+		return fmt.Errorf("%w: %s", forge.ErrNotFound, what)
+	}
+	return err
+}
+
 func (s *Service) insert(ctx context.Context, m Mirror) (Mirror, error) {
 	m.ID = ids.New("mir")
 	m.State = StatePending
 	m.CreatedAt = s.now().UTC()
 	m.NextAt = m.CreatedAt
-	_, err := s.db.Exec(ctx, `INSERT INTO repo_mirrors(id, repo_id, direction, url, username, cred_env, cred_file, interval_secs, enabled, prune, state,
-		next_at, created_at, created_by, publish_releases, outside_api) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.RepoID, m.Direction, m.URL, m.Username, m.Credential.Env, m.Credential.File, int64(m.Interval/time.Second), b2i(m.Enabled), b2i(m.Prune),
-		m.State, ms(m.NextAt), ms(m.CreatedAt), m.CreatedBy, b2i(m.PublishReleases), m.OutsideAPI)
-	if err != nil {
-		if store.IsUnique(err) {
-			return m, fmt.Errorf("%w: this repository already has that mirror", forge.ErrExists)
-		}
-		return m, err
+	err := s.rows.InsertMirror(s.scope(ctx), rowOf(m))
+	if errors.Is(err, istore.ErrConflict) {
+		return m, fmt.Errorf("%w: this repository already has that mirror", forge.ErrExists)
 	}
-	return m, nil
+	return m, notFound(err, "repository")
 }
 
 // Get returns a mirror by its ID.
 func (s *Service) Get(ctx context.Context, id string) (Mirror, error) {
-	m, err := scan(s.db.QueryRow(ctx, `SELECT `+cols+` FROM repo_mirrors WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return m, fmt.Errorf("%w: mirror %s", forge.ErrNotFound, id)
-	}
-	return m, err
-}
-
-func (s *Service) query(ctx context.Context, where string, args ...any) ([]Mirror, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+cols+` FROM repo_mirrors `+where, args...)
+	r, err := s.rows.Mirror(s.scope(ctx), id)
 	if err != nil {
-		return nil, err
+		return Mirror{}, notFound(err, "mirror "+id)
 	}
-	defer rows.Close()
-	var out []Mirror
-	for rows.Next() {
-		m, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return mirrorOf(r), nil
 }
 
 // Of lists the mirrors of a repository, pull first.
 func (s *Service) Of(ctx context.Context, repoID string) ([]Mirror, error) {
-	return s.query(ctx, `WHERE repo_id = ? ORDER BY direction DESC, created_at, id`, repoID)
+	return mirrorsOf(s.rows.MirrorsOf(s.scope(ctx), repoID))
 }
 
-// All lists every mirror.
+// All lists every mirror of the Organization.
 func (s *Service) All(ctx context.Context) ([]Mirror, error) {
-	return s.query(ctx, `ORDER BY repo_id, direction DESC, created_at, id`)
+	return mirrorsOf(s.rows.Mirrors(s.scope(ctx)))
 }
 
 // PullOf returns a repository's pull mirror, or forge.ErrNotFound.
 func (s *Service) PullOf(ctx context.Context, repoID string) (Mirror, error) {
-	ms, err := s.query(ctx, `WHERE repo_id = ? AND direction = 'pull'`, repoID)
+	r, err := s.rows.PullMirrorOf(s.scope(ctx), repoID)
+	if errors.Is(err, istore.ErrNotFound) {
+		return Mirror{}, fmt.Errorf("%w: this repository is not a pull mirror", forge.ErrNotFound)
+	}
 	if err != nil {
 		return Mirror{}, err
 	}
-	if len(ms) == 0 {
-		return Mirror{}, fmt.Errorf("%w: this repository is not a pull mirror", forge.ErrNotFound)
-	}
-	return ms[0], nil
+	return mirrorOf(r), nil
 }
 
 func (s *Service) due(ctx context.Context, limit int) ([]Mirror, error) {
-	now := ms(s.now())
-	return s.query(ctx, fmt.Sprintf(`WHERE enabled = 1 AND next_at <= ? AND lease_until < ? ORDER BY next_at LIMIT %d`, limit), now, now)
+	return mirrorsOf(s.rows.DueMirrors(s.scope(ctx), ms(s.now()), limit))
 }
 
 // claim takes a mirror's lease; false means another run holds it.
 func (s *Service) claim(ctx context.Context, id string, d time.Duration) (bool, error) {
 	now := s.now()
-	res, err := s.db.Exec(ctx, `UPDATE repo_mirrors SET lease_holder = ?, lease_until = ? WHERE id = ? AND lease_until < ?`,
-		s.o.Server, ms(now.Add(d)), id, ms(now))
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n == 1, nil
+	return s.rows.ClaimMirror(s.scope(ctx), id, s.o.Server, ms(now.Add(d)), ms(now))
 }
 
 func (s *Service) release(ctx context.Context, id string) {
-	_, _ = s.db.Exec(context.WithoutCancel(ctx), `UPDATE repo_mirrors SET lease_holder = '', lease_until = 0 WHERE id = ?`, id)
+	_ = s.rows.ReleaseMirror(s.scope(context.WithoutCancel(ctx)), id)
 }
 
 // View describes a mirror for people.

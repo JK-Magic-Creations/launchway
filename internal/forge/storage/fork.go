@@ -32,22 +32,12 @@ import (
 	"context"
 	"fmt"
 	"time"
-
-	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ForkResult says what a fork copied.
 type ForkResult struct {
 	Refs, Packs int
 	Generation  int64
-}
-
-func (s *Store) begin(ctx context.Context) (store.CtxTx, error) {
-	tx, err := s.o.DB.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return tx, nil
 }
 
 // Fork makes the child repository (already created, empty) a fork of the
@@ -59,7 +49,7 @@ func (s *Store) Fork(ctx context.Context, parent, child string) (ForkResult, err
 	if err := f.Hit(PtForkBefore); err != nil {
 		return ForkResult{}, err
 	}
-	r, err := store.ForkLedgerCopy(ctx, s.begin, s.o.DB.Postgres(), parent, child, nowMS(), f.Hit)
+	r, err := s.l.rows.ForkLedgerCopy(s.l.sc(ctx), parent, child, nowMS(), f.Hit)
 	if err != nil {
 		return ForkResult{}, err
 	}
@@ -73,7 +63,7 @@ func (s *Store) Fork(ctx context.Context, parent, child string) (ForkResult, err
 // because another repository's pack needs it.
 func (s *Store) blobNeeded(ctx context.Context, repo string, p Pack, grace, pendingAge time.Duration) (bool, error) {
 	now := nowMS()
-	keep, err := store.BlobInUse(ctx, s.o.DB, p.BlobKey, repo, p.ID, now-grace.Milliseconds(), now-pendingAge.Milliseconds())
+	keep, err := s.l.rows.BlobInUse(s.l.sc(ctx), p.BlobKey, repo, p.ID, now-grace.Milliseconds(), now-pendingAge.Milliseconds())
 	if err != nil {
 		return true, fmt.Errorf("checking whether another repository needs a pack: %w", err)
 	}

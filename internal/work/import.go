@@ -7,7 +7,25 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
+
+// archiveHost is what the database gives the archive's statements: the Git hosting rows, which are in internal/store
+// and act for an Organization, and the Organization of a context (the engine's Database does).
+type archiveHost interface {
+	ForgeRows() *store.Forge
+	ScopeOf(ctx context.Context) store.Scope
+}
+
+// archiveRows are the imported issues and comments of the Organization the context is for.
+func (s *Store) archiveRows(ctx context.Context) (*store.Forge, store.Scope, error) {
+	h, ok := s.db.(archiveHost)
+	if !ok {
+		return nil, store.Scope{}, fmt.Errorf("the archive of imported issues is not reachable from this database")
+	}
+	return h.ForgeRows(), h.ScopeOf(ctx), nil
+}
 
 // ImportReport says what an import did, or with Preview what it would do.
 type ImportReport struct {
@@ -36,11 +54,7 @@ func (s *Store) PromoteArchive(ctx context.Context, c Caller, sc Scope, repoID, 
 		return nil, forbidden("only a maintainer promotes an archive into %s", sc)
 	}
 	rep := &ImportReport{Preview: preview}
-	all, err := queryAll(ctx, s.db, func(r scanner) (archIssue, error) {
-		var x archIssue
-		err := r.Scan(&x.n, &x.title, &x.state, &x.author, &x.body, &x.labels, &x.milestone, &x.assigned, &x.pull, &x.created, &x.updated, &x.closed)
-		return x, err
-	}, `SELECT number, title, state, author, body, labels, milestone, assignees, is_pull, created_at, updated_at, closed_at FROM imported_issues WHERE repo_id = ? ORDER BY number`, repoID)
+	all, err := s.archivedIssues(ctx, repoID)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +116,9 @@ func (s *Store) promoteIssue(ctx context.Context, sc Scope, repoID string, x arc
 	rep.Created++
 	if preview {
 		var nc int
-		_ = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM imported_comments WHERE repo_id = ? AND issue_number = ?`, repoID, x.n).Scan(&nc)
+		if rows, sc, err := s.archiveRows(ctx); err == nil {
+			nc, _ = rows.ImportedCommentCount(sc, repoID, x.n)
+		}
 		rep.Comments += nc
 		return nil
 	}
@@ -161,13 +177,31 @@ var shaPattern = regexp.MustCompile(`\b[0-9a-f]{40}\b`)
 
 func (s *Store) linkArchiveCommits(ctx context.Context, sc Scope, repoID, repoPath string) int {
 	type pair struct{ id, body string }
-	ps, err := queryAll(ctx, s.db, func(r scanner) (pair, error) {
+	rows, osc, err := s.archiveRows(ctx)
+	if err != nil {
+		return 0
+	}
+	issues, err := rows.ImportedIssuesOf(osc, repoID)
+	if err != nil {
+		return 0
+	}
+	bodies := map[string]string{}
+	for _, is := range issues {
+		bodies[archiveKey(repoID, is.Number)] = is.Body
+	}
+	items, err := queryAll(ctx, s.db, func(r scanner) (pair, error) {
 		var p pair
 		err := r.Scan(&p.id, &p.body)
 		return p, err
-	}, `SELECT i.id, d.body FROM work_items i JOIN imported_issues d ON d.repo_id = ? AND i.source_key = 'archive:' || ? || '#' || d.number WHERE i.scope_kind = ? AND i.scope_id = ?`, repoID, repoID, sc.Kind, sc.ID)
+	}, `SELECT id, source_key FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key LIKE ? ESCAPE '\'`, sc.Kind, sc.ID, strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace("archive:"+repoID+"#")+"%")
 	if err != nil {
 		return 0
+	}
+	var ps []pair
+	for _, it := range items {
+		if body, ok := bodies[it.body]; ok { // it.body is the source key here
+			ps = append(ps, pair{id: it.id, body: body})
+		}
 	}
 	n := 0
 	for _, p := range ps {
@@ -205,13 +239,17 @@ func (s *Store) topUpComments(ctx context.Context, repoID string, number int, it
 		author, body string
 		created, upd int64
 	}
-	cs, err := queryAll(ctx, s.db, func(r scanner) (cm, error) {
-		var x cm
-		err := r.Scan(&x.pos, &x.author, &x.body, &x.created, &x.upd)
-		return x, err
-	}, `SELECT position, author, body, created_at, updated_at FROM imported_comments WHERE repo_id = ? AND issue_number = ? ORDER BY position`, repoID, number)
+	rows, osc, err := s.archiveRows(ctx)
 	if err != nil {
 		return 0, err
+	}
+	imported, err := rows.ImportedCommentsOf(osc, repoID, number)
+	if err != nil {
+		return 0, err
+	}
+	var cs []cm
+	for _, c := range imported {
+		cs = append(cs, cm{pos: c.Position, author: c.Author, body: c.Body, created: c.CreatedAt, upd: c.UpdatedAt})
 	}
 	n := 0
 	for _, x := range cs {
@@ -472,4 +510,26 @@ func (s *Store) promotePullLinks(ctx context.Context, sc Scope, repoID, repoPath
 		}
 	}
 	return nil
+}
+
+// archivedIssues reads the imported issues of a repository as the promotion wants them.
+func (s *Store) archivedIssues(ctx context.Context, repoID string) ([]archIssue, error) {
+	rows, osc, err := s.archiveRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	got, err := rows.ImportedIssuesOf(osc, repoID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]archIssue, 0, len(got))
+	for _, r := range got {
+		x := archIssue{n: r.Number, title: r.Title, state: r.State, author: r.Author, body: r.Body, labels: r.Labels, milestone: r.Milestone, assigned: r.Assignees,
+			created: r.CreatedAt, updated: r.UpdatedAt, closed: r.ClosedAt}
+		if r.IsPull {
+			x.pull = 1
+		}
+		out = append(out, x)
+	}
+	return out, nil
 }

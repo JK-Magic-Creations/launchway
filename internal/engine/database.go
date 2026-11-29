@@ -27,6 +27,9 @@ func (db *Database) ForgeRows() *store.Forge { return db.e.ForgeRows() }
 // PullRows is the store of pull requests (internal/store).
 func (db *Database) PullRows() *store.Pulls { return db.e.PullRows() }
 
+// LiveScope is the Organization the server itself runs on (Engine.LiveScope).
+func (db *Database) LiveScope() store.Scope { return db.e.LiveScope() }
+
 // ScopeOf is the Organization the work of ctx is for (Engine.ScopeOf).
 func (db *Database) ScopeOf(ctx context.Context) store.Scope { return db.e.ScopeOf(ctx) }
 

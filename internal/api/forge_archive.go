@@ -1,11 +1,9 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 
-	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/forge/archive"
 )
 
@@ -22,14 +20,7 @@ func (s *Server) archiveRoutes() []route {
 	}
 }
 
-// archiveDB lets the archive start transactions on the engine's database.
-type archiveDB struct{ *engine.Database }
-
-func (a archiveDB) BeginTx(ctx context.Context) (archive.Tx, error) {
-	return a.Begin(ctx)
-}
-
-func (s *Server) archive() *archive.Store { return archive.New(archiveDB{s.Engine.Database()}) }
+func (s *Server) archive() *archive.Store { return archive.New(s.Engine.Database()) }
 
 // archiveRepo finds the repository the request names and its id.
 func (s *Server) archiveRepo(w http.ResponseWriter, r *http.Request) (string, bool) {

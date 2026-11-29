@@ -2,13 +2,13 @@ package storage
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // PackState is where a pack is in its life.
@@ -74,46 +74,54 @@ func norm(s string) string {
 
 func nowMS() int64 { return time.Now().UnixMilli() }
 
-// Ledger is the database side of the storage.
+// Ledger is the database side of the storage. Its statements are in internal/store (Forge.Ledger...) and act for the
+// Organization the context belongs to: the repository IDs it is given are the ones that Organization's own lookups
+// returned, and another Organization's repository has no generation, refs, packs or lease in this Organization's ledger.
 type Ledger struct {
-	db *engine.Database
+	db   *engine.Database
+	rows *istore.Forge
 }
 
 // NewLedger wraps the engine's database.
-func NewLedger(db *engine.Database) *Ledger { return &Ledger{db: db} }
+func NewLedger(db *engine.Database) *Ledger { return &Ledger{db: db, rows: db.ForgeRows()} }
+
+func (l *Ledger) sc(ctx context.Context) istore.Scope { return l.db.ScopeOf(ctx) }
+
+// missing is the error for a repository the ledger does not know.
+func missing(err error, repo string) error {
+	if errors.Is(err, istore.ErrNotFound) {
+		return fmt.Errorf("%w: %s", ErrNotFound, repo)
+	}
+	return err
+}
+
+func packOf(p istore.LedgerPack) Pack {
+	return Pack{ID: p.ID, BlobKey: p.BlobKey, Bytes: p.Bytes, Objects: p.Objects, State: PackState(p.State), Born: p.Born, Died: p.Died}
+}
 
 // Create makes a repository exist: generation 0, no refs. Creating one that
 // exists changes nothing.
 func (l *Ledger) Create(ctx context.Context, repo string) error {
-	_, err := l.db.Exec(ctx, `INSERT INTO repo_generation(repo_id, gen, created_at) VALUES(?, 0, ?) ON CONFLICT(repo_id) DO NOTHING`, repo, nowMS())
-	return err
+	return l.rows.LedgerCreate(l.sc(ctx), repo, nowMS())
 }
 
 // Exists reports whether the repository is known.
 func (l *Ledger) Exists(ctx context.Context, repo string) (bool, error) {
-	var n int
-	err := l.db.QueryRow(ctx, `SELECT count(*) FROM repo_generation WHERE repo_id = ?`, repo).Scan(&n)
-	return n > 0, err
+	return l.rows.LedgerExists(l.sc(ctx), repo)
 }
 
 // Generation reads the repository's generation: the one cheap read a cache
 // checks itself against.
 func (l *Ledger) Generation(ctx context.Context, repo string) (int64, error) {
-	var g int64
-	err := l.db.QueryRow(ctx, `SELECT gen FROM repo_generation WHERE repo_id = ?`, repo).Scan(&g)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, fmt.Errorf("%w: %s", ErrNotFound, repo)
-	}
-	return g, err
+	g, err := l.rows.LedgerGeneration(l.sc(ctx), repo)
+	return g, missing(err, repo)
 }
 
 // RegisterPack records an uploaded pack as pending. Registering a pack that is
 // already there (a retried push, the same content pushed twice) changes
 // nothing.
 func (l *Ledger) RegisterPack(ctx context.Context, repo string, p Pack) error {
-	_, err := l.db.Exec(ctx, `INSERT INTO repo_packs(repo_id, pack_id, blob_key, bytes, objects, state, created_at)
-		VALUES(?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(repo_id, pack_id) DO NOTHING`, repo, p.ID, p.BlobKey, p.Bytes, p.Objects, nowMS())
-	return err
+	return l.rows.LedgerRegisterPack(l.sc(ctx), repo, istore.LedgerPack{ID: p.ID, BlobKey: p.BlobKey, Bytes: p.Bytes, Objects: p.Objects}, nowMS())
 }
 
 // Commit is the commit point of a push. In one transaction it compares and
@@ -124,80 +132,35 @@ func (l *Ledger) RegisterPack(ctx context.Context, repo string, p Pack) error {
 // write lock. faults.Hit is called between the statements, so tests can end a
 // process, or fail the connection, at each of them.
 func (l *Ledger) Commit(ctx context.Context, repo string, ups []RefUpdate, pack string, f Faults) (int64, error) {
-	tx, err := l.db.Begin(ctx)
-	if err != nil {
-		return 0, err
+	in := make([]istore.LedgerRefUpdate, len(ups))
+	for i, u := range ups {
+		in[i] = istore.LedgerRefUpdate{Name: u.Name, Old: norm(u.Old), New: u.New}
 	}
-	defer func() { _ = tx.Rollback() }()
-	lock := ""
-	if l.db.Postgres() {
-		lock = " FOR UPDATE"
+	hit := func(point string) func() error { return func() error { return f.Hit(point) } }
+	gen, err := l.rows.LedgerCommit(l.sc(ctx), repo, in, pack, istore.LedgerSteps{
+		AfterCheck: hit(PtTxAfterCheck), AfterRefs: hit(PtTxAfterRefs), AfterPack: hit(PtTxAfterPack),
+		// The connection is lost just before the commit statement: nothing is kept.
+		BeforeCommit: func() error {
+			if err := f.Hit(PtTxBeforeCommit); err != nil {
+				return err
+			}
+			return f.Drop("before")
+		}})
+	var stale *istore.LedgerStale
+	switch {
+	case errors.As(err, &stale):
+		return 0, &ErrStale{Ref: stale.Ref, Have: stale.Have, Want: stale.Want}
+	case err != nil:
+		return 0, missing(err, repo)
 	}
-	var gen int64
-	if err := tx.QueryRow(ctx, `SELECT gen FROM repo_generation WHERE repo_id = ?`+lock, repo).Scan(&gen); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, fmt.Errorf("%w: %s", ErrNotFound, repo)
-		}
-		return 0, err
-	}
-	for _, u := range ups {
-		var cur string
-		err := tx.QueryRow(ctx, `SELECT target FROM repo_refs WHERE repo_id = ? AND name = ?`, repo, u.Name).Scan(&cur)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return 0, err
-		}
-		if cur != norm(u.Old) {
-			return 0, &ErrStale{Ref: u.Name, Have: cur, Want: norm(u.Old)}
-		}
-	}
-	if err := f.Hit(PtTxAfterCheck); err != nil {
-		return 0, err
-	}
-	for _, u := range ups {
-		if isZero(u.New) {
-			_, err = tx.Exec(ctx, `DELETE FROM repo_refs WHERE repo_id = ? AND name = ?`, repo, u.Name)
-		} else {
-			_, err = tx.Exec(ctx, `INSERT INTO repo_refs(repo_id, name, target, updated_gen) VALUES(?, ?, ?, ?)
-				ON CONFLICT(repo_id, name) DO UPDATE SET target = excluded.target, updated_gen = excluded.updated_gen`, repo, u.Name, u.New, gen+1)
-		}
-		if err != nil {
-			return 0, err
-		}
-	}
-	if err := f.Hit(PtTxAfterRefs); err != nil {
-		return 0, err
-	}
-	if pack != "" {
-		res, err := tx.Exec(ctx, `UPDATE repo_packs SET state = 'live', born_gen = ? WHERE repo_id = ? AND pack_id = ? AND state IN ('pending', 'live')`, gen+1, repo, pack)
-		if err != nil {
-			return 0, err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return 0, fmt.Errorf("pack %s is not registered; refusing to point refs at objects nobody can fetch", short(pack))
-		}
-	}
-	if err := f.Hit(PtTxAfterPack); err != nil {
-		return 0, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE repo_generation SET gen = ? WHERE repo_id = ?`, gen+1, repo); err != nil {
-		return 0, err
-	}
-	if err := f.Hit(PtTxBeforeCommit); err != nil {
-		return 0, err
-	}
-	if err := f.Drop("before"); err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
+	// The commit happened; what follows is the loss of the answer.
 	if err := f.Drop("after"); err != nil {
-		return gen + 1, err
+		return gen, err
 	}
 	if err := f.Hit(PtTxAfterCommit); err != nil {
-		return gen + 1, err
+		return gen, err
 	}
-	return gen + 1, nil
+	return gen, nil
 }
 
 // Snapshot is a consistent reading of a repository.
@@ -212,66 +175,18 @@ type Snapshot struct {
 // generation again: if it moved, a push committed in between and the reading
 // is taken afresh, so what is returned is one generation's state.
 func (l *Ledger) Snapshot(ctx context.Context, repo string) (Snapshot, error) {
-	for attempt := 0; attempt < 8; attempt++ {
-		s := Snapshot{Refs: map[string]string{}}
-		if err := l.db.QueryRow(ctx, `SELECT gen, flagged FROM repo_generation WHERE repo_id = ?`, repo).Scan(&s.Gen, &s.Flagged); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return s, fmt.Errorf("%w: %s", ErrNotFound, repo)
-			}
-			return s, err
-		}
-		if err := l.readRefs(ctx, repo, s.Refs); err != nil {
-			return s, err
-		}
-		packs, err := l.readPacks(ctx, repo)
-		if err != nil {
-			return s, err
-		}
-		s.Packs = packs
-		var again int64
-		if err := l.db.QueryRow(ctx, `SELECT gen FROM repo_generation WHERE repo_id = ?`, repo).Scan(&again); err != nil {
-			return s, err
-		}
-		if again == s.Gen {
-			return s, nil
-		}
-	}
-	return Snapshot{}, errors.New("the repository kept changing while it was being read")
-}
-
-func (l *Ledger) readRefs(ctx context.Context, repo string, into map[string]string) error {
-	rows, err := l.db.Query(ctx, `SELECT name, target FROM repo_refs WHERE repo_id = ?`, repo)
+	r, err := l.rows.LedgerSnapshot(l.sc(ctx), repo)
 	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var n, t string
-		if err := rows.Scan(&n, &t); err != nil {
-			return err
+		if errors.Is(err, istore.ErrLedgerChurn) {
+			return Snapshot{}, errors.New("the repository kept changing while it was being read")
 		}
-		into[n] = t
+		return Snapshot{Refs: map[string]string{}}, missing(err, repo)
 	}
-	return rows.Err()
-}
-
-func (l *Ledger) readPacks(ctx context.Context, repo string) ([]Pack, error) {
-	rows, err := l.db.Query(ctx, `SELECT pack_id, blob_key, bytes, objects, state, born_gen, died_gen FROM repo_packs WHERE repo_id = ? AND state = 'live' ORDER BY born_gen, pack_id`, repo)
-	if err != nil {
-		return nil, err
+	s := Snapshot{Gen: r.Gen, Refs: r.Refs, Flagged: r.Flagged}
+	for _, p := range r.Packs {
+		s.Packs = append(s.Packs, packOf(p))
 	}
-	defer rows.Close()
-	var out []Pack
-	for rows.Next() {
-		var p Pack
-		var st string
-		if err := rows.Scan(&p.ID, &p.BlobKey, &p.Bytes, &p.Objects, &st, &p.Born, &p.Died); err != nil {
-			return nil, err
-		}
-		p.State = PackState(st)
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return s, nil
 }
 
 // Consolidate adds a consolidated pack as live and retires every live pack
@@ -279,50 +194,21 @@ func (l *Ledger) readPacks(ctx context.Context, repo string) ([]Pack, error) {
 // caches notice. Packs that arrived after the snapshot stay live: the
 // consolidated pack does not contain them.
 func (l *Ledger) Consolidate(ctx context.Context, repo string, snapshotGen int64, np Pack) error {
-	tx, err := l.db.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	lock := ""
-	if l.db.Postgres() {
-		lock = " FOR UPDATE"
-	}
-	var gen int64
-	if err := tx.QueryRow(ctx, `SELECT gen FROM repo_generation WHERE repo_id = ?`+lock, repo).Scan(&gen); err != nil {
-		return err
-	}
-	now := nowMS()
-	if _, err := tx.Exec(ctx, `UPDATE repo_packs SET state = 'retired', died_gen = ?, retired_at = ? WHERE repo_id = ? AND state = 'live' AND born_gen <= ? AND pack_id <> ?`,
-		gen+1, now, repo, snapshotGen, np.ID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE repo_packs SET state = 'live', born_gen = ? WHERE repo_id = ? AND pack_id = ? AND state IN ('pending', 'live')`, gen+1, repo, np.ID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE repo_generation SET gen = ? WHERE repo_id = ?`, gen+1, repo); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return l.rows.LedgerConsolidate(l.sc(ctx), repo, snapshotGen, np.ID, nowMS())
 }
 
 // packsWhere lists packs of a repository in a state, older than a cut-off
 // (Unix ms) on the given timestamp column.
 func (l *Ledger) packsWhere(ctx context.Context, repo string, state PackState, col string, before int64) ([]Pack, error) {
-	rows, err := l.db.Query(ctx, `SELECT pack_id, blob_key, bytes, objects FROM repo_packs WHERE repo_id = ? AND state = ? AND `+col+` <= ?`, repo, string(state), before)
+	rows, err := l.rows.LedgerPacksWhere(l.sc(ctx), repo, string(state), col, before)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Pack
-	for rows.Next() {
-		p := Pack{State: state}
-		if err := rows.Scan(&p.ID, &p.BlobKey, &p.Bytes, &p.Objects); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
+	for _, p := range rows {
+		out = append(out, packOf(p))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // Retired lists packs retired at or before the cut-off.
@@ -337,29 +223,20 @@ func (l *Ledger) Pending(ctx context.Context, repo string, before int64) ([]Pack
 
 // SetPackState moves a pack from one state to another.
 func (l *Ledger) SetPackState(ctx context.Context, repo, pack string, from, to PackState) error {
-	_, err := l.db.Exec(ctx, `UPDATE repo_packs SET state = ? WHERE repo_id = ? AND pack_id = ? AND state = ?`, string(to), repo, pack, string(from))
-	return err
+	return l.rows.LedgerSetPackState(l.sc(ctx), repo, pack, string(from), string(to))
 }
 
 // Lease takes the repository's maintenance lease for d, or reports that
 // another holder has it.
 func (l *Ledger) Lease(ctx context.Context, repo, holder string, d time.Duration) (bool, error) {
 	now := nowMS()
-	res, err := l.db.Exec(ctx, `INSERT INTO repo_maintenance(repo_id, holder, until_at) VALUES(?, ?, ?)
-		ON CONFLICT(repo_id) DO UPDATE SET holder = excluded.holder, until_at = excluded.until_at
-		WHERE repo_maintenance.until_at < ? OR repo_maintenance.holder = excluded.holder`, repo, holder, now+d.Milliseconds(), now)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return l.rows.LedgerLease(l.sc(ctx), repo, holder, now+d.Milliseconds(), now)
 }
 
 // Flag marks a repository as damaged, with the reason, so that people see it
 // and maintenance does not make it worse. An empty reason clears the flag.
 func (l *Ledger) Flag(ctx context.Context, repo, why string) error {
-	_, err := l.db.Exec(ctx, `UPDATE repo_generation SET flagged = ? WHERE repo_id = ?`, why, repo)
-	return err
+	return l.rows.LedgerFlag(l.sc(ctx), repo, why)
 }
 
 // Usage is what a repository takes in the blob store.
@@ -374,26 +251,19 @@ type Usage struct {
 // Usage sums the manifest.
 func (l *Ledger) Usage(ctx context.Context, repo string) (Usage, error) {
 	var u Usage
-	rows, err := l.db.Query(ctx, `SELECT state, count(*), COALESCE(sum(bytes), 0), COALESCE(sum(objects), 0) FROM repo_packs WHERE repo_id = ? GROUP BY state`, repo)
+	rows, err := l.rows.LedgerUsage(l.sc(ctx), repo)
 	if err != nil {
 		return u, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var st string
-		var n int
-		var b, o int64
-		if err := rows.Scan(&st, &n, &b, &o); err != nil {
-			return u, err
-		}
-		switch PackState(st) {
+	for _, r := range rows {
+		switch PackState(r.State) {
 		case PackLive:
-			u.LiveBytes, u.LivePacks, u.Objects = b, n, o
+			u.LiveBytes, u.LivePacks, u.Objects = r.Bytes, r.Packs, r.Objects
 		case PackPending:
-			u.PendingBytes = b
+			u.PendingBytes = r.Bytes
 		case PackRetired:
-			u.RetiredBytes = b
+			u.RetiredBytes = r.Bytes
 		}
 	}
-	return u, rows.Err()
+	return u, nil
 }

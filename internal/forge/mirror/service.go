@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jk-magic-creations/launchway/internal/metrics"
 	"log/slog"
 	"sort"
 	"strings"
@@ -16,6 +15,8 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
 	"github.com/jk-magic-creations/launchway/internal/forge/store"
 	"github.com/jk-magic-creations/launchway/internal/gitexec"
+	"github.com/jk-magic-creations/launchway/internal/metrics"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Managed are the ref namespaces a mirror keeps equal: branches, tags, notes,
@@ -58,20 +59,37 @@ type Options struct {
 	Tick time.Duration
 	// Creator makes the repositories an import brings in.
 	Creator Creator
+	// EachBase runs fn once for each Organization with a context that carries it: the sync loop is the server's own
+	// job, and walks the Organizations so that every mirror is listed, leased and run under its own. Nil (a test, or an
+	// installation that has one Organization and says so): the loop runs under the context it was started with.
+	EachBase func(ctx context.Context, fn func(ctx context.Context) error) error
 	// Limits is the memory, CPU and file-size ceiling of every git process.
 	Limits gitexec.Limits
 	Now    func() time.Time
 	Log    *slog.Logger
 }
 
+// Hosted is what a database must give the mirror service beside statements: the Git hosting rows of the wall, the way to
+// name the Organization of a context, and the Organization whose server this is (the engine's Database does).
+type Hosted interface {
+	ForgeRows() *istore.Forge
+	ScopeOf(ctx context.Context) istore.Scope
+	LiveScope() istore.Scope
+}
+
 // Service runs mirrors.
 type Service struct {
-	db   store.DB
-	st   *store.Store
-	sto  Storage
-	conn forge.Connection
-	o    Options
-	wake chan struct{}
+	db    store.DB
+	rows  *istore.Forge
+	scope func(ctx context.Context) istore.Scope
+	live  func() istore.Scope
+	cmu   sync.Mutex
+	conns map[istore.BaseID]forge.Connection // the connection of the hosting, by Organization
+	st    *store.Store
+	sto   Storage
+	conn  forge.Connection
+	o     Options
+	wake  chan struct{}
 
 	mu      sync.Mutex
 	alerted map[string]bool
@@ -108,7 +126,12 @@ func New(db store.DB, st *store.Store, sto Storage, conn forge.Connection, o Opt
 	if o.Server == "" {
 		o.Server = "server"
 	}
-	svc := &Service{db: db, st: st, sto: sto, conn: conn, o: o, wake: make(chan struct{}, 1), alerted: map[string]bool{}}
+	h, ok := db.(Hosted)
+	if !ok {
+		panic("the mirror service needs a database that hosts the Git hosting rows (the engine's Database does)")
+	}
+	svc := &Service{db: db, rows: h.ForgeRows(), scope: h.ScopeOf, live: h.LiveScope, conns: map[istore.BaseID]forge.Connection{}, st: st, sto: sto, conn: conn, o: o,
+		wake: make(chan struct{}, 1), alerted: map[string]bool{}}
 	svc.onChange = svc.Pushed
 	return svc
 }
@@ -118,8 +141,47 @@ func (s *Service) now() time.Time { return s.o.Now() }
 // Guard is the egress guard the service applies.
 func (s *Service) Guard() *egress.Guard { return s.o.Guard }
 
+// connOf is the hosting's connection in the Organization the context belongs to: every Organization has its own, and the
+// one the service was made with is the server's own Organization's.
+func (s *Service) connOf(ctx context.Context) (forge.Connection, error) {
+	sc := s.scope(ctx)
+	if !sc.Valid() {
+		return forge.Connection{}, fmt.Errorf("%w: connection %s", forge.ErrNotFound, s.conn.Name)
+	}
+	s.cmu.Lock()
+	c, ok := s.conns[sc.ID()]
+	s.cmu.Unlock()
+	if ok {
+		return c, nil
+	}
+	c, err := s.st.ConnectionByName(ctx, s.conn.Name)
+	if err != nil {
+		return forge.Connection{}, err
+	}
+	s.cmu.Lock()
+	s.conns[sc.ID()] = c
+	s.cmu.Unlock()
+	return c, nil
+}
+
+// credentialAllowed says whether a credential reference may be used for a mirror of the Organization the context
+// belongs to. A reference names a variable, a file or a sealed token of the server itself, which no Organization but the
+// one the server runs on may name: another Organization's mirror would otherwise send the installation's own secrets
+// (or another Organization's token) to an address of its choosing. Until credentials are kept per Organization, a mirror
+// of any other Organization has none.
+func (s *Service) credentialAllowed(ctx context.Context, ref forge.SecretRef) error {
+	if ref.IsZero() || s.scope(ctx) == s.live() {
+		return nil
+	}
+	return fmt.Errorf("%w: mirror: a credential names a variable, a file or a token of the server itself, which only the server's own Organization may use", forge.ErrInvalid)
+}
+
 func (s *Service) repoByPath(ctx context.Context, path string) (forge.Repository, error) {
-	r, err := s.st.RepositoryByPath(ctx, s.conn.ID, path)
+	conn, err := s.connOf(ctx)
+	if err != nil {
+		return forge.Repository{}, fmt.Errorf("%w: repository %s", forge.ErrNotFound, path)
+	}
+	r, err := s.st.RepositoryByPath(ctx, conn.ID, path)
 	if err != nil {
 		return r, err
 	}
@@ -199,13 +261,16 @@ func (s *Service) SetPull(ctx context.Context, repoPath string, in Spec, by stri
 	if err := s.o.Guard.Check(ctx, m.URL); err != nil {
 		return m, fmt.Errorf("%w: mirror: %v", forge.ErrInvalid, err)
 	}
+	if err := s.credentialAllowed(ctx, m.Credential); err != nil {
+		return m, err
+	}
 	m.RepoID, m.CreatedBy = r.ID, by
 	if cur, err := s.PullOf(ctx, r.ID); err == nil {
-		_, err := s.db.Exec(ctx, `UPDATE repo_mirrors SET url = ?, username = ?, cred_env = ?, cred_file = ?, interval_secs = ?, enabled = ?, prune = ?,
-			next_at = ?, failures = 0 WHERE id = ?`, m.URL, m.Username, m.Credential.Env, m.Credential.File, int64(m.Interval/time.Second),
-			b2i(m.Enabled), b2i(m.Prune), ms(s.now()), cur.ID)
-		if err != nil {
-			return m, err
+		if err := s.rows.ChangePullMirror(s.scope(ctx), cur.ID, rowOf(m), ms(s.now())); err != nil {
+			if errors.Is(err, istore.ErrConflict) {
+				return m, fmt.Errorf("%w: this repository already has that mirror", forge.ErrExists)
+			}
+			return m, notFound(err, "mirror "+cur.ID)
 		}
 		s.kick()
 		return s.Get(ctx, cur.ID)
@@ -276,9 +341,8 @@ func (s *Service) Update(ctx context.Context, id string, enabled *bool, interval
 		}
 		m.Interval = d
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE repo_mirrors SET enabled = ?, prune = ?, interval_secs = ?, next_at = ?, publish_releases = ?, outside_api = ? WHERE id = ?`,
-		b2i(m.Enabled), b2i(m.Prune), int64(m.Interval/time.Second), ms(s.now()), b2i(m.PublishReleases), m.OutsideAPI, id); err != nil {
-		return m, err
+	if err := s.rows.UpdateMirror(s.scope(ctx), rowOf(m), ms(s.now())); err != nil {
+		return m, notFound(err, "mirror "+id)
 	}
 	s.kick()
 	return s.Get(ctx, id)
@@ -294,8 +358,7 @@ func (s *Service) Remove(ctx context.Context, id string) (Mirror, error) {
 	if m.Direction == Pull {
 		return m, fmt.Errorf("%w: a pull mirror is ended by making the repository the primary (stop mirroring), which lets it take pushes", forge.ErrInvalid)
 	}
-	_, err = s.db.Exec(ctx, `DELETE FROM repo_mirrors WHERE id = ?`, id)
-	return m, err
+	return m, notFound(s.rows.DeleteMirror(s.scope(ctx), id), "mirror "+id)
 }
 
 // Promote stops a repository being a mirror and makes it the primary: it
@@ -328,7 +391,7 @@ func (s *Service) Promote(ctx context.Context, repoPath string, syncFirst bool, 
 	if err := s.st.SetMirror(ctx, r.ID, false); err != nil {
 		return m, err
 	}
-	if _, err := s.db.Exec(ctx, `DELETE FROM repo_mirrors WHERE id = ?`, m.ID); err != nil {
+	if err := s.rows.DeleteMirror(s.scope(ctx), m.ID); err != nil {
 		_ = s.st.SetMirror(ctx, r.ID, true)
 		return m, err
 	}
@@ -362,7 +425,11 @@ func (s *Service) SyncNow(ctx context.Context, id string) (Mirror, error) {
 
 // event records something a mirror did in the connection's event log.
 func (s *Service) event(ctx context.Context, repoID, kind, detail, outcome string) {
-	_ = s.st.AppendEvent(context.WithoutCancel(ctx), store.Event{Connection: s.conn.ID, Repository: repoID, Kind: forge.EventKind(kind), Outcome: outcome, Detail: detail})
+	conn, err := s.connOf(ctx)
+	if err != nil {
+		return
+	}
+	_ = s.st.AppendEvent(context.WithoutCancel(ctx), store.Event{Connection: conn.ID, Repository: repoID, Kind: forge.EventKind(kind), Outcome: outcome, Detail: detail})
 }
 
 func (s *Service) kick() {
@@ -396,32 +463,71 @@ func (s *Service) Start(ctx context.Context) <-chan struct{} {
 	return done
 }
 
+// each runs fn for every Organization (EachBase) with a context that carries it; with none given, once under ctx.
+func (s *Service) each(ctx context.Context, fn func(ctx context.Context) error) error {
+	if s.o.EachBase == nil {
+		return fn(ctx)
+	}
+	return s.o.EachBase(ctx, fn)
+}
+
 func (s *Service) tick(ctx context.Context, sem chan struct{}, wg *sync.WaitGroup) {
 	if ctx.Err() != nil {
 		return
 	}
-	s.checkBehind(ctx)
-	due, err := s.due(ctx, 50)
-	if err != nil {
-		s.o.Log.Warn("looking for mirrors that are due", "err", err)
-		return
+	// Every Organization's due mirrors are listed under that Organization's own context, and each is claimed and run under
+	// the same one, so a mirror never acts for an Organization other than the one that holds it.
+	type job struct {
+		ctx context.Context
+		m   Mirror
 	}
-	for _, m := range due {
-		select {
-		case sem <- struct{}{}:
-		default:
-			return // all slots busy; the rest are picked up on the next tick
+	var queues [][]job
+	if err := s.each(ctx, func(bctx context.Context) error {
+		s.checkBehind(bctx)
+		due, err := s.due(bctx, 50)
+		if err != nil {
+			s.o.Log.Warn("looking for mirrors that are due", "err", err)
+			return nil
 		}
-		ok, err := s.claim(ctx, m.ID, s.o.MaxDuration+time.Minute)
-		if err != nil || !ok {
-			<-sem
-			continue
+		var q []job
+		for _, m := range due {
+			q = append(q, job{bctx, m})
 		}
-		wg.Add(1)
-		go func() {
-			defer func() { <-sem; wg.Done(); s.release(ctx, m.ID) }()
-			_ = s.run(ctx, m)
-		}()
+		if len(q) > 0 {
+			queues = append(queues, q)
+		}
+		return nil
+	}); err != nil {
+		s.o.Log.Warn("walking the Organizations for mirrors that are due", "err", err)
+	}
+	// One from each Organization in turn, so that one with many due mirrors does not keep the slots from the others.
+	for round := 0; ; round++ {
+		more := false
+		for _, q := range queues {
+			if round >= len(q) {
+				continue
+			}
+			more = true
+			j := q[round]
+			select {
+			case sem <- struct{}{}:
+			default:
+				return // all slots busy; the rest are picked up on the next tick
+			}
+			ok, err := s.claim(j.ctx, j.m.ID, s.o.MaxDuration+time.Minute)
+			if err != nil || !ok {
+				<-sem
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer func() { <-sem; wg.Done(); s.release(j.ctx, j.m.ID) }()
+				_ = s.run(j.ctx, j.m)
+			}()
+		}
+		if !more {
+			return
+		}
 	}
 }
 
@@ -483,16 +589,14 @@ func (s *Service) finishPull(ctx context.Context, m Mirror, started time.Time, r
 	ctx = context.WithoutCancel(ctx)
 	now := s.now()
 	if err == nil {
-		_, uerr := s.db.Exec(ctx, `UPDATE repo_mirrors SET state = ?, last_try_at = ?, last_ok_at = ?, last_error = '', failures = 0, next_at = ?, ref_count = ? WHERE id = ?`,
-			StateOK, ms(started), ms(now), ms(now.Add(m.Interval)), refs, m.ID)
+		uerr := s.rows.MirrorPullDone(s.scope(ctx), m.ID, StateOK, ms(started), ms(now), ms(now.Add(m.Interval)), refs)
 		if uerr != nil {
 			s.o.Log.Warn("recording a mirror's success", "mirror", m.ID, "err", uerr)
 		}
 		return
 	}
-	msg := s.clean(m, err.Error())
-	_, uerr := s.db.Exec(ctx, `UPDATE repo_mirrors SET state = ?, last_try_at = ?, last_error = ?, failures = failures + 1, next_at = ? WHERE id = ?`,
-		StateError, ms(started), msg, ms(now.Add(backoff(m.Failures+1))), m.ID)
+	msg := s.clean(ctx, m, err.Error())
+	uerr := s.rows.MirrorPullFailed(s.scope(ctx), m.ID, StateError, ms(started), msg, ms(now.Add(backoff(m.Failures+1))))
 	if uerr != nil {
 		s.o.Log.Warn("recording a mirror's failure", "mirror", m.ID, "err", uerr)
 	}
@@ -501,8 +605,11 @@ func (s *Service) finishPull(ctx context.Context, m Mirror, started time.Time, r
 
 // clean removes credentials from an error before it is kept or shown, and
 // bounds its length.
-func (s *Service) clean(m Mirror, msg string) string {
+func (s *Service) clean(ctx context.Context, m Mirror, msg string) string {
 	msg = redactText(msg)
+	if s.credentialAllowed(ctx, m.Credential) != nil {
+		return msg
+	}
 	if tok, err := m.Credential.Resolve(); err == nil && len(tok) > 3 {
 		msg = strings.ReplaceAll(msg, tok, "***")
 	}

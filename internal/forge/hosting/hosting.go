@@ -168,6 +168,11 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 	}
 	mo := o.Mirror
 	mo.Guard, mo.Server, mo.Limits, mo.Log = guard, o.Server, o.Limits, o.Log
+	if mo.EachBase == nil {
+		mo.EachBase = func(ctx context.Context, fn func(context.Context) error) error {
+			return o.Engine.Bases().ForEachBase(ctx, func(sc istore.Scope) error { return fn(istore.WithScope(ctx, sc)) })
+		}
+	}
 	ms := mirror.New(o.Engine.Database(), fs, sto, conn, mo)
 	pullSvc := pulls.NewService(pulls.NewStore(o.Engine.Database()), sto, o.Log)
 	pullSvc.EachBase = func(ctx context.Context, fn func(context.Context) error) error {
@@ -207,8 +212,9 @@ func (h *Hosting) Resolve(ctx context.Context, path string) (forge.Repository, e
 // retired or abandoned, verify a sample, and evict old caches. Each server
 // does its own; the storage's leases keep two from repacking one repository.
 func (h *Hosting) Start(ctx context.Context) {
-	// The server's own jobs (mirror syncs, outside hooks, pull request sweeps) act for the Organization the server runs
-	// on until they move to scopes of their own; the storage maintenance below goes through every Organization.
+	// The server's own jobs (outside hooks) act for the Organization the server runs on until they move to scopes of their
+	// own; the mirror sync, the pull request sweeps, webhook delivery and the storage maintenance go through every
+	// Organization.
 	live := h.o.Engine.LiveContext(ctx)
 	h.Mirrors.Start(live)
 	ctx = live

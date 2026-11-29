@@ -310,7 +310,7 @@ func (s *Service) lsRemote(ctx context.Context, url string, cred forge.SecretRef
 	if err := s.o.Guard.Check(ctx, url); err != nil {
 		return nil, nil, err
 	}
-	r, err := s.remoteFor(Mirror{Credential: cred, Username: user})
+	r, err := s.remoteFor(ctx, Mirror{Credential: cred, Username: user})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -419,7 +419,7 @@ func (s *Service) RemoveConnection(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if c.ID == s.conn.ID {
+	if c.ID == s.conn.ID || c.Name == s.conn.Name {
 		return fmt.Errorf("%w: %s is Launchway's own hosting connection", forge.ErrInvalid, name)
 	}
 	return s.st.DeleteConnection(ctx, c.ID)
