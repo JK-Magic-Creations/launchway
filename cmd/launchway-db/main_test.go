@@ -9,7 +9,9 @@ import (
 	"encoding/hex"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -644,5 +646,53 @@ func TestOutputPathsAreCheckedBeforeAnythingIsWritten(t *testing.T) {
 	o = w.run("explode")
 	if o.code != 2 {
 		t.Fatalf("%+v", o)
+	}
+}
+
+// A helper killed with SIGKILL cannot clean up; the kernel kills its engine.
+func TestAKilledHelperTakesItsEngineWithIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the command")
+	}
+	work := t.TempDir()
+	bin := filepath.Join(work, "launchway-db")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	fakeDir := t.TempDir()
+	script, _ := filepath.Abs(filepath.Join(alembicTestdata, "fake", "alembic"))
+	if err := os.WriteFile(filepath.Join(fakeDir, "current.sh"), []byte("echo $$ > \"$FAKE_DIR/engine.pid\"\nsleep 60 &\nwait\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	proj := filepath.Join(work, "app")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "current", "--dir", proj, "--command", script, "--url-from", "DB_URL", "--pass-env", "FAKE_DIR")
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "FAKE_DIR="+fakeDir, "DB_URL=postgresql://app:long-enough-pw1@127.0.0.1/shop?sslmode=disable")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for i := 0; i < 500 && pid == 0; i++ {
+		if b, err := os.ReadFile(filepath.Join(fakeDir, "engine.pid")); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if pid <= 1 {
+		_ = cmd.Process.Kill()
+		t.Fatal("the engine never started")
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	deadline := time.Now().Add(10 * time.Second)
+	for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if syscall.Kill(pid, 0) == nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatal("the engine outlived the killed helper")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 )
@@ -15,7 +16,13 @@ import (
 // connection and let the server abort the open transaction; after grace it
 // gets SIGKILL.
 func runGroup(ctx context.Context, cmd *exec.Cmd, grace time.Duration) error {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Pdeathsig: if the helper itself is killed (SIGKILL cannot be caught), the
+	// kernel kills the engine, so it does not keep changing a database whose
+	// lock has just been freed. The signal is tied to the thread that started
+	// the child, so the goroutine stays on its thread until the child is done.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
