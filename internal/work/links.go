@@ -100,6 +100,9 @@ func (s *Store) AddLink(ctx context.Context, c Caller, fromRef, kind, toRef stri
 	return l, nil
 }
 
+// search are the limits of the search for a cycle (a test lowers them); a link whose search reaches either is refused.
+var search = struct{ nodes, perItem int }{5000, MaxLinksPerItem}
+
 // blockPath finds a chain of blocks links from one item to another (so that
 // adding the opposite link would close a cycle), returning the ids along it.
 func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]string, error) {
@@ -109,7 +112,10 @@ func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]s
 	}
 	nodes := []node{{start, -1}}
 	seen := map[string]bool{start: true}
-	for i := 0; i < len(nodes) && len(nodes) < 5000; i++ {
+	for i := 0; i < len(nodes); i++ {
+		if len(nodes) >= search.nodes {
+			return nil, invalid("the chain of items this one blocks is too long to check for a cycle (more than %d items), so the link is not added", search.nodes)
+		}
 		if nodes[i].id == target {
 			var path []string
 			for j := i; j >= 0; j = nodes[j].prev {
@@ -117,11 +123,15 @@ func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]s
 			}
 			return path, nil
 		}
-		next, more, err := tx.W().LinkBlocks(nodes[i].id, MaxLinksPerItem)
+		next, more, err := tx.W().LinkBlocks(nodes[i].id, search.perItem)
 		if err != nil {
 			return nil, err
 		}
-		s.cutIf(ctx, more, "the items an item blocks")
+		if more {
+			// A cycle could be behind the links that were not read: refuse rather than guess there is none.
+			s.cut(ctx, "the items an item blocks")
+			return nil, invalid("an item in that chain blocks more than %d items, too many to check for a cycle, so the link is not added", search.perItem)
+		}
 		for _, id := range next {
 			if !seen[id] {
 				seen[id] = true
