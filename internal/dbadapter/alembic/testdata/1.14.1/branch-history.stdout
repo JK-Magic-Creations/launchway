@@ -1,0 +1,28 @@
+Rev: 2b3c4d5e6f70 (head)
+Parent: 1a2b3c4d5e6f
+Path: /app/migrations/versions/2b3c4d5e6f70_x.py
+
+    left branch
+    
+    Revision ID: 2b3c4d5e6f70
+    Revises: 1a2b3c4d5e6f
+
+Rev: 4d5e6f708192 (head)
+Parent: 1a2b3c4d5e6f
+Path: /app/migrations/versions/4d5e6f708192_x.py
+
+    right branch
+    
+    Revision ID: 4d5e6f708192
+    Revises: 1a2b3c4d5e6f
+
+Rev: 1a2b3c4d5e6f (branchpoint)
+Parent: <base>
+Branches into: 4d5e6f708192, 2b3c4d5e6f70
+Path: /app/migrations/versions/1a2b3c4d5e6f_x.py
+
+    base
+    
+    Revision ID: 1a2b3c4d5e6f
+    Revises: None
+

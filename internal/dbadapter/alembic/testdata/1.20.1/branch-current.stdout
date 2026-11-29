@@ -1,0 +1,10 @@
+Current revision(s) for sqlite:/app/shop.db:
+Rev: 2b3c4d5e6f70 (head)
+Parent: 1a2b3c4d5e6f
+Path: /app/migrations/versions/2b3c4d5e6f70_x.py
+
+    left branch
+    
+    Revision ID: 2b3c4d5e6f70
+    Revises: 1a2b3c4d5e6f
+

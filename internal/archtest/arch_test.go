@@ -39,6 +39,7 @@ var allowedImports = map[string][]string{
 	"internal/coverage":                                    {},
 	"internal/debrief":                                     {},
 	"internal/dbadapter":                                   {},
+	"internal/dbadapter/alembic":                           {"internal/dbadapter"},
 	"internal/depupdate":                                   {},
 	"internal/depupdate/gitfs":                             {"internal/gitexec"},
 	"internal/depupdate/container":                         {"internal/depupdate"},

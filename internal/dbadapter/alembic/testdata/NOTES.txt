@@ -1,0 +1,53 @@
+Recorded output of the Alembic command line, one directory per release
+(1.14.1 and 1.20.1, the newest at the time of recording). Each file is the
+standard output of one command, or its standard error where the file ends in
+.stderr. Machine paths and the database address were replaced with /app.
+
+Every project is in proj/<name>/ and every command ran inside it, with a
+SQLite database, so the same revision files the outputs describe are here for
+the checksum tests. Revision ids are made up (1a2b..., 2b3c...).
+
+Projects: linear (1a -> 2b -> 3c), branch (1a branches into 2b and 4d),
+merge (branch, then 5e merges 2b and 4d), depends (2b on top of 1a; 6f has
+no parent, a branch label, and depends_on 2b).
+
+File                         Command (project)                          Exit
+linear-heads                 alembic heads -v (linear)                  0
+linear-history               alembic history -v -r base:head (linear)   0
+linear-history-range         alembic history -v -r 2b3c4d5e6f70:head    0
+linear-history-current       alembic history -v -r base:head, database at head  0
+linear-heads-short           alembic heads (linear), the short form     0
+empty-current                alembic current -v, empty database         0
+linear-current-mid           alembic current -v, database at 2b3c...    0
+linear-current-head          alembic current -v, database at head       0
+linear-upgrade-b             alembic upgrade 2b3c4d5e6f70 (stderr)      0
+linear-upgrade-head          alembic upgrade head (stderr)              0
+unknown-current              alembic current -v, database at an id the files do not have   255
+unknown-history              alembic history -v -r ffffffffffff:head    255
+unknown-upgrade              alembic upgrade heads, same database       255
+branch-heads                 alembic heads -v (branch): two heads       0
+branch-history               alembic history -v -r base:heads (branch)  0
+branch-current               alembic current -v, database at 2b3c...    0
+branch-upgrade-left          alembic upgrade 2b3c4d5e6f70 (stderr)      0
+merge-heads / merge-history  heads -v / history -v -r base:heads        0
+merge-current                alembic current -v, database at the merge  0
+merge-upgrade                alembic upgrade heads (stderr)             0
+depends-heads                alembic heads -v (depends)                 0
+depends-heads-short          alembic heads (depends): shows (effective head)  0
+depends-current-short        alembic current (depends): shows (effective head) 0
+depends-current              alembic current -v (depends)               0
+depends-history              alembic history -v -r base:heads           0
+depends-upgrade              alembic upgrade heads (stderr)             0
+
+What the recordings show, and the parser relies on:
+- "(effective head)" is printed only by the short form, never with -v. With
+  -v a revision that others depend on still shows "(head)".
+- With -v each revision is a block that starts with "Rev: " in column 0;
+  the revision's own docstring follows, indented four spaces, so it cannot
+  start a block.
+- The order of revisions and of "Branches into:" differs between releases and
+  between runs. Nothing may depend on it.
+- "current -v" starts with a header that holds the database address; the
+  parser ignores it. An empty database prints the header and nothing else.
+- A revision the files do not know ends the command with exit 255 and the line
+  "FAILED: Can't locate revision identified by '<id>'" on standard output.

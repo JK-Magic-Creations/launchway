@@ -1,0 +1,101 @@
+package alembic
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/dbadapter"
+)
+
+// MaxRevisionFileBytes is the largest revision file the helper will hash.
+const MaxRevisionFileBytes = 4 << 20
+
+// Checksum returns the checksum of a revision file: the sha256 of its bytes
+// with line endings normalised to "\n", as lower-case hex. Normalising means
+// the same file checked out on a machine that converts line endings gives the
+// same checksum.
+func Checksum(content []byte) string {
+	n := bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
+	n = bytes.ReplaceAll(n, []byte("\r"), []byte("\n"))
+	sum := sha256.Sum256(n)
+	return hex.EncodeToString(sum[:])
+}
+
+// ResolveFile finds the revision file that Alembic printed as path. The path
+// is absolute or relative to dir; it must name a regular file inside dir, also
+// after symbolic links are followed. It returns the checksum and the path
+// relative to dir with forward slashes, which is what goes into a result so
+// that no machine path does.
+func ResolveFile(dir, path string) (rel, checksum string, err error) {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", "", fmt.Errorf("directory: %w", err)
+	}
+	if root, err = filepath.Abs(root); err != nil {
+		return "", "", err
+	}
+	p := path
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dir, p)
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", "", fmt.Errorf("revision file %q: %w", filepath.Base(path), err)
+	}
+	rel, err = filepath.Rel(root, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", "", fmt.Errorf("revision file %q is outside the project directory", filepath.Base(path))
+	}
+	f, err := os.Open(real)
+	if err != nil {
+		return "", "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", "", err
+	}
+	if !st.Mode().IsRegular() {
+		return "", "", fmt.Errorf("revision file %q is not a regular file", filepath.Base(path))
+	}
+	if st.Size() > MaxRevisionFileBytes {
+		return "", "", fmt.Errorf("revision file %q is %d bytes, at most %d", filepath.Base(path), st.Size(), MaxRevisionFileBytes)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, MaxRevisionFileBytes+1))
+	if err != nil {
+		return "", "", err
+	}
+	if len(b) > MaxRevisionFileBytes {
+		return "", "", errors.New("revision file grew while it was read")
+	}
+	return filepath.ToSlash(rel), Checksum(b), nil
+}
+
+// Changes turns revisions into contract changes, in the order given. A
+// change's parents are the revision's parents followed by its dependencies,
+// because both must be applied before it. Each file is hashed; a revision
+// without a path, or whose file cannot be read inside dir, is an error: a
+// change with no checksum would hide a change that was never checked.
+// DurationMS and Transactional are left for the caller.
+func Changes(dir string, revs []Revision) ([]dbadapter.Change, error) {
+	out := make([]dbadapter.Change, 0, len(revs))
+	for _, r := range revs {
+		if r.Path == "" {
+			return nil, fmt.Errorf("revision %s has no path", r.ID)
+		}
+		rel, sum, err := ResolveFile(dir, r.Path)
+		if err != nil {
+			return nil, fmt.Errorf("revision %s: %w", r.ID, err)
+		}
+		parents := append(append([]string{}, r.Parents...), r.Dependencies...)
+		out = append(out, dbadapter.Change{ID: r.ID, Parents: parents, Checksum: sum, File: rel})
+	}
+	return out, nil
+}
