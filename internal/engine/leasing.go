@@ -12,11 +12,13 @@ type leaseCand struct {
 // leaseCandidates finds, oldest first, queued steps of runs this runner holds
 // and, unless it should leave them to others (ownOnly), of runs no live
 // runner holds. The transaction that hands one out checks again.
-func (e *Engine) leaseCandidates(r RunnerInfo, now time.Time, ownOnly bool, poolWhere string, poolArgs []any) ([]leaseCand, error) {
+func (e *Engine) leaseCandidates(rd rosterReader, r RunnerInfo, now time.Time, ownOnly bool, poolWhere string, poolArgs []any) ([]leaseCand, error) {
 	// Queued steps of runs this runner holds and, unless it should leave
 	// them to others, of runs no live runner holds. The transaction below
 	// checks again, against the run's current state.
-	where, args := `runs.runner = ?`, []any{r.ID}
+	// The join names the default Organization's roster (the runs are its own until the Flight engine moves): the first argument.
+	joinCond, joinArgs := e.rosterJoin("o")
+	where, args := `runs.runner = ?`, append(joinArgs, r.ID)
 	if !ownOnly {
 		where = `(runs.runner = ? OR runs.runner = '' OR o.last_seen IS NULL OR o.last_seen < ?)`
 		args = append(args, now.Add(-e.runnerTimeout).UnixMilli())
@@ -48,16 +50,16 @@ func (e *Engine) leaseCandidates(r RunnerInfo, now time.Time, ownOnly bool, pool
 	where += poolWhere
 	args = append(args, poolArgs...)
 	order, orderArgs := e.laneOrder(r, now)
-	rows, err := e.db.Query(`SELECT s.run_id, s.step_id, s.attempt FROM steps s
+	var cands []leaseCand
+	rows, err := rd.Query(`SELECT s.run_id, s.step_id, s.attempt FROM steps s
 		JOIN runs ON runs.id = s.run_id
-		LEFT JOIN runners o ON o.id = runs.runner
+		LEFT JOIN runners o ON `+joinCond+`o.id = runs.runner
 		WHERE s.status = 'queued' AND `+where+`
 		ORDER BY `+order+`s.queued_at, s.run_id, s.position LIMIT 20`, append(args, orderArgs...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var cands []leaseCand
 	for rows.Next() {
 		var c leaseCand
 		if err := rows.Scan(&c.run, &c.step, &c.attempt); err != nil {
@@ -69,4 +71,17 @@ func (e *Engine) leaseCandidates(r RunnerInfo, now time.Time, ownOnly bool, pool
 		return nil, err
 	}
 	return cands, nil
+}
+
+// leaseReads is the two reads of a poll that join the roster, in one bound read transaction on PostgreSQL (roster_read.go):
+// whether the runner should leave new runs to an idle one, and the candidates.
+func (e *Engine) leaseReads(r RunnerInfo, now time.Time, poolWhere string, poolArgs []any) (ownOnly bool, cands []leaseCand, err error) {
+	err = e.rosterRead(func(rd rosterReader) (err error) {
+		if ownOnly, err = e.leaveNewRunsToIdle(rd, r, now); err != nil {
+			return err
+		}
+		cands, err = e.leaseCandidates(rd, r, now, ownOnly, poolWhere, poolArgs)
+		return err
+	})
+	return ownOnly, cands, err
 }

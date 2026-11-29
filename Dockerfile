@@ -14,9 +14,9 @@
 # GIT_SSH_COMMAND or a credential helper starting with "!"; use GIT_SSH or
 # ~/.ssh/config instead. To debug a running pod, use `kubectl debug`.
 
-ARG NODE_IMAGE=docker.io/library/node:24.22.3-alpine3.23
-ARG GO_IMAGE=docker.io/library/golang:1.27.4-alpine3.23
-ARG ALPINE_IMAGE=docker.io/library/alpine:3.23.8
+ARG NODE_IMAGE=docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
+ARG GO_IMAGE=docker.io/library/golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd
+ARG ALPINE_IMAGE=docker.io/library/alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 
 # ---- the web UI ----
 FROM ${NODE_IMAGE} AS web

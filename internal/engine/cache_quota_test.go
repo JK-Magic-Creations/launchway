@@ -121,7 +121,7 @@ func TestCacheEvictionSparesTheDefaultScope(t *testing.T) {
 
 	// Lowering the quota trims the same way.
 	setPolicy(t, r.e, "", CachePolicy{Enabled: true, MaxProjectGiB: 2.5 / 1024, MaxEntryGiB: 2.0 / 1024, IdleDays: 7})
-	if err := r.e.trimCaches(); err != nil {
+	if err := r.e.trimCaches(r.e.scope0()); err != nil {
 		t.Fatal(err)
 	}
 	have = map[string]string{}

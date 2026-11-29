@@ -16,9 +16,10 @@
 #   forge    the other packages under internal/forge/
 #   rest     every other package     (split by package: shard i takes every SHARDS-th package)
 #   source   internal/source        (only for MODE=plain)
+#   spike    internal/forge/storagespike (not raced: see above; the project's own pipeline runs it, MODE=plain)
 # MODE=race (default) runs `go test -race -short`; MODE=plain runs `go test` as the pipeline does (no race
 # detector, no -short), for the PostgreSQL job, where a package's tests are too many for one job.
-# DRY_RUN=1 prints what would run. TIMEOUT (default 20m) is go test's per-package timeout.
+# DRY_RUN=1 prints what would run (DRY_RUN=list: the packages and tests, whole). TIMEOUT (default 20m) is go test's per-package timeout.
 set -eu
 spec=${1:?usage: race-group.sh GROUP[:SHARD/SHARDS] [go test flags]}
 shift
@@ -44,16 +45,18 @@ plain) flags='' ;;
 *) echo "race-group: MODE is race or plain, not '$mode'" >&2; exit 2 ;;
 esac
 
-all=$(go list ./... | grep -v '/internal/forge/storagespike$')
+every=$(go list ./...)
+all=$(printf '%s\n' "$every" | grep -v '/internal/forge/storagespike$')
 case $group in
 api) pkgs=$(printf '%s\n' "$all" | grep '/internal/api$') ;;
 engine) pkgs=$(printf '%s\n' "$all" | grep '/internal/engine$') ;;
 storage) pkgs=$(printf '%s\n' "$all" | grep '/internal/forge/storage$') ;;
 source) pkgs=$(printf '%s\n' "$all" | grep '/internal/source$') ;;
+spike) pkgs=$(printf '%s\n' "$every" | grep '/internal/forge/storagespike$') ;;
 forge) pkgs=$(printf '%s\n' "$all" | grep '/internal/forge/' | grep -v '/internal/forge/storage$') ;;
 rest) pkgs=$(printf '%s\n' "$all" | grep -v -e '/internal/api$' -e '/internal/engine$' -e '/internal/forge/') ;;
 *)
-	echo "race-group: unknown group '$group' (api, engine, storage, forge or rest)" >&2
+	echo "race-group: unknown group '$group' (api, engine, storage, source, forge, spike or rest)" >&2
 	exit 2
 	;;
 esac
@@ -66,15 +69,22 @@ api | engine | storage | source)
 	names=$(go test $flags -list '.' "$pkgs" | grep -E '^(Test|Fuzz|Example)' | LC_ALL=C sort | awk -v s="$shard" -v n="$shards" '(NR - 1) % n == s - 1')
 	[ -n "$names" ] || { echo "race-group: no test in shard $spec" >&2; exit 2; }
 	run="^($(printf '%s\n' "$names" | paste -sd'|' -))\$"
-	echo "race-group: $spec: $(printf '%s\n' "$names" | wc -l | tr -d ' ') tests of $pkgs"
+	echo "race-group: $spec: $(printf '%s\n' "$names" | wc -l | tr -d ' ') tests of $pkgs" >&2
 	;;
 *)
 	pkgs=$(printf '%s\n' "$pkgs" | awk -v s="$shard" -v n="$shards" '(NR - 1) % n == s - 1')
 	[ -n "$pkgs" ] || { echo "race-group: no package in $spec" >&2; exit 2; }
-	echo "race-group: $spec: $(printf '%s\n' "$pkgs" | wc -l | tr -d ' ') packages"
+	echo "race-group: $spec: $(printf '%s\n' "$pkgs" | wc -l | tr -d ' ') packages" >&2
 	;;
 esac
-echo "race-group: go test $flags -timeout $timeout"
+echo "race-group: go test $flags -timeout $timeout" >&2
+# DRY_RUN=list prints every package, and for a group split by test name every test of the shard, one per line
+# ("pkg PATH", "test NAME"): scripts/ci/check-shards.sh compares them with everything there is.
+if [ "${DRY_RUN:-}" = list ]; then
+	printf '%s\n' "$pkgs" | sed 's/^/pkg /'
+	[ -z "$run" ] || printf '%s\n' "$names" | sed 's/^/test /'
+	exit 0
+fi
 [ -z "${DRY_RUN:-}" ] || { printf '%s\n' "$pkgs"; [ -z "$run" ] || printf 'run %s\n' "$run" | cut -c1-200; exit 0; }
 if [ -n "$run" ]; then
 	# shellcheck disable=SC2086 # flags is a few words; one package path per line, no spaces

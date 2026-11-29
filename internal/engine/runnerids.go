@@ -595,7 +595,11 @@ func (a *RunnerAuthority) RevokeRunner(runnerID, actor, reason string) (int, err
 		unlock()
 		return 0, err
 	}
-	_, err = tx.Exec(`DELETE FROM runners WHERE id = ?`, runnerID)
+	t, err := e.rosterIn(tx, a.sc)
+	if err == nil {
+		e.roster.forget(e.rosterKey(a.sc, runnerID))
+		err = t.Forget(runnerID)
+	}
 	if err == nil {
 		err = e.notifyOthers(tx, note{Kind: noteWake})
 	}
@@ -783,4 +787,14 @@ func (e *Engine) unlinkPullRuns(runID string) {
 	}); err != nil {
 		e.log.Error("removing the links from pull requests to a pruned Flight", "run", runID, "err", err)
 	}
+}
+
+// eachBase walks the Organizations, each with the Scope of its own. It is the one place in the engine's background work
+// that obtains scopes this way (internal/archtest lists the files that may call ForEachBase); the pruners and the roster
+// sweeps call it, so that no job acts on behalf of an Organization it was not handed.
+func (e *Engine) eachBase(ctx context.Context, fn func(sc store.Scope) error) error {
+	if !e.knows(schemaWall) {
+		return fn(e.scope0()) // a database below the schema that made Organizations has the one
+	}
+	return e.wall.registry.ForEachBase(ctx, fn)
 }

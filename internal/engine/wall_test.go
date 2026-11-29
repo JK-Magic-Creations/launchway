@@ -580,7 +580,7 @@ func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
 
 	multi := openMulti(t, addr, clk)
 	check(multi, "after turning several Organizations on")
-	if info, err := multi.Schema(ctx); err != nil || info.Minimum != schemaWallRestOfGit {
+	if info, err := multi.Schema(ctx); err != nil || info.Minimum != schemaWallRunnersCaches {
 		t.Errorf("turning several Organizations on raises the lowest schema a build may run against to %d: %+v %v", schemaWallRestOfGit, info, err)
 	}
 	if _, err := openAs(t, addr, clk, schemaArchive, &syncBuffer{}); err == nil {

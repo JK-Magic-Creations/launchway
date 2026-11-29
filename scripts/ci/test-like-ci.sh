@@ -4,8 +4,10 @@
 # only in the pipeline: an older git in the build image, a stale generated file (only part of the suite
 # had been run), and a user with no account entry.
 #
-# The image and the command are read from .launchway/pipeline.yaml (step `test`), so they cannot drift
-# from what the pipeline runs. The container differs from a normal local run on purpose:
+# The image and the command are read from .launchway/pipeline.yaml (step `test`, whose image may come from `defaults`),
+# so they cannot drift from what the pipeline runs. The step runs one shard of the suite for each member of its for_each
+# list (scripts/ci/test-shards.txt); here every shard runs, one after the other, in the same throwaway checkout
+# (TEST_LIKE_CI_SHARD=api-1 runs just that one). The container differs from a normal local run on purpose:
 #   - numeric user 1000:1000 with no /etc/passwd entry (podman: --passwd=false), HOME on a temp dir; then, as the
 #     runner's step pods do (kubernetes.user_entry, internal/executor/user_entry.sh), the step user is given an account
 #     entry in a copy of /etc/passwd and /etc/group mounted read-only (TEST_LIKE_CI_USER_ENTRY=0 leaves it out);
@@ -55,6 +57,10 @@ awk -v out="$work/cmd.sh" -v imgout="$work/image" '
 	/^    image:/ { print $2 > imgout }
 	/^    run: *\|/ { inrun = 1 }
 ' "$pipeline"
+# The image of the step, or the pipeline's default.
+if [ ! -s "$work/image" ]; then
+	awk '/^defaults:/ { d = 1; next } /^[^ #]/ { d = 0 } d && /^  image:/ { print $2; exit }' "$pipeline" > "$work/image"
+fi
 if [ ! -s "$work/image" ] || [ ! -s "$work/cmd.sh" ]; then
 	echo "test-like-ci: could not read the image and run block of step 'test' from $pipeline" >&2
 	exit 2
@@ -99,12 +105,16 @@ echo "test-like-ci: $image, as uid 1000${account:+ (given an account entry the w
 echo "test-like-ci: cpus $cpus (GOMAXPROCS $cpus), memory limit $mem, checkout owned by another user: $differs"
 echo "test-like-ci: running the pipeline's test step command from $pipeline"
 status=0
-# shellcheck disable=SC2086
-"$tool" run --rm --user 1000:1000 $pass --memory "$mem" --cpus "$cpus" --read-only --security-opt no-new-privileges --cap-drop ALL \
-	-e HOME=/home/launchway -e GOMODCACHE=/go/pkg/mod -e GOCACHE=/home/launchway/.cache/go-build -e PIP_CACHE_DIR=/home/launchway/.cache/pip -e npm_config_cache=/home/launchway/.npm \
-	-e GOMAXPROCS="$cpus" -e GIT_TERMINAL_PROMPT=0 ${TAIL_LINES:+-e TAIL_LINES="$TAIL_LINES"} ${MAX_FAILURES:+-e MAX_FAILURES="$MAX_FAILURES"} \
-	-v "$work/src":/work/src:z -v "$work/home":/home/launchway:z -v "$work/cmd.sh":/work/cmd.sh:ro,z \
-	$account -v "$mods":/go/pkg/mod:ro,z -w /work/src "$image" sh -e /work/cmd.sh || status=$?
+shards=${TEST_LIKE_CI_SHARD:-$(grep -v -e '^#' -e '^$' scripts/ci/test-shards.txt | awk '{ print $1 }')}
+for shard in $shards; do
+	echo "test-like-ci: shard $shard"
+	# shellcheck disable=SC2086
+	"$tool" run --rm --user 1000:1000 $pass --memory "$mem" --cpus "$cpus" --read-only --security-opt no-new-privileges --cap-drop ALL \
+		-e HOME=/home/launchway -e GOMODCACHE=/go/pkg/mod -e GOCACHE=/home/launchway/.cache/go-build -e PIP_CACHE_DIR=/home/launchway/.cache/pip -e npm_config_cache=/home/launchway/.npm \
+		-e GOMAXPROCS="$cpus" -e GIT_TERMINAL_PROMPT=0 -e LAUNCHWAY_EACH_SHARD="$shard" ${TAIL_LINES:+-e TAIL_LINES="$TAIL_LINES"} ${MAX_FAILURES:+-e MAX_FAILURES="$MAX_FAILURES"} \
+		-v "$work/src":/work/src:z -v "$work/home":/home/launchway:z -v "$work/cmd.sh":/work/cmd.sh:ro,z \
+		$account -v "$mods":/go/pkg/mod:ro,z -w /work/src "$image" sh -e /work/cmd.sh || { status=$?; echo "test-like-ci: shard $shard failed (exit $status)"; }
+done
 echo "test-like-ci: conditions applied: cpu cap $cpus, memory cap $mem, real Git checkout (VCS stamping on) owned by another user: $differs, account entry: $([ -n "$account" ] && echo yes || echo no), step HOME/GOCACHE as the executor sets them"
 if [ $status -ne 0 ]; then
 	[ $status -ne 137 ] || echo "test-like-ci: exit 137: the step was killed, most likely for memory (cap $mem)"

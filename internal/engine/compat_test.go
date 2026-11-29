@@ -29,7 +29,9 @@ import (
 func openAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) (*Engine, error) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(buf, nil))
-	return Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Logger: log, schema: schema})
+	beforeOpen(t, addr, schema)
+	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Logger: log, schema: schema})
+	return e, err
 }
 
 func mustOpenAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) *Engine {
