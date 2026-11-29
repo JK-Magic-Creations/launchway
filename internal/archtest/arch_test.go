@@ -64,7 +64,7 @@ var allowedImports = map[string][]string{
 	"internal/metrics":                                     {},
 	"internal/stationscale":                                {"internal/metrics"},
 	"internal/trace":                                       {"internal/metrics"},
-	"internal/engine":                                      {"internal/change", "internal/accept", "internal/ai", "internal/blobstore", "internal/coverage", "internal/debrief", "internal/deploy", "internal/deploy/edit", "internal/findings", "internal/hub", "internal/ids", "internal/keyring", "internal/notify", "internal/pipeline", "internal/policy", "internal/redact", "internal/release", "internal/resources", "internal/runnerauth", "internal/sbom", "internal/standards", "internal/starters", "internal/testreport", "internal/verify", "internal/verify/source", "internal/store", "internal/metrics", "internal/trace", "internal/stepkit"},
+	"internal/engine":                                      {"internal/change", "internal/accept", "internal/ai", "internal/blobstore", "internal/coverage", "internal/debrief", "internal/deploy", "internal/deploy/edit", "internal/findings", "internal/hub", "internal/ids", "internal/keyring", "internal/notify", "internal/pipeline", "internal/policy", "internal/redact", "internal/release", "internal/resources", "internal/runnerauth", "internal/sbom", "internal/standards", "internal/starters", "internal/testreport", "internal/verify", "internal/verify/source", "internal/store", "internal/metrics", "internal/trace", "internal/stepkit", "internal/pgpipe"},
 	"internal/executor":                                    {"internal/resources", "internal/stepkit"},
 	"internal/fakeidp":                                     {},
 	"internal/localauth":                                   {},
@@ -143,7 +143,8 @@ var allowedImports = map[string][]string{
 	"internal/runner":                                      {"internal/appconfig", "internal/deploy/inspect", "internal/accept", "internal/ai", "internal/debrief", "internal/deploy/argocd", "internal/engine", "internal/executor", "internal/gitexec", "internal/imagebuild", "internal/pipeline", "internal/redact", "internal/runnerauth", "internal/secrets", "internal/starters", "internal/verify", "internal/verify/source", "internal/trace", "internal/metrics", "internal/stepkit"},
 	"internal/registry":                                    {"internal/blobstore", "internal/ids"},
 	"internal/registry/enginedb":                           {"internal/engine", "internal/registry"},
-	"internal/store":                                       {},
+	"internal/store":                                       {"internal/pgpipe"},
+	"internal/pgpipe":                                      {},
 	"internal/change":                                      {"internal/expression"},
 	"internal/inventory":                                   {"internal/egress", "internal/expression", "internal/store"},
 	"internal/runnerauth":                                  {},
@@ -209,7 +210,7 @@ var leaves = []string{
 	"internal/redact", "internal/ids", "internal/resources", "internal/hub",
 	"internal/policy", "internal/auth", "internal/verify", "internal/testreport",
 	"internal/blobstore", "internal/awssig", "internal/coverage", "internal/runnerauth", "internal/accept", "internal/forge",
-	"internal/keyring", "internal/store",
+	"internal/keyring", "internal/store", "internal/pgpipe",
 }
 
 // runnerSide packages run on the runner or are linked into it. They must not
@@ -227,7 +228,9 @@ var forbidden = []rule{
 		from:  in(leaves...),
 		// internal/awssig is itself a leaf (the standard library only): the object store client and the
 		// AWS CodeCommit provider share its one implementation of request signing, so a leaf may use it.
-		to: func(p string) bool { return under("internal")(p) && p != "internal/awssig" },
+		// internal/pgpipe is a leaf too (the PostgreSQL driver only): the store sends an Organization's binding with a
+		// transaction's first statement through it, so internal/store, the one leaf that talks to the database, may use it.
+		to: func(p string) bool { return under("internal")(p) && p != "internal/awssig" && p != "internal/pgpipe" },
 	},
 	{
 		label: "runner-side packages must not import internal/engine",

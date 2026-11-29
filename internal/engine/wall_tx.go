@@ -131,3 +131,21 @@ func (q boundQuerier) QueryRow(s string, a ...any) store.Row { return q.boundRea
 func (e *Engine) readerFor(sc store.Scope) rosterReader {
 	return boundReader{d: e.db, ctx: context.Background(), b: store.NewBinding(sc, 0)}
 }
+
+// artifactTxFor is artifactTx for a transaction bound to the Organization sc, for work that touches that Organization's
+// own tables (its caches): one transaction acts for one Organization.
+func (e *Engine) artifactTxFor(sc store.Scope, fn func(tx *txx, now int64) error) error {
+	return e.db.retryTx(maxAttempts, false, func() error {
+		unlock := e.writeLock()
+		defer unlock()
+		tx, err := e.beginFor(sc)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := fn(tx, e.now().UnixMilli()); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}

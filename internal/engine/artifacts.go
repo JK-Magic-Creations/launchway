@@ -21,7 +21,6 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
 	"github.com/jk-magic-creations/launchway/internal/ids"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
-	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Artifacts. A step's artifacts (artifacts: in its pipeline, and the SBOM
@@ -788,24 +787,6 @@ func leaseHeld(tx *txx, leaseID string) error {
 // servers.
 func (e *Engine) artifactTx(fn func(tx *txx, now int64) error) error {
 	return e.artifactTxFor(e.scope0(), fn)
-}
-
-// artifactTxFor is artifactTx for a transaction bound to the Organization sc, for work that touches that Organization's
-// own tables (its caches): one transaction acts for one Organization.
-func (e *Engine) artifactTxFor(sc store.Scope, fn func(tx *txx, now int64) error) error {
-	return e.db.retryTx(maxAttempts, false, func() error {
-		unlock := e.writeLock()
-		defer unlock()
-		tx, err := e.beginFor(sc)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		if err := fn(tx, e.now().UnixMilli()); err != nil {
-			return err
-		}
-		return tx.Commit()
-	})
 }
 
 // uploadingFile is a file of an artifact being uploaded, checked against the
