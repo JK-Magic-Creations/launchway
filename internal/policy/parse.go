@@ -536,15 +536,18 @@ func (ps *parser) rule(r *Rules, key string, v *yaml.Node, where string) {
 		ps.countRule(r, key, v, where)
 	case RuleRefs:
 		rf := &Refs{}
-		ps.mapping(v, where, []string{"branches", "tags"}, func(key string, _, x *yaml.Node) {
-			if key == "branches" {
+		ps.mapping(v, where, []string{"branches", "tags", "events"}, func(key string, _, x *yaml.Node) {
+			switch key {
+			case "branches":
 				rf.Branches = ps.patterns(x, where+".branches")
-			} else {
+			case "tags":
 				rf.Tags = ps.patterns(x, where+".tags")
+			case "events":
+				rf.Events = ps.events(x, where+".events")
 			}
 		})
-		if v.Kind == yaml.MappingNode && len(rf.Branches) == 0 && len(rf.Tags) == 0 {
-			ps.add(v, where, "list the branches or tags (patterns) runs may deploy from")
+		if v.Kind == yaml.MappingNode && len(rf.Branches) == 0 && len(rf.Tags) == 0 && len(rf.Events) == 0 {
+			ps.add(v, where, "list the branches or tags (patterns) or the events runs may deploy from")
 		}
 		r.Refs = rf
 	case RuleImagePush:

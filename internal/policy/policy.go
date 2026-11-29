@@ -235,10 +235,14 @@ type AllowedFailures struct {
 	Max int `json:"max"`
 }
 
-// Refs: the run is of a branch matching Branches or a tag matching Tags.
+// Refs: the run is of a branch matching Branches or a tag matching Tags,
+// and, when Events is given, started by one of those events (a push, say,
+// not a manual run). A scope's events only decide which runs a policy
+// governs; this is the rule that refuses the others.
 type Refs struct {
 	Branches []string `json:"branches,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
+	Events   []string `json:"events,omitempty"`
 }
 
 // ImagePush says what an image step that pushes must do. Scan is the

@@ -167,6 +167,9 @@ func TestDeployRules(t *testing.T) {
 		{"an allowed failure", Rules{AllowedFailures: &AllowedFailures{}}, Evidence{Steps: []StepFact{{Step: "lint", Status: "failed", Allowed: true}}, AllowedFailures: []string{"lint"}}, ResultFail, "1 allowed failure(s): lint"},
 		{"one allowed failure is within max", Rules{AllowedFailures: &AllowedFailures{Max: 1}}, Evidence{AllowedFailures: []string{"lint"}}, ResultPass, "1 allowed failure(s)"},
 		{"branch ok", Rules{Refs: &Refs{Branches: []string{"main"}}}, Evidence{}, ResultPass, "branch main"},
+		{"push to main only", Rules{Refs: &Refs{Branches: []string{"main"}, Events: []string{"push"}}}, Evidence{}, ResultPass, "branch main, started by push"},
+		{"manual only, run was a push", Rules{Refs: &Refs{Branches: []string{"main"}, Events: []string{"manual"}}}, Evidence{}, ResultFail, "branch main, started by push"},
+		{"events only", Rules{Refs: &Refs{Events: []string{"push", "schedule"}}}, Evidence{}, ResultPass, "started by push"},
 		{"branch wrong", Rules{Refs: &Refs{Branches: []string{"release/*"}}}, Evidence{}, ResultFail, "a run of branch main"},
 	}
 	for _, c := range cases {
@@ -440,5 +443,35 @@ func TestFindingFloor(t *testing.T) {
 	}
 	if !Worse("high", "medium") || Worse("medium", "medium") || !Worse("unknown", "none") || Worse("unknown", "low") {
 		t.Fatal("Worse")
+	}
+}
+
+// The events option of refs refuses a run of an allowed branch that another
+// event started, and a run of another branch that the right event started.
+func TestRefsEvents(t *testing.T) {
+	rf := Rules{Refs: &Refs{Branches: []string{"main"}, Events: []string{"push"}}}
+	for _, c := range []struct {
+		event, branch, tag string
+		want               string
+	}{
+		{"push", "main", "", ResultPass},
+		{"push", "dev", "", ResultFail},
+		{"manual", "main", "", ResultFail},
+		{"webhook", "main", "", ResultFail},
+		{"schedule", "main", "", ResultFail},
+		{"pull_request", "", "", ResultFail},
+		{"push", "", "v1", ResultFail}, // a tag is not a branch the rule names
+	} {
+		in := deployInput(Evidence{})
+		in.Event, in.Branch, in.Tag = c.event, c.branch, c.tag
+		if _, r := one(t, rf, in); r.Verdict != c.want {
+			t.Errorf("%s %s%s: %s %q", c.event, c.branch, c.tag, r.Verdict, r.Found)
+		}
+	}
+	// Without events the rule judges refs alone, as it always did.
+	in := deployInput(Evidence{})
+	in.Event = "manual"
+	if _, r := one(t, Rules{Refs: &Refs{Branches: []string{"main"}}}, in); r.Verdict != ResultPass {
+		t.Fatal(r.Found)
 	}
 }
