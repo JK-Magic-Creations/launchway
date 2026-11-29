@@ -47,3 +47,18 @@ func LowerWorkCeilings(t *testing.T, n int) {
 	ceilings.planning, ceilings.scopes, ceilings.watchers, ceilings.blockers, ceilings.decisions = n, n, n, n, n
 	t.Cleanup(func() { ceilings = old })
 }
+
+// HoldRebuildAfterCopy makes the first table a contraction rebuilds wait, after its copy is checked and before it is dropped,
+// until release is closed; reached is closed when it is waiting.
+func HoldRebuildAfterCopy(t *testing.T, reached chan<- struct{}, release <-chan struct{}) {
+	t.Helper()
+	first := true
+	rebuildHook = func(string) {
+		if first {
+			first = false
+			close(reached)
+			<-release
+		}
+	}
+	t.Cleanup(func() { rebuildHook = nil })
+}

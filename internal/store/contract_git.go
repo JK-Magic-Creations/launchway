@@ -41,6 +41,16 @@ func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, minSche
 		for _, t := range tables {
 			names = append(names, t.name)
 		}
+		if e.PG {
+			// Nobody writes to any table of the group from here to the commit: a row another server commits between the copy and
+			// the drop would be lost with every count agreeing. Readers go on. The tables are locked in one fixed order; the
+			// advisory lock above already serialises two servers contracting the same group, so they cannot wait on each other.
+			locked := append([]string(nil), names...)
+			sort.Strings(locked)
+			if _, err := q.Exec(`LOCK TABLE ` + strings.Join(locked, ", ") + ` IN EXCLUSIVE MODE`); err != nil {
+				return err
+			}
+		}
 		var grants []string
 		if e.PG {
 			if grants, err = grantsOf(q, names); err != nil {
@@ -156,6 +166,9 @@ func (t rebuild) columnNames() string {
 	return strings.Join(out, ", ")
 }
 
+// rebuildHook, when set by a test, is called after the copy has been checked and before the table is dropped.
+var rebuildHook func(table string)
+
 // rebuild copies the table aside, drops it, makes it again with base_id first in its keys and no default, copies the rows
 // back and drops the copy. Nothing is dropped unless the copy holds as many rows as the table. On PostgreSQL forced
 // row-level security is lifted from the table first: with it on and no Organization named, the owner would see no rows,
@@ -195,6 +208,9 @@ func (t rebuild) rebuild(q Querier, pg bool) error {
 		return err
 	} else if cp != src {
 		return fmt.Errorf("making the keys of %s begin with base_id: the copy holds %d rows and the table %d; nothing was changed", t.name, cp, src)
+	}
+	if rebuildHook != nil {
+		rebuildHook(t.name)
 	}
 	for _, stmt := range []string{
 		`DROP TABLE ` + t.name,
