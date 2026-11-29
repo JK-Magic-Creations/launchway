@@ -216,3 +216,32 @@ func (r *Roster) PoolCounts(sc Scope, since int64) (map[string]int64, error) {
 	})
 	return out, err
 }
+
+// TargetObserver is who observes a deployment target: the Station's name from the roster, else the runner's id.
+type TargetObserver struct {
+	Target, Who string
+	Until       int64
+}
+
+// TargetObservers lists who observes each deployment target (the targets are the Flight engine's, stage S2; the roster that
+// names the Station is the Organization's).
+func (r *Roster) TargetObservers(sc Scope) ([]TargetObserver, error) {
+	var out []TargetObserver
+	err := r.env.Do(sc, false, func(q *Q) error {
+		rows, err := q.Query(`SELECT o.target, COALESCE(r.name, o.runner), o.expires_at FROM target_observers o
+			LEFT JOIN runners r ON r.base_id = ? AND r.id = o.runner`, q.Base())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var t TargetObserver
+			if err := rows.Scan(&t.Target, &t.Who, &t.Until); err != nil {
+				return err
+			}
+			out = append(out, t)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

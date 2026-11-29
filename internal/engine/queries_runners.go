@@ -57,7 +57,7 @@ func (e *Engine) RunnersOf(sc store.Scope) ([]RunnerView, error) {
 	if e.knows(schemaIdentity) {
 		return e.runnersWithIdentity(sc)
 	}
-	list, err := e.wall.roster.List(sc, false)
+	list, err := e.rosterList(sc, false)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (e *Engine) RunnersOf(sc store.Scope) ([]RunnerView, error) {
 // runnersWithIdentity lists runners with what schema 20 records: enrolled runners
 // that have not asked for work yet (or were forgotten) included.
 func (e *Engine) runnersWithIdentity(sc store.Scope) ([]RunnerView, error) {
-	list, err := e.wall.roster.List(sc, true)
+	list, err := e.rosterList(sc, true)
 	if err != nil {
 		return nil, err
 	}

@@ -585,7 +585,7 @@ func (e *Engine) imageRunnerHint(st *RunState, steps []StepView) (string, error)
 	if !queued {
 		return "", nil
 	}
-	n, err := e.wall.roster.CountWithFeature(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli(), FeatureImages, FeatureImages+" %", "% "+FeatureImages+"%")
+	n, err := e.rosterCount(e.now().Add(-RunnerOffline).UnixMilli(), FeatureImages, FeatureImages+" %", "% "+FeatureImages+"%")
 	if err != nil {
 		return "", err
 	}

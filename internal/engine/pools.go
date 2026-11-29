@@ -316,7 +316,7 @@ func (e *Engine) poolHint(st *RunState, steps []StepView) (string, error) {
 		}
 	}
 	// The runners seen lately, and why each may not take it.
-	live, err := e.wall.roster.Live(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
+	live, err := e.rosterLive(e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
 		return "", err
 	}

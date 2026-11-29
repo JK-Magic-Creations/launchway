@@ -13,6 +13,14 @@ import (
 // it binds every role including the owner, so a server's own configuration says nothing about whether a read of the roster sees
 // rows without the setting. There is no switch on the mode here. One bound transaction can carry several reads of the same poll.
 func (e *Engine) rosterRead(fn func(r rosterReader) error) error {
+	err := e.rosterReadOnce(fn)
+	if err != nil && rosterErrorHook(e, err) {
+		err = e.rosterReadOnce(fn) // a test database that was given the columns just now (wall_fixture_test.go)
+	}
+	return err
+}
+
+func (e *Engine) rosterReadOnce(fn func(r rosterReader) error) error {
 	if !e.db.pg {
 		return fn(e.db)
 	}
@@ -41,24 +49,39 @@ func (e *Engine) rosterJoin(alias string) (cond string, args []any) {
 
 // targetObservers is who observes each deployment target (the roster names the Station): one read for all of them.
 func (e *Engine) targetObservers() (map[string][2]any, error) {
+	list, err := e.wall.roster.TargetObservers(e.scope0())
 	out := map[string][2]any{}
-	cond, args := e.rosterJoin("r")
-	err := e.rosterRead(func(rd rosterReader) error {
-		rows, err := rd.Query(`SELECT o.target, COALESCE(r.name, o.runner), o.expires_at FROM target_observers o
-			LEFT JOIN runners r ON `+cond+`r.id = o.runner`, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var t, who string
-			var until int64
-			if err := rows.Scan(&t, &who, &until); err != nil {
-				return err
-			}
-			out[t] = [2]any{who, until}
-		}
-		return rows.Err()
-	})
+	for _, o := range list {
+		out[o.Target] = [2]any{o.Who, o.Until}
+	}
 	return out, err
+}
+
+// The roster's own reads, each tried once more when a test database was just given the columns (wall_fixture_test.go).
+
+func (e *Engine) rosterLive(since int64) (out []store.RosterRow, err error) {
+	for try := 0; try < 2; try++ {
+		if out, err = e.wall.roster.Live(e.scope0(), since); err == nil || !rosterErrorHook(e, err) {
+			break
+		}
+	}
+	return out, err
+}
+
+func (e *Engine) rosterList(sc store.Scope, identity bool) (out []store.RosterRow, err error) {
+	for try := 0; try < 2; try++ {
+		if out, err = e.wall.roster.List(sc, identity); err == nil || !rosterErrorHook(e, err) {
+			break
+		}
+	}
+	return out, err
+}
+
+func (e *Engine) rosterCount(since int64, feature, prefix, middle string) (n int, err error) {
+	for try := 0; try < 2; try++ {
+		if n, err = e.wall.roster.CountWithFeature(e.scope0(), since, feature, prefix, middle); err == nil || !rosterErrorHook(e, err) {
+			break
+		}
+	}
+	return n, err
 }

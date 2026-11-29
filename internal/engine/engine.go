@@ -872,16 +872,7 @@ func (e *Engine) tryLease(r RunnerInfo, identityChecked bool) (*Job, error) {
 	if err != nil || !some {
 		return nil, err
 	}
-	// Both reads of the poll join the roster: one bound read transaction on PostgreSQL (roster_read.go).
-	var ownOnly bool
-	var cands []leaseCand
-	err = e.rosterRead(func(rd rosterReader) (err error) {
-		if ownOnly, err = e.leaveNewRunsToIdle(rd, r, now); err != nil {
-			return err
-		}
-		cands, err = e.leaseCandidates(rd, r, now, ownOnly, poolWhere, poolArgs)
-		return err
-	})
+	ownOnly, cands, err := e.leaseReads(r, now, poolWhere, poolArgs)
 	if err != nil {
 		return nil, err
 	}

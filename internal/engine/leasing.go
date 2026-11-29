@@ -72,3 +72,16 @@ func (e *Engine) leaseCandidates(rd rosterReader, r RunnerInfo, now time.Time, o
 	}
 	return cands, nil
 }
+
+// leaseReads is the two reads of a poll that join the roster, in one bound read transaction on PostgreSQL (roster_read.go):
+// whether the runner should leave new runs to an idle one, and the candidates.
+func (e *Engine) leaseReads(r RunnerInfo, now time.Time, poolWhere string, poolArgs []any) (ownOnly bool, cands []leaseCand, err error) {
+	err = e.rosterRead(func(rd rosterReader) (err error) {
+		if ownOnly, err = e.leaveNewRunsToIdle(rd, r, now); err != nil {
+			return err
+		}
+		cands, err = e.leaseCandidates(rd, r, now, ownOnly, poolWhere, poolArgs)
+		return err
+	})
+	return ownOnly, cands, err
+}

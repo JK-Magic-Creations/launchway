@@ -736,7 +736,7 @@ func (e *Engine) verifyHint(st *RunState) (string, error) {
 		return "", nil
 	}
 	sort.Slice(waiting, func(i, j int) bool { return waiting[i].step < waiting[j].step })
-	live, err := e.wall.roster.Live(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
+	live, err := e.rosterLive(e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
 		return "", err
 	}

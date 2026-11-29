@@ -92,7 +92,7 @@ func (e *Engine) waitingFor(st *RunState, def *pipeline.Step) string {
 	if def == nil || def.Runner == nil {
 		return ""
 	}
-	live, err := e.wall.roster.Live(e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
+	live, err := e.rosterLive(e.now().Add(-RunnerOffline).UnixMilli())
 	if err != nil {
 		return ""
 	}
