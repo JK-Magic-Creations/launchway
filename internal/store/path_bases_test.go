@@ -11,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -129,7 +130,7 @@ func TestPathBasesRowLevelSecurityHoldsForTheApplicationRole(t *testing.T) {
 		_, _ = x.env.DB.Exec(`DROP ROLE IF EXISTS ` + role)
 	})
 	u.User = url.UserPassword(role, "wall")
-	app, err := sql.Open("pgx", u.String())
+	app, err := pgpipe.Open(u.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,6 +511,39 @@ func (c recordingConn) Begin() (store.Tx, error) {
 func (t recordingTx) Query(q string, a ...any) (*sql.Rows, error) {
 	*t.queries = append(*t.queries, recordedQuery{q, a})
 	return t.Tx.Query(q, a...)
+}
+
+// On PostgreSQL the store reads through Bound and BeginBound (the binding travels with the statement); they are recorded too.
+type recordingQuerier struct {
+	store.Querier
+	queries *[]recordedQuery
+}
+
+func (r recordingQuerier) Query(q string, a ...any) (*sql.Rows, error) {
+	*r.queries = append(*r.queries, recordedQuery{q, a})
+	return r.Querier.Query(q, a...)
+}
+
+type recordingBoundTx struct {
+	store.BoundTx
+	queries *[]recordedQuery
+}
+
+func (t recordingBoundTx) Query(q string, a ...any) (*sql.Rows, error) {
+	*t.queries = append(*t.queries, recordedQuery{q, a})
+	return t.BoundTx.Query(q, a...)
+}
+
+func (c recordingConn) Bound(ctx context.Context, b store.Binding) store.Querier {
+	return recordingQuerier{c.Conn.(store.BoundConn).Bound(ctx, b), c.queries}
+}
+
+func (c recordingConn) BeginBound(ctx context.Context, b store.Binding) (store.BoundTx, error) {
+	tx, err := c.Conn.(store.BoundConn).BeginBound(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	return recordingBoundTx{tx, c.queries}, nil
 }
 
 func TestPathBasesReadPutsTheLimitInTheStatement(t *testing.T) {
