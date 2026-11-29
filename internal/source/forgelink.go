@@ -32,7 +32,10 @@ func (m *Manager) syncForge(ctx context.Context) {
 		p := m.c().projects[name]
 		ps = append(ps, store.Project{Name: p.Name, URL: p.URL, DefaultBranch: p.DefaultBranch})
 	}
-	conn, err := st.SyncPlain(ctx, ps)
+	conn, problems, err := st.SyncPlainReport(ctx, ps)
+	for _, pe := range problems {
+		m.log.Warn("a project could not be fully recorded as a forge repository; watching goes on as before", "err", pe)
+	}
 	if err != nil {
 		m.log.Warn("recording the projects as forge repositories failed; watching goes on as before", "err", err)
 		return

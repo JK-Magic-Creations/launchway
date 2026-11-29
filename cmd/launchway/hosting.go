@@ -62,6 +62,9 @@ func startHosting(ctx context.Context, cfg *config.Config, eng *engine.Engine, l
 	}
 	sshPrefix := ""
 	if f.SSH.On() {
+		if err := forge.CheckSSHHost(sshPublicHost(f), f.SSH.Port()); err != nil {
+			return fmt.Errorf("forge.ssh.public_host: %w", err)
+		}
 		sshPrefix = forge.SSHClonePrefix(sshPublicHost(f), f.SSH.Port())
 	}
 	h, err := hosting.New(ctx, hosting.Options{

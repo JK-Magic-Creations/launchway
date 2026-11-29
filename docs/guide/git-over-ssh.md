@@ -140,3 +140,15 @@ address with 10 failed sign-ins in a minute is refused for 5 minutes. Git itself
 `launchway doctor ssh` connects to the address and reports whether the SSH port is reachable and which
 host key it presents. In the audit log, a push over SSH is `git.push` with the detail `ssh key SHA256:...`
 and the refs it moved.
+
+## Follow-ups
+
+Known work not yet done around clone addresses:
+
+- The default Organization shows the clone addresses stored when each repository was made, so a repository made before
+  `forge.public_url` changed keeps the old host. Recomputing both addresses on read (and matching a Flight's address
+  against the stored and the recomputed one) would show one host.
+- Some `git` invocations that take an address lack `--` before it (the runner, the library fetch and the plain Git
+  provider); the stored addresses are validated, but the guard belongs there too.
+- The web `hostBase` helper (`web/src/guided/code.ts`) misreads `ssh://git@host:2222/owner/name` and `git+label@host`
+  addresses.

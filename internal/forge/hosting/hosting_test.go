@@ -295,7 +295,7 @@ func TestHostedStoreRefusesBadCloneAddresses(t *testing.T) {
 		clone forge.CloneAddresses
 		want  string
 	}{
-		"short form":  {forge.CloneAddresses{SSH: "git@git.example.com:acme/x.git"}, "is not a valid clone address"},
+		"short form":  {forge.CloneAddresses{SSH: "git@git.example.com:acme/x.git"}, "is not a valid address"},
 		"credentials": {forge.CloneAddresses{SSH: "ssh://git:pw@git.example.com/acme/x.git"}, "must not carry credentials"},
 	} {
 		r := forge.Repository{Connection: h.Connection.ID, Name: "x", Path: "acme/x", Visibility: forge.Private, Clone: c.clone}
@@ -309,5 +309,34 @@ func TestHostedStoreRefusesBadCloneAddresses(t *testing.T) {
 	}
 	if err := h.Forge.MoveRepository(ctx, r.ID, "acme", "ok2", "acme/ok2", forge.CloneAddresses{SSH: "git@git.example.com:acme/ok2.git"}); !errors.Is(err, forge.ErrInvalid) {
 		t.Errorf("move: %v", err)
+	}
+}
+
+// A repository deleted while its row still held the short SSH form (from before addresses were URLs) is restored with
+// freshly made addresses, not the stored ones.
+func TestRestoreMakesFreshCloneAddresses(t *testing.T) {
+	h, _ := open(t, launchway.Options{SSHPrefix: forge.SSHClonePrefix("git.example.com", 22)})
+	ctx := context.Background()
+	repos := h.Provider.Repositories()
+	r, err := repos.Create(ctx, forge.NewRepository{Home: "acme", Name: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repos.Delete(ctx, "acme/old"); err != nil {
+		t.Fatal(err)
+	}
+	// An old row: the address as it was stored then.
+	row, err := h.Forge.Repository(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Forge.Rows().MoveRepository(h.Forge.Scope(ctx), r.ID, row.Home, row.Name, row.Path, row.Clone.HTTPS, "git@git.example.com:acme/old.git", time.Now().UnixMilli(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Provider.Restore(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repos.Get(ctx, "acme/old"); err != nil || got.Clone.SSH != "ssh://git@git.example.com/acme/old.git" {
+		t.Errorf("restored: %+v %v", got.Clone, err)
 	}
 }

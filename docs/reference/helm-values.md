@@ -309,7 +309,7 @@ The servers serve Git over SSH themselves ([Git over SSH](../guide/git-over-ssh.
 | `ssh.enabled` | boolean | `false` | Open the SSH port on the servers and make the Service `<release>-launchway-ssh` |
 | `ssh.port` | integer | `2222` | The port the servers listen on inside the pod |
 | `ssh.service.type` | string | `ClusterIP` | `ClusterIP`, `NodePort` or `LoadBalancer` |
-| `ssh.service.port` | integer | `22` | The port the Service offers. With 22, clone addresses are `git@host:owner/name.git` (set `forge.ssh.public_port` to match) |
+| `ssh.service.port` | integer | `22` | The port the Service offers. With 22, clone addresses are `ssh://git@host/owner/name.git`, with no port (set `forge.ssh.public_port` to match) |
 | `ssh.service.annotations` | map | `{}` | For a cloud load balancer |
 
 ### Publishing the SSH port

@@ -368,7 +368,16 @@ func (p *Provider) SetArchived(ctx context.Context, path string, on bool) error 
 
 // Restore brings a deleted repository back (by its ID).
 func (p *Provider) Restore(ctx context.Context, id string) error {
-	return p.st.RestoreRepository(ctx, id)
+	r, err := p.st.Repository(ctx, id)
+	if err != nil {
+		return err
+	}
+	path := r.Name
+	if r.Home != "" {
+		path = r.Home + "/" + r.Name
+	}
+	// The clone addresses are made afresh, not the stored ones (a row from before addresses were URLs holds the short form).
+	return p.st.RestoreRepositoryAs(ctx, id, r.Home, r.Name, p.cloneOf(path))
 }
 
 // RestoreAs brings a deleted repository back under an owner and name: the ones

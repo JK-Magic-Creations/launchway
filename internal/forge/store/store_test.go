@@ -341,3 +341,57 @@ func TestReplayMemoryIsBounded(t *testing.T) {
 		t.Error("the oldest key was kept past the cap")
 	}
 }
+
+// One watched project whose SSH address is unacceptable does not stop the others from being recorded; it is recorded
+// without that address and named in the report. (The short form with an "@" in its path is refused.)
+func TestSyncPlainSkipsOneBadProjectAndKeepsTheRest(t *testing.T) {
+	st, _, _ := open(t)
+	ctx := context.Background()
+	projects := []store.Project{
+		{Name: "a", URL: "https://git.example.com/a.git"},
+		{Name: "bad", URL: "git@git.example.com:x@y/bad.git"},
+		{Name: "az", URL: "git@ssh.dev.azure.com:v3/org/My%20Project/repo"},
+		{Name: "z", URL: "https://git.example.com/z.git"},
+	}
+	conn, problems, err := st.SyncPlainReport(ctx, projects)
+	if err != nil || conn.ID == "" {
+		t.Fatalf("%v", err)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0].Error(), "project bad") {
+		t.Errorf("problems: %v", problems)
+	}
+	for _, n := range []string{"a", "bad", "az", "z"} {
+		if _, err := st.RepositoryOfProject(ctx, n); err != nil {
+			t.Errorf("project %s was not recorded: %v", n, err)
+		}
+	}
+	if r, _ := st.RepositoryOfProject(ctx, "az"); r.Clone.SSH != "ssh.dev.azure.com:v3/org/My%20Project/repo" {
+		t.Errorf("the azure address: %q", r.Clone.SSH)
+	}
+	if r, _ := st.RepositoryOfProject(ctx, "bad"); r.Clone.SSH != "" {
+		t.Errorf("the bad address was kept: %q", r.Clone.SSH)
+	}
+}
+
+// Only a watched plain Git connection may keep the short form; a hosted one never does.
+func TestPutRepositoryRefusesTheShortFormOnAHostedConnection(t *testing.T) {
+	st, _, _ := open(t)
+	ctx := context.Background()
+	hosted, err := st.CreateConnection(ctx, forge.Connection{Name: "h", Kind: forge.KindLaunchway, Events: forge.EventsInProcess, Enabled: true}, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := st.CreateConnection(ctx, forge.Connection{Name: "p", Kind: forge.KindPlain, Events: forge.EventsPolling, Enabled: true}, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := forge.Repository{Path: "a", Clone: forge.CloneAddresses{SSH: "git@git.example.com:acme/a.git"}}
+	r.Connection = hosted.ID
+	if _, err := st.PutRepository(ctx, r, ""); !errors.Is(err, forge.ErrInvalid) {
+		t.Errorf("hosted: %v", err)
+	}
+	r.Connection = plain.ID
+	if _, err := st.PutRepository(ctx, r, "p"); err != nil {
+		t.Errorf("plain: %v", err)
+	}
+}

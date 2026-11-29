@@ -72,23 +72,6 @@ func (s *Store) TrashRepository(ctx context.Context, id string) error {
 	return nf(s.rows.TrashRepositoryPath(s.scope(ctx), id, ms(s.now())), "repository "+id)
 }
 
-// RestoreRepository brings a repository back from the trash to the path its
-// home and name give, or ErrExists when that path has been taken since.
-func (s *Store) RestoreRepository(ctx context.Context, id string) error {
-	r, err := s.Repository(ctx, id)
-	if err != nil {
-		return err
-	}
-	if !InTrash(r) {
-		return fmt.Errorf("%w: repository %s is not in the trash", forge.ErrInvalid, id)
-	}
-	path := r.Name
-	if r.Home != "" {
-		path = r.Home + "/" + r.Name
-	}
-	return s.MoveRepository(ctx, id, r.Home, r.Name, path, r.Clone)
-}
-
 // SetVisibility changes who may read a repository.
 func (s *Store) SetVisibility(ctx context.Context, id string, v forge.Visibility) error {
 	switch v {
