@@ -21,17 +21,22 @@ type Querier interface {
 	QueryRow(ctx context.Context, q string, a ...any) *sql.Row
 }
 
-// Tx is a transaction.
+// Tx is a transaction bound to one Organization: it was begun for it, and says which.
 type Tx interface {
 	Querier
 	Commit() error
 	Rollback() error
+	// BoundScope is the Organization the transaction was begun for. The store joins its own statements to the transaction
+	// only for that Organization (store.Env.Bind).
+	BoundScope() store.Scope
 }
 
-// Database starts transactions, says which database it is and which Organization the work of a context is for.
+// Database starts transactions, says which database it is and which Organization the work of a context is for. A transaction
+// is begun FOR an Organization and stays bound to it (docs/development/the-wall.md, "One binding per transaction"): on
+// PostgreSQL the Organization travels with its first statement, and a database that cannot do that refuses.
 type Database interface {
 	Querier
-	BeginTx(ctx context.Context) (Tx, error)
+	BeginTx(ctx context.Context, sc store.Scope) (Tx, error)
 	Postgres() bool
 	ScopeOf(ctx context.Context) store.Scope
 }
@@ -132,7 +137,7 @@ func (s *Store) tx(ctx context.Context, f func(DB) error) error {
 	var err error
 	for attempt := 0; attempt < 5; attempt++ {
 		var t Tx
-		if t, err = s.db.BeginTx(ctx); err != nil {
+		if t, err = s.db.BeginTx(ctx, sc); err != nil {
 			return err
 		}
 		var held *store.ScopedTx
@@ -374,9 +379,15 @@ func (s *Store) History(ctx context.Context, itemID string, after int64, limit i
 // read the archive's tables.
 func (s *Store) DB() Querier { return s.db }
 
-// BeginTx starts a transaction, for the importers and tests that write many
-// rows at once.
-func (s *Store) BeginTx(ctx context.Context) (Tx, error) { return s.db.BeginTx(ctx) }
+// BeginTx starts a transaction for the Organization of ctx, for the importers and tests that write many rows at once. With
+// none, it is store.ErrNotFound.
+func (s *Store) BeginTx(ctx context.Context) (Tx, error) {
+	sc := s.baseOf(ctx)
+	if !sc.Valid() {
+		return nil, store.ErrNotFound
+	}
+	return s.db.BeginTx(ctx, sc)
+}
 
 // queryAll runs a query and scans every row with scan. The rows are closed and
 // checked before it returns, so the caller may run other queries straight away

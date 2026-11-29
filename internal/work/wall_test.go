@@ -2,7 +2,6 @@ package work_test
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -344,7 +343,7 @@ func TestWorkRowLevelSecurityHoldsForTheApplicationRole(t *testing.T) {
 		_, _ = w.env.DB.Exec(`DROP ROLE IF EXISTS ` + role)
 	})
 	u.User = url.UserPassword(role, "wall")
-	app, err := sql.Open("pgx", u.String())
+	app, err := store.OpenPool(u.String())
 	if err != nil {
 		t.Fatal(err)
 	}

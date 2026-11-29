@@ -9,13 +9,20 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 	"github.com/jk-magic-creations/launchway/internal/work"
 )
 
 type txDB struct{ *engine.Database }
 
-func (d txDB) BeginTx(ctx context.Context) (work.Tx, error) { return d.Begin(ctx) }
+func (d txDB) BeginTx(ctx context.Context, sc store.Scope) (work.Tx, error) {
+	t, err := d.BeginFor(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
 
 func newStore(t *testing.T) *work.Store {
 	t.Helper()

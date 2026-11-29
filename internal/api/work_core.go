@@ -15,12 +15,19 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/forge/webhooks"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/work"
 )
 
 type workTxDB struct{ *engine.Database }
 
-func (d workTxDB) BeginTx(ctx context.Context) (work.Tx, error) { return d.Begin(ctx) }
+func (d workTxDB) BeginTx(ctx context.Context, sc store.Scope) (work.Tx, error) {
+	t, err := d.BeginFor(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
 
 var workOnce sync.Map // *Server -> *work.Store
 
