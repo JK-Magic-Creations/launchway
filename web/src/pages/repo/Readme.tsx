@@ -18,9 +18,9 @@ export function resolveInside(dir: string, rel: string): string | null {
 export const READMES = /^readme(\.(md|markdown|txt))?$/i;
 export const findReadme = (entries: Entry[]) => entries.find((e) => e.type === "file" && READMES.test(e.name));
 
-/** The README of a folder, rendered below its tree. The text is turned into elements, never into HTML; a relative
+/** The README of a folder, rendered below its tree (bare: only the text, for a card that has its own title). The text is turned into elements, never into HTML; a relative
  * link goes to the file in this repository, a relative picture is the repository's raw file inside an image. */
-export function Readme({ repo, commit, entry, dir, refName }: { repo: string; commit: string; entry: Entry; dir: string; refName: string }) {
+export function Readme({ repo, commit, entry, dir, refName, bare }: { repo: string; commit: string; entry: Entry; dir: string; refName: string; bare?: boolean }) {
   const [text, setText] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -32,10 +32,12 @@ export function Readme({ repo, commit, entry, dir, refName }: { repo: string; co
     image: (rel) => { const p = resolveInside(dir, rel); return p ? rawUrl(repo, commit, p, true) : null; },
   }), [repo, commit, dir, refName]);
   if (text === null) return null;
+  const body = <div className="readme-body">{/\.txt$/i.test(entry.name) ? <pre className="code-plain">{text}</pre> : <Markdown text={text} ctx={ctx} />}</div>;
+  if (bare) return body;
   return (
     <section className="card readme" aria-label={entry.name}>
       <header className="readme-head"><NameIcon name={entry.name} type="file" /><h2 className="h-sm mono">{entry.name}</h2></header>
-      <div className="readme-body">{/\.txt$/i.test(entry.name) ? <pre className="code-plain">{text}</pre> : <Markdown text={text} ctx={ctx} />}</div>
+      {body}
     </section>
   );
 }

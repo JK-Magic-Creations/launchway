@@ -7,9 +7,13 @@ import { scan } from "../test/axe";
 // The views of the Git hosting pages that need a click to appear (a repository's deploy keys, protected branches,
 // webhooks and a webhook's delivery log, and the owner's webhooks), scanned by axe-core in both themes. The pages
 // themselves are in pages.a11y.test.tsx.
+// A repository's row is shared for five seconds; each front-page test moves the clock past that so it reads its own.
+let clock = Date.now();
+const later = () => { clock += 10000; vi.setSystemTime(clock); };
+
 describe.each(["light", "dark"])("Git hosting views, %s theme", (theme) => {
   beforeEach(() => { HTMLCanvasElement.prototype.getContext = (() => null) as never; document.documentElement.setAttribute("data-theme", theme); installServer(); });
-  afterEach(() => { document.documentElement.removeAttribute("data-theme"); vi.unstubAllGlobals(); });
+  afterEach(() => { document.documentElement.removeAttribute("data-theme"); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
   const open = async (path: string) => {
     history.replaceState(null, "", path);
@@ -49,6 +53,20 @@ describe.each(["light", "dark"])("Git hosting views, %s theme", (theme) => {
     fireEvent.click(await screen.findByRole("button", { name: "Checkout crashes on empty carts" }, { timeout: 8000 }));
     await screen.findByText(/Fixed in the next release/, {}, { timeout: 8000 });
     await expectClean("imported issue");
+  }, 20000);
+  it("a repository's front page with no pipeline", async () => {
+    later();
+    installServer({ "/api/v1/repository-list": { items: [{ path: "acme/shop", host: "Launchway", history: [], running: 0, needs: 0, open_pulls: 0, updated_at: 0, mine: false, starred: false }] }, "/api/v1/inventory": { projects: [], business_applications: [], connection: {}, unassigned: 0, conflicts: 0, may_manage: true } });
+    await open("/repositories/acme/shop");
+    await screen.findByText(/no pipeline yet/, {}, { timeout: 8000 });
+    await expectClean("front page, no pipeline");
+  }, 20000);
+  it("a repository's front page with a pipeline", async () => {
+    later();
+    installServer({ "/api/v1/repository-list": { items: [{ path: "acme/shop", name: "shop-api", project: "shop-api", host: "Launchway", history: [], running: 0, needs: 0, open_pulls: 2, updated_at: 0, mine: false, starred: false }] } });
+    await open("/repositories/acme/shop");
+    await screen.findByRole("heading", { name: "Security" }, { timeout: 8000 });
+    await expectClean("front page, with a pipeline");
   }, 20000);
   it("the host key fingerprints", async () => {
     await open("/settings/access/ssh-keys");

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { repoListApi, type RepoRow } from "../../repoListApi";
 import { api, type Project, type RunSummary } from "../../api";
 import { useLoad } from "../../guided/useLoad";
+import { pullsApi, type Pull } from "../../pullsApi";
 
 /** What the server knows about a hosted repository beyond Git: the Repository (its Flight project) that reads a
  * pipeline from it, the Project it is filed in, its last Flight and whether the person follows it. */
@@ -43,4 +44,23 @@ export function useProject(name: string): Project | null {
 export function useProjectRuns(project: string, every = 15000) {
   const fn = useCallback((bg: boolean) => (project ? api.runs({ project, limit: 100 }, bg) : Promise.resolve([] as RunSummary[])), [project]);
   return useLoad<RunSummary[]>(fn, every);
+}
+
+const pullsCache = new Map<string, { at: number; p: Promise<Pull[]> }>();
+
+/** The open pull requests of a repository: the one source both the tab's count and the Overview's card read, shared for
+ * a few seconds between whatever on the page asks. null until known. */
+export function useOpenPulls(path: string): Pull[] | null {
+  const [got, setGot] = useState<{ path: string; list: Pull[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    let hit = pullsCache.get(path);
+    if (!hit || Date.now() - hit.at > 5000) {
+      hit = { at: Date.now(), p: pullsApi.list(path, { state: "open" }).then((r) => r.items).catch(() => [] as Pull[]) };
+      pullsCache.set(path, hit);
+    }
+    hit.p.then((list) => { if (live) setGot({ path, list }); });
+    return () => { live = false; };
+  }, [path]);
+  return got?.path === path ? got.list : null;
 }
