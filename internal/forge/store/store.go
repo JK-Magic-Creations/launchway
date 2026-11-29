@@ -208,7 +208,12 @@ func (s *Store) PutRepository(ctx context.Context, r forge.Repository, project s
 	if r.Visibility == "" {
 		r.Visibility = forge.Private
 	}
-	if err := r.Validate(); err != nil {
+	// Only a watched plain Git project may keep the short host:path SSH address; a hosted repository's is a URL.
+	validate := r.Validate
+	if c, err := s.Connection(ctx, r.Connection); err == nil && c.Kind == forge.KindPlain {
+		validate = r.ValidateWatched
+	}
+	if err := validate(); err != nil {
 		return r, err
 	}
 	if r.Name == "" {

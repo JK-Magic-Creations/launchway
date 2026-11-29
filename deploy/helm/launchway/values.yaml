@@ -691,7 +691,7 @@ ssh:
   service:
     # -- ClusterIP, NodePort or LoadBalancer.
     type: ClusterIP
-    # -- The port the Service offers (22 makes clone addresses git@host:owner/name.git).
+    # -- The port the Service offers (22 makes clone addresses ssh://git@host/owner/name.git, with no port).
     port: 22
     annotations: {}
 

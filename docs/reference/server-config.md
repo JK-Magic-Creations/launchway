@@ -553,7 +553,7 @@ takes effect when each server next restarts.
 | `forge.adapter_allow` | list of text | none | The same list as `forge.mirror_allow`, for event sources fed by an adapter (a message broker, a stream, a bucket): the internal hosts and networks they may connect to. A list of its own, so that allowing a Git host does not allow a broker. Every connection an adapter makes is checked when it is made, so a name that later points at an internal address is refused too. Public addresses need no entry. On a hosted installation (`multi_base`) no adapter runs on the server |
 | `forge.ssh.listen` | text | none | Turn on Git over SSH: the address to listen on, such as `:2222`. Empty is off. See [Git over SSH](../guide/git-over-ssh.md) |
 | `forge.ssh.public_host` | text | host of `forge.public_url` | The host SSH clone addresses name |
-| `forge.ssh.public_port` | whole number | the port of `listen` | The port SSH clone addresses name; 22 makes them `git@host:owner/name.git` |
+| `forge.ssh.public_port` | whole number | the port of `listen` | The port SSH clone addresses name; 22 leaves the port out: `ssh://git@host/owner/name.git` |
 | `forge.ssh.user_ca` | text | none | Public keys (OpenSSH format, one per line) of the authorities whose user certificates are accepted; the first principal of a certificate is the person's name. Empty: certificates are not accepted |
 | `forge.ssh.max_connections` | whole number | `256` | SSH connections in all |
 | `forge.ssh.max_per_address` | whole number | `20` | SSH connections from one address |

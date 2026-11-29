@@ -50,7 +50,7 @@ type Options struct {
 	// CreatesPerMinute caps how fast repositories are made, in all (0: 60).
 	CreatesPerMinute int
 	// SSHPrefix is what an SSH clone address starts with when Git over SSH is
-	// on ("ssh://git@host:2222/" or "git@host:"); empty when it is off.
+	// on ("ssh://git@host/", with ":port" when it is not 22); empty when it is off.
 	SSHPrefix string
 	// CredentialTTL is how long Access.Credential's secret lasts (default 1h).
 	CredentialTTL time.Duration
@@ -368,7 +368,16 @@ func (p *Provider) SetArchived(ctx context.Context, path string, on bool) error 
 
 // Restore brings a deleted repository back (by its ID).
 func (p *Provider) Restore(ctx context.Context, id string) error {
-	return p.st.RestoreRepository(ctx, id)
+	r, err := p.st.Repository(ctx, id)
+	if err != nil {
+		return err
+	}
+	path := r.Name
+	if r.Home != "" {
+		path = r.Home + "/" + r.Name
+	}
+	// The clone addresses are made afresh, not the stored ones (a row from before addresses were URLs holds the short form).
+	return p.st.RestoreRepositoryAs(ctx, id, r.Home, r.Name, p.cloneOf(path))
 }
 
 // RestoreAs brings a deleted repository back under an owner and name: the ones

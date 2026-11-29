@@ -57,6 +57,9 @@ func (s *Store) CreateRepository(ctx context.Context, r forge.Repository) (forge
 // address that goes with it). A path in use is ErrExists. The address it had
 // keeps answering until another repository takes it.
 func (s *Store) MoveRepository(ctx context.Context, id, home, name, path string, clone forge.CloneAddresses) error {
+	if err := clone.Validate(); err != nil {
+		return err
+	}
 	err := s.rows.MoveRepository(s.scope(ctx), id, home, name, path, clone.HTTPS, clone.SSH, ms(s.now()), "")
 	if errors.Is(err, istore.ErrConflict) {
 		return fmt.Errorf("%w: repository %s", ErrExists, path)
@@ -67,23 +70,6 @@ func (s *Store) MoveRepository(ctx context.Context, id, home, name, path string,
 // TrashRepository moves a repository to the trash.
 func (s *Store) TrashRepository(ctx context.Context, id string) error {
 	return nf(s.rows.TrashRepositoryPath(s.scope(ctx), id, ms(s.now())), "repository "+id)
-}
-
-// RestoreRepository brings a repository back from the trash to the path its
-// home and name give, or ErrExists when that path has been taken since.
-func (s *Store) RestoreRepository(ctx context.Context, id string) error {
-	r, err := s.Repository(ctx, id)
-	if err != nil {
-		return err
-	}
-	if !InTrash(r) {
-		return fmt.Errorf("%w: repository %s is not in the trash", forge.ErrInvalid, id)
-	}
-	path := r.Name
-	if r.Home != "" {
-		path = r.Home + "/" + r.Name
-	}
-	return s.MoveRepository(ctx, id, r.Home, r.Name, path, r.Clone)
 }
 
 // SetVisibility changes who may read a repository.

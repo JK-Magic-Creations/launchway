@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"github.com/jk-magic-creations/launchway/internal/forge"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,5 +124,25 @@ func TestPipelineUsingAHostedLibraryNeedsNoCredentials(t *testing.T) {
 	e.api.sourceJobFor(context.Background(), job)
 	if l := job.Source.Libraries[0]; l.Hosted != "acme/ci-templates" || !strings.HasPrefix(l.Credential, "lwr_") {
 		t.Fatalf("the library's source: %+v", l)
+	}
+}
+
+// A Flight saved with the short SSH address, or one that names port 22, still names its hosted repository.
+func TestHostedRepositoryIsFoundByEveryFormOfItsSSHAddress(t *testing.T) {
+	e, _ := hostedEnv(t, envOpts{sshPrefix: forge.SSHClonePrefix("git.example.com", 22)})
+	hostedRepo(t, e, "acme/shop")
+	for addr, want := range map[string]bool{
+		"ssh://git@git.example.com/acme/shop.git":      true,
+		"ssh://git@git.example.com:22/acme/shop.git":   true,
+		"git@git.example.com:acme/shop.git":            true,
+		"git.example.com:acme/shop":                    true,
+		"SSH://git@GIT.example.com:22/acme/shop.git/":  true,
+		"ssh://git@git.example.com:2222/acme/shop.git": false,
+		"git@evil.example.com:acme/shop.git":           false,
+		"git@git.example.com:acme/other.git":           false,
+	} {
+		if _, _, ok := e.api.Resolve(context.Background(), addr); ok != want {
+			t.Errorf("Resolve(%q) = %v, want %v", addr, ok, want)
+		}
 	}
 }

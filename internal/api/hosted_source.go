@@ -31,8 +31,23 @@ const hostedSourceTTL = 30 * time.Minute
 func normalizeAddr(a string) string {
 	a = strings.TrimRight(strings.TrimSpace(a), "/")
 	a = strings.TrimSuffix(a, ".git")
+	if !strings.Contains(a, "://") {
+		// The short form [user@]host:path names the same repository as ssh://[user@]host/path.
+		rest := a
+		if at := strings.Index(rest, "@"); at >= 0 {
+			rest = rest[at+1:]
+		}
+		if host, path, ok := strings.Cut(rest, ":"); ok && host != "" && !strings.HasPrefix(path, "/") {
+			a = "ssh://" + host + "/" + path
+		}
+	}
 	if u, err := url.Parse(a); err == nil && u.Scheme != "" && u.Host != "" {
 		u.Scheme, u.Host = strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+		if u.Scheme == "ssh" {
+			// Who connects and the standard port do not change which repository it is.
+			u.User = nil
+			u.Host = strings.TrimSuffix(u.Host, ":22")
+		}
 		return u.String()
 	}
 	return a
