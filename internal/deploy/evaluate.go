@@ -79,6 +79,9 @@ func Evaluate(spec Spec, s Snapshot) Verdict {
 	if app.SourceError != "" {
 		return fail(PhaseSourceBad, "%s", app.SourceError)
 	}
+	if len(app.PinChanged) > 0 {
+		return fail(PhaseSourceBad, "the chart pin was changed while the deployment was being watched (%s); waiting would never end, so the deployment fails: its chart and values are no longer the pair it intended", strings.Join(app.PinChanged, "; "))
+	}
 	// A sync of our commit that failed is final: Argo CD does not retry a
 	// failed operation by itself unless the application syncs on its own,
 	// and then it fails the same way.

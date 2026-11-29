@@ -89,7 +89,7 @@ func ReduceApplication(obj map[string]any, spec Spec, repoURL string, contains C
 	app.Revision = revisionOf(mapAt(status, "sync"))
 	app.Contains = check(app.Revision)
 	if multi {
-		app.ComparedOffPin = comparedOffPin(mapAt(obj, "spec"), list(mapAt(status, "sync"), "revisions"), index)
+		app.ComparedOffPin = comparedOffPin(mapAt(obj, "spec"), list(mapAt(status, "sync"), "revisions"), list(mapAt(mapAt(status, "sync"), "comparedTo"), "sources"), index)
 	}
 
 	if os := mapAt(status, "operationState"); os != nil {
@@ -584,18 +584,31 @@ func (l Leftover) RefKey() string { return refKey(l.Group, l.Kind, l.Namespace, 
 // it last applied) is at a revision other than the one the application's spec pins. A source is pinned when its
 // targetRevision is an exact chart version or a full commit; a branch, tag or version range names no single revision.
 // A source the controller has not compared yet ("") is not listed.
-func comparedOffPin(spec map[string]any, revs []any, skip int) []string {
+func comparedOffPin(spec map[string]any, revs, comparedSources []any, skip int) []string {
 	var out []string
 	for i, s := range list(spec, "sources") {
 		m := asMap(s)
 		want := str(m, "targetRevision")
-		if i == skip || i >= len(revs) || want == "" {
+		// revs[j] belongs to the j-th source of the comparison (comparedTo.sources), which is the spec's source i
+		// unless the spec changed since: match by repository and chart, and by position only when the comparison
+		// does not say which sources it used.
+		j := i
+		if len(comparedSources) > 0 {
+			j = -1
+			for k, c := range comparedSources {
+				if cm := asMap(c); sameRepo(str(cm, "repoURL"), str(m, "repoURL")) && str(cm, "chart") == str(m, "chart") {
+					j = k
+					break
+				}
+			}
+		}
+		if i == skip || j < 0 || j >= len(revs) || want == "" {
 			continue
 		}
 		if !(str(m, "chart") != "" && exactVersion(want)) && !isCommit(want) {
 			continue
 		}
-		if got, _ := revs[i].(string); got != "" && got != want {
+		if got, _ := revs[j].(string); got != "" && got != want {
 			out = append(out, fmt.Sprintf("source %d was compared at %s, the application pins %s", i, got, want))
 		}
 	}

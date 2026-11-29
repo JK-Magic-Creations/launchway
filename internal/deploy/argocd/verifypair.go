@@ -129,7 +129,7 @@ func (a *Agent) verifyPair(ctx context.Context, job *engine.Job, pins []pinned, 
 		return "", nil
 	}
 	deadline := time.Now().Add(a.pairTimeout())
-	said, denied, unresolvedSaid := false, "", false
+	said, denied, unresolvedSaid, askedBefore := false, "", false, 0
 	defer a.refresh.forget("mixed:" + d.Deployment)
 	for {
 		app, err := cl.Application(ctx, d.Application)
@@ -193,7 +193,8 @@ func (a *Agent) verifyPair(ctx context.Context, job *engine.Job, pins []pinned, 
 		}
 		if t.asksRefresh(d.Sync) {
 			// Not a sync: a comparison older than the spec is the usual reason a mixed state stays.
-			if n, deniedRefresh, _ := a.refresh.try(ctx, cl, "mixed:"+d.Deployment, d.Application, a.refreshFirst()); !deniedRefresh && n == 1 {
+			if n, deniedRefresh, _ := a.refresh.try(ctx, cl, "mixed:"+d.Deployment, d.Application, a.refreshFirst()); !deniedRefresh && n > askedBefore {
+				askedBefore = n
 				log("Asked Argo CD to refresh %s (hard, which syncs nothing) so that it compares the application again", d.Application)
 			}
 		}

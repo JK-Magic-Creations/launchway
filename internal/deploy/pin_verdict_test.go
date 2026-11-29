@@ -66,3 +66,29 @@ func TestNoPinnedSourceBehavesAsBefore(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 }
+
+// The chart pin changed while the deployment was watched: the verdict is a failure, not a wait that never ends.
+func TestAChangedPinFailsTheDeployment(t *testing.T) {
+	spec := Spec{Kind: "deploy", Commit: "c0ffee", Health: "application", Windows: "wait"}
+	app := &App{Found: true, Sync: "Synced", Health: "Healthy", Contains: b(true), PinChanged: []string{"source 0 (shop) is at \"1.0.0\", the deployment wants \"2.0.0\""}}
+	v := Evaluate(spec, Snapshot{App: app})
+	if v.Outcome != Failed || !strings.Contains(v.Detail, "chart pin was changed") || !strings.Contains(v.Detail, "wants \"2.0.0\"") {
+		t.Fatalf("%+v", v)
+	}
+	app.PinChanged = nil
+	if v := Evaluate(spec, Snapshot{App: app}); v.Outcome != Succeeded {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// Comparison revisions belong to the sources the comparison used, which can be in another order than the spec's.
+func TestComparedRevisionsAreMatchedBySource(t *testing.T) {
+	app := shopApp("2.0.0", []any{"v", "2.0.0"}, nil) // the comparison lists the GitOps source first
+	st := app["status"].(map[string]any)["sync"].(map[string]any)
+	st["comparedTo"] = map[string]any{"sources": []any{
+		map[string]any{"repoURL": "https://git.example/gitops.git", "targetRevision": "main"},
+		map[string]any{"repoURL": "https://charts.example", "chart": "shop", "targetRevision": "2.0.0"}}}
+	if v := verdictFor("deploy", app); v.Outcome != Succeeded {
+		t.Fatalf("%+v", v)
+	}
+}

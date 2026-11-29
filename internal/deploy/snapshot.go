@@ -77,7 +77,11 @@ type App struct {
 	// ComparedOffPin lists the sources the application's spec pins (an exact chart version or a commit) that its
 	// last comparison (not its last applied sync) ran at some other revision: a Synced and Healthy application
 	// there is not at what the deployment intended, so it is not a pass.
-	ComparedOffPin []string `json:"unpinned_compare,omitempty"`
+	// PinChanged, set by the runner that wrote the deployment's chart pin (from the pin it wrote), lists the sources
+	// whose pin in the application's spec is no longer the one this deployment intended: someone changed it while
+	// the deployment was watched. The deployment cannot end well, so it fails.
+	PinChanged     []string `json:"pin_changed,omitempty"`
+	ComparedOffPin []string `json:"compared_off_pin,omitempty"`
 	// Source is which of a multi-source application's sources that is (0
 	// for a single source).
 	Source    int        `json:"source"`

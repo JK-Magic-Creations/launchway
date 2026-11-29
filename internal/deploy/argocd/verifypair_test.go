@@ -15,7 +15,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/jk-magic-creations/launchway/internal/engine"
 )
 
 // valuesCommit seeds the GitOps repository and adds one more commit (the
@@ -53,6 +56,7 @@ type syncState struct {
 	consistentAt int // 0: never
 	looks        int
 	denyPatch    bool
+	dyn          *dynfake.FakeDynamicClient
 	applied      []any // the revisions the last sync operation applied (it Succeeded); nil: none recorded
 }
 
@@ -76,6 +80,7 @@ func (s *syncState) app() map[string]any {
 func (s *syncState) setup(t *testing.T) (*Agent, func() int) {
 	t.Helper()
 	dyn, cl := fakeCluster(t, s.app())
+	s.dyn = dyn
 	dyn.PrependReactor("get", "applications", func(k8stesting.Action) (bool, runtime.Object, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -275,5 +280,72 @@ func TestAnUnresolvableSyncedRevisionIsNotJudged(t *testing.T) {
 	j.Deploy.Sync.Request = "never"
 	if note, err := a2.verifyPair(context.Background(), j, chartPin, values, func(string, ...any) {}); err != nil || note != "" {
 		t.Fatalf("%q %v", note, err)
+	}
+}
+
+// While it waits where the runner may not sync, the step asks for a hard refresh once, not at every look.
+func TestTheRefreshWhileWaitingIsAskedForOnce(t *testing.T) {
+	bare, _, values := valuesCommit(t)
+	s := &syncState{bare: bare, revisions: []any{"1.0.0", values}}
+	a, _ := s.setup(t)
+	j := pairJob()
+	j.Deploy.Sync.Request = "never"
+	var lines []string
+	if _, err := a.verifyPair(context.Background(), j, chartPin, values, collect(&lines)); err == nil {
+		t.Fatal("expected the deadline")
+	}
+	n := 0
+	for _, l := range lines {
+		if strings.Contains(l, "Asked Argo CD to refresh") {
+			n++
+		}
+	}
+	if n != 1 || len(patches(s.dyn)) < 1 {
+		t.Fatalf("%d lines, %d patches: %v", n, len(patches(s.dyn)), lines)
+	}
+}
+
+// No refresh is asked where the target turns refreshing off or the step says sync.refresh: never.
+func TestNoRefreshWhileWaitingWhereRefreshIsOff(t *testing.T) {
+	for _, tc := range []string{"target refresh false", "sync.refresh never"} {
+		t.Run(tc, func(t *testing.T) {
+			bare, _, values := valuesCommit(t)
+			s := &syncState{bare: bare, revisions: []any{"1.0.0", values}}
+			a, _ := s.setup(t)
+			j := pairJob()
+			j.Deploy.Sync.Request = "never"
+			if tc == "sync.refresh never" {
+				j.Deploy.Sync.Refresh = "never"
+			} else {
+				off := false
+				tg := a.Config.Targets["cluster-a"]
+				tg.RefreshAnnotation = &off
+				a.Config.Targets["cluster-a"] = tg
+			}
+			if _, err := a.verifyPair(context.Background(), j, chartPin, values, func(string, ...any) {}); err == nil {
+				t.Fatal("expected the deadline")
+			}
+			if n := len(patches(s.dyn)); n != 0 {
+				t.Fatalf("%d patches sent: %v", n, patches(s.dyn))
+			}
+		})
+	}
+}
+
+// Someone changes the chart pin while the deployment is watched: the runner that wrote the pin sees it in the
+// snapshot, and that is a failure, not a wait.
+func TestAChangedPinIsInTheSnapshot(t *testing.T) {
+	bare, _, values := valuesCommit(t)
+	s := &syncState{bare: bare, revisions: []any{"1.0.0", values}}
+	a, _ := s.setup(t)
+	it := engine.WatchItem{Key: "k", Deployment: "dep_1", Project: "shop", Target: "cluster-a", Application: "shop", Repo: "gitops", Branch: "main"}
+	it.Spec.Kind, it.Spec.Commit, it.Spec.Health, it.Spec.Windows = "deploy", values, "application", "wait"
+	if snap := a.Observe(context.Background(), it); snap.App == nil || len(snap.App.PinChanged) != 0 {
+		t.Fatalf("no pin was written yet: %+v", snap.App)
+	}
+	a.intended.Store("dep_1", []pinned{{Index: 0, Chart: "shop", Revision: "3.0.0"}}) // the spec shows 2.0.0
+	snap := a.Observe(context.Background(), it)
+	if snap.App == nil || len(snap.App.PinChanged) != 1 || !strings.Contains(snap.App.PinChanged[0], "wants \"3.0.0\"") {
+		t.Fatalf("%+v", snap.App)
 	}
 }
