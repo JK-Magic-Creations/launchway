@@ -206,7 +206,7 @@ Ready-made instructions so agents know how to use Launchway, and a list of agent
 
 Describe a rule in a sentence; the assistant fills the wizard, replays it on last month and explains it, and an owner saves it. Catalog rules first; a custom condition only if custom rules are chosen; every draft starts in report mode; an agent can never save a policy; the record keeps the sentence, the draft and who saved it. Every rule gains a plain-words explanation.
 
-**Depends on:** Try a rule against the record
+**Depends on:** Try a rule against the record.
 
 [Area page](ai.md)
 
@@ -216,7 +216,7 @@ Describe a rule in a sentence; the assistant fills the wizard, replays it on las
 
 Plain-language instructions every assistant purpose and agent at a level reads, edited only by a role and lockable from above. Kept at the Organization, Group, Project or Repository; add up downward; each change is a recorded difference; each AI answer records the instruction versions it was given; instructions never grant a right and a conflict with a policy is shown.
 
-**Depends on:** One inheritance rule for every setting
+**Depends on:** One inheritance rule for every setting.
 
 [Area page](ai.md)
 

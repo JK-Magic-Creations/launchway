@@ -47,7 +47,7 @@ Ideas that grow naturally from one connected platform.
 
 See what each service, team and environment costs to run, next to what it delivers. Includes the cost of runner pools. Budgets and anomalies kept by the connected cost source are shown on the cost card with the source named and the nearest Launch marked; Launchway's own meters give a plain notice when a Flight, runner pool or agent costs far above its usual. Rules over cloud resources stay in a connected tool whose findings join the findings list.
 
-**Depends on:** The software graph
+**Depends on:** The software graph.
 
 [Area page](kubernetes-vms.md)
 
@@ -91,7 +91,7 @@ Ready-made environments to work on a Repository from a browser. Reuses preview e
 
 Protect running services from known attack patterns. Builds on traffic protection. The team's own runtime protection tool reports through the events-in extension point; each finding is tied to the digest that was serving and to its owner, shown in the one findings list as seen in production, and a rule can refuse a new digest that still carries the named component. Never blocks roll back.
 
-**Depends on:** Rate limiting and traffic protection
+**Depends on:** Rate limiting and traffic protection.
 
 [Area page](security-trust.md)
 

@@ -111,11 +111,11 @@ A step can print more steps in any language; Launchway checks them against the s
 
 [Area page](pipelines.md)
 
-#### Two expression languages, each with a stated place {#two-expression-languages-each-with-a-stated-place}
+#### Expressions with a stated place for each {#expressions-for-conditions}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A small expression language for decisions and another for values, neither able to loop or change anything, each field taking the one that fits it, checked when it is saved. Built: event source filters, result trigger filters and the conditions on run form fields use the decision language; input mappings, deduplication keys, run form defaults and the parameters of an option source use the value language; a field refuses the other language with a message that names the right one; the expressions reference lists every field and its language. A step in a pipeline has no expression language of its own: its values are written in place or taken from a small closed set of value forms. Not built: expressions in step conditions.
+Each field takes one small expression language, with no loops and nothing that changes anything, and the field decides which; today decisions and values use different languages. Built: event source filters, result trigger filters and the conditions on run form fields use the decision language; input mappings, deduplication keys, run form defaults and the parameters of an option source use the value language; a field refuses the other language with a message that names the right one; the expressions reference lists every field and its language. A step in a pipeline has no expression language of its own: its values are written in place or taken from a small closed set of value forms. Not built: expressions in step conditions.
 
 [Read the documentation](../reference/expressions.md) · [Area page](pipelines.md)
 
@@ -143,7 +143,7 @@ Shared libraries pinned by tag already work; the catalog lets you find, compare 
 
 See which Repositories use an old version of a template or step, what a newer version changes for each, and open the update as a reviewable change. Built for custom steps: a step's page and launchway steps get show, for every Repository that uses a version, the newer tag and what it changes in inputs, outputs and permissions, with a call-out when it asks for more. Missing: the same for templates, and opening the update as a reviewable change. Each change is classed as compatible, breaking, widening permissions or newly blocking; the reviewable change is a pull request that edits the version and the lockfile, with the differences in inputs, outputs and permissions in its description and a replay of recent Flights attached; a level can require a Clearance to accept a widened permission. Every notice carries the expansion difference between the Repository's locked version and the offered one, computed on that Repository's own file; the editor and pipeline page gain an Expanded tab showing the final graph with each step's library, version and template.
 
-**Depends on:** A browsable catalog of templates and steps; A lockfile for everything a pipeline borrows
+**Depends on:** A browsable catalog of templates and steps; A lockfile for everything a pipeline borrows.
 
 [Area page](pipelines.md)
 
@@ -181,7 +181,7 @@ Lay steps out as a graph of containers with fan-out and join, for work that is n
 
 Runners on VMs and on customers' machines update under your policy, so the fleet never drifts. Hosted pools update automatically, self-hosted pools are notified, and Kubernetes runners follow the chart. Updates are signed and checked against a key built into the runner; a policy at a level chooses automatic, notify or pinned to a version line, with a window and waves, and can be locked; a runner drains, swaps, keeps the previous version, and returns to it by itself if it does not enroll and pass a self-test within ten minutes.
 
-**Depends on:** Runner identity and pools
+**Depends on:** Runner identity and pools.
 
 [Area page](pipelines.md)
 
@@ -241,9 +241,9 @@ A step names a main image and helper tool images that share its workspace, so a 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each typed kind of failure on a step gets its own declared response: retry, wait for a person without holding a runner, allow, stop, abort, or run recovery steps. Every failure is given a kind when it happens and recorded on the step: exit, timeout, infrastructure, station_lost, contract or refused. on_failure becomes a mapping from kind to response, and the single word is replaced by it. hold puts the step in a server-settled 'Waiting for a person' state, releases its runner, keeps its logs and artifacts, and offers Retry, Allow, Stop and Run recovery on a decision card, with a time limit and what happens when it runs out. recover runs ordinary steps named in the file, then retries, allows or stops. abort cancels running steps and still runs clean-up. A refusal by a policy or a reject can never be answered away. Launch steps roll back first, as today; a response may only add what happens after it. Every move is an event with its reason.
+Each typed kind of failure on a step gets its own declared response: retry, wait for a person without holding a runner, allow, stop, abort, or run recovery steps. Every failure is given a kind when it happens and recorded on the step: exit, timeout, infrastructure, station_lost, contract or refused. on_failure becomes a mapping from kind to response, and the single word is replaced by it. hold puts the step in a server-settled 'Waiting for a person' state, releases its runner, keeps its logs and artifacts, and offers Retry, Allow, Stop and Run recovery on a decision card, with a time limit and what happens when it runs out. recover runs ordinary steps named in the file, then retries, allows or stops. abort cancels running steps and still runs clean-up. A refusal by a policy or a rejection can never be answered away. Launch steps roll back first, as today; a response may only add what happens after it. Every move is an event with its reason.
 
-**Depends on:** Conditions, retries, lanes and re-runs; Two expression languages, each with a stated place.
+**Depends on:** Conditions, retries, lanes and re-runs; Expressions with a stated place for each.
 
 [Read the documentation](../reference/pipeline.md#retry) · [Area page](pipelines.md)
 
@@ -273,7 +273,7 @@ Clean-up and reporting steps run whatever happened, read how the Flight stands, 
 
 A step can wait on the server for a signed call from another system, with a timeout, holding no machine, and turn the answer into typed outputs. kind: wait runs nothing and is settled on the server like a Clearance. The answer arrives through one of the Repository's event sources, so it is signed, fresh, accepted once and stored first. match is one expression over event and the outputs of needed steps; a call that matches nothing is kept and shown, and a call that arrives early is held for the step until the Flight ends. outputs map the payload to typed values; a body without a schema gives untrusted outputs. Without a matching call by timeout the step fails with the kind timeout and follows on_failure.
 
-**Depends on:** Two expression languages, each with a stated place; Typed outputs between steps.
+**Depends on:** Expressions with a stated place for each; Typed outputs between steps.
 
 [Area page](pipelines.md)
 
@@ -311,9 +311,9 @@ A unit test gives a custom step chosen inputs and secrets and reads back its out
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The checker knows which values exist before a Flight starts and which only while it flies, and refuses a value used too early, before anything runs. Run facts, inputs, variables, the environment, the event and written lists are known before a Flight starts; step outputs, step results and lists a step produced are known in progress. Where a step may run, which environment a Launch lands on, timeouts, retries and lanes must be known before a Flight starts, so the queue, locks, Clearances and policies can be judged and shown. A flight-time value in such a field is an error on its line that says what to use instead.
+The checker knows which values exist before a Flight starts and which only while it flies, and refuses a value used too early, before anything runs. Run facts, inputs, variables, the environment, the event and written lists are known before a Flight starts; step outputs, step results and lists a step produced are known in progress. Where a step may run, which environment a Launch lands on, timeouts, retries and lanes must be known before a Flight starts, so the queue, locks, Clearances and policies can be judged and shown. A value known only while it runs in such a field is an error on its line that says what to use instead.
 
-**Depends on:** Two expression languages, each with a stated place.
+**Depends on:** Expressions with a stated place for each.
 
 [Area page](pipelines.md)
 
@@ -323,7 +323,7 @@ The checker knows which values exist before a Flight starts and which only while
 
 Before a Flight each step shows as will run, will not run, or depends on a named value; afterwards a skipped step says why, with the values filled in. The checker folds in every value known before a Flight starts and shows what remains. Each decision made in progress is recorded on the event record with the expression and the values it read, so the Flight page, the command line, the agent endpoint and the audit log give the same answer later. The pipeline editor shows the same labels for an event you pick.
 
-**Depends on:** Two expression languages, each with a stated place.
+**Depends on:** Expressions with a stated place for each.
 
 [Area page](pipelines.md)
 
@@ -333,7 +333,7 @@ Before a Flight each step shows as will run, will not run, or depends on a named
 
 A for_each can take a list an earlier step wrote, so one step becomes as many steps as the data needs, each with its own log and test report. The producer must be needed and must declare the output as a list. When it ends, a recorded event adds the members, so every server rebuilds the same steps from the record. The plan shows the step as fanning out over the named output. The existing limits apply: 64 members by default, up to 500 by server setting, and safe member names; a list that breaks a rule fails the fan-out with the reason.
 
-**Depends on:** Typed outputs between steps. Two expression languages, each with a stated place.
+**Depends on:** Typed outputs between steps. Expressions with a stated place for each.
 
 [Area page](pipelines.md)
 
@@ -347,7 +347,7 @@ A pipeline publishes typed outputs, such as an image digest, and a pipeline star
 
 [Area page](pipelines.md)
 
-#### Saved event filters converted to the two languages {#saved-event-filters-converted-to-the-two-languages}
+#### Saved event filters converted to the two languages {#saved-event-filters-moved-to-the-one-expression-language}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
@@ -385,7 +385,7 @@ A runner on a laptop or workstation stops taking work while the machine is busy,
 
 The parallel steps of one build can run on different machines, with their shared files moved safely between them. The pipeline stays one pipeline, drawn as it is; only where each step runs changes. The files move through the workspace hand-off between runners, so no machine clones the repository a second time.
 
-**Depends on:** Builds placed by free processor and memory; The workspace handed between runners
+**Depends on:** Builds placed by free processor and memory.
 
 [Area page](pipelines.md)
 
@@ -405,7 +405,7 @@ A step can say how much processor and memory it needs, and Launchway uses that, 
 
 Runners that run on Windows and macOS, so a matrix can cover them and desktop builds have a place to run. This is a gap, listed honestly.
 
-**Depends on:** Matrix builds.
+**Depends on:** Platform matrices.
 
 [Area page](build-tools-caches.md)
 
@@ -425,7 +425,7 @@ Work is shared out so that no one person’s machines carry the whole team, and 
 
 A runner pool grows when steps wait for a runner and shrinks when runners sit idle, inside a ceiling you set. Built: a built-in scaler for a Kubernetes runner pool, with a leader lock, and an optional event-driven autoscaler; a runner chosen for removal stops taking steps, finishes what it holds and leaves, and busy runners are removed last. Not built: sizing the number from what the waiting steps used in earlier Flights.
 
-**Depends on:** Step sizes learned from measurement.
+**Depends on:** Size hints for steps.
 
 [Read the documentation](../guide/scaling-runners.md) · [Area page](pipelines.md)
 
@@ -467,7 +467,7 @@ Step pods run in their own namespace, at the lowest priority and with limits, so
 
 A runner pool can raise its workspace and artifacts limits for large game and media assets and allow steps of up to 24 hours, with the runner's own accept list agreeing. Large files in repositories are fetched once per runner and kept; artifacts over 1 GiB is uploaded in verified chunks that resume after a dropped connection; long steps keep the 90-second lease, and may write checkpoints to a declared cache so a retry starts from the last one.
 
-**Depends on:** Large files; The workspace handed between runners
+**Depends on:** Large files.
 
 [Area page](pipelines.md)
 
@@ -477,7 +477,7 @@ A runner pool can raise its workspace and artifacts limits for large game and me
 
 A runner pool can be at the size its Repositories need a few minutes before their usual busy times, worked out from the record, and shrink after. Advice its owner turns on; never takes room from the platform; works with scaling on steps waiting.
 
-**Depends on:** Builds placed by free processor and memory
+**Depends on:** Builds placed by free processor and memory.
 
 [Area page](speed.md)
 
@@ -501,7 +501,7 @@ Every run can produce a detailed, well-laid-out test report as a web page and as
 
 Every step, including a plain script, can write a summary and typed notes on files and lines, shown on the Flight page, the test report, the diff and the pull request. The step contract's results file is offered to every step; summaries are rendered without script, remote images or raw HTML, at most 64 KiB per step; notes carry file, line or range, level, title, message and kind, at most 1,000 per step with the rest counted; notes are marked new or existing against the default branch; a note never changes a step's result.
 
-**Depends on:** A step contract and starter kits; Findings and failures on the diff
+**Depends on:** A step contract and starter kits; Findings and failures on the diff.
 
 [Area page](quality-and-reports.md)
 
@@ -511,7 +511,7 @@ Every step, including a plain script, can write a summary and typed notes on fil
 
 Tests, coverage, flaky history, performance, code quality, security scan findings, licenses and accessibility in one test report, each as new, existing or fixed against the last good run. Each kind is a capability slot with a built-in default and a connection, one in charge, shown as served by; every number opens on the step, file and tool behind it.
 
-**Depends on:** Test, coverage and HTML reports
+**Depends on:** Test, coverage and HTML reports.
 
 [Area page](quality-and-reports.md)
 
@@ -521,7 +521,7 @@ Tests, coverage, flaky history, performance, code quality, security scan finding
 
 Complexity, duplication and style findings and measures per file, from each language profile's analyzers or a connected code-analysis service. Run as visible steps; judged on what a change introduces; trends by file show the hotspots.
 
-**Depends on:** Language profiles
+**Depends on:** Language profiles.
 
 [Area page](quality-and-reports.md)
 
@@ -531,7 +531,7 @@ Complexity, duplication and style findings and measures per file, from each lang
 
 An accessibility check runs against a preview environment or built pages and reports issues by page and guideline success criterion, new and existing. Built-in default from an open-source engine in its own container, or a connected service; issues appear on the diff where they can be placed.
 
-**Depends on:** One test report for everything known about a change
+**Depends on:** One test report for everything known about a change.
 
 [Area page](quality-and-reports.md)
 
@@ -541,7 +541,7 @@ An accessibility check runs against a preview environment or built pages and rep
 
 Each changed line of a pull request is marked covered, not covered or not counted, beside the changed-line figure and its floor. Worked out from the line data coverage reports already carry; a report that cannot be read is cannot tell, never a pass.
 
-**Depends on:** Test, coverage and HTML reports
+**Depends on:** Test, coverage and HTML reports.
 
 [Area page](quality-and-reports.md)
 
@@ -551,7 +551,7 @@ Each changed line of a pull request is marked covered, not covered or not counte
 
 The whole test report, with what changed, what ran and what was reused, every kind of result and every policy verdict, as one HTML file with no script. Works offline, reads on a phone, accessible; extends the HTML export of test results that exists today.
 
-**Depends on:** One test report for everything known about a change
+**Depends on:** One test report for everything known about a change.
 
 [Area page](quality-and-reports.md)
 
@@ -561,7 +561,7 @@ The whole test report, with what changed, what ran and what was reused, every ki
 
 One page per release: what changed, what was tested, what passed and failed with evidence, the comparison with what it replaced, who cleared it, where it launched and how it behaved. One self-contained file, offline, phone and accessible; compared with what it replaced in each environment; the same facts as the evidence pack.
 
-**Depends on:** A report for every Flight, in one file; Releases that are promoted
+**Depends on:** A report for every Flight, in one file; Releases that are promoted.
 
 [Area page](quality-and-reports.md)
 
@@ -571,7 +571,7 @@ One page per release: what changed, what was tested, what passed and failed with
 
 Each report carries the record events it was made from and a signature by the Organization, and can be verified offline. launchway report verify says unedited or what differs; with access to the Organization it also checks the events are still on the record. Signed with the same Organization key as the evidence packs; a report with no signing key says so on its first line.
 
-**Depends on:** A report for every Flight, in one file
+**Depends on:** A report for every Flight, in one file.
 
 [Area page](quality-and-reports.md)
 
@@ -581,7 +581,7 @@ Each report carries the record events it was made from and a signature by the Or
 
 A pull request gets a short summary of its test report and the report file; on a connected code host the summary travels with the status Launchway reports. Share links end on a date picked from a list, can be revoked, and every opening is recorded.
 
-**Depends on:** A report for every Flight, in one file; Pull-request status everywhere
+**Depends on:** A report for every Flight, in one file; Pull-request status everywhere.
 
 [Area page](quality-and-reports.md)
 
@@ -591,7 +591,7 @@ A pull request gets a short summary of its test report and the report file; on a
 
 Pass rate, flaky rate, coverage, quality measures, findings and time to fix, accessibility, performance and how releases behaved, over time. Every chart has its table and opens on the Flights and Launches behind it; nothing is shown per person except to that person.
 
-**Depends on:** Pipeline history and flaky tests
+**Depends on:** Pipeline history and flaky tests.
 
 [Area page](quality-and-reports.md)
 
@@ -605,7 +605,7 @@ Draw it, read it as text, and see that both are the same thing.
 
 Drag built-in and custom steps into place; it edits the same pipeline file as the text editor, so the two are views of one thing. The designer shows the lines it will change in Git before you save, and saving is a reviewable change. Nothing is stored outside the file. It reads and writes with the same parser as the text editor and writes back only changed lines, keeping comments, key order and quoting, proven by a round-trip test over every example and library pipeline; the WebAssembly checker runs on every change; references, failure responses and fan-out lists are picked from typed lists.
 
-**Depends on:** Pipelines as code
+**Depends on:** Pipelines as code.
 
 [Area page](pipelines.md)
 
@@ -688,7 +688,7 @@ Declare a variable lower down to override it, let a level above lock it, and see
 
 A template says what it needs and offers, can be built on another, and a Repository fills in or overrides only what is open. You will be able to see at a glance what a template fixes and what it leaves open, the way an interface and a class work in code.
 
-**Depends on:** Shared pipeline templates and pipeline templates.
+**Depends on:** Shared pipeline and step templates.
 
 [Area page](pipelines.md)
 
@@ -710,7 +710,7 @@ Environments and services as short lists with sensible defaults, not another set
 
 [Area page](pipelines.md)
 
-#### One Connection model for every outside system {#one-connection-model-for-every-outside-system}
+#### One Connection model for every outside system {#shared-connections}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -726,7 +726,7 @@ Every outside system Launchway talks to (a Git host, a registry, a package repos
 
 For any template, library or connection, a list of every Repository that uses it and what would change if it changed. A change to something shared is previewed before it is applied.
 
-**Depends on:** Templates and pipeline templates by level.
+**Depends on:** Pipeline and step templates by level.
 
 [Area page](pipelines.md)
 
@@ -784,8 +784,6 @@ One file in the repository records the exact commit and manifest digest of every
 
 A library tag's version must match what changed: a breaking change to inputs, outputs or pipeline template stages needs a new major version. The check compares each tag's interfaces with the previous tag. Compatible changes (a new input with a default, a new output) may be minor; breaking ones (an input removed, renamed or made required, a type changed, an output or stage removed) must be major; a widened permission is always called out. A published version is never removed while a lockfile on the Organization names it; it can be hidden from the catalog.
 
-**Depends on:** Checks a shared step or template must pass.
-
 [Area page](pipelines.md)
 
 #### Deprecation with a named replacement {#deprecation-with-a-named-replacement}
@@ -814,7 +812,7 @@ A Group or Project can lock a library to a version range, so every Repository be
 
 Allow a repository as a library for a level, name the Project that owns it, and every tag that passes the checks appears in the catalog as a version. A guided screen and the matching command, API call, agent tool and Terraform resource. A tag that fails is listed for its owners only, with the reason. Pipelines still name libraries by the server's name, never by an address.
 
-**Depends on:** A browsable catalog of templates and steps. Checks a shared step or template must pass.
+**Depends on:** A browsable catalog of templates and steps..
 
 [Area page](pipelines.md)
 
@@ -862,7 +860,7 @@ What a pull request writes only that pull request reads; what a trusted branch w
 
 [Area page](build-tools-caches.md)
 
-#### What the Flight restored, and how old {#what-the-flight-restored-and-how-old}
+#### What the Flight restored, and how old {#what-the-run-restored-and-how-old}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -931,8 +929,6 @@ Each cross-platform framework says which runner it needs, so a build lands on th
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 A library step sends a signed build to the phone makers' app stores or a game distribution service, with its credential by reference and typed inputs. Inputs for the track, release notes taken from the release, and rollout share; the result is recorded with the build's digest, so the release report says what reached which store.
-
-**Depends on:** Signing material resolved on the runner for app builds
 
 [Area page](build-tools-caches.md)
 
@@ -1068,7 +1064,7 @@ A caller of the HTTP API can ask for only the fields it needs and for related ob
 
 A quarantine records the shape of the failures that made a test flaky; a failure of a new shape is a real failure. The message with numbers removed and the top of the stack; the test report says how the new failure differs.
 
-**Depends on:** Flaky tests quarantined, with an owner
+**Depends on:** Flaky tests quarantined, with an owner.
 
 [Area page](quality-and-reports.md)
 
@@ -1078,7 +1074,7 @@ A quarantine records the shape of the failures that made a test flaky; a failure
 
 Quarantining a flaky test opens a pull request with the owner picked from the code owners and an end date picked from a short list. Launchway still never writes the file without a review; each Project sees its quarantine debt.
 
-**Depends on:** Flaky tests quarantined, with an owner
+**Depends on:** Flaky tests quarantined, with an owner.
 
 [Area page](quality-and-reports.md)
 
@@ -1274,7 +1270,7 @@ Scripted pipelines, settings written as code and generators are read for the sha
 
 When results agree and no finding is open, one change turns delivery on and records the decision; removing the old files is a separate change you choose to make. Cut over stays unavailable until a set number of compared commits agree, three by default. Turning delivery off again is one line and recorded. The inventory shows which pipelines have moved.
 
-**Depends on:** Compare old and new results by commit; No Launch from an unfinished import.
+**Depends on:** Run old and new side by side; No Launch from an unfinished import.
 
 [Area page](importing.md)
 
@@ -1308,7 +1304,7 @@ A field can offer what earlier Flights produced, such as the images the last gre
 
 Every wizard in the product is drawn by the same engine as run forms, so wizards get fetched options, fields that follow earlier answers, checks as you type and plain messages. A wizard step is a section of a form. Large run forms can use steps too, with a check per step. A field that is free text in a wizard today becomes a picker by changing its definition, not by writing a new screen.
 
-**Depends on:** Fields that follow earlier answers.
+**Depends on:** A form that offers real values when you start a Flight.
 
 [Area page](inputs-and-forms.md)
 
@@ -1322,7 +1318,7 @@ Only what a change can affect is built and tested, results that cannot differ ar
 
 Every Flight shows its time split into waiting for a runner, starting, fetching, building, testing and waiting on people, along its critical path. Each part is a recorded fact; the step that bounds the Flight is named in a sentence; the same split is summed per pipeline and Repository, with a table under every chart.
 
-**Depends on:** Live streaming and time estimates
+**Depends on:** Live streaming and time estimates.
 
 [Area page](speed.md)
 
@@ -1332,7 +1328,7 @@ Every Flight shows its time split into waiting for a runner, starting, fetching,
 
 A step can say which paths, outputs, variables and secret references its result depends on, checked before the Flight starts. A step that declares nothing reads everything and runs every time, as today. The checker warns about declarations that are clearly too narrow.
 
-**Depends on:** Typed outputs between steps
+**Depends on:** Typed outputs between steps.
 
 [Area page](speed.md)
 
@@ -1342,7 +1338,7 @@ A step can say which paths, outputs, variables and secret references its result 
 
 Launchway works out from the software graph and declared reads which steps and tests a change can affect, shows the reason for each, and lets a person widen it. Will run, reused or will not run, with the files and graph links behind each verdict; a change that cannot be known runs everything; test selection on the default branch is followed by the full set, and a miss is reported.
 
-**Depends on:** Steps that declare what they read; One dependency graph, with where each link came from
+**Depends on:** Steps that declare what they read; One dependency graph, with where each link came from.
 
 [Area page](speed.md)
 
@@ -1352,7 +1348,7 @@ Launchway works out from the software graph and declared reads which steps and t
 
 A step whose declared inputs, image digest and upstream outputs match a recorded good result is not run again; its result is reused and says where it came from. Follows the cache trust scopes: the default branch never reuses a pull request's results; Launch, Clearance and roll back steps are never reused; one reused step in twenty is run again and compared, and a difference turns reuse off for that step.
 
-**Depends on:** Steps that declare what they read; Build twice and compare
+**Depends on:** Steps that declare what they read; Build twice and compare.
 
 [Area page](speed.md)
 
@@ -1362,7 +1358,7 @@ A step whose declared inputs, image digest and upstream outputs match a recorded
 
 A test step names a target time and Launchway splits its tests into shares by recorded duration, choosing how many from the free runners. Re-balanced every Flight from history; new tests get the average; shares can take batches live where the tool allows; one test report for all shares. Builds on the split command that exists today.
 
-**Depends on:** Pipeline history and flaky tests
+**Depends on:** Pipeline history and flaky tests.
 
 [Area page](speed.md)
 
@@ -1372,7 +1368,7 @@ A test step names a target time and Launchway splits its tests into shares by re
 
 Each pipeline has a time budget per kind of Flight; going over it is reported like a failing test, with the steps that grew and the change that made them grow. Proposed from the pipeline's own history; noise-aware, with not enough data rather than pass; waiting for runners and people reported apart; advise by default, block only where a policy says so.
 
-**Depends on:** Where the time went, for every Flight
+**Depends on:** Where the time went, for every Flight.
 
 [Area page](speed.md)
 
@@ -1382,7 +1378,7 @@ Each pipeline has a time budget per kind of Flight; going over it is reported li
 
 A step that declares its paths gets those paths and what they need, not the whole repository, and its cache entries are fetched while its image is pulled. Where the step's kind allows it; a step with no declaration gets the full checkout as today.
 
-**Depends on:** Steps that declare what they read
+**Depends on:** Steps that declare what they read.
 
 [Area page](speed.md)
 
@@ -1404,7 +1400,7 @@ Each key in a pipeline file means one thing wherever it appears, so a file can b
 
 A step can be conditioned on the outcome of another step by its name: it ran, passed, failed or was skipped. A condition then reads the way it is meant, and the checker can explain it before the Flight.
 
-**Depends on:** Two expression languages, each with a stated place.
+**Depends on:** Expressions with a stated place for each.
 
 [Area page](pipelines.md)
 
@@ -1436,7 +1432,7 @@ Every trigger declared beside the pipeline, each condition written in the langua
 
 For every kind of trigger, Launchway states whose declaration counts, who the Flight runs as and when it runs restricted, and a restricted Flight can only ever lead to another restricted one. Anything the change itself did not cause is judged by the default branch's pipeline. Chains of triggers carry their chain; a cycle is refused at validation and a chain longer than the Organization allows stops with a reason. Launchway's own write-back commits never start a Flight. Today these rules exist for pull requests and triggers on results. Each trigger identity is a principal with its own role bindings set by the Repository's Owners, at the Repository or for some environments, so a trigger never starts more than its grants allow; with no binding it may start Flights of its own Repository only; the audit log names it on every action.
 
-**Depends on:** Every trigger declared beside the pipeline; Restricted runs for untrusted pull requests
+**Depends on:** Restricted runs for untrusted pull requests.
 
 [Area page](triggers.md)
 
@@ -1446,8 +1442,6 @@ For every kind of trigger, Launchway states whose declaration counts, who the Fl
 
 A pipeline can start when a pull request is opened, updated, labeled, reviewed, merged or closed, not only when its head moves. A label or review counts only when the person who gave it may write to the repository. Merged runs the pipeline at the merge commit; closed runs the default branch's pipeline. The default branch must ask for each moment, so a pull request cannot arm one for itself. A connected code host that cannot report a moment is shown as such on the triggers page. Today a pull request starts a Flight when it is opened or its head moves. Moments: opened, updated, merged, closed, labeled, reviewed, and also ready_for_review, converted_to_draft, reopened, edited, unlabeled, review_requested, assigned, auto_merge_enabled and commented (for declared commands). Each moment has its trust rule (labels, reviews, edits, requests and assignments count only from people who may write; automatic merge only from people who may merge; forks and automation accounts run restricted) and says which hosts can report it; a moment the Repository's host cannot report is refused when the pipeline is checked.
 
-**Depends on:** Every trigger declared beside the pipeline
-
 [Area page](triggers.md)
 
 #### Wait for a workflow on an outside engine {#wait-for-a-workflow-on-an-outside-engine}
@@ -1456,7 +1450,7 @@ A pipeline can start when a pull request is opened, updated, labeled, reviewed, 
 
 A step starts a durable workflow on an outside engine through a connection, waits without holding a runner, and records its identifier, state changes and typed result. The answer arrives by the engine's callback through the events-in extension point or by asking at intervals. Canceling the Flight cancels the workflow unless the step says otherwise; a time limit ends the wait with the workflow's last state. Launchway states that it is not a durable workflow engine itself. When the engine's workers are launched, old workers keep serving the workflows they started until those finish or a stated time passes.
 
-**Depends on:** Start another pipeline and wait for its answer
+**Depends on:** Start another pipeline and wait for its answer.
 
 [Area page](triggers.md)
 
@@ -1466,7 +1460,7 @@ A step starts a durable workflow on an outside engine through a connection, wait
 
 A pipeline can start when a release is published, promoted or returned, or when an environment's Freeze starts or ends, drift is found or its settings change. These events come from inside Launchway, so they are authentic by construction and carry facts rather than a payload someone wrote. Today release and Freeze events only send notifications.
 
-**Depends on:** Every trigger declared beside the pipeline; Releases that are promoted.
+**Depends on:** Releases that are promoted.
 
 [Area page](triggers.md)
 
@@ -1480,13 +1474,13 @@ A trigger can wait until several named events have all happened within a window,
 
 [Area page](triggers.md)
 
-#### One condition for every trigger {#one-condition-for-every-trigger}
+#### One condition for every trigger {#one-filter-language-for-every-trigger}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
 Every trigger can carry one condition, a decision, and map event data to inputs as values, each in the language its field takes, checked when the pipeline is validated. Built for event sources and result triggers. Branch, tag and path patterns stay as they are. A condition with an error is recorded as an error with the value, never as a quiet false. Mapped values are checked like a person’s answers. Not built: a condition on the triggers a pipeline file declares for pushes and pull requests.
 
-**Depends on:** Two expression languages, each with a stated place.
+**Depends on:** Expressions with a stated place for each.
 
 [Read the documentation](../guide/result-triggers.md) · [Area page](triggers.md)
 
@@ -1496,7 +1490,7 @@ Every trigger can carry one condition, a decision, and map event data to inputs 
 
 A step can start a pipeline of another Repository with typed inputs, wait without holding a runner, and read the outputs that pipeline declares. The called Repository must allow the caller. The called Flight runs at home with its own runners and secrets, and only declared outputs come back, never secrets, logs or files. It is shown inside the caller's step and on its own Repository. Canceling the caller cancels it unless the step says otherwise, and cycles are refused at validation. Today pipelines can only follow each other's results.
 
-**Depends on:** Typed outputs between steps; Every trigger declared beside the pipeline.
+**Depends on:** Typed outputs between steps.
 
 [Area page](triggers.md)
 

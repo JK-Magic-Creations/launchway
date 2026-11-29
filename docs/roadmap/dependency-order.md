@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Dependency order and releases · <a href="../roadmap-list.html">as a list</a></p>
 
-Build and release in the right order, and start each repository on the right branching pattern. <!-- roadmap-status --> **Status.** As of 28 November 2026, 14 milestone items name this page: 2 available, 3 in progress and 9 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** planned, in [Milestone 5](milestone-5.md), with the artifacts (registry) hand-off in [Milestone 4](milestone-4.md). Launchway works the order out from what your code says, and you can always correct it.
+Build and release in the right order, and start each repository on the right branching pattern. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 14 milestone items on this page: 2 available, 3 in progress, 9 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 5](milestone-5.md), with the artifacts (registry) hand-off in [Milestone 4](milestone-4.md). Launchway works the order out from what your code says, and you can always correct it.
 
 ## A library changes
 

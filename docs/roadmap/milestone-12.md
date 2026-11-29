@@ -119,7 +119,7 @@ A plain report of what is encrypted, what is not, and the one step to fix each g
 
 The audit log forms a chain, so a deletion or an edit shows. Built: every entry holds the hash of the one before it; verify names the first entry that does not follow, and prints the chain’s head to write down somewhere the database does not reach. Pruning keeps the last removed entry as the anchor, so the chain still verifies.
 
-**Depends on:** Encrypt stored secrets and tokens
+**Depends on:** Encrypt stored secrets and tokens.
 
 [Read the documentation](../guide/history.md) · [Area page](security-trust.md)
 
@@ -129,7 +129,7 @@ The audit log forms a chain, so a deletion or an edit shows. Built: every entry 
 
 Checkpoints of the audit chain are signed by the Organization, can be stamped by a time authority the Organization chooses, and verify offline from an export. One chain per Organization over the one record, so the chain’s head is anchored outside the database.
 
-**Depends on:** Tamper-evident audit log
+**Depends on:** Tamper-evident audit log.
 
 
 #### Transport and sign-in hardening {#transport-and-sign-in-hardening}
@@ -189,7 +189,7 @@ A secret store can be placed at your site, so the values never leave your side w
 
 Use a popular secret backend instead, with the same behavior through one interface and a published parity matrix. Vault and OpenBao work today for runners; this widens it. One store interface on the runner (resolve, list names, versions, health, lease and revoke); a script-backed store for anything else; every backend passes one conformance suite and the parity matrix is generated from its results at each release.
 
-**Depends on:** A built-in secret store
+**Depends on:** A built-in secret store.
 
 [Area page](security-trust.md)
 
@@ -217,7 +217,7 @@ Every dependency has a built-in default and a popular external option, with the 
 
 A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner. A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.
 
-**Depends on:** Secrets that stay with runners
+**Depends on:** Secrets as references, read on the Runner.
 
 [Area page](security-trust.md)
 
@@ -255,7 +255,7 @@ A guide and an automated check for how to harden an installation, in the style o
 
 Independent testing, a response runbook and a public summary of what was found. Scheduled after encryption at rest and the vault ship.
 
-**Depends on:** The security program.
+**Depends on:** Security scans as a program.
 
 [Area page](security-trust.md)
 
@@ -293,7 +293,7 @@ Signed provenance for every release, then a build platform that isolates runs an
 
 A specialist firm audits the server, sign-in, runner protocol, encryption and chart defaults, and a summary is published. It follows encryption at rest and the vault, and includes the policies judge, supply-chain verification and the site agent.
 
-**Depends on:** An installation key and a key hierarchy
+**Depends on:** An installation key and a key hierarchy.
 
 [Area page](security-trust.md)
 
@@ -313,7 +313,7 @@ A build variant that uses a validated cryptographic module, claimed only for tha
 
 An independent report on the hosted service’s controls, then a longer-period report. It follows once the hosted service has run.
 
-**Depends on:** Hosted service that holds nothing sensitive.
+**Depends on:** The site agent.
 
 [Area page](security-trust.md)
 
@@ -443,7 +443,7 @@ See a score with what moves it, the top risks, repositories without a profile an
 
 A report for a period shows which checks were on, evidence that they ran, findings and fixes, and exceptions. Built from the same evidence packs and audit log as everything else. Evidence support only; not a certification.
 
-**Depends on:** An evidence pack for every release
+**Depends on:** An evidence pack for every release.
 
 [Area page](repository-standards.md)
 
@@ -461,7 +461,7 @@ On the hosted service checks run on your runners, so source code and finding det
 
 The security scan scans built images and reports into the same findings list and gates. Today the image step scans; the security scan's own image check is not available yet.
 
-**Depends on:** Findings in one list
+**Depends on:** Findings in one list.
 
 [Area page](repository-standards.md)
 
@@ -471,7 +471,7 @@ The security scan scans built images and reports into the same findings list and
 
 A level adds its own pinned steps to every Flight below it, as the security scan's steps are added today. A policy names a pinned step template and its place (start, after image steps, before deploy steps, end); the steps are marked on the graph, cannot be removed or reordered below, run in the sandbox and see no secret unless declared and released.
 
-**Depends on:** Policies for every repository
+**Depends on:** Policies for every repository.
 
 [Area page](repository-standards.md)
 
@@ -481,7 +481,7 @@ A level adds its own pinned steps to every Flight below it, as the security scan
 
 Evaluation reports of AI features are read like test results, shown in the test report against the last release, and can gate a Launch with a floor per metric and per environment. The team's evaluation tool runs as a step; Launchway reads one documented report format; too few cases is not enough data, never a pass; waivers as for every policy.
 
-**Depends on:** Quality gates as policies
+**Depends on:** Quality gates as policies.
 
 [Area page](repository-standards.md)
 
@@ -491,7 +491,7 @@ Evaluation reports of AI features are read like test results, shown in the test 
 
 No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers. Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under stays a check of that step.
 
-**Depends on:** Policy gates; Exceptions with an owner and an expiry
+**Depends on:** Policy gates; Exceptions with an owner and an expiry.
 
 [Area page](quality-and-reports.md)
 

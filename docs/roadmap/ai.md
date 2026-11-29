@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › AI · <a href="../roadmap-list.html">as a list</a></p>
 
-AI wherever it saves effort, always optional, and never able to hide a failure. <!-- roadmap-status --> **Status.** As of 28 November 2026, 31 milestone items name this page: 1 available, 2 in progress and 28 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** models in steps and agents as users are available today ([AI models](../guide/ai.md), [agents](../guide/agents.md)); the gateway and the rest are planned in [Milestone 6](milestone-6.md).
+AI wherever it saves effort, always optional, and never able to hide a failure. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 31 milestone items on this page: 1 available, 2 in progress, 28 planned. <!-- /roadmap-status --> **In short:** models in steps and agents as users are available today ([AI models](../guide/ai.md), [agents](../guide/agents.md)); the gateway and the rest are planned in [Milestone 6](milestone-6.md).
 
 ## The path of every AI call
 
@@ -25,7 +25,7 @@ flowchart TD
 ## Rules that do not bend
 
 - Off until an administrator turns a purpose on.
-- A model's verdict never overrides a failing check. AI analysis can trigger a roll back (rollback) only where a verification step allows it, and production can require a person.
+- A model's verdict never overrides a failing check. AI analysis can trigger a roll back only where a verification step allows it, and production can require a person.
 - Everything AI produced is labelled, and AI never approves or merges on its own.
 - Local models are first-class, for data that cannot leave the building.
 - Spending limits are in money, per model, Repository and purpose.

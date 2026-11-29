@@ -133,8 +133,6 @@ A release has a version, notes and assets, is immutable once published, and is p
 
 Each role has its version scheme: prereleases or calendar versions on the trunk, a version line per release branch, tags per component; notes for a release line say what was carried back. Builds on the version schemes and generated notes that exist today; a person still confirms each version.
 
-**Depends on:** Branch roles that pipelines read
-
 [Area page](branching.md)
 
 ### Keep it healthy {#g-keep-it-healthy}
@@ -257,9 +255,9 @@ A typed policy holds production Launches when a service's error budget is nearly
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A Project or Repository page made of cards: needs you, delivery measures, Flight and test health, applications, work velocity, cost and recent releases. Built: the Project page of cards (service facts, delivery measures, Launches by Environment, Flights in the air, Clearances waiting, repositories, changes and incidents), the same widgets at every level, and a shared layout per level with personal layouts on top. Not built: cost and work velocity cards.
+A Project or Repository page made of cards: needs you, delivery measures, Flight and test health, applications, work velocity, cost and recent releases. Built: the Project page of cards (service facts, delivery measures, Launches by Environment, Flights in the air, Clearances waiting, repositories, changes and incidents), and on Home the widget grid with shared and personal layouts. Not built: the widget grid on Project and Repository pages, and cost and work velocity cards.
 
-**Depends on:** Shared layouts and personal layouts.
+**Depends on:** Home as a page of widgets.
 
 [Read the documentation](../guide/home-page.md) · [Area page](guided-interface.md)
 
@@ -269,7 +267,7 @@ A Project or Repository page made of cards: needs you, delivery measures, Flight
 
 Every measure on Insights has a written definition you can read, is worked out the same way at every level, and every number opens the list of Flights and Launches behind it. The delivery measures that exist today are being rebuilt on those definitions; people are never ranked.
 
-**Depends on:** Delivery metrics and executive dashboards.
+**Depends on:** Delivery metrics.
 
 [Read the documentation](../guide/measuring-delivery.md)
 
@@ -277,9 +275,9 @@ Every measure on Insights has a written definition you can read, is worked out t
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next. Widgets, a shared layout per level and your own on top exist today; the remaining levels and widgets are planned.
+Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next. Home is a page of widgets today, with a shared layout and your own on top; the widget grid on Group, Project, Repository and Pipeline pages is planned.
 
-**Depends on:** Widgets at every level.
+**Depends on:** Home as a page of widgets.
 
 [Read the documentation](../guide/home-page.md)
 

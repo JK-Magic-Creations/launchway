@@ -173,7 +173,7 @@ A rollout and a performance test understand the autoscaler and ask it for headro
 
 The Launch page shows what each autoscaler did while the Launch ran, per version, and why a share of traffic moved when it did. Copies wanted and running for the stable and the new version, each scaling event on the Launch timeline, a warning when the traffic split follows the ratio of copies and a scaler changes it, and a two-fleet swap that sizes the new fleet to the stable fleet's current copies rather than its minimum. Scale stays unavailable while an autoscaler manages the count, as today.
 
-**Depends on:** The scaling view
+**Depends on:** The scaling view.
 
 [Area page](kubernetes-vms.md)
 
@@ -217,7 +217,7 @@ Watch and control live migration, and open a console or an access session with t
 
 Machines on Kubernetes and elsewhere in one inventory with what runs on each. Other hypervisors appear as hosts. The first version is the fleet page of Milestone 3, which already lists every fleet host with its release; this adds virtual machines on Kubernetes to the same list.
 
-**Depends on:** See and create virtual machines through Git; Fleets held in the product
+**Depends on:** See and create virtual machines through Git; Fleets held in the product.
 
 [Area page](kubernetes-vms.md)
 

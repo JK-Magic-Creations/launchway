@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Speed and continuous deployment · <a href="../roadmap-list.html">as a list</a></p>
 
-Speed is something Launchway measures, explains and defends for every pipeline, so a change reaches production as fast as it safely can. <!-- roadmap-status --> **Status.** As of 28 November 2026, 8 milestone items name this page: 0 available, 0 in progress and 8 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** caches that never change a result, re-running only what failed, and flaky-test history are **available today** (see [build caches](../guide/build-caches.md) and [approvals and re-runs](../guide/approvals-and-reruns.md)); where the time goes, building only what a change affects, speed budgets and continuous deployment are planned in [Milestone 2](milestone-2.md) and [Milestone 8](milestone-8.md).
+Speed is something Launchway measures, explains and defends for every pipeline, so a change reaches production as fast as it safely can. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 8 milestone items on this page: 0 available, 0 in progress, 8 planned. <!-- /roadmap-status --> **In short:** caches that never change a result, re-running only what failed, and flaky-test history are **available today** (see [build caches](../guide/build-caches.md) and [approvals and re-runs](../guide/approvals-and-reruns.md)); where the time goes, building only what a change affects, speed budgets and continuous deployment are planned in [Milestone 2](milestone-2.md) and [Milestone 8](milestone-8.md).
 
 ## Where the time goes
 
@@ -39,7 +39,7 @@ Planned: every pipeline has a budget. A slowdown is reported like a failing test
 
 ## Continuous deployment where the rules allow
 
-Planned: a merged change goes to production with no person in the way wherever every policy allows it, with post-launch watch (the watch after a Launch) and automatic roll back (rollback) as the safety. A Clearance (approval) that a level above requires stays. For each manual step that remains, Launchway gathers the evidence that would show whether it can go.
+Planned: a merged change goes to production with no person in the way wherever every policy allows it, with post-launch watch (the watch after a Launch) and automatic roll back as the safety. A Clearance (approval) that a level above requires stays. For each manual step that remains, Launchway gathers the evidence that would show whether it can go.
 
 ## What it will not do
 

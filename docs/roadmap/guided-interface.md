@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Guided interface · <a href="../roadmap-list.html">as a list</a></p>
 
-An interface a complete beginner can use, that also keeps every detail an engineer needs. <!-- roadmap-status --> **Status.** As of 28 November 2026, 26 milestone items name this page: 10 available, 3 in progress and 13 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** guided setup wizards, Home, the delivery path and decision cards that read on a phone are available today (see the [demo](../demo.md)); the rest below is in progress or planned in [Milestone 1](milestone-1.md#g-a-guided-interface-a-complete-beginner-can-use).
+An interface a complete beginner can use, that also keeps every detail an engineer needs. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 26 milestone items on this page: 10 available, 3 in progress, 13 planned. <!-- /roadmap-status --> **In short:** guided setup wizards, Home, the delivery path and decision cards that read on a phone are available today (see the [demo](../demo.md)); the rest below is in progress or planned in [Milestone 1](milestone-1.md#g-a-guided-interface-a-complete-beginner-can-use).
 
 ## Follow a change on its delivery path {#follow-a-change-on-its-launch-line}
 
@@ -32,7 +32,7 @@ Every topic uses the same three levels, and each page answers one question. Page
 
 ## Home
 
-Home is a page of widgets: what needs you, Flights in the air, Clearances waiting, delivery measures and more, with a shared layout and your own on top (see [the Home guide](../guide/home-page.md)). It is built and available today; the same widgets appear on each Project.
+Home is a page of widgets: what needs you, Flights in the air, Clearances waiting, delivery measures and more, with a shared layout and your own on top (see [the Home guide](../guide/home-page.md)). It is built and available today; a Project's page shows the delivery measures card, and the widget grid on the other pages is planned.
 
 ## Design previews
 

@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Configuration as code · <a href="../roadmap-list.html">as a list</a></p>
 
-Everything that configures a system is code in Git, and Launchway is the control center for it. <!-- roadmap-status --> **Status.** As of 28 November 2026, 16 milestone items name this page: 6 available, 0 in progress and 10 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** first slice built (Ansible and OpenTofu steps, run reports, built-in state, drift as a check run); the rest is planned in [Milestone 3](milestone-3.md). The tools stay the tools: Terraform, OpenTofu and Ansible run as themselves, and Chef follows by choice.
+Everything that configures a system is code in Git, and Launchway is the control center for it. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 16 milestone items on this page: 6 available, 0 in progress, 10 planned. <!-- /roadmap-status --> **In short:** first slice built (Ansible and OpenTofu steps, run reports, built-in state, drift as a check run); the rest is planned in [Milestone 3](milestone-3.md). The tools stay the tools: Terraform, OpenTofu and Ansible run as themselves, and Chef follows by choice.
 
 ## A configuration change is a plan
 
