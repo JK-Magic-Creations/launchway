@@ -174,6 +174,13 @@ func TestZeroTimeoutsAreRefusedWithTheFix(t *testing.T) {
 
 func TestPowerThatIsNotNeededIsAWarning(t *testing.T) {
 	e := newEnv(t)
+	var version int
+	if err := e.admin.QueryRow(context.Background(), "select current_setting('server_version_num')::int").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version < 160000 {
+		t.Skip("CREATEROLE is refused, not warned about, before PostgreSQL 16")
+	}
 	r := e.role("CREATEROLE CREATEDB", "GRANT CONNECT ON DATABASE "+e.db+" TO PUBLIC")
 	s, err := open(t, e.url(r), time.Second)
 	if err != nil {
@@ -330,5 +337,59 @@ func TestNormalise(t *testing.T) {
 		if _, err := Normalise(bad); err == nil || strings.Contains(err.Error(), "longsecretpw") {
 			t.Errorf("%q: %v", bad, err)
 		}
+	}
+}
+
+func TestASuperuserSwitchedToAPlainRoleIsRefused(t *testing.T) {
+	e := newEnv(t)
+	plain := e.role("")
+	su := e.role("SUPERUSER", "GRANT "+plain.name+" TO %s")
+	// a: the address says "act as the plain role"
+	u, _ := url.Parse(e.url(su))
+	q := u.Query()
+	q.Set("options", "--role="+plain.name)
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+	_, err := open(t, u.String(), time.Second)
+	if err == nil || kindOf(t, err) != dbadapter.ErrUnsafeRole || !strings.Contains(err.Error(), "different role") {
+		t.Fatalf("options form: %v", err)
+	}
+	// b: the role itself is set to act as the plain role
+	su2 := e.role("SUPERUSER", "GRANT "+plain.name+" TO %s", "ALTER ROLE %s SET role = "+plain.name)
+	_, err = open(t, e.url(su2), time.Second)
+	if err == nil || kindOf(t, err) != dbadapter.ErrUnsafeRole || !strings.Contains(err.Error(), "different role") {
+		t.Fatalf("ALTER ROLE SET role form: %v", err)
+	}
+	if strings.Contains(err.Error(), su2.name) || strings.Contains(err.Error(), plain.name) {
+		t.Errorf("a role name is in the message: %v", err)
+	}
+}
+
+func TestMembersOfTheFileAndProgramRolesAreRefused(t *testing.T) {
+	e := newEnv(t)
+	for _, pg := range []string{"pg_execute_server_program", "pg_write_server_files", "pg_read_server_files"} {
+		r := e.role("", "GRANT "+pg+" TO %s")
+		_, err := open(t, e.url(r), time.Second)
+		if err == nil || kindOf(t, err) != dbadapter.ErrUnsafeRole || !strings.Contains(err.Error(), "pg_execute_server_program") {
+			t.Errorf("%s: %v", pg, err)
+		}
+	}
+	// membership through another role counts
+	inner := e.role("", "GRANT pg_write_server_files TO %s")
+	outer := e.role("", "GRANT "+inner.name+" TO %s")
+	if _, err := open(t, e.url(outer), time.Second); err == nil {
+		t.Error("an indirect member was accepted")
+	}
+}
+
+func TestCreateRoleIsRefusedBeforePostgreSQL16AndAWarningFromThen(t *testing.T) {
+	r := roleInfo{createRole: true}
+	if refuse, _ := assess(r, 150009); refuse == "" || !strings.Contains(refuse, "CREATEROLE") {
+		t.Errorf("version 15: %q", refuse)
+	}
+	if refuse, warns := assess(r, 160000); refuse != "" || len(warns) != 1 {
+		t.Errorf("version 16: %q %v", refuse, warns)
+	}
+	if refuse, _ := assess(roleInfo{createDB: true}, 140000); refuse != "" {
+		t.Errorf("CREATEDB alone must not be refused: %q", refuse)
 	}
 }

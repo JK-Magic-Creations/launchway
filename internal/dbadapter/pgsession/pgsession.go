@@ -189,24 +189,89 @@ func (s *Session) query(ctx context.Context, sql string, args []any, dest ...any
 	return s.conn.QueryRow(ctx, sql, args...).Scan(dest...)
 }
 
-// check runs the role and timeout checks. Nothing is changed.
+// roleInfo is what the checks need to know about one role.
+type roleInfo struct {
+	name                string
+	super               bool
+	memberOfSuper       bool // can SET ROLE to a superuser
+	memberOfFileProgram bool // member of pg_execute_server_program, pg_write_server_files or pg_read_server_files
+	createRole          bool
+	createDB            bool
+}
+
+// assess decides what a role may do. It returns the reason to refuse, or the
+// warnings. version is server_version_num. The roles named pg_execute_server_program,
+// pg_write_server_files and pg_read_server_files are refused because
+// PostgreSQL's own documentation says they can be used to gain superuser
+// access. Before PostgreSQL 16 a role with CREATEROLE can grant itself any
+// role, those included, so there it is refused; from 16 on it is a warning.
+func assess(r roleInfo, version int) (refuse string, warnings []string) {
+	switch {
+	case r.super:
+		return "the database role is a superuser; a migration must run as a role that owns its objects and nothing more", nil
+	case r.memberOfSuper:
+		return "the database role is a member of a superuser role and can SET ROLE to it; remove the membership", nil
+	case r.memberOfFileProgram:
+		return "the database role is a member of pg_execute_server_program, pg_write_server_files or pg_read_server_files, which can be used to become a superuser; remove the membership", nil
+	case r.createRole && version < 160000:
+		return "the database role has CREATEROLE, and before PostgreSQL 16 it can grant itself any role, superuser-grade ones included; remove it", nil
+	}
+	if r.createRole {
+		warnings = append(warnings, "the database role can create roles (CREATEROLE)")
+	}
+	if r.createDB {
+		warnings = append(warnings, "the database role can create databases (CREATEDB)")
+	}
+	return "", warnings
+}
+
+// check runs the role and timeout checks. Nothing is changed. Both the role
+// the session logged in as (session_user) and the role it acts as
+// (current_user) are checked, and they must be the same: a login that was
+// switched to a plain role by "options=--role=…" or "ALTER ROLE … SET role"
+// can switch back with RESET ROLE.
 func (s *Session) check(ctx context.Context) *Error {
-	var super, memberOfSuper, createRole, createDB, publicConnect bool
-	err := s.query(ctx, `
+	var sessionUser, currentUser string
+	var version int
+	var publicConnect bool
+	if err := s.query(ctx, `select session_user::text, current_user::text, current_setting('server_version_num')::int,
+       exists (select 1 from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+               where d.datname = current_database() and a.grantee = 0 and a.privilege_type = 'CONNECT')`,
+		nil, &sessionUser, &currentUser, &version, &publicConnect); err != nil {
+		return s.fail(dbadapter.ErrFailed, "could not read the session's role: "+errText(err))
+	}
+	if sessionUser != currentUser {
+		return s.fail(dbadapter.ErrUnsafeRole, "the session acts as a different role than it logged in as (options=--role=…, or ALTER ROLE … SET role); the login role would be checked, not the acting one, and the session can switch back; connect as the migration role itself")
+	}
+	var createRoleWarn, createDBWarn bool
+	for _, name := range []string{sessionUser, currentUser} {
+		var r roleInfo
+		r.name = name
+		err := s.query(ctx, `
 select r.rolsuper,
        exists (select 1 from pg_roles s where s.rolsuper and s.oid <> r.oid and pg_has_role(r.oid, s.oid, 'MEMBER')),
-       r.rolcreaterole, r.rolcreatedb,
-       exists (select 1 from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
-               where d.datname = current_database() and a.grantee = 0 and a.privilege_type = 'CONNECT')
-from pg_roles r where r.rolname = current_user`, nil, &super, &memberOfSuper, &createRole, &createDB, &publicConnect)
-	if err != nil {
-		return s.fail(dbadapter.ErrFailed, "could not read the role's privileges: "+errText(err))
+       exists (select 1 from pg_roles p where p.rolname in ('pg_execute_server_program', 'pg_write_server_files', 'pg_read_server_files')
+               and pg_has_role(r.oid, p.oid, 'MEMBER')),
+       r.rolcreaterole, r.rolcreatedb
+from pg_roles r where r.rolname = $1`, []any{name}, &r.super, &r.memberOfSuper, &r.memberOfFileProgram, &r.createRole, &r.createDB)
+		if err != nil {
+			return s.fail(dbadapter.ErrFailed, "could not read the role's privileges: "+errText(err))
+		}
+		refuse, _ := assess(r, version)
+		if refuse != "" {
+			return s.fail(dbadapter.ErrUnsafeRole, refuse)
+		}
+		createRoleWarn = createRoleWarn || r.createRole
+		createDBWarn = createDBWarn || r.createDB
 	}
-	if super {
-		return s.fail(dbadapter.ErrUnsafeRole, "the database role is a superuser; a migration must run as a role that owns its objects and nothing more")
+	if createRoleWarn {
+		s.warnings = append(s.warnings, "the database role can create roles (CREATEROLE)")
 	}
-	if memberOfSuper {
-		return s.fail(dbadapter.ErrUnsafeRole, "the database role is a member of a superuser role and can SET ROLE to it; remove the membership")
+	if createDBWarn {
+		s.warnings = append(s.warnings, "the database role can create databases (CREATEDB)")
+	}
+	if publicConnect {
+		s.warnings = append(s.warnings, "every role may connect to this database (CONNECT is granted to PUBLIC)")
 	}
 	var lockTO, stmtTO string
 	if err := s.query(ctx, `select current_setting('lock_timeout'), current_setting('statement_timeout')`, nil, &lockTO, &stmtTO); err != nil {
@@ -218,15 +283,6 @@ from pg_roles r where r.rolname = current_user`, nil, &super, &memberOfSuper, &c
 				"%s is 0, so a migration could wait without limit; set it on the role, for example: ALTER ROLE <migration role> SET %s = '%s'",
 				t.name, t.name, map[string]string{"lock_timeout": "5s", "statement_timeout": "15min"}[t.name]))
 		}
-	}
-	if createRole {
-		s.warnings = append(s.warnings, "the database role can create roles (CREATEROLE)")
-	}
-	if createDB {
-		s.warnings = append(s.warnings, "the database role can create databases (CREATEDB)")
-	}
-	if publicConnect {
-		s.warnings = append(s.warnings, "every role may connect to this database (CONNECT is granted to PUBLIC)")
 	}
 	return nil
 }
