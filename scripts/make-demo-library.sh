@@ -4,9 +4,10 @@
 # it; and a repository with no pipeline file, which the server gives one
 # from the library (see examples/local.yaml).
 set -e
-# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md).
 unset SSH_ASKPASS
-export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 here=$(cd "$(dirname "$0")/.." && pwd)
 lib=${1:-../launchway-demo-library}
 app=${2:-../launchway-demo-lib-app}

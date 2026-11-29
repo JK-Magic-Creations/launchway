@@ -12,9 +12,10 @@
 # Git exist, as in the product's own pipeline (the container scan is the default on a developer machine).
 # The comparison with the baseline is scripts/security/gitleaksbaseline (Go), not jq.
 set -eu
-# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md).
 unset SSH_ASKPASS
-export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 . "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 out="$(mktemp -d)"; chmod 777 "$out"; trap 'rm -rf "$out"' EXIT

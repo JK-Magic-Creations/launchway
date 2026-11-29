@@ -15,6 +15,7 @@ set -eu
 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false
 export GIT_TERMINAL_PROMPT GIT_ASKPASS
 unset SSH_ASKPASS
+export SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 here=$(cd "$(dirname "$0")/../.." && pwd)
 
 commit() {

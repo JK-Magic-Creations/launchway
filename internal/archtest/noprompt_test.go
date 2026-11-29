@@ -292,8 +292,16 @@ func TestShellScriptsThatReachGitNeverPrompt(t *testing.T) {
 				reaches = true
 			}
 		}
-		if reaches && !(strings.Contains(src, "GIT_ASKPASS") && strings.Contains(src, "SSH_ASKPASS")) {
-			bad = append(bad, rel)
+		// Test and seed scripts, and the security scans, also never read or
+		// write a developer's own Git configuration: a test login must not
+		// end up in their credential file.
+		strict := strings.HasPrefix(rel, "deploy/test/") || strings.HasPrefix(rel, "scripts/security/") ||
+			rel == "scripts/ci/check-pins.sh" || strings.Contains(rel, "seed") || strings.Contains(rel, "demo")
+		if (reaches || strict) && !(strings.Contains(src, "GIT_ASKPASS") && strings.Contains(src, "SSH_ASKPASS")) {
+			bad = append(bad, rel+": GIT_ASKPASS and SSH_ASKPASS")
+		}
+		if strict && !(strings.Contains(src, "GIT_CONFIG_GLOBAL=/dev/null") && strings.Contains(src, "GIT_CONFIG_NOSYSTEM=1")) {
+			bad = append(bad, rel+": GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1")
 		}
 		return nil
 	})
@@ -302,7 +310,7 @@ func TestShellScriptsThatReachGitNeverPrompt(t *testing.T) {
 	}
 	sort.Strings(bad)
 	for _, b := range bad {
-		t.Errorf("%s runs Git or ssh against a server but does not set GIT_ASKPASS and unset SSH_ASKPASS at the top", b)
+		t.Errorf("%s is not set at the top of a script that runs Git or ssh, or is a test, seed or scan script", b)
 	}
 }
 

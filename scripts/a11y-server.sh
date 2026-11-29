@@ -8,9 +8,10 @@
 # LAUNCHWAY_A11Y_RUNS naming the runs it made (RUN_OK, RUN_FAILED, RUN_WAITING: ids, one per line, as KEY=value).
 # Needs the built binary (make all) and Git. Steps run on the host (executor: host); nothing is pulled.
 set -eu
-# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md).
 unset SSH_ASKPASS
-export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 root=$(cd "$(dirname "$0")/.." && pwd)
 bin=$root/bin/launchway
 [ -x "$bin" ] || { echo "$bin is missing: run make all first" >&2; exit 1; }

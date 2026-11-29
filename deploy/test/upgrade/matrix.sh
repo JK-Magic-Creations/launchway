@@ -12,6 +12,10 @@
 # $UPGRADE_WORK (default ~/.cache/launchway-upg), not /tmp. The cluster is launchway-upg-1 (kind,
 # its own KUBECONFIG file); the matrix refuses to run a cluster command in any other context.
 set -u
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 . "$(dirname "$0")/lib.sh"
 for t in podman kind kubectl helm jq go git python3; do command -v "$t" >/dev/null || { echo "test-upgrade: needs $t" >&2; exit 2; }; done
 : >"$RESULTS"

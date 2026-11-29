@@ -7,6 +7,10 @@
 #     and the dependency is updated at the next routine bump (it cannot be exploited through us
 #     today, but a later change could start calling it).
 set -eu
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 . "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 GOVULNCHECK='golang.org/x/vuln/cmd/govulncheck@v1.10.0'

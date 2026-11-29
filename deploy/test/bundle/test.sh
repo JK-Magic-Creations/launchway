@@ -11,6 +11,10 @@
 # bundle's chart archives with imagePullPolicy Never, and waits for the runner to reach the server.
 # Namespaces lw-bundle-server and lw-bundle-runners, deleted afterwards unless KEEP=1.
 set -eu
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 ctx=
 while [ $# -gt 1 ]; do
