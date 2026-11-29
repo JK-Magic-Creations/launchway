@@ -81,7 +81,7 @@ runner:
     # -- Scale the runners on the work waiting for them, with an event-driven autoscaler's ScaledObject
     # (keda.sh/v1alpha1). The autoscaler itself, and a Prometheus that scrapes the servers' metrics, are
     # yours to run: the chart only creates the ScaledObject. Turn off runner.autoscaling and
-    # runner.stationScaling first: only one thing may set the replica count. See docs/guide/scaling-stations.md.
+    # runner.stationScaling first: only one thing may set the replica count. See docs/guide/scaling-runners.md.
     keda:
       enabled: false
       # -- The runner pool whose waiting steps are counted (launchway_queue_depth{pool}). "default" is the

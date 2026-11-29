@@ -127,7 +127,7 @@ Addresses, names, ports, protocols, counts and timings only, kept for a time you
 
 Monitoring shows requests, errors and latency from the edge to the workload for the stable and the new version separately, during a Launch and after it. Built from sources the team already has (metrics store, gateway, mesh, load balancer, edge provider), read through the guarded query layer. Where requests are not labeled by version, the view says so and proposes the label as a change. A step with no source is drawn dotted and given no number.
 
-**Depends on:** The request path; Signal sources
+**Depends on:** The request path; Signal sources.
 
 [Area page](network.md)
 
@@ -151,7 +151,7 @@ Read flows and routes from the popular pod network, Gateway API and Envoy-based 
 
 Read the state of an edge provider’s protection and routing, with a read-only token scoped to what you choose. Each scope says what it adds.
 
-**Depends on:** Sources: pod networks and gateways.
+**Depends on:** Pod networks and gateways.
 
 [Area page](network.md)
 
@@ -353,7 +353,7 @@ An assistant helps send only certain clients, headers or a mirror of traffic to 
 
 Request metrics for each subset become proofs, so a canary for one group of clients is judged on that group. It uses the same proof verdicts as everywhere else. Subsets are sticky by default, each is compared with the same kind of clients on the stable version over the same minutes, and where requests cannot be told apart the proof says so and falls back to the whole-service comparison, never to a pass. A fail in any subset returns the whole Launch with the subset named, and the page shows exposure in one number.
 
-**Depends on:** Route a subset of clients or requests
+**Depends on:** Route a subset of clients or requests.
 
 [Area page](network.md)
 

@@ -55,7 +55,7 @@ flowchart TD
 
 One connected picture of code, dependencies, images and deployments.
 
-#### Findings and SBOMs per run {#findings-and-sboms-per-run}
+#### Findings and SBOMs per Flight {#findings-and-sboms-per-run}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
@@ -63,13 +63,13 @@ The starting point already works: findings and components recorded for every Fli
 
 [Read the documentation](../guide/security-findings.md)
 
-#### What is deployed where {#what-is-deployed-where}
+#### What is launched where {#what-is-deployed-where}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
 Link every deployed image back to its commit, its components and its findings, including on hosts Launchway only observes. On the main branch. The first slice is in: facts are keyed by image digest and by deployment, and one question can span repositories, packages, images and deployments (see the graph guide). Hosts Launchway only observes, and a continuous observer, are still to come.
 
-**Depends on:** Built-in artifacts.
+**Depends on:** Built-in artifact storage.
 
 [Area page](software-graph.md)
 
@@ -79,7 +79,7 @@ Link every deployed image back to its commit, its components and its findings, i
 
 Watch clusters and hosts for what is actually running, not only what was deployed. Surprises, such as an image nobody deployed, are flagged.
 
-**Depends on:** What is deployed where.
+**Depends on:** What is launched where.
 
 [Area page](software-graph.md)
 
@@ -89,7 +89,7 @@ Watch clusters and hosts for what is actually running, not only what was deploye
 
 Scan deployed software for new vulnerabilities and best-practice gaps, not only at build time. A new advisory re-scores everything already running.
 
-**Depends on:** What is deployed where.
+**Depends on:** What is launched where.
 
 [Area page](software-graph.md)
 
@@ -109,7 +109,7 @@ Record which vulnerabilities apply, import vendor statements that they do not, a
 
 Each component, service and repository has an owner, and findings go to that owner. Questions like which services use this library get an answer. Built: owner nodes and owned-by edges, and impact answers grouped by owner. Not yet: findings routed to the owner, and one owners file read by both review and the graph (review reads .launchway/owners; the graph reads a root owners file in another format).
 
-**Depends on:** What is deployed where.
+**Depends on:** What is launched where.
 
 [Read the documentation](../guide/software-graph.md) · [Area page](software-graph.md)
 
@@ -119,7 +119,7 @@ Each component, service and repository has an owner, and findings go to that own
 
 Search symbols and text across every repository, hosted or connected, filtered by what you may see. Results include pipelines, templates and steps. The search runs inside Launchway with no search cluster: an index step on a runner builds a compact index per repository and commit, kept in the blob store with its record in the database; the server narrows candidates with it and confirms every hit against the commit, so a result is never wrong about the text it shows. Exact text, regular expressions, file names and symbols, filtered by Project, repository, language, path and kind. It indexes the default branch, release tags and the commit each environment runs, so you can search the code that runs in prod. Rights are checked at query time; a repository you may not read is never opened or counted. Repositories pushed since their last index are searched live with the existing bounded search and marked so.
 
-**Depends on:** Search inside a repository; One graph from code to hardware
+**Depends on:** Search inside a repository; One graph from code to hardware.
 
 [Area page](software-graph.md)
 
@@ -129,7 +129,7 @@ Search symbols and text across every repository, hosted or connected, filtered b
 
 Definitions, references and call information, for people and for agents. Gives agents the context they need without sending whole repositories. An indexer step per language writes an open, language-neutral code index for a commit, stored as artifacts keyed by repository and commit. The code browser and the pull request show definitions, references and callers from it; where no index exists, search-based answers are shown and marked approximate. Symbols that cross repositories resolve through the graph's package nodes to the exact version a lock file names. A pull request lists the callers of each changed function in other repositories and which of them run in each environment. The assistant reads the same answers through the agent endpoint, with every answer citing repository, commit and line.
 
-**Depends on:** Code search across repositories
+**Depends on:** Code search across repositories.
 
 [Area page](software-graph.md)
 
@@ -149,7 +149,7 @@ Answer AI questions from a graph of code and deployments instead of pasting file
 
 From an advisory, see which deployed services and environments are affected and who owns them. The list becomes a set of proposed fixes. Built: for a package, the versions in use with known advisories, what uses each and the deployments that run them, on request, from the same vulnerability data dependency updates uses; impact from a repository, package, component, base image, machine or platform, grouped by owner. Not yet: started by a new advisory without anyone asking, and turned into a set of proposed fixes.
 
-**Depends on:** What is deployed where.
+**Depends on:** What is launched where.
 
 [Read the documentation](../guide/software-graph.md) · [Area page](software-graph.md)
 
@@ -169,9 +169,9 @@ Patch as a normal change, with checks and a controlled rollout.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Repository launches, until post-launch watch sees the fixed version healthy in every affected environment. The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Hold stops the Launch and never the roll back.
+Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Repository launches, until post-launch watch sees the fixed version healthy in every affected environment. The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Freeze stops the Launch and never the roll back.
 
-**Depends on:** What is deployed where.
+**Depends on:** What is launched where.
 
 [Area page](software-graph.md)
 
@@ -269,21 +269,21 @@ Repositories are ordered providers first, cycles are shown with their path, and 
 
 [Area page](dependency-order.md)
 
-#### Formations: things that go together {#formations-things-that-go-together}
+#### Release groups: things that go together {#release-groups-things-that-go-together}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A release group is a release unit of applications, databases and configuration that are delivered together in the right order. No new kind of object: a release group is a plan with members. Built: a release group of releases of several Repositories, promoted all or nothing to begin with, one after another, in an order you write or the graph's dependency order, with a report of what launched. Not yet: one Clearance, one watch and one way back for the whole release group (see One go or no-go, one watch, one way back), and databases and configuration as members.
+A release group is a release unit of applications, databases and configuration that are delivered together in the right order. No new kind of object: a release group is a plan with members. Built: a release group of releases of several Repositories, promoted all or nothing to begin with, one after another, in an order you write or the graph's dependency order, with a report of what launched. Not yet: one Clearance, one watch and one way back for the whole release group (see One approval, one watch, one way back), and databases and configuration as members.
 
 [Read the documentation](../guide/promoting-releases.md) · [Area page](dependency-order.md)
 
-#### One go or no-go, one watch, one way back {#one-go-or-no-go-one-watch-one-way-back}
+#### One approval, one watch, one way back {#one-approval-one-watch-one-way-back}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span> <span class="rm-chip st-planned">Later</span></p>
 
-A release group has one decision, one timeline and one watch, and returns to the stable state in reverse order. If part of a release group fails, the others return to the stable state. One Clearance card lists every member with its digest, its difference against what runs now, its checks verdict and the order of the way back; one Go covers the set of digests and is voided by a change to any member, and the person who gives it wrote none of the members. Members launch in graph order or the written order, a database change first and only its expand half. Each member keeps its own post-launch watch and the release group adds a joint proof, such as checkout success at the edge or contract tests between members; the release group passes only when all pass. On a fail, members already launched return in reverse order, each taking its lock in that order, never blocked; the expand half of a database change stays and is named as safe for both versions. One release group record links the member Launches, the Clearance, the joint verdict and the return.
+A release group has one decision, one timeline and one watch, and returns to the stable state in reverse order. If part of a release group fails, the others return to the stable state. One Clearance card lists every member with its digest, its difference against what runs now, its checks verdict and the order of the way back; one approval covers the set of digests and is voided by a change to any member, and the person who gives it wrote none of the members. Members launch in graph order or the written order, a database change first and only its expand half. Each member keeps its own post-launch watch and the release group adds a joint proof, such as checkout success at the edge or contract tests between members; the release group passes only when all pass. On a fail, members already launched return in reverse order, each taking its lock in that order, never blocked; the expand half of a database change stays and is named as safe for both versions. One release group record links the member Launches, the Clearance, the joint verdict and the return.
 
-**Depends on:** Release groups: things that go together; Database first, then the application
+**Depends on:** Release groups: things that go together; Database first, then the application.
 
 [Area page](dependency-order.md)
 
@@ -303,7 +303,7 @@ One change that spans several repositories is tracked, tested and merged togethe
 
 [Area page](dependency-order.md)
 
-#### Branching patterns as Flight plans {#branching-patterns-as-flight-plans}
+#### Branching patterns as pipeline templates {#branching-patterns-as-pipeline-templates}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

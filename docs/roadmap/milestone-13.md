@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 13 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 3 available · 1 in progress · 17 planned · 21 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 4 available · 2 in progress · 18 planned · 24 capabilities</p>
 
 Work is planned and tracked beside the code, releases are managed as things that move through environments, and the services Launchway delivers are watched, diagnosed and, where you allow it, fixed.
 
@@ -44,8 +44,8 @@ flowchart TD
 |---|---|---|---|---|
 | [Work tracking](#g-work-tracking) | 7 | 1 | 1 | 5 |
 | [Release management](#g-release-management) | 2 | 1 | 0 | 1 |
-| [Keep it healthy](#g-keep-it-healthy) | 5 | 0 | 0 | 5 |
-| [One home for insight and health](#g-one-home-for-insight-and-health) | 7 | 1 | 0 | 6 |
+| [Keep it healthy](#g-keep-it-healthy) | 6 | 1 | 0 | 5 |
+| [One home for insight and health](#g-one-home-for-insight-and-health) | 9 | 1 | 1 | 7 |
 
 ### Work tracking {#g-work-tracking}
 
@@ -85,7 +85,7 @@ Connect a requirements tool as the provider in charge of requirements; items, te
 
 [Area page](git-hosting.md)
 
-#### The launch line starts at the work item {#the-launch-line-starts-at-the-work-item}
+#### The delivery path starts at the work item {#the-delivery-path-starts-at-the-work-item}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -133,8 +133,6 @@ A release has a version, notes and assets, is immutable once published, and is p
 
 Each role has its version scheme: prereleases or calendar versions on the trunk, a version line per release branch, tags per component; notes for a release line say what was carried back. Builds on the version schemes and generated notes that exist today; a person still confirms each version.
 
-**Depends on:** Branch roles that pipelines read
-
 [Area page](branching.md)
 
 ### Keep it healthy {#g-keep-it-healthy}
@@ -177,11 +175,19 @@ Every detection and every automatic fix is announced to the channels you choose.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Alerts come in through a signed events Hardpoint, are linked to the nearest change, and the incident in your on-call tool is given the Launch, the timeline and the record. Paging, schedules, escalation and status pages stay in the connected tool. Time to restore is computed from Launchway's record.
+Alerts come in through a signed events extension point, are linked to the nearest change, and the incident in your on-call tool is given the Launch, the timeline and the record. Paging, schedules, escalation and status pages stay in the connected tool. Time to restore is computed from Launchway's record.
 
 **Depends on:** Cards and events in, notifications out.
 
 [Area page](zero-downtime.md)
+
+#### Incidents tied to the change that caused them {#incidents-tied-to-the-change-that-caused-them}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+An incident opens when a Launch fails its own check, or a person declares one; Launchway names the change that most likely caused it and counts the time to restore. A draft incident from one noisy check becomes real only when a person confirms it or a second signal agrees. A rollback can start from the incident.
+
+[Read the documentation](../guide/incidents.md)
 
 ### One home for insight and health {#g-one-home-for-insight-and-health}
 
@@ -245,15 +251,35 @@ A typed policy holds production Launches when a service's error budget is nearly
 
 [Area page](traffic.md)
 
-#### A picture of each Squadron and Repository {#a-picture-of-each-squadron-and-repository}
+#### A picture of each Project and Repository {#a-picture-of-each-project-and-repository}
+
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
+
+A Project or Repository page made of cards: needs you, delivery measures, Flight and test health, applications, work velocity, cost and recent releases. Built: the Project page of cards (service facts, delivery measures, Launches by Environment, Flights in the air, Clearances waiting, repositories, changes and incidents), and on Home the widget grid with shared and personal layouts. Not built: the widget grid on Project and Repository pages, and cost and work velocity cards.
+
+**Depends on:** Home as a page of widgets.
+
+[Read the documentation](../guide/home-page.md) · [Area page](guided-interface.md)
+
+#### Insights with written definitions {#insights-with-written-definitions}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Project or Repository page made of cards: needs you, delivery measures, Flight and test health, work velocity, applications, cost and recent releases. Built from the same cards as the home, with a shared layout per level and personal layouts on top.
+Every measure on Insights has a written definition you can read, is worked out the same way at every level, and every number opens the list of Flights and Launches behind it. The delivery measures that exist today are being rebuilt on those definitions; people are never ranked.
 
-**Depends on:** Shared layouts and personal layouts.
+**Depends on:** Delivery metrics.
 
-[Area page](guided-interface.md)
+[Read the documentation](../guide/measuring-delivery.md)
+
+#### One dashboard at every level {#one-dashboard-at-every-level}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next. Home is a page of widgets today, with a shared layout and your own on top; the widget grid on Group, Project, Repository and Pipeline pages is planned.
+
+**Depends on:** Home as a page of widgets.
+
+[Read the documentation](../guide/home-page.md)
 
 ## What done means
 

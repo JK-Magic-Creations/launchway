@@ -19,10 +19,10 @@
 - **Fast repeat runs.** Build caches shared by every runner, scoped so a pull request cannot poison the
   main branch. ([Build caches](docs/guide/build-caches.md))
 - **Test reports.** Every Flight gets a test report: test results, coverage and flaky tests, for
-  that Flight and over time. ([test report](docs/guide/debrief.md), [test results](docs/guide/test-reports.md))
+  that Flight and over time. ([test report](docs/guide/the-test-report.md), [test results](docs/guide/test-reports.md))
 - **Security on by default.** Scans for vulnerabilities and leaked secrets, policies that
   can block a merge or a Launch, and dependency updates that opens the update pull requests for you.
-  ([Security findings](docs/guide/security-findings.md), [policies](docs/guide/standing-orders.md),
+  ([Security findings](docs/guide/security-findings.md), [policies](docs/guide/repository-policies.md),
   [dependency updates](docs/guide/dependency-updates.md))
 - **Bring your pipelines.** The importer turns an existing pipeline file into a Launchway one.
   ([Move your pipelines](docs/guide/move-your-pipelines.md))
