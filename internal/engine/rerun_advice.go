@@ -56,14 +56,32 @@ func (st *RunState) afterRefusal(failing string) string {
 
 // planAlternative ends a refusal of planRerun: what else to do. Resume only where resume works; else the failed-only re-run
 // when the request was not already that and the planner accepts it.
-func planAlternative(orig *RunState, failed bool) string {
+func planAlternative(orig *RunState, failed, advise bool) string {
+	if !advise {
+		return ""
+	}
 	switch {
 	case orig.canResume() && (orig.Status == RunFailed || orig.Status == RunCanceled):
 		return ", or resume the run"
 	case !failed:
-		if _, err := planRerun(orig, nil, true); err == nil {
+		if _, err := planRerunAdvised(orig, nil, true, false); err == nil {
 			return ", or re-run the failed steps together"
 		}
 	}
 	return ""
+}
+
+// rerunInstead is the advice in a refusal that points at a deploy step: re-run from it where the planner accepts that, else the
+// failed steps together where it accepts that, else a step the refused one needs. With advise off it is empty.
+func rerunInstead(orig *RunState, deployStep string, advise bool) string {
+	if !advise {
+		return "re-run from another step"
+	}
+	if _, err := planRerunAdvised(orig, []string{deployStep}, false, false); err == nil {
+		return "re-run from " + deployStep + " (a new deployment attempt of the same version)"
+	}
+	if _, err := planRerunAdvised(orig, nil, true, false); err == nil {
+		return "re-run the failed steps together (a new deployment attempt of the same version)"
+	}
+	return "re-run from a step it needs"
 }

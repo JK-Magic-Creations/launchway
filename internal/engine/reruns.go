@@ -176,6 +176,12 @@ func skipReusedOnRerun(kind string) bool {
 // planRerun works out a re-run of a finished run from steps (or, with failed,
 // from the failed and canceled ones), or explains why there can be none.
 func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
+	return planRerunAdvised(orig, froms, failed, true)
+}
+
+// planRerunAdvised is planRerun; advise says whether a refusal ends with advice (rerun_advice.go), which is itself found by
+// planning other re-runs, with advise off, so that the search ends.
+func planRerunAdvised(orig *RunState, froms []string, failed, advise bool) (RerunPlan, error) {
 	plan := RerunPlan{From: []string{}, Run: []string{}, Reuse: []string{}, Reused: []ReusedInfo{}, Approvals: []string{}, RunNumber: orig.Number}
 	if failed {
 		for _, f := range failedStarts(orig) {
@@ -227,22 +233,22 @@ func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
 	for _, from := range froms {
 		for _, s := range orig.Pipeline.Steps {
 			if s.IsDeploy() && s.ID != from && slices.Contains(orig.Pipeline.DeploymentScope(s.ID), from) {
-				return plan, fmt.Errorf("%w: cannot re-run from %s: it is part of deployment %s, which must be made again; re-run from %s",
-					ErrConflict, from, s.ID, s.ID)
+				return plan, fmt.Errorf("%w: cannot re-run from %s: it is part of deployment %s, which must be made again; %s",
+					ErrConflict, from, s.ID, rerunInstead(orig, s.ID, advise))
 			}
 		}
 	}
-	if err := checkDeployReuse(orig, plan, named); err != nil {
+	if err := checkDeployReuse(orig, plan, named, advise); err != nil {
 		return plan, err
 	}
 	plan.describe(orig)
 	switch {
 	case len(upstream) > 0:
 		return plan, fmt.Errorf("%w: cannot re-run from %s: it needs %s, which did not succeed in run #%d, so there is nothing to reuse. "+
-			"Re-run from an earlier step%s", ErrConflict, named, strings.Join(upstream, ", "), orig.Number, planAlternative(orig, failed))
+			"Re-run from an earlier step%s", ErrConflict, named, strings.Join(upstream, ", "), orig.Number, planAlternative(orig, failed, advise))
 	case len(others) > 0:
 		return plan, fmt.Errorf("%w: cannot re-run from %s: %s did not succeed in run #%d and does not come after %s, so it can be neither reused nor run again. "+
-			"Re-run from a step it needs%s", ErrConflict, named, strings.Join(others, ", "), orig.Number, named, planAlternative(orig, failed))
+			"Re-run from a step it needs%s", ErrConflict, named, strings.Join(others, ", "), orig.Number, named, planAlternative(orig, failed, advise))
 	}
 	return plan, nil
 }
@@ -400,20 +406,20 @@ func (plan *RerunPlan) describe(orig *RunState) {
 
 // checkDeployReuse refuses to reuse a deploy step that did not succeed, or
 // whose deployment something that runs again belongs to.
-func checkDeployReuse(orig *RunState, plan RerunPlan, named string) error {
+func checkDeployReuse(orig *RunState, plan RerunPlan, named string, advise bool) error {
 	for _, id := range plan.Reuse {
 		def := orig.Pipeline.Step(id)
 		if !def.IsDeployKind() || orig.Steps[id].Status == StepSkippedS {
 			continue
 		}
 		if orig.Steps[id].Status != StepSucceeded {
-			return fmt.Errorf("%w: cannot re-run from %s: deploy step %s did not succeed in run #%d, so it cannot be reused; "+
-				"re-run from %s (a new deployment attempt of the same version) or a step it needs", ErrConflict, named, id, orig.Number, id)
+			return fmt.Errorf("%w: cannot re-run from %s: deploy step %s did not succeed in run #%d, so it cannot be reused; %s",
+				ErrConflict, named, id, orig.Number, rerunInstead(orig, id, advise))
 		}
 		for _, m := range orig.Pipeline.DeploymentScope(id) {
 			if m != id && slices.Contains(plan.Run, m) {
 				return fmt.Errorf("%w: cannot re-run from %s: it would run %s again, which belongs to deployment %s that run #%d made and this run would reuse; "+
-					"re-run from %s so that the deployment is made again", ErrConflict, named, m, id, orig.Number, id)
+					"%s so that the deployment is made again", ErrConflict, named, m, id, orig.Number, rerunInstead(orig, id, advise))
 			}
 		}
 	}

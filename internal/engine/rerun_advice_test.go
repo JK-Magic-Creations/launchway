@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -56,10 +57,28 @@ func TestEveryPieceOfAdviceNamesAnActionThatWorks(t *testing.T) {
 			if msg := st.resumeRefusal(st.openedDeployment()); strings.Contains(msg, "Re-run from") != (adv.RerunFrom != "") {
 				t.Errorf("lintFirst=%v both=%v: the refusal says %q but the advice is %+v", lintFirst, both, msg, adv)
 			}
-			// What the planner says when it refuses must not send a person back to resume.
-			_, err := planRerun(st, []string{"lint"}, false)
-			if err != nil && strings.Contains(err.Error(), "resume the run") {
-				t.Errorf("lintFirst=%v both=%v: the planner recommends resuming a run that opened a deployment: %v", lintFirst, both, err)
+			// What the planner says when it refuses must not send a person back to resume, and what it recommends instead works.
+			for _, from := range [][]string{{"lint"}, {"deploy-b"}, {"build"}} {
+				_, err := planRerun(st, from, false)
+				if err == nil {
+					continue
+				}
+				if strings.Contains(err.Error(), "resume the run") {
+					t.Errorf("lintFirst=%v both=%v from %v: the planner recommends resuming a run that opened a deployment: %v", lintFirst, both, from, err)
+				}
+				for _, m := range regexp.MustCompile(`[Rr]e-run from ([a-z][a-z-]*)[ (.]`).FindAllStringSubmatch(err.Error(), -1) {
+					if m[1] == "an" || m[1] == "a" || m[1] == "another" {
+						continue // "from an earlier step", "from a step it needs": no step named
+					}
+					if _, e2 := planRerun(st, []string{m[1]}, false); e2 != nil {
+						t.Errorf("lintFirst=%v both=%v from %v: the planner says to re-run from %s, which it refuses (%v): %v", lintFirst, both, from, m[1], e2, err)
+					}
+				}
+				if strings.Contains(err.Error(), "re-run the failed steps together") {
+					if _, e2 := planRerun(st, nil, true); e2 != nil {
+						t.Errorf("lintFirst=%v both=%v from %v: the planner says to re-run the failed steps, which it refuses: %v", lintFirst, both, from, e2)
+					}
+				}
 			}
 			// And the messages written while a step is being refused.
 			if got := st.afterRefusal("deploy-b"); strings.Contains(got, "resume the run") {
