@@ -94,10 +94,16 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		}
 		return s
 	}
+	finishResult := func(r dbadapter.Result) dbadapter.Result {
+		if runner != nil {
+			return runner.FinishResult(r)
+		}
+		return r
+	}
 	res := dbadapter.Result{Format: dbadapter.Format, Verb: verb}
 	var cwd string
 	emit := func(r dbadapter.Result, exit int) int {
-		r = dbadapter.MapText(r, clean)
+		r = finishResult(r)
 		if r.Format == "" {
 			r.Format = dbadapter.Format
 		}

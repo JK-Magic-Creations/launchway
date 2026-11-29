@@ -357,7 +357,7 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 		res.Target = "heads"
 	}
 	finish := func(res dbadapter.Result) dbadapter.Result {
-		return dbadapter.MapText(res, func(s string) string { return r.CleanText(s, false) })
+		return r.FinishResult(res)
 	}
 	if !ValidTarget(res.Target) {
 		res.Target = ""

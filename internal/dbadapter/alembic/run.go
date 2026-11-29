@@ -160,9 +160,10 @@ func (r *Runner) Clean(s string, truncated bool) string {
 	return s
 }
 
-// CleanText is Clean for free text that goes into a result or a log: it also
+// CleanText is Clean for a message that goes into a result or a log: it also
 // hides the database's host name and the user name (as whole words). Do not use
-// it on SQL, where the user name is real content.
+// it on SQL, where the user name is real content, or on names that must stay
+// exact (see FinishResult).
 func (r *Runner) CleanText(s string, truncated bool) string {
 	host, user := dbadapter.URLIdentity(r.URL)
 	return dbadapter.ScrubIdentity(r.Clean(s, truncated), host, user)
@@ -305,4 +306,12 @@ func (c *capBuffer) lines() []LineTime {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]LineTime(nil), c.ls...)
+}
+
+// FinishResult is what every result passes through last: secrets are hidden
+// in every text field, and the host and user names in the messages only.
+func (r *Runner) FinishResult(res dbadapter.Result) dbadapter.Result {
+	res = dbadapter.MapText(res, func(s string) string { return r.Clean(s, false) })
+	host, user := dbadapter.URLIdentity(r.URL)
+	return dbadapter.MapMessages(res, func(s string) string { return dbadapter.ScrubIdentity(s, host, user) })
 }

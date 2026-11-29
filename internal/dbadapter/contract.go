@@ -182,20 +182,43 @@ func ScrubResult(r Result, secrets ...string) Result {
 	return MapText(r, func(s string) string { return Scrub(s, secrets...) })
 }
 
-// ScrubIdentity hides a host name and a user name: the host wherever it
-// occurs, the user only as a whole word, so a user called "app" does not
-// damage the word "application".
+// ScrubIdentity hides a host name and a user name in a message. Each is hidden
+// only as a whole word: a host called "db" does not damage "db-preview.sql",
+// nor a host "postgres" the word "postgresql". A word here is a run of letters,
+// digits, "_" and "-" (and "." inside a host name).
 func ScrubIdentity(s, host, user string) string {
-	if host != "" {
-		s = strings.ReplaceAll(s, host, Redacted)
-	}
-	if user != "" {
-		re := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(user) + `($|[^A-Za-z0-9_])`)
+	for _, w := range []string{host, user} {
+		if w == "" {
+			continue
+		}
+		re := regexp.MustCompile(`(^|[^A-Za-z0-9_.-])` + regexp.QuoteMeta(w) + `($|[^A-Za-z0-9_-])`)
 		for i := 0; i < 4 && re.MatchString(s); i++ { // adjacent matches share a boundary character
 			s = re.ReplaceAllString(s, "${1}"+Redacted+"${2}")
 		}
 	}
 	return s
+}
+
+// MapMessages returns r with f applied to the messages only: the engine
+// messages and the error messages. Names that must stay exact (the target, the
+// SQL file, the change files) are not touched. It copies; r is unchanged.
+func MapMessages(r Result, f func(string) string) Result {
+	out := r
+	out.EngineMessages = make([]string, len(r.EngineMessages))
+	for i, m := range r.EngineMessages {
+		out.EngineMessages[i] = f(m)
+	}
+	if r.Error != nil {
+		e := *r.Error
+		e.Message = f(e.Message)
+		out.Error = &e
+	}
+	if r.PreviewError != nil {
+		e := *r.PreviewError
+		e.Message = f(e.Message)
+		out.PreviewError = &e
+	}
+	return out
 }
 
 // MapText returns r with f applied to every free-text field: the target, the

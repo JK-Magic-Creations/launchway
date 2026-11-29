@@ -879,3 +879,34 @@ func appendTo(f *fake, rel, text string) {
 		f.t.Fatal(err)
 	}
 }
+
+// Names that must stay exact are not touched by the host and user scrub, and a host is hidden as a whole word only.
+func TestHostAndUserScrubTouchesMessagesAndWholeWordsOnly(t *testing.T) {
+	f := newFake(t, "linear")
+	f.r.URL = "postgresql://app:Pw-long-secret-1@postgres/shop"
+	f.recorded("current.out.2", "linear-current-head.stdout")
+	f.put("preview.out", "BEGIN;\nCOMMIT;\n")
+	f.put("upgrade.err", "connected to postgres as app\n")
+	sql := filepath.Join(t.TempDir(), "postgres-app.sql")
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true, SQLPath: sql})
+	if !res.OK {
+		t.Fatalf("%+v", res)
+	}
+	if res.SQLFile != "postgres-app.sql" {
+		t.Errorf("a file name was changed: %q", res.SQLFile)
+	}
+	for _, ch := range res.Changes {
+		if !strings.HasPrefix(ch.File, "migrations/versions/") {
+			t.Errorf("a change file was changed: %q", ch.File)
+		}
+	}
+	got := f.r.FinishResult(dbadapter.Result{Format: dbadapter.Format, Verb: dbadapter.VerbApply, Target: "postgres",
+		EngineMessages: []string{"postgresql is up; connected to postgres as app; app-init.py ran; application ok"}})
+	if got.Target != "postgres" {
+		t.Errorf("target changed: %q", got.Target)
+	}
+	m := got.EngineMessages[0]
+	if m != "postgresql is up; connected to [redacted] as [redacted]; app-init.py ran; application ok" {
+		t.Errorf("message: %q", m)
+	}
+}
