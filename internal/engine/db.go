@@ -128,14 +128,14 @@ type migration struct {
 	sql    string
 }
 
-// migrations are applied in order, once each. Never edit one that has
-// shipped; add a new one, and declare honestly whether code that does not
-// know it can keep running (see compat).
+// firstMigrations are migrations 1 to 23, in order. Every later one is a line of migrationList (migrations_list.go), which with
+// this block makes migrations: the one place that says which migration has which number. Never edit one that has shipped; add a
+// new one, and declare honestly whether code that does not know it can keep running (see compat).
 //
 // The classes of 1 to 7 were declared after they shipped. A build older
 // than schema 8 refuses to start against any newer database whatever the
 // class, so they only matter for the minimum stored from schema 8 on.
-var migrations = []migration{
+var firstMigrations = []migration{
 	// 1: the event log and the tables derived from it.
 	//    Compatibility: breaking: the first schema: there is nothing older.
 	{breaking, `

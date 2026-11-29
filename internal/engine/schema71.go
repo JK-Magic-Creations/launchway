@@ -8,13 +8,6 @@ package engine
 // schemaExpressions is the schema that brought it.
 const schemaExpressions = 71
 
-func init() {
-	if len(migrations) != schemaExpressions-1 {
-		panic("migration 71 must follow migrations 1 to 70")
-	}
-	migrations = append(migrations, expressionsMigration)
-}
-
 // 71: expr_version is 1 for a definition whose expressions are in the old syntax (every row that exists now) and 2
 // once they are in CEL and expr. expr_sum is a fingerprint of the filter, the dedupe key and the mapping as a newer
 // server wrote them, in the same statement as the text. A server that does not know schema 71 writes the text and not

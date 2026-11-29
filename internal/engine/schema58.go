@@ -7,13 +7,6 @@ package engine
 // schemaTagRules is the schema that brought protected tags and download counts.
 const schemaTagRules = 58
 
-func init() {
-	if len(migrations) != schemaTagRules-1 {
-		panic("migration 58 must follow migrations 1 to 57")
-	}
-	migrations = append(migrations, tagRulesMigration)
-}
-
 // 58: tag_rules is, per hosted repository, the tags that are protected: pattern
 // (v*), create_role (who may make a matching tag: admin or operator), change_role
 // (who may move or delete one: empty, nobody, or admin) and pipelines (a JSON

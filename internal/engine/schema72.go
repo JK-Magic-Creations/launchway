@@ -5,13 +5,6 @@ package engine
 // schemaOutsideHooks is the schema that brought outside_hooks.
 const schemaOutsideHooks = 72
 
-func init() {
-	if len(migrations) != schemaOutsideHooks-1 {
-		panic("migration 72 must follow migrations 1 to 71")
-	}
-	migrations = append(migrations, outsideHooksMigration)
-}
-
 // 72: outside_hooks, one row per repository of a connection that Launchway tried to keep a webhook on. state is
 //
 //	active (a signed delivery has arrived), waiting (made, no delivery yet), polling (not made: reason says why;

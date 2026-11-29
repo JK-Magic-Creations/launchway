@@ -7,13 +7,6 @@ package engine
 // schemaUsage is the schema that brought the measured use of a step attempt.
 const schemaUsage = 54
 
-func init() {
-	if len(migrations) != schemaUsage-1 {
-		panic("migration 54 must follow migrations 1 to 53")
-	}
-	migrations = append(migrations, usageMigration)
-}
-
 // 54: step_usage, one row per step attempt that was measured or tried to be.
 //
 //	measured says whether the numbers are real: 0 is "not measured" (the

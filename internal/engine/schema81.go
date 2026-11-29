@@ -8,10 +8,6 @@ package engine
 const schemaAppConfig = 81
 
 func init() {
-	if len(migrations) != schemaAppConfig-1 {
-		panic("migration 81 must follow migrations 1 to 80")
-	}
-	migrations = append(migrations, appConfigMigration)
 	schemaMarkers = append(schemaMarkers, schemaMarker{
 		schema: schemaAppConfig, feature: "application configuration",
 		tables: []string{"appcfg_defs", "appcfg_layers", "appcfg_changes", "appcfg_keys", "appcfg_deliveries"},

@@ -7,13 +7,6 @@ package engine
 // schemaWork is the schema that brought work tracking.
 const schemaWork = 50
 
-func init() {
-	if len(migrations) != schemaWork-1 {
-		panic("the work tracking migration (50) must follow migrations 1 to 49")
-	}
-	migrations = append(migrations, workMigration)
-}
-
 // 50: work tracking. Every table is new, so an older server ignores them.
 // Money and time are whole numbers (estimates in thousandths of a point or of
 // an hour, times in milliseconds); lists that are only read back whole are

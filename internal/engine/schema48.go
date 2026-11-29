@@ -7,13 +7,6 @@ package engine
 // schemaConfigAsCode is the schema that brought configuration as code.
 const schemaConfigAsCode = 48
 
-func init() {
-	if len(migrations) != schemaConfigAsCode-1 {
-		panic("the configuration-as-code migration (48) must follow migrations 1 to 47")
-	}
-	migrations = append(migrations, configAsCodeMigration)
-}
-
 // 48: cac_reports keeps one parsed report per step attempt (kind ansible or
 //
 //	plan), already redacted, with its recap. tf_workspaces is one state

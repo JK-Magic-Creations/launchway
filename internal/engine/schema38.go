@@ -6,13 +6,6 @@ package engine
 // schemaDelivery is the schema that brought them.
 const schemaDelivery = 38
 
-func init() {
-	if len(migrations) != schemaDelivery-1 {
-		panic("the delivery migration (38) must follow migrations 1 to 37")
-	}
-	migrations = append(migrations, deliveryMigration)
-}
-
 // 38: delivery.
 //
 //	branch_writers admits a pipeline identity (a deploy step's short-lived

@@ -7,13 +7,6 @@ package engine
 // schemaHosts is the schema that brought the outside-host connection.
 const schemaHosts = 57
 
-func init() {
-	if len(migrations) != schemaHosts-1 {
-		panic("migration 57 must follow migrations 1 to 56")
-	}
-	migrations = append(migrations, hostsMigration)
-}
-
 // 57: forge_connections gains auth_kind ('token', the only one built; an
 //
 //	app-installation credential is added later as another value, with

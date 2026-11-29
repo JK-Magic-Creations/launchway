@@ -1,19 +1,10 @@
 package engine
 
 // Schema 32, rollback after a successful deployment (see rollbacks.go), kept
-// in a file of its own: db.go is over the size ratchet. It is named so that
-// its init runs after schema31.go's: the migrations are appended in
-// file-name order.
+// in a file of its own: db.go is over the size ratchet. It is registered in migrations_list.go.
 
 // schemaRollback is the schema that brought rollback runs.
 const schemaRollback = 32
-
-func init() {
-	if len(migrations) != schemaRollback-1 {
-		panic("the rollback migration (32) must follow migrations 1 to 31")
-	}
-	migrations = append(migrations, rollbackMigration)
-}
 
 // 32: rollback after success. A rollback is a run of its own (trigger event
 //

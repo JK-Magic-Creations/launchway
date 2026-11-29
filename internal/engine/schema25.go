@@ -75,9 +75,5 @@ CREATE TABLE cache_policy (
 );
 `
 
-func init() {
-	if len(migrations) != schemaCache-1 {
-		panic("the build caches migration (25) must follow migrations 1 to 24")
-	}
-	migrations = append(migrations, migration{additive, schema25SQL})
-}
+// cacheBuildMigration is migration 25 (listed in migrations_list.go).
+var cacheBuildMigration = migration{additive, schema25SQL}

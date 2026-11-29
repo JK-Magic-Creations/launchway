@@ -4,20 +4,13 @@ package engine
 // docs/development/the-wall.md): pull requests, their numbers, people, revisions, links to Flights, reviews, comments,
 // merge queue entries, viewed marks and a repository's pull request settings belong to an Organization.
 //
-// The migration file sorts after schema_wall_git_rules.go (87) because init functions run in file-name order.
-// To renumber: change schemaWallPulls here, the two lists in migrations_order_test.go and upgrade_33_final_test.go
+// It is registered in migrations_list.go.
+// To renumber: change schemaWallPulls here and its line in migrations_list.go, the two lists in migrations_order_test.go and upgrade_33_final_test.go
 // (schemaLast and its literal), the literals in compat_releases_test.go and wall_test.go, ContractPullsKeys's minSchema
 // in wall.go, and the "raises the lowest schema" sentence of docs/development/the-wall.md.
 
 // schemaWallPulls is the schema that brought it.
 const schemaWallPulls = 88
-
-func init() {
-	if len(migrations) != schemaWallPulls-1 {
-		panic("migration 88 must follow migrations 1 to 87")
-	}
-	migrations = append(migrations, wallPullsMigration)
-}
 
 // 88: base_id on each of those tables, with a default naming the default Organization, and indexes that begin with it
 // beside the old keys, so that an older server which knows no Organizations goes on reading and writing the same

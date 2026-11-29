@@ -5,24 +5,14 @@ package engine
 // generation, maintenance leases), the issues imported from outside with their comments, the languages and
 // contributors of the Overview, and an owner's fork switch belong to an Organization.
 //
-// The migration file sorts after schema_wall_pulls.go (88) because init functions run in file-name order (Go hands
-// the compiler the files of a package sorted by name, bytewise): "schema_wall_pulls.go" < "schema_wall_rest_of_git.go"
-// because 'p' < 'r'. migrations_order_test.go fails the build of the tests, naming the file, if a migration lands out
-// of order.
-// To renumber: change schemaWallRestOfGit here, the two lists in migrations_order_test.go and upgrade_33_final_test.go
+// It is registered in migrations_list.go.
+// To renumber: change schemaWallRestOfGit here and its line in migrations_list.go, the two lists in migrations_order_test.go and upgrade_33_final_test.go
 // (schemaLast and its literal), the literals in compat_releases_test.go, the minimum asserted in wall_test.go, the
 // minSchema passed to ContractGitRestKeys in wall.go, the schema constant of schema_markers_wallrest.go, the
 // "raises the lowest schema" sentence of docs/development/the-wall.md and the tests of schema 88 that name 89.
 
 // schemaWallRestOfGit is the schema that brought it.
 const schemaWallRestOfGit = 89
-
-func init() {
-	if len(migrations) != schemaWallRestOfGit-1 {
-		panic("migration 89 must follow migrations 1 to 88")
-	}
-	migrations = append(migrations, wallRestOfGitMigration)
-}
 
 // 89: base_id on each of those tables, with a default naming the default Organization, and indexes that begin with it
 // beside the old keys, so that an older server which knows no Organizations goes on reading and writing the same

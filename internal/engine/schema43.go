@@ -7,13 +7,6 @@ package engine
 // schemaReview is the schema that brought them.
 const schemaReview = 43
 
-func init() {
-	if len(migrations) != schemaReview-1 {
-		panic("the review migration (43) must follow migrations 1 to 42")
-	}
-	migrations = append(migrations, reviewMigration)
-}
-
 // 43: branch_rules.extra holds the rules that came after the first set (a JSON
 //
 //	object: owner approval, approval of the latest push by someone else,

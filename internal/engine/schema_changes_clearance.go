@@ -7,13 +7,6 @@ package engine
 // schemaChangeClearance is the schema that brought it.
 const schemaChangeClearance = 84
 
-func init() {
-	if len(migrations) != schemaChangeClearance-1 {
-		panic("migration 84 must follow migrations 1 to 83")
-	}
-	migrations = append(migrations, changeClearanceMigration)
-}
-
 // 84: changes gets the reason of an emergency, who declared it, its review, the standard change that matched and how many Clearances it
 // needs; risk_policies holds an Organization's change policy as JSON (its risk rules, thresholds and who clears); change_templates
 // holds the standard changes last read from Git; change_approvals holds each Clearance given or refused, one per person.

@@ -1,18 +1,10 @@
 package engine
 
 // Schema 29, variables at levels (see internal/settings), kept in a file of
-// its own: db.go is over the size ratchet. It is named so that its init runs
-// after schema28.go's: the migrations are appended in file-name order.
+// its own: db.go is over the size ratchet. It is registered in migrations_list.go.
 
 // schemaVariables is the schema that brought variables at levels.
 const schemaVariables = 29
-
-func init() {
-	if len(migrations) != schemaVariables-1 {
-		panic("the variables migration (29) must follow migrations 1 to 28")
-	}
-	migrations = append(migrations, variablesMigration)
-}
 
 // 29: variables at levels. A variable is a name with a type and a value,
 //

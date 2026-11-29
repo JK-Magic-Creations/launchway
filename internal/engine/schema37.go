@@ -8,13 +8,6 @@ package engine
 // schemaQueues is the schema that brought queues and limits.
 const schemaQueues = 37
 
-func init() {
-	if len(migrations) != schemaQueues-1 {
-		panic("the queues migration (37) must follow migrations 1 to 36")
-	}
-	migrations = append(migrations, queuesMigration)
-}
-
 // 37: queues and limits.
 //
 //	run_queue has one row for each run that counts against a limit, from its

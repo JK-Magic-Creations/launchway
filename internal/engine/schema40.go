@@ -6,13 +6,6 @@ package engine
 // schemaRegistry is the schema that brought the built-in OCI registry.
 const schemaRegistry = 40
 
-func init() {
-	if len(migrations) != schemaRegistry-1 {
-		panic("the built-in registry migration (40) must follow migrations 1 to 39")
-	}
-	migrations = append(migrations, registryMigration)
-}
-
 // 40: the built-in OCI registry.
 //
 //	registry_repositories: one row per repository ("project/name/..."), with

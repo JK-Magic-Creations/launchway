@@ -6,13 +6,6 @@ package engine
 // schemaChangeFreezes is the schema that brought it.
 const schemaChangeFreezes = 86
 
-func init() {
-	if len(migrations) != schemaChangeFreezes-1 {
-		panic("migration 86 must follow migrations 1 to 85")
-	}
-	migrations = append(migrations, changeFreezesMigration)
-}
-
 // 86: change_freezes holds each freeze: the Environment it is for ("" for every Environment), when it starts and ends (Unix
 // milliseconds), and why.
 //

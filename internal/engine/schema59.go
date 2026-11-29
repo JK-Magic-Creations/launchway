@@ -6,13 +6,6 @@ package engine
 // schemaBadges is the schema that brought them.
 const schemaBadges = 59
 
-func init() {
-	if len(migrations) != schemaBadges-1 {
-		panic("migration 59 must follow migrations 1 to 58")
-	}
-	migrations = append(migrations, badgesMigration)
-}
-
 // 59: flight_badges says which Flights show their status badge to anyone
 // (default: off; a Flight of a public repository needs no row). repo_aliases
 // are the old addresses (owner/name) of renamed or transferred hosted

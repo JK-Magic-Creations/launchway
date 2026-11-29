@@ -8,13 +8,6 @@ package engine
 // schemaWallGit is the schema that brought it.
 const schemaWallGit = 82
 
-func init() {
-	if len(migrations) != schemaWallGit-1 {
-		panic("migration 82 must follow migrations 1 to 81")
-	}
-	migrations = append(migrations, wallGitMigration)
-}
-
 // 82: base_id on each of those tables, with a default naming the default Organization, and a unique index that begins
 // with it beside the old key, so that an older server which knows no Organizations goes on reading and writing the same
 // tables. The old keys (a connection's name, a repository's path, a key's fingerprint, a token's hash, ...) become keys

@@ -5,22 +5,14 @@ package engine
 // each scope (work_scopes), comments and their edits, the links between items and to code, reactions, time entries and decision records belong to an Organization.
 // What stays for later is named in internal/store/tables.go.
 //
-// The migration file sorts after schema_x_path_bases.go (92) because init functions run in file-name order:
-// "schema_x_path_bases.go" < "schema_x_work_wall.go" because 'p' < 'w'.
+// It is registered in migrations_list.go.
 //
-// NUMBER. Written as 93 after the commit-per-step migration (92); renumber here, in the lists and literals of
+// NUMBER. Written as 93 after the commit-per-step migration (92); renumber here, in migrations_list.go, in the lists and literals of
 // migrations_order_test.go, upgrade_33_final_test.go and compat_releases_test.go, and in docs/development/migrations.md if
 // another migration lands first. The marker (schema_markers_workwall.go) names the constant, not the number.
 
 // schemaWorkWall is the schema that brought it.
 const schemaWorkWall = 93
-
-func init() {
-	if len(migrations) != schemaWorkWall-1 {
-		panic("migration 93 must follow migrations 1 to 92")
-	}
-	migrations = append(migrations, workWallMigration)
-}
 
 // 93: base_id on the work tables named above, with a default naming the default Organization, and unique indexes that begin
 // with it beside the old keys, so that an older server which knows no Organizations goes on reading and writing the same

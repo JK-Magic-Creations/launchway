@@ -6,13 +6,6 @@ package engine
 // schemaFleet is the schema that brought fleet inventories.
 const schemaFleet = 49
 
-func init() {
-	if len(migrations) != schemaFleet-1 {
-		panic("the fleet migration (49) must follow migrations 1 to 48")
-	}
-	migrations = append(migrations, fleetMigration)
-}
-
 // 49: fleet_hosts, one row per host of an Airfield's fleet: where SSH
 //
 //	answers, the host's pinned public key, where the service answers (for the

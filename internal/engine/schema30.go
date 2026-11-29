@@ -8,13 +8,6 @@ package engine
 // schemaMirror is the schema that brought hosted repositories' mirrors.
 const schemaMirror = 30
 
-func init() {
-	if len(migrations) != schemaMirror-1 {
-		panic("migration 30 must follow migrations 1 to 29")
-	}
-	migrations = append(migrations, mirrorMigration)
-}
-
 // 30: mirrors of hosted repositories (see internal/forge/mirror). A pull
 //
 //	mirror keeps a hosted repository current from an external address; a

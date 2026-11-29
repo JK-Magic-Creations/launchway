@@ -6,13 +6,6 @@ package engine
 // schemaWallSettings is the schema that brought it.
 const schemaWallSettings = 80
 
-func init() {
-	if len(migrations) != schemaWallSettings-1 {
-		panic("migration 80 must follow migrations 1 to 79")
-	}
-	migrations = append(migrations, wallSettingsMigration)
-}
-
 // 80: base_id on the tables that were keyed by the Group slot (org) alone: the configuration objects, their history,
 // the imports and the revision counter; the variables and their history; the data keys. Each gets base_id with a
 // default naming the default Organization, and a unique index that begins with it, beside the old key, so that an older

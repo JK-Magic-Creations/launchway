@@ -7,13 +7,6 @@ package engine
 // schemaInventory is the schema that brought it.
 const schemaInventory = 77
 
-func init() {
-	if len(migrations) != schemaInventory-1 {
-		panic("migration 77 must follow migrations 1 to 76")
-	}
-	migrations = append(migrations, inventoryMigration)
-}
-
 // 77: five new tables, every one of them a Base table (base_id begins every key). business_applications are the level
 // above a Project. project_services holds the application-service facts of a Project (a Project, stored as a unit):
 // owner, support group, business application, the CMDB id, the PCI scope flag. components are what is built and run;

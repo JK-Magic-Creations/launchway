@@ -7,13 +7,6 @@ package engine
 // schemaSigning is the schema that brought verified commits and tags.
 const schemaSigning = 61
 
-func init() {
-	if len(migrations) != schemaSigning-1 {
-		panic("migration 61 must follow migrations 1 to 60")
-	}
-	migrations = append(migrations, signingMigration)
-}
-
 // 61: signing_keys, the public keys people sign commits and tags with (SSH
 //
 //	signing keys; an OpenPGP key has its own kind for later), each owned by one

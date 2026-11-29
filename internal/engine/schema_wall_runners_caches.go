@@ -4,12 +4,9 @@ package engine
 // docs/development/the-wall.md): the Runners' roster (runners) and the build caches (caches, cache_usage, cache_policy)
 // belong to an Organization.
 //
-// The migration file sorts after schema_wall_rest_of_git.go (89) because init functions run in file-name order (Go hands
-// the compiler the files of a package sorted by name, bytewise): "schema_wall_rest_of_git.go" < "schema_wall_runners_caches.go"
-// because 'e' < 'u'. migrations_order_test.go fails the build of the tests, naming the file, if a migration lands out
-// of order.
+// It is registered in migrations_list.go.
 //
-// To renumber: change schemaWallRunnersCaches here, the two lists in migrations_order_test.go and upgrade_33_final_test.go
+// To renumber: change schemaWallRunnersCaches here and its line in migrations_list.go, the two lists in migrations_order_test.go and upgrade_33_final_test.go
 // (schemaLast and its literal), the literals in compat_releases_test.go (the test name, the literals and the loop bound),
 // the minimum asserted in wall_test.go, the minSchema passed to ContractRunnersCachesKeys in wall.go, the schema constant of
 // schema_markers_wallrunners.go, the "raises the lowest schema" sentence of docs/development/the-wall.md and the tests of
@@ -17,13 +14,6 @@ package engine
 
 // schemaWallRunnersCaches is the schema that brought it.
 const schemaWallRunnersCaches = 90
-
-func init() {
-	if len(migrations) != schemaWallRunnersCaches-1 {
-		panic("migration 90 must follow migrations 1 to 89")
-	}
-	migrations = append(migrations, wallRunnersCachesMigration)
-}
 
 // 90: base_id on the caches, their usage and their policy, with a default naming the default Organization, and indexes that
 // begin with it beside the old keys, so that an older server which knows no Organizations goes on reading and writing the

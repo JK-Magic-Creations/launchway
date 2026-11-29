@@ -12,13 +12,6 @@ import (
 // schemaEncryption is the schema that brought the key tables.
 const schemaEncryption = 34
 
-func init() {
-	if len(migrations) != schemaEncryption-1 {
-		panic("the encryption migration (34) must follow migrations 1 to 33")
-	}
-	migrations = append(migrations, encryptionMigration)
-}
-
 // 34: encryption at rest.
 //
 //	encryption_state holds small facts (the installation id, the progress of

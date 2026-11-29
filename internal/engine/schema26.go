@@ -1,18 +1,10 @@
 package engine
 
 // Schema 26 (forges). It lives in its own file so that db.go, which is over
-// the size limit, does not grow. The file is named so that its init runs
-// after schema25.go's: the migrations are appended in file-name order.
+// the size limit, does not grow. It is registered in migrations_list.go.
 
 // schemaForge is the schema that brought forge connections and repositories.
 const schemaForge = 26
-
-func init() {
-	if len(migrations) != schemaForge-1 {
-		panic("the forges migration (26) must follow migrations 1 to 25")
-	}
-	migrations = append(migrations, forgeMigration)
-}
 
 // 26: forges (see internal/forge). Connections and repositories: a
 //

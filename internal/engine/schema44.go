@@ -8,13 +8,6 @@ package engine
 // schemaDebrief is the schema that brought the Debrief's statistics.
 const schemaDebrief = 44
 
-func init() {
-	if len(migrations) != schemaDebrief-1 {
-		panic("the test report migration (44) must follow migrations 1 to 43")
-	}
-	migrations = append(migrations, debriefMigration)
-}
-
 // 44: test_stats has one row per test of a project (by its key): what it is
 //
 //	called, the run it was first and last seen in, how many runs it ran in

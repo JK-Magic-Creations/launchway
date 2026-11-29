@@ -7,13 +7,6 @@ package engine
 // schemaGraph is the schema that brought the software graph.
 const schemaGraph = 47
 
-func init() {
-	if len(migrations) != schemaGraph-1 {
-		panic("the graph migration (47) must follow migrations 1 to 46")
-	}
-	migrations = append(migrations, graphMigration)
-}
-
 // 47: the software graph. graph_nodes holds one row per thing (a repository,
 //
 //	a package, a component, a requirement, a built thing, a pipeline, an

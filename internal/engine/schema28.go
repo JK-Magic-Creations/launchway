@@ -11,12 +11,8 @@ package engine
 // schemaStandIn28 is the number held for that branch.
 const schemaStandIn28 = 28
 
-func init() {
-	if len(migrations) != schemaStandIn28-1 {
-		panic("the stand-in for migration 28 must follow migrations 1 to 27")
-	}
-	migrations = append(migrations, migration{additive, ``})
-}
+// standIn28Migration is migration 28, empty on purpose and for good (reservedEmptyMigrations); listed in migrations_list.go.
+var standIn28Migration = migration{additive, ``}
 
 // reservedEmptyMigrations are the numbers of migrations that are empty on
 // purpose and for good, with the reason. The migration-order test refuses any

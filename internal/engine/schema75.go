@@ -7,13 +7,6 @@ package engine
 // schemaAuditChain is the schema that brought it.
 const schemaAuditChain = 75
 
-func init() {
-	if len(migrations) != schemaAuditChain-1 {
-		panic("migration 75 must follow migrations 1 to 74")
-	}
-	migrations = append(migrations, auditChainMigration)
-}
-
 // 75: audit.seq is the entry's place in the chain, given under a lock when it is chained (0: not chained), so an entry an older server writes late is chained after the ones that came before it and still verifies. audit.prev_hash and audit.hash are empty for an entry that is not chained yet. The server chains the entries
 // that exist when it first starts on this schema, from a fixed genesis value in the order of their ids, and each entry
 // it writes after that. An entry an older server writes during a rolling update has no hash until a newer server

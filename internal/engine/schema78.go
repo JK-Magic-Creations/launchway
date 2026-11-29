@@ -6,13 +6,6 @@ package engine
 // schemaCMDBConnection is the schema that brought it.
 const schemaCMDBConnection = 78
 
-func init() {
-	if len(migrations) != schemaCMDBConnection-1 {
-		panic("migration 78 must follow migrations 1 to 77")
-	}
-	migrations = append(migrations, cmdbConnectionMigration)
-}
-
 // 78: cmdb_connection holds the one connection of a Base (provider: builtin, servicenow, rest or code), its settings as
 // JSON without any credential (config) and its credentials as JSON under the root key (config_sealed), and the last
 // sync's time, outcome and counts. cmdb_conflicts lists the differences between Launchway and the CMDB that a sync

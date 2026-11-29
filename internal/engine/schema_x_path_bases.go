@@ -6,21 +6,14 @@ package engine
 // step's definition, and the Flight order that wrote it (a row never moves to a lower one). The step id "" is the
 // pipeline as a whole.
 //
-// The migration file sorts after schema_x_credential_source.go because init functions run in file-name order.
+// It is registered in migrations_list.go.
 //
-// NUMBER. Written as 92 after the credential source migration (91); renumber here, in the lists and literals of
+// NUMBER. Written as 92 after the credential source migration (91); renumber here, in migrations_list.go, in the lists and literals of
 // migrations_order_test.go, upgrade_33_final_test.go and compat_releases_test.go, and in docs/development/migrations.md
 // if another migration lands first. The marker (schema_markers_pathbases.go) names the constant, not the number.
 
 // schemaPathBases is the schema that brought it.
 const schemaPathBases = 92
-
-func init() {
-	if len(migrations) != schemaPathBases-1 {
-		panic("migration 92 must follow migrations 1 to 91")
-	}
-	migrations = append(migrations, pathBasesMigration)
-}
 
 // 92: one new table, empty. It is an Organization table from the start (base_id leads the key and the only other index),
 // so row-level security is put on it by the same step as for every other Organization table. The key is

@@ -7,13 +7,6 @@ package engine
 // event sources, and triggers on another run's result.
 const schemaEvents = 42
 
-func init() {
-	if len(migrations) != schemaEvents-1 {
-		panic("the event log migration (42) must follow migrations 1 to 41")
-	}
-	migrations = append(migrations, eventsMigration)
-}
-
 // 42: the event log: every event the server received, as a record, and the
 //
 //	decision made for each trigger it was judged against, with the reason.

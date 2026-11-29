@@ -7,13 +7,6 @@ package engine
 // schemaInspect is the schema that brought inspect requests.
 const schemaInspect = 53
 
-func init() {
-	if len(migrations) != schemaInspect-1 {
-		panic("the inspect migration (53) must follow migrations 1 to 52")
-	}
-	migrations = append(migrations, inspectMigration)
-}
-
 // 53: inspect_requests holds what a person or tool asked a deploy runner to
 //
 //	look at (kind tree, manifest, logs or control), who asked, the state

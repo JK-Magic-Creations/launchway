@@ -6,13 +6,6 @@ package engine
 // schemaForks is the schema that brought forks and templates.
 const schemaForks = 64
 
-func init() {
-	if len(migrations) != schemaForks-1 {
-		panic("migration 64 must follow migrations 1 to 63")
-	}
-	migrations = append(migrations, forksMigration)
-}
-
 // 64: forge_repositories gains the fork relationship and the two switches:
 //
 //	parent_id is the repository this one was forked from and root_id the

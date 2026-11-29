@@ -15,13 +15,6 @@ import (
 // schemaPushPipelines is the schema that brought it.
 const schemaPushPipelines = 70
 
-func init() {
-	if len(migrations) != schemaPushPipelines-1 {
-		panic("migration 70 must follow migrations 1 to 69")
-	}
-	migrations = append(migrations, pushPipelinesMigration)
-}
-
 // 70: push_pipelines has a row for each pipeline of a change to a ref that was claimed before the change itself. The
 // primary key is what lets exactly one server claim a pipeline of a change. The rows of a ref's earlier commits are
 // deleted when a later change of the ref is claimed, so the table holds a few rows for each ref that has several

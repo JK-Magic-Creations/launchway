@@ -7,13 +7,6 @@ package engine
 // schemaStandings is the schema that brought Standing orders.
 const schemaStandings = 45
 
-func init() {
-	if len(migrations) != schemaStandings-1 {
-		panic("the policies migration (45) must follow migrations 1 to 44")
-	}
-	migrations = append(migrations, standingsMigration)
-}
-
 // 45: Standing orders.
 //
 //	findings gains what the one findings model needs beyond the SARIF fields:

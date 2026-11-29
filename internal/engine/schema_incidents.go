@@ -7,13 +7,6 @@ package engine
 // schemaIncidents is the schema that brought it.
 const schemaIncidents = 85
 
-func init() {
-	if len(migrations) != schemaIncidents-1 {
-		panic("migration 85 must follow migrations 1 to 84")
-	}
-	migrations = append(migrations, incidentsMigration)
-}
-
 // 85: incidents holds one row per incident (state open, mitigated or resolved; draft until a person confirms it or a second
 // signal agrees); incident_events is its timeline; incident_changes holds the changes suggested as its cause, each with a
 // score and whether a person confirmed it. The links of inventory_incidents are copied into incidents; the old table stays,

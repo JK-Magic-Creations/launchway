@@ -6,13 +6,6 @@ package engine
 // schemaWorkExtras is the schema that brought them.
 const schemaWorkExtras = 68
 
-func init() {
-	if len(migrations) != schemaWorkExtras-1 {
-		panic("migration 68 must follow migrations 1 to 67")
-	}
-	migrations = append(migrations, workExtrasMigration)
-}
-
 // 68: work_reactions has one row per person, target (an item or a comment) and reaction, from a fixed set that the
 // server checks. work_time_entries holds the time people log on work items: a timer (started_at, and ended_at 0
 // while it runs: a unique index allows one running timer per person) or a manual entry; minutes is what counts.

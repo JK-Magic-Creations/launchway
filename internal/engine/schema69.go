@@ -6,13 +6,6 @@ package engine
 // schemaPipelineFiles is the schema that brought it.
 const schemaPipelineFiles = 69
 
-func init() {
-	if len(migrations) != schemaPipelineFiles-1 {
-		panic("migration 69 must follow migrations 1 to 68")
-	}
-	migrations = append(migrations, pipelineFilesMigration)
-}
-
 // 69: runs.pipeline_file is the key of the pipeline file a run is of: empty for the default file
 // (.launchway/pipeline.yaml), and for another the name in .launchway/pipelines/<key>.yaml. Empty is what every run
 // before this has, so no row is rewritten. It is not runs.pipeline, which is the name: in the YAML. The index serves

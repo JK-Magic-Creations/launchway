@@ -6,13 +6,6 @@ package engine
 // schemaWall is the schema that brought Bases, accounts and memberships.
 const schemaWall = 52
 
-func init() {
-	if len(migrations) != schemaWall-1 {
-		panic("the wall migration (52) must follow migrations 1 to 51")
-	}
-	migrations = append(migrations, wallMigration)
-}
-
 // 52: Bases. A Base is a customer's top level; every installation has the
 //
 //	default Base, and the people, sessions and tokens that exist belong to it.

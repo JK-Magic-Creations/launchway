@@ -6,13 +6,6 @@ package engine
 // schemaHistory is the schema that brought it.
 const schemaHistory = 74
 
-func init() {
-	if len(migrations) != schemaHistory-1 {
-		panic("migration 74 must follow migrations 1 to 73")
-	}
-	migrations = append(migrations, historyMigration)
-}
-
 // 74: runs.kept is 1 for a run someone pinned; such a run is never pruned. runs.pruning_at marks a run whose removal began (and when), runs.prune_after is when a run that was found protected or could not be archived is looked at again. history_policy has the installation's row
 // (project is empty) and one row for each Flight that keeps its runs longer: run_days is how many days a finished run
 // is kept (0 is the built-in 90), archive is "", "on" or "off" (empty: on when a blob store is configured), and
