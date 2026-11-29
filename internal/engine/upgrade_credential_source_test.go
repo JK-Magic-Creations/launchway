@@ -232,7 +232,7 @@ func TestUpgradeCredentialSourceSortsEveryOrganization(t *testing.T) {
 			}
 		}
 	}
-	for _, q := range []string{sortSource("sessions", "username", "") + ` WHERE source = ''`, sortSource("api_tokens", "username", "") + ` WHERE source = ''`} {
+	for _, q := range []string{store.SortSourceSQL("sessions", "username", "") + ` WHERE source = ''`, store.SortSourceSQL("api_tokens", "username", "") + ` WHERE source = ''`} {
 		if _, err := cur.db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}

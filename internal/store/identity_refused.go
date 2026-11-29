@@ -207,3 +207,27 @@ func (i *Identity) RecordProviderPerson(sc Scope, user string, groups []string, 
 		return ensureMember(q, user, "", "active", now)
 	})
 }
+
+// SortSourceSQL is the whole decision for the rows that exist at the upgrade, with no guess: a row is "local" only when
+// every one of these facts is in the database, and "provider" otherwise. "provider" is the safe answer and costs
+// nothing that cannot be undone: a provider credential under a built-in account's name is refused, not deleted, and the
+// person signs in again (or an administrator deletes it).
+//
+//   - the name has a built-in account in the row's Organization, and the row is not older than that account (a row made
+//     before the account existed was made by somebody else);
+//   - no sign-in through the identity provider is on record under the name: no users row for it whose groups lack a
+//     built-in role group (the latest sign-in under a name is what a users row says), and no audit entry of a provider
+//     callback sign-in (action auth.sign_in; a built-in sign-in is auth.local.sign_in) by that name, whenever it was;
+//   - for an SSH key, the groups the key was registered with are a built-in role group, which only a built-in session
+//     can have given it (a key registered through the provider's access token carries the provider's groups).
+//
+// A personal API token can only be made from a browser session (never from a token or the provider's access token), so
+// a token under a built-in name is a provider's only if that person signed in through the provider, which the facts above
+// show; and a token made for a service account is under that account's name, which no built-in account has.
+func SortSourceSQL(table, who string, extra string) string {
+	return `UPDATE ` + table + ` SET source = CASE WHEN
+  EXISTS (SELECT 1 FROM local_accounts a WHERE a.base_id = ` + table + `.base_id AND a.username = ` + table + `.` + who + ` AND ` + table + `.created_at >= a.created_at)
+  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.base_id = ` + table + `.base_id AND u.username = ` + table + `.` + who + ` AND NOT ` + BuiltInGroupSQL("u.group_list") + `)
+  AND NOT EXISTS (SELECT 1 FROM audit x WHERE x.username = ` + table + `.` + who + ` AND x.action = 'auth.sign_in')` + extra + `
+  THEN 'local' ELSE 'provider' END`
+}
