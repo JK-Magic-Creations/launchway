@@ -781,7 +781,7 @@ func (r *Runner) resolveSecrets(ctx context.Context, job *engine.Job, sys func(s
 		if ref.Store == stateStore {
 			v, err = r.stateCredential(ctx, job, ref)
 		} else {
-			v, err = r.lookup(ctx, job.Project, ref, sys)
+			v, err = r.lookup(ctx, job, ref, sys)
 		}
 		if err == nil {
 			values[name] = v
@@ -802,14 +802,22 @@ func (r *Runner) resolveSecrets(ctx context.Context, job *engine.Job, sys func(s
 	return values, nil
 }
 
+// originOf is where the job's run came from, for the stores that limit by branch and event. Both values are
+// the ones the server wrote into the lease's environment after the pipeline's and the container's own (which
+// cannot name LAUNCHWAY_* at all; the parser refuses it), read from the job as it arrived. They are not read
+// from the environment the step is given, which a secret of the step may change after the lookups are done.
+func originOf(job *engine.Job) secrets.Origin {
+	return secrets.Origin{Branch: job.Env["LAUNCHWAY_BRANCH"], Event: job.Env["LAUNCHWAY_EVENT"]}
+}
+
 // lookup asks for one secret, trying again with growing pauses for up to
 // SecretWait while the store is unavailable, so that a short outage does not
 // use up the step's tries.
-func (r *Runner) lookup(ctx context.Context, project string, ref pipeline.SecretRef, sys func(string, ...any)) (string, error) {
+func (r *Runner) lookup(ctx context.Context, job *engine.Job, ref pipeline.SecretRef, sys func(string, ...any)) (string, error) {
 	deadline := time.Now().Add(r.SecretWait)
 	pause := time.Second
 	for {
-		v, err := r.Secrets.Lookup(ctx, project, ref)
+		v, err := r.Secrets.LookupFrom(ctx, job.Project, originOf(job), ref)
 		left := time.Until(deadline)
 		if !secrets.IsUnavailable(err) || left <= 0 || ctx.Err() != nil {
 			return v, err

@@ -409,6 +409,8 @@ up just before the step runs. A runner has only the stores you configure. See
 | `secrets.<name>.type` | text | required | `env` (a variable of the runner process, not `LAUNCHWAY_*`), `file` (a file in a directory, such as a mounted Kubernetes Secret) or `vault` (a KV version 2 engine of HashiCorp Vault or OpenBao; references need `field`) |
 | `secrets.<name>.projects` | list of patterns | every Repository | The Repositories whose steps may read the store. `*` does not cross `/` |
 | `secrets.<name>.keys` | list of patterns | every key | The keys that may be read |
+| `secrets.<name>.branches` | list of patterns | no limit | The branches whose runs may read the store: a lookup is allowed only when the lease's `LAUNCHWAY_BRANCH` matches one. `*` does not cross `/`, so `release/*` matches `release/1.2` and not `release/1.2/x`. See [Limit a store by branch and event](#limit-a-store-by-branch-and-event) |
+| `secrets.<name>.events` | list of names | no limit | The events whose runs may read the store: `push`, `manual`, `draft`, `pull_request`, `schedule` or `webhook`. A lookup is allowed only when the lease's `LAUNCHWAY_EVENT` is one of them |
 | `secrets.<name>.dir` | directory | required for `file` | The directory; nothing outside it can be read |
 | `secrets.<name>.address` | URL | required for `vault` | Such as `https://vault.example.com:8200` |
 | `secrets.<name>.mount` | text | `secret` | `vault`: the KV version 2 mount |
@@ -424,6 +426,53 @@ Settings that belong to another type are refused. Stores are checked when the ru
 contacting them: a `file` store's directory must exist, and a `token_env` variable must be set. A store
 that cannot be reached when a step needs it is asked again for 30 seconds, then the step is handed
 back to run later.
+
+### Limit a store by branch and event {#limit-a-store-by-branch-and-event}
+
+`projects` and `keys` say which Repository and which key may read a store. They do not say which
+branch. Without more, a push to any branch of an allowed Repository may read a production credential.
+`branches` and `events` close that:
+
+```yaml
+secrets:
+  shop-db:
+    type: vault
+    address: https://vault.example.com:8200
+    token_env: VAULT_TOKEN
+    projects: [shop]
+    keys: [migrate-url]
+    branches: [main]
+    events: [push, manual]
+```
+
+The Station decides from two values that the **server** wrote into the lease: `LAUNCHWAY_BRANCH` and
+`LAUNCHWAY_EVENT`. They are written after the pipeline's own and the container's environment, and a
+pipeline cannot name a variable that starts with `LAUNCHWAY_` (in `env`, in a container's `env` or as the
+variable of a secret): the pipeline is refused. A step cannot choose where it appears to come from.
+
+- It fails closed. When `branches` or `events` is set, a lookup needs both values to be present and not
+  empty, and each list that is set must match. A run with no branch (a pull request or a tag) is refused by a limited store.
+- A `pull_request` run is refused unless you list it, including one from a fork whose branch is
+  called `main`: the event is checked, not only the branch. Do not list `pull_request` for a store
+  that holds anything a change could use.
+- Callers that have no run behind them (a notification channel, a model key read by the server, a mail
+  account) have no branch and no event, so a limited store refuses them. Give those their own store.
+- Nothing is remembered between leases. A refusal and an answer are decided again for each lookup, and
+  the Station keeps no value.
+- The refusal names the store and what did not match, never a value. The step fails, and is not tried
+  again.
+
+### Who may start a `manual` run
+
+A `manual` run is a Flight that someone started by hand or re-ran, from a branch or tag they chose, or
+that a token, an agent, a [result trigger](../guide/result-triggers.md) or an
+[event replay](../guide/events.md#replay) started. On a Repository it takes the `operator` role
+([Roles](roles.md)). The branch is the one they chose, so `branches: [main]` still holds: an operator
+can start `manual` only from the branch the store lists, and the pipeline text that runs is the
+committed one. But an operator can also pass run inputs, which a step may use in its `run`. So a store that
+lists `manual` is one that every operator of the Repository can make a step read from `main`. If that is
+more than you want, list only `push` and keep the store for Flights that a merge to `main` started.
+A `draft` run, which runs unsaved text, is never allowed unless you list `draft`; do not.
 
 ## Reports
 

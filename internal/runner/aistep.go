@@ -57,7 +57,7 @@ func (r *Runner) runAI(ctx context.Context, job *engine.Job, sys func(string, ..
 	}
 	key := ""
 	if m.Key != nil {
-		v, err := r.lookup(ctx, job.Project, *m.Key, sys)
+		v, err := r.lookup(ctx, job, *m.Key, sys)
 		if err != nil {
 			_ = os.RemoveAll(work)
 			msg := fmt.Sprintf("reading model %s's key %s: %v", m.Name, m.Key.String(), err)
