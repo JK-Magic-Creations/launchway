@@ -3651,6 +3651,7 @@
             {
               "status": "available",
               "title": "Application configuration and OpenFeature toggles",
+              "anchor": "application-configuration-and-toggles",
               "value": "Typed settings for each application and Environment, with rules, a comparison, history with differences and drift, delivered to the application as a ConfigMap or read over HTTP through the OpenFeature standard.",
               "detail": "A secret setting holds a reference, never the value. A change to a protected Environment needs a Clearance. The same things are in the API, the command line and the agent endpoint.",
               "link": "guide/configuration-and-toggles"
@@ -5131,7 +5132,7 @@
       "short": "Hosted service",
       "promise": "Sign up and go, or keep your files on your own machines; shared hosted, dedicated hosted, hybrid with your own Runners, self-hosted including air-gapped, or all in one public cloud, with easy moves between them, and a wall around every customer’s Organization.",
       "audience": "Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.",
-      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product: shared hosted, dedicated hosted (one installation per customer), self-hosted including air-gapped, hybrid (a hosted or self-hosted control plane with your Runners in your own datacentres and clouds), and everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
+      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product: shared hosted, dedicated hosted (one installation per customer), self-hosted including air-gapped, hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), and everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
       "scenarios": [
         "Two friends at two houses sign up, protect their accounts with a passkey, and have a first green build in minutes, with no network set-up on either side.",
         "A team that does not want its files on anyone else’s server chooses to keep them on its own machines, and both people reach them through Launchway over an encrypted relay that cannot read them.",
@@ -5337,8 +5338,8 @@
             },
             {
               "status": "planned",
-              "title": "Hybrid, with Runners in your own datacentres and clouds",
-              "value": "The control plane is hosted, or self-hosted, and the customer’s Runners run in their own datacentres and clouds, with builds, secrets and Launches on their side.",
+              "title": "Hybrid, with Runners in your own datacenters and clouds",
+              "value": "The control plane is hosted, or self-hosted, and the customer’s Runners run in their own datacenters and clouds, with builds, secrets and Launches on their side.",
               "detail": "A Repository can move here one at a time. The site agent only calls out, so no port is opened and no tunnel is needed.",
               "needs": "The site agent.",
               "area": "hosted-service"
@@ -5384,7 +5385,7 @@
             {
               "status": "planned",
               "title": "Sites",
-              "value": "A Site is a named place where you run things, such as a datacentre, a cloud account or an office network; its Runners, secrets and Launch targets belong to it, and any of the five ways to run can use it.",
+              "value": "A Site is a named place where you run things, such as a datacenter, a cloud account or an office network; its Runners, secrets and Launch targets belong to it, and any of the five ways to run can use it.",
               "detail": "Seeing the places as Sites makes it plain what lives where, and lets a move between ways to run be a move of a Site’s connection, not a rebuild.",
               "needs": "The site agent."
             },

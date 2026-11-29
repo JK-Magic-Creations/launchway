@@ -97,7 +97,7 @@ The first customers are start-ups, freelancers and small teams, so the front doo
 flowchart LR
   H["Shared hosted<br/>everything in your own Organization"]
   X["Dedicated hosted<br/>one installation per customer"]
-  D["Hybrid<br/>your Runners in your datacentres and clouds"]
+  D["Hybrid<br/>your Runners in your datacenters and clouds"]
   S["Self-hosted<br/>including air-gapped"]
   C["One public cloud<br/>everything in one cloud account"]
   H <-->|"previewed, verified, reversible"| D
@@ -107,7 +107,7 @@ flowchart LR
   S <--> C
 ```
 
-Shared hosted needs nothing installed, and the service says plainly that it then stores your code and secrets, encrypted in your own Organization. Dedicated hosted is the same product as one installation for one customer, run for them by the vendor. Hybrid keeps the control plane hosted (or self-hosted) and puts your Runners in your own datacentres and clouds. Self-hosted includes networks with no outside access. And everything can run in a single public cloud account. All five are planned unless a milestone item says otherwise. If you would rather keep your files, one command on your machine connects it outward to the service: nothing is opened and no tunnel is set up. In the smallest form, two people each enter that command and both reach the files through Launchway over an end-to-end encrypted session; the relay in the middle carries only ciphertext, and the hosted side keeps only accounts, who is on the team, which machines are online and opaque identifiers. With two machines every repository has a full copy on each; protected branches have one home at a time, and a true disagreement is kept visible, never overwritten.
+Shared hosted needs nothing installed, and the service says plainly that it then stores your code and secrets, encrypted in your own Organization. Dedicated hosted is the same product as one installation for one customer, run for them by the vendor. Hybrid keeps the control plane hosted (or self-hosted) and puts your Runners in your own datacenters and clouds. Self-hosted includes networks with no outside access. And everything can run in a single public cloud account. All five are planned unless a milestone item says otherwise. If you would rather keep your files, one command on your machine connects it outward to the service: nothing is opened and no tunnel is set up. In the smallest form, two people each enter that command and both reach the files through Launchway over an end-to-end encrypted session; the relay in the middle carries only ciphertext, and the hosted side keeps only accounts, who is on the team, which machines are online and opaque identifiers. With two machines every repository has a full copy on each; protected branches have one home at a time, and a true disagreement is kept visible, never overwritten.
 
 Moving is one operation for one Repository or a whole Organization, in either direction. It shows a preview first, mirrors the repositories while you keep working, verifies every reference, switches in seconds, keeps the old address redirecting and offers a rollback window before the source is deleted. Secret values travel re-sealed to the destination, never in the clear.
 

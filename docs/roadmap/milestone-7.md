@@ -10,7 +10,7 @@ Sign up and go, or keep your files on your own machines; shared hosted, dedicate
 
 ## What it is, and who it is for
 
-Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product: shared hosted, dedicated hosted (one installation per customer), self-hosted including air-gapped, hybrid (a hosted or self-hosted control plane with your Runners in your own datacentres and clouds), and everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
+Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product: shared hosted, dedicated hosted (one installation per customer), self-hosted including air-gapped, hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), and everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
 
 **Who it is for.** Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.
 
@@ -253,11 +253,11 @@ Reach Git over SSH on the hosted service and in the mode where a relay meets you
 
 [Area page](hosted-service.md)
 
-#### Hybrid, with Runners in your own datacentres and clouds {#hybrid-with-runners-in-your-own-datacentres-and-clouds}
+#### Hybrid, with Runners in your own datacenters and clouds {#hybrid-with-runners-in-your-own-datacenters-and-clouds}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The control plane is hosted, or self-hosted, and the customer’s Runners run in their own datacentres and clouds, with builds, secrets and Launches on their side. A Repository can move here one at a time. The site agent only calls out, so no port is opened and no tunnel is needed.
+The control plane is hosted, or self-hosted, and the customer’s Runners run in their own datacenters and clouds, with builds, secrets and Launches on their side. A Repository can move here one at a time. The site agent only calls out, so no port is opened and no tunnel is needed.
 
 **Depends on:** The site agent.
 
@@ -314,7 +314,7 @@ Launchway and everything it launches in a single public cloud account, using tha
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Site is a named place where you run things, such as a datacentre, a cloud account or an office network; its Runners, secrets and Launch targets belong to it, and any of the five ways to run can use it. Seeing the places as Sites makes it plain what lives where, and lets a move between ways to run be a move of a Site’s connection, not a rebuild.
+A Site is a named place where you run things, such as a datacenter, a cloud account or an office network; its Runners, secrets and Launch targets belong to it, and any of the five ways to run can use it. Seeing the places as Sites makes it plain what lives where, and lets a move between ways to run be a move of a Site’s connection, not a rebuild.
 
 **Depends on:** The site agent.
 

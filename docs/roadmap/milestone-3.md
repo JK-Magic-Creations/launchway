@@ -717,7 +717,7 @@ A built-in toggle service that applications and agents read through the OpenFeat
 
 [Area page](platform-services.md)
 
-#### Application configuration and OpenFeature toggles {#application-configuration-and-openfeature-toggles}
+#### Application configuration and OpenFeature toggles {#application-configuration-and-toggles}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
