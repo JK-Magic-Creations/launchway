@@ -15,6 +15,8 @@ func TestErrorKindsMapToExitCodes(t *testing.T) {
 		ErrUnknownRevision:  2,
 		ErrBusy:             2,
 		ErrUnsafeRole:       2,
+		ErrInvalidInput:     2,
+		ErrUnavailable:      2,
 		ErrNotSupported:     3,
 	}
 	if len(want) != len(ErrorKinds()) {

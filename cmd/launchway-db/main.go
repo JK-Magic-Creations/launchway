@@ -12,9 +12,9 @@
 //	    [--result db-result.json] [--sql db-preview.sql] [--outputs] [--pass-env NAME]...
 //
 // Exit codes: 0 done; 1 the engine failed; 2 refused before touching anything
-// (bad input, an unsafe role, a database that is busy, an unknown revision);
-// 3 the verb is not supported. A refusal for bad input has the error kind
-// "failed" in the result and exit code 2.
+// (bad input, an unsafe role, a database that is busy or cannot be reached, an
+// unknown revision); 3 the verb is not supported. The exit code is always the
+// one the result's error kind maps to (dbadapter.ErrorKind.ExitCode).
 //
 // The database address is read from the variable named by --url-from, which
 // is then removed from the helper's own environment, and is given to the
@@ -36,6 +36,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -67,6 +68,8 @@ type options struct {
 // replace it to make the helper panic.
 var beforeExecute = func() {}
 
+var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
 const refusedBadInput = dbadapter.ExitRefused
 
 // run is main, with its streams: it returns the exit code.
@@ -84,6 +87,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	if !ok {
 		return refusedBadInput
 	}
+	wantResult := o.resultPath
+	o.resultPath = "" // nothing is written to it until the path has been checked
 
 	// What the result needs to be scrubbed is known once the address is read;
 	// until then nothing secret is in hand.
@@ -102,8 +107,9 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	}
 	res := dbadapter.Result{Format: dbadapter.Format, Verb: verb}
 	var cwd string
-	emit := func(r dbadapter.Result, exit int) int {
+	emit := func(r dbadapter.Result) int {
 		r = finishResult(r)
+		exit := r.ExitCode()
 		if r.Format == "" {
 			r.Format = dbadapter.Format
 		}
@@ -136,43 +142,56 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return exit
 	}
 	refuse := func(msg string) int {
-		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: msg}
-		return emit(res, refusedBadInput)
+		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrInvalidInput, Message: msg}
+		return emit(res)
 	}
 	// A result is written on every path, a panic included.
 	defer func() {
 		if rec := recover(); rec != nil {
 			res.OK = false
 			res.Error = &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: "internal error in launchway-db: " + dbadapter.Scrub(fmt.Sprint(rec))}
-			code = emit(res, dbadapter.ExitEngineFailed)
+			code = emit(res)
 		}
 	}()
 
-	if !verb.Valid() {
-		return refuse(fmt.Sprintf("unknown verb %q", args[0]))
-	}
+	// The output paths are checked before anything is written. A result goes to
+	// --result only once that path itself has passed; a refused --sql does not
+	// stop a valid --result from carrying the refusal.
 	var err error
 	if cwd, err = os.Getwd(); err != nil {
 		return refuse("cannot read the working directory")
 	}
-	for _, p := range []*string{&o.resultPath, &o.sqlPath} {
-		if *p == "" {
-			continue
+	var pathProblem error
+	if wantResult != "" {
+		if abs, perr := safeOutputPath(cwd, wantResult); perr != nil {
+			pathProblem = perr
+		} else {
+			o.resultPath = abs
 		}
-		abs, perr := safeOutputPath(cwd, *p)
-		if perr != nil {
-			o.resultPath = "" // never write a result to a path that was refused
-			return refuse(perr.Error())
+	}
+	if o.sqlPath != "" {
+		if abs, perr := safeOutputPath(cwd, o.sqlPath); perr != nil {
+			if pathProblem == nil {
+				pathProblem = perr
+			}
+			o.sqlPath = ""
+		} else {
+			o.sqlPath = abs
 		}
-		*p = abs
+	}
+	if pathProblem != nil {
+		return refuse(pathProblem.Error())
+	}
+	if !verb.Valid() {
+		return refuse(fmt.Sprintf("unknown verb %q", args[0]))
 	}
 	if o.engine != "alembic" {
 		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: "only the alembic engine is supported"}
-		return emit(res, dbadapter.ExitNotSupported)
+		return emit(res)
 	}
 	if verb == dbadapter.VerbRevert || verb == dbadapter.VerbMark {
 		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: string(verb) + " is not supported in this release"}
-		return emit(res, dbadapter.ExitNotSupported)
+		return emit(res)
 	}
 	if o.dir == "" {
 		return refuse("--dir is required")
@@ -187,8 +206,11 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	if !alembic.ValidTarget(o.target) {
 		return refuse("--target must be heads or a revision id")
 	}
-	if o.urlFrom == "" || o.urlTo == "" {
-		return refuse("--url-from and --url-to must name variables")
+	if !envName.MatchString(o.urlTo) {
+		return refuse("--url-to must be an upper-case variable name (A-Z, 0-9, _)")
+	}
+	if o.urlFrom == "" || strings.ContainsAny(o.urlFrom, "=\x00") {
+		return refuse("--url-from must name a variable")
 	}
 	url := os.Getenv(o.urlFrom)
 	// The address leaves the helper's own environment now: nothing the helper
@@ -219,7 +241,7 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	if res.Format == "" {
 		res.Format = dbadapter.Format
 	}
-	return emit(res, res.ExitCode())
+	return emit(res)
 }
 
 // parseFlags reads the flags that follow the verb. It prints its own usage
@@ -320,7 +342,7 @@ func apply(ctx context.Context, r *alembic.Runner, o options, url string) dbadap
 		if errors.As(err, &pe) {
 			res.Error = &dbadapter.Error{Kind: pe.Kind, Message: pe.Message}
 		} else {
-			res.Error = &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: "could not open the database session"}
+			res.Error = &dbadapter.Error{Kind: dbadapter.ErrUnavailable, Message: "could not open the database session"}
 		}
 		return res
 	}

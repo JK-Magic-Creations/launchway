@@ -308,6 +308,9 @@ func TestErrorsNeverHoldTheAddressPasswordHostOrUser(t *testing.T) {
 			t.Errorf("%s: opened", name)
 			continue
 		}
+		if k := kindOf(t, err); k != dbadapter.ErrUnavailable {
+			t.Errorf("%s: kind %s, want unavailable (nothing was touched)", name, k)
+		}
 		msg := err.Error()
 		u, _ := url.Parse(raw)
 		pw, _ := u.User.Password()
@@ -357,6 +360,9 @@ func TestNormalise(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), fix) || strings.Contains(err.Error(), "longsecretpw") || strings.Contains(err.Error(), "db.example") {
 			t.Errorf("%q: %v", in, err)
 		}
+	}
+	if _, err := Open(context.Background(), Options{URL: "postgresql://u:longsecretpw@db.example/d?bogus=1"}); err == nil || kindOf(t, err) != dbadapter.ErrInvalidInput {
+		t.Errorf("a refused address is invalid_input: %v", err)
 	}
 	for _, bad := range []string{"mysql://u:longsecretpw@h/d", "sqlite:///x.db", "nonsense", ""} {
 		if _, err := Normalise(bad); err == nil || strings.Contains(err.Error(), "longsecretpw") {

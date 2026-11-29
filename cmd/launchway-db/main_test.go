@@ -587,3 +587,62 @@ func TestPassEnvCannotLetSecretsThrough(t *testing.T) {
 		t.Errorf("what is allowed is missing:\n%s", env)
 	}
 }
+
+func TestExitCodeAlwaysMatchesTheKindInTheResult(t *testing.T) {
+	w := newWorld(t, "linear")
+	for name, extra := range map[string][]string{
+		"bad target":  {"--target", "--sql"},
+		"missing dir": {"--dir", "nope"},
+		"bad url-to":  {"--url-to", "lower_case"},
+	} {
+		o := w.run("apply", extra...)
+		r := w.result()
+		if r.Error == nil || r.Error.Kind != dbadapter.ErrInvalidInput || o.code != 2 || r.ExitCode() != o.code {
+			t.Errorf("%s: exit %d, result %+v", name, o.code, r.Error)
+		}
+	}
+	// the database cannot be reached: nothing was touched, exit 2, kind unavailable
+	u := *w.base
+	u.Host = "127.0.0.1:1"
+	u.User = url.UserPassword(w.role, w.password)
+	u.Path = "/" + w.db
+	w.url = u.String()
+	o := w.run("apply")
+	r := w.result()
+	if o.code != 2 || r.Error == nil || r.Error.Kind != dbadapter.ErrUnavailable || r.ExitCode() != 2 {
+		t.Errorf("unreachable: exit %d, %+v", o.code, r.Error)
+	}
+	if c := w.calls(); c != "" {
+		t.Errorf("alembic ran: %q", c)
+	}
+}
+
+func TestOutputPathsAreCheckedBeforeAnythingIsWritten(t *testing.T) {
+	w := newWorld(t, "linear")
+	// a refused --sql does not clear a valid --result: the refusal is reported in it
+	o := w.run("apply", "--sql", "../elsewhere.sql")
+	if o.code != 2 {
+		t.Fatalf("%+v", o)
+	}
+	if r := w.result(); r.Error == nil || !strings.Contains(r.Error.Message, "outside") {
+		t.Errorf("the result does not carry the refusal: %+v", r)
+	}
+	// an unknown verb with an unacceptable --result path writes nothing anywhere
+	outside := filepath.Join(filepath.Dir(w.work), "must-not-exist-"+rnd()+".json")
+	os.Remove(filepath.Join(w.work, "db-result.json"))
+	o = w.run("explode", "--result", outside)
+	if o.code != 2 {
+		t.Fatalf("%+v", o)
+	}
+	if _, err := os.Stat(outside); err == nil {
+		t.Error("a result was written to a path that was never checked")
+	}
+	if _, err := os.Stat(filepath.Join(w.work, "db-result.json")); err == nil {
+		t.Error("a result was written for a refused path")
+	}
+	// an unknown verb with good paths still carries its refusal
+	o = w.run("explode")
+	if o.code != 2 {
+		t.Fatalf("%+v", o)
+	}
+}

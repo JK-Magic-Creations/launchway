@@ -180,11 +180,11 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}
 	norm, err := Normalise(opts.URL)
 	if err != nil {
-		return fail(dbadapter.ErrFailed, err.Error())
+		return fail(dbadapter.ErrInvalidInput, err.Error())
 	}
 	cfg, err := pgx.ParseConfig(norm)
 	if err != nil {
-		return fail(dbadapter.ErrFailed, "the database address cannot be parsed")
+		return fail(dbadapter.ErrInvalidInput, "the database address cannot be parsed")
 	}
 	cfg.ConnectTimeout = ConnectTimeout
 	cfg.DialFunc = (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 15 * time.Second}).DialContext
@@ -199,7 +199,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
-		return fail(dbadapter.ErrFailed, "could not connect to the database: "+errText(err))
+		return fail(dbadapter.ErrUnavailable, "could not connect to the database: "+errText(err))
 	}
 	s := &Session{conn: conn, clean: clean}
 	ok := false
@@ -300,7 +300,7 @@ func (s *Session) check(ctx context.Context) *Error {
        exists (select 1 from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
                where d.datname = current_database() and a.grantee = 0 and a.privilege_type = 'CONNECT')`,
 		nil, &sessionUser, &currentUser, &version, &publicConnect); err != nil {
-		return s.fail(dbadapter.ErrFailed, "could not read the session's role: "+errText(err))
+		return s.fail(dbadapter.ErrUnavailable, "could not read the session's role: "+errText(err))
 	}
 	if sessionUser != currentUser {
 		return s.fail(dbadapter.ErrUnsafeRole, "the session acts as a different role than it logged in as (options=--role=…, or ALTER ROLE … SET role); the login role would be checked, not the acting one, and the session can switch back; connect as the migration role itself")
@@ -317,7 +317,7 @@ select r.rolsuper,
        r.rolcreaterole, r.rolcreatedb
 from pg_roles r where r.rolname = $1`, []any{name}, &r.super, &r.memberOfSuper, &r.memberOfFileProgram, &r.createRole, &r.createDB)
 		if err != nil {
-			return s.fail(dbadapter.ErrFailed, "could not read the role's privileges: "+errText(err))
+			return s.fail(dbadapter.ErrUnavailable, "could not read the role's privileges: "+errText(err))
 		}
 		refuse, _ := assess(r, version)
 		if refuse != "" {
@@ -337,7 +337,7 @@ from pg_roles r where r.rolname = $1`, []any{name}, &r.super, &r.memberOfSuper, 
 	}
 	var lockTO, stmtTO string
 	if err := s.query(ctx, `select current_setting('lock_timeout'), current_setting('statement_timeout')`, nil, &lockTO, &stmtTO); err != nil {
-		return s.fail(dbadapter.ErrFailed, "could not read the timeouts: "+errText(err))
+		return s.fail(dbadapter.ErrUnavailable, "could not read the timeouts: "+errText(err))
 	}
 	for _, t := range []struct{ name, val string }{{"lock_timeout", lockTO}, {"statement_timeout", stmtTO}} {
 		if zero(t.val) {
@@ -367,14 +367,14 @@ func zero(v string) bool {
 func (s *Session) lock(ctx context.Context, wait, poll time.Duration) *Error {
 	var key int64
 	if err := s.query(ctx, `select hashtext('launchway-db:' || current_database())::bigint`, nil, &key); err != nil {
-		return s.fail(dbadapter.ErrFailed, "could not compute the lock key: "+errText(err))
+		return s.fail(dbadapter.ErrUnavailable, "could not compute the lock key: "+errText(err))
 	}
 	s.lockKey = key
 	deadline := time.Now().Add(wait)
 	for {
 		var got bool
 		if err := s.query(ctx, `select pg_try_advisory_lock($1)`, []any{key}, &got); err != nil {
-			return s.fail(dbadapter.ErrFailed, "could not take the lock: "+errText(err))
+			return s.fail(dbadapter.ErrUnavailable, "could not take the lock: "+errText(err))
 		}
 		if got {
 			return nil
@@ -385,7 +385,7 @@ func (s *Session) lock(ctx context.Context, wait, poll time.Duration) *Error {
 		sleep := poll + time.Duration(rand.Int64N(int64(poll)/2+1))
 		select {
 		case <-ctx.Done():
-			return s.fail(dbadapter.ErrFailed, "stopped while waiting for the lock")
+			return s.fail(dbadapter.ErrUnavailable, "stopped while waiting for the lock")
 		case <-time.After(sleep):
 		}
 	}

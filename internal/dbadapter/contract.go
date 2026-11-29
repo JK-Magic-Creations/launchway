@@ -55,11 +55,13 @@ const (
 	ErrNotSupported     ErrorKind = "not_supported"     // the verb or the feature is not supported
 	ErrBusy             ErrorKind = "busy"              // the database lock was not obtained in time
 	ErrUnsafeRole       ErrorKind = "unsafe_role"       // the database role has more power than a migration may use
+	ErrInvalidInput     ErrorKind = "invalid_input"     // the helper's input is wrong (a flag, a path, the address); nothing was touched
+	ErrUnavailable      ErrorKind = "unavailable"       // the database could not be reached or read before anything was changed
 )
 
 // ErrorKinds lists every kind.
 func ErrorKinds() []ErrorKind {
-	return []ErrorKind{ErrLockTimeout, ErrChecksumMismatch, ErrMultipleHeads, ErrUnknownRevision, ErrFailed, ErrNotSupported, ErrBusy, ErrUnsafeRole}
+	return []ErrorKind{ErrLockTimeout, ErrChecksumMismatch, ErrMultipleHeads, ErrUnknownRevision, ErrFailed, ErrNotSupported, ErrBusy, ErrUnsafeRole, ErrInvalidInput, ErrUnavailable}
 }
 
 // Valid reports whether k is one of the known kinds.
@@ -84,7 +86,7 @@ const (
 // engine failure, the one code that never claims the database was untouched.
 func (k ErrorKind) ExitCode() int {
 	switch k {
-	case ErrChecksumMismatch, ErrMultipleHeads, ErrUnknownRevision, ErrBusy, ErrUnsafeRole:
+	case ErrChecksumMismatch, ErrMultipleHeads, ErrUnknownRevision, ErrBusy, ErrUnsafeRole, ErrInvalidInput, ErrUnavailable:
 		return ExitRefused
 	case ErrNotSupported:
 		return ExitNotSupported
