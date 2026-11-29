@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,12 +35,14 @@ func Checksum(content []byte) string {
 // relative to dir with forward slashes, which is what goes into a result so
 // that no machine path does.
 func ResolveFile(dir, path string) (rel, checksum string, err error) {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", "", errors.New("the project directory cannot be made absolute")
+	}
+	dir = absDir
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", "", fmt.Errorf("directory: %w", err)
-	}
-	if root, err = filepath.Abs(root); err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("project directory: %w", reason(err))
 	}
 	p := path
 	if !filepath.IsAbs(p) {
@@ -47,20 +50,24 @@ func ResolveFile(dir, path string) (rel, checksum string, err error) {
 	}
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return "", "", fmt.Errorf("revision file %q: %w", filepath.Base(path), err)
+		return "", "", fmt.Errorf("revision file %q: %w", filepath.Base(path), reason(err))
 	}
 	rel, err = filepath.Rel(root, real)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return "", "", fmt.Errorf("revision file %q is outside the project directory", filepath.Base(path))
 	}
+	// Look before opening: opening a FIFO blocks until someone writes to it.
+	if st, lerr := os.Lstat(real); lerr != nil || !st.Mode().IsRegular() {
+		return "", "", fmt.Errorf("revision file %q is not a regular file", filepath.Base(path))
+	}
 	f, err := os.Open(real)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("revision file %q: %w", filepath.Base(path), reason(err))
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return "", "", err
+		return "", "", reason(err)
 	}
 	if !st.Mode().IsRegular() {
 		return "", "", fmt.Errorf("revision file %q is not a regular file", filepath.Base(path))
@@ -98,4 +105,14 @@ func Changes(dir string, revs []Revision) ([]dbadapter.Change, error) {
 		out = append(out, dbadapter.Change{ID: r.ID, Parents: parents, Checksum: sum, File: rel})
 	}
 	return out, nil
+}
+
+// reason is the part of a file system error that names what went wrong
+// ("no such file or directory") without the path, which is a machine path.
+func reason(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return errors.New("cannot be read")
 }

@@ -120,6 +120,30 @@ type ApplyOptions struct {
 	Backoff func(n int) time.Duration
 	// Sleep waits for d or until ctx ends. It is a field so tests need not wait.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// RetryBudget is the longest the whole retrying may take, from the first
+	// failed try; DefaultRetryBudget when zero. Retries bounds the count, this
+	// bounds the time.
+	RetryBudget time.Duration
+	// Now is the clock; time.Now when nil. A field so tests need not wait.
+	Now func() time.Time
+}
+
+// DefaultRetryBudget is the longest retrying on a lock timeout goes on.
+const DefaultRetryBudget = 15 * time.Minute
+
+// DefaultRereadTimeout is how long the re-read of "current" after a failure
+// may take. It is its own short limit: the step may already be cancelled.
+const DefaultRereadTimeout = 30 * time.Second
+
+// ValidTarget says whether target is something Apply accepts: "heads", "head"
+// or a revision id in the form Alembic prints. It is checked before anything
+// else, because a target such as "--sql" or "+1" would be handed to Alembic as
+// an option or a relative step.
+func ValidTarget(target string) bool {
+	if target == "heads" || target == "head" {
+		return true
+	}
+	return validID(target)
 }
 
 // DefaultBackoff doubles from 5 seconds up to 2 minutes, with up to a quarter
@@ -206,6 +230,10 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 	finish := func(res dbadapter.Result) dbadapter.Result {
 		return dbadapter.MapText(res, func(s string) string { return r.CleanText(s, false) })
 	}
+	if !ValidTarget(res.Target) {
+		res.Target = ""
+		return finish(fail(res, dbadapter.ErrUnknownRevision, "the target is not heads or a revision id"))
+	}
 
 	cur, err := r.Current(ctx)
 	if err != nil {
@@ -238,7 +266,10 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 		e := asError(err)
 		return finish(fail(res, e.Kind, e.Message))
 	}
-	pending := pendingChanges(hist, IDs(cur))
+	if want[0] == res.Target && !contains(IDs(hist), res.Target) {
+		return finish(fail(res, dbadapter.ErrUnknownRevision, fmt.Sprintf("the target %q is not a revision of these change files (a full revision id is needed)", res.Target)))
+	}
+	pending := pendingChanges(hist, IDs(cur), res.Target)
 	if equalSets(res.RevisionBefore, want) {
 		res.OK = true
 		res.EngineMessages = []string{"no change: the database is at the target"}
@@ -267,6 +298,15 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 	if wait == nil {
 		wait = sleep
 	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	budget := opts.RetryBudget
+	if budget <= 0 {
+		budget = DefaultRetryBudget
+	}
+	var firstFailure time.Time
 	for try := 0; ; try++ {
 		out, rerr := r.Run(ctx, "upgrade", res.Target)
 		if rerr == nil && out.ExitCode == 0 {
@@ -274,9 +314,18 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 			break
 		}
 		res.EngineMessages = tail(r.CleanText(out.Stderr, out.StderrTruncated), dbadapter.MaxEngineMessages)
-		after, cerr := r.Current(context.WithoutCancel(ctx))
+		if firstFailure.IsZero() {
+			firstFailure = now()
+		}
+		// The step may have been cancelled: the re-read has its own short limit.
+		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), orDuration(r.RereadTimeout, DefaultRereadTimeout))
+		after, cerr := r.Current(rctx)
+		rcancel()
 		if cerr == nil {
 			res.RevisionAfter = IDs(after)
+		} else {
+			res.RevisionAfter, res.RevisionAfterUnknown = nil, true
+			res.EngineMessages = append(res.EngineMessages, "the revision after the failure could not be read; revision_after is unknown")
 		}
 		if rerr != nil {
 			return finish(fail(res, dbadapter.ErrFailed, rerr.Error()))
@@ -289,7 +338,7 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 		}
 		// A lock timeout. Retry only if nothing was changed: the DDL is
 		// transactional, so the try rolled back, and the database is where it was.
-		if !opts.Transactional || !safeToRetry(out) || cerr != nil || !equalSets(res.RevisionAfter, res.RevisionBefore) || try >= opts.Retries {
+		if !opts.Transactional || !safeToRetry(out) || cerr != nil || !equalSets(res.RevisionAfter, res.RevisionBefore) || try >= opts.Retries || now().Sub(firstFailure) >= budget {
 			msg := "alembic upgrade hit a lock timeout"
 			if try > 0 {
 				msg += fmt.Sprintf(" and gave up after %d retries", try)
@@ -305,6 +354,7 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 	after, err := r.Current(ctx)
 	if err != nil {
 		e := asError(err)
+		res.RevisionAfter, res.RevisionAfterUnknown = nil, true
 		return finish(fail(res, e.Kind, "alembic upgrade finished but the check failed: "+e.Message))
 	}
 	res.RevisionAfter = IDs(after)
@@ -395,8 +445,9 @@ func (r *Runner) preview(ctx context.Context, res *dbadapter.Result, cur []Revis
 }
 
 // pendingChanges returns the revisions that are not the current ones or
-// anything they come after, in the order of hist.
-func pendingChanges(hist []Revision, current []string) []Revision {
+// anything they come after, and that the target comes after or is, in the
+// order of hist.
+func pendingChanges(hist []Revision, current []string, target string) []Revision {
 	parents := map[string][]string{}
 	for _, r := range hist {
 		parents[r.ID] = append(append([]string{}, r.Parents...), r.Dependencies...)
@@ -412,13 +463,38 @@ func pendingChanges(hist []Revision, current []string) []Revision {
 		applied[id] = true
 		stack = append(stack, parents[id]...)
 	}
+	// up to the target: a revision is in scope when the target comes after it
+	inScope := func(string) bool { return true }
+	if target != "heads" && target != "head" {
+		reach := map[string]bool{}
+		stack := []string{target}
+		for len(stack) > 0 {
+			id := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if reach[id] {
+				continue
+			}
+			reach[id] = true
+			stack = append(stack, parents[id]...)
+		}
+		inScope = func(id string) bool { return reach[id] }
+	}
 	var out []Revision
 	for _, r := range hist {
-		if !applied[r.ID] {
+		if !applied[r.ID] && inScope(r.ID) {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func equalSets(a, b []string) bool {

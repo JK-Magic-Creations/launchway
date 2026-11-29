@@ -126,12 +126,15 @@ type Result struct {
 	Describe       *Describe `json:"describe,omitempty"`
 	RevisionBefore []string  `json:"revision_before"`
 	RevisionAfter  []string  `json:"revision_after"`
-	Target         string    `json:"target,omitempty"`
-	Changes        []Change  `json:"changes"`
-	SQLFile        string    `json:"sql_file,omitempty"`
-	SQLSHA256      string    `json:"sql_sha256,omitempty"`
-	EngineMessages []string  `json:"engine_messages"`
-	Error          *Error    `json:"error,omitempty"`
+	// RevisionAfterUnknown is true when the database's revision could not be
+	// read after a failure; revision_after is then empty and says nothing.
+	RevisionAfterUnknown bool     `json:"revision_after_unknown,omitempty"`
+	Target               string   `json:"target,omitempty"`
+	Changes              []Change `json:"changes"`
+	SQLFile              string   `json:"sql_file,omitempty"`
+	SQLSHA256            string   `json:"sql_sha256,omitempty"`
+	EngineMessages       []string `json:"engine_messages"`
+	Error                *Error   `json:"error,omitempty"`
 	// PreviewError says why no preview SQL was produced, when the apply went on
 	// without one. Its kind is usually not_supported.
 	PreviewError *Error `json:"preview_error,omitempty"`

@@ -624,3 +624,131 @@ func TestFinalErrorLineIgnoresSQLAlchemyTrailers(t *testing.T) {
 		t.Error("empty")
 	}
 }
+
+func TestTargetIsValidatedBeforeAnythingRuns(t *testing.T) {
+	for _, target := range []string{"--sql", "-x", "+1", "heads@head", "2b3c", "base", "a b", "3c4d5e6f7081; rm", "head:heads"} {
+		f := newFake(t, "linear")
+		res := f.r.Apply(context.Background(), ApplyOptions{Target: target, Transactional: true})
+		if res.OK || res.Error == nil || res.ExitCode() != dbadapter.ExitRefused {
+			t.Errorf("target %q: %+v", target, res)
+		}
+		if f.called("upgrade") != 0 {
+			t.Errorf("target %q: upgrade ran: %q", target, f.calls())
+		}
+	}
+	// a well-formed id the files do not have: refused after the history is read, still before any upgrade
+	f := newFake(t, "linear")
+	res := f.r.Apply(context.Background(), ApplyOptions{Target: "abcdef012345", Transactional: true})
+	if res.OK || res.Error.Kind != dbadapter.ErrUnknownRevision || f.called("upgrade") != 0 {
+		t.Errorf("%+v %q", res, f.calls())
+	}
+}
+
+func TestAnExplicitTargetAppliesAndReportsOnlyChangesUpToIt(t *testing.T) {
+	f := newFake(t, "linear")
+	f.recorded("current.out.2", "linear-current-mid.stdout") // after the upgrade the database is at b
+	res := f.r.Apply(context.Background(), ApplyOptions{Target: b, Transactional: true})
+	if !res.OK || res.Target != b {
+		t.Fatalf("%+v", res)
+	}
+	if len(res.Changes) != 2 || res.Changes[0].ID != a || res.Changes[1].ID != b {
+		t.Errorf("changes beyond the target were claimed: %+v", res.Changes)
+	}
+	if got := f.calls(); !strings.Contains(strings.Join(got, "|"), "upgrade "+b) {
+		t.Errorf("calls %q", got)
+	}
+}
+
+func TestRevisionAfterIsUnknownWhenItCannotBeRead(t *testing.T) {
+	f := newFake(t, "linear")
+	f.put("upgrade.err", "boom\n")
+	f.put("upgrade.exit", "1")
+	f.put("current.sh.2", "echo 'cannot connect' >&2; exit 1\n")
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true})
+	if res.OK || !res.RevisionAfterUnknown || len(res.RevisionAfter) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if !strings.Contains(strings.Join(res.EngineMessages, "\n"), "unknown") {
+		t.Errorf("messages: %v", res.EngineMessages)
+	}
+	if out := mustMarshal(t, res); !strings.Contains(out, `"revision_after_unknown": true`) {
+		t.Errorf("not in the result:\n%s", out)
+	}
+}
+
+func TestTheReReadAfterACancelHasItsOwnShortLimit(t *testing.T) {
+	f := newFake(t, "linear")
+	f.put("upgrade.sh", `
+trap 'exit 143' TERM
+echo started > "$FAKE_DIR/started"
+sleep 30 &
+wait
+`)
+	f.put("current.sh.2", "sleep 30\n") // the re-read hangs
+	f.r.RereadTimeout = 400 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan dbadapter.Result, 1)
+	go func() { done <- f.r.Apply(ctx, ApplyOptions{Transactional: true}) }()
+	for i := 0; i < 500; i++ {
+		if _, err := os.Stat(filepath.Join(f.dir, "started")); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case res := <-done:
+		if res.OK || !res.RevisionAfterUnknown {
+			t.Errorf("%+v", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the re-read after a cancel was not bounded")
+	}
+}
+
+func TestRetryTimeBudget(t *testing.T) {
+	f := newFake(t, "linear")
+	lockFailures(f, 10)
+	clock := time.Now()
+	var slept []time.Duration
+	res := f.r.Apply(context.Background(), ApplyOptions{
+		Transactional: true, Retries: 50, RetryBudget: 10 * time.Minute,
+		Now: func() time.Time { return clock },
+		Sleep: func(_ context.Context, d time.Duration) error {
+			slept = append(slept, d)
+			clock = clock.Add(4 * time.Minute)
+			return nil
+		},
+	})
+	if res.OK || res.Error.Kind != dbadapter.ErrLockTimeout {
+		t.Fatalf("%+v", res)
+	}
+	if n := f.called("upgrade heads"); n != 4 { // fails at 0, 4, 8 minutes, and a fourth at 12 gives up
+		t.Errorf("upgrades %d, waits %v", n, slept)
+	}
+}
+
+func TestStderrMemoryIsBounded(t *testing.T) {
+	f := newFake(t, "linear")
+	f.put("upgrade.sh", `
+z=$(head -c 3000 /dev/zero | tr "\\0" z)
+yes "INFO  [alembic.runtime.migration] Running upgrade a -> b, $z" | head -n 12000 >&2
+echo 'noise that is not an upgrade line' >&2
+`)
+	f.r.StderrCap = 4096
+	out, err := f.r.Run(context.Background(), "upgrade", "heads")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Stderr) > 4096 {
+		t.Errorf("stderr %d", len(out.Stderr))
+	}
+	if len(out.LineTimes) > maxStampedLines {
+		t.Errorf("%d timed lines", len(out.LineTimes))
+	}
+	for _, lt := range out.LineTimes {
+		if len(lt.Line) > maxLineKept+3 || !strings.Contains(lt.Line, "Running upgrade") {
+			t.Fatalf("a kept line: %d bytes %q", len(lt.Line), lt.Line[:40])
+		}
+	}
+}

@@ -126,3 +126,26 @@ func TestResolveFileStaysInsideTheDirectory(t *testing.T) {
 		t.Error("a revision without a path was accepted")
 	}
 }
+
+func TestResolveFileErrorsHaveNoMachinePathAndARelativeDirWorks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ok.py"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := ResolveFile(dir, "missing.py")
+	if err == nil || strings.Contains(err.Error(), dir) || strings.Contains(err.Error(), os.TempDir()) {
+		t.Fatalf("the error has a machine path: %v", err)
+	}
+	_, _, err = ResolveFile(filepath.Join(dir, "no-such-dir"), "ok.py")
+	if err == nil || strings.Contains(err.Error(), dir) {
+		t.Fatalf("the error has a machine path: %v", err)
+	}
+	wd, _ := os.Getwd()
+	rel, err := filepath.Rel(wd, dir)
+	if err != nil {
+		t.Skip("no relative path to the temp dir")
+	}
+	if got, _, err := ResolveFile(rel, "ok.py"); err != nil || got != "ok.py" {
+		t.Fatalf("relative directory: %q %v", got, err)
+	}
+}

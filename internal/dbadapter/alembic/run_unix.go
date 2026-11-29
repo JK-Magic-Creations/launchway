@@ -4,6 +4,7 @@ package alembic
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"syscall"
 	"time"
@@ -23,11 +24,19 @@ func runGroup(ctx context.Context, cmd *exec.Cmd, grace time.Duration) error {
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
+		// The command is over. Anything it left running in its group (a
+		// background process, a connection holder) is killed now; one that
+		// started its own session with setsid is out of reach.
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		if errors.Is(err, exec.ErrWaitDelay) {
+			err = nil // a grandchild held the pipes open; the command itself succeeded
+		}
 		return err
 	case <-ctx.Done():
 		_ = syscall.Kill(-pgid, syscall.SIGTERM)
 		select {
 		case err := <-done:
+			_ = syscall.Kill(-pgid, syscall.SIGKILL) // whatever else is left in the group
 			if err == nil {
 				err = ctx.Err()
 			}

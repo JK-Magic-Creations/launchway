@@ -56,6 +56,7 @@ type Runner struct {
 	StdoutCap      int           // bytes kept of standard output; the rest is discarded and Truncated is set
 	StderrCap      int
 	Grace          time.Duration // SIGTERM to SIGKILL
+	RereadTimeout  time.Duration // the re-read of "current" after a failure; DefaultRereadTimeout when zero
 
 	// Secrets lists text to hide in everything read from the child, besides
 	// the address and the parts of it that are credentials.
