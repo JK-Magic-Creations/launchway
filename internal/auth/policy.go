@@ -312,20 +312,23 @@ func (p *Policy) NamedOn(user string, groups []string, project string) bool {
 	}
 	for i := range p.bindings {
 		b := &p.bindings[i]
-		if b.Role > NoRole && len(b.Projects) > 0 && !onlyWildcards(b.Projects) && b.applies(user, groups) && b.covers(project) {
+		if b.Role > NoRole && len(b.Projects) > 0 && b.applies(user, groups) && b.coversNamed(project) {
 			return true
 		}
 	}
 	return false
 }
 
-// onlyWildcards reports whether every pattern is nothing but wildcards and slashes ("*", "*/*", "**"): such a binding covers every
-// Repository, whatever it is spelled like. (A pattern like "a*" that happens to match everything cannot be told in general.)
-func onlyWildcards(patterns []string) bool {
-	for _, p := range patterns {
-		if strings.Trim(p, "*/") != "" {
-			return false
+// coversNamed is covers for the patterns that name something: a pattern made only of wildcards says "everything", which names no
+// membership, so a binding like ["pay-*", "*"] names only what "pay-*" matches.
+func (b *Binding) coversNamed(project string) bool {
+	for _, p := range b.Projects {
+		if strings.Trim(p, "*/") == "" {
+			continue
+		}
+		if ok, _ := path.Match(p, project); ok {
+			return true
 		}
 	}
-	return true
+	return false
 }
