@@ -72,7 +72,7 @@ failure needs. A step whose policies pass, and a Flight no policy governs, run e
 | `sbom: { min_components }` | before deploying | one of those steps made an SBOM of at least `min_components` (default 1) |
 | `deployed_images: { digest, built_by_run, signed, scanned }` | before deploying | every image the deployment writes is pinned by digest, was built by an image step before it in this Flight (its digest or a platform's), was signed, and was scanned without its scan failing it. A deployment that writes no image reference fails the rule |
 | `approvals: { min }` | before deploying | at least `min` people (default 1) other than the person who started the Flight approved an approval step before it |
-| `refs: { branches, tags }` | before deploying | the Flight is of a branch or tag matching the patterns (a pull-request or draft run is of neither) |
+| `refs: { branches, tags, events }` | before deploying | the Flight is of a branch or tag matching the patterns (a pull-request or draft run is of neither), and was started by one of the events, if listed |
 | `image_push: { scan, sign, sbom, provenance, registries }` | before an image push | the step scans with `mode: enforce` and a `fail_on` at least as strict as `scan`, signs (`runner`: with the runner's own key; `any`), makes an SBOM and provenance, and pushes (and writes its cache) only to the listed artifacts (registries). A step that pushes nothing passes |
 
 Evidence is what the Flight's events say: the summaries kept with each step attempt (test totals,
