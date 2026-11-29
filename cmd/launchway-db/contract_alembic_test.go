@@ -760,12 +760,16 @@ func TestContractASecondConcurrentApplyReportsBusy(t *testing.T) {
 func TestContractAnUnsafeRoleIsRefusedBeforeAlembicIsAsked(t *testing.T) {
 	s := newSuite(t)
 	d := s.newDB(t)
-	pw, _ := s.admin.User.Password()
-	// the administrator, as a migration address: a superuser
-	r := d.helper("two", "apply", ctOpts{url: d.urlFor(s.admin.User.Username(), pw)})
+	// a real superuser, with the timeouts set on it, so that only its power is wrong
+	super := "ldbc_super_" + ctRand()
+	d.others = append(d.others, super)
+	d.exec("CREATE ROLE " + ctIdent(super) + " LOGIN SUPERUSER PASSWORD '" + d.password + "'")
+	d.exec("ALTER ROLE " + ctIdent(super) + " SET lock_timeout = '1s'")
+	d.exec("ALTER ROLE " + ctIdent(super) + " SET statement_timeout = '1min'")
+	r := d.helper("two", "apply", ctOpts{url: d.urlFor(super, d.password)})
 	r.mustFail(t, 2, dbadapter.ErrUnsafeRole)
-	if len(r.calls) != 0 || d.tables() != "" {
-		t.Fatalf("a superuser address touched something: calls %v tables %q", r.calls, d.tables())
+	if !strings.HasPrefix(r.result.Error.Message, "the database role is a superuser") || len(r.calls) != 0 || d.tables() != "" {
+		t.Fatalf("a superuser address touched something or was refused for another reason: %q calls %v tables %q", r.result.Error.Message, r.calls, d.tables())
 	}
 
 	// a role with no timeouts of its own
@@ -808,6 +812,13 @@ func TestContractNothingSecretIsLeftBehind(t *testing.T) {
 		if strings.Contains(r.text(), kind) || strings.Contains(string(r.raw), kind) {
 			t.Fatal("a password reached the output")
 		}
+	}
+	// a migration that prints its own address: the program must hide it in the result and in everything it prints
+	d2 := s.newDB(t)
+	r = d2.helper("leaky", "apply", ctOpts{})
+	r.mustSucceed(t)
+	if !strings.Contains(strings.Join(r.result.EngineMessages, "\n"), "connecting with") || !strings.Contains(strings.Join(r.result.EngineMessages, "\n"), "[redacted]") {
+		t.Fatalf("the migration's output did not reach the result, so nothing was tested: %v", r.result.EngineMessages)
 	}
 	// the worst case for the address: a failure inside the migration, with the driver's own text
 	c := d.conn()

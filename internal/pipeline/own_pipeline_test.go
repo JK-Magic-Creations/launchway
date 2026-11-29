@@ -158,7 +158,7 @@ func TestOwnPipelineRunsTheDatabaseContractForReal(t *testing.T) {
 		t.Errorf("test-db-contract runs in %q, which must be a Python image (Alembic is Python)", test.Image)
 	}
 	// An unset switch would make the test skip, and a skip passes.
-	if !strings.Contains(test.Run, "LAUNCHWAY_TEST_ALEMBIC=1") {
+	if !slices.Contains(strings.Split(test.Run, "\n"), "export LAUNCHWAY_TEST_ALEMBIC=1") {
 		t.Error("test-db-contract does not set LAUNCHWAY_TEST_ALEMBIC=1: the contract test would skip and the step would pass")
 	}
 	if !strings.Contains(test.Run, "LAUNCHWAY_TEST_POSTGRES=") || !strings.Contains(test.Run, "--- SKIP") {
