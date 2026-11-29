@@ -233,7 +233,7 @@ steps:
   # Every Go test, no race detector, no -short, as the whole suite ran when it was one step: the same packages and the same
   # per-package limit, in shards that run side by side. scripts/ci/test-shards.txt names the shards and what each runs
   # (the api, engine and storage packages are split by test name, the rest by package); check-shards fails when this list
-  # and that file differ, or when a package or test is in no shard. max_parallel: 3 keeps the shards from taking the shared node (the first of each
+  # and that file differ, or when a package or test is in no shard. max_parallel: 6 keeps the shards from taking the shared node (the first of each
   # group is listed apart from its siblings, so the four api shards do not run together): each pod asks for 2 CPUs and compiles a large package.
   test:
     description: Run every Go test, in shards
@@ -247,7 +247,7 @@ steps:
     needs: check-code
     for_each:
       shard: [api-1, engine-1, rest-1, api-2, storage-1, rest-2, api-3, engine-2, rest-3, api-4, storage-2, forge, spike]
-    max_parallel: 3
+    max_parallel: 6
     run: |
       . scripts/ci/go-env.sh
       sh scripts/ci/test-shard.sh "$LAUNCHWAY_EACH_SHARD"
@@ -256,8 +256,10 @@ steps:
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     # The api package alone ran about 18 minutes on 2 CPUs in one piece and was killed for memory twice as the suite grew;
     # a shard holds a quarter of it. 28 minutes per package (go test's own limit) and 35 for the step leave room for a
-    # loaded node; 8Gi is what the local pipeline-like run (make test-like-ci) uses.
-    resources: { cpu: 2, cpu_limit: 3, memory: 4Gi, memory_limit: 8Gi }
+    # loaded node. Memory is sized from a measured run of each shard in this image: 3Gi is asked for (the cold-cache
+    # peak of the heaviest, rest, was 4.2Gi with the compile's file cache; warm shards peak at 0.1 to 3.3Gi) and 8Gi, the
+    # namespace's ceiling per container, is the limit.
+    resources: { cpu: 2, cpu_limit: 3, memory: 3Gi, memory_limit: 8Gi }
     timeout: 35m
 
   # Security gates that need only the toolchain (docs/security/how-launchway-is-scanned.md): reachable Go
