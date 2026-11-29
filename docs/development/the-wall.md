@@ -178,10 +178,23 @@ token of the server. The server's outbound proxy settings (the egress policy) ar
 webhook traffic; an Organization cannot set its own. The repository cache directory and its lock are keyed by the repository
 ID only, which is safe while IDs are random and globally unique; they should move under the Organization's ID (follow-up).
 
-Upgrade note: migration 89 adds a column and indexes to the repository ledger tables (`repo_refs`, `repo_packs`,
-`repo_generation`, `repo_maintenance`) and to the mirror and import tables. On PostgreSQL each `ALTER TABLE ... ADD COLUMN`
-and `CREATE INDEX` takes a brief exclusive (or, for the index, a write-blocking) lock on that table while it runs, so a push
-that arrives during the step waits for it; run the upgrade at a quiet time on a large installation.
+Upgrade note: migration 89 runs as one transaction. It adds a column and builds indexes on the repository ledger tables
+(`repo_refs`, `repo_packs`, `repo_generation`, `repo_maintenance`) and on the mirror and import tables, and on PostgreSQL the
+exclusive locks it takes on them are held until the last index is built. Fetches wait behind them as well as pushes. On a large
+installation, plan a short maintenance window for the upgrade.
+
+### Follow-ups before a second Organization is allowed
+
+- Outside hosts: `Service.Add` in `internal/forge/hosts/hosts.go` (lines 123 to 157, `POST /api/v1/outside-hosts`) accepts
+  environment variable, file and sealed credential references and webhook-secret references from any Organization, and
+  resolves them. It must get the same rule as import connections (only the default Organization may name one). It is used by
+  `internal/release/outside` too.
+- The guided connection flow (`guide_connection.go`, line 76) cannot be used by a non-default Organization until credentials
+  are kept per Organization.
+- The per-server cache directory and the repository lock are keyed by the repository ID only; they should sit under the
+  Organization's ID.
+- On PostgreSQL, send BEGIN, `set_config`, the statement and COMMIT as one batch, to bring a scoped read from 4 round trips
+  to 1. The transaction is not to be skipped: it is what makes the Organization setting local to the call.
 
 ## Runners {#runners}
 

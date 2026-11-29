@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -406,56 +407,70 @@ func TestTheCommitPointOfAPushHonoursItsContext(t *testing.T) {
 		}
 	}
 
-	// Hold the repository's generation row (PostgreSQL) or the writer (SQLite) from another transaction.
+	// A regression must fail in seconds, not hang to the package timeout: the sequence runs under a watchdog, and the held
+	// transaction is released however it ends.
+	var once sync.Once
+	finished := make(chan struct{})
 	held, release := make(chan struct{}), make(chan struct{})
-	done := make(chan error, 1)
 	go func() {
-		done <- e.StoreEnv().Do(tb.a, true, func(q *store.Q) error {
-			if e.db.pg {
-				var g int64
-				if err := q.QueryRow(`SELECT gen FROM repo_generation WHERE base_id = ? AND repo_id = ? FOR UPDATE`, q.Base(), repo).Scan(&g); err != nil {
-					return err
+		defer close(finished)
+		defer once.Do(func() { close(release) })
+		// Hold the repository's generation row (PostgreSQL) or the writer (SQLite) from another transaction.
+		done := make(chan error, 1)
+		go func() {
+			done <- e.StoreEnv().Do(tb.a, true, func(q *store.Q) error {
+				if e.db.pg {
+					var g int64
+					if err := q.QueryRow(`SELECT gen FROM repo_generation WHERE base_id = ? AND repo_id = ? FOR UPDATE`, q.Base(), repo).Scan(&g); err != nil {
+						return err
+					}
 				}
-			}
-			close(held)
-			<-release
-			return nil
-		})
+				close(held)
+				<-release
+				return nil
+			})
+		}()
+		<-held
+		ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+		start := time.Now()
+		_, err := f.LedgerCommit(ctx, tb.a, repo, move, "", store.LedgerSteps{})
+		cancel()
+		if !errors.Is(err, store.ErrTimedOut) || time.Since(start) > 5*time.Second {
+			t.Errorf("a commit behind a held lock: %v after %v", err, time.Since(start))
+		}
+		once.Do(func() { close(release) })
+		if err := <-done; err != nil {
+			t.Errorf("the transaction that held the lock: %v", err)
+		}
+		unchanged("a commit that timed out")
+
+		// A context that has ended before the commit starts.
+		dead, stop := context.WithCancel(context.Background())
+		stop()
+		if _, err := f.LedgerCommit(dead, tb.a, repo, move, "", store.LedgerSteps{}); !errors.Is(err, store.ErrTimedOut) {
+			t.Errorf("a commit with an ended context: %v", err)
+		}
+		unchanged("a commit with an ended context")
+
+		// A context that ends between the refs and the commit: the transaction is rolled back, the push is not committed.
+		mid, stopMid := context.WithCancel(context.Background())
+		_, err = f.LedgerCommit(mid, tb.a, repo, move, "", store.LedgerSteps{AfterRefs: func() error { stopMid(); return nil }})
+		if err == nil || !errors.Is(err, store.ErrTimedOut) {
+			t.Errorf("a commit whose context ended before it committed: %v", err)
+		}
+		unchanged("a commit whose context ended before it committed")
+
+		// With time to spare it commits.
+		ok, cancel2 := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel2()
+		if gen, err := f.LedgerCommit(ok, tb.a, repo, move, "", store.LedgerSteps{}); err != nil || gen != 2 {
+			t.Errorf("a commit within its bound: %d %v", gen, err)
+		}
 	}()
-	<-held
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-	start := time.Now()
-	_, err := f.LedgerCommit(ctx, tb.a, repo, move, "", store.LedgerSteps{})
-	cancel()
-	if !errors.Is(err, store.ErrTimedOut) || time.Since(start) > 5*time.Second {
-		t.Errorf("a commit behind a held lock: %v after %v", err, time.Since(start))
-	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	unchanged("a commit that timed out")
-
-	// A context that has ended before the commit starts.
-	dead, stop := context.WithCancel(context.Background())
-	stop()
-	if _, err := f.LedgerCommit(dead, tb.a, repo, move, "", store.LedgerSteps{}); !errors.Is(err, store.ErrTimedOut) {
-		t.Errorf("a commit with an ended context: %v", err)
-	}
-	unchanged("a commit with an ended context")
-
-	// A context that ends between the refs and the commit: the transaction is rolled back, the push is not committed.
-	mid, stopMid := context.WithCancel(context.Background())
-	_, err = f.LedgerCommit(mid, tb.a, repo, move, "", store.LedgerSteps{AfterRefs: func() error { stopMid(); return nil }})
-	if err == nil || !errors.Is(err, store.ErrTimedOut) {
-		t.Errorf("a commit whose context ended before it committed: %v", err)
-	}
-	unchanged("a commit whose context ended before it committed")
-
-	// With time to spare it commits.
-	ok, cancel2 := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel2()
-	if gen, err := f.LedgerCommit(ok, tb.a, repo, move, "", store.LedgerSteps{}); err != nil || gen != 2 {
-		t.Errorf("a commit within its bound: %d %v", gen, err)
+	select {
+	case <-finished:
+	case <-time.After(45 * time.Second):
+		once.Do(func() { close(release) })
+		t.Fatal("the commit point did not honour its bound: the test was still waiting after 45 seconds")
 	}
 }

@@ -28,8 +28,8 @@ type Router struct {
 	pathPrefix bool
 
 	mu     sync.Mutex
-	bases  map[BaseID]Base
-	loaded time.Time
+	bases  map[BaseID]baseEntry
+	lookup func(ctx context.Context, id BaseID) (Base, error) // the registry's, unless a test says otherwise
 }
 
 // NewRouter returns the router. hostPattern is a wildcard domain ("*.example.com": the part
@@ -222,21 +222,47 @@ func (rt *Router) CloneHost(ctx context.Context, sc Scope, server string) (Clone
 	return out, true
 }
 
-// baseOf finds an Organization's row, from a short-lived copy of the list so that listing many repositories asks once.
+// baseTTL and baseMissTTL are how long an Organization's address is remembered, and how long a failed lookup is (so that
+// a database that is down is not asked again by every repository of a list).
+const (
+	baseTTL      = 30 * time.Second
+	baseMissTTL  = 3 * time.Second
+	baseCacheMax = 4096
+)
+
+type baseEntry struct {
+	b  Base
+	ok bool
+	at time.Time
+}
+
+// baseOf finds one Organization's row by its ID. The answer is remembered for a short while (a failure for a shorter one);
+// the database is asked outside the lock, so one slow lookup holds up no other Organization's.
 func (rt *Router) baseOf(ctx context.Context, id BaseID) (Base, bool) {
+	now := time.Now()
 	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if rt.bases == nil || time.Since(rt.loaded) > 30*time.Second {
-		list, err := rt.reg.List(ctx)
-		if err != nil {
-			return Base{}, false
+	if e, ok := rt.bases[id]; ok {
+		ttl := baseTTL
+		if !e.ok {
+			ttl = baseMissTTL
 		}
-		rt.bases = map[BaseID]Base{}
-		for _, b := range list {
-			rt.bases[b.ID] = b
+		if now.Sub(e.at) < ttl {
+			rt.mu.Unlock()
+			return e.b, e.ok
 		}
-		rt.loaded = time.Now()
 	}
-	b, ok := rt.bases[id]
-	return b, ok
+	rt.mu.Unlock()
+	look := rt.lookup
+	if look == nil {
+		look = rt.reg.base
+	}
+	b, err := look(ctx, id)
+	e := baseEntry{b: b, ok: err == nil, at: time.Now()}
+	rt.mu.Lock()
+	if rt.bases == nil || len(rt.bases) >= baseCacheMax {
+		rt.bases = map[BaseID]baseEntry{}
+	}
+	rt.bases[id] = e
+	rt.mu.Unlock()
+	return e.b, e.ok
 }
