@@ -85,7 +85,7 @@ Connect a requirements tool as the provider in charge of requirements; items, te
 
 [Area page](git-hosting.md)
 
-#### The launch line starts at the work item {#the-launch-line-starts-at-the-work-item}
+#### The delivery path starts at the work item {#the-delivery-path-starts-at-the-work-item}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -177,7 +177,7 @@ Every detection and every automatic fix is announced to the channels you choose.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Alerts come in through a signed events Hardpoint, are linked to the nearest change, and the incident in your on-call tool is given the Launch, the timeline and the record. Paging, schedules, escalation and status pages stay in the connected tool. Time to restore is computed from Launchway's record.
+Alerts come in through a signed events extension point, are linked to the nearest change, and the incident in your on-call tool is given the Launch, the timeline and the record. Paging, schedules, escalation and status pages stay in the connected tool. Time to restore is computed from Launchway's record.
 
 **Depends on:** Cards and events in, notifications out.
 

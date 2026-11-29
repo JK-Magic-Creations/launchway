@@ -52,7 +52,7 @@ flowchart TD
 |---|---|---|---|---|
 | [Applications and rollouts](#g-applications-and-rollouts) | 17 | 7 | 3 | 7 |
 | [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 7 | 3 | 3 | 1 |
-| [Where it deploys](#g-where-it-deploys) | 25 | 0 | 3 | 22 |
+| [Where Launches go](#g-where-launches-go) | 25 | 0 | 3 | 22 |
 | [Infrastructure as code](#g-infrastructure-as-code) | 12 | 4 | 0 | 8 |
 | [Runtime configuration](#g-runtime-configuration) | 7 | 2 | 1 | 4 |
 | [Watch and protect](#g-watch-and-protect) | 10 | 0 | 0 | 10 |
@@ -61,7 +61,7 @@ flowchart TD
 | [The golden path](#g-the-golden-path) | 13 | 4 | 0 | 9 |
 | [Built-in platform services](#g-built-in-platform-services) | 8 | 0 | 1 | 7 |
 | [Configuration as code and the automation control center](#g-configuration-as-code-and-the-automation-control-center) | 10 | 4 | 0 | 6 |
-| [Standing orders: one choke point, no side doors](#g-standing-orders-one-choke-point-no-side-doors) | 12 | 0 | 0 | 12 |
+| [Policies: one choke point, no side doors](#g-policies-one-choke-point-no-side-doors) | 12 | 0 | 0 | 12 |
 | [Every way of branching](#g-every-way-of-branching) | 4 | 0 | 0 | 4 |
 | [Switches](#g-switches) | 8 | 2 | 1 | 5 |
 
@@ -89,7 +89,7 @@ Use an Argo CD that Launchway runs for you, or connect one you already have. Bot
 
 [Area page](delivery.md)
 
-#### Rollout control inside a run {#rollout-control-inside-a-run}
+#### Rollout control inside a Flight {#rollout-control-inside-a-flight}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
@@ -123,7 +123,7 @@ Send a share of traffic, by client type, to a new version through the Gateway AP
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Ship several services as one ordered, gated release with a promotion view across environments. Promotion moves the same digest, never a rebuild, and every step shows who approved it. Built: Release groups that group releases of several Repositories, checked all or nothing before they start and promoted in the order you write or in dependency order. Still to come: one Clearance, one post-launch watch and a return in reverse order for the whole release group (see One go or no-go, one watch, one way back).
+Ship several services as one ordered, gated release with a promotion view across environments. Promotion moves the same digest, never a rebuild, and every step shows who approved it. Built: Release groups that group releases of several Repositories, checked all or nothing before they start and promoted in the order you write or in dependency order. Still to come: one Clearance, one post-launch watch and a return in reverse order for the whole release group (see One approve or reject, one watch, one way back).
 
 **Depends on:** A single pane of glass
 
@@ -139,13 +139,13 @@ Move a version from one environment to the next with checks and approvals in bet
 
 [Area page](delivery.md)
 
-#### Post-deploy watch and incidents {#post-deploy-watch-and-incidents}
+#### Post-launch watch and incidents {#post-launch-watch-and-incidents}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
 Keep watching after release, tie incidents to the change that caused them, and go back when a Launch fails its own check. Built: an incident opens when a Launch fails its verification or a watch finds a fault, can be declared by a person, is tied to the change that most likely caused it and counts the time to put it right, with a rollback from the incident. Not built: the longer watch that rolls back by itself (see Milestone 8).
 
-**Depends on:** Verification after a deploy.
+**Depends on:** Verification after a Launch.
 
 [Read the documentation](../guide/incidents.md) · [Area page](delivery.md)
 
@@ -223,7 +223,7 @@ An application and its values are written as two ordered commits, the values onl
 
 [Area page](delivery.md)
 
-#### Drill down into everything a delivery created {#drill-down-into-everything-a-delivery-created}
+#### Look into everything a delivery created {#look-into-everything-a-delivery-created}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
@@ -235,11 +235,11 @@ From a pipeline's deploy step, see the live object tree: workloads, replica sets
 
 Why did it fail, in one sentence, then every resource behind it.
 
-#### Why did it fail to deploy {#why-did-it-fail-to-deploy}
+#### Why did a Launch fail {#why-did-a-launch-fail}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A failed application opens with a diagnosis in one sentence, the evidence behind it and one recommended action. A failed deploy states its cause in one sentence with the evidence; a crash-looping pod fails the step with its own last words, and a stuck sync is named and ended (the last two are on the main branch).
+A failed application opens with a diagnosis in one sentence, the evidence behind it and one recommended action. A failed Launch states its cause in one sentence with the evidence; a crash-looping pod fails the step with its own last words, and a stuck sync is named and ended (the last two are on the main branch).
 
 **Depends on:** Argo CD in depth.
 
@@ -251,17 +251,17 @@ A failed application opens with a diagnosis in one sentence, the evidence behind
 
 Changes, new copies starting, alerts and health on a single time line, with what changed since it last worked. A comparison with the last working version covers image, settings and manifests.
 
-**Depends on:** Why did it fail to deploy.
+**Depends on:** Why did a Launch fail.
 
 [Area page](delivery.md)
 
-#### Everything deployed {#everything-deployed}
+#### Everything launched {#everything-launched}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
 The whole resource tree: workloads, pods, containers, services, routes, settings, volumes, jobs and custom resources. Each node has overview, events, manifest with desired against live, and logs. Secrets show by name only. Built for the objects a Launch made: each with status, events and the live manifest, and Secrets by name only (see chaos test down into everything a delivery created). Still to come: desired against live for each object, and the same tree for any application, not only a Launch's.
 
-**Depends on:** Why did it fail to deploy
+**Depends on:** Why did a Launch fail
 
 [Area page](delivery.md)
 
@@ -271,7 +271,7 @@ The whole resource tree: workloads, pods, containers, services, routes, settings
 
 Container logs now and from before the last restart, with search, follow, a time range and jump to the first error. Restarts, exit codes and resource use sit beside the log. Built on the Launch page: any pod or all pods of a role, stable and canary side by side, follow, the earlier container, search, a time range and download, with redaction before anything leaves the runner. Still to come: jump to the first error, and the same for any application outside a Launch.
 
-**Depends on:** Everything deployed
+**Depends on:** Everything launched
 
 [Area page](delivery.md)
 
@@ -281,7 +281,7 @@ Container logs now and from before the last restart, with search, follow, a time
 
 Roll a setting back, retry an update or open the failing pod, each saying in words what will happen. Every action is a guided change that can be undone and is audited. Today the server reports which actions can work, so no button is offered that cannot.
 
-**Depends on:** Why did it fail to deploy.
+**Depends on:** Why did a Launch fail.
 
 [Area page](delivery.md)
 
@@ -301,15 +301,15 @@ Each Project lists its applications; an application page shows its resources, lo
 
 [Read the documentation](../guide/projects.md#applications)
 
-### Where it deploys {#g-where-it-deploys}
+### Where Launches go {#g-where-launches-go}
 
 Clusters, virtual machines, machine images, clouds and serverless.
 
-#### Built-in Helm and Kubernetes deploys {#built-in-helm-and-kubernetes-deploys}
+#### Built-in Helm and Kubernetes Launches {#built-in-helm-and-kubernetes-launches}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Deploy and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments. The deploy is a typed step with a plan, a diff, health checks and a roll back to the last good release. The launch runner renders the chart or manifests at their digest with the environment's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the artifacts by digest as the recorded previous state, so a roll back re-applies the previous set exactly. Nothing is rendered or applied on the server.
+Launch and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments. The deploy is a typed step with a plan, a diff, health checks and a roll back to the last good release. The launch runner renders the chart or manifests at their digest with the environment's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the artifacts by digest as the recorded previous state, so a roll back re-applies the previous set exactly. Nothing is rendered or applied on the server.
 
 **Depends on:** Container images
 
@@ -321,11 +321,11 @@ Deploy and roll back without Argo CD, from a chart or plain manifests with or wi
 
 Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge. The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine.
 
-**Depends on:** Built-in Helm and Kubernetes deploys
+**Depends on:** Built-in Helm and Kubernetes Launches
 
 [Area page](delivery.md)
 
-#### VM deploys {#vm-deploys}
+#### VM Launches {#vm-launches}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
@@ -409,7 +409,7 @@ A catalog of images with contents and base, and a hosts page showing version, st
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Deploy to the three major clouds with their own features, with no stored cloud keys. Each target uses short-lived identity from the pipeline step.
+Launch to the three major clouds with their own features, with no stored cloud keys. Each target uses short-lived identity from the pipeline step.
 
 **Depends on:** Cloud sign-in per step.
 
@@ -491,7 +491,7 @@ Before an image Launch, Launchway says what going back will not undo: data that 
 
 [Area page](delivery.md)
 
-#### Several clusters in one Airfield {#several-clusters-in-one-airfield}
+#### Several clusters in one Environment {#several-clusters-in-one-environment}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -619,7 +619,7 @@ Ansible run reports, plan reports and a built-in state backend for OpenTofu, wit
 
 [Area page](delivery.md)
 
-#### Standing orders over infrastructure plans {#standing-orders-over-infrastructure-plans}
+#### Policies over infrastructure plans {#policies-over-infrastructure-plans}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -629,11 +629,11 @@ Rules read what an infrastructure plan destroys, replaces or makes public and wh
 
 [Area page](config-as-code.md)
 
-#### Infrastructure stacks as Airfield targets {#infrastructure-stacks-as-airfield-targets}
+#### Infrastructure stacks as Environment targets {#infrastructure-stacks-as-environment-targets}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An infrastructure stack is a kind of target in an environment, with its own variables, state, lock and drift in every environment it is placed in. One stack in code becomes one instance per environment (dev, staging, prod), which is what other tools call a workspace. Policies, Holds and Clearances that guard the environment guard the stack. A schedule runs a refresh-only plan for every instance and shows drift on the environment page as a finding; Converge now is an ordinary stack Launch of the current commit under the same Clearance, and Take into code opens a pull request that writes the change into the stack. Outputs become typed values for later steps and a source of hosts for fleets. Roll back plans the last good commit and applies it, never held by a lock, a Hold or a Clearance; a plan that would destroy or replace a resource holding data asks the person to tick each one.
+An infrastructure stack is a kind of target in an environment, with its own variables, state, lock and drift in every environment it is placed in. One stack in code becomes one instance per environment (dev, staging, prod), which is what other tools call a workspace. Policies, Freezes and Clearances that guard the environment guard the stack. A schedule runs a refresh-only plan for every instance and shows drift on the environment page as a finding; Converge now is an ordinary stack Launch of the current commit under the same Clearance, and Take into code opens a pull request that writes the change into the stack. Outputs become typed values for later steps and a source of hosts for fleets. Roll back plans the last good commit and applies it, never held by a lock, a Freeze or a Clearance; a plan that would destroy or replace a resource holding data asks the person to tick each one.
 
 **Depends on:** Terraform and OpenTofu; State and locking built in; Drift and converge now
 
@@ -819,7 +819,7 @@ Set targets for the services you run and see whether a release is spending the b
 
 [Area page](traffic.md)
 
-#### An error tracker as a signal for Overwatch {#an-error-tracker-as-a-signal-for-overwatch}
+#### An error tracker as a signal for the post-launch watch {#an-error-tracker-as-a-signal-for-the-post-launch-watch}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1104,7 +1104,7 @@ Everything that configures a system is code in Git, reviewed like code, applied 
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A dry run is its first proof, people give go or no-go on the reviewed plan, Launchway applies exactly what was reviewed, and the way back is the previous version. For OpenTofu the plan file is applied exactly. For Ansible the reviewed thing is the check run: the apply is not forced to match it, and the page says so.
+A dry run is its first proof, people give approve or reject on the reviewed plan, Launchway applies exactly what was reviewed, and the way back is the previous version. For OpenTofu the plan file is applied exactly. For Ansible the reviewed thing is the check run: the apply is not forced to match it, and the page says so.
 
 [Area page](config-as-code.md)
 
@@ -1116,7 +1116,7 @@ Hosts come from a static list first, then from clusters, clouds and other source
 
 [Area page](config-as-code.md)
 
-#### Flight plans as job templates, with a form {#flight-plans-as-job-templates-with-a-form}
+#### Pipeline templates as job templates, with a form {#pipeline-templates-as-job-templates-with-a-form}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1184,11 +1184,11 @@ A playbook apply runs the commit, playbook digest, inputs and hosts of the check
 
 [Area page](config-as-code.md)
 
-### Standing orders: one choke point, no side doors {#g-standing-orders-one-choke-point-no-side-doors}
+### Policies: one choke point, no side doors {#g-policies-one-choke-point-no-side-doors}
 
 Rules judged at every fixed point on the path to production, set by level with locks, with Clearance as a verdict and no way around.
 
-#### Standing orders judged when a change merges {#standing-orders-judged-when-a-change-merges}
+#### Policies judged when a change merges {#policies-judged-when-a-change-merges}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1198,7 +1198,7 @@ Merging into a protected branch becomes one of the fixed points where policies a
 
 [Area page](policy-and-governance.md)
 
-#### Standing orders judged when a setting changes {#standing-orders-judged-when-a-setting-changes}
+#### Policies judged when a setting changes {#policies-judged-when-a-setting-changes}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1208,7 +1208,7 @@ A change to a secret's version, a variable, a Switch or a traffic route is judge
 
 [Area page](policy-and-governance.md)
 
-#### Cluster admission generated from Standing orders {#cluster-admission-generated-from-standing-orders}
+#### Cluster admission generated from policies {#cluster-admission-generated-from-policies}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1238,7 +1238,7 @@ See what a new rule would have stopped last month before you turn it on. Judged 
 
 [Area page](policy-and-governance.md)
 
-#### Standing orders by level, with locks {#standing-orders-by-level-with-locks}
+#### Policies by level, with locks {#policies-by-level-with-locks}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1248,17 +1248,17 @@ Set a rule once at the Organization, Group or Project; levels below add or tight
 
 [Area page](policy-and-governance.md)
 
-#### One Standing orders area {#one-standing-orders-area}
+#### One area for Policies {#one-area-for-policies}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Rules and security scan settings in one place, with one verdict list. A security scan check set to block is judged as a rule at the merge and Sortie-start points.
+Rules and security scan settings in one place, with one verdict list. A security scan check set to block is judged as a rule at the merge and Flight-start points.
 
 **Depends on:** Policies for every repository
 
 [Area page](policy-and-governance.md)
 
-#### Outside checks before a Launch, run on a Station {#outside-checks-before-a-launch-run-on-a-station}
+#### Outside checks before a Launch, run on a Runner {#outside-checks-before-a-launch-run-on-a-runner}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1272,13 +1272,13 @@ Ask a monitor, a ticket system, a business-hours calendar or your own script bef
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An approver can approve now and have the Launch start at a chosen time or in the next change window, and older waiting Flights are closed as superseded. The Flight waits without a runner and shows on the calendar; at the time the before-Launch point judges again and the approval is bound to the digest; a Hold past the grace lapses the Go; a newer Flight for the same environment closes older waiting ones with a recorded reason. Roll back is never superseded.
+An approver can approve now and have the Launch start at a chosen time or in the next change window, and older waiting Flights are closed as superseded. The Flight waits without a runner and shows on the calendar; at the time the before-Launch point judges again and the approval is bound to the digest; a Freeze past the grace lapses the Go; a newer Flight for the same environment closes older waiting ones with a recorded reason. Roll back is never superseded.
 
 **Depends on:** Clearances that show what they clear and ask for typed fields
 
 [Area page](policy-and-governance.md)
 
-#### Checks owned by a connection or Ramp {#checks-owned-by-a-connection-or-ramp}
+#### Checks owned by a connection or runner pool {#checks-owned-by-a-connection-or-runner-pool}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -1298,7 +1298,7 @@ A level imposes a schedule on every Repository below it, such as a nightly full 
 
 [Area page](policy-and-governance.md)
 
-#### Standing orders judged when a trigger or connection is saved {#standing-orders-judged-when-a-trigger-or-connection-is-saved}
+#### Policies judged when a trigger or connection is saved {#policies-judged-when-a-trigger-or-connection-is-saved}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

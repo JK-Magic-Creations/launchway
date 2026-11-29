@@ -184,9 +184,9 @@ Optional summaries and review comments on pull requests, labelled as AI. It neve
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Explain why a deploy failed as well as a step, with the evidence used. Explaining a failed step already works. Always shows the facts first.
+Explain why a Launch failed as well as a step, with the evidence used. Explaining a failed step already works. Always shows the facts first.
 
-**Depends on:** Why did it fail to deploy.
+**Depends on:** Why did a Launch fail.
 
 [Area page](ai.md)
 
@@ -200,7 +200,7 @@ Ready-made instructions so agents know how to use Launchway, and a list of agent
 
 [Area page](ai.md)
 
-#### The Wingman drafts a Standing order, tried on the record first {#the-wingman-drafts-a-standing-order-tried-on-the-record-first}
+#### The Assistant drafts a policy, tried on the record first {#the-assistant-drafts-a-policy-tried-on-the-record-first}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -220,7 +220,7 @@ Plain-language instructions every assistant purpose and agent at a level reads, 
 
 [Area page](ai.md)
 
-#### The Wingman in every screen {#the-wingman-in-every-screen}
+#### The Assistant in every screen {#the-assistant-in-every-screen}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -230,7 +230,7 @@ The helper column on every page explains the page without AI and, where its purp
 
 [Area page](ai.md)
 
-#### The Wingman fills a form, a person submits it {#the-wingman-fills-a-form-a-person-submits-it}
+#### The Assistant fills a form, a person submits it {#the-assistant-fills-a-form-a-person-submits-it}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

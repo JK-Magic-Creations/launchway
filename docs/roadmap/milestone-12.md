@@ -49,7 +49,7 @@ flowchart TD
 | [The security program](#g-the-security-program) | 5 | 2 | 0 | 3 |
 | [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 0 | 6 |
 | [The same standards for every repository](#g-the-same-standards-for-every-repository) | 20 | 5 | 0 | 15 |
-| [Hardening every Station](#g-hardening-every-station) | 1 | 0 | 0 | 1 |
+| [Hardening every Runner](#g-hardening-every-runner) | 1 | 0 | 0 | 1 |
 
 ### Encryption at rest {#g-encryption-at-rest}
 
@@ -202,7 +202,7 @@ Every dependency has a built-in default and a popular external option, with the 
 
 [Area page](security-trust.md)
 
-#### Secret release rules by branch and kind of Sortie {#secret-release-rules-by-branch-and-kind-of-sortie}
+#### Secret release rules by branch and kind of Flight {#secret-release-rules-by-branch-and-kind-of-flight}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -456,7 +456,7 @@ The security scan scans built images and reports into the same findings list and
 
 [Area page](repository-standards.md)
 
-#### Steps a level adds to every Sortie {#steps-a-level-adds-to-every-sortie}
+#### Steps a level adds to every Flight {#steps-a-level-adds-to-every-flight}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -476,7 +476,7 @@ Evaluation reports of AI features are read like test results, shown in the test 
 
 [Area page](repository-standards.md)
 
-#### Quality gates as Standing orders {#quality-gates-as-standing-orders}
+#### Quality gates as policies {#quality-gates-as-policies}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -496,11 +496,11 @@ A typed policy that reports, or where a level requires it blocks, a Launch to pr
 
 [Area page](repository-standards.md)
 
-### Hardening every Station {#g-hardening-every-station}
+### Hardening every Runner {#g-hardening-every-runner}
 
 Every executor enforces the same sandbox, every runner proves who it is, and builds reach only what they need, with every refusal shown.
 
-#### Every Station proves who it is {#every-station-proves-who-it-is}
+#### Every Runner proves who it is {#every-runner-proves-who-it-is}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

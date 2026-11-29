@@ -231,7 +231,7 @@ Release a machine with the same plan, proofs, watch and return as a container. I
 
 [Area page](kubernetes-vms.md)
 
-#### Maintenance and hypervisor migration {#maintenance-and-hypervisor-migration}
+#### Upkeep and hypervisor migration {#upkeep-and-hypervisor-migration}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

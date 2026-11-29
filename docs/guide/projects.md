@@ -1,6 +1,6 @@
 # Projects as application services {#squadrons-as-application-services}
 
-A **Project** is an application service: one named thing a team is accountable for, with an owner, a support group, the repositories, pipelines and images that make it, and the environments each may launch to. This page is the guide to the Projects list and page, the inventory behind it, and how to connect a CMDB (configuration management database) when you have one. A Project is stored as a `unit`, and the API paths, commands and file keys keep that name. Its plain word is Team (see [Projects and Repositories](squadrons-and-flights.md)).
+A **Project** is an application service: one named thing a team is accountable for, with an owner, a support group, the repositories, pipelines and images that make it, and the environments each may launch to. This page is the guide to the Projects list and page, the inventory behind it, and how to connect a CMDB (configuration management database) when you have one. A Project is stored as a `unit`, and the API paths, commands and file keys keep that name. Its plain word is Team (see [Projects and Repositories](projects-and-repositories.md)).
 
 You do not have to set anything up. Launchway keeps its own inventory from what it already knows, and a CMDB is something you add later.
 

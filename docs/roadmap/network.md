@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Network and traffic · <a href="../roadmap-list.html">as a list</a></p>
 
-For every application: can it receive and serve requests right now, and if not, at which step does the route break? <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 33 capabilities that name this page, 0 are available, 0 in progress and 33 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 9](milestone-9.md). The live traffic map and protection views are in [Milestone 3](traffic.md).
+For every application: can it receive and serve requests right now, and if not, at which step does the route break? <!-- roadmap-status --> **Status.** As of 28 November 2026, 33 milestone items name this page: 0 available, 0 in progress and 33 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** planned, in [Milestone 9](milestone-9.md). The live traffic map and protection views are in [Milestone 3](traffic.md).
 
 ## The path of a request, and where findings come from
 

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// StationScalingConfig is the built-in Station pool autoscaler (docs/guide/scaling-stations.md). Off
+// StationScalingConfig is the built-in Station pool autoscaler (docs/guide/scaling-runners.md). Off
 // unless enabled. It is a bootstrap setting: it is read before the database is, and it needs the
 // server to run inside the cluster whose workloads it scales.
 type StationScalingConfig struct {

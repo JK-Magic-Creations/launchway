@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Triggers · <a href="../roadmap-list.html">as a list</a></p>
 
-Something happens; Launchway decides in the open whether it starts a Flight (run), which pipeline at which commit and with which values, and writes down why, every time. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 9 capabilities that name this page, 0 are available, 0 in progress and 9 planned. <!-- /roadmap-status --> **In short:** pushes, pull requests, tags, path filters, schedules, webhooks, event sources and triggers on the results of other pipelines are **available today** (see [triggers](../guide/triggers.md) and [result triggers](../guide/result-triggers.md)); one filter language, trying a trigger before it fires and the full record of every decision are planned in [Milestone 2](milestone-2.md).
+Something happens; Launchway decides in the open whether it starts a Flight (run), which pipeline at which commit and with which values, and writes down why, every time. <!-- roadmap-status --> **Status.** As of 28 November 2026, 9 milestone items name this page: 0 available, 0 in progress and 9 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** pushes, pull requests, tags, path filters, schedules, webhooks, event sources and triggers on the results of other pipelines are **available today** (see [triggers](../guide/triggers.md) and [result triggers](../guide/result-triggers.md)); one filter language, trying a trigger before it fires and the full record of every decision are planned in [Milestone 2](milestone-2.md).
 
 ## From "something happened" to "a Flight started" {#from-something-happened-to-a-sortie-started}
 
@@ -14,8 +14,8 @@ flowchart TD
   D -->|yes| E{"Declared by reviewed code?"}
   E -->|yes| F["Event data becomes typed inputs"]
   F --> G{"Valid, and not a duplicate?"}
-  G -->|yes| H["Holding pattern and lane"]
-  H --> I["Sortie starts"]
+  G -->|yes| H["Queue and lane"]
+  H --> I["Flight starts"]
   C -->|no| R["Decision recorded with its reason"]
   D -->|no| R
   E -->|no| R
@@ -35,7 +35,7 @@ Triggers live in the pipeline file under `on:`, in Git, so they are reviewed lik
 flowchart LR
   Ev["A past or sample event"] --> Try["Try the trigger"]
   Try --> Ans["Would start, or would not,<br/>with the sentence why"]
-  Rec["The record"] --> Why["Why did my push not start a Sortie?"]
+  Rec["The record"] --> Why["Why did my push not start a Flight?"]
 ```
 
 Planned: you can try a trigger against a real past event before you merge it, and ask afterwards why an event did or did not start a Flight. The triggers page says, for each connected code host, whether events arrive by webhook or by polling and how long a push took to become a Flight. Launchway's own events go out to other systems in one open standard event format.

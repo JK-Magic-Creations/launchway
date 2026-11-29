@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Hosted service · <a href="../roadmap-list.html">as a list</a></p>
 
-Launchway as a service, with the controls enterprises and regulated teams ask for. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 63 capabilities that name this page, 0 are available, 2 in progress and 61 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 7](milestone-7.md), which also covers a protected demonstration that never shows the operator's own systems. The wall between Organizations is in progress: identity, configuration, keys, Git hosting, pull requests and Runner identities are already kept apart and tested, and the switch for a second Organization is still off. A local demo already runs from the [quick start](../start/quick-start.md).
+Launchway as a service, with the controls enterprises and regulated teams ask for. <!-- roadmap-status --> **Status.** As of 28 November 2026, 63 milestone items name this page: 0 available, 2 in progress and 61 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** planned, in [Milestone 7](milestone-7.md), which also covers a protected demonstration that never shows the operator's own systems. The wall between Organizations is in progress: identity, configuration, keys, Git hosting, pull requests and Runner identities are already kept apart and tested, and the switch for a second Organization is still off. A local demo already runs from the [quick start](../start/quick-start.md).
 
 ## Two ways to run steps
 
@@ -25,7 +25,7 @@ flowchart TD
     Conf["Configuration and approvals"]
     Coord["Coordination and status"]
   end
-  subgraph C["Your side: the Detachment"]
+  subgraph C["Your side: the site agent"]
     Run["Runners"]
     Sec["Your secret store"]
     Net["Your clusters, metrics, logs, DNS"]
@@ -42,9 +42,9 @@ The hosted service is the control plane: it remembers who you are, what you have
 ```mermaid
 flowchart TD
   V["Vendor console<br/>counts, plans, service health"] -.->|"sees the service only"| A
-  A["Customer A's Base<br/>complete and private"]
-  B["Customer B's Base<br/>complete and private"]
-  Op["The operator's own Base<br/>walled off"]
+  A["Customer A's Organization<br/>complete and private"]
+  B["Customer B's Organization<br/>complete and private"]
+  Op["The operator's own Organization<br/>walled off"]
   A -. "no route" .- B
   A -. "no route" .- Op
   A -->|"you choose what to send"| T["Support ticket and bundle"]
@@ -85,8 +85,8 @@ The first customers are start-ups, freelancers and small teams, so the front doo
 
 ```mermaid
 flowchart LR
-  H["Fully hosted<br/>everything in your own Base"]
-  D["Hosted with your own Detachment<br/>builds, secrets and files on your side"]
+  H["Fully hosted<br/>everything in your own Organization"]
+  D["Hosted with your own site agent<br/>builds, secrets and files on your side"]
   S["Self-hosted<br/>everything on your machines"]
   H <-->|"previewed, verified, reversible"| D
   D <--> S

@@ -117,13 +117,13 @@ const AREAS = [
   ['build-order', 'How the build is ordered', 'The phases, from what exists today to the longer plans, in one picture.'],
   ['git-hosting', 'Built-in Git hosting and change review', 'How a push travels, how it is kept safe, and how a change is reviewed and merged.'],
   ['pipelines', 'Pipelines and flow control', 'How a run is planned, ordered and controlled, and how custom and generated steps fit.'],
-  ['registry', 'The built-in registry', 'Images, charts and other artifacts from build to running, with policy at both ends.'],
+  ['registry', 'The built-in artifacts store', 'Images, charts and other artifacts from build to running, with policy at both ends.'],
   ['delivery', 'Delivery: applications, rollouts and hosts', 'The applications hierarchy, rollouts, machine images and image-based hosts, and how to debug a deployment.'],
   ['traffic', 'Live traffic, protection and reliability', 'The traffic map, limits and attack signals, reliability targets and toggles in one view.'],
   ['software-graph', 'The software graph and automated patching', 'What is deployed where, and the loop that patches it safely.'],
   ['ai', 'AI as an optional helper', 'The gateway, local models, spending limits and the protected path.'],
   ['hosted-service', 'The hosted service and sandboxed runners', 'Sign-up, three ways to run with easy moves, size limits, never public file storage, opening in stages, isolation layers and the public demo.'],
-  ['guided-interface', 'The guided interface', 'Follow a change on its launch line, and the overview, focus and detail pattern.'],
+  ['guided-interface', 'The guided interface', 'Follow a change on its delivery path, and the overview, focus and detail pattern.'],
   ['zero-downtime', 'Zero-downtime delivery', 'One model for every deployment: a plan, a shifter, proofs, controls and the last stable state, with the watch afterward.'],
   ['network', 'Network and traffic', 'The path of a request from the edge to a workload, where findings come from, DNS and service meshes.'],
   ['databases', 'Databases', 'Keeping Launchway\u2019s own database up, and delivering changes to yours.'],
@@ -137,12 +137,12 @@ const AREAS = [
   ['developer-experience', 'Developer experience and the golden path', 'A small workload description, landings per environment, change records and editor and assistant tools.'],
   ['installing', 'Installing Launchway', 'One guided installer for a laptop, a server or Kubernetes, and a first sign-in that walks you through the rest.'],
   ['inputs-and-forms', 'Inputs and forms', 'Run forms, pickers and lookups, so values are picked and checked, not typed.'],
-  ['triggers', 'Triggers', 'Everything that starts a Sortie, declared beside the pipeline and explained on the record.'],
+  ['triggers', 'Triggers', 'Everything that starts a Flight, declared beside the pipeline and explained on the record.'],
   ['importing', 'Bringing work in', 'Pipelines and more brought in from other systems, with nothing dropped silently.'],
-  ['policy-and-governance', 'Standing orders, Clearance and evidence', 'The fixed points where rules are judged, Clearances and Holds, and the evidence an auditor asks for.'],
+  ['policy-and-governance', 'Policies, Clearance and evidence', 'The fixed points where rules are judged, Clearances and Freezes, and the evidence an auditor asks for.'],
   ['speed', 'Speed and continuous deployment', 'Where the time goes, building only what a change affects, speed budgets, and continuous deployment where the rules allow.'],
   ['branching', 'Branching patterns', 'Recognizing the branching pattern a repository uses, branch roles pipelines read, and moving between patterns.'],
-  ['quality-and-reports', 'Quality and reports', 'The Debrief, coverage of changed lines, quality gates and one report for every Sortie and release.'],
+  ['quality-and-reports', 'Quality and reports', 'The test report, coverage of changed lines, quality gates and one report for every Flight and release.'],
 ]
 
 // The big picture: one change travelling from idea to running software, with what surrounds it.
@@ -150,7 +150,7 @@ const stations = [
   ['Idea', ['work items', 'decisions'], 'Milestone 1', 'milestone-1'],
   ['Code', ['hosting, review', 'search'], 'Milestone 1', 'milestone-1'],
   ['Pipelines', ['build, test', 'scan'], 'Milestones 1, 2', 'milestone-2'],
-  ['Packages', ['registry', 'promotion'], 'Milestone 4', 'milestone-4'],
+  ['Packages', ['artifacts', 'promotion'], 'Milestone 4', 'milestone-4'],
   ['Deploy', ['apps, hosts', 'clouds'], 'Milestone 3', 'milestone-3'],
   ['Runtime', ['settings, toggles', 'traffic, protection'], 'Milestone 3', 'milestone-3'],
   ['Insight', ['graph, metrics', 'patching'], 'Milestones 3, 5', 'milestone-5'],
@@ -171,7 +171,7 @@ ${arrows}
   <path d="M${last} ${y0 + h + 2} V${y0 + h + 34} H${first} V${y0 + h + 4}" class="bp-loop" marker-end="url(#bp-head)"/>
   <text x="510" y="${y0 + h + 54}" class="bp-label bp-mid">What is learned and patched comes back as the next change</text>
   <rect x="20" y="230" width="980" height="38" rx="10" class="bp-band"/>
-  <text x="510" y="254" class="bp-band-t bp-mid">Policy, permissions and audit at every station · AI helps where you turn it on (Milestone 6)</text>
+  <text x="510" y="254" class="bp-band-t bp-mid">Policy, permissions and audit at every stage · AI helps where you turn it on (Milestone 6)</text>
   <rect x="20" y="280" width="980" height="38" rx="10" class="bp-band bp-base"/>
   <text x="510" y="304" class="bp-band-t bp-mid">One database and Git · your servers, your Kubernetes or the hosted service (Milestone 7)</text>
 </svg>`
@@ -314,11 +314,11 @@ ${journey}
   </nav>
 
   <section class="picture" aria-labelledby="h-picture">
-    <div class="sec-head"><h2 id="h-picture">The big picture</h2><span class="sec-note">Choose a station to open its milestone.</span></div>
+    <div class="sec-head"><h2 id="h-picture">The big picture</h2><span class="sec-note">Choose a stage to open its milestone.</span></div>
     <div class="diagram-wrap">
 ${bigPicture()}
     </div>
-    <p class="diagram-note">Code, pipelines, packages, deployments, runtime settings and insight fit together around one change. Each station is a milestone below.</p>
+    <p class="diagram-note">Code, pipelines, packages, deployments, runtime settings and insight fit together around one change. Each stage is a milestone below.</p>
   </section>
 
   <section class="picture" aria-labelledby="h-deps">
@@ -494,7 +494,7 @@ const areaStatus = (a) => {
   const list = allMilestoneItems.filter((i) => i.area === a)
   if (!list.length) return `**Status.** As of ${prettyDate}. This page describes an order, not a schedule.`
   const c = count(list)
-  return `**Status.** As of ${prettyDate}, of the ${list.length} capabilities that name this page, ${c.available} ${c.available === 1 ? 'is' : 'are'} available, ${c['in-progress']} in progress and ${c.planned} planned.`
+  return `**Status.** As of ${prettyDate}, ${list.length} milestone items name this page: ${c.available} available, ${c['in-progress']} in progress and ${c.planned} planned (what is already in the Available today list is counted there).`
 }
 const START = '<!-- roadmap-status -->', END = '<!-- /roadmap-status -->'
 const areaPage = (a) => {

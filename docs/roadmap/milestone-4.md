@@ -102,7 +102,7 @@ Clean up old images without ever deleting one that is deployed. Retention rules 
 
 [Area page](registry.md)
 
-#### Policy on push and deploy {#policy-on-push-and-deploy}
+#### Policy on push and Launch {#policy-on-push-and-launch}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -166,7 +166,7 @@ Sign images on build and verify signatures on pull and deploy. On the main branc
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Language and system packages under one model, with cleanup rules and quotas: generic files and release assets, Go modules, npm, Python, Maven and Gradle, NuGet, Rust crates, RubyGems, Helm charts with a classic index, the two common Linux system package formats, and Terraform modules and providers. Added in order of demand, with a shared storage model: retention, immutability, promotion between stages, provenance and signatures, scanning, quotas and per-Squadron permissions are one model across all kinds, with proxy and cache of each upstream. Proposed order: Go and npm, then Maven and Gradle, Python, NuGet, Rust crates and RubyGems, then the Linux system packages and Terraform. Each format has three kinds of repository: your own (you publish), cached (a copy of one outside source) and one address that reads your own first and then the cached ones in a fixed order. A name published in your own repository is never resolved from a cached one, so nobody can slip in a public package with your name. A published version can never be overwritten; it can be withdrawn, which keeps it for exact pins and lock files but stops it being chosen for a range. Retention, quotas, permissions, security scan and provenance are the same model as for images.
+Language and system packages under one model, with cleanup rules and quotas: generic files and release assets, Go modules, npm, Python, Maven and Gradle, NuGet, Rust crates, RubyGems, Helm charts with a classic index, the two common Linux system package formats, and Terraform modules and providers. Added in order of demand, with a shared storage model: retention, immutability, promotion between stages, provenance and signatures, scanning, quotas and per-Project permissions are one model across all kinds, with proxy and cache of each upstream. Proposed order: Go and npm, then Maven and Gradle, Python, NuGet, Rust crates and RubyGems, then the Linux system packages and Terraform. Each format has three kinds of repository: your own (you publish), cached (a copy of one outside source) and one address that reads your own first and then the cached ones in a fixed order. A name published in your own repository is never resolved from a cached one, so nobody can slip in a public package with your name. A published version can never be overwritten; it can be withdrawn, which keeps it for exact pins and lock files but stops it being chosen for a range. Retention, quotas, permissions, security scan and provenance are the same model as for images.
 
 **Depends on:** A built-in OCI registry; Native endpoints for package clients
 
@@ -204,7 +204,7 @@ A library page shows which Repositories fetched which version and which are behi
 
 [Area page](dependency-order.md)
 
-#### The Depot: one area for everything stored {#the-depot-one-area-for-everything-stored}
+#### Artifacts: one area for everything stored {#artifacts-one-area-for-everything-stored}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
@@ -242,7 +242,7 @@ Who may read, publish, withdraw and delete is set per package or per repository 
 
 [Area page](registry.md)
 
-#### Retention keeps every version a Return to base may need {#retention-keeps-every-version-a-return-to-base-may-need}
+#### Retention keeps every version a rollback may need {#retention-keeps-every-version-a-rollback-may-need}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -252,7 +252,7 @@ Retention never deletes the digest an environment runs, the digests in each envi
 
 [Area page](registry.md)
 
-#### Search across everything the Depot holds {#search-across-everything-the-depot-holds}
+#### Search across everything Artifacts holds {#search-across-everything-artifacts-holds}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -262,7 +262,7 @@ Find anything in the artifacts by name, version, tag, digest, a file inside a pa
 
 [Area page](registry.md)
 
-#### Infrastructure state as a kind the Depot holds {#infrastructure-state-as-a-kind-the-depot-holds}
+#### Infrastructure state as a kind Artifacts holds {#infrastructure-state-as-a-kind-artifacts-holds}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -272,7 +272,7 @@ Infrastructure state versions appear in the artifacts beside everything else sto
 
 [Area page](platform-services.md)
 
-#### An event when something arrives in the Depot {#an-event-when-something-arrives-in-the-depot}
+#### An event when something arrives in Artifacts {#an-event-when-something-arrives-in-artifacts}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

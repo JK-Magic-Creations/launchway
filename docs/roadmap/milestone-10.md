@@ -162,7 +162,7 @@ Apply a change set from your repository with Liquibase first, with dry run, appl
 
 [Area page](databases.md)
 
-#### Preflight and clearance {#preflight-and-clearance}
+#### Checks and Clearance {#checks-and-clearance}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

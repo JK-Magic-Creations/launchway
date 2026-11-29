@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Security and trust · <a href="../roadmap-list.html">as a list</a></p>
 
-Security is the first constraint on everything. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 30 capabilities that name this page, 6 are available, 4 in progress and 20 planned. <!-- /roadmap-status --> **In short:** the scans, the security policy, the tamper-evident audit log and key rotation are available today; encryption of stored files and the rest are in progress or planned in [Milestone 12](milestone-12.md).
+Security is the first constraint on everything. <!-- roadmap-status --> **Status.** As of 28 November 2026, 30 milestone items name this page: 6 available, 4 in progress and 20 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** the scans, the security policy, the tamper-evident audit log and key rotation are available today; encryption of stored files and the rest are in progress or planned in [Milestone 12](milestone-12.md).
 
 ## Keys, and what they protect
 

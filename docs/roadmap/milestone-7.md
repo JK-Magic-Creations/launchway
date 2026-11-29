@@ -56,7 +56,7 @@ flowchart TD
 | [A hosted service that never holds your network or secrets](#g-a-hosted-service-that-never-holds-your-network-or-secrets) | 10 | 0 | 0 | 10 |
 | [A protected demonstration](#g-a-protected-demonstration) | 4 | 0 | 0 | 4 |
 | [Identity, audit and compliance](#g-identity-audit-and-compliance) | 14 | 1 | 2 | 11 |
-| [Your own Base, and what the service sees](#g-your-own-base-and-what-the-service-sees) | 12 | 0 | 2 | 10 |
+| [Your own Organization, and what the service sees](#g-your-own-organization-and-what-the-service-sees) | 12 | 0 | 2 | 10 |
 
 ### Hosted service and demo {#g-hosted-service-and-demo}
 
@@ -132,7 +132,7 @@ A safe instance on the internet with realistic data anyone can explore, read-onl
 
 [Read the documentation](../demo.md) · [Area page](hosted-service.md)
 
-#### Several Wings on one Base {#several-wings-on-one-base}
+#### Several Groups on one Organization {#several-groups-on-one-organization}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -158,7 +158,7 @@ The first customers are start-ups, freelancers and small teams, so the front doo
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-One front door where anyone signs up with an email address or an existing account, proves the address, protects the account, names their Base and lands in a guided first Repository. The aim is a first green build in minutes. The same sentence is shown whether or not an address is already known, so the form reveals nothing about who has an account.
+One front door where anyone signs up with an email address or an existing account, proves the address, protects the account, names their Organization and lands in a guided first Repository. The aim is a first green build in minutes. The same sentence is shown whether or not an address is already known, so the form reveals nothing about who has an account.
 
 [Area page](hosted-service.md)
 
@@ -246,7 +246,7 @@ Reach Git over SSH on the hosted service and in the mode where a relay meets you
 
 [Area page](hosted-service.md)
 
-#### Hosted with your own Detachment {#hosted-with-your-own-detachment}
+#### Hosted with your own site agent {#hosted-with-your-own-site-agent}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -300,7 +300,7 @@ Everything on your own machines, installed with the guided installer, with the s
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide. A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and Hardpoint credentials are re-granted; the switch waits for no airborne Launch; roll back runs at the source until the switch and at the destination after.
+Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide. A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and extension point credentials are re-granted; the switch waits for no airborne Launch; roll back runs at the source until the switch and at the destination after.
 
 **Depends on:** Leave completely
 
@@ -320,7 +320,7 @@ Secret values are re-sealed to the destination’s key, exported under a passphr
 
 Hosting is for teams that fit; the ones that outgrow it are helped on, never locked out.
 
-#### Size ceilings on hosted Bases {#size-ceilings-on-hosted-bases}
+#### Size ceilings on hosted Organizations {#size-ceilings-on-hosted-organizations}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -444,7 +444,7 @@ The free plan turns every feature on. A plan changes limits, never features, and
 
 Before the first outside customer. The hosted side coordinates; a small program on your side, the site agent, does the work.
 
-#### The Detachment {#the-detachment}
+#### The site agent {#the-site-agent}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -478,7 +478,7 @@ The pages you read are drawn in your browser from data fetched live from your si
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Build logs, test reports, artifacts and an audit log you own are kept on your side by default; storing them hosted is a per-Wing choice with a key you hold. The hosted service keeps a separate record of what it did.
+Build logs, test reports, artifacts and an audit log you own are kept on your side by default; storing them hosted is a per-Group choice with a key you hold. The hosted service keeps a separate record of what it did.
 
 **Depends on:** The site agent.
 
@@ -669,13 +669,13 @@ When Launchway sits behind a web edge or proxy, lockout and rate limits count th
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-One signed document per release shows what was built, tested, scanned, judged, cleared, launched and watched. Produced from the record when asked for, as a page, a printable document and a machine-readable file; signed by the Base and verifiable offline.
+One signed document per release shows what was built, tested, scanned, judged, cleared, launched and watched. Produced from the record when asked for, as a page, a printable document and a machine-readable file; signed by the Organization and verifiable offline.
 
 **Depends on:** Releases with notes and evidence
 
 [Area page](policy-and-governance.md)
 
-#### The Logbook at every level {#the-logbook-at-every-level}
+#### The audit log at every level {#the-audit-log-at-every-level}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -713,11 +713,11 @@ Every setting change is kept with what each field was before and after, for ever
 
 [Area page](security-trust.md)
 
-### Your own Base, and what the service sees {#g-your-own-base-and-what-the-service-sees}
+### Your own Organization, and what the service sees {#g-your-own-organization-and-what-the-service-sees}
 
 On the hosted product every customer has its own complete Organization. The service operator sees the service, never your work, and you choose what to send when you need help.
 
-#### Every customer has its own Base {#every-customer-has-its-own-base}
+#### Every customer has its own Organization {#every-customer-has-its-own-organization}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
@@ -725,7 +725,7 @@ A customer’s top level is its own complete, private Organization, and the high
 
 [Read the documentation](../development/the-wall.md) · [Area page](hosted-service.md)
 
-#### The operator’s own Base is walled off {#the-operator-s-own-base-is-walled-off}
+#### The operator’s own Organization is walled off {#the-operator-s-own-organization-is-walled-off}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -733,7 +733,7 @@ The service operator’s own Organization is a separate Organization that no cus
 
 [Area page](hosted-service.md)
 
-#### Nothing crosses between Bases {#nothing-crosses-between-bases}
+#### Nothing crosses between Organizations {#nothing-crosses-between-organizations}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
@@ -749,7 +749,7 @@ A suite tries every list, search, lookup, count, error, export and agent tool fr
 
 [Area page](hosted-service.md)
 
-#### A vendor console, separate from any Base {#a-vendor-console-separate-from-any-base}
+#### A vendor console, separate from any Organization {#a-vendor-console-separate-from-any-organization}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -765,7 +765,7 @@ Vendor access is a different identity entered on purpose, with strong authentica
 
 [Area page](hosted-service.md)
 
-#### Everything the vendor does shows in your Logbook {#everything-the-vendor-does-shows-in-your-logbook}
+#### Everything the vendor does shows in your audit log {#everything-the-vendor-does-shows-in-your-audit-log}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -773,7 +773,7 @@ Every vendor action that touches your Organization appears in your Organization�
 
 [Area page](hosted-service.md)
 
-#### Support tickets from inside your Base {#support-tickets-from-inside-your-base}
+#### Support tickets from inside your Organization {#support-tickets-from-inside-your-organization}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

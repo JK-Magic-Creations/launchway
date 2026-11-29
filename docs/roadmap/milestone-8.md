@@ -50,7 +50,7 @@ flowchart TD
 |---|---|---|---|---|
 | [One model for every deployment](#g-one-model-for-every-deployment) | 11 | 0 | 1 | 10 |
 | [Rollouts: every strategy, with an assistant](#g-rollouts-every-strategy-with-an-assistant) | 7 | 1 | 0 | 6 |
-| [Guarded after the deploy, and back to stable by itself](#g-guarded-after-the-deploy-and-back-to-stable-by-itself) | 6 | 1 | 0 | 5 |
+| [Guarded after the Launch, and back to stable by itself](#g-guarded-after-the-launch-and-back-to-stable-by-itself) | 6 | 1 | 0 | 5 |
 | [Levers: toggles, configuration and secrets](#g-levers-toggles-configuration-and-secrets) | 4 | 0 | 1 | 3 |
 | [Hosts, serverless and other workloads](#g-hosts-serverless-and-other-workloads) | 13 | 0 | 0 | 13 |
 | [Argo CD, first class](#g-argo-cd-first-class) | 11 | 0 | 0 | 11 |
@@ -223,7 +223,7 @@ Choose an earlier version and return to it, with what that will change spelled o
 
 [Area page](zero-downtime.md)
 
-#### A Clearance between Pathfinder steps {#a-clearance-between-pathfinder-steps}
+#### A Clearance between canary steps {#a-clearance-between-canary-steps}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -243,7 +243,7 @@ Send a copy of live requests to the new version, discard its answers, and compar
 
 [Area page](zero-downtime.md)
 
-### Guarded after the deploy, and back to stable by itself {#g-guarded-after-the-deploy-and-back-to-stable-by-itself}
+### Guarded after the Launch, and back to stable by itself {#g-guarded-after-the-launch-and-back-to-stable-by-itself}
 
 First phase. The release is not finished when the last step is; the watch carries on and can return.
 
@@ -301,7 +301,7 @@ Deployments, toggles, configuration and secrets on a single timeline, so what ch
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An owner can return a target to an earlier release from its launch runner while Launchway is unreachable; the return is recorded and reviewed when the server is back. Each launch runner keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per runner to named Commanders in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The runner writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges policies after the fact (a violation is a finding), and opens a Clearance afterwards on a protected environment.
+An owner can return a target to an earlier release from its launch runner while Launchway is unreachable; the return is recorded and reviewed when the server is back. Each launch runner keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per runner to named Owners in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The runner writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges policies after the fact (a violation is a finding), and opens a Clearance afterwards on a protected environment.
 
 **Depends on:** Launch from the artifacts when the code host is down; roll back that nothing can block
 
@@ -439,7 +439,7 @@ After a reboot into a new image, a small check on the host decides within a set 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A fleet states when its hosts may download a new image and when they may reboot, and a Launch stages early and reboots only inside the window. A Hold stops reboots as it stops any Launch. Roll back is never held by a window: going back is always allowed, and the page says the host will reboot now.
+A fleet states when its hosts may download a new image and when they may reboot, and a Launch stages early and reboots only inside the window. A Freeze stops reboots as it stops any Launch. Roll back is never held by a window: going back is always allowed, and the page says the host will reboot now.
 
 **Depends on:** Fleets of bootable-image hosts.
 
@@ -663,7 +663,7 @@ Raise a namespace’s quota or a workload’s size for the length of a test, the
 
 [Area page](zero-downtime.md)
 
-#### Performance gates in preflight {#performance-gates-in-preflight}
+#### Performance gates in the checks before a Launch {#performance-gates-in-the-checks-before-a-launch}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -673,7 +673,7 @@ Require a passing performance result before a promotion to production, advisory 
 
 [Area page](zero-downtime.md)
 
-#### Outside chaos tools as Drill steps {#outside-chaos-tools-as-drill-steps}
+#### Outside chaos tools as chaos test steps {#outside-chaos-tools-as-chaos-test-steps}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -683,7 +683,7 @@ Run a fault-injection engine a team already uses as a chaos test step whose resu
 
 [Area page](zero-downtime.md)
 
-#### Performance results in the Debrief {#performance-results-in-the-debrief}
+#### Performance results in the test report {#performance-results-in-the-test-report}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -747,11 +747,11 @@ Each Launch creates an immutable version of the function or service from a diges
 
 [Area page](zero-downtime.md)
 
-#### Return to base by weights {#return-to-base-by-weights}
+#### Rollback by weights {#rollback-by-weights}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Going back on a serverless target moves all traffic to the previous version in one change of weights: seconds, no build, no download. The previous version is kept until the stable state moves on. Roll back is never held by Clearance, a Hold or a window, and the record says who or what moved the weights.
+Going back on a serverless target moves all traffic to the previous version in one change of weights: seconds, no build, no download. The previous version is kept until the stable state moves on. Roll back is never held by Clearance, a Freeze or a window, and the record says who or what moved the weights.
 
 **Depends on:** A new version for every serverless Launch; The stable state.
 

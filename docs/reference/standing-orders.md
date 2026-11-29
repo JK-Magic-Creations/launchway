@@ -1,6 +1,6 @@
 # Policies reference {#standing-orders-reference}
 
-The checks, their tools and licenses, the settings, the repository file, the findings model and the gate rules. For what they mean in practice see [policies](../guide/standing-orders.md).
+The checks, their tools and licenses, the settings, the repository file, the findings model and the gate rules. For what they mean in practice see [policies](../guide/repository-policies.md).
 
 ## Checks
 

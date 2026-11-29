@@ -2,13 +2,13 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Speed and continuous deployment · <a href="../roadmap-list.html">as a list</a></p>
 
-Speed is something Launchway measures, explains and defends for every pipeline, so a change reaches production as fast as it safely can. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 8 capabilities that name this page, 0 are available, 0 in progress and 8 planned. <!-- /roadmap-status --> **In short:** caches that never change a result, re-running only what failed, and flaky-test history are **available today** (see [build caches](../guide/build-caches.md) and [approvals and re-runs](../guide/approvals-and-reruns.md)); where the time goes, building only what a change affects, speed budgets and continuous deployment are planned in [Milestone 2](milestone-2.md) and [Milestone 8](milestone-8.md).
+Speed is something Launchway measures, explains and defends for every pipeline, so a change reaches production as fast as it safely can. <!-- roadmap-status --> **Status.** As of 28 November 2026, 8 milestone items name this page: 0 available, 0 in progress and 8 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** caches that never change a result, re-running only what failed, and flaky-test history are **available today** (see [build caches](../guide/build-caches.md) and [approvals and re-runs](../guide/approvals-and-reruns.md)); where the time goes, building only what a change affects, speed budgets and continuous deployment are planned in [Milestone 2](milestone-2.md) and [Milestone 8](milestone-8.md).
 
 ## Where the time goes
 
 ```mermaid
 flowchart LR
-  W["Waiting for a Station"] --> St["Starting"]
+  W["Waiting for a Runner"] --> St["Starting"]
   St --> Fe["Fetching"]
   Fe --> Bu["Building"]
   Bu --> Te["Testing"]

@@ -51,7 +51,7 @@
     {
       "theme": "Platform",
       "title": "Four levels",
-      "value": "Organization, Group, Project and Repository (or the plain Installation, Organization, Team and Codebase), with words you choose and levels nobody uses kept out of sight.",
+      "value": "Organization, Group, Project and Repository, with words you choose and levels nobody uses kept out of sight.",
       "link": "guide/configuration#levels"
     },
     {
@@ -87,7 +87,7 @@
     {
       "theme": "Delivery",
       "title": "GitOps with Argo CD",
-      "value": "Deploy by Git commit, watch sync and health, control Argo Rollouts (promote, abort, retry), roll back, lock environments.",
+      "value": "Launch by Git commit, watch sync and health, control Argo Rollouts (promote, abort, retry), roll back, lock environments.",
       "link": "guide/deployments"
     },
     {
@@ -98,7 +98,7 @@
     },
     {
       "theme": "Delivery",
-      "title": "Verification after a deploy",
+      "title": "Verification after a Launch",
       "value": "Checks on Prometheus, Loki, ClickHouse and OpenSearch with automatic abort or roll back; an optional model explains the verdict and never turns a failure into a pass.",
       "link": "guide/verification"
     },
@@ -206,7 +206,7 @@
     },
     {
       "theme": "Platform",
-      "title": "Shared pipeline templates and Flight plans",
+      "title": "Shared pipeline and step templates",
       "value": "A template or a pipeline template set once for a Group or Project, used by every Repository beneath it, with deploy, verify and approval steps included.",
       "link": "guide/libraries"
     },
@@ -230,7 +230,7 @@
     },
     {
       "theme": "Pipelines",
-      "title": "A push starts a run",
+      "title": "A push starts a Flight",
       "value": "A push to a hosted repository starts the matching pipeline, with markers to skip a Flight, and a minimum Git version checked at install.",
       "link": "guide/triggers"
     },
@@ -349,7 +349,7 @@
     },
     {
       "theme": "Delivery",
-      "title": "The Depot",
+      "title": "Artifacts, in one area",
       "value": "Container images, charts and other artifacts in Launchway itself, with permissions, retention and signatures stored beside them.",
       "link": "guide/registry"
     },
@@ -385,21 +385,21 @@
     },
     {
       "theme": "Pipelines",
-      "title": "Watching a Sortie live",
+      "title": "Watching a Flight live",
       "value": "Output within a second, time estimates and the time left along the longest path.",
       "link": "guide/watching-runs"
     },
     {
       "theme": "Reports",
-      "title": "The Debrief",
+      "title": "The test report",
       "value": "Test results with flaky tests, quarantine, coverage of a change, shards and exports.",
-      "link": "guide/debrief"
+      "link": "guide/the-test-report"
     },
     {
       "theme": "Security",
-      "title": "Standing orders",
+      "title": "Policies and repository standards",
       "value": "Every repository is inspected for secrets, vulnerable dependencies and more, with a verdict that blocks only what a change introduces.",
-      "link": "guide/standing-orders"
+      "link": "guide/repository-policies"
     },
     {
       "theme": "Security",
@@ -812,7 +812,7 @@
               "status": "planned",
               "title": "Required results from outside tools",
               "value": "A branch rule can require a result that an outside system reports on the pull request, beside the results of Flights.",
-              "detail": "The outside system reports through a Hardpoint with a scoped token that may only post results for named checks; the rule names the check, and the plain reason a change cannot merge names it too. A result that never arrives holds the merge with a sentence, never silently.",
+              "detail": "The outside system reports through a extension point with a scoped token that may only post results for named checks; the rule names the check, and the plain reason a change cannot merge names it too. A result that never arrives holds the merge with a sentence, never silently.",
               "needs": "Branch rules and protected tags; Published extension points.",
               "area": "git-hosting"
             }
@@ -918,7 +918,7 @@
           "items": [
             {
               "status": "planned",
-              "title": "Wings, Squadrons and collaborators",
+              "title": "Groups, Projects and collaborators",
               "value": "Teams with their own permissions on repositories, and invitations for people from outside.",
               "detail": "One permission model covers code, work items, pipelines and environments, so there is no second set of users to maintain.",
               "needs": "Built-in Git hosting.",
@@ -1102,16 +1102,16 @@
               "title": "Conditions, retries, lanes and re-runs",
               "value": "Run a step only when it should, retry what is flaky, make runs take turns, and re-run from any step.",
               "detail": "Re-running from a step keeps what each earlier step was given, so a fix does not mean starting over.",
-              "link": "reference/pipeline#when",
-              "area": "pipelines"
+              "area": "pipelines",
+              "link": "reference/pipeline#when"
             },
             {
               "status": "available",
               "title": "Warm builds with caches",
               "value": "Keep dependencies between runs so builds start warm, with rules for who may read and write them.",
               "detail": "A pull request can write an entry the default branch never reads, which removes the cache-poisoning risk. Cache correctness is being tightened in Build tools and caches.",
-              "link": "guide/build-caches",
-              "area": "pipelines"
+              "area": "pipelines",
+              "link": "guide/build-caches"
             },
             {
               "status": "in-progress",
@@ -1277,7 +1277,7 @@
           "items": [
             {
               "status": "available",
-              "title": "Follow a change on its launch line",
+              "title": "Follow a change on its delivery path",
               "value": "A single line that shows one change traveling from idea to running software, with each station opening its evidence.",
               "detail": "Choose a station and its review, tests, image, place or decision opens underneath. This is the page that answers where is my change and is it all right. Today the interface is organized around it: Home, Activity, Pipelines, Code, Deployments, Images and Settings.",
               "needs": "The guided interface.",
@@ -1387,7 +1387,7 @@
             },
             {
               "status": "in-progress",
-              "title": "Launchway builds and deploys itself",
+              "title": "Launchway builds and launches itself",
               "value": "Launchway is built, tested, signed and rolled out by Launchway, in a group of servers, with rollouts and checks.",
               "detail": "Runners on virtual machines and customer machines update themselves too (see the runner update item). The pipeline and the runbook are written and checked; a first real run, with its roll back, is still to come.",
               "link": "howto/self-deploy"
@@ -1713,7 +1713,7 @@
           "items": [
             {
               "status": "in-progress",
-              "title": "A run form that offers real values",
+              "title": "A form that offers real values when you start a Flight",
               "value": "Starting a Flight means picking from real branches, tags, artifacts images and the environments you may launch to, instead of typing names and versions.",
               "detail": "A pipeline input can take its options from the Repository’s own branches or tags (with a pattern and version ordering), from the artifacts, from the Environments the person may launch to, from the Runner pools, or from a lookup the team writes. Lists are filtered by the asker’s rights and asked again when an answer they depend on changes; a source that fails marks only its own field. The first slice is built and documented. Not built: searched-as-you-type paging with a refresh button on every kind of source.",
               "needs": "Pipelines as code.",
@@ -1911,10 +1911,10 @@
             },
             {
               "status": "available",
-              "title": "Standing orders for every repository",
+              "title": "Policies for every repository",
               "value": "A profile of checks per language and ecosystem, set by level and kept in Git, with findings in one list; a gate that blocks only what a change introduces.",
-              "area": "repository-standards",
-              "detail": "Every repository gets the security scan with no change to it; a team can turn each check off, advise or block, and a level above can set a floor."
+              "detail": "Every repository gets the security scan with no change to it; a team can turn each check off, advise or block, and a level above can set a floor.",
+              "area": "repository-standards"
             },
             {
               "status": "planned",
@@ -1951,7 +1951,7 @@
             },
             {
               "status": "planned",
-              "title": "Clean-up steps that always run, even when a Station is lost",
+              "title": "Clean-up steps that always run, even when a Runner is lost",
               "value": "Clean-up and reporting steps run whatever happened, read how the Flight stands, and are run again elsewhere when their runner is lost.",
               "detail": "Available today: when: { upstream: always } and when: { upstream: failed }. Adds run.status (succeeded, failed or canceled so far) in expressions and as LAUNCHWAY_RUN_STATUS; needs: \"*\" for a step that ends the Flight; a clean-up mark on the record; a clean-up step whose runner is lost is offered again to another runner of the same runner pool beyond max_lost until it ends or a person stops it, starting from the Flight's workspace; if no runner takes it, the Flight shows clean-up pending, holds its lane and notifications tells the Repository's on-call. Cancel runs clean-up; skipping it is a separate, recorded choice.",
               "needs": "Conditions, retries, lanes and re-runs.",
@@ -1991,17 +1991,17 @@
             },
             {
               "status": "planned",
-              "title": "Values known before take-off and in flight",
+              "title": "Values known before a Flight starts and while it runs",
               "value": "The checker knows which values exist before a Flight starts and which only while it flies, and refuses a value used too early, before anything runs.",
-              "detail": "Run facts, inputs, variables, the environment, the event and written lists are known before take-off; step outputs, step results and lists a step produced are known in progress. Where a step may run, which environment a Launch lands on, timeouts, retries and lanes must be known before take-off, so the queue, locks, Clearances and policies can be judged and shown. A flight-time value in such a field is an error on its line that says what to use instead.",
+              "detail": "Run facts, inputs, variables, the environment, the event and written lists are known before a Flight starts; step outputs, step results and lists a step produced are known in progress. Where a step may run, which environment a Launch lands on, timeouts, retries and lanes must be known before a Flight starts, so the queue, locks, Clearances and policies can be judged and shown. A flight-time value in such a field is an error on its line that says what to use instead.",
               "needs": "Expressions for conditions.",
               "area": "pipelines"
             },
             {
               "status": "planned",
-              "title": "Every condition explained before and after a Sortie",
+              "title": "Every condition explained before and after a Flight",
               "value": "Before a Flight each step shows as will run, will not run, or depends on a named value; afterwards a skipped step says why, with the values filled in.",
-              "detail": "The checker folds in every value known before take-off and shows what remains. Each decision made in progress is recorded on the event record with the expression and the values it read, so the Flight page, the command line, the agent endpoint and the audit log give the same answer later. The pipeline editor shows the same labels for an event you pick.",
+              "detail": "The checker folds in every value known before a Flight starts and shows what remains. Each decision made in progress is recorded on the event record with the expression and the values it read, so the Flight page, the command line, the agent endpoint and the audit log give the same answer later. The pipeline editor shows the same labels for an event you pick.",
               "needs": "Expressions for conditions.",
               "area": "pipelines"
             },
@@ -2085,12 +2085,12 @@
             },
             {
               "status": "in-progress",
-              "title": "Stations added and removed by the steps waiting",
+              "title": "Runners added and removed by the steps waiting",
               "value": "A runner pool grows when steps wait for a runner and shrinks when runners sit idle, inside a ceiling you set.",
               "detail": "Built: a built-in scaler for a Kubernetes runner pool, with a leader lock, and an optional event-driven autoscaler; a runner chosen for removal stops taking steps, finishes what it holds and leaves, and busy runners are removed last. Not built: sizing the number from what the waiting steps used in earlier Flights.",
               "needs": "Step sizes learned from measurement.",
               "area": "pipelines",
-              "link": "guide/scaling-stations"
+              "link": "guide/scaling-runners"
             },
             {
               "status": "planned",
@@ -2101,7 +2101,7 @@
             },
             {
               "status": "in-progress",
-              "title": "Images warmed when a Sortie is planned",
+              "title": "Images warmed when a Flight is planned",
               "value": "When a Flight is created, the images its steps will use are fetched ahead onto the machines likely to run them.",
               "detail": "Built: a runner asks the server every thirty seconds which images are worth keeping (those of steps waiting for a runner, steps waiting on other steps of a running Flight, and what its pool used most lately) and keeps them, with limits on count and size; on Kubernetes it also keeps idle step pods ready. Warming never pulls what a step could not, and is only a head start. Not built: choosing the machine for a Flight when the Flight is created.",
               "area": "pipelines",
@@ -2123,7 +2123,7 @@
             },
             {
               "status": "planned",
-              "title": "Large workspaces and long steps on Ramps that opt in",
+              "title": "Large workspaces and long steps on runner pools that opt in",
               "value": "A runner pool can raise its workspace and artifacts limits for large game and media assets and allow steps of up to 24 hours, with the runner's own accept list agreeing.",
               "detail": "Large files in repositories are fetched once per runner and kept; artifacts over 1 GiB is uploaded in verified chunks that resume after a dropped connection; long steps keep the 90-second lease, and may write checkpoints to a declared cache so a retry starts from the last one.",
               "needs": "Large files; The workspace handed between runners",
@@ -2161,7 +2161,7 @@
             },
             {
               "status": "planned",
-              "title": "One Debrief for everything known about a change",
+              "title": "One test report for everything known about a change",
               "value": "Tests, coverage, flaky history, performance, code quality, security scan findings, licenses and accessibility in one test report, each as new, existing or fixed against the last good run.",
               "detail": "Each kind is a capability slot with a built-in default and a connection, one in charge, shown as served by; every number opens on the step, file and tool behind it.",
               "needs": "Test, coverage and HTML reports",
@@ -2169,7 +2169,7 @@
             },
             {
               "status": "planned",
-              "title": "Code quality measures in the Debrief",
+              "title": "Code quality measures in the test report",
               "value": "Complexity, duplication and style findings and measures per file, from each language profile's analyzers or a connected code-analysis service.",
               "detail": "Run as visible steps; judged on what a change introduces; trends by file show the hotspots.",
               "needs": "Language profiles",
@@ -2177,7 +2177,7 @@
             },
             {
               "status": "planned",
-              "title": "Accessibility checks in the Debrief",
+              "title": "Accessibility checks in the test report",
               "value": "An accessibility check runs against a preview environment or built pages and reports issues by page and guideline success criterion, new and existing.",
               "detail": "Built-in default from an open-source engine in its own container, or a connected service; issues appear on the diff where they can be placed.",
               "needs": "One test report for everything known about a change",
@@ -2193,7 +2193,7 @@
             },
             {
               "status": "planned",
-              "title": "A report for every Sortie, in one file",
+              "title": "A report for every Flight, in one file",
               "value": "The whole test report, with what changed, what ran and what was reused, every kind of result and every policy verdict, as one HTML file with no script.",
               "detail": "Works offline, reads on a phone, accessible; extends the HTML export of test results that exists today.",
               "needs": "One test report for everything known about a change",
@@ -2225,7 +2225,7 @@
             },
             {
               "status": "planned",
-              "title": "Quality trends per Repository, Squadron and Airfield",
+              "title": "Quality trends per Repository, Project and Environment",
               "value": "Pass rate, flaky rate, coverage, quality measures, findings and time to fix, accessibility, performance and how releases behaved, over time.",
               "detail": "Every chart has its table and opens on the Flights and Launches behind it; nothing is shown per person except to that person.",
               "needs": "Pipeline history and flaky tests",
@@ -2300,7 +2300,7 @@
           "items": [
             {
               "status": "available",
-              "title": "Templates and Flight plans by level",
+              "title": "Pipeline and step templates by level",
               "value": "Set a template or a pipeline template at the Group or Project and every Repository beneath it uses it.",
               "detail": "Today a pipeline template can be bound at a level and a Repository can override what the level allows. A solo developer never has to open any of this.",
               "link": "guide/libraries"
@@ -2386,7 +2386,7 @@
               "status": "planned",
               "title": "A lockfile for everything a pipeline borrows",
               "value": "One file in the repository records the exact commit and manifest digest of every library, template and step a pipeline uses, and changes only through a reviewable update.",
-              "detail": "Written by Launchway, never by hand: the library's server name, the version as written, the commit, a digest of the files a Flight fetches, each library another library requires with the one that asked, each custom step's manifest digest and permissions, and the major version of each library entry. A pin by branch or tag is resolved once and written to the file; Flights use the file until a reviewable update changes it, and the update shows what changed in inputs, outputs and permissions. When a Flight is created the server checks that each version still resolves to the locked commit and refuses it before take-off if a tag moved, naming both commits. Validation fails when the file and the pipeline disagree. A repository with no lockfile works as today; a policy can require one, and can require an approver's Go when a permission widens. A pipeline may write a range (v4.*, v4.2.*) or a channel ({ channel: stable }, named in the library's library.yaml on its default branch). It is resolved once into the lockfile to the newest matching tag that passed the contribution checks, and moves only through an accepted update notice; a range or channel without a lockfile is refused with the command that writes one; a level's locked range bounds it.",
+              "detail": "Written by Launchway, never by hand: the library's server name, the version as written, the commit, a digest of the files a Flight fetches, each library another library requires with the one that asked, each custom step's manifest digest and permissions, and the major version of each library entry. A pin by branch or tag is resolved once and written to the file; Flights use the file until a reviewable update changes it, and the update shows what changed in inputs, outputs and permissions. When a Flight is created the server checks that each version still resolves to the locked commit and refuses it before a Flight starts if a tag moved, naming both commits. Validation fails when the file and the pipeline disagree. A repository with no lockfile works as today; a policy can require one, and can require an approver's Go when a permission widens. A pipeline may write a range (v4.*, v4.2.*) or a channel ({ channel: stable }, named in the library's library.yaml on its default branch). It is resolved once into the lockfile to the newest matching tag that passed the contribution checks, and moves only through an accepted update notice; a range or channel without a lockfile is refused with the command that writes one; a level's locked range bounds it.",
               "needs": "Share and pin steps and templates.",
               "area": "pipelines"
             },
@@ -2394,7 +2394,7 @@
               "status": "planned",
               "title": "Version rules checked on every library tag",
               "value": "A library tag's version must match what changed: a breaking change to inputs, outputs or pipeline template stages needs a new major version.",
-              "detail": "The check compares each tag's interfaces with the previous tag. Compatible changes (a new input with a default, a new output) may be minor; breaking ones (an input removed, renamed or made required, a type changed, an output or stage removed) must be major; a widened permission is always called out. A published version is never removed while a lockfile on the Base names it; it can be hidden from the catalog.",
+              "detail": "The check compares each tag's interfaces with the previous tag. Compatible changes (a new input with a default, a new output) may be minor; breaking ones (an input removed, renamed or made required, a type changed, an output or stage removed) must be major; a widened permission is always called out. A published version is never removed while a lockfile on the Organization names it; it can be hidden from the catalog.",
               "needs": "Checks a shared step or template must pass.",
               "area": "pipelines"
             },
@@ -2465,7 +2465,7 @@
             },
             {
               "status": "planned",
-              "title": "What the run restored, and how old",
+              "title": "What the Flight restored, and how old",
               "value": "Every Flight shows what it restored, how old it was, what it re-checked, and either “this build used no stale inputs” or the exact list it could not verify.",
               "detail": "Resolved versions are recorded, for example “resolved a snapshot to the build published four minutes ago”.",
               "area": "build-tools-caches"
@@ -2488,7 +2488,7 @@
               "status": "planned",
               "title": "Shared build caches Launchway hosts",
               "value": "Where a tool has a build cache that verifies its inputs, such as Gradle, Bazel and container layers, Launchway serves it itself instead of copying folders around.",
-              "detail": "Output folders that depend on file times are not restored across commits unless you opt in. The cache speaks the open remote-cache protocols build tools use and the open container registry protocol for layers; build tools reach it through the runner on localhost, so no token enters a step; entries are content-addressed and checked on write and read, encrypted with the Organization's key, shared by every runner of a Base and never between Organizations, scoped by the same trust rules as caches (only trusted scopes may write action results), and sampled by Build twice and compare. It is its own server role; when it is away builds are slower, never wrong.",
+              "detail": "Output folders that depend on file times are not restored across commits unless you opt in. The cache speaks the open remote-cache protocols build tools use and the open container registry protocol for layers; build tools reach it through the runner on localhost, so no token enters a step; entries are content-addressed and checked on write and read, encrypted with the Organization's key, shared by every runner of an Organization and never between Organizations, scoped by the same trust rules as caches (only trusted scopes may write action results), and sampled by Build twice and compare. It is its own server role; when it is away builds are slower, never wrong.",
               "area": "build-tools-caches"
             },
             {
@@ -2626,7 +2626,7 @@
             },
             {
               "status": "planned",
-              "title": "A Base per client, with hand-over",
+              "title": "An Organization per client, with hand-over",
               "value": "Give each client their own space, invite them as viewer or approver, and hand over the whole thing (repository, pipelines, history, releases) at the end.",
               "detail": "Needs the wall between Organizations.",
               "area": "hosted-service"
@@ -2746,7 +2746,7 @@
             },
             {
               "status": "planned",
-              "title": "Scan a Wing before converting anything",
+              "title": "Scan a Group before converting anything",
               "value": "Before anything is converted, see every pipeline in a Group, which system it was written for, the constructs and packaged steps it uses, the names it needs and what would convert fully.",
               "detail": "The scan reads through the code host connections Launchway already has, or an uploaded settings export, with read-only rights. It stores the report (counts, construct codes, files and lines), never the files. Each pipeline gets a size (small, medium, large) with the rule that set it, checked against how long finished imports took. It can be stopped and resumed.",
               "needs": "A converter and a move-over guide.",
@@ -2794,7 +2794,7 @@
             },
             {
               "status": "planned",
-              "title": "Imported policies kept or matched to Standing orders",
+              "title": "Imported policies kept or matched to Launchway policies",
               "value": "A policy written in an established open policy language is replaced by the matching policy, or kept as a rule and marked as needing a person.",
               "detail": "A match is exact only when the catalog rule means the same thing; the finding names the rule. Policies with no match are kept as files with the import and keep the pipeline grounded until a person decides, or until custom rules can run beside the catalog.",
               "needs": "Policy gates; Policy rules in an open language.",
@@ -2848,7 +2848,7 @@
           "items": [
             {
               "status": "planned",
-              "title": "Options from an earlier Sortie",
+              "title": "Options from an earlier Flight",
               "value": "A field can offer what earlier Flights produced, such as the images the last green builds made or the plan a dry run wrote.",
               "detail": "Options come from the record, filtered by result and pipeline, with the Flight each one came from. Only outputs the person may read are offered.",
               "needs": "Typed outputs between steps.",
@@ -2870,7 +2870,7 @@
           "items": [
             {
               "status": "planned",
-              "title": "Where the time went, for every Sortie",
+              "title": "Where the time went, for every Flight",
               "value": "Every Flight shows its time split into waiting for a runner, starting, fetching, building, testing and waiting on people, along its critical path.",
               "detail": "Each part is a recorded fact; the step that bounds the Flight is named in a sentence; the same split is summed per pipeline and Repository, with a table under every chart.",
               "needs": "Live streaming and time estimates",
@@ -2902,7 +2902,7 @@
             },
             {
               "status": "planned",
-              "title": "Tests split across Stations by their timing",
+              "title": "Tests split across Runners by their timing",
               "value": "A test step names a target time and Launchway splits its tests into shares by recorded duration, choosing how many from the free runners.",
               "detail": "Re-balanced every Flight from history; new tests get the average; shares can take batches live where the tool allows; one test report for all shares. Builds on the split command that exists today.",
               "needs": "Pipeline history and flaky tests",
@@ -2927,14 +2927,14 @@
           ]
         },
         {
-          "name": "What starts a Sortie",
+          "name": "What starts a Flight",
           "blurb": "Every trigger declared beside the pipeline, filtered in one language, tried before it fires, and explained on the record.",
           "items": [
             {
               "status": "planned",
               "title": "Trust rules for every kind of trigger",
               "value": "For every kind of trigger, Launchway states whose declaration counts, who the Flight runs as and when it runs restricted, and a restricted Flight can only ever lead to another restricted one.",
-              "detail": "Anything the change itself did not cause is judged by the default branch's pipeline. Chains of triggers carry their chain; a cycle is refused at validation and a chain longer than the Organization allows stops with a reason. Launchway's own write-back commits never start a Flight. Today these rules exist for pull requests and triggers on results. Each trigger identity is a principal with its own role bindings set by the Repository's Commanders, at the Repository or for some environments, so a trigger never starts more than its grants allow; with no binding it may start Flights of its own Repository only; the audit log names it on every action.",
+              "detail": "Anything the change itself did not cause is judged by the default branch's pipeline. Chains of triggers carry their chain; a cycle is refused at validation and a chain longer than the Organization allows stops with a reason. Launchway's own write-back commits never start a Flight. Today these rules exist for pull requests and triggers on results. Each trigger identity is a principal with its own role bindings set by the Repository's Owners, at the Repository or for some environments, so a trigger never starts more than its grants allow; with no binding it may start Flights of its own Repository only; the audit log names it on every action.",
               "needs": "Every trigger declared beside the pipeline; Restricted runs for untrusted pull requests",
               "area": "triggers"
             },
@@ -2950,15 +2950,15 @@
               "status": "planned",
               "title": "Wait for a workflow on an outside engine",
               "value": "A step starts a durable workflow on an outside engine through a connection, waits without holding a runner, and records its identifier, state changes and typed result.",
-              "detail": "The answer arrives by the engine's callback through the events-in Hardpoint or by asking at intervals. Canceling the Flight cancels the workflow unless the step says otherwise; a time limit ends the wait with the workflow's last state. Launchway states that it is not a durable workflow engine itself. When the engine's workers are launched, old workers keep serving the workflows they started until those finish or a stated time passes.",
+              "detail": "The answer arrives by the engine's callback through the events-in extension point or by asking at intervals. Canceling the Flight cancels the workflow unless the step says otherwise; a time limit ends the wait with the workflow's last state. Launchway states that it is not a durable workflow engine itself. When the engine's workers are launched, old workers keep serving the workflows they started until those finish or a stated time passes.",
               "needs": "Start another pipeline and wait for its answer",
               "area": "triggers"
             },
             {
               "status": "planned",
-              "title": "Triggers on releases and Airfields",
-              "value": "A pipeline can start when a release is published, promoted or returned, or when an environment's Hold starts or ends, drift is found or its settings change.",
-              "detail": "These events come from inside Launchway, so they are authentic by construction and carry facts rather than a payload someone wrote. Today release and Hold events only send notifications.",
+              "title": "Triggers on releases and Environments",
+              "value": "A pipeline can start when a release is published, promoted or returned, or when an environment's Freeze starts or ends, drift is found or its settings change.",
+              "detail": "These events come from inside Launchway, so they are authentic by construction and carry facts rather than a payload someone wrote. Today release and Freeze events only send notifications.",
               "needs": "Every trigger declared beside the pipeline; Releases that are promoted.",
               "area": "triggers"
             },
@@ -3078,7 +3078,7 @@
             },
             {
               "status": "available",
-              "title": "Rollout control inside a run",
+              "title": "Rollout control inside a Flight",
               "value": "A pipeline watches a rollout, pauses at gates, promotes or aborts, and shows each step of the rollout as a station.",
               "detail": "Promote, abort and restart a rollout from the pipeline, and an emergency rollback even after a rollout succeeded.",
               "needs": "Argo CD in depth.",
@@ -3105,7 +3105,7 @@
               "status": "in-progress",
               "title": "Releases across services",
               "value": "Ship several services as one ordered, gated release with a promotion view across environments.",
-              "detail": "Promotion moves the same digest, never a rebuild, and every step shows who approved it. Built: Release groups that group releases of several Repositories, checked all or nothing before they start and promoted in the order you write or in dependency order. Still to come: one Clearance, one post-launch watch and a return in reverse order for the whole release group (see One go or no-go, one watch, one way back).",
+              "detail": "Promotion moves the same digest, never a rebuild, and every step shows who approved it. Built: Release groups that group releases of several Repositories, checked all or nothing before they start and promoted in the order you write or in dependency order. Still to come: one Clearance, one post-launch watch and a return in reverse order for the whole release group (see One approve or reject, one watch, one way back).",
               "needs": "A single pane of glass",
               "area": "delivery"
             },
@@ -3119,10 +3119,10 @@
             },
             {
               "status": "in-progress",
-              "title": "Post-deploy watch and incidents",
+              "title": "Post-launch watch and incidents",
               "value": "Keep watching after release, tie incidents to the change that caused them, and go back when a Launch fails its own check.",
               "detail": "Built: an incident opens when a Launch fails its verification or a watch finds a fault, can be declared by a person, is tied to the change that most likely caused it and counts the time to put it right, with a rollback from the incident. Not built: the longer watch that rolls back by itself (see Milestone 8).",
-              "needs": "Verification after a deploy.",
+              "needs": "Verification after a Launch.",
               "area": "delivery",
               "link": "guide/incidents"
             },
@@ -3193,7 +3193,7 @@
             },
             {
               "status": "available",
-              "title": "Drill down into everything a delivery created",
+              "title": "Look into everything a delivery created",
               "value": "From a pipeline's deploy step, see the live object tree: workloads, replica sets with their role, pods, services, routes with weights, configuration and test pods; open any object for status, events, manifest and logs; watch each proof and what test traffic sent and got back.",
               "detail": "New pods take no real traffic until they pass tests through a preview path; pause, resume, promote, abort, restart and roll back are always at hand, checked against permissions and audited.",
               "area": "delivery"
@@ -3206,9 +3206,9 @@
           "items": [
             {
               "status": "available",
-              "title": "Why did it fail to deploy",
+              "title": "Why did a Launch fail",
               "value": "A failed application opens with a diagnosis in one sentence, the evidence behind it and one recommended action.",
-              "detail": "A failed deploy states its cause in one sentence with the evidence; a crash-looping pod fails the step with its own last words, and a stuck sync is named and ended (the last two are on the main branch).",
+              "detail": "A failed Launch states its cause in one sentence with the evidence; a crash-looping pod fails the step with its own last words, and a stuck sync is named and ended (the last two are on the main branch).",
               "needs": "Argo CD in depth.",
               "area": "delivery",
               "link": "guide/deployments"
@@ -3218,15 +3218,15 @@
               "title": "A timeline of changes and symptoms",
               "value": "Changes, new copies starting, alerts and health on a single time line, with what changed since it last worked.",
               "detail": "A comparison with the last working version covers image, settings and manifests.",
-              "needs": "Why did it fail to deploy.",
+              "needs": "Why did a Launch fail.",
               "area": "delivery"
             },
             {
               "status": "in-progress",
-              "title": "Everything deployed",
+              "title": "Everything launched",
               "value": "The whole resource tree: workloads, pods, containers, services, routes, settings, volumes, jobs and custom resources.",
               "detail": "Each node has overview, events, manifest with desired against live, and logs. Secrets show by name only. Built for the objects a Launch made: each with status, events and the live manifest, and Secrets by name only (see chaos test down into everything a delivery created). Still to come: desired against live for each object, and the same tree for any application, not only a Launch's.",
-              "needs": "Why did it fail to deploy",
+              "needs": "Why did a Launch fail",
               "area": "delivery"
             },
             {
@@ -3234,7 +3234,7 @@
               "title": "Logs where you need them",
               "value": "Container logs now and from before the last restart, with search, follow, a time range and jump to the first error.",
               "detail": "Restarts, exit codes and resource use sit beside the log. Built on the Launch page: any pod or all pods of a role, stable and canary side by side, follow, the earlier container, search, a time range and download, with redaction before anything leaves the runner. Still to come: jump to the first error, and the same for any application outside a Launch.",
-              "needs": "Everything deployed",
+              "needs": "Everything launched",
               "area": "delivery"
             },
             {
@@ -3242,7 +3242,7 @@
               "title": "Fix actions with their consequence",
               "value": "Roll a setting back, retry an update or open the failing pod, each saying in words what will happen.",
               "detail": "Every action is a guided change that can be undone and is audited. Today the server reports which actions can work, so no button is offered that cannot.",
-              "needs": "Why did it fail to deploy.",
+              "needs": "Why did a Launch fail.",
               "area": "delivery"
             },
             {
@@ -3262,13 +3262,13 @@
           ]
         },
         {
-          "name": "Where it deploys",
+          "name": "Where Launches go",
           "blurb": "Clusters, virtual machines, machine images, clouds and serverless.",
           "items": [
             {
               "status": "planned",
-              "title": "Built-in Helm and Kubernetes deploys",
-              "value": "Deploy and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments.",
+              "title": "Built-in Helm and Kubernetes Launches",
+              "value": "Launch and roll back without Argo CD, from a chart or plain manifests with or without overlays; Argo CD stays first class for long-lived environments.",
               "detail": "The deploy is a typed step with a plan, a diff, health checks and a roll back to the last good release. The launch runner renders the chart or manifests at their digest with the environment's values, shows the difference against the live cluster from a dry run, applies with server-side apply under Launchway's field manager, waits for every object to be ready, and prunes only objects this service owned and no longer renders. The rendered set is stored in the artifacts by digest as the recorded previous state, so a roll back re-applies the previous set exactly. Nothing is rendered or applied on the server.",
               "needs": "Container images",
               "area": "delivery"
@@ -3278,12 +3278,12 @@
               "title": "Preview environments",
               "value": "Every pull request or branch gets its own short-lived environment and address, tested and cleaned up on merge.",
               "detail": "The pull request page shows the address and the verification result, and when the preview expires. A preview is an environment made from a template environment the platform team names, with a time limit, a cost cap and a rule for pull requests from forks (no secrets and no Launch until a person says Go). On Kubernetes a preview is a namespace; on a serverless target it is a version with no share of live traffic and its own address, so it costs almost nothing until it is used; machines and image-based hosts use a throwaway virtual machine.",
-              "needs": "Built-in Helm and Kubernetes deploys",
+              "needs": "Built-in Helm and Kubernetes Launches",
               "area": "delivery"
             },
             {
               "status": "in-progress",
-              "title": "VM deploys",
+              "title": "VM Launches",
               "value": "Roll a change across virtual machines in batches over SSH, with verification between batches.",
               "detail": "Hosts appear next to applications on the fleet page, with what runs on each. Built and tested in code: batches of hosts drained from a load balancer, changed, health-checked and admitted, and every touched host returned to its previous release on a failed check. Not yet: the server refuses a Flight that contains a fleet step, so it runs only from a runner's command line, outside the environment lock, the record, Clearance and policies, and the hosts are a file rather than a fleet held in the product.",
               "needs": "Fleets held in the product; Fleet Launches scheduled by the server",
@@ -3348,7 +3348,7 @@
             {
               "status": "planned",
               "title": "Cloud targets: AWS, Google Cloud and Azure",
-              "value": "Deploy to the three major clouds with their own features, with no stored cloud keys.",
+              "value": "Launch to the three major clouds with their own features, with no stored cloud keys.",
               "detail": "Each target uses short-lived identity from the pipeline step.",
               "needs": "Cloud sign-in per step.",
               "area": "delivery"
@@ -3417,7 +3417,7 @@
             },
             {
               "status": "planned",
-              "title": "Several clusters in one Airfield",
+              "title": "Several clusters in one Environment",
               "value": "An environment can hold several clusters, and one Launch reaches them in waves with one record, one lock and one roll back.",
               "detail": "Each cluster is a target served by its own launch runner. The first wave is a single cluster or a share of clusters; the rest follow only when its verdict passes. Post-launch watch judges each cluster and the whole. A roll back returns every cluster the Launch touched. Today an environment has one target, a rollout on another target is refused, and several clusters mean several environments.",
               "needs": "Delivery by choice",
@@ -3522,12 +3522,12 @@
               "status": "available",
               "title": "Configuration as code, first slice",
               "value": "Ansible run reports, plan reports and a built-in state backend for OpenTofu, with runs that show hosts by plays, drift and plan.",
-              "area": "delivery",
-              "detail": "This is the first slice: a built-in state backend for OpenTofu, plan and Ansible reports, and drift per host."
+              "detail": "This is the first slice: a built-in state backend for OpenTofu, plan and Ansible reports, and drift per host.",
+              "area": "delivery"
             },
             {
               "status": "planned",
-              "title": "Standing orders over infrastructure plans",
+              "title": "Policies over infrastructure plans",
               "value": "Rules read what an infrastructure plan destroys, replaces or makes public and what it will cost, and the Clearance card shows the plan and its cost.",
               "detail": "Typed plan facts are recorded by the plan step; the estimated monthly cost comes from the cost capability (a connected source or an estimate step, one in charge); a missing estimate is cannot tell, never pass; the same judging covers database statement facts from checks. The reviewed digest is still the only thing applied.",
               "needs": "A configuration change is a plan",
@@ -3535,9 +3535,9 @@
             },
             {
               "status": "planned",
-              "title": "Infrastructure stacks as Airfield targets",
+              "title": "Infrastructure stacks as Environment targets",
               "value": "An infrastructure stack is a kind of target in an environment, with its own variables, state, lock and drift in every environment it is placed in.",
-              "detail": "One stack in code becomes one instance per environment (dev, staging, prod), which is what other tools call a workspace. Policies, Holds and Clearances that guard the environment guard the stack. A schedule runs a refresh-only plan for every instance and shows drift on the environment page as a finding; Converge now is an ordinary stack Launch of the current commit under the same Clearance, and Take into code opens a pull request that writes the change into the stack. Outputs become typed values for later steps and a source of hosts for fleets. Roll back plans the last good commit and applies it, never held by a lock, a Hold or a Clearance; a plan that would destroy or replace a resource holding data asks the person to tick each one.",
+              "detail": "One stack in code becomes one instance per environment (dev, staging, prod), which is what other tools call a workspace. Policies, Freezes and Clearances that guard the environment guard the stack. A schedule runs a refresh-only plan for every instance and shows drift on the environment page as a finding; Converge now is an ordinary stack Launch of the current commit under the same Clearance, and Take into code opens a pull request that writes the change into the stack. Outputs become typed values for later steps and a source of hosts for fleets. Roll back plans the last good commit and applies it, never held by a lock, a Freeze or a Clearance; a plan that would destroy or replace a resource holding data asks the person to tick each one.",
               "needs": "Terraform and OpenTofu; State and locking built in; Drift and converge now",
               "area": "config-as-code"
             },
@@ -3696,7 +3696,7 @@
             },
             {
               "status": "planned",
-              "title": "An error tracker as a signal for Overwatch",
+              "title": "An error tracker as a signal for the post-launch watch",
               "value": "Connect the error tracker a team uses; each Launch sends it a release marker, and new error groups in the new version become a post-launch watch proof linked to the line, pull request and work item behind them.",
               "detail": "The tracker keeps grouping, storage and alerting; Launchway reads group identifiers, titles, counts per version and top frames through the guarded query layer, never payloads or user details. One tracker in charge per Project, shown as served by. A tracker that does not answer gives 'not enough data', never a pass. New groups appear on the timeline and in the connected incident.",
               "needs": "Signal sources; The watch.",
@@ -3956,7 +3956,7 @@
             {
               "status": "available",
               "title": "A configuration change is a plan",
-              "value": "A dry run is its first proof, people give go or no-go on the reviewed plan, Launchway applies exactly what was reviewed, and the way back is the previous version.",
+              "value": "A dry run is its first proof, people give approve or reject on the reviewed plan, Launchway applies exactly what was reviewed, and the way back is the previous version.",
               "detail": "For OpenTofu the plan file is applied exactly. For Ansible the reviewed thing is the check run: the apply is not forced to match it, and the page says so.",
               "area": "config-as-code"
             },
@@ -3969,7 +3969,7 @@
             },
             {
               "status": "planned",
-              "title": "Flight plans as job templates, with a form",
+              "title": "Pipeline templates as job templates, with a form",
               "value": "A stack or playbook becomes a pipeline template with a form for its inputs, a schedule, credentials and role-based access.",
               "detail": "A wizard writes the pipeline for a repository it finds.",
               "area": "config-as-code"
@@ -4028,12 +4028,12 @@
           ]
         },
         {
-          "name": "Standing orders: one choke point, no side doors",
+          "name": "Policies: one choke point, no side doors",
           "blurb": "Rules judged at every fixed point on the path to production, set by level with locks, with Clearance as a verdict and no way around.",
           "items": [
             {
               "status": "planned",
-              "title": "Standing orders judged when a change merges",
+              "title": "Policies judged when a change merges",
               "value": "Merging into a protected branch becomes one of the fixed points where policies are judged: branch rules and policies give one verdict on the pull request, with its reasons on the record.",
               "detail": "The branch rules that exist become the merge point's rules, settable by level with locks, and the security scan verdict joins them; a level can require, through policies, what every merge must show (signed commits, no new blocking findings, an owner's approval, a passing test report). The same rule is judged for a pull request on the built-in host and for the status Launchway posts to a connected host, where the verdict is a required status. A review approval is recorded with the same fields as a Clearance (who, which role, on which revision, under which rule), so evidence for a release reads one kind of decision.",
               "needs": "Branch rules and protected tags; Pull requests on the built-in host; Policy gates",
@@ -4041,7 +4041,7 @@
             },
             {
               "status": "planned",
-              "title": "Standing orders judged when a setting changes",
+              "title": "Policies judged when a setting changes",
               "value": "A change to a secret's version, a variable, a Switch or a traffic route is judged like a Launch.",
               "detail": "A kill switch moved to its safe value is never judged.",
               "needs": "Configuration and secrets as rollouts",
@@ -4049,7 +4049,7 @@
             },
             {
               "status": "planned",
-              "title": "Cluster admission generated from Standing orders",
+              "title": "Cluster admission generated from policies",
               "value": "The cluster itself refuses images the Organization's policies would refuse, whoever asks it to run them, so nothing reaches an environment's namespaces by a side door.",
               "detail": "Launchway generates rules in the cluster's built-in admission policy, or hands them to a connected policy engine, only for the namespaces the environment owns, and proposes them as a change to the Organization's GitOps repository that the platform team reviews; no policy engine runs in the server. Each Launch carries a signed statement of release, environment and Launch that the rules check, so a hand-applied image is refused while a roll back to an earlier Launch passes. A refusal is shown as a finding with the object and the rule. An emergency path exists, and every use is in the audit log.",
               "needs": "Signing and verification; Clusters and the fleet",
@@ -4073,7 +4073,7 @@
             },
             {
               "status": "planned",
-              "title": "Standing orders by level, with locks",
+              "title": "Policies by level, with locks",
               "value": "Set a rule once at the Organization, Group or Project; levels below add or tighten, never loosen a lock.",
               "detail": "Edited on screen or kept as files the level owns, kept in step; who may waive a locked rule is set with the lock.",
               "needs": "Overrides, locks and the hierarchy view",
@@ -4081,15 +4081,15 @@
             },
             {
               "status": "planned",
-              "title": "One Standing orders area",
+              "title": "One area for Policies",
               "value": "Rules and security scan settings in one place, with one verdict list.",
-              "detail": "A security scan check set to block is judged as a rule at the merge and Sortie-start points.",
+              "detail": "A security scan check set to block is judged as a rule at the merge and Flight-start points.",
               "needs": "Policies for every repository",
               "area": "policy-and-governance"
             },
             {
               "status": "planned",
-              "title": "Outside checks before a Launch, run on a Station",
+              "title": "Outside checks before a Launch, run on a Runner",
               "value": "Ask a monitor, a ticket system, a business-hours calendar or your own script before a Launch, and keep its typed answer on the record.",
               "detail": "A check step runs on a runner in your network, returns pass, wait or fail with typed fields, asks again until its timeout without holding a runner, and is recorded as an event; a policy requires it with a freshness limit, and the server adds it when a pipeline lacks it. A timeout is never a pass.",
               "needs": "Policy gates",
@@ -4099,13 +4099,13 @@
               "status": "planned",
               "title": "Go now, launch at a set time",
               "value": "An approver can approve now and have the Launch start at a chosen time or in the next change window, and older waiting Flights are closed as superseded.",
-              "detail": "The Flight waits without a runner and shows on the calendar; at the time the before-Launch point judges again and the approval is bound to the digest; a Hold past the grace lapses the Go; a newer Flight for the same environment closes older waiting ones with a recorded reason. Roll back is never superseded.",
+              "detail": "The Flight waits without a runner and shows on the calendar; at the time the before-Launch point judges again and the approval is bound to the digest; a Freeze past the grace lapses the Go; a newer Flight for the same environment closes older waiting ones with a recorded reason. Roll back is never superseded.",
               "needs": "Clearances that show what they clear and ask for typed fields",
               "area": "policy-and-governance"
             },
             {
               "status": "planned",
-              "title": "Checks owned by a connection or Ramp",
+              "title": "Checks owned by a connection or runner pool",
               "value": "The owner of a runner pool, a connection, a secret store or an environment attaches rules every pipeline that uses it must meet.",
               "detail": "A policy's scope can name a resource; the pipeline's author cannot remove its rules; Who uses this and the replay are shown before a rule is attached; only the resource's owner or a level above waives them.",
               "needs": "Policies by level, with locks",
@@ -4121,7 +4121,7 @@
             },
             {
               "status": "planned",
-              "title": "Standing orders judged when a trigger or connection is saved",
+              "title": "Policies judged when a trigger or connection is saved",
               "value": "A trigger, connection, secret store or token is judged by the policies when it is saved, and again when a Flight first uses it.",
               "detail": "Adds the save point and the connections, secret_release, triggers and token_lifetime rules; facts include the identity a trigger runs as, the Repositories, environments and runner pools a connection serves, and a token's life and address limits.",
               "needs": "Policies judged when a setting changes",
@@ -4326,7 +4326,7 @@
             },
             {
               "status": "planned",
-              "title": "Policy on push and deploy",
+              "title": "Policy on push and Launch",
               "value": "The same policy engine checks an image when it is pushed to the built-in artifacts, as it already does for a push from a pipeline and for a deploy.",
               "detail": "Unsigned, unscanned or vulnerable images can be refused at either point.",
               "needs": "Policy gates.",
@@ -4376,7 +4376,7 @@
               "status": "planned",
               "title": "More package formats",
               "value": "Language and system packages under one model, with cleanup rules and quotas: generic files and release assets, Go modules, npm, Python, Maven and Gradle, NuGet, Rust crates, RubyGems, Helm charts with a classic index, the two common Linux system package formats, and Terraform modules and providers.",
-              "detail": "Added in order of demand, with a shared storage model: retention, immutability, promotion between stages, provenance and signatures, scanning, quotas and per-Squadron permissions are one model across all kinds, with proxy and cache of each upstream. Proposed order: Go and npm, then Maven and Gradle, Python, NuGet, Rust crates and RubyGems, then the Linux system packages and Terraform. Each format has three kinds of repository: your own (you publish), cached (a copy of one outside source) and one address that reads your own first and then the cached ones in a fixed order. A name published in your own repository is never resolved from a cached one, so nobody can slip in a public package with your name. A published version can never be overwritten; it can be withdrawn, which keeps it for exact pins and lock files but stops it being chosen for a range. Retention, quotas, permissions, security scan and provenance are the same model as for images.",
+              "detail": "Added in order of demand, with a shared storage model: retention, immutability, promotion between stages, provenance and signatures, scanning, quotas and per-Project permissions are one model across all kinds, with proxy and cache of each upstream. Proposed order: Go and npm, then Maven and Gradle, Python, NuGet, Rust crates and RubyGems, then the Linux system packages and Terraform. Each format has three kinds of repository: your own (you publish), cached (a copy of one outside source) and one address that reads your own first and then the cached ones in a fixed order. A name published in your own repository is never resolved from a cached one, so nobody can slip in a public package with your name. A published version can never be overwritten; it can be withdrawn, which keeps it for exact pins and lock files but stops it being chosen for a range. Retention, quotas, permissions, security scan and provenance are the same model as for images.",
               "needs": "A built-in OCI registry; Native endpoints for package clients",
               "area": "registry"
             },
@@ -4385,8 +4385,8 @@
               "title": "Any other registry, equally",
               "value": "Pushing to any OCI registry works today and stays first class beside the built-in one.",
               "detail": "Choose per Repository and move later.",
-              "link": "guide/images",
-              "area": "registry"
+              "area": "registry",
+              "link": "guide/images"
             },
             {
               "status": "planned",
@@ -4411,7 +4411,7 @@
             },
             {
               "status": "in-progress",
-              "title": "The Depot: one area for everything stored",
+              "title": "Artifacts: one area for everything stored",
               "value": "Container images, charts, packages, operating-system and machine images, build caches, state and files are browsed in one searchable place with folders, vulnerabilities, signatures, a proxy cache, replication and policies.",
               "detail": "The old Images tab becomes one section of it. Built: the artifacts area with Images, Components and the built-in store; the old Images address leads here. Charts, files, packages, machine images, build caches, state, the proxy cache and replication join as their own items land; each keeps its own status. The area says plainly when the built-in store is off.",
               "area": "registry",
@@ -4443,7 +4443,7 @@
             },
             {
               "status": "planned",
-              "title": "Retention keeps every version a Return to base may need",
+              "title": "Retention keeps every version a rollback may need",
               "value": "Retention never deletes the digest an environment runs, the digests in each environment's recent stable states, any digest a published release references, nor what a running host or function reports, so a roll back always finds what it returns to.",
               "detail": "How many stable states are kept is a setting per environment with a floor a level can lock. The retention preview names each digest kept for this reason and the environment that needs it. The protected set is worked out from the record and the software graph just before each sweep, and the retention preview names each digest kept and the reason (runs in, stable state of, referenced by release, reported by host). A published release keeps its digests for as long as the release is kept.",
               "needs": "Retention that protects what runs; The stable state; One graph from code to hardware",
@@ -4451,7 +4451,7 @@
             },
             {
               "status": "planned",
-              "title": "Search across everything the Depot holds",
+              "title": "Search across everything Artifacts holds",
               "value": "Find anything in the artifacts by name, version, tag, digest, a file inside a package or image layer, a component at a version, an advisory, a license or who uses it, filtered by what you may read.",
               "detail": "One search from the artifacts page, the do bar, the HTTP API and the command line, with the same answers. It reads records the artifacts already keeps (names, digests, contents lists, licenses, findings, fetch records) and the file list security scan writes when it unpacks an item; there is no separate search service. Rights are checked at query time and an item you may not pull is neither listed nor counted. Infrastructure state is found by stack and resource address only, never by value. Filters are picked: kind, level, format, runs in an environment, severity of findings, signed or not.",
               "needs": "The artifacts: one area for everything stored; More package formats.",
@@ -4459,7 +4459,7 @@
             },
             {
               "status": "planned",
-              "title": "Infrastructure state as a kind the Depot holds",
+              "title": "Infrastructure state as a kind Artifacts holds",
               "value": "Infrastructure state versions appear in the artifacts beside everything else stored, with quotas, retention, search by stack and resource address, and reads that are permissioned and recorded.",
               "detail": "The state store itself is built (State and locking built in): locks, sealed versions with who and which Flight, encryption, and roll back of a version. This item adds a separate right to read raw state, given per stack, with every raw read in the audit log; retention that never removes a version a cleared plan was made from; restore of an earlier version as a new version under the lock, cleared in protected environments; and served by when a stack keeps its state in its own backend.",
               "needs": "State and locking built in; State you can read safely.",
@@ -4467,7 +4467,7 @@
             },
             {
               "status": "planned",
-              "title": "An event when something arrives in the Depot",
+              "title": "An event when something arrives in Artifacts",
               "value": "Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person.",
               "detail": "A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered in the same expression language. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.",
               "needs": "A built-in OCI registry; A triggers page.",
@@ -4524,14 +4524,14 @@
           "items": [
             {
               "status": "available",
-              "title": "Findings and SBOMs per run",
+              "title": "Findings and SBOMs per Flight",
               "value": "The starting point already works: findings and components recorded for every Flight.",
               "detail": "Components are recorded as bills of materials and findings are kept with the Flight.",
               "link": "guide/security-findings"
             },
             {
               "status": "in-progress",
-              "title": "What is deployed where",
+              "title": "What is launched where",
               "value": "Link every deployed image back to its commit, its components and its findings, including on hosts Launchway only observes.",
               "detail": "On the main branch. The first slice is in: facts are keyed by image digest and by deployment, and one question can span repositories, packages, images and deployments (see the graph guide). Hosts Launchway only observes, and a continuous observer, are still to come.",
               "needs": "Built-in artifacts.",
@@ -4542,7 +4542,7 @@
               "title": "A continuous observer of what runs",
               "value": "Watch clusters and hosts for what is actually running, not only what was deployed.",
               "detail": "Surprises, such as an image nobody deployed, are flagged.",
-              "needs": "What is deployed where.",
+              "needs": "What is launched where.",
               "area": "software-graph"
             },
             {
@@ -4550,7 +4550,7 @@
               "title": "Continuous scanning of what runs",
               "value": "Scan deployed software for new vulnerabilities and best-practice gaps, not only at build time.",
               "detail": "A new advisory re-scores everything already running.",
-              "needs": "What is deployed where.",
+              "needs": "What is launched where.",
               "area": "software-graph"
             },
             {
@@ -4566,7 +4566,7 @@
               "title": "Who owns what",
               "value": "Each component, service and repository has an owner, and findings go to that owner.",
               "detail": "Questions like which services use this library get an answer. Built: owner nodes and owned-by edges, and impact answers grouped by owner. Not yet: findings routed to the owner, and one owners file read by both review and the graph (review reads .launchway/owners; the graph reads a root owners file in another format).",
-              "needs": "What is deployed where.",
+              "needs": "What is launched where.",
               "area": "software-graph",
               "link": "guide/software-graph"
             },
@@ -4599,7 +4599,7 @@
               "title": "Blast radius of a vulnerability",
               "value": "From an advisory, see which deployed services and environments are affected and who owns them.",
               "detail": "The list becomes a set of proposed fixes. Built: for a package, the versions in use with known advisories, what uses each and the deployments that run them, on request, from the same vulnerability data dependency updates uses; impact from a repository, package, component, base image, machine or platform, grouped by owner. Not yet: started by a new advisory without anyone asking, and turned into a set of proposed fixes.",
-              "needs": "What is deployed where.",
+              "needs": "What is launched where.",
               "area": "software-graph",
               "link": "guide/software-graph"
             },
@@ -4620,8 +4620,8 @@
               "status": "planned",
               "title": "Automated patching",
               "value": "Off by default and turned on per zone: updates open as changes, pass tests and change management, and roll out through Argo CD or any other way a Repository launches, until post-launch watch sees the fixed version healthy in every affected environment.",
-              "detail": "The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Hold stops the Launch and never the roll back.",
-              "needs": "What is deployed where.",
+              "detail": "The loop is propose, test, approve, roll out and verify, and every step is recorded. A finding closes only when the fixed digest is seen running and post-launch watch has passed, in each environment where the vulnerable one ran. Production may require a person; a Freeze stops the Launch and never the roll back.",
+              "needs": "What is launched where.",
               "area": "software-graph"
             },
             {
@@ -4709,15 +4709,15 @@
             },
             {
               "status": "in-progress",
-              "title": "Formations: things that go together",
+              "title": "Release groups: things that go together",
               "value": "A release group is a release unit of applications, databases and configuration that are delivered together in the right order.",
-              "detail": "No new kind of object: a release group is a plan with members. Built: a release group of releases of several Repositories, promoted all or nothing to begin with, one after another, in an order you write or the graph's dependency order, with a report of what launched. Not yet: one Clearance, one watch and one way back for the whole release group (see One go or no-go, one watch, one way back), and databases and configuration as members.",
+              "detail": "No new kind of object: a release group is a plan with members. Built: a release group of releases of several Repositories, promoted all or nothing to begin with, one after another, in an order you write or the graph's dependency order, with a report of what launched. Not yet: one Clearance, one watch and one way back for the whole release group (see One approve or reject, one watch, one way back), and databases and configuration as members.",
               "area": "dependency-order",
               "link": "guide/promoting-releases"
             },
             {
               "status": "planned",
-              "title": "One go or no-go, one watch, one way back",
+              "title": "One approval, one watch, one way back",
               "value": "A release group has one decision, one timeline and one watch, and returns to the stable state in reverse order.",
               "detail": "If part of a release group fails, the others return to the stable state. One Clearance card lists every member with its digest, its difference against what runs now, its checks verdict and the order of the way back; one Go covers the set of digests and is voided by a change to any member, and the person who gives it wrote none of the members. Members launch in graph order or the written order, a database change first and only its expand half. Each member keeps its own post-launch watch and the release group adds a joint proof, such as checkout success at the edge or contract tests between members; the release group passes only when all pass. On a fail, members already launched return in reverse order, each taking its lock in that order, never blocked; the expand half of a database change stays and is named as safe for both versions. One release group record links the member Launches, the Clearance, the joint verdict and the return.",
               "needs": "Release groups: things that go together; Database first, then the application",
@@ -4739,7 +4739,7 @@
             },
             {
               "status": "planned",
-              "title": "Branching patterns as Flight plans",
+              "title": "Branching patterns as pipeline templates",
               "value": "Trunk-based, short-lived branches with pull requests, the long-lived develop-and-release flow, release branches, tag-based library releases, forks, pull-request promotion and monorepos each come as a pipeline template.",
               "detail": "Each says what it implies for branches, triggers, versions, environments and fixes.",
               "area": "dependency-order"
@@ -4899,9 +4899,9 @@
             {
               "status": "planned",
               "title": "AI help with failures",
-              "value": "Explain why a deploy failed as well as a step, with the evidence used. Explaining a failed step already works.",
+              "value": "Explain why a Launch failed as well as a step, with the evidence used. Explaining a failed step already works.",
               "detail": "Always shows the facts first.",
-              "needs": "Why did it fail to deploy.",
+              "needs": "Why did a Launch fail.",
               "area": "ai"
             },
             {
@@ -4914,7 +4914,7 @@
             },
             {
               "status": "planned",
-              "title": "The Wingman drafts a Standing order, tried on the record first",
+              "title": "The Assistant drafts a policy, tried on the record first",
               "value": "Describe a rule in a sentence; the assistant fills the wizard, replays it on last month and explains it, and an owner saves it.",
               "detail": "Catalog rules first; a custom condition only if custom rules are chosen; every draft starts in report mode; an agent can never save a policy; the record keeps the sentence, the draft and who saved it. Every rule gains a plain-words explanation.",
               "needs": "Try a rule against the record",
@@ -4930,7 +4930,7 @@
             },
             {
               "status": "planned",
-              "title": "The Wingman in every screen",
+              "title": "The Assistant in every screen",
               "value": "The helper column on every page explains the page without AI and, where its purpose is on, answers questions from the record and the software graph with your permissions and its sources.",
               "detail": "It says what it could not see, never invents a number, and acts only through the API with the person's rights, recorded as by that person with the assistant.",
               "needs": "AI off until a purpose is turned on; Code knowledge for AI, with fewer tokens.",
@@ -4938,7 +4938,7 @@
             },
             {
               "status": "planned",
-              "title": "The Wingman fills a form, a person submits it",
+              "title": "The Assistant fills a form, a person submits it",
               "value": "Run forms, wizards and new items can be filled by the assistant, each value marked as proposed, and only a person presses the final button.",
               "detail": "Uses the same typed fields and server checks as any form.",
               "needs": "The assistant in every screen.",
@@ -5136,7 +5136,7 @@
             },
             {
               "status": "planned",
-              "title": "Several Wings on one Base",
+              "title": "Several Groups on one Organization",
               "value": "Several Groups on one installation, isolated from each other, with the level names you choose.",
               "detail": "Isolation is tested.",
               "area": "hosted-service"
@@ -5158,7 +5158,7 @@
             {
               "status": "planned",
               "title": "Sign up with the least set-up",
-              "value": "One front door where anyone signs up with an email address or an existing account, proves the address, protects the account, names their Base and lands in a guided first Repository.",
+              "value": "One front door where anyone signs up with an email address or an existing account, proves the address, protects the account, names their Organization and lands in a guided first Repository.",
               "detail": "The aim is a first green build in minutes. The same sentence is shown whether or not an address is already known, so the form reveals nothing about who has an account.",
               "area": "hosted-service"
             },
@@ -5237,7 +5237,7 @@
             },
             {
               "status": "planned",
-              "title": "Hosted with your own Detachment",
+              "title": "Hosted with your own site agent",
               "value": "The hosted screens and coordination, with builds, secrets and deployments on your side.",
               "detail": "A Repository can move here one at a time. The site agent only calls out, so no port is opened and no tunnel is needed.",
               "needs": "The site agent.",
@@ -5279,7 +5279,7 @@
               "status": "planned",
               "title": "Guided moves between the three",
               "value": "Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide.",
-              "detail": "A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and Hardpoint credentials are re-granted; the switch waits for no airborne Launch; roll back runs at the source until the switch and at the destination after.",
+              "detail": "A move mirrors first, verifies every reference and object, switches in seconds, keeps the old address redirecting and offers a roll back window before the source is deleted. The record moves whole with its hash chain checked; artifacts and images by digest, caches not at all; runners are never moved and are enrolled again with new join tokens; connections and extension point credentials are re-granted; the switch waits for no airborne Launch; roll back runs at the source until the switch and at the destination after.",
               "needs": "Leave completely",
               "area": "hosted-service"
             },
@@ -5299,7 +5299,7 @@
           "items": [
             {
               "status": "planned",
-              "title": "Size ceilings on hosted Bases",
+              "title": "Size ceilings on hosted Organizations",
               "value": "Each hosted Organization has a ceiling. As it approaches, Launchway says what is growing, offers cleanup and offers the guided move, and at the ceiling only the growing kind of data stops.",
               "detail": "Reading, cloning, downloading, exporting and moving always keep working, builds on your own runners keep running, and data is never deleted for being over a ceiling. The limits themselves are not decided yet.",
               "needs": "Guided moves between the three.",
@@ -5413,7 +5413,7 @@
           "items": [
             {
               "status": "planned",
-              "title": "The Detachment",
+              "title": "The site agent",
               "value": "One small program on your side starts your runners, looks things up in your secret store and reads your clusters, metrics, logs and DNS.",
               "detail": "It only calls out; nothing is opened into your network. It holds your secrets, reaches your systems and sees your traffic, so the hosted side never does.",
               "needs": "Runners on your machines.",
@@ -5438,7 +5438,7 @@
             {
               "status": "planned",
               "title": "Your logs, artifacts and audit stay with you",
-              "value": "Build logs, test reports, artifacts and an audit log you own are kept on your side by default; storing them hosted is a per-Wing choice with a key you hold.",
+              "value": "Build logs, test reports, artifacts and an audit log you own are kept on your side by default; storing them hosted is a per-Group choice with a key you hold.",
               "detail": "The hosted service keeps a separate record of what it did.",
               "needs": "The site agent.",
               "area": "hosted-service"
@@ -5603,13 +5603,13 @@
               "status": "planned",
               "title": "An evidence pack for every release",
               "value": "One signed document per release shows what was built, tested, scanned, judged, cleared, launched and watched.",
-              "detail": "Produced from the record when asked for, as a page, a printable document and a machine-readable file; signed by the Base and verifiable offline.",
+              "detail": "Produced from the record when asked for, as a page, a printable document and a machine-readable file; signed by the Organization and verifiable offline.",
               "needs": "Releases with notes and evidence",
               "area": "policy-and-governance"
             },
             {
               "status": "planned",
-              "title": "The Logbook at every level",
+              "title": "The audit log at every level",
               "value": "An owner reads the audit log of their own level and below, without being an administrator of the Organization.",
               "detail": "Sign-ins, tokens, monitoring queries and vendor actions need a second, higher permission.",
               "needs": "Directory groups and custom roles",
@@ -5641,12 +5641,12 @@
           ]
         },
         {
-          "name": "Your own Base, and what the service sees",
+          "name": "Your own Organization, and what the service sees",
           "blurb": "On the hosted product every customer has its own complete Organization. The service operator sees the service, never your work, and you choose what to send when you need help.",
           "items": [
             {
               "status": "in-progress",
-              "title": "Every customer has its own Base",
+              "title": "Every customer has its own Organization",
               "value": "A customer’s top level is its own complete, private Organization, and the highest thing that customer can see or name.",
               "detail": "Organizations, accounts and memberships exist, every table is registered with its owner, and most of the data a customer holds is already walled (see the item below). A switch for several Organizations is off and refused until every route is scoped. Missing: turning on a second Organization.",
               "area": "hosted-service",
@@ -5654,14 +5654,14 @@
             },
             {
               "status": "planned",
-              "title": "The operator’s own Base is walled off",
+              "title": "The operator’s own Organization is walled off",
               "value": "The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess.",
               "detail": "Nothing flows down from it: shared starters and libraries are published by the product, public by nature.",
               "area": "hosted-service"
             },
             {
               "status": "in-progress",
-              "title": "Nothing crosses between Bases",
+              "title": "Nothing crosses between Organizations",
               "value": "No interface, search, graph, runner pool, cache, artifacts path, webhook or metric crosses an Organization, and “not found” looks the same as “not allowed”.",
               "detail": "Built so far: accounts, memberships and sessions; configuration, variables and keys (each Organization has its own key-encryption key); Git hosting (repositories, events, delivery keys, the trash, SSH keys, branch and tag rules, webhooks and pull requests); and Runner identities and limits. A request finds its Organization from its address, and a route that is not yet scoped answers not found for every Organization but the server’s own. Tests ask for one Organization’s things from another. Missing: the rest of the data, which is registered as pending its stage.",
               "area": "hosted-service",
@@ -5676,7 +5676,7 @@
             },
             {
               "status": "planned",
-              "title": "A vendor console, separate from any Base",
+              "title": "A vendor console, separate from any Organization",
               "value": "The service operator sees how many Organizations exist, plans, usage trends, resource use and the health of the hosted side, and never repositories, logs, secrets, findings or traffic.",
               "detail": "It can suspend an Organization, change a plan or publish a service notice.",
               "area": "hosted-service"
@@ -5690,14 +5690,14 @@
             },
             {
               "status": "planned",
-              "title": "Everything the vendor does shows in your Logbook",
+              "title": "Everything the vendor does shows in your audit log",
               "value": "Every vendor action that touches your Organization appears in your Organization’s own audit log, with who, why and when.",
               "detail": "You can see what was done to your Organization without asking.",
               "area": "hosted-service"
             },
             {
               "status": "planned",
-              "title": "Support tickets from inside your Base",
+              "title": "Support tickets from inside your Organization",
               "value": "Open a ticket with a category and severity from your Organization, or by email if the product is unreachable.",
               "detail": "The service operator lists tickets across Organizations with their status and response clocks.",
               "area": "hosted-service"
@@ -5920,7 +5920,7 @@
             },
             {
               "status": "planned",
-              "title": "A Clearance between Pathfinder steps",
+              "title": "A Clearance between canary steps",
               "value": "A canary plan can stop between two steps for a person's approval, with the step's evidence on the card, holding no runner while post-launch watch keeps watching.",
               "detail": "Weights stay where they are and the server keeps the Launch's state; any runner that serves the target continues after the approval. A fail while the card waits rolls back at once. The card shows the step's verdict, charts, per-subset verdicts, exposure and the next step. It is answered by an approver who did not start the Launch; on expiry the plan rolls back by default.",
               "needs": "Every rollout strategy",
@@ -5937,7 +5937,7 @@
           ]
         },
         {
-          "name": "Guarded after the deploy, and back to stable by itself",
+          "name": "Guarded after the Launch, and back to stable by itself",
           "blurb": "First phase. The release is not finished when the last step is; the watch carries on and can return.",
           "items": [
             {
@@ -5985,7 +5985,7 @@
               "status": "planned",
               "title": "A break-glass return when Launchway is down",
               "value": "An owner can return a target to an earlier release from its launch runner while Launchway is unreachable; the return is recorded and reviewed when the server is back.",
-              "detail": "Each launch runner keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per runner to named Commanders in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The runner writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges policies after the fact (a violation is a finding), and opens a Clearance afterwards on a protected environment.",
+              "detail": "Each launch runner keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per runner to named Owners in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The runner writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges policies after the fact (a violation is a finding), and opens a Clearance afterwards on a protected environment.",
               "needs": "Launch from the artifacts when the code host is down; roll back that nothing can block",
               "area": "zero-downtime"
             }
@@ -6101,7 +6101,7 @@
               "status": "planned",
               "title": "Download and reboot windows",
               "value": "A fleet states when its hosts may download a new image and when they may reboot, and a Launch stages early and reboots only inside the window.",
-              "detail": "A Hold stops reboots as it stops any Launch. Roll back is never held by a window: going back is always allowed, and the page says the host will reboot now.",
+              "detail": "A Freeze stops reboots as it stops any Launch. Roll back is never held by a window: going back is always allowed, and the page says the host will reboot now.",
               "needs": "Fleets of bootable-image hosts.",
               "area": "zero-downtime"
             },
@@ -6287,7 +6287,7 @@
             },
             {
               "status": "planned",
-              "title": "Performance gates in preflight",
+              "title": "Performance gates in the checks before a Launch",
               "value": "Require a passing performance result before a promotion to production, advisory until a level makes it required.",
               "detail": "Tests run only against environments declared for performance or not production.",
               "needs": "Baselines and regression detection.",
@@ -6295,7 +6295,7 @@
             },
             {
               "status": "planned",
-              "title": "Outside chaos tools as Drill steps",
+              "title": "Outside chaos tools as chaos test steps",
               "value": "Run a fault-injection engine a team already uses as a chaos test step whose result feeds the same proofs and scorecard.",
               "detail": "The same authorization, limits and restore rules apply as for built-in faults.",
               "needs": "Chaos authorization and safety.",
@@ -6303,7 +6303,7 @@
             },
             {
               "status": "planned",
-              "title": "Performance results in the Debrief",
+              "title": "Performance results in the test report",
               "value": "Percentiles, throughput, errors and saturation from a performance proof appear in the test report and the release report, beside the last release's.",
               "detail": "Not enough data is said plainly and never passes.",
               "needs": "Performance tests as proofs",
@@ -6357,9 +6357,9 @@
             },
             {
               "status": "planned",
-              "title": "Return to base by weights",
+              "title": "Rollback by weights",
               "value": "Going back on a serverless target moves all traffic to the previous version in one change of weights: seconds, no build, no download.",
-              "detail": "The previous version is kept until the stable state moves on. Roll back is never held by Clearance, a Hold or a window, and the record says who or what moved the weights.",
+              "detail": "The previous version is kept until the stable state moves on. Roll back is never held by Clearance, a Freeze or a window, and the record says who or what moved the weights.",
               "needs": "A new version for every serverless Launch; The stable state.",
               "area": "zero-downtime"
             },
@@ -6857,7 +6857,7 @@
             },
             {
               "status": "planned",
-              "title": "Preflight and clearance",
+              "title": "Checks and Clearance",
               "value": "See what the change will run and lock, and clear it; the clearance is void if the file changes afterward.",
               "detail": "A checksum is carried through every promotion.",
               "needs": "A database change step with Liquibase.",
@@ -7140,7 +7140,7 @@
             },
             {
               "status": "planned",
-              "title": "Maintenance and hypervisor migration",
+              "title": "Upkeep and hypervisor migration",
               "value": "Drain and upgrade nodes with virtual machines moved safely, and move machines between environments.",
               "detail": "Dependency updates is a plan with a watch.",
               "needs": "Virtual machine delivery.",
@@ -7324,7 +7324,7 @@
             },
             {
               "status": "planned",
-              "title": "Secret release rules by branch and kind of Sortie",
+              "title": "Secret release rules by branch and kind of Flight",
               "value": "A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner.",
               "detail": "A condition in the one expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.",
               "needs": "Secrets that stay with runners",
@@ -7549,7 +7549,7 @@
             },
             {
               "status": "planned",
-              "title": "Steps a level adds to every Sortie",
+              "title": "Steps a level adds to every Flight",
               "value": "A level adds its own pinned steps to every Flight below it, as the security scan's steps are added today.",
               "detail": "A policy names a pinned step template and its place (start, after image steps, before deploy steps, end); the steps are marked on the graph, cannot be removed or reordered below, run in the sandbox and see no secret unless declared and released.",
               "needs": "Policies for every repository",
@@ -7565,7 +7565,7 @@
             },
             {
               "status": "planned",
-              "title": "Quality gates as Standing orders",
+              "title": "Quality gates as policies",
               "value": "No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers.",
               "detail": "Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under keeps working.",
               "needs": "Policy gates; Exceptions with an owner and an expiry",
@@ -7582,12 +7582,12 @@
           ]
         },
         {
-          "name": "Hardening every Station",
+          "name": "Hardening every Runner",
           "blurb": "Every executor enforces the same sandbox, every runner proves who it is, and builds reach only what they need, with every refusal shown.",
           "items": [
             {
               "status": "planned",
-              "title": "Every Station proves who it is",
+              "title": "Every Runner proves who it is",
               "value": "No shared token: every runner pool requires each runner's own key by default.",
               "detail": "Runners on the shared token are listed with the one step to enroll them; the token is retired after a stated notice.",
               "area": "pipelines"
@@ -7662,7 +7662,7 @@
             },
             {
               "status": "planned",
-              "title": "The launch line starts at the work item",
+              "title": "The delivery path starts at the work item",
               "value": "An item shows the delivery path of every change it carries, from branch to production, with each station opening its evidence.",
               "detail": "Today the item states its delivery status as a sentence and a line per environment. This draws the same facts with the delivery path component, one line per change, and updates on a roll back.",
               "needs": "Follow a change on its delivery path; Issues and work items.",
@@ -7742,7 +7742,7 @@
             {
               "status": "planned",
               "title": "On-call and incident tools, connected",
-              "value": "Alerts come in through a signed events Hardpoint, are linked to the nearest change, and the incident in your on-call tool is given the Launch, the timeline and the record.",
+              "value": "Alerts come in through a signed events extension point, are linked to the nearest change, and the incident in your on-call tool is given the Launch, the timeline and the record.",
               "detail": "Paging, schedules, escalation and status pages stay in the connected tool. Time to restore is computed from Launchway's record.",
               "needs": "Cards and events in, notifications out.",
               "area": "zero-downtime"
@@ -7885,7 +7885,7 @@
               "status": "planned",
               "title": "Published extension points",
               "value": "Site-specific systems connect through documented, versioned extension points that run outside the product, so one company's special cases never live in it.",
-              "detail": "A check in the build keeps company-specific names out of the product. There are five Hardpoints: events out, the API and agent endpoint in, workers that claim work, providers Launchway calls for a capability, and panels in pages. Each has its own scoped credential, an audit log entry for every use, a rate limit and an off switch, and nothing third-party ever runs inside the server.",
+              "detail": "A check in the build keeps company-specific names out of the product. There are five extension points: events out, the API and agent endpoint in, workers that claim work, providers Launchway calls for a capability, and panels in pages. Each has its own scoped credential, an audit log entry for every use, a rate limit and an off switch, and nothing third-party ever runs inside the server.",
               "area": "developer-experience"
             },
             {
@@ -7922,7 +7922,7 @@
               "status": "planned",
               "title": "Requests from outside systems arrive as proposals",
               "value": "A help desk, a form or a monitoring tool posts a signed event, and it becomes a proposal a person accepts, edits or declines.",
-              "detail": "Uses the events-in Hardpoint and the proposals already used by scans, so nothing files tickets by itself and duplicates are grouped.",
+              "detail": "Uses the events-in extension point and the proposals already used by scans, so nothing files tickets by itself and duplicates are grouped.",
               "needs": "Cards and events in, notifications out.",
               "area": "developer-experience"
             }
@@ -7988,7 +7988,7 @@
               "title": "A developer portal and service catalog",
               "value": "A directory of every service with its owner, health, docs and deployments.",
               "detail": "Built on the same data as everything else.",
-              "needs": "What is deployed where."
+              "needs": "What is launched where."
             },
             {
               "status": "planned",
@@ -8014,7 +8014,7 @@
               "status": "planned",
               "title": "Runtime and API protection",
               "value": "Protect running services from known attack patterns.",
-              "detail": "Builds on traffic protection. The team's own runtime protection tool reports through the events-in Hardpoint; each finding is tied to the digest that was serving and to its owner, shown in the one findings list as seen in production, and a rule can refuse a new digest that still carries the named component. Never blocks roll back.",
+              "detail": "Builds on traffic protection. The team's own runtime protection tool reports through the events-in extension point; each finding is tied to the digest that was serving and to its owner, shown in the one findings list as seen in production, and a rule can refuse a new digest that still carries the named component. Never blocks roll back.",
               "needs": "Rate limiting and traffic protection",
               "area": "security-trust"
             },
@@ -8027,7 +8027,7 @@
             },
             {
               "status": "planned",
-              "title": "Service scorecards from Standing orders",
+              "title": "Service scorecards from policies",
               "value": "Each service in the catalog shows its policies verdicts as a scorecard, with what to fix and who owns it.",
               "detail": "No second rules engine: the scorecard is the verdict the repository already gets.",
               "needs": "A developer portal and service catalog.",
@@ -8080,7 +8080,7 @@
       "value": "Launchway explains, proposes and previews. It never rewrites your application or infrastructure silently; you accept, edit or decline."
     },
     {
-      "title": "Safeguards on, the team in charge",
+      "title": "Safeguards on, people in charge",
       "value": "Every protection starts on and your team may tune or turn it off. Only a level above you, such as the Group for production, can require one."
     },
     {
@@ -8104,7 +8104,7 @@
       "value": "A handful of values, no secrets manager or identity provider required, and a guided first sign-in that is the same for everyone."
     },
     {
-      "title": "Every customer’s Base is walled off, and proven",
+      "title": "Every customer’s Organization is walled off, and proven",
       "value": "Isolation between customers is not a promise: tests try every route from one Organization into another and gate every release."
     },
     {
@@ -8168,7 +8168,7 @@
   },
   "buildQueue": [
     {
-      "title": "The wall between Bases, then sign-up",
+      "title": "The wall between Organizations, then sign-up",
       "value": "Several Organizations on one installation, isolated and proven by tests, then sign-up with the least setup.",
       "area": "hosted-service"
     },
@@ -8188,7 +8188,7 @@
       "area": "delivery"
     },
     {
-      "title": "The Depot as one area",
+      "title": "Artifacts as one area",
       "value": "Everything stored in one place, with scans and a proxy cache.",
       "area": "registry"
     },

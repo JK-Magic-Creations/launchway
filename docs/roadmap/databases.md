@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Databases · <a href="../roadmap-list.html">as a list</a></p>
 
-Two jobs: keep Launchway working when a database machine fails, and deliver changes to your own databases safely. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 22 capabilities that name this page, 0 are available, 1 in progress and 21 planned. <!-- /roadmap-status --> **In short:** the application side already rides through an outage; the rest is planned in [Milestone 10](milestone-10.md).
+Two jobs: keep Launchway working when a database machine fails, and deliver changes to your own databases safely. <!-- roadmap-status --> **Status.** As of 28 November 2026, 22 milestone items name this page: 0 available, 1 in progress and 21 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** the application side already rides through an outage; the rest is planned in [Milestone 10](milestone-10.md).
 
 ## One writer, always with an up-to-date copy
 
@@ -20,7 +20,7 @@ Launchway keeps one writer at a time because several decisions need one agreed o
 
 ```mermaid
 flowchart TD
-  A["Change set in Git"] --> B["Preflight"]
+  A["Change set in Git"] --> B["Checks"]
   B --> C["Backup"]
   C --> D["Apply with a standard tool"]
   D --> E["Watch"]

@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Kubernetes and virtual machines · <a href="../roadmap-list.html">as a list</a></p>
 
-Launchway starts from the change, not from the list of cluster objects. <!-- roadmap-status --> **Status.** As of 28 November 2026, of the 21 capabilities that name this page, 0 are available, 0 in progress and 21 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 11](milestone-11.md). Today it reads applications, rollouts and their analyses for one cluster, and gives logs, events, a terminal and port-forward on the pods of a delivery where they are granted.
+Launchway starts from the change, not from the list of cluster objects. <!-- roadmap-status --> **Status.** As of 28 November 2026, 21 milestone items name this page: 0 available, 0 in progress and 21 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** planned, in [Milestone 11](milestone-11.md). Today it reads applications, rollouts and their analyses for one cluster, and gives logs, events, a terminal and port-forward on the pods of a delivery where they are granted.
 
 ## Five points of view on the same facts
 

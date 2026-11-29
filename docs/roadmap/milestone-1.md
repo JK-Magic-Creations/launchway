@@ -400,7 +400,7 @@ Report each Flight back to the pull request as a status and block a merge that d
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A branch rule can require a result that an outside system reports on the pull request, beside the results of Flights. The outside system reports through a Hardpoint with a scoped token that may only post results for named checks; the rule names the check, and the plain reason a change cannot merge names it too. A result that never arrives holds the merge with a sentence, never silently.
+A branch rule can require a result that an outside system reports on the pull request, beside the results of Flights. The outside system reports through a extension point with a scoped token that may only post results for named checks; the rule names the check, and the plain reason a change cannot merge names it too. A result that never arrives holds the merge with a sentence, never silently.
 
 **Depends on:** Branch rules and protected tags; Published extension points.
 
@@ -524,7 +524,7 @@ Releases with tags, notes, attachments and drafts, with notes grouped by work it
 
 Accounts, organizations, tokens and administration for the built-in host.
 
-#### Wings, Squadrons and collaborators {#wings-squadrons-and-collaborators}
+#### Groups, Projects and collaborators {#groups-projects-and-collaborators}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -929,7 +929,7 @@ Rules that send a signed webhook or a chat message when a Flight, a gate or a de
 
 Everything by clicking, with every page saying what it is for and what to do next.
 
-#### Follow a change on its launch line {#follow-a-change-on-its-launch-line}
+#### Follow a change on its delivery path {#follow-a-change-on-its-delivery-path}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
@@ -1056,7 +1056,7 @@ Every kind of setting managed as code, each new kind shipping with its resource,
 High availability that covers the database and repository storage as well as the servers. Failover is rehearsed in tests with writes in progress. Today the application side rides through an outage; the database side is Milestone 10.
 
 
-#### Launchway builds and deploys itself {#launchway-builds-and-deploys-itself}
+#### Launchway builds and launches itself {#launchway-builds-and-launches-itself}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
@@ -1423,7 +1423,7 @@ A Project is an application service with an owner and a support group; Launchway
 
 Starting a Flight means choosing from real values, seeing what will run before it runs, and meeting the same checks from every way in.
 
-#### A run form that offers real values {#a-run-form-that-offers-real-values}
+#### A form that offers real values when you start a Flight {#a-form-that-offers-real-values-when-you-start-a-flight}
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 

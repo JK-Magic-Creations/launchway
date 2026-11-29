@@ -57,7 +57,7 @@ See what each service, team and environment costs to run, next to what it delive
 
 A directory of every service with its owner, health, docs and deployments. Built on the same data as everything else.
 
-**Depends on:** What is deployed where.
+**Depends on:** What is launched where.
 
 
 #### Smaller integrations {#smaller-integrations}
@@ -89,7 +89,7 @@ Ready-made environments to work on a Repository from a browser. Reuses preview e
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Protect running services from known attack patterns. Builds on traffic protection. The team's own runtime protection tool reports through the events-in Hardpoint; each finding is tied to the digest that was serving and to its owner, shown in the one findings list as seen in production, and a rule can refuse a new digest that still carries the named component. Never blocks roll back.
+Protect running services from known attack patterns. Builds on traffic protection. The team's own runtime protection tool reports through the events-in extension point; each finding is tied to the digest that was serving and to its owner, shown in the one findings list as seen in production, and a rule can refuse a new digest that still carries the named component. Never blocks roll back.
 
 **Depends on:** Rate limiting and traffic protection
 
@@ -104,7 +104,7 @@ Publish signed attestations about how Launchway itself is built. Everyone can ve
 **Depends on:** Signed releases and installers.
 
 
-#### Service scorecards from Standing orders {#service-scorecards-from-standing-orders}
+#### Service scorecards from policies {#service-scorecards-from-policies}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
