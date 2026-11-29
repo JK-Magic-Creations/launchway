@@ -69,3 +69,34 @@ func TestViewingIsAppliedInsideTheQuery(t *testing.T) {
 		t.Fatalf("5 rows cost %d queries and 500 rows %d", few, many)
 	}
 }
+
+// The latest Flight of EACH pipeline: a newer Flight of another pipeline does not hide it, and a tie in time is broken the same way every time.
+func TestLatestFlightOfEachPipeline(t *testing.T) {
+	e, clk := newEngine(t)
+	mk := func(file string) string {
+		r, err := e.CreateRun(NewRun{Project: "shop", PipelineFile: file, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	a1 := mk("ci")
+	clk.Add(time.Minute)
+	b1 := mk("deploy") // newer than ci's, and a different pipeline
+	a2 := mk("ci")     // the same instant as b1: the greater id wins within a pipeline
+	got, err := e.ListRuns(RunFilter{Cond: store.WhereLatestPerPipeline(), Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, r := range got {
+		ids[r.ID] = true
+	}
+	if len(got) != 2 || !ids[b1] || ids[a1] || !ids[a2] {
+		t.Fatalf("got %v (a1 %s, b1 %s, a2 %s)", ids, a1, b1, a2)
+	}
+	only, err := e.ListRuns(RunFilter{Cond: store.WhereLatestPerPipeline(), PipelineFile: "ci", Limit: 50})
+	if err != nil || len(only) != 1 || only[0].ID != a2 {
+		t.Fatalf("the latest of ci: %v %v", only, err)
+	}
+}

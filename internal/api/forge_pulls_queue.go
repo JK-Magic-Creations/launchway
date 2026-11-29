@@ -197,7 +197,7 @@ func (s *Server) pullInbox(w http.ResponseWriter, r *http.Request) {
 	} else {
 		const page, want, pages = 200, 100, 5
 		for off := 0; off < page*pages && len(out) < want; off += page {
-			list, err := s.Forge.Pulls.Store.OpenPulls(r.Context(), page, off)
+			list, err := s.Forge.Pulls.Store.OpenPulls(r.Context(), f.Repos, page, off)
 			if err != nil {
 				s.failPull(w, err)
 				return

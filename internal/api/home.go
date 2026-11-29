@@ -71,12 +71,15 @@ func (s *Server) hc() *homeCache {
 // attention rule names.
 func (s *Server) listRunsOrAttention(w http.ResponseWriter, r *http.Request) {
 	if a := r.URL.Query().Get("attention"); a == "needs" || a == "running" {
-		only, err := s.visibleProjects(identityFrom(r))
-		if err != nil {
-			s.fail(w, err)
+		f, ok := s.viewFilterOrEmpty(w, r, true, false)
+		if !ok {
 			return
 		}
-		s.listRunsByAttention(w, r, a, only)
+		if f.None() {
+			writeJSON(w, http.StatusOK, []*engine.RunSummary{})
+			return
+		}
+		s.listRunsByAttention(w, r, a, f)
 		return
 	}
 	s.listRuns(w, r)
@@ -688,7 +691,8 @@ func contains(l []string, s string) bool {
 
 // listRunsByAttention answers GET /api/v1/runs?attention=needs|running: the
 // Sorties the attention rule lists (needs), or those in progress (running).
-func (s *Server) listRunsByAttention(w http.ResponseWriter, r *http.Request, which string, only []string) {
+func (s *Server) listRunsByAttention(w http.ResponseWriter, r *http.Request, which string, f rowFilter) {
+	only := f.Repos
 	id := identityFrom(r)
 	res, runs, err := s.attentionFor(id, only)
 	if err != nil {
@@ -717,6 +721,9 @@ func (s *Server) listRunsByAttention(w http.ResponseWriter, r *http.Request, whi
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if f.Mine {
+		out = slices.DeleteFunc(out, func(x *engine.RunSummary) bool { return !f.MadeBy(x.Actor, x.Author) })
 	}
 	writeJSON(w, http.StatusOK, out)
 }

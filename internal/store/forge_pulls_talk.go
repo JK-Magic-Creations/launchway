@@ -544,13 +544,25 @@ type OpenPull struct {
 	UpdatedAt int64
 }
 
-// OpenPullsPage lists the Organization's open pull requests, most recently changed first, a page at a time. The caller keeps the
-// ones in Repositories the dashboard's filter lets through and asks for the next page while it has fewer than it wants, so a
-// request reads a bounded number of rows however many pull requests an installation holds.
-func (p *Pulls) OpenPullsPage(sc Scope, limit, offset int) ([]OpenPull, error) {
+// OpenPullsPage lists the Organization's open pull requests, most recently changed first, a page at a time. With paths not nil
+// only the pull requests of repositories at those paths are listed (and none for an empty list), so a person's list pages inside
+// what they may read. The caller asks for the next page while it has fewer than it wants, up to its own maximum, so a request reads
+// a bounded number of rows however many pull requests an installation holds.
+func (p *Pulls) OpenPullsPage(sc Scope, paths []string, limit, offset int) ([]OpenPull, error) {
 	var out []OpenPull
+	if paths != nil && len(paths) == 0 {
+		return out, nil
+	}
 	err := p.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT repo_id, number, title, author, draft, updated_at FROM pull_requests WHERE base_id = ? AND state = 'open' ORDER BY updated_at DESC, repo_id, number LIMIT ? OFFSET ?`, q.Base(), limit, offset)
+		stmt, args := `SELECT pr.repo_id, pr.number, pr.title, pr.author, pr.draft, pr.updated_at FROM pull_requests pr`, []any{}
+		where := ` WHERE pr.base_id = ? AND pr.state = 'open'`
+		args = append(args, q.Base())
+		if paths != nil {
+			stmt += ` JOIN forge_repositories fr ON fr.base_id = pr.base_id AND fr.id = pr.repo_id`
+			c, a := WhereIn("fr.path", paths)
+			where, args = where+` AND `+c, append(args, a...)
+		}
+		rows, err := q.Query(stmt+where+` ORDER BY pr.updated_at DESC, pr.repo_id, pr.number LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 		if err != nil {
 			return err
 		}

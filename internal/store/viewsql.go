@@ -53,59 +53,42 @@ func WhereRunMadeBy(runCol, user string, names []string) (string, []any) {
 	return runCol + " IN (SELECT id FROM runs WHERE " + cond + ")", args
 }
 
-// LaunchRepositories lists the Repositories that have a Launch to this application and/or environment (either may be
-// empty for any), so that a dashboard narrowed to an application or an environment can narrow every list to them. It
-// runs on the engine's connection until the Flight tables move into the store.
-func LaunchRepositories(q Queryer, application, environment string, limit int) ([]string, error) {
-	query := `SELECT DISTINCT project FROM deployments WHERE 1 = 1`
-	var args []any
-	if application != "" {
-		query += ` AND application = ?`
-		args = append(args, application)
-	}
-	if environment != "" {
-		query += ` AND environment = ?`
-		args = append(args, environment)
-	}
-	query += ` ORDER BY project LIMIT ?`
-	args = append(args, limit)
-	rows, err := q.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// LaunchRepositories lists, of the Repositories in within, those that have a Launch to this application and/or environment (either may
+// be empty for any). The narrowing is in the query (within is split into chunks, one query each), so no name is dropped by a cap:
+// the answer is at most as long as within. It runs on the engine's connection until the Flight tables move into the store.
+func LaunchRepositories(q Queryer, application, environment string, within []string) ([]string, error) {
 	out := []string{}
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
+	for i := 0; i < len(within); i += maxMarks {
+		chunk := within[i:min(i+maxMarks, len(within))]
+		c, args := WhereIn("project", chunk)
+		query := `SELECT DISTINCT project FROM deployments WHERE ` + c
+		if application != "" {
+			query += ` AND application = ?`
+			args = append(args, application)
+		}
+		if environment != "" {
+			query += ` AND environment = ?`
+			args = append(args, environment)
+		}
+		rows, err := q.Query(query+` ORDER BY project`, args...)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// WhereLatestPerRepository is the condition "this run is the newest of its Repository" for a runs table whose
-// columns are not aliased: what the security summary reads findings from, one Flight per Repository.
-func WhereLatestPerRepository() string {
-	return `id IN (SELECT r.id FROM runs r JOIN (SELECT project, MAX(created_at) AS newest FROM runs GROUP BY project) m ON r.project = m.project AND r.created_at = m.newest)`
-}
-
-// CountRuns counts the runs that meet a condition made by the pieces above (nothing is counted without one).
-func CountRuns(q Queryer, where string, args []any) (int, error) {
-	rows, err := q.Query(`SELECT COUNT(*) FROM runs WHERE `+where, args...)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	var n int
-	if rows.Next() {
-		err = rows.Scan(&n)
-	}
-	if err == nil {
+		for rows.Next() {
+			var p string
+			if err := rows.Scan(&p); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, p)
+		}
 		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
-	return n, err
+	return out, nil
 }
 
 // AttentionRunRow is one run as the attention rule reads it.
@@ -146,4 +129,28 @@ func AttentionRuns(q Queryer, since int64, limit int, withRerun bool) ([]Attenti
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// WhereLatestPerPipeline is the condition "this run is the newest of its pipeline" (a Repository's pipeline file) for a runs table
+// whose columns are not aliased: what the security summary reads findings from, the latest Flight of each pipeline. The newest is
+// the one with the greatest creation time and, at the same time, the greatest id, so the choice is the same every time.
+func WhereLatestPerPipeline() string {
+	return `NOT EXISTS (SELECT 1 FROM runs n WHERE n.project = runs.project AND n.pipeline_file = runs.pipeline_file AND (n.created_at > runs.created_at OR (n.created_at = runs.created_at AND n.id > runs.id)))`
+}
+
+// CountRuns counts the runs that meet a condition made by the pieces above (nothing is counted without one).
+func CountRuns(q Queryer, where string, args []any) (int, error) {
+	rows, err := q.Query(`SELECT COUNT(*) FROM runs WHERE `+where, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var n int
+	if rows.Next() {
+		err = rows.Scan(&n)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	return n, err
 }

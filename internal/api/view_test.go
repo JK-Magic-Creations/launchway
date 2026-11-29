@@ -361,3 +361,54 @@ func TestHomeAnswersAreNotSharedWithALimitedToken(t *testing.T) {
 		t.Error("the key is not stable")
 	}
 }
+
+// The old spellings and a filter that does not apply are refused, not ignored (ignoring them would answer wider than asked).
+func TestRefusedParametersAreRefused(t *testing.T) {
+	e, _ := viewEnv(t)
+	otto, ada := e.signIn(t, "otto"), e.signIn(t, "ada")
+	base := e.srv.URL
+	for _, c := range []struct {
+		method, path, body string
+		who                *browser
+		want               int
+	}{
+		{"GET", "/api/v1/insights?flight=pay-api", "", otto, 400},
+		{"GET", "/api/v1/insights?squadron=payments", "", otto, 400},
+		{"GET", "/api/v1/runs?flight=pay-api", "", otto, 400},
+		{"PUT", "/api/v1/me/dashboard?scope=project&id=pay-api", `{"widgets":[{"id":"needs","size":"m"}]}`, otto, 400},
+		{"GET", "/api/v1/me/dashboard?scope=project&id=pay-api", "", otto, 400},
+		{"GET", "/api/v1/dashboard/widgets?scope=project", "", otto, 400},
+		{"GET", "/api/v1/dashboards/roles/developer?scope=project", "", ada, 400},
+		{"GET", "/api/v1/home?project=pay-api&pipeline=ci", "", otto, 400},
+		{"GET", "/api/v1/approvals?project=pay-api&pipeline=ci", "", otto, 400},
+		{"GET", "/api/v1/deployments?project=pay-api&pipeline=ci", "", otto, 400},
+		{"GET", "/api/v1/insights?project=pay-api&pipeline=ci", "", otto, 400},
+		{"GET", "/api/v1/runners/summary?project=pay-api&pipeline=ci", "", otto, 400},
+		{"GET", "/api/v1/units?project=pay-api&pipeline=ci", "", otto, 400},
+		{"GET", "/api/v1/runs?project=pay-api&pipeline=ci", "", otto, 200},
+		{"GET", "/api/v1/findings/summary?project=pay-api&pipeline=ci", "", otto, 200},
+		{"GET", "/api/v1/runs?attention=needs&view=mine", "", otto, 200},
+		{"GET", "/api/v1/runs?attention=needs&view=sideways", "", otto, 400},
+	} {
+		if got := c.who.do(c.method, base+c.path, c.body).status; got != c.want {
+			t.Errorf("%s %s: %d, want %d", c.method, c.path, got, c.want)
+		}
+	}
+	// Nothing was written by the refused PUT.
+	if a := getDash(t, otto, base); a.Customized {
+		t.Errorf("a refused PUT wrote the person's Home: %+v", a)
+	}
+	// The answer of a level has a level, not a scope; a level's PUT with no widgets keeps the arrangement, like Home's.
+	put := func(body string) string {
+		r := otto.do("PUT", base+"/api/v1/me/dashboard?level=project&id=pay-api", body)
+		if r.status != 200 {
+			t.Fatalf("%s: %d %s", body, r.status, r.body)
+		}
+		return string(r.body)
+	}
+	put(`{"widgets":[{"id":"metrics","size":"l"}]}`)
+	out := put(`{"viewing":"mine","period":7}`)
+	if !strings.Contains(out, `"level":"project"`) || strings.Contains(out, `"scope"`) || !strings.Contains(out, `"id":"metrics"`) || !strings.Contains(out, `"viewing":"mine"`) || !strings.Contains(out, `"period":7`) {
+		t.Errorf("the level's answer: %s", out)
+	}
+}

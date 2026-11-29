@@ -168,3 +168,18 @@ func TestRoleOnEnvironment(t *testing.T) {
 		t.Error("a bad environment pattern was accepted")
 	}
 }
+
+func TestNamedOnIgnoresBindingsThatCoverEverything(t *testing.T) {
+	p, err := NewPolicy([]Binding{
+		{User: "a", Role: Viewer, Projects: []string{"*"}}, {User: "b", Role: Viewer, Projects: []string{"*/*"}}, {User: "c", Role: Viewer, Projects: []string{"**", "*"}},
+		{User: "d", Role: Viewer, Projects: []string{"pay-*"}}, {User: "e", Role: Viewer},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for user, want := range map[string]bool{"a": false, "b": false, "c": false, "d": true, "e": false} {
+		if got := p.NamedOn(user, nil, "pay-api"); got != want {
+			t.Errorf("%s: %v, want %v", user, got, want)
+		}
+	}
+}

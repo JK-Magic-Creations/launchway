@@ -19,7 +19,7 @@ func (s *Server) summaryRoutes() []route {
 	}
 }
 
-// findingsAnswer counts the findings of the newest Flight of each Repository the filter lets through.
+// findingsAnswer counts the findings of the newest Flight of each pipeline the filter lets through.
 type findingsAnswer struct {
 	Critical int `json:"critical"`
 	High     int `json:"high"`
@@ -30,14 +30,14 @@ type findingsAnswer struct {
 }
 
 func (s *Server) findingsSummary(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.viewFilterOf(w, r)
+	f, ok := s.viewFilterPipeline(w, r, false)
 	if !ok {
 		return
 	}
 	out := findingsAnswer{}
 	if !f.None() {
 		cond, args := f.RunCond("project", "actor", "author")
-		rf := engine.RunFilter{Cond: store.WhereLatestPerRepository(), Limit: 500}
+		rf := engine.RunFilter{Cond: store.WhereLatestPerPipeline(), Limit: 500}
 		if cond != "" {
 			rf.Cond, rf.CondArgs = rf.Cond+" AND "+cond, args
 		}

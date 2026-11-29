@@ -319,6 +319,10 @@ func (s *Server) dashboardWidgets(w http.ResponseWriter, r *http.Request) {
 	for _, d := range DashboardRoles {
 		roles = append(roles, map[string]string{"id": d.ID, "title": d.Title})
 	}
+	if r.URL.Query().Has("scope") {
+		writeErr(w, http.StatusBadRequest, "scope is not a parameter any more: use level")
+		return
+	}
 	level := r.URL.Query().Get("level")
 	if level != "" && !slices.Contains(dashLevels, level) {
 		writeErr(w, http.StatusBadRequest, "the level is one of "+strings.Join(dashLevels, ", "))

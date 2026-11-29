@@ -34,6 +34,10 @@ func (c scopeRef) home() bool { return c.Level == "" || c.Level == "home" }
 // readScope reads and checks ?level= and ?id=; it answers false (after writing the error) when they are not fit.
 func (s *Server) readScope(w http.ResponseWriter, r *http.Request, id *identity, withID bool) (scopeRef, bool) {
 	q := r.URL.Query()
+	if q.Has("scope") {
+		writeErr(w, http.StatusBadRequest, "scope is not a parameter any more: use level")
+		return scopeRef{}, false
+	}
 	c := scopeRef{Level: q.Get("level"), ID: q.Get("id")}
 	if c.home() {
 		return scopeRef{Level: "home"}, true
@@ -94,7 +98,7 @@ func (s *Server) checkAtLevel(id *identity, level string, l DashboardLayout) (Da
 	res := s.resolverFor(id)
 	for _, it := range out.Widgets {
 		if d := defFor(it.ID, res); d != nil && d.Custom == nil && !supportsLevel(d, level) {
-			return out, "the widget " + quote(it.ID) + " is not for the level " + level + "; GET /api/v1/dashboard/widgets?scope=" + level + " lists what is"
+			return out, "the widget " + quote(it.ID) + " is not for the level " + level + "; GET /api/v1/dashboard/widgets?level=" + level + " lists what is"
 		}
 	}
 	return out, ""
@@ -127,7 +131,7 @@ func (s *Server) scopedAnswer(w http.ResponseWriter, id *identity, c scopeRef, r
 		return
 	}
 	def, _ := s.scopedRoleDefault(role, c)
-	out := map[string]any{"role": role, "scope": c.Level, "id": c.ID, "default": def, "layout": def, "customized": false}
+	out := map[string]any{"role": role, "level": c.Level, "id": c.ID, "default": def, "layout": def, "customized": false}
 	if doc, ok, err := s.Engine.DashboardGet(scopedUserKind, scopedOwner(id.User, c)); err != nil {
 		s.fail(w, err)
 		return
@@ -135,7 +139,11 @@ func (s *Server) scopedAnswer(w http.ResponseWriter, id *identity, c scopeRef, r
 		var l DashboardLayout
 		res := s.resolverFor(id)
 		if json.Unmarshal([]byte(doc), &l) == nil {
-			if v, bad := checkLayout(dropUnknownWith(l, res), res); bad == "" {
+			if l.Widgets == nil { // only a viewing or a period was chosen: the default arrangement, with these
+				d := def
+				d.Viewing, d.Period = nzs(l.Viewing, d.Viewing), nz(l.Period, d.Period)
+				out["layout"] = d
+			} else if v, bad := checkLayout(dropUnknownWith(l, res), res); bad == "" {
 				out["layout"], out["customized"] = v, true
 			}
 		}
@@ -152,11 +160,25 @@ func (s *Server) scopedMine(w http.ResponseWriter, r *http.Request, id *identity
 		if !decodeSmall(w, r, &in) {
 			return
 		}
-		l, bad := s.checkAtLevel(id, c.Level, in)
-		if bad != "" {
-			writeErr(w, http.StatusBadRequest, bad)
-			return
+		var prev DashboardLayout
+		if doc, ok, err := s.Engine.DashboardGet(scopedUserKind, scopedOwner(id.User, c)); err == nil && ok {
+			_ = json.Unmarshal([]byte(doc), &prev)
 		}
+		var l DashboardLayout
+		if in.Widgets == nil { // only a viewing or a period: the arrangement stays as it was, like Home's
+			if bad := checkPrefs(in); bad != "" {
+				writeErr(w, http.StatusBadRequest, bad)
+				return
+			}
+			l = DashboardLayout{Widgets: prev.Widgets}
+		} else {
+			var bad string
+			if l, bad = s.checkAtLevel(id, c.Level, in); bad != "" {
+				writeErr(w, http.StatusBadRequest, bad)
+				return
+			}
+		}
+		l.Viewing, l.Period = nzs(in.Viewing, prev.Viewing), nz(in.Period, prev.Period)
 		b, _ := json.Marshal(l)
 		if err := s.Engine.DashboardPut(scopedUserKind, scopedOwner(id.User, c), string(b), id.User); err != nil {
 			s.fail(w, err)
@@ -177,6 +199,10 @@ func (s *Server) scopedRole(w http.ResponseWriter, r *http.Request, role string,
 	case http.MethodPut:
 		var in DashboardLayout
 		if !decodeSmall(w, r, &in) {
+			return
+		}
+		if in.Widgets == nil {
+			writeErr(w, http.StatusBadRequest, "the default of a role at a level needs widgets")
 			return
 		}
 		l, bad := checkLayout(in, s.orgResolver())
@@ -205,5 +231,5 @@ func (s *Server) scopedRole(w http.ResponseWriter, r *http.Request, role string,
 		}
 	}
 	l, custom := s.scopedRoleDefault(role, c)
-	writeJSON(w, http.StatusOK, map[string]any{"role": role, "scope": c.Level, "layout": l, "customized": custom, "built_in": defaultAtLevel(c.Level)})
+	writeJSON(w, http.StatusOK, map[string]any{"role": role, "level": c.Level, "layout": l, "customized": custom, "built_in": defaultAtLevel(c.Level)})
 }

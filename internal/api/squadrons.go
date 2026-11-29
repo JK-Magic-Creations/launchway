@@ -123,7 +123,7 @@ func (s *Server) squadronData(r *http.Request) (map[string][]flightRow, *setting
 
 // GET /api/v1/units: the Squadrons, with how many Flights each holds, and the Flights that sit in none.
 func (s *Server) unitsList(w http.ResponseWriter, r *http.Request) {
-	c, err := readDashContext(r.URL.Query())
+	c, err := readDashContext(r.URL.Query(), false)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

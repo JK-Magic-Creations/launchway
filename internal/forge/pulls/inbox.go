@@ -97,9 +97,9 @@ func (s *Store) inboxChanges(ctx context.Context, user string) ([]InboxItem, err
 	return out, nil
 }
 
-// OpenPulls lists open pull requests across the Organization's repositories, newest change first, a page at a time (see
-// istore.Pulls.OpenPullsPage). The caller keeps those in repositories the person may read.
-func (s *Store) OpenPulls(ctx context.Context, limit, offset int) ([]istore.OpenPull, error) {
-	out, err := s.pulls.OpenPullsPage(s.sc(ctx), limit, offset)
+// OpenPulls lists open pull requests across the Organization's repositories, newest change first, a page at a time, inside the
+// repositories at these paths (nil: every repository; the caller keeps those the person may read). See istore.Pulls.OpenPullsPage.
+func (s *Store) OpenPulls(ctx context.Context, paths []string, limit, offset int) ([]istore.OpenPull, error) {
+	out, err := s.pulls.OpenPullsPage(s.sc(ctx), paths, limit, offset)
 	return out, nf(err)
 }

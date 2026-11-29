@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
@@ -32,6 +33,9 @@ const (
 	viewAll  = "all"
 )
 
+// hostedCap is the most hosted repository paths a filter adds.
+const hostedCap = 5000
+
 // errNoSuchEntity is the one answer for a Project, Repository, application or environment that does not exist and for
 // one the person may not read.
 var errNoSuchEntity = errors.New("no such thing here")
@@ -48,9 +52,18 @@ type dashContext struct {
 }
 
 // readDashContext reads the parameters of the design's section 2.6. Nothing is required.
-func readDashContext(q url.Values) (dashContext, error) {
+func readDashContext(q url.Values, pipelineOK bool) (dashContext, error) {
 	c := dashContext{Viewing: q.Get("view"), Unit: q.Get("unit"), Repository: q.Get("project"), Application: q.Get("application"),
 		Environment: q.Get("environment"), Pipeline: q.Get("pipeline")}
+	// The old spellings name nothing now; ignoring them would answer wider than asked, so they are refused.
+	for old, now := range map[string]string{"scope": "level (the dashboard's level) or view (whose things)", "flight": "project", "squadron": "unit"} {
+		if q.Has(old) {
+			return c, errors.New(old + " is not a parameter any more: use " + now)
+		}
+	}
+	if c.Pipeline != "" && !pipelineOK {
+		return c, errors.New("pipeline does not narrow this answer: ask for it where the data has a pipeline (the Flights list and the findings summary)")
+	}
 	switch c.Viewing {
 	case "":
 		c.Viewing = viewAll
@@ -178,6 +191,34 @@ func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
 	if err != nil {
 		return f, err
 	}
+	// A hosted repository that has never had a Flight is known to nothing else: it is added (at most hostedCap of them, in path
+	// order) so that naming it, and My Projects, count it. What the person may read of them is checked as everything is.
+	if s.Forge != nil {
+		sc := id.base
+		if !sc.Valid() {
+			sc = s.Engine.LiveScope()
+		}
+		if paths, perr := s.Engine.ForgeRows().RepositoryPaths(sc, hostedCap); perr == nil {
+			known = append([]string(nil), known...)
+			have := make(map[string]bool, len(known))
+			for _, k := range known {
+				have[k] = true
+			}
+			for _, p := range paths {
+				if !have[p] {
+					have[p] = true
+					known = append(known, p)
+					if readable != nil && s.authorize(id, auth.Read, p) {
+						readable = append(readable, p)
+					}
+				}
+			}
+			slices.Sort(known)
+			if readable != nil {
+				slices.Sort(readable)
+			}
+		}
+	}
 	// pool is what the person may read, as a sorted list; entities and the viewing only take away from it.
 	pool := readable
 	if pool == nil {
@@ -219,7 +260,7 @@ func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
 		narrow(in)
 	}
 	if c.Application != "" || c.Environment != "" {
-		repos, err := s.Engine.LaunchRepositories(c.Application, c.Environment)
+		repos, err := s.Engine.LaunchRepositories(c.Application, c.Environment, pool)
 		if err != nil {
 			return f, err
 		}
@@ -244,13 +285,18 @@ func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
 
 // viewFilterOf reads the context of a request and works out its filter; on failure it has answered.
 func (s *Server) viewFilterOf(w http.ResponseWriter, r *http.Request) (rowFilter, bool) {
-	return s.viewFilterOrEmpty(w, r, false)
+	return s.viewFilterOrEmpty(w, r, false, false)
+}
+
+// viewFilterPipeline is viewFilterOf for the lists whose data has a pipeline (Flights and findings).
+func (s *Server) viewFilterPipeline(w http.ResponseWriter, r *http.Request, emptyForUnknown bool) (rowFilter, bool) {
+	return s.viewFilterOrEmpty(w, r, emptyForUnknown, true)
 }
 
 // viewFilterOrEmpty is viewFilterOf for the lists that have always answered an empty list, not a 404, for a Repository that is
 // unknown or that the caller may not read (the Flights and Launches lists): the two cases still look the same.
-func (s *Server) viewFilterOrEmpty(w http.ResponseWriter, r *http.Request, emptyForUnknown bool) (rowFilter, bool) {
-	c, err := readDashContext(r.URL.Query())
+func (s *Server) viewFilterOrEmpty(w http.ResponseWriter, r *http.Request, emptyForUnknown, pipelineOK bool) (rowFilter, bool) {
+	c, err := readDashContext(r.URL.Query(), pipelineOK)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return rowFilter{}, false

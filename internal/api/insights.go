@@ -47,7 +47,7 @@ func (s *Server) insights(w http.ResponseWriter, r *http.Request) {
 		in.Bucket = d
 	}
 	// Delivery measures are the team's, not a person's: under Mine they are My Projects' (see the dashboard's viewing).
-	c, err := readDashContext(q)
+	c, err := readDashContext(q, false)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
