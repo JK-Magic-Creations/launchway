@@ -4,6 +4,8 @@ package store
 // repository's pull request settings and the lists that wait on a person. See forge_pulls.go for the rules every
 // statement here follows.
 
+import "database/sql"
+
 // PullCommentRow is one row of pull_comments.
 type PullCommentRow struct {
 	ID, ReviewID, ThreadID, Author, Body, Path, CommitSHA, Side string
@@ -554,15 +556,17 @@ func (p *Pulls) OpenPullsPage(sc Scope, paths []string, limit, offset int) ([]Op
 		return out, nil
 	}
 	err := p.env.Do(sc, false, func(q *Q) error {
-		stmt, args := `SELECT pr.repo_id, pr.number, pr.title, pr.author, pr.draft, pr.updated_at FROM pull_requests pr`, []any{}
-		where := ` WHERE pr.base_id = ? AND pr.state = 'open'`
-		args = append(args, q.Base())
-		if paths != nil {
-			stmt += ` JOIN forge_repositories fr ON fr.base_id = pr.base_id AND fr.id = pr.repo_id`
+		var rows *sql.Rows
+		var err error
+		if paths == nil {
+			rows, err = q.Query(`SELECT pr.repo_id, pr.number, pr.title, pr.author, pr.draft, pr.updated_at FROM pull_requests pr WHERE pr.base_id = ? AND pr.state = 'open'
+				ORDER BY pr.updated_at DESC, pr.repo_id, pr.number LIMIT ? OFFSET ?`, q.Base(), limit, offset)
+		} else {
 			c, a := WhereIn("fr.path", paths)
-			where, args = where+` AND `+c, append(args, a...)
+			rows, err = q.Query(`SELECT pr.repo_id, pr.number, pr.title, pr.author, pr.draft, pr.updated_at FROM pull_requests pr
+				JOIN forge_repositories fr ON fr.base_id = pr.base_id AND fr.id = pr.repo_id WHERE pr.base_id = ? AND pr.state = 'open' AND `+c+`
+				ORDER BY pr.updated_at DESC, pr.repo_id, pr.number LIMIT ? OFFSET ?`, append(append([]any{q.Base()}, a...), limit, offset)...)
 		}
-		rows, err := q.Query(stmt+where+` ORDER BY pr.updated_at DESC, pr.repo_id, pr.number LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 		if err != nil {
 			return err
 		}
