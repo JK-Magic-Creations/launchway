@@ -314,9 +314,7 @@ func pruneAuditNow(e *Engine, ctx context.Context) error {
 func TestUpgradeDeletesNothingUntilAdministratorSaysSo(t *testing.T) {
 	addr, clk := testdb.New(t), newClock()
 	old := mustOpenAs(t, addr, clk, schemaExpressions, &syncBuffer{})
-	retrofitWallColumns(t, old) // the run is made by the current roster and caches code, which the wall keyed by Organization
 	id := finishedRun(t, old, "x")
-	removeWallColumns(t, old) // and the database is as an installation of that age had it again when it is upgraded
 	old.Close()
 	clk.Add(200 * 24 * time.Hour)
 	e := openStore(t, addr, clk, t.TempDir(), ArtifactOptions{})

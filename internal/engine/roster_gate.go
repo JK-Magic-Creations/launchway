@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"hash/fnv"
+	"strconv"
 	"sync"
 	"time"
 
@@ -11,23 +13,33 @@ import (
 // row each time.
 //
 // The roster's last_seen is read to judge a runner alive (RunnerTimeout, 90 s by default) and to list it online (RunnerOffline).
-// It need only be fresh to a fraction of that window. The interval is a third of RunnerTimeout (30 s by default):
+// It need only be fresh to a fraction of that window. The interval is
+//
+//	interval = min(T/3, T - MaxLongPoll - 15 s)        (T = RunnerTimeout; a contact always writes if that is <= 0)
+//
+// 30 s at the default (T/3 = 30 s; T - 50 s - 15 s = 25 s: so 25 s). The argument:
 //
 //   - At every poll or heartbeat at time t, the server answering writes unless it wrote for that runner less than an interval
 //     ago. Either it writes (last_seen = t) or its own last write, at L > t - interval, is in the database already (a later
 //     write by another server only makes it newer). So at every contact, the stored last_seen is less than one interval old,
 //     however many servers share the database and however the runner's polls are spread over them (each keeps its own map).
-//   - A reader judges at some t' no later than the next contact, at most one long-poll wait (25 s) plus the answer time later.
-//     So the stored value is at worst interval + 25 s + answer time old when judged: 30 + 25 + a few seconds, under the 90 s
-//     timeout. (A timeout under about 45 s, which only tests set, would not leave room; the interval then is a third of it
-//     and the long-poll wait is cut by the caller.)
+//   - A reader judges at some t' no later than the next contact, at most one long-poll wait (MaxLongPoll, 50 s, what the API
+//     allows a runner to ask for) plus the answer time later. So the stored value is at worst interval + 50 s + answer time old
+//     when judged: with the interval above, at most T - 15 s + answer time. The 15 s are the slack for the answer, the clocks of
+//     the servers and a missed beat.
 //   - A runner that stops polling is reaped on time: nothing is written for it, and its last_seen ages past the timeout.
 //
-// A change of any fact the roster holds (pool, labels, version, ...) writes at once, whatever the interval.
+// A change of any fact the roster holds (pool, labels, version, ...) writes at once, whatever the interval. (A label change
+// made at one server is therefore seen by the others as soon as the roster is read; the in-memory gate only decides whether this
+// server writes, so it does not delay that.)
 //
-// The map is bounded: an entry older than the interval says nothing (the next contact writes anyway), so they are swept at most
-// once per interval, and when the map still holds more than rosterGateCap entries (made-up ids from a shared-token client,
-// crashed ephemeral runners) it is emptied; the cost of emptying is one extra write per live runner.
+// The map is bounded and holds a 64-bit hash of the facts, not the facts (labels come from a request body and can be large):
+// an entry older than the interval says nothing (the next contact writes anyway), so they are swept at most once per interval;
+// when the map still holds rosterGateCap entries a NEW runner is not remembered (it writes at every contact, as without a gate)
+// rather than the map being emptied for everyone.
+
+// MaxLongPollSeconds is the longest a runner may ask a poll to wait (the API cuts every wait_seconds to it).
+const MaxLongPollSeconds = 50
 
 // rosterGateCap is the most entries the map holds.
 const rosterGateCap = 50000
@@ -37,11 +49,17 @@ type rosterKey struct {
 	id   string
 }
 
-// rosterFacts are the facts a touch tells the roster, without the time.
-type rosterFacts struct {
-	row      store.RosterRow
-	level    int
-	identity bool
+// rosterFacts is a 64-bit hash (FNV-1a) of the facts a touch tells the roster, without the time.
+type rosterFacts uint64
+
+func hashFacts(row store.RosterRow, level int, identity bool) rosterFacts {
+	h := fnv.New64a()
+	for _, f := range []string{row.ID, row.Name, row.Executor, row.Version, row.Targets, row.Pool, row.Features, row.Kind, row.Auth, row.Labels, row.Accept, row.OS, row.Arch,
+		strconv.Itoa(level), strconv.FormatBool(identity)} {
+		_, _ = h.Write([]byte(f))
+		_, _ = h.Write([]byte{0})
+	}
+	return rosterFacts(h.Sum64())
 }
 
 type rosterNote struct {
@@ -61,10 +79,11 @@ func (e *Engine) rosterKey(sc store.Scope, id string) rosterKey { return rosterK
 
 // rosterInterval is how often a runner's row is rewritten when nothing about it changed (see above).
 func (e *Engine) rosterInterval() time.Duration {
-	if e.runnerTimeout <= 0 {
-		return 5 * time.Second
+	t := e.runnerTimeout
+	if t <= 0 {
+		t = 90 * time.Second
 	}
-	return max(e.runnerTimeout/3, time.Second)
+	return max(min(t/3, t-MaxLongPollSeconds*time.Second-15*time.Second), 0)
 }
 
 // due says whether a contact at now must write: the facts changed (when given), or the interval has gone by, or the runner
@@ -89,23 +108,23 @@ func (g *rosterGate) record(k rosterKey, f *rosterFacts, now int64, interval tim
 	if g.m == nil {
 		g.m = map[rosterKey]rosterNote{}
 	}
-	n := g.m[k]
-	n.at = now
-	if f != nil {
-		n.facts, n.hasFacts = *f, true
-	}
-	g.m[k] = n
-	if now-g.sweptAt >= interval.Milliseconds() || len(g.m) > rosterGateCap {
+	if now-g.sweptAt >= interval.Milliseconds() || len(g.m) >= rosterGateCap {
 		for key, v := range g.m {
 			if now-v.at >= interval.Milliseconds() {
 				delete(g.m, key)
 			}
 		}
 		g.sweptAt = now
-		if len(g.m) > rosterGateCap {
-			g.m = map[rosterKey]rosterNote{}
-		}
 	}
+	n, known := g.m[k]
+	if !known && len(g.m) >= rosterGateCap {
+		return // a new runner is not remembered while the map is full: it writes at every contact
+	}
+	n.at = now
+	if f != nil {
+		n.facts, n.hasFacts = *f, true
+	}
+	g.m[k] = n
 }
 
 func (g *rosterGate) forget(k rosterKey) {

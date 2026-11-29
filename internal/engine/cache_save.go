@@ -69,6 +69,12 @@ func cacheBytesText(n int64) string {
 // may not save) fails with ErrForbidden or ErrQuota, saying why in plain
 // words; the runner logs it and the step's outcome does not change.
 func (e *Engine) BeginCache(ctx context.Context, leaseID string, in BeginCache) (*BegunCache, error) {
+	return e.beginCache(ctx, e.scope0(), leaseID, in)
+}
+
+// beginCache is BeginCache for the Organization sc: the entry, its charge and its object key are that Organization's (the
+// leases are the default Organization's until the Flight engine moves, so only the default is called with a request's lease).
+func (e *Engine) beginCache(ctx context.Context, sc istore.Scope, leaseID string, in BeginCache) (*BegunCache, error) {
 	if err := checkBeginCache(in); err != nil {
 		return nil, err
 	}
@@ -89,7 +95,6 @@ func (e *Engine) BeginCache(ctx context.Context, leaseID string, in BeginCache) 
 		return r.CreatedRun == cc.l.runID && r.CreatedStep == cc.l.stepID && r.CreatedAttempt == cc.l.attempt && r.SHA256 == in.SHA256 && r.Bytes == in.Bytes
 	}
 	// Entries are immutable: one that exists is not replaced.
-	sc := e.scope0()
 	existing := func(ct *istore.CacheTx) (*cacheRowT, error) {
 		x, err := ct.Existing(project, scope, ns, in.Name, in.Key, in.Platform, cacheUploading, cacheKept)
 		if errors.Is(err, istore.ErrNotFound) {

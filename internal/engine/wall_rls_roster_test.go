@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -134,40 +133,50 @@ func (e *Engine) mustLastSeen(t *testing.T, id string) int64 {
 	return 0
 }
 
-// After the contraction the roster's key is (base_id, id): the join of the lease query, which names the Organization, uses that
-// key (an index scan on it, with seq scans off so that the small test table does not hide it); the join on the id alone cannot.
-func TestTheLeaseQueryJoinUsesTheRostersKey(t *testing.T) {
+// Row-level security is installed one way by any engine that opens the database with several Organizations on (a maintenance
+// command included), and it binds every role. A server that is itself in single-Organization mode, running as the restricted
+// role against such a database, must still see the roster and lease correctly: the run a live runner holds is not taken by
+// another, and the roster lists the runner. (A mode switch decided from this server's setting would see 0 rows.)
+func TestASingleOrganizationServerAsTheRestrictedRoleLeasesCorrectlyOnADatabaseWithRowLevelSecurity(t *testing.T) {
 	if !testdb.Postgres() {
-		t.Skip("EXPLAIN of the key is PostgreSQL's: set " + testdb.EnvVar)
+		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
 	}
-	e := openMulti(t, testdb.New(t), newClock())
-	plan := func(join string, args ...any) string {
-		tx, err := e.db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(`SET LOCAL enable_seqscan = off`); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := tx.Query(`EXPLAIN SELECT s.run_id, o.last_seen FROM steps s JOIN runs ON runs.id = s.run_id LEFT JOIN runners o ON `+join+` WHERE s.status = 'queued'`, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var out string
-		for rows.Next() {
-			var l string
-			if err := rows.Scan(&l); err != nil {
-				t.Fatal(err)
-			}
-			out += l + "\n"
-		}
-		return out
+	addr := testdb.New(t)
+	clk := newClock()
+	multi := openMulti(t, addr, clk) // installs the wall
+	state, err := multi.StoreEnv().RLSState(context.Background())
+	if err != nil || !state["runners"] {
+		t.Fatalf("row-level security is not on the roster: %v %v", state["runners"], err)
 	}
-	with := plan(`o.base_id = ? AND o.id = runs.runner`, string(e.scope0().ID()))
-	if !strings.Contains(with, "runners_pkey") || !strings.Contains(with, "base_id") {
-		t.Errorf("the lease query's join does not use the roster's key:\n%s", with)
+	single := mustOpenAs(t, addr, clk, 0, &syncBuffer{}) // single-Organization mode, as the owner for the migrations
+	if single.wall.registry.Multi() {
+		t.Fatal("the second server is not in single-Organization mode")
 	}
-	t.Logf("plan with the Organization named:\n%s", with)
+	run := create(t, single, linear, Trigger{Event: "manual"})
+	app := appRole(t, multi, addr)
+	owner := single.db.DB
+	single.db.DB = app // from here the server is the restricted role
+	t.Cleanup(func() { single.db.DB = owner })
+	ctx := context.Background()
+
+	r1, r2 := RunnerInfo{ID: "rnr-1", Name: "one", Pool: DefaultPool}, RunnerInfo{ID: "rnr-2", Name: "two", Pool: DefaultPool}
+	j, err := single.Lease(ctx, r1, 0)
+	if err != nil || j == nil || j.RunID != run {
+		t.Fatalf("the first runner leases as the restricted role: %+v %v", j, err)
+	}
+	if _, err := single.Start(j.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+	ok(t, single, j, nil)
+	// The run is held by a live runner, whose roster row the server must see: a second runner is given nothing of it.
+	if j2, err := single.Lease(ctx, r2, 0); err != nil || j2 != nil {
+		t.Errorf("a second runner was given a step of a run a live runner holds (%+v %v): the roster looked empty", j2, err)
+	}
+	if live, err := single.wall.roster.Live(single.scope0(), 0); err != nil || len(live) != 2 {
+		t.Errorf("the roster as the restricted role in single-Organization mode: %+v %v", live, err)
+	}
+	// The first runner carries on with its own run.
+	if j3, err := single.Lease(ctx, r1, 0); err != nil || j3 == nil || j3.RunID != run {
+		t.Errorf("the holder's next step: %+v %v", j3, err)
+	}
 }

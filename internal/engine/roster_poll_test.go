@@ -110,49 +110,55 @@ func TestAnIdlePollWritesTheRosterOnlyWhenSomethingChangedAndSaysWhatItCosts(t *
 	}
 }
 
-// A Runner that polls at the long-poll cadence (25 s) against a 90 s timeout is never taken for gone, with two engines
-// sharing one database (each with its own map), and one that stops is reaped on time.
+// A Runner that polls at the cadence of the longest long-poll the API allows (50 s, MaxLongPollSeconds) against the default 90 s
+// timeout is never taken for gone, with two engines sharing one database (each with its own map), and one that stops is reaped
+// on time; the same at the usual 25 s.
 func TestARunnerPollingAtTheLongPollCadenceIsNeverReapedAndOneThatStopsIs(t *testing.T) {
-	clk := newClock()
-	addr := testdb.New(t)
-	open := func() *Engine {
-		e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, RunnerTimeout: 90 * time.Second})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { e.Close() })
-		return e
-	}
-	a, b := open(), open()
-	r := RunnerInfo{ID: "rnr-live", Name: "live", Pool: DefaultPool}
-	alive := func(e *Engine) bool {
-		var seen int64
-		if err := e.db.QueryRow(`SELECT last_seen FROM runners WHERE id = 'rnr-live'`).Scan(&seen); err != nil {
-			t.Fatal(err)
-		}
-		return seen >= clk.Now().UnixMilli()-e.runnerTimeout.Milliseconds()
-	}
-	for i := 0; i < 40; i++ { // 40 polls, 25 s apart, alternating between the servers
-		e := a
-		if i%3 == 1 {
-			e = b
-		}
-		if _, err := e.Lease(context.Background(), r, 0); err != nil {
-			t.Fatal(err)
-		}
-		clk.Add(25 * time.Second)
-		if !alive(a) {
-			t.Fatalf("poll %d: the runner was taken for gone while it polls every 25 s", i)
-		}
-	}
-	// It stops. Its row was written at most one interval (30 s) before its last poll, so it still counts 30 s after that poll and
-	// is gone by the timeout plus one interval (120 s): reaped between 90 s and 120 s after its last contact, on time.
-	clk.Add(5 * time.Second) // 30 s after the last poll
-	if !alive(a) {
-		t.Error("the runner that stopped was reaped 30 s after its last poll")
-	}
-	clk.Add(95 * time.Second) // 125 s after it
-	if alive(a) {
-		t.Error("the runner that stopped is still alive after its timeout and one interval")
+	for _, cadence := range []time.Duration{25 * time.Second, MaxLongPollSeconds * time.Second} {
+		t.Run(cadence.String(), func(t *testing.T) {
+			clk := newClock()
+			addr := testdb.New(t)
+			open := func() *Engine {
+				e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, RunnerTimeout: 90 * time.Second})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { e.Close() })
+				return e
+			}
+			a, b := open(), open()
+			r := RunnerInfo{ID: "rnr-live", Name: "live", Pool: DefaultPool}
+			stale := func(e *Engine) time.Duration {
+				var seen int64
+				if err := e.db.QueryRow(`SELECT last_seen FROM runners WHERE id = 'rnr-live'`).Scan(&seen); err != nil {
+					t.Fatal(err)
+				}
+				return time.Duration(clk.Now().UnixMilli()-seen) * time.Millisecond
+			}
+			for i := 0; i < 40; i++ { // 40 polls, a cadence apart, alternating between the servers
+				e := a
+				if i%3 == 1 {
+					e = b
+				}
+				if _, err := e.Lease(context.Background(), r, 0); err != nil {
+					t.Fatal(err)
+				}
+				clk.Add(cadence)
+				// Judged just before the next poll lands (after a whole cadence, which is what a reader sees at worst).
+				if age := stale(a); age >= a.runnerTimeout {
+					t.Fatalf("poll %d: the runner is judged gone while it polls every %v (last seen %v ago, timeout %v)", i, cadence, age, a.runnerTimeout)
+				}
+			}
+			// It stops. Its row was written at most one interval before its last poll: reaped between the timeout and the
+			// timeout plus one interval after its last contact, on time.
+			clk.Add(5 * time.Second)
+			if age := stale(a); age >= a.runnerTimeout && cadence <= 25*time.Second {
+				t.Errorf("the runner that stopped was reaped %v after its last poll", age)
+			}
+			clk.Add(a.runnerTimeout + a.rosterInterval())
+			if age := stale(a); age < a.runnerTimeout {
+				t.Errorf("the runner that stopped is still alive %v after its last write", age)
+			}
+		})
 	}
 }

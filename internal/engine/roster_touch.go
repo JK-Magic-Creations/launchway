@@ -6,6 +6,9 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
+// rosterErrorHook sees a failed roster write and says whether to try it again (tests set it: see wall_fixture_test.go).
+var rosterErrorHook = func(*Engine, error) bool { return false }
+
 // touchRunner records that a runner is alive and what it says it is (the roster of the Organization the server runs on,
 // and for an enrolled runner its identity's own last-seen). It writes only when a fact changed or the interval has gone by
 // (roster_gate.go); an idle poll of an unchanged runner reads nothing and writes nothing here.
@@ -35,13 +38,16 @@ func (e *Engine) touchRunnerChecked(r RunnerInfo, identityChecked bool) {
 	case e.knows(schemaDeploy):
 		level = store.RosterDeploy
 	}
-	facts := rosterFacts{row: row, level: level, identity: identity}
-	facts.row.LastSeen = 0
+	facts := hashFacts(row, level, identity)
 	k, iv := e.rosterKey(e.scope0(), r.ID), e.rosterInterval()
 	if !e.roster.due(k, &facts, row.LastSeen, iv) {
 		return
 	}
-	if err := e.wall.roster.Touch(e.scope0(), level, row, identity); err != nil {
+	err := e.wall.roster.Touch(e.scope0(), level, row, identity)
+	if err != nil && rosterErrorHook(e, err) {
+		err = e.wall.roster.Touch(e.scope0(), level, row, identity)
+	}
+	if err != nil {
 		e.log.Error("recording runner", "err", err)
 		return
 	}

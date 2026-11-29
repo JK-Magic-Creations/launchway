@@ -21,6 +21,7 @@ func openWith(t *testing.T, addr string, clk *clock, o ArtifactOptions, schema i
 	if buf == nil {
 		buf = &syncBuffer{}
 	}
+	beforeOpen(t, addr, schema)
 	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Artifacts: o, schema: schema,
 		Logger: slogTo(buf)})
 	if err != nil {

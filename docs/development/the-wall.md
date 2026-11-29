@@ -195,6 +195,12 @@ installation, plan a short maintenance window for the upgrade.
   Organization's ID.
 - On PostgreSQL, send BEGIN, `set_config`, the statement and COMMIT as one batch, to bring a scoped read from 4 round trips
   to 1. The transaction is not to be skipped: it is what makes the Organization setting local to the call.
+- Engine stage, costs to remove: `markAliveTx` revives the roster in one transaction for each Organization, which is fine today and
+  unbounded at 10,000 Organizations (make it one maintenance statement, or pipelined batches). On PostgreSQL a heartbeat that
+  writes costs 4 round trips about every interval (30 s; it used to be 1 about every 15 s, but wrong under row-level security), and
+  an enrolled Runner's idle poll costs one identity read (1 statement, 4 round trips); both go away when BEGIN, `set_config`, the
+  statement and COMMIT travel as one round trip. A label change made at one server takes effect for a poll's reads at once, but
+  a server that holds the old facts may take up to one interval to write its own view of them.
 - Caches: an Organization's administrator can raise its own cache quota (`PUT /api/v1/cache-policy`) with no installation-wide
   ceiling; `base_limits` needs a cap that the policy is checked against.
 - Caches: `ForEachBase` skips suspended Organizations, so their caches are not expired or trimmed while suspended. Open decision:

@@ -32,21 +32,21 @@ func (e *Engine) PoolLoads() ([]PoolLoad, error) {
 	for pool, q := range queues {
 		get(pool).Queued = q.N
 	}
-	err = e.rosterMetrics(func(q store.Queryer) error {
-		rows, err := store.StationsByPool(q, e.scope0(), e.now().Add(-RunnerOffline).UnixMilli())
+	err = e.rosterMetrics(func(q *store.Q) error {
+		rows, err := store.StationsByPool(q, e.now().Add(-RunnerOffline).UnixMilli())
 		if err != nil {
 			return err
 		}
 		for _, r := range rows {
 			get(r.Pool).Online = int(r.N)
 		}
-		if rows, err = store.BusyStationsByPool(q, e.scope0()); err != nil {
+		if rows, err = store.BusyStationsByPool(q); err != nil {
 			return err
 		}
 		for _, r := range rows {
 			get(r.Pool).Busy = int(r.N)
 		}
-		if rows, err = store.LeasesByPool(q, e.scope0()); err != nil {
+		if rows, err = store.LeasesByPool(q); err != nil {
 			return err
 		}
 		for _, r := range rows {
@@ -98,8 +98,8 @@ func (e *Engine) queueByPool() (map[string]PoolQueue, error) {
 		f.DueBy = e.now().UnixMilli()
 	}
 	var combos []store.QueuedCombo
-	err := e.rosterMetrics(func(q store.Queryer) (err error) {
-		combos, err = store.QueuedCombos(q, e.scope0(), f)
+	err := e.rosterMetrics(func(q *store.Q) (err error) {
+		combos, err = store.QueuedCombos(q, f)
 		return err
 	})
 	if err != nil {

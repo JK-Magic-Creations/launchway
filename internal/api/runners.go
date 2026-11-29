@@ -575,7 +575,7 @@ func (s *Server) noWorkHere(w http.ResponseWriter, r *http.Request, waitSeconds 
 		return false
 	}
 	select {
-	case <-time.After(time.Duration(min(max(waitSeconds, 0), 50)) * time.Second):
+	case <-time.After(time.Duration(min(max(waitSeconds, 0), engine.MaxLongPollSeconds)) * time.Second):
 	case <-r.Context().Done():
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -394,7 +394,7 @@ func (e *Engine) ConfigInUse(kind, name string) ([]string, error) {
 		q = `SELECT 'run #' || run_number || ' of ' || project || ' is deploying ' || service || ' to ' || environment FROM deploy_locks WHERE environment = ?
 			UNION ALL SELECT 'run #' || run_number || ' of ' || project || ' waits to deploy ' || service || ' to ' || environment FROM deploy_queue WHERE environment = ? LIMIT 10`
 	case "runner-pool":
-		q = `SELECT 'run ' || l.run_id || ' step ' || l.step_id || ' is running on runner ' || r.name FROM leases l JOIN runners r ON r.id = l.runner WHERE r.pool = ? LIMIT 10`
+		q = `SELECT 'run ' || l.run_id || ' step ' || l.step_id || ' is running on runner ' || r.name FROM leases l JOIN runners r ON r.base_id = ? AND r.id = l.runner WHERE r.pool = ? LIMIT 10`
 	default:
 		return nil, nil
 	}
@@ -402,20 +402,26 @@ func (e *Engine) ConfigInUse(kind, name string) ([]string, error) {
 	if kind == "environment" {
 		args = append(args, name)
 	}
-	rows, err := e.db.Query(q, args...)
-	if err != nil {
-		return nil, err
+	if kind == "runner-pool" {
+		args = []any{string(e.scope0().ID()), name}
 	}
-	defer rows.Close()
 	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
+	err := e.rosterRead(func(rd rosterReader) error {
+		rows, err := rd.Query(q, args...)
+		if err != nil {
+			return err
 		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return err
+			}
+			out = append(out, s)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // PruneConfigHistory removes changes made before cutoff (Unix ms), except

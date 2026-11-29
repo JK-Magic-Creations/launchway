@@ -872,11 +872,16 @@ func (e *Engine) tryLease(r RunnerInfo, identityChecked bool) (*Job, error) {
 	if err != nil || !some {
 		return nil, err
 	}
-	ownOnly, err := e.leaveNewRunsToIdle(r, now)
-	if err != nil {
-		return nil, err
-	}
-	cands, err := e.leaseCandidates(r, now, ownOnly, poolWhere, poolArgs)
+	// Both reads of the poll join the roster: one bound read transaction on PostgreSQL (roster_read.go).
+	var ownOnly bool
+	var cands []leaseCand
+	err = e.rosterRead(func(rd rosterReader) (err error) {
+		if ownOnly, err = e.leaveNewRunsToIdle(rd, r, now); err != nil {
+			return err
+		}
+		cands, err = e.leaseCandidates(rd, r, now, ownOnly, poolWhere, poolArgs)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -953,7 +958,7 @@ func (e *Engine) tryLease(r RunnerInfo, identityChecked bool) (*Job, error) {
 // leaveNewRunsToIdle reports whether a runner should take steps only of the
 // runs it holds: it holds a lease, and another runner that holds none has
 // been seen within the lease TTL.
-func (e *Engine) leaveNewRunsToIdle(r RunnerInfo, now time.Time) (bool, error) {
+func (e *Engine) leaveNewRunsToIdle(rd rosterReader, r RunnerInfo, now time.Time) (bool, error) {
 	// Deploy runners (of a pool) never take ordinary steps, so they are not
 	// idle runners to leave work to; nor are runners of other build pools,
 	// which may not take this runner's runs.
@@ -968,13 +973,11 @@ func (e *Engine) leaveNewRunsToIdle(r RunnerInfo, now time.Time) (bool, error) {
 		notPool = ` AND o.pool = ''`
 	}
 	var n int
-	err := e.rosterRead(func(rd rosterReader) error {
-		return rd.QueryRow(`SELECT COUNT(*) FROM runners o
+	err := rd.QueryRow(`SELECT COUNT(*) FROM runners o
 		WHERE `+baseCond+`o.id <> ? AND o.last_seen >= ?`+notPool+`
 		AND NOT EXISTS (SELECT 1 FROM leases WHERE leases.runner = o.id)
 		AND EXISTS (SELECT 1 FROM leases WHERE leases.runner = ?)`,
-			append(args, r.ID)...).Scan(&n)
-	})
+		append(args, r.ID)...).Scan(&n)
 	return n > 0, err
 }
 

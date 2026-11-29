@@ -12,7 +12,7 @@ type leaseCand struct {
 // leaseCandidates finds, oldest first, queued steps of runs this runner holds
 // and, unless it should leave them to others (ownOnly), of runs no live
 // runner holds. The transaction that hands one out checks again.
-func (e *Engine) leaseCandidates(r RunnerInfo, now time.Time, ownOnly bool, poolWhere string, poolArgs []any) ([]leaseCand, error) {
+func (e *Engine) leaseCandidates(rd rosterReader, r RunnerInfo, now time.Time, ownOnly bool, poolWhere string, poolArgs []any) ([]leaseCand, error) {
 	// Queued steps of runs this runner holds and, unless it should leave
 	// them to others, of runs no live runner holds. The transaction below
 	// checks again, against the run's current state.
@@ -51,26 +51,23 @@ func (e *Engine) leaseCandidates(r RunnerInfo, now time.Time, ownOnly bool, pool
 	args = append(args, poolArgs...)
 	order, orderArgs := e.laneOrder(r, now)
 	var cands []leaseCand
-	err := e.rosterRead(func(rd rosterReader) error {
-		rows, err := rd.Query(`SELECT s.run_id, s.step_id, s.attempt FROM steps s
+	rows, err := rd.Query(`SELECT s.run_id, s.step_id, s.attempt FROM steps s
 		JOIN runs ON runs.id = s.run_id
 		LEFT JOIN runners o ON `+joinCond+`o.id = runs.runner
 		WHERE s.status = 'queued' AND `+where+`
 		ORDER BY `+order+`s.queued_at, s.run_id, s.position LIMIT 20`, append(args, orderArgs...)...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var c leaseCand
-			if err := rows.Scan(&c.run, &c.step, &c.attempt); err != nil {
-				return err
-			}
-			cands = append(cands, c)
-		}
-		return rows.Err()
-	})
 	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c leaseCand
+		if err := rows.Scan(&c.run, &c.step, &c.attempt); err != nil {
+			return nil, err
+		}
+		cands = append(cands, c)
+	}
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return cands, nil
