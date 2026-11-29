@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 2 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 14 available · 8 in progress · 126 planned · 148 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 14 available · 11 in progress · 123 planned · 148 capabilities</p>
 
 Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.
 
@@ -46,8 +46,8 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Write pipelines your way](#g-write-pipelines-your-way) | 31 | 5 | 5 | 21 |
-| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 13 | 0 | 0 | 13 |
+| [Write pipelines your way](#g-write-pipelines-your-way) | 31 | 5 | 6 | 20 |
+| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 13 | 0 | 2 | 11 |
 | [Reports people want to read](#g-reports-people-want-to-read) | 11 | 1 | 0 | 10 |
 | [Design visually](#g-design-visually) | 4 | 0 | 0 | 4 |
 | [Move off a self-hosted automation server](#g-move-off-a-self-hosted-automation-server) | 3 | 0 | 0 | 3 |
@@ -158,13 +158,11 @@ One page showing every trigger and exactly which pipelines it starts. You can an
 
 #### Event sources from queues and buses {#event-sources-from-queues-and-buses}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Start pipelines from message queues and event buses, with filters, and replies back. Filters, retries and a dead-letter view show what arrived and what was ignored.
+Start pipelines from message queues and event buses, with filters, and replies back. Built: an event source can read a message queue, a stream or a bucket (SQS, MQTT, NATS JetStream, Kafka and S3 style), a calendar or a webhook, with a filter, a schema check and de-duplication; a message is acknowledged only after delivery. Not built: replies back to the sender and a dead-letter view.
 
-**Depends on:** A triggers page.
-
-[Area page](pipelines.md)
+[Read the documentation](../guide/event-sources.md) · [Area page](pipelines.md)
 
 #### Steps as a graph of containers {#steps-as-a-graph-of-containers}
 
@@ -424,13 +422,13 @@ Work is shared out so that no one person’s machines carry the whole team, and 
 
 #### Stations added and removed by the steps waiting {#stations-added-and-removed-by-the-steps-waiting}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A runner pool grows when steps wait for a runner and shrinks when runners sit idle, inside a ceiling you set. The server works out how many runners the waiting steps need, from what those steps used in earlier Flights, and publishes that figure. A built-in scaler with a narrow right on the runners' own workload acts on it by default; a team that prefers its cluster's autoscaler sets the runner pool to read the figure instead, and then the server only publishes it. A runner chosen for removal stops taking steps, finishes what it holds and leaves; a runner that runs a step is never removed. Today the runner chart has an optional autoscaler on processor use, off by default.
+A runner pool grows when steps wait for a runner and shrinks when runners sit idle, inside a ceiling you set. Built: a built-in scaler for a Kubernetes runner pool, with a leader lock, and an optional event-driven autoscaler; a runner chosen for removal stops taking steps, finishes what it holds and leaves, and busy runners are removed last. Not built: sizing the number from what the waiting steps used in earlier Flights.
 
 **Depends on:** Step sizes learned from measurement.
 
-[Area page](pipelines.md)
+[Read the documentation](../guide/scaling-stations.md) · [Area page](pipelines.md)
 
 #### Step groups for chains of short steps {#step-groups-for-chains-of-short-steps}
 
@@ -442,11 +440,11 @@ Short steps that run one after another can share one pod and one workspace, each
 
 #### Images warmed when a Sortie is planned {#images-warmed-when-a-sortie-is-planned}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-When a Flight is created, the images its steps will use are fetched ahead onto the machines likely to run them. Today an image is pulled when its step starts and reused when the machine already has it. Warming fetches the digest each step resolved to, never a moving tag, and is only a head start: a step whose image was not warmed pulls it as today. Warming counts against the same pull credentials and accepted-images lists as the step itself.
+When a Flight is created, the images its steps will use are fetched ahead onto the machines likely to run them. Built: a runner asks the server every thirty seconds which images are worth keeping (those of steps waiting for a runner, steps waiting on other steps of a running Flight, and what its pool used most lately) and keeps them, with limits on count and size; on Kubernetes it also keeps idle step pods ready. Warming never pulls what a step could not, and is only a head start. Not built: choosing the machine for a Flight when the Flight is created.
 
-[Area page](pipelines.md)
+[Read the documentation](../guide/fast-start.md) · [Area page](pipelines.md)
 
 #### Image pull time on every step {#image-pull-time-on-every-step}
 

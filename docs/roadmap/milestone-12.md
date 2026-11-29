@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 12 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 9 available · 1 in progress · 37 planned · 47 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available · 3 in progress · 33 planned · 48 capabilities</p>
 
 Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.
 
@@ -44,7 +44,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Encryption at rest](#g-encryption-at-rest) | 10 | 2 | 1 | 7 |
+| [Encryption at rest](#g-encryption-at-rest) | 11 | 5 | 3 | 3 |
 | [Launchway’s own vault](#g-launchway-s-own-vault) | 5 | 0 | 0 | 5 |
 | [The security program](#g-the-security-program) | 5 | 2 | 0 | 3 |
 | [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 0 | 6 |
@@ -95,33 +95,42 @@ Artifacts, caches, repository data and logs are encrypted as streams, re-encrypt
 
 #### Rotation without downtime {#rotation-without-downtime}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Rotate keys, re-wrap them and re-encrypt over time while Launchway keeps serving. Backups and restores keep working across rotations.
+Rotate keys, re-wrap them and re-encrypt over time while Launchway keeps serving. Built: a new key-encryption key re-wraps every data key, and an option also makes new data keys and re-seals every stored value; both run online with no restart, old key versions stay readable until nothing needs them, and each rotation is in the audit log. The doctor warns when the oldest key is over a year old. Stored files, logs and caches are not yet encrypted by Launchway, so they are not rotated.
 
 **Depends on:** Encrypt stored files, logs and caches.
 
-[Area page](security-trust.md)
+[Read the documentation](../guide/encryption-at-rest.md) · [Area page](security-trust.md)
 
 #### The doctor reports encryption plainly {#the-doctor-reports-encryption-plainly}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A plain report of what is encrypted, what is not, and the one step to fix each gap. It never says encrypted when it is not.
+A plain report of what is encrypted, what is not, and the one step to fix each gap. Built: the doctor command and Settings, Security say what is encrypted and what is not, and whether a database dump alone could reveal secrets, and never say encrypted when it is not.
 
 **Depends on:** Encrypt stored secrets and tokens.
 
-[Area page](security-trust.md)
+[Read the documentation](../guide/encryption-at-rest.md) · [Area page](security-trust.md)
 
-#### Tamper-evident audit trail {#tamper-evident-audit-trail}
+#### Tamper-evident audit log {#tamper-evident-audit-log}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-the audit log forms a chain so a deletion or an edit shows. The chain head can be exported for safekeeping. One chain per Organization over the one record, shared with Tamper-evident audit and SIEM export in Milestone 7. Checkpoints are signed by the Organization, can be timestamped by an authority the Organization chooses, and a verify command works offline on an export.
+The audit log forms a chain, so a deletion or an edit shows. Built: every entry holds the hash of the one before it; verify names the first entry that does not follow, and prints the chain’s head to write down somewhere the database does not reach. Pruning keeps the last removed entry as the anchor, so the chain still verifies.
 
 **Depends on:** Encrypt stored secrets and tokens
 
-[Area page](security-trust.md)
+[Read the documentation](../guide/history.md) · [Area page](security-trust.md)
+
+#### Signed audit checkpoints {#signed-audit-checkpoints}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Checkpoints of the audit chain are signed by the Organization, can be stamped by a time authority the Organization chooses, and verify offline from an export. One chain per Organization over the one record, so the chain’s head is anchored outside the database.
+
+**Depends on:** Tamper-evident audit log
+
 
 #### Transport and sign-in hardening {#transport-and-sign-in-hardening}
 
@@ -133,23 +142,23 @@ Built-in transport encryption, refusal of unencrypted database connections, and 
 
 #### Customer-held keys and deletion by key destruction {#customer-held-keys-and-deletion-by-key-destruction}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-For the hosted service, keep logs and artifacts under a key you hold, and prove deletion by destroying it. Leaving is complete.
+For the hosted service, keep logs and artifacts under a key you hold, and prove deletion by destroying it. Built: deletion by destroying an Organization’s keys, for the secrets and tokens that are sealed today. Not built: keeping logs and artifacts under a key the customer holds, and the cloud key services that make that possible.
 
 **Depends on:** Rotation without downtime.
 
 [Area page](security-trust.md)
 
-#### A data key for every Base {#a-data-key-for-every-base}
+#### A data key for every Organization {#a-data-key-for-every-organization}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Each Organization's data is sealed under data keys of its own, so deleting an Organization ends with destroying its keys. Today data keys are per purpose and per Group, bound to the installation, Group, table, column and row. Adding the Organization to the key and to the bound data means a value copied into another Organization never opens, and key destruction makes every copy of a deleted Organization, backups included, unreadable.
+Each Organization’s data is sealed under keys of its own, so deleting an Organization ends with destroying its keys. Built: each Organization has its own key-encryption key under the root key, and its keys can be rotated and, for a suspended Organization, shredded. Shredding does not defeat a copy of the database taken before it, used with the root key. Not built: binding every sealed value to its Organization, and key destruction covering stored files and backups.
 
 **Depends on:** An installation key and a key hierarchy.
 
-[Area page](security-trust.md)
+[Read the documentation](../development/the-wall.md) · [Area page](security-trust.md)
 
 ### Launchway’s own vault {#g-launchway-s-own-vault}
 

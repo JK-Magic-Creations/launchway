@@ -57,6 +57,7 @@ for (const a of src.available) {
 }
 for (const [k, what] of [['strong', 'standsToday'], ['missing', 'standsToday']]) if (!Array.isArray(src[what]?.[k]) || !src[what][k].length) fail(`"${what}" needs a list "${k}"`)
 for (const q of src.buildQueue || []) { only(q, ['title', 'value', 'area'], `queue item ${q.title}`); need(q, ['title', 'value'], `queue item ${q.title}`); checkArea(q.area, q.title) }
+const anchors = new Set()
 const ids = new Set(src.milestones.map((m) => m.id))
 for (const m of src.milestones) {
   only(m, ['id', 'number', 'when', 'name', 'short', 'promise', 'audience', 'what', 'scenarios', 'diagram', 'diagramNote', 'done', 'notIncluded', 'buildsOn', 'deepDives', 'groups'], `milestone ${m.id}`)
@@ -66,15 +67,18 @@ for (const m of src.milestones) {
   for (const d of m.deepDives || []) { only(d, ['title', 'area'], `a deep dive of ${m.id}`); checkArea(d.area, `a deep dive of ${m.id}`) }
   if (!/^(flowchart|sequenceDiagram|graph|stateDiagram)/.test(m.diagram)) fail(`milestone ${m.id}: the diagram must be Mermaid`)
   for (const g of m.groups) {
-    only(g, ['name', 'blurb', 'items'], `a group of ${m.id}`)
+    only(g, ['name', 'anchor', 'blurb', 'items'], `a group of ${m.id}`)
     need(g, ['name', 'blurb', 'items'], `a group of ${m.id}`)
     for (const i of g.items) {
-      only(i, ['status', 'title', 'value', 'detail', 'needs', 'area', 'link'], `item ${i.title}`)
+      only(i, ['status', 'title', 'anchor', 'value', 'detail', 'needs', 'area', 'link'], `item ${i.title}`)
       need(i, ['status', 'title', 'value', 'detail'], `item ${i.title}`)
       if (!STATUS[i.status]) fail(`item ${i.title}: status ${i.status} is not one of ${Object.keys(STATUS).join(', ')}`)
       checkLink(i.link, i.title)
       checkArea(i.area, i.title)
       note(i.title)
+      const a = `${m.id}/${i.anchor || i.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+      if (anchors.has(a)) fail(`two items of ${m.id} have the address ${a}; give one an explicit "anchor"`)
+      anchors.add(a)
     }
   }
 }
@@ -87,6 +91,9 @@ const chip = (s) => `<span class="chip st-${s}"><span aria-hidden="true">${icon[
 const anchor = (m) => (m.id === 'beyond' ? 'beyond' : `milestone-${m.number}`)
 const pageName = (m) => (m.id === 'beyond' ? 'beyond' : `milestone-${m.number}`)
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+// An item or a group may carry an explicit `anchor` (a slug) so that a rename of its words keeps the address other pages link to.
+const iSlug = (i) => i.anchor || slug(i.title)
+const gSlug = (g) => g.anchor || slug(g.name)
 const itemsOf = (m) => m.groups.flatMap((g) => g.items)
 const count = (list) => ({
   available: list.filter((i) => i.status === 'available').length,
@@ -233,7 +240,7 @@ ${m.groups.map((g) => {
     <summary><span class="g-name">${esc(g.name)}</span><span class="g-count">${g.items.length} · ${bar(gc)}</span></summary>
     <p class="g-blurb">${esc(g.blurb)}</p>
     <ul class="grid">
-${g.items.map((i) => `      <li class="card st-${i.status}" data-status="${i.status}">${chip(i.status)}<h4><a href="./roadmap/${pageName(m)}.html#${slug(i.title)}">${esc(i.title)}</a></h4><p>${esc(i.value)}${more(i)}</p></li>`).join('\n')}
+${g.items.map((i) => `      <li class="card st-${i.status}" data-status="${i.status}">${chip(i.status)}<h4><a href="./roadmap/${pageName(m)}.html#${iSlug(i)}">${esc(i.title)}</a></h4><p>${esc(i.value)}${more(i)}</p></li>`).join('\n')}
     </ul>
   </details>`
 }).join('\n')}
@@ -362,7 +369,7 @@ if (!tpl.includes('/*ROADMAP_BODY*/')) fail('template.html has no /*ROADMAP_BODY
 const html = tpl.replace('/*ROADMAP_BODY*/', () => body)
 
 const cell = (s) => String(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
-const row = (i, m) => `| [${cell(i.title)}](${m ? `roadmap/${pageName(m)}.md#${slug(i.title)}` : '#'}) | ${STATUS[i.status]} | ${cell(i.value)}${i.link ? ` ([docs](${mdHref(i.link)}))` : ''} |`
+const row = (i, m) => `| [${cell(i.title)}](${m ? `roadmap/${pageName(m)}.md#${iSlug(i)}` : '#'}) | ${STATUS[i.status]} | ${cell(i.value)}${i.link ? ` ([docs](${mdHref(i.link)}))` : ''} |`
 const md = `# Roadmap, as a list
 
 What Launchway does today and what is planned, in milestones marked Now, Next and Later. The same
@@ -447,13 +454,13 @@ ${m.deepDives && m.deepDives.length ? `\n**Go deeper:** ${m.deepDives.map((d) =>
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-${m.groups.map((g) => { const gc = count(g.items); return `| [${cell(g.name)}](#g-${slug(g.name)}) | ${g.items.length} | ${gc.available} | ${gc['in-progress']} | ${gc.planned} |` }).join('\n')}
+${m.groups.map((g) => { const gc = count(g.items); return `| [${cell(g.name)}](#g-${gSlug(g)}) | ${g.items.length} | ${gc.available} | ${gc['in-progress']} | ${gc.planned} |` }).join('\n')}
 
-${m.groups.map((g) => `### ${g.name} {#g-${slug(g.name)}}
+${m.groups.map((g) => `### ${g.name} {#g-${gSlug(g)}}
 
 ${g.blurb}
 
-${g.items.map((i) => `#### ${i.title} {#${slug(i.title)}}
+${g.items.map((i) => `#### ${i.title} {#${iSlug(i)}}
 
 <p class="rm-meta">${pageChip(i.status)}</p>
 

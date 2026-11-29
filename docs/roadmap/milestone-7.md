@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 7 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available · 3 in progress · 74 planned · 78 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available · 4 in progress · 73 planned · 78 capabilities</p>
 
 Sign up and go, or keep your files on your own machines; hosted, hosted with your own machines, or self-hosted, with easy moves between them, and a wall around every customer’s Organization.
 
@@ -55,7 +55,7 @@ flowchart TD
 | [Plans that follow your choices](#g-plans-that-follow-your-choices) | 1 | 0 | 0 | 1 |
 | [A hosted service that never holds your network or secrets](#g-a-hosted-service-that-never-holds-your-network-or-secrets) | 10 | 0 | 0 | 10 |
 | [A protected demonstration](#g-a-protected-demonstration) | 4 | 0 | 0 | 4 |
-| [Identity, audit and compliance](#g-identity-audit-and-compliance) | 14 | 1 | 1 | 12 |
+| [Identity, audit and compliance](#g-identity-audit-and-compliance) | 14 | 1 | 2 | 11 |
 | [Your own Base, and what the service sees](#g-your-own-base-and-what-the-service-sees) | 12 | 0 | 2 | 10 |
 
 ### Hosted service and demo {#g-hosted-service-and-demo}
@@ -596,7 +596,7 @@ The controls enterprises and regulated teams ask for.
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Small teams without an identity provider still get secure sign-in with authenticator codes or passkeys. On the main branch: accounts with Argon2id password hashes, a password policy with an offline blocklist, sign-in rate limits with lockout and backoff, authenticator codes (TOTP) with recovery codes, required for administrators by default, a one-time setup code for the first administrator, invitations and resets by one-time link or by the console command launchway users reset, sessions with idle and absolute limits and sign out everywhere, and an audit entry for every sign-in event. Not built yet: passkeys (WebAuthn) and outgoing mail.
+Small teams without an identity provider still get secure sign-in with authenticator codes or passkeys. On the main branch: accounts with Argon2id password hashes, a password policy with an offline blocklist, sign-in rate limits with lockout and backoff, authenticator codes (TOTP) with recovery codes, required for administrators by default, a one-time setup code for the first administrator, invitations and resets by one-time link or by the console command launchway users reset, mail for notices where a mail server is set up, sessions with idle and absolute limits and sign out everywhere, and an audit entry for every sign-in event. Not built yet: passkeys (WebAuthn).
 
 [Read the documentation](../guide/built-in-accounts.md) · [Area page](installing.md)
 
@@ -617,15 +617,15 @@ SAML sign-in and automatic user provisioning for larger companies. Works beside 
 **Depends on:** Directory groups and custom roles.
 
 
-#### Tamper-evident audit and SIEM export {#tamper-evident-audit-and-siem-export}
+#### Tamper-evident audit log and export to your security tools {#tamper-evident-audit-log-and-export-to-your-security-tools}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-An audit log nobody can quietly edit, streamed to your security tools. Entries are chained so a gap shows. This is the same chain as Tamper-evident audit log in Milestone 12: one chain per Organization over the one record, built once, with its head exportable. Streaming uses the events-out extension point: signed, numbered deliveries in the open standard event format, with retries and a delivery log.
+An audit log nobody can quietly edit, that you can export and send to your security tools. Built: entries are chained so an edit, a removal or a gap shows; verify the chain from the page, the command line or the API; export it as lines of JSON with each entry’s hash; and every entry is also written as one line of JSON to the server’s output, with secrets masked, for a log collector. Not built: signed, numbered deliveries with retries and a delivery log, and keeping the chain’s head outside the database.
 
-**Depends on:** Tamper-evident audit log; One record behind every view.
+**Depends on:** One record behind every view.
 
-[Area page](security-trust.md)
+[Read the documentation](../guide/history.md) · [Area page](security-trust.md)
 
 #### Retention, legal hold and encryption at rest {#retention-legal-hold-and-encryption-at-rest}
 
@@ -721,9 +721,9 @@ On the hosted product every customer has its own complete Organization. The serv
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A customer’s top level is its own complete, private Organization, and the highest thing that customer can see or name. Stage 1 is on the main branch: Organizations, accounts and memberships exist, every table is registered with its owner, and a switch for several Organizations is off and refused for now. Missing: turning on a second Organization, which needs the later stages.
+A customer’s top level is its own complete, private Organization, and the highest thing that customer can see or name. Organizations, accounts and memberships exist, every table is registered with its owner, and most of the data a customer holds is already walled (see the item below). A switch for several Organizations is off and refused until every route is scoped. Missing: turning on a second Organization.
 
-[Area page](hosted-service.md)
+[Read the documentation](../development/the-wall.md) · [Area page](hosted-service.md)
 
 #### The operator’s own Base is walled off {#the-operator-s-own-base-is-walled-off}
 
@@ -737,9 +737,9 @@ The service operator’s own Organization is a separate Organization that no cus
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-No interface, search, graph, runner pool, cache, artifacts path, webhook or metric crosses an Organization, and “not found” looks the same as “not allowed”. Only the identity tables are walled so far, and tests guard that no new table is added without an owner. Missing: the rest of the data, which is registered as pending its stage.
+No interface, search, graph, runner pool, cache, artifacts path, webhook or metric crosses an Organization, and “not found” looks the same as “not allowed”. Built so far: accounts, memberships and sessions; configuration, variables and keys (each Organization has its own key-encryption key); Git hosting (repositories, events, delivery keys, the trash, SSH keys, branch and tag rules, webhooks and pull requests); and Runner identities and limits. A request finds its Organization from its address, and a route that is not yet scoped answers not found for every Organization but the server’s own. Tests ask for one Organization’s things from another. Missing: the rest of the data, which is registered as pending its stage.
 
-[Area page](hosted-service.md)
+[Read the documentation](../development/the-wall.md) · [Area page](hosted-service.md)
 
 #### Proven by tests that gate every release {#proven-by-tests-that-gate-every-release}
 

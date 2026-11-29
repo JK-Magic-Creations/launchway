@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 3 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 19 available · 9 in progress · 111 planned · 139 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 28 available · 12 in progress · 102 planned · 142 capabilities</p>
 
 See and control everything you run, whether it is an application in a cluster, a virtual machine or an image-based host, and deliver to it safely.
 
@@ -50,16 +50,16 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Applications and rollouts](#g-applications-and-rollouts) | 17 | 7 | 2 | 8 |
-| [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 5 | 1 | 3 | 1 |
+| [Applications and rollouts](#g-applications-and-rollouts) | 17 | 7 | 3 | 7 |
+| [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 7 | 3 | 3 | 1 |
 | [Where it deploys](#g-where-it-deploys) | 25 | 0 | 3 | 22 |
 | [Infrastructure as code](#g-infrastructure-as-code) | 12 | 4 | 0 | 8 |
-| [Runtime configuration](#g-runtime-configuration) | 6 | 1 | 0 | 5 |
+| [Runtime configuration](#g-runtime-configuration) | 7 | 2 | 1 | 4 |
 | [Watch and protect](#g-watch-and-protect) | 10 | 0 | 0 | 10 |
-| [Change and insight](#g-change-and-insight) | 6 | 0 | 0 | 6 |
+| [Change and insight](#g-change-and-insight) | 6 | 2 | 0 | 4 |
 | [Moving over from other delivery platforms](#g-moving-over-from-other-delivery-platforms) | 3 | 0 | 0 | 3 |
-| [The golden path](#g-the-golden-path) | 13 | 0 | 0 | 13 |
-| [Built-in platform services](#g-built-in-platform-services) | 8 | 0 | 0 | 8 |
+| [The golden path](#g-the-golden-path) | 13 | 4 | 0 | 9 |
+| [Built-in platform services](#g-built-in-platform-services) | 8 | 0 | 1 | 7 |
 | [Configuration as code and the automation control center](#g-configuration-as-code-and-the-automation-control-center) | 10 | 4 | 0 | 6 |
 | [Standing orders: one choke point, no side doors](#g-standing-orders-one-choke-point-no-side-doors) | 12 | 0 | 0 | 12 |
 | [Every way of branching](#g-every-way-of-branching) | 4 | 0 | 0 | 4 |
@@ -141,13 +141,13 @@ Move a version from one environment to the next with checks and approvals in bet
 
 #### Post-deploy watch and incidents {#post-deploy-watch-and-incidents}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Keep watching after release, roll back automatically, and tie incidents to the change that caused them. An incident links back to the commit, run and setting change nearest to it. The watch, the stable state and the automatic return are detailed in Milestone 8.
+Keep watching after release, tie incidents to the change that caused them, and go back when a Launch fails its own check. Built: an incident opens when a Launch fails its verification or a watch finds a fault, can be declared by a person, is tied to the change that most likely caused it and counts the time to put it right, with a rollback from the incident. Not built: the longer watch that rolls back by itself (see Milestone 8).
 
 **Depends on:** Verification after a deploy.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/incidents.md) · [Area page](delivery.md)
 
 #### AI analysis as an optional rollback gate {#ai-analysis-as-an-optional-rollback-gate}
 
@@ -284,6 +284,22 @@ Roll a setting back, retry an update or open the failing pod, each saying in wor
 **Depends on:** Why did it fail to deploy.
 
 [Area page](delivery.md)
+
+#### Terminal and port-forward on running workloads {#terminal-and-port-forward-on-running-workloads}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+Read the logs, events and description of a delivery’s pods, open a pod’s port in the browser or on your machine, and get a shell or a debug container, without a kubeconfig. Off until an administrator grants it, for an Environment and a group or person; a shell is treated as the most powerful of these. Sessions are limited, recorded and in the audit log; only the pods of the delivery can be reached, and nothing in your network accepts an outside connection. There is a page that lists the grants.
+
+[Read the documentation](../guide/access-to-workloads.md)
+
+#### Applications in each Project {#applications-in-each-project}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+Each Project lists its applications; an application page shows its resources, logs, configuration, feature toggles and history in one place. The same page offers the terminal and port-forward where they are granted.
+
+[Read the documentation](../guide/projects.md#applications)
 
 ### Where it deploys {#g-where-it-deploys}
 
@@ -655,13 +671,21 @@ A built-in toggle service that applications and agents read through the OpenFeat
 
 [Area page](platform-services.md)
 
+#### Application configuration and OpenFeature toggles {#application-configuration-and-openfeature-toggles}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+Typed settings for each application and Environment, with rules, a comparison, history with differences and drift, delivered to the application as a ConfigMap or read over HTTP through the OpenFeature standard. A secret setting holds a reference, never the value. A change to a protected Environment needs a Clearance. The same things are in the API, the command line and the agent endpoint.
+
+[Read the documentation](../guide/configuration-and-toggles.md)
+
 #### Configuration, keys and toggles per zone {#configuration-keys-and-toggles-per-zone}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Manage settings and secrets together per zone and environment, for virtual machines and Kubernetes alike. A zone is a named place and failure domain such as a region or a cluster. The nearest owner wins unless a higher level has enforced the value.
+Manage settings and secrets together per zone and environment, for virtual machines and Kubernetes alike. Built: typed settings per application and Environment, with a comparison of two Environments, history with differences and a check that what runs matches what was set (see Application configuration). Not built: zones as named places and failure domains, and settings and secrets managed together.
 
-[Area page](traffic.md)
+[Read the documentation](../guide/configuration-and-toggles.md) · [Area page](traffic.md)
 
 #### Routing by client attributes {#routing-by-client-attributes}
 
@@ -811,19 +835,19 @@ Know what changed, who approved it, and how delivery is going.
 
 #### Change management {#change-management}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Automatic change records with risk scores, freezes and approvals, and optional two-way sync with an IT service tool. Works standalone, so a team without such a tool still has records.
+A Launch to a protected Environment makes a change record by itself, with a risk score, the Clearance the risk asks for, separation of duties, Environment windows and Freezes. Works standalone, so a team without an IT service tool still has records, and a small installation gets a receipt and no waiting. Two-way sync with an IT service tool is its own item below.
 
 **Depends on:** Approvals and protected environments.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/changes.md) · [Area page](delivery.md)
 
 #### Connections to ServiceNow and Jira Service Management {#connections-to-servicenow-and-jira-service-management}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Create and update change records in ServiceNow or Jira Service Management and take their approval back. Optional and equal to the built-in records.
+Create and update change records in ServiceNow or Jira Service Management and take their approval back. Not built. An inventory connection to ServiceNow already reads business applications (see Projects as application services); creating and updating change records there, and waiting for their approval, is still to do.
 
 **Depends on:** Change management.
 
@@ -831,11 +855,11 @@ Create and update change records in ServiceNow or Jira Service Management and ta
 
 #### Delivery metrics and executive dashboards {#delivery-metrics-and-executive-dashboards}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Deployment frequency, lead time, change failure rate and time to restore, with drill-down to the Flights behind each number. Graphs are meant for people who do not use Launchway daily. Shown per Repository, Project, Group and environment, with where lead time goes; never a ranking of people.
+Deployment frequency, lead time, change failure rate and time to restore, each with a rating, a trend and the Flights behind the number. Shown per Repository, Project and Environment on Insights and as a widget on Home and on a Project; never a ranking of people. The measures are being redesigned with written definitions (see Dashboards and Insights); executive dashboards for people who do not use Launchway daily are not built.
 
-[Area page](delivery.md)
+[Read the documentation](../guide/measuring-delivery.md) · [Area page](delivery.md)
 
 #### Test selection and flow insights {#test-selection-and-flow-insights}
 
@@ -948,35 +972,35 @@ Everything Launchway generates can be shown, and a team can take ownership of th
 
 #### Automatic change records {#automatic-change-records}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Every delivery becomes a change record with its evidence, without anyone filling in a form. Facts come from the pipeline, the proofs and the approvals: the change record is the release's evidence pack plus its change type; a connected change system receives it and its approval comes back as a Clearance.
+Every delivery becomes a change record with its evidence, without anyone filling in a form. Built: every Launch to a protected Environment becomes a change record with its evidence, made without a form; a small installation gets a receipt and nothing waits.
 
-[Area page](developer-experience.md)
+[Read the documentation](../guide/changes.md) · [Area page](developer-experience.md)
 
 #### Standard, normal and emergency changes {#standard-normal-and-emergency-changes}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A repeatable low-risk change is approved by a rule; a normal change goes to the right people with the evidence; an emergency change acts first and is reviewed after. Risk is computed from facts and shown with its reasoning.
+A repeatable low-risk change is approved by a rule; a normal change goes to the right people with the evidence; an emergency change acts first and is reviewed after. Built: the risk is worked out from facts with the rules written in an expression language, and shown with its reasons; a normal change goes to the Clearance its risk asks for, with a quorum where set; an emergency change acts first and is reviewed after.
 
-[Area page](developer-experience.md)
+[Read the documentation](../guide/changes.md) · [Area page](developer-experience.md)
 
 #### Separation of duties {#separation-of-duties}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-The author of a change is never its only approver, and nobody approves a rule that applies to them. An unavailable action says why.
+The author of a change is never its only approver, and nobody approves a rule that applies to them. Built: the author of a change, taken from the commit range it carries, is never its only approver, and an unavailable action says why.
 
-[Area page](developer-experience.md)
+[Read the documentation](../guide/changes.md) · [Area page](developer-experience.md)
 
 #### Freezes and a release calendar {#freezes-and-a-release-calendar}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A hold blocks approval and the production step for a time, while work continues up to it, and a calendar shows windows and scheduled changes. Emergency changes use their own path.
+A hold blocks approval and the production step for a time, while work continues up to it, and a calendar shows windows and scheduled changes. Built: an Environment can have windows and a Freeze; a Launch outside its window waits or is refused, and a calendar draws windows, Freezes and scheduled changes.
 
-[Area page](developer-experience.md)
+[Read the documentation](../guide/changes.md) · [Area page](developer-experience.md)
 
 #### An external change system, optional {#an-external-change-system-optional}
 
@@ -1058,11 +1082,11 @@ The same pattern provisions a cache, a database, a queue or object storage for a
 
 #### Toggles keep working when Launchway is down {#toggles-keep-working-when-launchway-is-down}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Providers keep the last known values and verify signed rules, so an outage never flips a feature. Also evaluation counts for hygiene.
+Providers keep the last known values and verify signed rules, so an outage never flips a feature. Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Not built: signed rules and last-known values kept by every provider.
 
-[Area page](platform-services.md)
+[Read the documentation](../guide/toggles-sdks.md) · [Area page](platform-services.md)
 
 #### Bring your own backend {#bring-your-own-backend}
 

@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 1 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-now">Now</span> 61 available · 24 in progress · 57 planned · 142 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-now">Now</span> 67 available · 25 in progress · 55 planned · 147 capabilities</p>
 
 A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing else to install.
 
@@ -48,20 +48,20 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Host your code](#g-host-your-code) | 23 | 10 | 3 | 10 |
+| [Host your code](#g-host-your-code) | 23 | 11 | 2 | 10 |
 | [Review and merge changes](#g-review-and-merge-changes) | 11 | 5 | 3 | 3 |
 | [Work items and decisions](#g-work-items-and-decisions) | 11 | 5 | 2 | 4 |
 | [People and access on the host](#g-people-and-access-on-the-host) | 9 | 0 | 1 | 8 |
 | [Move your repositories in](#g-move-your-repositories-in) | 5 | 2 | 1 | 2 |
 | [Keep your Git host, if you prefer](#g-keep-your-git-host-if-you-prefer) | 8 | 0 | 3 | 5 |
-| [Pipelines that match what teams expect from hosted CI](#g-pipelines-that-match-what-teams-expect-from-hosted-ci) | 13 | 10 | 1 | 2 |
+| [Pipelines that match what teams expect from hosted CI](#g-pipelines-that-match-what-teams-expect-from-hosted-ci) | 14 | 11 | 1 | 2 |
 | [Easy to start, easy to write](#g-easy-to-start-easy-to-write) | 8 | 6 | 2 | 0 |
 | [A guided interface a complete beginner can use](#g-a-guided-interface-a-complete-beginner-can-use) | 9 | 3 | 2 | 4 |
 | [Move your existing pipelines over](#g-move-your-existing-pipelines-over) | 2 | 1 | 1 | 0 |
-| [Foundations that finish alongside](#g-foundations-that-finish-alongside) | 16 | 4 | 4 | 8 |
+| [Foundations that finish alongside](#g-foundations-that-finish-alongside) | 18 | 6 | 4 | 8 |
 | [Install Launchway in minutes](#g-install-launchway-in-minutes) | 15 | 8 | 1 | 6 |
-| [Organized, and yours to arrange](#g-organized-and-yours-to-arrange) | 10 | 7 | 0 | 3 |
-| [Run forms that offer, not ask](#g-run-forms-that-offer-not-ask) | 2 | 0 | 0 | 2 |
+| [Organized, and yours to arrange](#g-organized-and-yours-to-arrange) | 12 | 9 | 0 | 3 |
+| [Run forms that offer, not ask](#g-run-forms-that-offer-not-ask) | 2 | 0 | 2 | 0 |
 
 ### Host your code {#g-host-your-code}
 
@@ -177,9 +177,9 @@ Scheduled housekeeping, an integrity check, a size report and a health note on t
 
 #### Repository trash {#repository-trash}
 
-<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A deleted repository goes to a trash and can come back within a set time. Delete is reversible for a period you choose, and both the delete and the restore are in the audit log. The guide documents the trash as working: a deleted repository keeps its refs, packs, pull requests, keys and rules until its day comes.
+A deleted repository goes to a trash and can come back within a set time. Delete is reversible for a period you choose, and both the delete and the restore are in the audit log. A deleted repository keeps its refs, packs, pull requests, keys and rules until its day comes; the Deleted repositories page lists each one with who deleted it and when it goes for good.
 
 **Depends on:** Built-in Git hosting.
 
@@ -321,7 +321,7 @@ Comment on lines and ranges, suggest a change the author can apply in one click,
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Required approvals, stale-approval dismissal, blocked merges, linear history, protected branches and tags that cannot move. Built: protected branches, required approvals (and from whom), required checks, up to date, resolved threads, no self-approval, stale-approval dismissal and an audited administrator bypass, set in the repository's Merge rules tab, the API, MCP and the CLI. The page says in plain words why a change cannot land yet. Rules that ask for verified commits, at merge and at push, are built (see Verified commits and tags). Not built: protected tags, linear history.
+Required approvals, stale-approval dismissal, blocked merges, linear history, protected branches and tags that cannot move. Built: protected branches, required approvals (and from whom), required checks, up to date, resolved threads, no self-approval, stale-approval dismissal and an audited administrator bypass, set in the repository’s Merge rules tab, the API, MCP and the CLI. Protected tags are built too, set beside the branches. The page says in plain words why a change cannot land yet. Rules that ask for verified commits, at merge and at push, are built (see Verified commits and tags). Not built: linear history.
 
 **Depends on:** Pull requests on the built-in host.
 
@@ -847,6 +847,14 @@ Pull requests from automation accounts and forks run without secrets, deploys or
 
 [Read the documentation](../guide/pull-request-trust.md) · [Area page](pipelines.md)
 
+#### Several pipelines in one repository {#several-pipelines-in-one-repository}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+A repository can hold more than one pipeline, one file each, each with its own triggers, and the page and the editor offer a file picker. The default pipeline still works as before. The pipelines are found in one Git listing and each file is read once.
+
+[Read the documentation](../reference/pipeline.md#several-pipelines-in-one-repository)
+
 ### Easy to start, easy to write {#g-easy-to-start-easy-to-write}
 
 Write a pipeline from a starter, from detection, or from nothing at all, and have the editor help. Being built now.
@@ -1138,13 +1146,22 @@ Real numbers for what Launchway itself uses: each server, the database and each 
 
 #### A published description of the HTTP API {#a-published-description-of-the-http-api}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Every release publishes a description of the HTTP API in the open standard format for describing HTTP APIs, generated from the server's route table, so tools can read it, generate clients and check calls. Each route carries its access class, its audit log action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route, and the API tests are checked against it so it matches what the server really does. Every server serves the description for its version, and a list of what changed since the last release is published beside it.
+Every release publishes a description of the HTTP API in the open standard format for describing HTTP APIs, generated from the server’s route table, so tools can read it, generate clients and check calls. Each route carries its access class, its audit log action and its other ways in. The parity test fails when a route is missing from the description or an entry has no route. The description is published on the documentation site.
 
 **Depends on:** One capability, every interface.
 
 [Read the documentation](../reference/http-api.md) · [Area page](developer-experience.md)
+
+#### Each server serves its own API description {#each-server-serves-its-own-api-description}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A server answers with the description of the API it really runs, and a list of what changed since the last release is published beside it. Tools can then check a call against the exact version they talk to, and a client generator can tell what a release broke.
+
+**Depends on:** A published description of the HTTP API.
+
 
 #### The web interface in the parity test {#the-web-interface-in-the-parity-test}
 
@@ -1163,6 +1180,14 @@ The parity table gains a web column naming the screen and action, or wizard, for
 A release is published only when its accessibility record is complete: the automated runs and a person's screen-reader and keyboard check, written down. The conformance statement is generated from the record. Today the person's check happens but is not written down per release.
 
 [Read the documentation](../guide/accessibility.md) · [Area page](guided-interface.md)
+
+#### Retention, archive and search of finished Flights {#retention-archive-and-search-of-finished-flights}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+Finished Flights are kept for a time you set, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.
+
+[Read the documentation](../guide/history.md)
 
 ### Install Launchway in minutes {#g-install-launchway-in-minutes}
 
@@ -1338,6 +1363,14 @@ Add the panels you want to the home page, including one that remembers what you 
 
 [Area page](guided-interface.md)
 
+#### Widgets at every level {#widgets-at-every-level}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+Home, and each Project, is a page of widgets: what needs you, Flights in the air, Clearances waiting, delivery measures, findings and more, each answering one question, with a shared layout per level and your own on top. Widgets update live, Clearances can be given with one tap, a card can act in place, and a team can write a widget of its own. Widgets are drawn from small files that say what each shows, so the same widget works at every level.
+
+[Read the documentation](../guide/home-page.md)
+
 #### Every view has an address {#every-view-has-an-address}
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
@@ -1378,29 +1411,37 @@ A person who starts a run on a one-person team can be allowed to approve it, wit
 
 [Area page](guided-interface.md)
 
+#### Projects as application services {#projects-as-application-services}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+A Project is an application service with an owner and a support group; Launchway keeps an inventory of its components from what it already knows, and can read one from an outside configuration database. Nothing has to be set up: a component exists for every repository, pipeline file and image repository, and rules (a business application, a card-data scope, where a Project may launch) are added when wanted. Not built: the setup wizard for a new business application.
+
+[Read the documentation](../guide/projects.md)
+
 ### Run forms that offer, not ask {#g-run-forms-that-offer-not-ask}
 
 Starting a Flight means choosing from real values, seeing what will run before it runs, and meeting the same checks from every way in.
 
 #### A run form that offers real values {#a-run-form-that-offers-real-values}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Starting a Flight means picking from real branches, tags, artifacts images and the environments you may launch to, instead of typing names and versions. A pipeline input can take its options from the Repository's own repository, from the artifacts, or from the environments the person may act on, and every list is filtered by the asker's rights: an option you may not see is absent. Lists are searched as you type, paged, and show when they were fetched with a refresh button. A source that is slow or down fails only its own field, after a time limit. Today options are a fixed list and a version must be typed.
+Starting a Flight means picking from real branches, tags, artifacts images and the environments you may launch to, instead of typing names and versions. A pipeline input can take its options from the Repository’s own branches or tags (with a pattern and version ordering), from the artifacts, from the Environments the person may launch to, from the Runner pools, or from a lookup the team writes. Lists are filtered by the asker’s rights and asked again when an answer they depend on changes; a source that fails marks only its own field. The first slice is built and documented. Not built: searched-as-you-type paging with a refresh button on every kind of source.
 
 **Depends on:** Pipelines as code.
 
-[Area page](inputs-and-forms.md)
+[Read the documentation](../guide/run-forms.md) · [Area page](inputs-and-forms.md)
 
 #### Plain messages for every input rule {#plain-messages-for-every-input-rule}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Every rule on an input has a sentence a person can act on, shown beside the field as they type and returned the same way by the server. A pattern carries its own message, and common patterns (semantic version, host name, email, identifier, commit) need no regular expression. Ranges, lengths, required-when, rules across fields, values that must still exist when the Flight starts, and values that must be unique each name the field, the rule and the fix. A re-run is checked again with today's rules and says what changed.
+Every rule on an input has a sentence a person can act on, shown beside the field as they type and returned the same way by the server. Built: a pattern carries its own message; ranges, lengths, required-when and fields that appear only for some answers each name the field and the rule; the server checks again when the Flight starts, and the same checks run for every way of starting a Flight. Not built: the common patterns (version, host name, email) without writing a pattern, rules across fields and a re-run checked against today’s rules with a list of what changed.
 
 **Depends on:** Pipelines as code.
 
-[Area page](inputs-and-forms.md)
+[Read the documentation](../guide/run-forms.md) · [Area page](inputs-and-forms.md)
 
 ## What done means
 
