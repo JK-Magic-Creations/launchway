@@ -5,12 +5,22 @@
 # Policy: any finding fails. An exception goes in osv-scanner.toml with a reason and an expiry date
 # (ignoreUntil); an expired exception stops applying. npm audit runs too, because the registry's
 # own advisories sometimes arrive first: high and critical fail for the shipped web UI.
+#
+#   scripts/security/osv.sh [lockfiles|npm]
+#
+# With no argument both parts run. The product's pipeline runs them apart, each in the image that has its tools
+# (`lockfiles` needs only Go; `npm` needs only Node).
 set -eu
 . "$(dirname "$0")/lib.sh"
 cd "$ROOT"
+part="${1:-all}"
+if [ "$part" = all ] || [ "$part" = lockfiles ]; then
 echo "== osv-scanner"
 go run "$OSV_SCANNER" scan source --config osv-scanner.toml --lockfile go.mod --lockfile web/package-lock.json --lockfile docs/package-lock.json
+fi
+if [ "$part" = all ] || [ "$part" = npm ]; then
 echo "== npm audit, web UI (fails on high and above; the UI ships to browsers)"
 (cd web && npm audit --package-lock-only --audit-level=high)
 echo "== npm audit, documentation tools (build-time only; fails on high and above)"
 (cd docs && npm audit --package-lock-only --audit-level=high)
+fi

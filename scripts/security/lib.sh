@@ -4,10 +4,11 @@
 # nothing is bundled into Launchway. See docs/security/how-launchway-is-scanned.md.
 # Licenses of the scanners are recorded in docs/security/how-launchway-is-scanned.md.
 CONTAINER="${CONTAINER:-podman}"
+GITLEAKS_MODULE='github.com/zricethezav/gitleaks/v8@v8.30.1'  # the version GITLEAKS_IMAGE is, for GITLEAKS_RUNNER=go
 GITLEAKS_IMAGE='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
-TRIVY_IMAGE='ghcr.io/aquasecurity/trivy:0.76.2'
-HADOLINT_IMAGE='ghcr.io/hadolint/hadolint:v2.15.1'
-ZAP_IMAGE='ghcr.io/zaproxy/zaproxy:2.17.0'
+TRIVY_IMAGE='ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb'
+HADOLINT_IMAGE='ghcr.io/hadolint/hadolint:v2.15.1-alpine@sha256:a1d49ae1a4e83c1dbad26b8c1ad7588c8bd1e04f4866b34ad3cac50335198552'
+ZAP_IMAGE='ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af'
 OSV_SCANNER='github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1'
 KUBECONFORM='github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0'
 KUBE_LINTER='golang.stackrox.io/kube-linter/cmd/kube-linter@v0.8.3'

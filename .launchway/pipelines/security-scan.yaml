@@ -1,0 +1,51 @@
+# The vulnerability scans of Launchway's own pipeline, run every day on the default branch with no push needed: a new
+# advisory for a dependency Launchway already ships is found the morning it is published, not at the next change. The
+# same scans run on every push in .launchway/pipeline.yaml (steps security-go, security-web, scan-secrets); this file
+# runs the same scripts, so what a scheduled run reports is what a push would report. Nothing here builds or deploys.
+# Start it by hand from the Pipelines page when an advisory needs checking now.
+#
+# A red run is the notice. Fix it by updating the dependency (go get, npm update), or, when nothing fixed exists yet and
+# the finding does not apply, by an exception with a reason and an expiry date in osv-scanner.toml (docs/security/how-launchway-is-scanned.md).
+pipeline: security-scan
+on:
+  schedule:
+    - { cron: "17 5 * * *", timezone: UTC }
+
+defaults:
+  image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+
+steps:
+  scan-go:
+    description: Go vulnerabilities that are reachable, locked dependencies against OSV, and the license of every module
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+    run: |
+      . scripts/ci/go-env.sh
+      make vulncheck license-check
+      sh scripts/security/osv.sh lockfiles
+    resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
+    timeout: 30m
+
+  scan-web:
+    description: npm audit of the web UI and the documentation tools (high and above fail)
+    image: docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
+    run: sh scripts/security/osv.sh npm
+    resources: { cpu: 500m, memory: 512Mi }
+
+  scan-secrets:
+    description: No secret in the Git history beyond the recorded baseline (gitleaks)
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+    run: |
+      . scripts/ci/go-env.sh
+      GITLEAKS_RUNNER=go GITLEAKS_SCOPE=head sh scripts/security/gitleaks.sh
+    resources: { cpu: 1, memory: 2Gi }
+    timeout: 15m
