@@ -144,49 +144,7 @@ func TestWorkContractionAsANonSuperuserOwnerLosesNoRowEvenWithRowSecurityAlready
 			}
 			cur.Close()
 
-			u, err := url.Parse(addr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			schema := u.Query().Get("search_path")
-			admin, err := sql.Open("pgx", addr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer admin.Close()
-			var rnd string
-			if err := admin.QueryRow(`SELECT substr(md5(random()::text), 1, 8)`).Scan(&rnd); err != nil {
-				t.Fatal(err)
-			}
-			role := "lw_own_" + rnd
-			if _, err := admin.Exec(`CREATE ROLE ` + role + ` LOGIN PASSWORD 'wall' NOSUPERUSER NOBYPASSRLS`); err != nil {
-				t.Skipf("the test database role cannot create roles (%v)", err)
-			}
-			t.Cleanup(func() {
-				_, _ = admin.Exec(`DROP OWNED BY ` + role)
-				_, _ = admin.Exec(`DROP ROLE IF EXISTS ` + role)
-			})
-			for _, q := range []string{
-				`GRANT USAGE, CREATE ON SCHEMA ` + schema + ` TO ` + role,
-				`DO $$ DECLARE r record; BEGIN
-				   FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = '` + schema + `' LOOP
-				     EXECUTE format('ALTER TABLE %I.%I OWNER TO ` + role + `', '` + schema + `', r.tablename);
-				   END LOOP;
-				   FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = '` + schema + `' LOOP
-				     EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO ` + role + `', '` + schema + `', r.sequencename);
-				   END LOOP;
-				 END $$`,
-			} {
-				if _, err := admin.Exec(q); err != nil {
-					t.Fatalf("%s: %v", q, err)
-				}
-			}
-			u.User = url.UserPassword(role, "wall")
-			asOwner := u.String()
-			var super, bypass bool
-			if err := admin.QueryRow(`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1`, role).Scan(&super, &bypass); err != nil || super || bypass {
-				t.Fatalf("the owner role must be neither superuser nor BYPASSRLS: %v %v %v", super, bypass, err)
-			}
+			asOwner, admin := ownerRole(t, addr)
 
 			if rlsFirst {
 				e, err := Open(Options{Database: asOwner, LeaseTTL: ttl, Now: clk.Now})
@@ -223,5 +181,106 @@ func TestWorkContractionAsANonSuperuserOwnerLosesNoRowEvenWithRowSecurityAlready
 				}
 			}
 		})
+	}
+}
+
+// ownerRole makes a role that is no superuser and has no BYPASSRLS the owner of every table of the test schema, and returns the
+// address to connect as it and a connection as the test's own (superuser) role, which sees every row whatever a policy says.
+// The role is dropped when the test ends.
+func ownerRole(t *testing.T, addr string) (asOwner string, admin *sql.DB) {
+	t.Helper()
+	u, err := url.Parse(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := u.Query().Get("search_path")
+	admin, err = sql.Open("pgx", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close() })
+	var rnd string
+	if err := admin.QueryRow(`SELECT substr(md5(random()::text), 1, 8)`).Scan(&rnd); err != nil {
+		t.Fatal(err)
+	}
+	role := "lw_own_" + rnd
+	if _, err := admin.Exec(`CREATE ROLE ` + role + ` LOGIN PASSWORD 'wall' NOSUPERUSER NOBYPASSRLS`); err != nil {
+		t.Skipf("the test database role cannot create roles (%v)", err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(`DROP OWNED BY ` + role)
+		_, _ = admin.Exec(`DROP ROLE IF EXISTS ` + role)
+	})
+	for _, q := range []string{
+		`GRANT USAGE, CREATE ON SCHEMA ` + schema + ` TO ` + role,
+		`DO $$ DECLARE r record; BEGIN
+	   FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = '` + schema + `' LOOP
+	     EXECUTE format('ALTER TABLE %I.%I OWNER TO ` + role + `', '` + schema + `', r.tablename);
+	   END LOOP;
+	   FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = '` + schema + `' LOOP
+	     EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO ` + role + `', '` + schema + `', r.sequencename);
+	   END LOOP;
+	 END $$`,
+	} {
+		if _, err := admin.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	u.User = url.UserPassword(role, "wall")
+	asOwner = u.String()
+	var super, bypass bool
+	if err := admin.QueryRow(`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1`, role).Scan(&super, &bypass); err != nil || super || bypass {
+		t.Fatalf("the owner role must be neither superuser nor BYPASSRLS: %v %v %v", super, bypass, err)
+	}
+	return asOwner, admin
+}
+
+// The same, for the two older contractions that share the rebuild: one table of the identity group and one of the configuration
+// group, with row-level security forced before the contraction runs.
+func TestIdentityAndSettingsContractionsAsANonSuperuserOwnerLoseNoRowWithRowSecurityOn(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
+	}
+	ctx := context.Background()
+	clk, addr := newClock(), testdb.New(t)
+	cur := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	for _, q := range []string{
+		`INSERT INTO users(username, group_list, last_login) VALUES('zed','',1)`,
+		`INSERT INTO users(username, group_list, last_login) VALUES('yan','',1)`,
+		`INSERT INTO config_objects(org, kind, name, spec, version, created_at, updated_at) VALUES('default','Thing','one','{}',1,1,1)`,
+	} {
+		if _, err := cur.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cur.Close()
+	asOwner, admin := ownerRole(t, addr)
+	e, err := Open(Options{Database: asOwner, LeaseTTL: ttl, Now: clk.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.StoreEnv().EnsureRLS(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	if ok, _ := e.StoreEnv().KeysAreComposite(); ok {
+		t.Fatal("the identity keys were contracted without several Organizations on")
+	}
+	multi, err := Open(Options{Database: asOwner, LeaseTTL: ttl, Now: clk.Now, MultiBase: true})
+	if err != nil {
+		t.Fatalf("the contraction as a non-superuser owner: %v", err)
+	}
+	defer multi.Close()
+	if a, _ := multi.StoreEnv().KeysAreComposite(); !a {
+		t.Fatal("the identity contraction did not run")
+	}
+	if b, _ := multi.StoreEnv().SettingsKeysAreComposite(); !b {
+		t.Fatal("the configuration contraction did not run")
+	}
+	for table, want := range map[string]int{"users": 2, "config_objects": 1} {
+		var n int
+		if err := admin.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil || n != want {
+			t.Errorf("%s: %d rows after the contraction, want %d (%v)", table, n, want, err)
+		}
 	}
 }

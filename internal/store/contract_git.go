@@ -137,6 +137,15 @@ type rebuild struct {
 	columns []string // "name TYPE ..." as in a CREATE TABLE
 	key     string   // the primary key's columns, after base_id
 	indexes []string // the statements that make the other keys
+	// constraints are the table's other keys written inside CREATE TABLE (UNIQUE (base_id, …)).
+	constraints []string
+}
+
+func (t rebuild) constraintSQL() string {
+	if len(t.constraints) == 0 {
+		return ""
+	}
+	return ",\n  " + strings.Join(t.constraints, ",\n  ")
 }
 
 func (t rebuild) columnNames() string {
@@ -189,7 +198,7 @@ func (t rebuild) rebuild(q Querier, pg bool) error {
 	}
 	for _, stmt := range []string{
 		`DROP TABLE ` + t.name,
-		`CREATE TABLE ` + t.name + " (\n  base_id TEXT NOT NULL,\n  " + strings.Join(t.columns, ",\n  ") + ",\n  PRIMARY KEY (base_id, " + t.key + ")\n)",
+		`CREATE TABLE ` + t.name + " (\n  base_id TEXT NOT NULL,\n  " + strings.Join(t.columns, ",\n  ") + ",\n  PRIMARY KEY (base_id, " + t.key + ")" + t.constraintSQL() + "\n)",
 		`INSERT INTO ` + t.name + `(base_id, ` + t.columnNames() + `) SELECT base_id, ` + t.columnNames() + ` FROM ` + t.name + `_old`,
 	} {
 		if err := run(stmt); err != nil {
