@@ -14,9 +14,11 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
+	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
 
 func TestMain(m *testing.M) {
+	testlib.NoPrompt()
 	os.Exit(m.Run())
 }
 

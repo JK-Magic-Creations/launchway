@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
 
 var cfg *Config
 
 func TestMain(m *testing.M) {
+	testlib.NoPrompt()
 	cfg = loadConfig()
 	if cfg != nil {
 		if cfg.Token == "" {

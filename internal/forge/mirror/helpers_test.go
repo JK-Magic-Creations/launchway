@@ -31,6 +31,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	testlib.NoPrompt()
 	gitexec.Reexec()
 	os.Exit(m.Run())
 }

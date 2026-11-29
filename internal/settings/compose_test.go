@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/config"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/policy"
+	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
 
 // The pool token and OIDC secret the owner-shaped configuration reads.
@@ -250,6 +251,7 @@ func TestUnitsNarrowWhatTheirObjectsApplyTo(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
+	testlib.NoPrompt()
 	os.Exit(m.Run())
 }
 
