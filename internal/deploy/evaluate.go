@@ -105,6 +105,11 @@ func Evaluate(spec Spec, s Snapshot) Verdict {
 		return cont(PhaseSyncing, "%s%s%s", what, refreshWords(app)+notPollingWords(app), controllerWords(app))
 	}
 
+	// The revision is ours, but a comparison made with another chart pin than the one the application now asks for is
+	// no proof of what the deployment intended, however Synced and Healthy it is: the next comparison decides.
+	if len(app.ComparedOffPin) > 0 {
+		return cont(PhaseSyncing, "waiting for a comparison at the intended chart pin (%s)%s", strings.Join(app.ComparedOffPin, "; "), refreshWords(app)+notPollingWords(app)+controllerWords(app))
+	}
 	// The revision is ours. A rollback that aborted the rollout first waits
 	// for it to return to the previous version: the abort is its own doing.
 	if ro := s.Rollout; spec.Kind == "rollback" && ro != nil && ro.Found && ro.Aborted {

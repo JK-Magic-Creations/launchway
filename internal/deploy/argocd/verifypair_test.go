@@ -53,6 +53,7 @@ type syncState struct {
 	consistentAt int // 0: never
 	looks        int
 	denyPatch    bool
+	applied      []any // the revisions the last sync operation applied (it Succeeded); nil: none recorded
 }
 
 func (s *syncState) app() map[string]any {
@@ -60,12 +61,16 @@ func (s *syncState) app() map[string]any {
 	if s.consistentAt > 0 && s.looks >= s.consistentAt {
 		revs = s.intended
 	}
+	status := map[string]any{"sync": map[string]any{"status": "OutOfSync", "revisions": revs}}
+	if s.applied != nil {
+		status["operationState"] = map[string]any{"phase": "Succeeded", "syncResult": map[string]any{"revisions": s.applied}}
+	}
 	return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
 		"metadata": map[string]any{"name": "shop", "namespace": "argocd", "resourceVersion": "7"},
 		"spec": map[string]any{"sources": []any{
 			map[string]any{"repoURL": "https://charts.example", "chart": "shop", "targetRevision": "2.0.0"},
 			map[string]any{"repoURL": s.bare, "targetRevision": "main"}}},
-		"status": map[string]any{"sync": map[string]any{"status": "OutOfSync", "revisions": revs}}}
+		"status": status}
 }
 
 func (s *syncState) setup(t *testing.T) (*Agent, func() int) {
@@ -84,7 +89,15 @@ func (s *syncState) setup(t *testing.T) (*Agent, func() int) {
 	}
 	a := agentFor(t, s.bare, cl)
 	a.PairEvery, a.PairTimeout = 5*time.Millisecond, 400*time.Millisecond
-	return a, func() int { return len(patches(dyn)) }
+	return a, func() int { // sync operations asked of the application; a refresh is a patch too but not a sync
+		n := 0
+		for _, p := range patches(dyn) {
+			if _, ok := p["operation"]; ok {
+				n++
+			}
+		}
+		return n
+	}
 }
 
 var chartPin = []pinned{{Index: 0, Chart: "shop", Revision: "2.0.0"}}
@@ -213,5 +226,54 @@ func TestARealMixedRenderFailsAtTheDeadlineWithAClearMessage(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the message lacks %q: %v", want, err)
 		}
+	}
+}
+
+// What the last sync really APPLIED (operationState) can be mixed while the last comparison already shows the
+// intended set: it is judged too, and corrected where the runner may sync.
+func TestAnAppliedMixedRenderIsFoundWhereTheComparisonIsRight(t *testing.T) {
+	bare, before, values := valuesCommit(t)
+	s := &syncState{bare: bare, revisions: []any{"2.0.0", values}, intended: []any{"2.0.0", values},
+		applied: []any{"1.0.0", values}}
+	a, patched := s.setup(t)
+	var lines []string
+	note, err := a.verifyPair(context.Background(), pairJob(), chartPin, values, collect(&lines))
+	all := strings.Join(lines, "\n")
+	if err != nil || !strings.Contains(note, "corrective sync was requested") || !strings.Contains(all, "was applied at 1.0.0") || patched() != 1 {
+		t.Fatalf("%q %v %v", note, err, lines)
+	}
+	// An applied sync from before the values commit is an earlier state, not mixed.
+	s2 := &syncState{bare: bare, revisions: []any{"2.0.0", values}, applied: []any{"1.0.0", before}}
+	a2, patched2 := s2.setup(t)
+	if note, err := a2.verifyPair(context.Background(), pairJob(), chartPin, values, func(string, ...any) {}); err != nil || note != "" || patched2() != 0 {
+		t.Fatalf("%q %v", note, err)
+	}
+}
+
+// A synced revision the runner cannot resolve (the Git host is restarting, the commit is gone) is not judged: no
+// MIXED RENDER, no corrective sync, no failure; it is looked at again, and at the deadline the watch decides.
+func TestAnUnresolvableSyncedRevisionIsNotJudged(t *testing.T) {
+	bare, _, values := valuesCommit(t)
+	unknown := strings.Repeat("ab", 20)
+	s := &syncState{bare: bare, revisions: []any{"1.0.0", unknown}, intended: []any{"2.0.0", values}, consistentAt: 5}
+	a, patched := s.setup(t)
+	var lines []string
+	note, err := a.verifyPair(context.Background(), pairJob(), chartPin, values, collect(&lines))
+	if err != nil || note != "" || patched() != 0 || strings.Contains(strings.Join(lines, "\n"), "MIXED") {
+		t.Fatalf("%q %v %v", note, err, lines)
+	}
+	s.mu.Lock()
+	looks := s.looks
+	s.mu.Unlock()
+	if looks < 5 {
+		t.Fatalf("gave up after %d looks", looks)
+	}
+	// Never resolved, never consistent, runner that may not sync: it ends at the deadline without a verdict or a failure.
+	s2 := &syncState{bare: bare, revisions: []any{"1.0.0", unknown}}
+	a2, _ := s2.setup(t)
+	j := pairJob()
+	j.Deploy.Sync.Request = "never"
+	if note, err := a2.verifyPair(context.Background(), j, chartPin, values, func(string, ...any) {}); err != nil || note != "" {
+		t.Fatalf("%q %v", note, err)
 	}
 }

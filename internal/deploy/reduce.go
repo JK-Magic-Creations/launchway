@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,6 +88,9 @@ func ReduceApplication(obj map[string]any, spec Spec, repoURL string, contains C
 	}
 	app.Revision = revisionOf(mapAt(status, "sync"))
 	app.Contains = check(app.Revision)
+	if multi {
+		app.ComparedOffPin = comparedOffPin(mapAt(obj, "spec"), list(mapAt(status, "sync"), "revisions"), index)
+	}
 
 	if os := mapAt(status, "operationState"); os != nil {
 		op := &Operation{Phase: str(os, "phase"), Message: str(os, "message"),
@@ -574,3 +578,42 @@ func refKey(group, kind, ns, name string) string { return group + "/" + kind + "
 
 // RefKey names an object the way the leftover check compares them.
 func (l Leftover) RefKey() string { return refKey(l.Group, l.Kind, l.Namespace, l.Name) }
+
+// comparedOffPin lists the pinned sources (other than the deployment's own repository, at index skip) of a multi-source
+// application whose last comparison (status.sync.revisions, which is what the controller compared with Git, not what
+// it last applied) is at a revision other than the one the application's spec pins. A source is pinned when its
+// targetRevision is an exact chart version or a full commit; a branch, tag or version range names no single revision.
+// A source the controller has not compared yet ("") is not listed.
+func comparedOffPin(spec map[string]any, revs []any, skip int) []string {
+	var out []string
+	for i, s := range list(spec, "sources") {
+		m := asMap(s)
+		want := str(m, "targetRevision")
+		if i == skip || i >= len(revs) || want == "" {
+			continue
+		}
+		if !(str(m, "chart") != "" && exactVersion(want)) && !isCommit(want) {
+			continue
+		}
+		if got, _ := revs[i].(string); got != "" && got != want {
+			out = append(out, fmt.Sprintf("source %d was compared at %s, the application pins %s", i, got, want))
+		}
+	}
+	return out
+}
+
+var exactVersionRE = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+
+func exactVersion(s string) bool { return exactVersionRE.MatchString(s) }
+
+func isCommit(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
