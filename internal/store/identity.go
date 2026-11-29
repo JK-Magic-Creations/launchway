@@ -46,15 +46,36 @@ func notFound(what string) error { return fmt.Errorf("%w: %s", ErrNotFound, what
 
 // ---- people, sessions ----
 
-// SignIn records a person's groups and profile as their provider gave them
-// now, their place in the Base, and a new session for them. Sessions that
-// ended before staleBefore (idle) or now (absolute) are forgotten in passing.
+// SignIn records a person's groups and profile as their identity provider gave them now, their place in the Base, and a
+// new session for them, which is a provider's session (source "provider") whatever the groups say: the name must not be a
+// built-in account's, a service account's or an agent's, and a group with the reserved text anywhere in it is dropped.
+// Sessions that ended before staleBefore (idle) or now (absolute) are forgotten in passing.
 func (i *Identity) SignIn(sc Scope, user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
-	g, err := json.Marshal(groups)
-	if err != nil {
-		return err
-	}
+	return i.signIn(sc, false, user, groups, profile, sessionHash, now, expiresAt, staleBefore)
+}
+
+// SignInBuiltIn is SignIn for a built-in account that has just proved who it is (password, second factor, or an accepted
+// invitation or reset link): the session has source "local", the only source that can carry the account's role, and the
+// account must exist.
+func (i *Identity) SignInBuiltIn(sc Scope, user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
+	return i.signIn(sc, true, user, groups, profile, sessionHash, now, expiresAt, staleBefore)
+}
+
+func (i *Identity) signIn(sc Scope, builtIn bool, user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
 	return i.env.Do(sc, true, func(q *Q) error {
+		// A name belongs to a built-in account or to a person the identity provider vouches for, never to both. Who is
+		// signing in is said by the caller, never worked out from the groups.
+		source, err := checkSignIn(q, user, builtIn)
+		if err != nil {
+			return err
+		}
+		if source == SourceProvider {
+			groups = StripReserved(groups)
+		}
+		g, err := json.Marshal(groups)
+		if err != nil {
+			return err
+		}
 		if _, err := q.Exec(`INSERT INTO users(base_id, username, group_list, last_login, display_name, email) VALUES(?,?,?,?,?,?)
 			ON CONFLICT(base_id, username) DO UPDATE SET group_list = excluded.group_list, last_login = excluded.last_login,
 				display_name = excluded.display_name, email = excluded.email`,
@@ -64,11 +85,11 @@ func (i *Identity) SignIn(sc Scope, user string, groups []string, profile Profil
 		if err := ensureMember(q, user, "", "active", now); err != nil {
 			return err
 		}
-		if _, err := q.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at) VALUES(?,?,?,?,?,?)`,
-			q.Base(), sessionHash, user, now, now, expiresAt); err != nil {
+		if _, err = q.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at, source) VALUES(?,?,?,?,?,?,?)`,
+			q.Base(), sessionHash, user, now, now, expiresAt, source); err != nil {
 			return err
 		}
-		_, err := q.Exec(`DELETE FROM sessions WHERE base_id = ? AND (expires_at <= ? OR last_seen < ?)`, q.Base(), now, staleBefore)
+		_, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND (expires_at <= ? OR last_seen < ?)`, q.Base(), now, staleBefore)
 		return err
 	})
 }
@@ -78,18 +99,22 @@ func (i *Identity) SessionByHash(sc Scope, hash string) (*Session, error) {
 	s := &Session{}
 	var groups, name, email sql.NullString
 	err := i.env.Do(sc, false, func(q *Q) error {
-		return q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at
+		if err := q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at, s.source
 			FROM sessions s LEFT JOIN users u ON u.base_id = s.base_id AND u.username = s.username
 			WHERE s.base_id = ? AND s.id_hash = ?`, q.Base(), hash).
-			Scan(&s.User, &groups, &name, &email, &s.CreatedAt, &s.LastSeen, &s.ExpiresAt)
+			Scan(&s.User, &groups, &name, &email, &s.CreatedAt, &s.LastSeen, &s.ExpiresAt, &s.Source); err != nil {
+			return err
+		}
+		var err error
+		s.Groups, err = liveGroups(q, s.User, decodeGroups(groups), s.Source) // a role change or a switch-off reaches the session on its next request
+		return err
 	})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || IsRefused(err) {
 		return nil, notFound("session")
 	}
 	if err != nil {
 		return nil, err
 	}
-	s.Groups = decodeGroups(groups)
 	s.Profile = Profile{Name: name.String, Email: email.String}
 	return s, nil
 }
@@ -163,11 +188,12 @@ func (i *Identity) LastSignIn(sc Scope, user string) ([]string, Profile, error) 
 }
 
 // ProviderSignInSeen says whether anyone who is not a built-in account has
-// signed in (through an identity provider) to this Base.
+// signed in (through an identity provider) to this Base. A person only recorded from the provider's access token (no
+// sign-in, last_login 0) does not count.
 func (i *Identity) ProviderSignInSeen(sc Scope) (bool, error) {
 	var n int
 	err := i.env.Do(sc, false, func(q *Q) error {
-		return q.QueryRow(`SELECT count(*) FROM users WHERE base_id = ? AND username NOT IN (SELECT username FROM local_accounts WHERE base_id = ?)`,
+		return q.QueryRow(`SELECT count(*) FROM users WHERE base_id = ? AND last_login > 0 AND username NOT IN (SELECT username FROM local_accounts WHERE base_id = ?)`,
 			q.Base(), q.Base()).Scan(&n)
 	})
 	return n > 0, err
@@ -185,8 +211,8 @@ func (i *Identity) CreateToken(sc Scope, t APIToken, storedHash string) error {
 	}
 	repos, ranges := encodeList(t.Repositories), encodeList(t.SourceRanges)
 	err := i.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, role, projects, repos, repo_access, source_ranges) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-			q.Base(), t.ID, storedHash, t.User, t.Name, t.CreatedAt, t.ExpiresAt, t.Role, string(projects), repos, t.RepoAccess, ranges)
+		_, err := q.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, role, projects, repos, repo_access, source_ranges, source, minted_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			q.Base(), t.ID, storedHash, t.User, t.Name, t.CreatedAt, t.ExpiresAt, t.Role, string(projects), repos, t.RepoAccess, ranges, t.Source, t.MintedBy)
 		return err
 	})
 	if IsConflict(err) {
@@ -195,12 +221,12 @@ func (i *Identity) CreateToken(sc Scope, t APIToken, storedHash string) error {
 	return err
 }
 
-const tokenColumns = `t.id, t.name, t.username, t.created_at, t.expires_at, t.last_used, t.role, t.projects, t.last_used_from, t.repos, t.repo_access, t.source_ranges` //nolint:gosec // column names, not a credential
+const tokenColumns = `t.id, t.name, t.username, t.created_at, t.expires_at, t.last_used, t.role, t.projects, t.last_used_from, t.repos, t.repo_access, t.source_ranges, t.source, t.minted_by` //nolint:gosec // column names, not a credential
 
 func scanToken(sc Row, extra ...any) (*APIToken, error) {
 	t := &APIToken{}
 	var projects, repos, ranges string
-	if err := sc.Scan(append([]any{&t.ID, &t.Name, &t.User, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.Role, &projects, &t.LastUsedFrom, &repos, &t.RepoAccess, &ranges}, extra...)...); err != nil {
+	if err := sc.Scan(append([]any{&t.ID, &t.Name, &t.User, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.Role, &projects, &t.LastUsedFrom, &repos, &t.RepoAccess, &ranges, &t.Source, &t.MintedBy}, extra...)...); err != nil {
 		return nil, err
 	}
 	if repos != "" {
@@ -216,27 +242,35 @@ func scanToken(sc Row, extra ...any) (*APIToken, error) {
 }
 
 // TokenByHash finds a token of this Base by either stored form of the hash of
-// its value, with its owner's groups as of their latest sign-in. A token of
+// its value, with its owner's groups as they are now (see liveGroups); a token of a switched-off account is ErrAccountOff. A token of
 // another Base is not found.
 func (i *Identity) TokenByHash(sc Scope, hash string, limitedHashes ...string) (*APIToken, []string, error) {
 	var groups, name, email sql.NullString
 	var t *APIToken
+	var live []string
 	err := i.env.Do(sc, false, func(q *Q) error {
 		var err error
 		t, err = scanToken(q.QueryRow(`SELECT `+tokenColumns+`, u.group_list, u.display_name, u.email
 			FROM api_tokens t LEFT JOIN users u ON u.base_id = t.base_id AND u.username = t.username
 			WHERE t.base_id = ? AND t.hash IN (`+strings.TrimSuffix(strings.Repeat("?,", 1+len(limitedHashes)), ",")+`)`,
 			append([]any{q.Base(), hash}, anys(limitedHashes)...)...), &groups, &name, &email)
+		if err != nil {
+			return err
+		}
+		live, err = liveGroups(q, t.User, decodeGroups(groups), t.Source) // the owner's rights now, never as of their last sign-in
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, notFound("token")
 	}
+	if IsRefused(err) {
+		return t, nil, err // t says whose token it was, for the audit trail
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	t.Owner = Profile{Name: name.String, Email: email.String}
-	return t, decodeGroups(groups), nil
+	return t, live, nil
 }
 
 // TouchToken records that a token was used at now from an address, unless
@@ -323,6 +357,9 @@ func scanLocalAccount(row Row) (*LocalAccount, error) {
 }
 
 func insertLocalAccount(q *Q, a *LocalAccount, sealed string) error {
+	if err := checkAccountName(q, a.Username); err != nil {
+		return err
+	}
 	if _, err := q.Exec(`INSERT INTO local_accounts(base_id, username, display_name, email, role, password_hash, password_set_at, totp_secret, totp_confirmed,
 	totp_last_step, failed_count, locked_until, disabled, break_glass, created_at, created_by, last_login_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		q.Base(), a.Username, a.DisplayName, a.Email, a.Role, a.PasswordHash, a.PasswordSetAt, sealed, b2i(a.TOTPConfirmed),
@@ -391,11 +428,11 @@ func (i *Identity) ListLocalAccounts(sc Scope) ([]*LocalAccount, error) {
 	return out, err
 }
 
-// CountLocalAdmins counts the enabled administrators among the Base's accounts.
+// CountLocalAdmins counts the enabled administrators (with a password chosen, as the last-administrator rule counts them) among the Base's accounts.
 func (i *Identity) CountLocalAdmins(sc Scope) (int, error) {
 	var n int
 	err := i.env.Do(sc, false, func(q *Q) error {
-		return q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND role = 'admin' AND disabled = 0`, q.Base()).Scan(&n)
+		return q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND role = 'admin' AND disabled = 0 AND password_hash <> ''`, q.Base()).Scan(&n)
 	})
 	return n, err
 }
@@ -429,46 +466,6 @@ func (i *Identity) SetPassword(sc Scope, name, hash string, now int64, keep stri
 			return err
 		}
 		_, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND username = ? AND id_hash <> ?`, q.Base(), name, keep)
-		return err
-	})
-}
-
-// SetRole changes the role of an account, in the account and in the
-// membership.
-func (i *Identity) SetRole(sc Scope, name, role string) error {
-	return i.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`UPDATE local_accounts SET role = ? WHERE base_id = ? AND username = ?`, role, q.Base(), name)
-		if err != nil {
-			return err
-		}
-		if err := affected(res, name); err != nil {
-			return err
-		}
-		_, err = q.Exec(`UPDATE memberships SET role = ? WHERE base_id = ? AND handle = ?`, role, q.Base(), name)
-		return err
-	})
-}
-
-// SetDisabled turns an account off or on; turning off ends its sessions.
-func (i *Identity) SetDisabled(sc Scope, name string, disabled bool) error {
-	state := "active"
-	if disabled {
-		state = "disabled"
-	}
-	return i.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`UPDATE local_accounts SET disabled = ? WHERE base_id = ? AND username = ?`, b2i(disabled), q.Base(), name)
-		if err != nil {
-			return err
-		}
-		if err := affected(res, name); err != nil {
-			return err
-		}
-		if _, err := q.Exec(`UPDATE memberships SET state = ? WHERE base_id = ? AND handle = ?`, state, q.Base(), name); err != nil {
-			return err
-		}
-		if disabled {
-			_, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND username = ?`, q.Base(), name)
-		}
 		return err
 	})
 }
@@ -576,30 +573,6 @@ func (i *Identity) Unlock(sc Scope, name string) error {
 			return err
 		}
 		return affected(res, name)
-	})
-}
-
-// DeleteLocalAccount removes an account, its recovery codes, its links, its
-// sessions and its place in the Base.
-func (i *Identity) DeleteLocalAccount(sc Scope, name string) error {
-	return i.env.Do(sc, true, func(q *Q) error {
-		res, err := q.Exec(`DELETE FROM local_accounts WHERE base_id = ? AND username = ?`, q.Base(), name)
-		if err != nil {
-			return err
-		}
-		if err := affected(res, name); err != nil {
-			return err
-		}
-		for _, stmt := range []string{
-			`DELETE FROM local_recovery_codes WHERE base_id = ? AND username = ?`,
-			`DELETE FROM local_links WHERE base_id = ? AND username = ?`,
-			`DELETE FROM sessions WHERE base_id = ? AND username = ?`,
-		} {
-			if _, err := q.Exec(stmt, q.Base(), name); err != nil {
-				return err
-			}
-		}
-		return removeMember(q, name)
 	})
 }
 

@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
+	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/githttp"
 	"github.com/jk-magic-creations/launchway/internal/forge/gitssh"
@@ -184,7 +185,18 @@ func (h sshHandler) Authenticate(ctx context.Context, key ssh.PublicKey, remote 
 		kc := k
 		c.deploy, c.user = &kc, "deploy key "+k.Name
 	default:
-		c.id = &identity{User: k.Owner, Groups: k.Groups, Via: viaSSH, base: sc}
+		// The person's groups now: the ones the key was registered with are no part of what it may do.
+		groups, err := s.Engine.LiveGroupsIn(sc, k.Owner, nil, k.Source)
+		if errors.Is(err, engine.ErrAccountOff) {
+			return gitssh.Identity{}, errors.New("the account of the key " + k.Name + " is switched off")
+		}
+		if errors.Is(err, engine.ErrNameTaken) {
+			return gitssh.Identity{}, errors.New("the key " + k.Name + " was registered through the identity provider by a person whose name a built-in account holds")
+		}
+		if err != nil {
+			return gitssh.Identity{}, errors.New("unknown key")
+		}
+		c.id = &identity{User: k.Owner, Groups: groups, Via: viaSSH, base: sc, source: k.Source}
 		c.user = k.Owner
 	}
 	return gitssh.Identity{Name: c.user, Fingerprint: k.Fingerprint, Data: struct {
@@ -203,6 +215,9 @@ func (h sshHandler) AuthenticatePrincipals(ctx context.Context, principals []str
 		return gitssh.Identity{}, errors.New("the certificate names no principal")
 	}
 	live := h.s.Engine.LiveScope()
+	if _, err := h.s.Engine.PersonStanding(live, principals[0]); err != nil {
+		return gitssh.Identity{}, errors.New("certificates are not accepted for that account") // switched off
+	}
 	c := gitCaller{id: &identity{User: principals[0], Via: viaSSH, base: live}, user: principals[0], sshKey: fmt.Sprintf("certificate %d", cert.Serial), base: live}
 	return gitssh.Identity{Name: c.user, Data: struct {
 		gitCaller

@@ -45,7 +45,7 @@ func (s *Server) waiveRefusal(id *identity, project, env string, deployRule bool
 	if deployRule {
 		// RoleOnEnvironment with no environment counts only the bindings
 		// that are not limited to environments.
-		if id.limit(s.cur().Policy.RoleOnEnvironment(id.User, id.Groups, project, env), project) < need {
+		if id.limit(s.policyOf(id).RoleOnEnvironment(id.User, id.Groups, project, env), project) < need {
 			if env == "" {
 				return fmt.Sprintf("a deploy rule waived for every environment needs the %s role on %s from a binding not limited to environments; name the environment", need, project)
 			}

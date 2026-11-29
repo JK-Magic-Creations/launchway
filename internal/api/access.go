@@ -31,6 +31,7 @@ type identity struct {
 	base    store.Scope    // the Organization the identity was found in
 	Via     string         // "none" (sign-in is off), "session" or "token"
 	session string         // the session's hash, when Via is "session"
+	source  string         // how the session, token or key was made: store.SourceLocal or store.SourceProvider ("" if not sorted or none)
 	// A token may be limited to a role and to projects (see limit).
 	tokenID  string
 	capRole  auth.Role
@@ -193,7 +194,7 @@ func (s *Server) identify1(r *http.Request, touch bool) (*identity, error) {
 			s.Log.Warn("recording that a session was used", "err", err)
 		}
 	}
-	return &identity{User: sess.User, Groups: sess.Groups, Profile: sess.Profile, Via: viaSession, session: hash}, nil
+	return &identity{User: sess.User, Groups: sess.Groups, Profile: sess.Profile, Via: viaSession, session: hash, source: sess.Source}, nil
 }
 
 // requestIdentity is who a request acts for. A call that a tool of the
@@ -674,6 +675,14 @@ func (s *Server) tokenIdentity(r *http.Request, tok string, touch bool) (*identi
 		s.tokenDenied(r, touch, "", "", "an unknown or revoked token")
 		return nil, nil
 	}
+	if errors.Is(err, engine.ErrAccountOff) {
+		s.tokenDenied(r, touch, t.User, t.Name, "the account of the token "+t.Name+" is switched off")
+		return nil, nil
+	}
+	if errors.Is(err, engine.ErrNameTaken) {
+		s.tokenDenied(r, touch, t.User, t.Name, "the token "+t.Name+" was made through the identity provider by a person whose name a built-in account holds")
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -697,7 +706,7 @@ func (s *Server) tokenIdentity(r *http.Request, tok string, touch bool) (*identi
 			s.Log.Warn("recording that a token was used", "err", err)
 		}
 	}
-	id := &identity{User: t.User, Groups: groups, Profile: t.Owner, Via: viaToken, tokenID: t.ID, scope: t.Projects, tokenTag: t.Name,
+	id := &identity{User: t.User, Groups: groups, Profile: t.Owner, Via: viaToken, tokenID: t.ID, source: t.Source, scope: t.Projects, tokenTag: t.Name,
 		repos: t.Repositories, repoAccess: t.RepoAccess}
 	if strings.HasPrefix(t.User, engine.ServicePrincipalPrefix) {
 		// A service account's token works only while the account exists and is on.
@@ -768,6 +777,16 @@ func (s *Server) agentIdentity(r *http.Request, tok string, touch bool) (*identi
 	if a.Disabled {
 		s.tokenDenied(r, touch, "agent:"+a.Name, a.Name, "the agent "+a.Name+" is switched off")
 		return nil, nil
+	}
+	if a.Owner != "" {
+		// An agent acts for the person accountable for it: when their account is switched off or gone, so is its token.
+		known, err := s.Engine.PersonStanding(s.baseScope(r), a.Owner)
+		if errors.Is(err, engine.ErrAccountOff) || (err == nil && !known) {
+			s.tokenDenied(r, touch, "agent:"+a.Name, a.Name, "the owner of the agent "+a.Name+" is switched off or gone")
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	return &identity{User: "agent:" + a.Name, Via: viaToken, tokenTag: "agent " + a.Name, capRole: auth.Operator, scope: a.Projects, agent: a}, nil
 }

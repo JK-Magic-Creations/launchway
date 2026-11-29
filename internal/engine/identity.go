@@ -19,6 +19,15 @@ import (
 // only Base an installation without the multi_base switch has. A caller that
 // knows its Base uses Identity() with the scope the request resolved.
 
+// ErrAccountOff: the person's account is switched off; nothing acting as them works.
+var ErrAccountOff = store.ErrAccountOff
+
+// ErrNameTaken: the name belongs to a built-in account, so a person of the identity provider may not have it.
+var ErrNameTaken = store.ErrNameTaken
+
+// ErrReservedName: the name is reserved for service accounts and agents.
+var ErrReservedName = store.ErrReservedName
+
 // Session is a signed-in browser.
 type Session = store.Session
 
@@ -35,6 +44,17 @@ type APIToken = store.APIToken
 // (idle) or now (absolute) are forgotten in passing.
 func (e *Engine) SignIn(user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
 	if err := e.ident().SignIn(e.scope0(), user, groups, profile, sessionHash, now, expiresAt, staleBefore); err != nil {
+		return err
+	}
+	if e.knows(schemaChangeClearance) { // whether the provider vouched for the address, for the checks on who wrote a change
+		return e.Changes().SetEmailVerified(e.scope0(), user, profile.Verified && profile.Email != "")
+	}
+	return nil
+}
+
+// SignInBuiltIn is SignIn for a built-in account that proved who it is: the session is the account's own (source local).
+func (e *Engine) SignInBuiltIn(user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
+	if err := e.ident().SignInBuiltIn(e.scope0(), user, groups, profile, sessionHash, now, expiresAt, staleBefore); err != nil {
 		return err
 	}
 	if e.knows(schemaChangeClearance) { // whether the provider vouched for the address, for the checks on who wrote a change
@@ -92,6 +112,44 @@ func (e *Engine) LastSignIn(user string) ([]string, Profile, error) {
 	return e.ident().LastSignIn(e.scope0(), user)
 }
 
+// LiveGroupsIn is the groups a credential made with the given source (store.SourceLocal or store.SourceProvider) acts
+// with now in one Organization, or ErrAccountOff or ErrNameTaken if the credential is refused. With stored nil they are
+// read from the latest sign-in; otherwise stored (a provider's fresher claim) is what a provider person has.
+func (e *Engine) LiveGroupsIn(sc store.Scope, user string, stored []string, source string) ([]string, error) {
+	return e.ident().LiveGroups(sc, user, stored, source)
+}
+
+// RecordProviderPerson writes what a sign-in would have for a person who came with the provider's access token.
+func (e *Engine) RecordProviderPerson(sc store.Scope, user string, groups []string, haveGroups bool, profile Profile) error {
+	return e.ident().RecordProviderPerson(sc, user, groups, haveGroups, profile, e.now().UnixMilli())
+}
+
+// RefusedCredentials lists the credentials refused for their name (see store.Identity.RefusedCredentials).
+func (e *Engine) RefusedCredentials(sc store.Scope, user string) ([]store.Refused, error) {
+	return e.ident().RefusedCredentials(sc, user)
+}
+
+// DeleteRefusedCredentials deletes them for one built-in account of the Organization sc.
+func (e *Engine) DeleteRefusedCredentials(sc store.Scope, user string) (store.Revoked, error) {
+	return e.ident().DeleteRefusedCredentials(sc, user)
+}
+
+// UnknownMinter lists the tokens of service accounts that do not say who made them.
+func (e *Engine) UnknownMinter(sc store.Scope) ([]APIToken, error) {
+	return e.ident().UnknownMinter(sc)
+}
+
+// CheckProviderPerson refuses, as a sign-in does, a person of the identity provider whose name a built-in account holds
+// or that is reserved for service accounts and agents.
+func (e *Engine) CheckProviderPerson(sc store.Scope, user string) error {
+	return e.ident().CheckProviderPerson(sc, user)
+}
+
+// PersonStanding says whether a person of this name is known in the Organization, and ErrAccountOff if switched off.
+func (e *Engine) PersonStanding(sc store.Scope, user string) (bool, error) {
+	return e.ident().PersonStanding(sc, user)
+}
+
 // TouchToken records that a token was used at now, unless that was already
 // recorded since notBefore.
 func (e *Engine) TouchToken(id string, now, notBefore int64) error {
@@ -110,6 +168,16 @@ func (e *Engine) Tokens(user string) ([]APIToken, error) {
 // reported as not found.
 func (e *Engine) RevokeToken(user, id string) (*APIToken, error) {
 	return e.ident().RevokeToken(e.scope0(), user, id)
+}
+
+// MintedBy lists the tokens a person made for service accounts and repositories that are still there.
+func (e *Engine) MintedBy(sc store.Scope, user string) ([]APIToken, error) {
+	return e.ident().MintedBy(sc, user)
+}
+
+// RevokeTokenFrom deletes a token of a person that was made with that source: see store.Identity.RevokeTokenFrom.
+func (e *Engine) RevokeTokenFrom(user, source, id string) (*APIToken, error) {
+	return e.ident().RevokeTokenFrom(e.scope0(), user, source, id)
 }
 
 // AuditEntry is one line of the audit trail.

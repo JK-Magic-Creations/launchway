@@ -129,13 +129,13 @@ func (e *Engine) SetLocalPassword(name, hash string, now int64, keep string) err
 }
 
 // SetLocalRole changes the role of an account.
-func (e *Engine) SetLocalRole(name, role string) error {
-	return e.ident().SetRole(e.scope0(), name, role)
+func (e *Engine) SetLocalRole(name, role string, opts ...store.ChangeOpt) error {
+	return e.ident().SetRole(e.scope0(), name, role, e.atNow(opts)...)
 }
 
 // SetLocalDisabled turns an account off or on; turning off ends its sessions.
-func (e *Engine) SetLocalDisabled(name string, disabled bool) error {
-	return e.ident().SetDisabled(e.scope0(), name, disabled)
+func (e *Engine) SetLocalDisabled(name string, disabled bool, opts ...store.ChangeOpt) error {
+	return e.ident().SetDisabled(e.scope0(), name, disabled, e.atNow(opts)...)
 }
 
 // SetLocalBreakGlass marks or unmarks an account as the break-glass administrator.
@@ -174,8 +174,8 @@ func (e *Engine) LocalSuccess(name string, now int64) error {
 }
 
 // DeleteLocalAccount removes an account, its recovery codes, its links and its sessions.
-func (e *Engine) DeleteLocalAccount(name string) error {
-	return e.ident().DeleteLocalAccount(e.scope0(), name)
+func (e *Engine) DeleteLocalAccount(name string, opts ...store.ChangeOpt) error {
+	return e.ident().DeleteLocalAccount(e.scope0(), name, e.atNow(opts)...)
 }
 
 // EndUserSessions signs a person out everywhere, and says how many sessions ended.

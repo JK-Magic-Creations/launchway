@@ -355,7 +355,7 @@ func (s *Server) finishLocalSignIn(w http.ResponseWriter, r *http.Request, acct 
 	raw := auth.RandomString(32)
 	prof := engine.Profile{Name: acct.DisplayName, Email: acct.Email}
 	groups := []string{auth.LocalGroup(roleOf(acct.Role))}
-	if err := s.Engine.SignIn(acct.Username, groups, prof, auth.Hash(raw), now.UnixMilli(),
+	if err := s.Engine.SignInBuiltIn(acct.Username, groups, prof, auth.Hash(raw), now.UnixMilli(),
 		now.Add(s.Auth.Lifetime).UnixMilli(), now.Add(-s.Auth.IdleTimeout).UnixMilli()); err != nil {
 		s.fail(w, err)
 		return

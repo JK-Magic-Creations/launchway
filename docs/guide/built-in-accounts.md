@@ -53,6 +53,37 @@ The last enabled administrator cannot be removed, demoted or turned off. When an
 last built-in administrator can be removed only after someone has signed in through the provider, and only with an
 explicit confirmation.
 
+## Names, and what is made under them
+
+A name belongs to a built-in account or to a person of the identity provider, never to both. Signing in through the
+provider with the name of a built-in account (or of a service account or an agent) is refused, and a built-in account is
+not made under a name that already holds a session, token, SSH key or place in the Organization of a provider's person.
+There is no rename: the administrator deletes the built-in account, or the provider gives the person another username.
+
+Every session, API token and SSH key records whether the built-in account itself made it. Only those can carry the
+account's role. When Launchway was upgraded to the release that records this, every credential that existed was sorted
+once, in the upgrade, with no guessing: it counts as the built-in account's only when the database shows the account
+made it (the name has the account, the credential is not older than the account, nothing shows a provider sign-in under
+that name, and an SSH key was registered with the built-in role group). Everything else is refused under that name and
+**nothing is deleted**: People shows how many such credentials a person has, and an administrator can delete them, or the
+person signs in again and makes new ones. Credentials a server of an older release writes while a newer one runs (a
+rolling update) count as not made by the account, and the person signs in again on a new server.
+
+Follow-up, tracked: a role binding or approver list that names a person as `user:name` follows the name, not the
+person. Deleting a built-in account frees its name, and such a binding would then apply to a provider's person who takes
+the name (and the reverse). Remove the bindings that name a person when the person is deleted.
+
+## Before upgrading: which credentials will be refused
+
+Run `scripts/refused-before-upgrade.sql` against the database of the server you are about to upgrade (any schema from 62
+up; SQLite or PostgreSQL; read-only). Its sections list the sessions, API tokens and personal SSH keys under a built-in
+account's name that the upgrade will refuse, the names that a built-in account and an identity provider person both
+hold, and whether the audit log was pruned past your oldest built-in account (when it was, nothing can show that no
+provider sign-in happened, so that account's credentials are refused). Nothing is deleted by the upgrade. After it,
+People shows the number refused for each person, and the administrator can delete them or the person signs in again and
+makes new ones. An installation that only has built-in accounts and has never signed anyone in through a provider
+refuses nothing; one that only has provider people has nothing to refuse.
+
 ## What is not built yet
 
 Passkeys (WebAuthn), outgoing mail for invitations, and sealing of the authenticator secrets with the installation's

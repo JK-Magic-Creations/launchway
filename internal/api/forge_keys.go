@@ -107,7 +107,7 @@ func (s *Server) listMyKeys(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": ks})
+	writeJSON(w, http.StatusOK, map[string]any{"items": ownKeys(ks, identityFrom(r))})
 }
 
 func (s *Server) addMyKey(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +125,7 @@ func (s *Server) addMyKey(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFrom(r)
 	k, err := s.Forge.Keys.Add(r.Context(), sshkeys.NewKey{Kind: sshkeys.User, Owner: id.User, Name: in.Name, PublicKey: in.PublicKey,
-		Groups: id.Groups, CreatedBy: id.User, ExpiresAt: exp, Now: s.Now()})
+		Groups: id.Groups, Source: id.source, CreatedBy: id.User, ExpiresAt: exp, Now: s.Now()})
 	if err != nil {
 		s.failKey(w, err)
 		return
@@ -139,7 +139,7 @@ func (s *Server) deleteMyKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k, err := s.Forge.Keys.Get(r.Context(), r.PathValue("id"))
-	if err == nil && (k.Kind != sshkeys.User || k.Owner != identityFrom(r).User) {
+	if err == nil && (k.Kind != sshkeys.User || k.Owner != identityFrom(r).User || k.Source != identityFrom(r).source) {
 		err = sshkeys.ErrNotFound // someone else's key does not exist to this caller
 	}
 	if err == nil {

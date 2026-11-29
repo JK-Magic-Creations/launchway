@@ -54,22 +54,19 @@ func TestUpgradeFromSchema54KeepsTokensAndAddsNarrowCredentials(t *testing.T) {
 			t.Errorf("%s: %q %q %q %q", hash, id, repos, access, ranges)
 		}
 	}
-	tok, _, err := cur.LookupToken("h-plain")
-	if err != nil || tok.RepoAccess != "" || len(tok.Repositories) != 0 || len(tok.SourceRanges) != 0 {
-		t.Fatalf("the old token after the upgrade: %+v %v", tok, err)
-	}
 	var tokenID string
 	if err := cur.db.QueryRow(`SELECT token_id FROM audit WHERE action = 'git.push'`).Scan(&tokenID); err != nil || tokenID != "" {
 		t.Errorf("an old audit line has token_id %q (%v)", tokenID, err)
 	}
 	// New things work: a limited token, an audit line naming it, a service account.
-	if err := cur.CreateLimitedToken(APIToken{ID: "tok_new", Name: "mirror", User: "service:gitops", CreatedAt: 1, ExpiresAt: 9999999999999,
-		Repositories: []TokenRepo{{Pattern: "acme/shop", ID: "rep_1"}}, RepoAccess: "read", SourceRanges: []string{"203.0.113.0/24"}}, "h-new"); err != nil {
+	// (Written as the build of schema 55 writes it: the columns of that schema, under the "v3:" hash.)
+	if _, err := cur.db.Exec(`INSERT INTO api_tokens(id, hash, username, name, created_at, expires_at, repos, repo_access, source_ranges) VALUES('tok_new','v3:h-new','service:gitops','mirror',1,9999999999999,'[{"pattern":"acme/shop","id":"rep_1"}]','read','["203.0.113.0/24"]')`); err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := cur.LookupToken("h-new")
-	if err != nil || len(got.Repositories) != 1 || got.Repositories[0].ID != "rep_1" || got.RepoAccess != "read" || got.SourceRanges[0] != "203.0.113.0/24" {
-		t.Fatalf("a repository-limited token: %+v %v", got, err)
+	var repos, access, ranges string
+	if err := cur.db.QueryRow(`SELECT repos, repo_access, source_ranges FROM api_tokens WHERE hash = 'v3:h-new'`).Scan(&repos, &access, &ranges); err != nil ||
+		!strings.Contains(repos, "rep_1") || access != "read" || !strings.Contains(ranges, "203.0.113.0/24") {
+		t.Fatalf("a repository-limited token: %q %q %q %v", repos, access, ranges, err)
 	}
 	if err := cur.Audit(AuditEntry{At: 2, User: "service:gitops", Action: "git.push", Outcome: "ok", TokenID: "tok_new", TokenName: "mirror"}); err != nil {
 		t.Fatal(err)
@@ -82,8 +79,9 @@ func TestUpgradeFromSchema54KeepsTokensAndAddsNarrowCredentials(t *testing.T) {
 	if oi, err := older.Schema(ctx); err != nil || oi.Database != 55 || oi.Code != 54 || !oi.Compatible() {
 		t.Fatalf("the build of schema 54 against schema 55: %+v %v", oi, err)
 	}
-	if tok, _, err := older.LookupToken("h-plain"); err != nil || tok.User != "ada" {
-		t.Fatalf("the build of schema 54 cannot read its token: %+v %v", tok, err)
+	var owner string
+	if err := older.db.QueryRow(`SELECT username FROM api_tokens WHERE hash = 'h-plain'`).Scan(&owner); err != nil || owner != "ada" {
+		t.Fatalf("the build of schema 54 cannot read its token: %q %v", owner, err)
 	}
 	// What a build of schema 54 looks up is the plain hash and "v2:"+hash; a repository-limited token is stored under
 	// neither, so that build refuses it instead of accepting it without the limit it does not know.

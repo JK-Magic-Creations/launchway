@@ -9,6 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/ids"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // API tokens let scripts call the API as the person who made the token, with
@@ -30,7 +31,7 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, ownTokens(list, identityFrom(r)))
 }
 
 // tokenRequest is the body that makes a token.
@@ -114,7 +115,11 @@ func (s *Server) mintToken(w http.ResponseWriter, r *http.Request, id *identity,
 	value := tokenPrefix + auth.RandomString(32)
 	t := engine.APIToken{ID: ids.New("tok"), Name: in.Name, User: owner, CreatedAt: now.UnixMilli(),
 		ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour).UnixMilli(), Role: in.Role, Projects: in.Projects,
-		Repositories: repos, RepoAccess: in.RepoAccess, SourceRanges: ranges}
+		Repositories: repos, RepoAccess: in.RepoAccess, SourceRanges: ranges, Source: id.source}
+	if owner != id.User {
+		// Made for a service account or a repository: it has no built-in role to take, and the record says who made it.
+		t.Source, t.MintedBy = store.SourceProvider, id.User
+	}
 	if err := s.Engine.CreateLimitedToken(t, auth.Hash(value)); err != nil {
 		s.fail(w, err)
 		return
@@ -141,7 +146,7 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) {
 	if !s.tokensOn(w) {
 		return
 	}
-	t, err := s.Engine.RevokeToken(identityFrom(r).User, r.PathValue("id"))
+	t, err := s.Engine.RevokeTokenFrom(identityFrom(r).User, identityFrom(r).source, r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return

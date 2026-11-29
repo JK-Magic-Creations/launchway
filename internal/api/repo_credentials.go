@@ -42,7 +42,7 @@ type reachToken struct {
 func (s *Server) repoReach(w http.ResponseWriter, r *http.Request) {
 	path := repoSubject(r.PathValue("owner"), r.PathValue("name"))
 	people := []reachPerson{}
-	for _, b := range s.cur().Policy.BindingsOn(path) {
+	for _, b := range s.policyOf(identityFrom(r)).BindingsOn(path) {
 		p := reachPerson{Who: b.User, Kind: "user", Role: b.Role.String()}
 		if b.User == "" {
 			p = reachPerson{Who: strings.TrimPrefix(b.Group, auth.LocalGroupPrefix), Kind: "group", Role: b.Role.String()}

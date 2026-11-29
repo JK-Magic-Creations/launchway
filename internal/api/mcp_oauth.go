@@ -17,7 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // viaOAuth marks an identity that comes from the provider's access token.
@@ -99,10 +101,42 @@ func (s *Server) oauthIdentity(r *http.Request, raw string) (*identity, error) {
 		s.tokenDenied(r, true, "", "", "an OAuth access token that does not check out: "+clip(err.Error(), 200))
 		return nil, nil
 	}
+	id, err := s.oauthPersonIn(s.baseScope(r), claims, client)
+	switch {
+	case errors.Is(err, engine.ErrNameTaken), errors.Is(err, engine.ErrReservedName):
+		s.tokenDenied(r, true, claims.Username, "", "the identity provider's person "+claims.Username+" has the name of a built-in account, a service account or an agent of this Organization: refused")
+		return nil, nil
+	case id == nil && err == nil:
+		s.tokenDenied(r, true, claims.Username, "", "the account of "+claims.Username+" is switched off")
+	}
+	return id, err
+}
+
+// oauthPerson is oauthPersonIn for the default Organization.
+func (s *Server) oauthPerson(claims *auth.Claims, client string) (*identity, error) {
+	return s.oauthPersonIn(s.Engine.LiveScope(), claims, client)
+}
+
+// oauthPersonIn is the identity of a person whose provider access token checked out, in the Organization sc: their
+// groups from the token or, if it has none, from their latest sign-in there. The same rule as a provider sign-in applies
+// to the name (it may not be a built-in account's, a service account's or an agent's, ErrNameTaken or ErrReservedName),
+// so the provider's person can never act under, or leave credentials under, a name that is not theirs. nil with no error
+// is a person whose account is switched off.
+func (s *Server) oauthPersonIn(sc store.Scope, claims *auth.Claims, client string) (*identity, error) {
+	if err := s.Engine.CheckProviderPerson(sc, claims.Username); err != nil {
+		return nil, err
+	}
 	groups := claims.Groups
+	if groups != nil {
+		groups = auth.StripReservedGroups(groups)
+	}
 	profile := engine.Profile{Name: claims.Name, Email: claims.Email, Verified: claims.EmailVerified}
+	// What a sign-in would have written, so that their SSH keys and agents are judged like anyone's who signed in.
+	if err := s.Engine.RecordProviderPerson(sc, claims.Username, groups, groups != nil, profile); err != nil {
+		return nil, err
+	}
 	if groups == nil {
-		g, p, err := s.Engine.LastSignIn(claims.Username)
+		g, p, err := s.Engine.Identity().LastSignIn(sc, claims.Username)
 		switch {
 		case errors.Is(err, engine.ErrNotFound):
 			groups = []string{}
@@ -112,9 +146,17 @@ func (s *Server) oauthIdentity(r *http.Request, raw string) (*identity, error) {
 			groups, profile = g, p
 		}
 	}
+	// What the provider says is theirs; whether they are still a person here is Launchway's to say now.
+	groups, err := s.Engine.LiveGroupsIn(sc, claims.Username, groups, store.SourceProvider)
+	if errors.Is(err, engine.ErrAccountOff) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	tag := "OAuth client"
 	if client != "" {
 		tag += " " + clip(client, 100)
 	}
-	return &identity{User: claims.Username, Groups: groups, Profile: profile, Via: viaOAuth, tokenTag: tag}, nil
+	return &identity{User: claims.Username, Groups: groups, Profile: profile, Via: viaOAuth, tokenTag: tag, source: store.SourceProvider}, nil
 }

@@ -193,6 +193,7 @@ func Render(pg bool, m string) string {
 			"{{BYTES}}", "BYTEA",
 			"{{RAND}}", "md5(random()::text || clock_timestamp()::text)",
 			"{{INSTR}}", "strpos",
+			"{{RLSOFF}}", "SET LOCAL row_security = off",
 		).Replace(m)
 	}
 	return strings.NewReplacer(
@@ -201,6 +202,7 @@ func Render(pg bool, m string) string {
 		"{{BYTES}}", "BLOB",
 		"{{RAND}}", "lower(hex(randomblob(16)))",
 		"{{INSTR}}", "instr",
+		"{{RLSOFF}}", "SELECT 1",
 	).Replace(m)
 }
 

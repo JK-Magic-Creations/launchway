@@ -56,6 +56,7 @@ type Key struct {
 	ExpiresAt    time.Time `json:"expires_at,omitzero"`
 	LastUsedAt   time.Time `json:"last_used_at,omitzero"`
 	LastUsedFrom string    `json:"last_used_from,omitempty"`
+	Source       string    `json:"-"` // how a person's key was made: "local" (a built-in sign-in) or "provider"; see store.SourceLocal
 }
 
 // Expired reports whether the key's expiry has passed.
@@ -70,6 +71,7 @@ type NewKey struct {
 	PublicKey string // authorized_keys format
 	CanWrite  bool   // deploy keys only: may push
 	Groups    []string
+	Source    string // how the person who registers it signed in (store.SourceLocal or store.SourceProvider)
 	CreatedBy string
 	ExpiresAt time.Time
 	// Now is the time of the request (default: the store's clock).
@@ -162,6 +164,7 @@ func keyOf(r istore.SSHKeyRow) Key {
 	k := Key{ID: r.ID, Kind: r.Kind, Owner: r.Owner, RepoID: r.RepoID, Name: r.Name, Type: r.KeyType, PublicKey: r.Public, Fingerprint: r.Fingerprint,
 		CanWrite: r.CanWrite, CreatedBy: r.CreatedBy, CreatedAt: fromMS(r.CreatedAt), ExpiresAt: fromMS(r.ExpiresAt), LastUsedAt: fromMS(r.LastUsedAt), LastUsedFrom: r.LastUsedFrom}
 	_ = json.Unmarshal([]byte(r.Groups), &k.Groups)
+	k.Source = r.Source
 	return k
 }
 
@@ -200,9 +203,9 @@ func (s *Store) Add(ctx context.Context, n NewKey) (Key, error) {
 	}
 	k := Key{ID: ids.New("key"), Kind: n.Kind, Owner: n.Owner, RepoID: n.RepoID, Name: n.Name, Type: pub.Type(),
 		Fingerprint: ssh.FingerprintSHA256(pub), PublicKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))),
-		CanWrite: n.CanWrite && n.Kind == Deploy, Groups: n.Groups, CreatedAt: now.UTC(), CreatedBy: n.CreatedBy, ExpiresAt: n.ExpiresAt.UTC()}
+		CanWrite: n.CanWrite && n.Kind == Deploy, Groups: n.Groups, CreatedAt: now.UTC(), CreatedBy: n.CreatedBy, ExpiresAt: n.ExpiresAt.UTC(), Source: n.Source}
 	err = s.rows.AddSSHKey(s.scope(ctx), istore.SSHKeyRow{ID: k.ID, Kind: k.Kind, Owner: k.Owner, RepoID: k.RepoID, Name: k.Name, KeyType: k.Type, Public: k.PublicKey,
-		Fingerprint: k.Fingerprint, CanWrite: k.CanWrite, Groups: string(groups), CreatedAt: ms(now), CreatedBy: k.CreatedBy, ExpiresAt: ms(k.ExpiresAt)})
+		Fingerprint: k.Fingerprint, CanWrite: k.CanWrite, Groups: string(groups), CreatedAt: ms(now), CreatedBy: k.CreatedBy, ExpiresAt: ms(k.ExpiresAt), Source: k.Source})
 	if err != nil {
 		if errors.Is(err, istore.ErrConflict) {
 			return Key{}, fmt.Errorf("%w: a key belongs to one owner, and %s is registered already", ErrExists, k.Fingerprint)

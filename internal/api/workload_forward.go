@@ -12,13 +12,16 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/deploy/inspect"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // A pod's port in the browser. Opening the port gives the person a one-time
@@ -257,6 +260,9 @@ func (s *Server) forwardStillAllowed(info *engine.SessionInfo) bool {
 	return true
 }
 
+// tokenAuth marks, in place of a browser sign-in's hash, the id of the API token a session was opened with.
+const tokenAuth = "token:"
+
 func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 	if s.Auth == nil {
 		return false
@@ -264,6 +270,18 @@ func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 	hash := s.Engine.SessionAuth(info.ID)
 	if hash == "" {
 		return false
+	}
+	if tokID, ok := strings.CutPrefix(hash, tokenAuth); ok {
+		// Opened with an API token: it holds while the token is there and its owner's account is on and still has the grant.
+		id, live := s.tokenStands(s.Engine.LiveScope(), info.Actor, tokID)
+		if !live {
+			return false
+		}
+		t, err := s.Engine.InspectTargetOf(info.RunID, info.Deployment)
+		if err != nil {
+			return false
+		}
+		return s.workloadCan(id, t, sessionPerm[info.Kind]).Allowed
 	}
 	sess, err := s.Engine.SessionByHash(hash)
 	if err != nil || s.Now().UnixMilli() >= sess.ExpiresAt || sess.User != info.Actor {
@@ -274,6 +292,43 @@ func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 		return false
 	}
 	return s.workloadCan(&identity{User: sess.User, Groups: sess.Groups, Via: viaSession, session: hash}, t, sessionPerm[info.Kind]).Allowed
+}
+
+// tokenStands says whether an API token that opened a session is still there and unexpired and its owner's account is
+// on, and returns the identity it acts with now: the owner's groups as they are now, under the token's own role cap,
+// projects, Repository limits and source.
+func (s *Server) tokenStands(sc store.Scope, user, tokID string) (*identity, bool) {
+	toks, err := s.Engine.TokenList(user)
+	if err != nil {
+		return nil, false
+	}
+	i := slices.IndexFunc(toks, func(x engine.APIToken) bool { return x.ID == tokID })
+	if i < 0 || s.Now().UnixMilli() >= toks[i].ExpiresAt {
+		return nil, false
+	}
+	t := toks[i]
+	groups, err := s.Engine.LiveGroupsIn(sc, user, nil, t.Source)
+	if err != nil {
+		return nil, false
+	}
+	id := &identity{User: user, Groups: groups, Via: viaToken, tokenID: t.ID, source: t.Source, scope: t.Projects, tokenTag: t.Name, repos: t.Repositories, repoAccess: t.RepoAccess, base: sc}
+	if strings.HasPrefix(user, engine.ServicePrincipalPrefix) {
+		// A service account's token holds while the account exists and is on, at the role the account has now. (Its source
+		// ranges were checked on the request that opened the session; a stream that is already open has no new address.)
+		acct, err := s.Engine.ServiceAccountIn(sc, strings.TrimPrefix(user, engine.ServicePrincipalPrefix))
+		if err != nil || acct.Disabled {
+			return nil, false
+		}
+		if id.floor, err = auth.ParseRole(acct.Role); err != nil {
+			return nil, false
+		}
+	}
+	if t.Role != "" {
+		if id.capRole, err = auth.ParseRole(t.Role); err != nil {
+			return nil, false
+		}
+	}
+	return id, true
 }
 
 var forwardDropRequest = map[string]bool{"cookie": true, "authorization": true, "host": true, "connection": true, "upgrade": true, "content-length": true,
