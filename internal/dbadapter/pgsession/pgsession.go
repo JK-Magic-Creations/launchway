@@ -244,7 +244,7 @@ func (s *Session) check(ctx context.Context) *Error {
 		return s.fail(dbadapter.ErrUnsafeRole, "the session acts as a different role than it logged in as (options=--role=…, or ALTER ROLE … SET role); the login role would be checked, not the acting one, and the session can switch back; connect as the migration role itself")
 	}
 	var createRoleWarn, createDBWarn bool
-	for _, name := range []string{sessionUser, currentUser} {
+	for _, name := range []string{currentUser} { // equal to session_user here: the check above refused otherwise
 		var r roleInfo
 		r.name = name
 		err := s.query(ctx, `
