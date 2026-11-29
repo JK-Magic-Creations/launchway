@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -481,4 +483,78 @@ func TestAnApplicationsOwnBigintLockDoesNotCollide(t *testing.T) {
 		t.Fatalf("an application's bigint lock blocked the helper: %v", err)
 	}
 	s.Close(ctx)
+}
+
+// The driver reads PG* variables of the helper's own environment, and a step can set them. The timeouts the
+// check sees must be the role's, so any of them that could change what the check sees is refused, before
+// anything connects, and the message names the variable and never its value.
+func TestPGVariablesInTheHelpersEnvironmentAreRefused(t *testing.T) {
+	e := newEnv(t)
+	zero := e.role("", "ALTER ROLE %s SET lock_timeout = 0")
+	svc := filepath.Join(t.TempDir(), "svc.conf")
+	if err := os.WriteFile(svc, []byte("[x]\nlock_timeout=5s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, vars := range map[string]map[string]string{
+		"PGOPTIONS":     {"PGOPTIONS": "-c lock_timeout=5s-secretvalue"},
+		"PGSERVICEFILE": {"PGSERVICEFILE": svc, "PGSERVICE": "x"},
+		"PGSERVICE":     {"PGSERVICE": "x"},
+		"PGHOST":        {"PGHOST": "other.example"},
+		"PGPASSFILE":    {"PGPASSFILE": "/nonexistent"},
+		"PGTZ":          {"PGTZ": "UTC"},
+	} {
+		for k, v := range vars {
+			t.Setenv(k, v)
+		}
+		_, err := open(t, e.url(zero), time.Second)
+		if err == nil || kindOf(t, err) != dbadapter.ErrInvalidInput || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		} else if strings.Contains(err.Error(), "secretvalue") || strings.Contains(err.Error(), svc) {
+			t.Errorf("%s: a value is in the message: %v", name, err)
+		}
+		for k := range vars {
+			os.Unsetenv(k)
+		}
+	}
+	// what is allowed does not stop a run (the role's own timeouts still apply)
+	t.Setenv("PGSSLMODE", "disable")
+	t.Setenv("PGAPPNAME", "x")
+	ok := e.role("")
+	if s, err := open(t, e.url(ok), time.Second); err != nil {
+		t.Errorf("an allowed variable stopped the run: %v", err)
+	} else {
+		s.Close(context.Background())
+	}
+}
+
+func TestRuntimeParametersFromAnywhereElseAreRefused(t *testing.T) {
+	if err := checkRuntimeParams(map[string]string{"application_name": "x"}); err != nil {
+		t.Errorf("application_name: %v", err)
+	}
+	for _, k := range []string{"lock_timeout", "options", "statement_timeout", "role", "search_path"} {
+		err := checkRuntimeParams(map[string]string{k: "secretvalue"})
+		if err == nil || !strings.Contains(err.Error(), k) || strings.Contains(err.Error(), "secretvalue") {
+			t.Errorf("%s: %v", k, err)
+		}
+	}
+}
+
+// pgx must not look in the home directory for a service file or a password file (it finds the home directory
+// from the account, not from HOME, so the test looks at the address the driver is given), and an address
+// cannot name either.
+func TestTheHomeDirectoryIsNotConsulted(t *testing.T) {
+	got := driverAddress("postgresql://u:pw@h.example/d?sslmode=disable")
+	for _, want := range []string{"passfile=" + os.DevNull, "servicefile=" + os.DevNull} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is not in %q", want, got)
+		}
+	}
+	if got := driverAddress("postgresql://u:pw@h.example/d"); !strings.Contains(got, "?passfile=") {
+		t.Errorf("an address with no query: %q", got)
+	}
+	for _, k := range []string{"passfile", "servicefile", "service"} {
+		if _, err := Normalise("postgresql://u:longsecretpw@h.example/d?sslmode=disable&" + k + "=x"); err == nil {
+			t.Errorf("%s in the address was accepted", k)
+		}
+	}
 }

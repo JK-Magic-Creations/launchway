@@ -27,6 +27,8 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/url"
+	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -185,9 +187,15 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if err != nil {
 		return fail(dbadapter.ErrInvalidInput, err.Error())
 	}
-	cfg, err := pgx.ParseConfig(norm)
+	if err := checkEnvironment(os.Environ()); err != nil {
+		return fail(dbadapter.ErrInvalidInput, err.Error())
+	}
+	cfg, err := pgx.ParseConfig(driverAddress(norm))
 	if err != nil {
 		return fail(dbadapter.ErrInvalidInput, "the database address cannot be parsed")
+	}
+	if err := checkRuntimeParams(cfg.RuntimeParams); err != nil {
+		return fail(dbadapter.ErrInvalidInput, err.Error())
 	}
 	cfg.ConnectTimeout = ConnectTimeout
 	cfg.DialFunc = (&net.Dialer{Timeout: ConnectTimeout, KeepAlive: 15 * time.Second}).DialContext
@@ -428,4 +436,51 @@ func (s *Session) Close(ctx context.Context) {
 	_, _ = s.conn.Exec(ctx, `select pg_advisory_unlock_all()`)
 	_ = s.conn.Close(ctx)
 	s.conn = nil
+}
+
+// driverAddress is the address as the driver is given it: with a password file and a service file that are
+// empty, so that the driver does not look in the home directory for either.
+func driverAddress(norm string) string {
+	sep := "?"
+	if strings.Contains(norm, "?") {
+		sep = "&"
+	}
+	return norm + sep + "passfile=" + os.DevNull + "&servicefile=" + os.DevNull
+}
+
+// allowedPGVariables are the PG* variables of the helper's own environment that the driver may read. Every
+// other one can change what the driver sends or where it goes (PGOPTIONS, PGSERVICE, PGSERVICEFILE, PGHOST,
+// PGUSER, PGPASSFILE, ...), and a step can set any of them: the timeouts the check sees must be the role's.
+var allowedPGVariables = map[string]bool{"PGSSLMODE": true, "PGSSLROOTCERT": true, "PGAPPNAME": true}
+
+// checkEnvironment refuses a PG* variable that is not allowed. The message names the variable, never its value.
+func checkEnvironment(environ []string) error {
+	var bad []string
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "PG") && !allowedPGVariables[name] {
+			bad = append(bad, name)
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	sort.Strings(bad)
+	return fmt.Errorf("the environment sets %s, which the database driver would read and which could change the timeouts or the role the check sees; unset it (only PGSSLMODE, PGSSLROOTCERT and PGAPPNAME are read), and set timeouts on the role with ALTER ROLE", strings.Join(bad, ", "))
+}
+
+// checkRuntimeParams refuses a startup setting that the driver took from anywhere (a service file, the
+// environment) other than the ones this helper sets itself.
+func checkRuntimeParams(p map[string]string) error {
+	var bad []string
+	for k := range p {
+		if k != "application_name" {
+			bad = append(bad, k)
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	sort.Strings(bad)
+	return fmt.Errorf("the driver took the startup setting %s from the environment or a file; set it on the role instead", strings.Join(bad, ", "))
 }
