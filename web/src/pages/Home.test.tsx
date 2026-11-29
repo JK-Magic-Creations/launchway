@@ -326,11 +326,14 @@ describe("a widget that is only in the registry", () => {
     warn.mockRestore();
   });
 
-  it("leaves out a widget the person may not have (Finish setting up, Queue and Runners), even while arranging", async () => {
+  it("leaves out a widget the person may not have (Finish setting up, Queue and Runners), and while arranging says it is not available so it can be removed", async () => {
     mine = { layout: { widgets: [{ id: "needs", size: "m" }, { id: "setup", size: "s" }, { id: "queue", size: "s" }] }, customized: true };
     render(<Home me={me({ admin: false, runners: false })} />);
     await screen.findByRole("heading", { level: 2, name: /Needs you/ });
-    await userEvent.click(screen.getByRole("button", { name: /Customize/ }));
     expect(titles()).toEqual(["Needs you"]);
+    await userEvent.click(screen.getByRole("button", { name: /Customize/ }));
+    expect(screen.getAllByText("Not available to you.")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Remove Finish setting up" }));
+    expect(screen.getAllByText("Not available to you.")).toHaveLength(1);
   });
 });

@@ -37,7 +37,7 @@ beforeEach(() => {
     const path = String(input), method = init?.method ?? "GET";
     calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const res = (status: number, v: unknown) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
-    for (const r of replies) { const v = r(path, init); if (v instanceof Response) return v; if (v !== undefined) return res(200, v); }
+    for (const r of replies) { const v = r(path, init); if (v instanceof Promise) return v; if (v instanceof Response) return v; if (v !== undefined) return res(200, v); }
     if (path.startsWith("/api/v1/home")) return res(200, answer);
     if (path.startsWith("/api/v1/approvals")) return res(200, []);
     if (path.startsWith("/api/v1/settings/approvals")) return res(200, { allow_self: false, sign_in: true });
@@ -132,6 +132,50 @@ describe("Clearances waiting", () => {
     draw(clearances, ctxFor({ viewing: "mine", viewer: operator() }), "m");
     await screen.findByRole("link", { name: "shop-web #118" });
     expect(calls.some((c) => c.path.startsWith("/api/v1/approvals?view=mine"))).toBe(true);
+  });
+
+  const clearBtn = () => screen.findByRole("button", { name: "Clear shop-web #118 for launch" });
+  const holdItem = async () => { await userEvent.click(screen.getByRole("button", { name: "More for shop-web #118" })); return screen.getByRole("menuitem", { name: /^Hold/ }); };
+
+  it("turns Clear off but leaves Hold on for a person who already gave their approval", async () => {
+    give({ approvals_needed: 2, approvals: [{ actor: "sam", at: 1 }] });
+    draw(clearances, ctxFor({ viewer: me({ user: "sam", admin: false, roles: { "shop-web": "operator" } }) }), "m");
+    const clear = await clearBtn();
+    expect(clear).toBeDisabled();
+    expect(clear).toHaveAccessibleDescription(/already gave your approval/);
+    expect(await holdItem()).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("turns both off once it expired", async () => {
+    give({ deadline: 5 });
+    draw(clearances, ctxFor({ viewer: operator() }), "m");
+    const clear = await clearBtn();
+    expect(clear).toBeDisabled();
+    expect(clear).toHaveAccessibleDescription(/expired/);
+    expect((await holdItem()).textContent).toMatch(/expired/);
+  });
+
+  it("turns both off for a person who is not among the named approvers", async () => {
+    give({ approvers: { users: ["cy"], count: 1 } });
+    draw(clearances, ctxFor({ viewer: operator() }), "m");
+    const clear = await clearBtn();
+    expect(clear).toBeDisabled();
+    expect(clear).toHaveAccessibleDescription(/not among the people named/);
+  });
+
+  it("sends one call for a double tap, and shows a refusal on the row as well as in the message", async () => {
+    give();
+    let release: () => void = () => undefined;
+    respond((p, init) => (p.endsWith("/approve") && init?.method === "POST" ? new Promise<Response>((res) => { release = () => res(new Response(JSON.stringify({ error: "the Flight moved on" }), { status: 409, headers: { "Content-Type": "application/json" } })); }) as never : undefined));
+    draw(clearances, ctxFor({ viewer: operator() }), "m");
+    const clear = await clearBtn();
+    await userEvent.dblClick(clear);
+    expect(calls.filter((c) => c.path.endsWith("/approve"))).toHaveLength(1);
+    expect(clear).toBeDisabled();
+    release();
+    const row = (await screen.findByRole("link", { name: "shop-web #118" })).closest("li") as HTMLElement;
+    expect(await within(row).findByRole("alert")).toHaveTextContent(/That could not be done\. The Flight moved on/);
+    expect(clear).not.toBeDisabled();
   });
 
   it("says how far a quorum is, and what the Flight already proves", async () => {
@@ -264,6 +308,24 @@ describe("Finished Flights", () => {
     expect(within((await screen.findByRole("link", { name: "shop-web #117" })).closest("li") as HTMLElement).getByText(/^succeeded on main/)).toBeInTheDocument();
     expect(screen.queryByText(/passed on/)).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: /Finished Flights/ })).toBeInTheDocument();
+  });
+
+  it("offers Run again in the menu of a failed or canceled Flight to a person who may operate, and not otherwise", async () => {
+    answer.recent = [
+      { id: "run_4", project: "shop-web", number: 118, status: "canceled", finished_at: 800 },
+      { id: "run_3", project: "shop-web", number: 117, status: "succeeded", finished_at: 900 },
+    ];
+    const { unmount } = draw(finished, ctxFor({ viewer: operator() }));
+    await screen.findByRole("link", { name: "shop-web #118" });
+    expect(screen.getAllByRole("button", { name: /^More for / })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "More for shop-web #118" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Run again" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    unmount();
+    forget();
+    draw(finished, ctxFor({ viewer: me({ admin: false, roles: { "shop-web": "viewer" } }) }));
+    await screen.findByRole("link", { name: "shop-web #118" });
+    expect(screen.queryByRole("button", { name: /^More for / })).toBeNull();
   });
 
   it("says nothing has finished, shows the count when asked, and asks for a branch", async () => {

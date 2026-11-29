@@ -172,3 +172,23 @@ func TestShippedWidgetsTakeAViewAndFilters(t *testing.T) {
 		t.Errorf("setup: %v %q", l.Widgets[0].Settings, bad)
 	}
 }
+
+// Recent activity was renamed Finished Flights: a stored layout keeps it, with its size and settings, unless the new
+// one is already there. The widgets that were removed outright are dropped.
+func TestARenamedWidgetKeepsItsPlace(t *testing.T) {
+	in := DashboardLayout{Widgets: []DashboardItem{
+		{ID: "needs", Size: "m"}, {ID: "changes", Size: "l"},
+		{ID: "activity", Size: "l", Settings: map[string]any{"view": "number"}}, {ID: "failed", Size: "s"},
+	}}
+	got := dropUnknown(in)
+	if len(got.Widgets) != 2 || got.Widgets[1].ID != "finished" || got.Widgets[1].Size != "l" || got.Widgets[1].Settings["view"] != "number" {
+		t.Errorf("renamed: %+v", got.Widgets)
+	}
+	both := dropUnknown(DashboardLayout{Widgets: []DashboardItem{{ID: "finished", Size: "m"}, {ID: "activity", Size: "m"}}})
+	if len(both.Widgets) != 1 || both.Widgets[0].ID != "finished" {
+		t.Errorf("both: %+v", both.Widgets)
+	}
+	if _, bad := checkLayout(got, nil); bad != "" {
+		t.Errorf("the result is a valid layout: %s", bad)
+	}
+}

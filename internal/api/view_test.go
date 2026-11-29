@@ -153,6 +153,7 @@ type waitRow struct {
 	MayReject  bool   `json:"may_reject"`
 	ApproveWhy string `json:"approve_why"`
 	WaitsOnMe  bool   `json:"waits_on_me"`
+	Checked    bool   `json:"checked"`
 }
 
 // A Clearance waits on a person exactly when they may approve it, and the list and the action agree.
@@ -245,5 +246,41 @@ func TestHomeFlightsFollowTheViewing(t *testing.T) {
 		if got := ids(c.who, c.q); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.q, got, c.want)
 		}
+	}
+}
+
+// Past the cap on rows whose rights are worked out, a row says it was not checked and is never offered as something the
+// person may decide; under Mine such rows are left out and counted in a header.
+func TestClearancesPastTheCheckingCapAreNeverActionable(t *testing.T) {
+	e, _ := viewEnv(t)
+	old := decisionRowsCap
+	decisionRowsCap = 1
+	t.Cleanup(func() { decisionRowsCap = old })
+	ada := e.signIn(t, "ada")
+	var rows []waitRow
+	r := ada.do("GET", e.srv.URL+"/api/v1/approvals?view=all", "")
+	r.json(t, &rows)
+	if len(rows) != 3 {
+		t.Fatalf("%d rows", len(rows))
+	}
+	checked := 0
+	for _, x := range rows {
+		if x.Checked == (x.ApproveWhy != "" && strings.Contains(x.ApproveWhy, "Not checked")) {
+			t.Errorf("checked and not-checked disagree: %+v", x)
+		}
+		if x.MayApprove {
+			checked++
+		} else if x.ApproveWhy == "" || !strings.Contains(x.ApproveWhy, "Not checked") || x.MayReject || x.WaitsOnMe {
+			t.Errorf("an unchecked row is offered or silent: %+v", x)
+		}
+	}
+	if checked != 1 {
+		t.Errorf("%d rows were checked, want exactly the cap (1)", checked)
+	}
+	mine := ada.do("GET", e.srv.URL+"/api/v1/approvals?view=mine", "")
+	var m []waitRow
+	mine.json(t, &m)
+	if len(m) != 1 || mine.header.Get("X-Launchway-Unchecked") != "2" {
+		t.Errorf("mine: %d rows, unchecked header %q", len(m), mine.header.Get("X-Launchway-Unchecked"))
 	}
 }

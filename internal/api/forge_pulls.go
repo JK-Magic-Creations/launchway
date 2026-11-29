@@ -484,7 +484,10 @@ func (s *Server) pullEvent(ctx context.Context, e pulls.Event) {
 		return
 	}
 	e.Pull.Repository = repo.Path
-	s.workOnPull(ctx, repo, e)
+	live := s.liveContext(ctx)
+	if live { // the work items, notification rules and projects are the installation's own (stages S4, S6, S2)
+		s.workOnPull(ctx, repo, e)
+	}
 	if s.Forge != nil && s.Forge.Hooks != nil {
 		ev := webhooks.EventPullRequest
 		switch e.Action {
@@ -496,6 +499,9 @@ func (s *Server) pullEvent(ctx context.Context, e pulls.Event) {
 	}
 	if e.Actor == "system" { // what a request does is audited by its route; the server's own doings are audited here
 		s.record(&engine.AuditEntry{At: s.Now().UnixMilli(), User: e.Actor, Action: "pull." + e.Action, Target: repo.Path, Outcome: "ok", Detail: fmt.Sprintf("#%d", e.Pull.Number)})
+	}
+	if !live {
+		return
 	}
 	s.notifyPull(ctx, repo.Path, e)
 	s.noticePull(ctx, repo, e)

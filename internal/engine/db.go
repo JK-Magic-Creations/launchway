@@ -1482,7 +1482,7 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 // migrateOne applies the next migration, if this build knows one the
 // database lacks, and returns its number; 0 if there was none to apply.
 func migrateOne(d *dbx, known int) (int, error) {
-	tx, err := d.Begin()
+	tx, err := beginMigration(d)
 	if err != nil {
 		return 0, err
 	}
@@ -1500,7 +1500,7 @@ func migrateOne(d *dbx, known int) (int, error) {
 			continue
 		}
 		if _, err := tx.Exec(stmt); err != nil {
-			return 0, fmt.Errorf("migration %d: %w\n%s", i+1, err, strings.TrimSpace(stmt))
+			return 0, fmt.Errorf("migration %d: %w\n%s", i+1, lockTimeoutHint(err), strings.TrimSpace(stmt))
 		}
 	}
 	for key, v := range map[string]int{"schema_version": i + 1, "schema_min": max(info.Minimum, minimumFor(i+1))} {

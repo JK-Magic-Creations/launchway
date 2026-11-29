@@ -53,7 +53,7 @@ export function add(l: DashboardLayout, d: Addable, max: number): DashboardLayou
   if ((l.widgets.some((w) => w.id === d.id) && !d.multiple) || l.widgets.length >= max) return l;
   let id = d.id;
   for (let n = 2; l.widgets.some((w) => w.id === id); n++) id = `${d.id}-${n}`;
-  return { widgets: [...l.widgets, { id, size: d.sizes[d.sizes.length > 1 ? 1 : 0] }] };
+  return { widgets: [...l.widgets, { id, size: d.sizes[0] }] };
 }
 
 /** The widgets of the catalog that are not on the layout yet. */

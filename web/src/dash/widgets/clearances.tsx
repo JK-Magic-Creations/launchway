@@ -33,7 +33,7 @@ const answer = (a: Approval, go: boolean, why: string): Action => {
 export default defineWidget<Data>({
   id: "clearances",
   title: "{Clearances} waiting",
-  question: "What waits for a decision?",
+  question: "What {clearances} wait for a decision?",
   sizes: ["m", "s", "l"],
   levels: ["home"],
   // What "waits on me" means is the server's: the Clearances the person may approve (see MayDecide); the rows say why Clear is off.

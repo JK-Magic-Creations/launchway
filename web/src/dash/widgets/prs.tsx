@@ -17,7 +17,7 @@ export default defineWidget<InboxItem[]>({
   show: {
     kind: "list",
     rows: (items) => items.map((p) => ({
-      key: p.repository + p.number + p.kind, status: p.kind === "queue_failed" ? "bad" : "wait", title: `#${p.number} ${p.title}`, href: `/repositories/${p.repository}/pulls/${p.number}`,
+      key: `${p.repository}#${p.number}:${p.kind}`, status: p.kind === "queue_failed" ? "bad" : "wait", title: `#${p.number} ${p.title}`, href: `/repositories/${p.repository}/pulls/${p.number}`,
       detail: `${p.repository} · ${p.kind.replace(/_/g, " ")} · ${p.why}`,
       primary: { label: p.kind === "review_requested" ? "Review" : "Open", name: `${p.kind === "review_requested" ? "Review" : "Open"} #${p.number} in ${p.repository}`, href: `/repositories/${p.repository}/pulls/${p.number}` },
     })),

@@ -156,10 +156,13 @@ type approvalRow struct {
 	ApproveWhy string `json:"approve_why,omitempty"`
 	RejectWhy  string `json:"reject_why,omitempty"`
 	WaitsOnMe  bool   `json:"waits_on_me"`
+	// Checked says the rights above were worked out for this row. Past the cap they were not: the row is listed, never as
+	// something the person may decide (may_approve and may_reject are false and approve_why says so); open it to decide.
+	Checked bool `json:"checked"`
 }
 
 // decisionRowsCap is how many Clearances a list checks one by one (each reads its Flight): the first, newest first.
-const decisionRowsCap = 200
+var decisionRowsCap = 200
 
 // listApprovals is GET /api/v1/approvals: the Clearances waiting that the caller may read, narrowed by the viewing and
 // the entity of the dashboard (view, unit, project, application, environment). Each says whether it waits on the caller.
@@ -171,6 +174,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFrom(r)
 	out := []approvalRow{}
+	unchecked := 0
 	if !f.None() || (f.Mine && f.User != "") {
 		list, err := s.Engine.Approvals()
 		if err != nil {
@@ -195,15 +199,23 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 			}
 			row := approvalRow{Approval: a}
 			if len(out) < decisionRowsCap {
+				row.Checked = true
 				row.ApproveWhy, row.RejectWhy = s.decisionRights(id, a)
 				row.MayApprove, row.MayReject = row.ApproveWhy == "", row.RejectWhy == ""
 				row.WaitsOnMe = row.MayApprove
+			} else {
+				unchecked++
+				row.ApproveWhy = "Not checked: more Clearances wait than a list checks one by one. Open it to decide."
+				row.RejectWhy = row.ApproveWhy
 			}
 			if f.Mine && !row.WaitsOnMe {
 				continue
 			}
 			out = append(out, row)
 		}
+	}
+	if unchecked > 0 {
+		w.Header().Set("X-Launchway-Unchecked", strconv.Itoa(unchecked)) // under Mine these are left out, as they cannot be said to wait on the person
 	}
 	writeJSON(w, http.StatusOK, out)
 }

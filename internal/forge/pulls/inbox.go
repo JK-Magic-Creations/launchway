@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jk-magic-creations/launchway/internal/store"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Inbox kinds: what a pull request wants of a person.
@@ -33,44 +33,33 @@ type InboxItem struct {
 // the merge queue took out. Newest first.
 func (s *Store) Inbox(ctx context.Context, user string, groups []string) ([]InboxItem, error) {
 	var out []InboxItem
-	add := func(q string, args []any, kind string, why func(string) string) error {
-		rows, err := s.db.Query(ctx, q, args...)
+	sc := s.sc(ctx)
+	add := func(rows []istore.PullInboxRow, err error, kind string, why func(string) string) error {
 		if err != nil {
-			return err
+			return nf(err)
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var it InboxItem
-			var at int64
-			var extra string
-			if err := rows.Scan(&it.RepoID, &it.Number, &it.Title, &at, &extra); err != nil {
-				return err
-			}
-			it.Kind, it.Why, it.At = kind, why(extra), fromMS(at)
-			out = append(out, it)
+		for _, r := range rows {
+			out = append(out, InboxItem{RepoID: r.RepoID, Number: r.Number, Title: r.Title, Kind: kind, Why: why(r.Extra), At: fromMS(r.At)})
 		}
-		return rows.Err()
+		return nil
 	}
-	if err := add(`SELECT pr.repo_id, pr.number, pr.title, pp.added_at, pp.added_by FROM pull_people pp JOIN pull_requests pr ON pr.id = pp.pull_id
-		WHERE pp.kind = 'reviewer' AND pp.name = ? AND pr.state = 'open' AND pr.draft = 0 AND pr.author <> ? ORDER BY pp.added_at DESC LIMIT 100`,
-		[]any{user, user}, InboxReview, func(by string) string {
-			if by == "" || by == "system" {
-				return "you were asked to review it"
-			}
-			return by + " asked you to review it"
-		}); err != nil {
+	rows, err := s.pulls.PullInboxRequested(sc, "reviewer", user, user)
+	if err := add(rows, err, InboxReview, func(by string) string {
+		if by == "" || by == "system" {
+			return "you were asked to review it"
+		}
+		return by + " asked you to review it"
+	}); err != nil {
 		return nil, err
 	}
 	for _, g := range groups {
-		if err := add(`SELECT pr.repo_id, pr.number, pr.title, pp.added_at, pp.name FROM pull_people pp JOIN pull_requests pr ON pr.id = pp.pull_id
-			WHERE pp.kind = 'reviewer_group' AND pp.name = ? AND pr.state = 'open' AND pr.draft = 0 AND pr.author <> ? ORDER BY pp.added_at DESC LIMIT 100`,
-			[]any{g, user}, InboxReview, func(name string) string { return "the group " + name + " was asked to review it" }); err != nil {
+		rows, err := s.pulls.PullInboxRequested(sc, "reviewer_group", g, user)
+		if err := add(rows, err, InboxReview, func(name string) string { return "the group " + name + " was asked to review it" }); err != nil {
 			return nil, err
 		}
 	}
-	if err := add(`SELECT q.repo_id, pr.number, pr.title, q.updated_at, q.reason FROM pull_queue q JOIN pull_requests pr ON pr.id = q.pull_id
-		WHERE q.state = 'removed' AND q.queued_by = ? AND pr.state = 'open' AND q.reason <> '' AND q.reason NOT LIKE 'taken out of the queue by %' ORDER BY q.updated_at DESC LIMIT 100`,
-		[]any{user}, InboxQueueFailed, func(reason string) string { return "the merge queue took it out: " + reason }); err != nil {
+	rows, err = s.pulls.PullInboxQueueFailed(sc, user)
+	if err := add(rows, err, InboxQueueFailed, func(reason string) string { return "the merge queue took it out: " + reason }); err != nil {
 		return nil, err
 	}
 	changes, err := s.inboxChanges(ctx, user)
@@ -82,34 +71,14 @@ func (s *Store) Inbox(ctx context.Context, user string, groups []string) ([]Inbo
 	return out, nil
 }
 
-// inboxChanges lists a person's own open pull requests on which someone's last verdict is a request for changes.
 func (s *Store) inboxChanges(ctx context.Context, user string) ([]InboxItem, error) {
-	type mine struct {
-		id, repo, title string
-		number          int
-	}
-	own, err := func() ([]mine, error) {
-		rows, err := s.db.Query(ctx, `SELECT id, repo_id, number, title FROM pull_requests WHERE author = ? AND state = 'open' ORDER BY updated_at DESC LIMIT 200`, user)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		var own []mine
-		for rows.Next() {
-			var m mine
-			if err := rows.Scan(&m.id, &m.repo, &m.number, &m.title); err != nil {
-				return nil, err
-			}
-			own = append(own, m)
-		}
-		return own, rows.Err()
-	}()
+	own, err := s.pulls.OwnOpenPulls(s.sc(ctx), user)
 	if err != nil {
-		return nil, err
+		return nil, nf(err)
 	}
 	var out []InboxItem
 	for _, m := range own {
-		rs, err := s.Reviews(ctx, m.id)
+		rs, err := s.Reviews(ctx, m.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -121,14 +90,16 @@ func (s *Store) inboxChanges(ctx context.Context, user string) ([]InboxItem, err
 		}
 		for who, r := range last {
 			if r.Verdict == VerdictRequestChanges {
-				out = append(out, InboxItem{RepoID: m.repo, Number: m.number, Title: m.title, Kind: InboxChanges, Why: who + " asked for changes", At: r.CreatedAt})
+				out = append(out, InboxItem{RepoID: m.RepoID, Number: m.Number, Title: m.Title, Kind: InboxChanges, Why: who + " asked for changes", At: r.CreatedAt})
 			}
 		}
 	}
 	return out, nil
 }
 
-// OpenPulls lists open pull requests across repositories, newest change first, a page at a time (see store.OpenPulls).
-func (s *Store) OpenPulls(ctx context.Context, limit, offset int) ([]store.OpenPull, error) {
-	return store.OpenPulls(ctx, s.db, limit, offset)
+// OpenPulls lists open pull requests across the Organization's repositories, newest change first, a page at a time (see
+// istore.Pulls.OpenPullsPage). The caller keeps those in repositories the person may read.
+func (s *Store) OpenPulls(ctx context.Context, limit, offset int) ([]istore.OpenPull, error) {
+	out, err := s.pulls.OpenPullsPage(s.sc(ctx), limit, offset)
+	return out, nf(err)
 }

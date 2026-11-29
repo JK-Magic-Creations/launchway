@@ -7,7 +7,7 @@ import { terms } from "../../terms";
 export default defineWidget<HomeRunning[]>({
   id: "running",
   title: "{Runs} in the air",
-  question: "What is running or waiting right now, and how far along is it?",
+  question: "What {runs} are running or waiting right now, and how far along is it?",
   sizes: ["m", "l"],
   levels: ["home", "project", "repository", "pipeline"],
   controls: { viewing: true, filters: ["repository", "branch"], asNumber: () => terms().say("{runs} in the air") },

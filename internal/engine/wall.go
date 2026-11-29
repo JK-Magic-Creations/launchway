@@ -20,6 +20,7 @@ type wallState struct {
 	variables *store.Variables
 	keys      *store.Keys
 	forge     *store.Forge
+	pulls     *store.Pulls
 	runners   *store.RunnerAuth
 	appconfig *store.AppConfig
 }
@@ -56,7 +57,7 @@ func (e *Engine) openWall(multi bool) error {
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
 	keys.Schema = func() int { return e.schema }
-	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys, forge: store.NewForge(env), runners: store.NewRunnerAuth(env), appconfig: store.NewAppConfig(env)}
+	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys, forge: store.NewForge(env), pulls: store.NewPulls(env), runners: store.NewRunnerAuth(env), appconfig: store.NewAppConfig(env)}
 	if !multi {
 		return nil
 	}
@@ -71,6 +72,9 @@ func (e *Engine) openWall(multi bool) error {
 		return err
 	}
 	if err := env.ContractGitRulesKeys(ctx, schemaWallGitRules); err != nil {
+		return err
+	}
+	if err := env.ContractPullsKeys(ctx, schemaWallPulls); err != nil {
 		return err
 	}
 	if err := env.EnsureRLS(ctx); err != nil {
@@ -93,6 +97,9 @@ func (e *Engine) VariableRows() *store.Variables { return e.wall.variables }
 // ForgeRows is the store of the Git hosting core (connections, repositories, events, deliveries, hooks, old addresses,
 // the trash, SSH keys); every method takes a Scope.
 func (e *Engine) ForgeRows() *store.Forge { return e.wall.forge }
+
+// PullRows is the store of pull requests, their conversation, merge queue and settings; every method takes a Scope.
+func (e *Engine) PullRows() *store.Pulls { return e.wall.pulls }
 
 // ScopeOf is the Organization the work of a context is for: the one a request was routed to (store.ScopeFrom) or, while
 // there is one Organization, the default one. With several on and none resolved there is none, and the store refuses

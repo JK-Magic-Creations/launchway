@@ -189,7 +189,7 @@ describe("the shell: actions", () => {
     const user = userEvent.setup();
     draw(widget(async () => [rowOf(1, { primary: act1({ run: async () => { throw new Error("not allowed"); } }) })]));
     await user.click(await screen.findByRole("button", { name: "Do it: Row 1" }));
-    expect(await screen.findByText("That could not be done. Not allowed")).toBeInTheDocument();
+    expect(await screen.findAllByText("That could not be done. Not allowed")).toHaveLength(2); // in the message and on the row
     expect(screen.getByText("Row 1")).toBeInTheDocument();
   });
 

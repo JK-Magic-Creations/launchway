@@ -170,6 +170,9 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 	mo.Guard, mo.Server, mo.Limits, mo.Log = guard, o.Server, o.Limits, o.Log
 	ms := mirror.New(o.Engine.Database(), fs, sto, conn, mo)
 	pullSvc := pulls.NewService(pulls.NewStore(o.Engine.Database()), sto, o.Log)
+	pullSvc.EachBase = func(ctx context.Context, fn func(context.Context) error) error {
+		return o.Engine.Bases().ForEachBase(ctx, func(sc istore.Scope) error { return fn(istore.WithScope(ctx, sc)) })
+	}
 	po.Pulls = pullSvc // the provider answers for proposals with the pull-request service
 	prov := launchway.New(conn, fs, sto, po)
 	fk := &forks.Service{Repos: prov.Repositories(), ByID: fs.Repository, Git: sto, DB: o.Engine.Database(), Rows: fs, Log: o.Log}

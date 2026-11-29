@@ -17,7 +17,7 @@ const health = (u: UnitRow): { state: State; word: string } =>
 export default defineWidget<Data>({
   id: "projects",
   title: "My {Units}",
-  question: "How are my Projects doing?",
+  question: "How are my {units} doing?",
   sizes: ["m", "l"],
   levels: ["home"],
   // Mine lists the person's own Projects, as My Projects does: a Project is the person's, not a row of theirs.

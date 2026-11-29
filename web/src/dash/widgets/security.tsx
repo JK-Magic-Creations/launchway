@@ -7,7 +7,7 @@ interface Sums { critical: number; high: number; medium: number; total: number }
 export default defineWidget<Sums>({
   id: "security",
   title: "Security findings",
-  question: "How many serious findings are in the latest Flights?",
+  question: "How many serious findings are in the latest {runs}?",
   sizes: ["s", "m"],
   levels: ["home"],
   controls: { viewing: true },

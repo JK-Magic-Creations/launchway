@@ -774,3 +774,13 @@ func (a *RunnerAuthority) IsEnrolled(runnerID string) (bool, error) {
 
 // KnowsIdentities reports whether this build enrols runners.
 func (e *Engine) KnowsIdentities() bool { return e.knows(schemaIdentity) }
+
+// unlinkPullRuns removes, in every Organization, the links from pull requests to a Flight that has been pruned. A run
+// belongs to no Organization yet (stage S2), so the walk is how its removal reaches rows that are each Organization's own.
+func (e *Engine) unlinkPullRuns(runID string) {
+	if err := e.wall.registry.ForEachBase(context.Background(), func(sc store.Scope) error {
+		return e.wall.pulls.UnlinkPullRun(sc, runID)
+	}); err != nil {
+		e.log.Error("removing the links from pull requests to a pruned Flight", "run", runID, "err", err)
+	}
+}

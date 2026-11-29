@@ -2,9 +2,12 @@ package engine
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -88,4 +91,80 @@ func errKind(err error) error {
 		}
 	}
 	return err
+}
+
+// The same for a Clearance of a change: the person who wrote a commit of it, or started it, or is known by a commit author's
+// address, may reject it but not approve it, and MayDecide says so before DecideChange does, for approving and rejecting.
+func TestMayDecideEqualsTheDecisionPathForAChange(t *testing.T) {
+	e, _ := newDeployEngine(t, requiredEnv)
+	knownRange(t, e)
+	addPeople(t, e, "ann", "bob", "cy")
+	if _, err := e.db.Exec(`UPDATE users SET email = 'bob@example.com', email_verified = 1 WHERE username = 'bob'`); err != nil {
+		t.Fatal(err)
+	}
+	e.SetChangeRange(func(project, to, from string) (ChangeRange, bool) {
+		return ChangeRange{Files: 3, Paths: []string{"src/a.go"}, Authors: []CommitAuthor{{Name: "Bob", Email: "Bob@Example.com"}, {Name: "Zed", Email: "zed@elsewhere.test"}}}, true
+	})
+	t.Cleanup(func() { e.SetChangeRange(nil) })
+	id := createBy(t, e, 1, "ann")
+	build(t, e, id, "1.0.0")
+	c := theChange(t, e, id)
+	people := []struct {
+		who     ChangeDecider
+		approve bool // may approve
+	}{
+		{ChangeDecider{Actor: "bob"}, false},                                             // wrote a commit
+		{ChangeDecider{Actor: "ann"}, false},                                             // started it
+		{ChangeDecider{Actor: "someone", Emails: []string{"ZED@elsewhere.test"}}, false}, // known by a commit author's address
+		{ChangeDecider{Actor: "cy"}, true},
+	}
+	for _, p := range people {
+		ap, rj := e.MayDecide(c.RunID, c.StepID, Decider{Actor: p.who.Actor, Emails: p.who.Emails})
+		if (ap == nil) != p.approve || rj != nil {
+			t.Fatalf("%s: MayDecide approve=%v reject=%v, want may approve=%v and may reject", p.who.Actor, ap, rj, p.approve)
+		}
+		if !p.approve {
+			if _, err := e.DecideChange(c.ID, true, p.who, ""); !errors.Is(err, ErrForbidden) || !errors.Is(ap, ErrForbidden) {
+				t.Fatalf("%s: the decision says %v, MayDecide %v", p.who.Actor, err, ap)
+			}
+		}
+	}
+	// A person who has already decided on it may not decide again.
+	if _, err := e.DecideChange(c.ID, true, ChangeDecider{Actor: "cy"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if ap, _ := e.MayDecide(c.RunID, c.StepID, Decider{Actor: "cy"}); ap == nil {
+		t.Fatal("MayDecide offers a second approval by the same person")
+	}
+}
+
+// WhereIn splits a long list into several IN lists joined by OR, so a person in several hundred Repositories does not hit the
+// database's limit of bound values, and every Repository of every chunk is found (SQLite, and PostgreSQL when the suite runs on it).
+func TestWhereInWithMoreThanOneChunk(t *testing.T) {
+	e, _ := newEngine(t)
+	for _, p := range []string{"repo-first", "repo-middle", "repo-last", "repo-never"} {
+		if _, err := e.CreateRun(NewRun{Project: p, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := make([]string, 0, 1300)
+	for i := 0; i < 1300; i++ {
+		names = append(names, fmt.Sprintf("filler-%04d", i))
+	}
+	names[3], names[700], names[1299] = "repo-first", "repo-middle", "repo-last" // one in each of three chunks
+	cond, args := store.WhereIn("project", names)
+	if !strings.Contains(cond, " OR ") || len(args) != 1300 {
+		t.Fatalf("expected several chunks: %q with %d values", cond, len(args))
+	}
+	got, err := e.ListRuns(RunFilter{Cond: cond, CondArgs: args, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, r := range got {
+		seen[r.Project] = true
+	}
+	if len(got) != 3 || !seen["repo-first"] || !seen["repo-middle"] || !seen["repo-last"] || seen["repo-never"] {
+		t.Fatalf("found %d runs of %v", len(got), seen)
+	}
 }
