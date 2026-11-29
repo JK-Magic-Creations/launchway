@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -160,5 +162,39 @@ func TestARunnerPollingAtTheLongPollCadenceIsNeverReapedAndOneThatStopsIs(t *tes
 				t.Errorf("the runner that stopped is still alive %v after its last write", age)
 			}
 		})
+	}
+}
+
+// The gate holds a hash, is bounded, and when it is full refuses a NEW runner (it then writes at every contact) instead of
+// emptying the map for everyone.
+func TestTheRosterGateIsBoundedAndRefusesNewKeysWhenFull(t *testing.T) {
+	var g rosterGate
+	const iv = 30 * time.Second
+	now := int64(1_000_000)
+	for i := 0; i < rosterGateCap; i++ {
+		g.record(rosterKey{id: fmt.Sprint("r", i)}, nil, now, iv)
+	}
+	g.record(rosterKey{id: "newcomer"}, nil, now, iv)
+	g.mu.Lock()
+	n, has := len(g.m), g.m[rosterKey{id: "newcomer"}]
+	_, kept := g.m[rosterKey{id: "r0"}]
+	g.mu.Unlock()
+	if n != rosterGateCap || has.at != 0 || !kept {
+		t.Errorf("a full gate: %d entries (cap %d), newcomer remembered %v, an old entry kept %v", n, rosterGateCap, has.at != 0, kept)
+	}
+	if !g.due(rosterKey{id: "newcomer"}, nil, now+1, iv) {
+		t.Error("a runner the gate does not remember is not written at every contact")
+	}
+	// Entries older than the interval are swept to make room.
+	g.record(rosterKey{id: "later"}, nil, now+iv.Milliseconds()+1, iv)
+	g.mu.Lock()
+	_, has2 := g.m[rosterKey{id: "later"}]
+	g.mu.Unlock()
+	if !has2 {
+		t.Error("stale entries were not swept to make room")
+	}
+	a := hashFacts(store.RosterRow{ID: "r", Labels: strings.Repeat("x", 1<<20)}, 3, true)
+	if b := hashFacts(store.RosterRow{ID: "r", Labels: strings.Repeat("x", 1<<20) + "y"}, 3, true); a == b {
+		t.Error("a change in a large label did not change the hash")
 	}
 }
