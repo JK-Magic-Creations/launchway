@@ -283,31 +283,18 @@ func checkOutputPaths(cwd string, o *options, wantResult string) error {
 // limited by branch and event. A pipeline cannot name LAUNCHWAY_* variables, so only the runner sets it.
 const StoreLimitedMarker = "LAUNCHWAY_STORE_LIMITED"
 
-// checkLimitedStep holds a step that reads a limited store to the flags that cannot start another program or
-// leave the workspace: no --command, and --dir and --config only as paths inside the working directory.
+// checkLimitedStep holds a step that reads a limited store to the flags that cannot start another program: no
+// --command, and no .. part in --dir or --config. The project directory and the configuration file may be
+// anywhere (the workspace, or the application's own image): they are code that the engine runs wherever it is,
+// and the helper keeps the revision files it reads inside the project directory.
 func checkLimitedStep(o options) error {
 	why := " (the step reads a secret store limited by branch and event: " + StoreLimitedMarker + " is set)"
 	if o.set["command"] {
 		return errors.New("--command is not allowed" + why)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return errors.New("cannot read the working directory")
-	}
-	if real, err := filepath.EvalSymlinks(cwd); err == nil {
-		cwd = real
-	}
 	for _, p := range []struct{ flag, val string }{{"--dir", o.dir}, {"--config", o.config}} {
-		if p.val == "" {
-			continue
-		}
-		if filepath.IsAbs(p.val) || slices.Contains(strings.Split(filepath.ToSlash(p.val), "/"), "..") {
-			return errors.New(p.flag + " must be a relative path inside the workspace" + why)
-		}
-		if real, err := filepath.EvalSymlinks(filepath.Join(cwd, p.val)); err == nil {
-			if rel, err := filepath.Rel(cwd, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				return errors.New(p.flag + " leaves the workspace through a link" + why)
-			}
+		if slices.Contains(strings.Split(filepath.ToSlash(p.val), "/"), "..") {
+			return errors.New(p.flag + " must not have a .. part" + why)
 		}
 	}
 	return nil

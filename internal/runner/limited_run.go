@@ -40,8 +40,10 @@ func (r *Runner) limitedStore(job *engine.Job) string {
 }
 
 // helperArgsInWorkspace refuses the helper's flags that name a program (--command), and --dir and --config
-// that are not paths inside the workspace (absolute, or with a .. part). The arguments are plain words, so
-// they are split at spaces. The helper checks the same when LimitedMarker is set.
+// with a .. part. Absolute paths are allowed: the migration files are code that the engine runs wherever they
+// are (the workspace, or the application's own image), and the helper keeps the revision files it reads inside
+// the project directory. The arguments are plain words, so they are split at spaces. The helper checks the
+// same when LimitedMarker is set.
 func helperArgsInWorkspace(script string) bool {
 	words := strings.Fields(script)[1:]
 	for i := 0; i < len(words); i++ {
@@ -60,7 +62,7 @@ func helperArgsInWorkspace(script string) bool {
 				}
 				val, i = words[i+1], i+1
 			}
-			if strings.HasPrefix(val, "/") || slices.Contains(strings.Split(val, "/"), "..") {
+			if slices.Contains(strings.Split(val, "/"), "..") {
 				return false
 			}
 		}
@@ -83,7 +85,7 @@ func (r *Runner) checkLimitedRun(job *engine.Job) string {
 		return why + " (no second command, pipe, redirect, quote, expansion or substitution)"
 	}
 	if !helperArgsInWorkspace(script) {
-		return why + " (no --command, and --dir and --config only as relative paths inside the workspace)"
+		return why + " (no --command, and no .. part in --dir or --config)"
 	}
 	if job.Cache != nil {
 		for _, c := range job.Cache.Caches {

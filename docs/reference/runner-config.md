@@ -408,19 +408,22 @@ event](#limit-a-store-by-branch-and-event). It refuses a step that reads one unl
   whose arguments are plain words (letters, digits and `_ . / : = , @ % + -`, separated by single spaces): no
   second command, pipe, redirect, quote, variable, substitution, glob or comment;
 - the arguments do not include `--command` (which names the program the helper starts), and `--dir` and
-  `--config` are relative paths without a `..` part, so they point inside the workspace;
+  `--config` have no `..` part. Both may be absolute or relative: the migration files are code that the engine
+  runs wherever they are, in the workspace (a checkout of the pushed commit) or in the step image's own
+  directory (`--dir /app`), and the step's image and the commit are what you trust, so confining the paths to the
+  workspace would add no safety. The helper itself keeps the revision files it reads inside the project directory;
 - the step has no `cache` with `key.versions`, because those commands run in the step's image with the
   step's whole environment, secrets included; and
 - the step is not an image, `ai` or custom step.
 
 The step fails with a message that says which. For such a step the Station also sets `LAUNCHWAY_STORE_LIMITED=1`
 (a name only the Station can set: a pipeline cannot name `LAUNCHWAY_` variables), and the helper then refuses the
-same `--command`, `--dir` and `--config` itself, and a `--dir` or `--config` that leaves the workspace through a link.
+same `--command`, and `..` in `--dir` and `--config`, itself.
 
 A service with a command of its own is not refused. On Kubernetes it does not mount the volume that holds the
 step's environment and script, and it has its own process namespace, so it cannot read the secret.
 
-What this is: a boundary for the run text and these fields. It is **not a sandbox against a hostile step image**:
+What this is: a boundary for what the step's text may ask the helper to do (the run text and these fields), not for what the migration code does. It is **not a sandbox against a hostile step image**:
 the step's own image provides the shell that runs the script and the program the helper starts (Alembic, and
 whatever its configuration imports), so an image that is not trusted can do anything with the credential. Use an
 image you built, and keep the Station for those steps alone. A step that reads a store with no limits, or a

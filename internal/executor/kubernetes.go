@@ -613,7 +613,7 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 		}
 		if sp.Service {
 			c.VolumeMounts = serviceMounts(mounts) // not the step's own volume (script, environment)
-			c.Command = sp.Command // nil: the image's own entrypoint
+			c.Command = sp.Command                 // nil: the image's own entrypoint
 			c.WorkingDir = ""
 			c.ReadinessProbe = readinessProbe(sp.Ready)
 			keys := make([]string, 0, len(sp.Env))
