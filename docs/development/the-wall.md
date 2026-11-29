@@ -98,7 +98,7 @@ another Organization. A second Organization on one transaction is `store.ErrScop
 
 A Runner's Organization (`RunnerInfo.Scope`) is set by the server and never read from what the Runner sends: an enrolled
 Runner has the one its identity was found in, and the shared and the pools' tokens have the default Organization's.
-`Lease` refuses a Runner with none.
+Every call that hands out work (`Lease`, `LeaseDeploy`, `LeaseVerify`, `TakeCommand`, `TakeInspect`) refuses a Runner with none, with an error (`ErrInvalid`), never with "no work".
 
 On PostgreSQL the binding (`app.base_id`, for the transaction only) travels with the transaction's first statement, so
 `BEGIN`, the setting and the statement are one exchange with the database (`internal/store/pgpipe`, a driver that wraps the
