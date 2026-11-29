@@ -144,6 +144,17 @@ pin, the step fails and **the values are not written**. A child that syncs befor
 and the old chart, is harmless anyway: the previous chart refuses values only the new chart knows (nothing is
 applied) until the parent applies the pin.
 
+After the values are written the step checks the application's last recorded sync. A **mixed render** is a
+sync whose repository revision already holds this launch's values commit while the chart was synced at
+something other than the pinned version: the new values rendered by the wrong chart. A sync from before the
+values commit is not mixed, however old its chart: it is an earlier, consistent state, and the application has
+only not synced the launch yet. When a mixed render is found, a Runner that may sync (`sync.request` is not
+`never` and it may patch the Application) asks for one corrective sync of the intended sources. A Runner that
+may not says so in the log and keeps waiting, for as long as the pin wait lasts, for Argo CD's own sync with the
+intended sources, which the application's spec already asks for; if none arrives the step fails with the
+mixed sources named, and you request a hard refresh of the application or sync it yourself. The step never
+reports success while the last sync is mixed.
+
 If you apply it by hand, change the chart pin first, wait until the parent has applied it, then the image. Never the
 other way round in one commit. Roll back in the reverse order.
 
