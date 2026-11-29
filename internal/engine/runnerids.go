@@ -597,6 +597,7 @@ func (a *RunnerAuthority) RevokeRunner(runnerID, actor, reason string) (int, err
 	}
 	t, err := e.wall.roster.In(txConn{tx}, a.sc)
 	if err == nil {
+		e.rosterSeen.Delete(runnerID)
 		err = t.Forget(runnerID)
 	}
 	if err == nil {

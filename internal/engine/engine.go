@@ -148,6 +148,7 @@ type Engine struct {
 	cfgMu       sync.Mutex
 	cfgWatchers []func()
 	caches      cacheState // build caches (schema 25): see cache.go
+	rosterSeen  sync.Map   // runner id -> rosterNote: what the roster was last told about it (see touchRunner)
 
 	// deployKick wakes the reaper to hand free locks to waiting deploy steps
 	// at once (see kickDeploys).
@@ -1918,6 +1919,7 @@ func (e *Engine) RunnerLeft(id string) error {
 	if err != nil {
 		return err
 	}
+	e.rosterSeen.Delete(id)
 	if err := t.Forget(id); err != nil {
 		return err
 	}
@@ -2011,7 +2013,24 @@ func (e *Engine) touchRunner(r RunnerInfo) {
 	case e.knows(schemaDeploy):
 		level = store.RosterDeploy
 	}
+	// An idle poll writes nothing when the roster was told the same facts less than seenEvery ago: liveness is judged in
+	// minutes (RunnerOffline, RunnerTimeout), so a runner that polls every second need not rewrite its row every second.
+	// A change of any fact, or an interval gone by, writes as before.
+	note := rosterNote{facts: fmt.Sprint(row.Name, row.Executor, row.Version, row.Targets, row.Pool, row.Features, row.Kind, row.Auth, row.Labels, row.Accept, row.OS, row.Arch, level, identity), at: row.LastSeen}
+	if v, ok := e.rosterSeen.Load(r.ID); ok {
+		if p := v.(rosterNote); p.facts == note.facts && note.at-p.at < seenEvery.Milliseconds() && note.at >= p.at {
+			return
+		}
+	}
 	if err := e.wall.roster.Touch(e.scope0(), level, row, identity); err != nil {
 		e.log.Error("recording runner", "err", err)
+		return
 	}
+	e.rosterSeen.Store(r.ID, note)
+}
+
+// rosterNote is what the roster was last told about a runner.
+type rosterNote struct {
+	facts string
+	at    int64
 }
