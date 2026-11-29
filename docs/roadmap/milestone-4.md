@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 4 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available · 3 in progress · 16 planned · 24 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available · 3 in progress · 18 planned · 26 capabilities</p>
 
 Images, Helm charts and other OCI artifacts stored beside the code, under the same permissions and policies.
 
@@ -46,7 +46,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [The registry](#g-the-registry) | 24 | 5 | 3 | 16 |
+| [The registry](#g-the-registry) | 26 | 5 | 3 | 18 |
 
 ### The registry {#g-the-registry}
 
@@ -252,7 +252,7 @@ Retention never deletes the digest an environment runs, the digests in each envi
 
 [Area page](registry.md)
 
-#### Search across everything Artifacts holds {#search-across-everything-artifacts-holds}
+#### Search across everything Artifacts lists {#search-across-everything-artifacts-lists}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -279,6 +279,26 @@ Infrastructure state versions appear in the artifacts beside everything else sto
 Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person. A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered with a decision expression. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.
 
 **Depends on:** A built-in OCI registry; A triggers page.
+
+[Area page](registry.md)
+
+#### A catalog of everything, stored or reached {#a-catalog-of-everything-stored-or-reached}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+One catalog lists every image, package, chart and file, whether Launchway stores it or reaches it through a Connection to an outside store, with rights, search and the Git releases beside them. Launchway indexes what exists wherever it is kept, and stores only what you choose to store with it.
+
+**Depends on:** One Connection model for every outside system.
+
+[Area page](registry.md)
+
+#### Where is this running {#where-is-this-running}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+For any image or package, see which Environments and applications run it now, by digest, and which do not yet. The answer comes from what is recorded about each Launch, so it needs no extra tool.
+
+**Depends on:** A catalog of everything, stored or reached.
 
 [Area page](registry.md)
 

@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 1 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-now">Now</span> 67 available · 25 in progress · 55 planned · 147 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-now">Now</span> 67 available · 25 in progress · 57 planned · 149 capabilities</p>
 
 A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing else to install.
 
@@ -60,7 +60,7 @@ flowchart TD
 | [Move your existing pipelines over](#g-move-your-existing-pipelines-over) | 2 | 1 | 1 | 0 |
 | [Foundations that finish alongside](#g-foundations-that-finish-alongside) | 18 | 6 | 4 | 8 |
 | [Install Launchway in minutes](#g-install-launchway-in-minutes) | 15 | 8 | 1 | 6 |
-| [Organized, and yours to arrange](#g-organized-and-yours-to-arrange) | 12 | 9 | 0 | 3 |
+| [Organized, and yours to arrange](#g-organized-and-yours-to-arrange) | 14 | 9 | 0 | 5 |
 | [Run forms that offer, not ask](#g-run-forms-that-offer-not-ask) | 2 | 0 | 2 | 0 |
 
 ### Host your code {#g-host-your-code}
@@ -771,7 +771,7 @@ Run the same steps across versions, systems and architectures from one definitio
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each step proves its identity to a cloud with short-lived tokens, so no long-lived cloud keys are stored. The trust is set up in the cloud once, and the token carries the Repository, branch and environment. One issuer in Launchway serves this item, Workload identity and dynamic credentials, and the short-lived credential a Flight uses to publish to the artifacts; tokens follow OpenID Connect, live no longer than the step's lease, are never stored, and are recorded as issued, never as the token.
+Each step proves its identity to a cloud with short-lived tokens, so no long-lived cloud keys are stored. The trust is set up in the cloud once, and the token carries the Repository, branch and environment. One issuer for each Organization serves this item, Workload identity and dynamic credentials, and the short-lived credential a Flight uses to publish to the artifacts; tokens follow OpenID Connect, live no longer than the step's lease, are never stored, and are recorded as issued, never as the token.
 
 [Area page](pipelines.md)
 
@@ -1045,7 +1045,7 @@ The groundwork that every other item stands on.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every kind of setting managed as code, each new kind shipping with its resource, so nothing is reachable only by clicking. A test fails the build when an object exists without its Terraform resource. The provider ships beside the server.
+Every kind of setting managed as code, each new kind shipping with its resource, so nothing is reachable only by clicking. A test fails the build when an object exists without its Terraform resource. The provider ships beside the server. It manages Launchway itself: Projects, Repositories and Environments come first, and a change made on screen to an object managed by Terraform is offered as a proposed change to its code.
 
 [Read the documentation](../reference/config-objects.md#terraform)
 
@@ -1416,6 +1416,26 @@ A person who starts a run on a one-person team can be allowed to approve it, wit
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
 A Project is an application service with an owner and a support group; Launchway keeps an inventory of its components from what it already knows, and can read one from an outside configuration database. Nothing has to be set up: a component exists for every repository, pipeline file and image repository, and rules (a business application, a card-data scope, where a Project may launch) are added when wanted. Not built: the setup wizard for a new business application.
+
+[Read the documentation](../guide/projects.md)
+
+#### A wizard for a new business application {#a-wizard-for-a-new-business-application}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A short wizard turns a Project into a business application record: the owner, the support group, the Environments and the rules, with everything Launchway already knows filled in. A Project can also stay a plain folder with no application record.
+
+**Depends on:** Projects as application services.
+
+[Read the documentation](../guide/projects.md)
+
+#### A connected inventory system, both ways {#a-connected-inventory-system-both-ways}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Connect an outside inventory or configuration database so that the records in Launchway and in the inventory agree, and a change on either side shows on the other. Reading from an outside inventory works today; writing back and keeping both in step are planned.
+
+**Depends on:** Projects as application services.
 
 [Read the documentation](../guide/projects.md)
 

@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Delivery · <a href="../roadmap-list.html">as a list</a></p>
 
-Everything after the build: applications in clusters, virtual machines, image-based hosts and clouds, and finding out why something failed. <!-- roadmap-status --> **Status.** As of 28 November 2026, 71 milestone items name this page: 12 available, 9 in progress and 50 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** deploying with Argo CD, approvals, policy and verification is available today (see [deployments](../guide/deployments.md)); the depth described here is planned in [Milestone 3](milestone-3.md).
+Everything after the build: applications in clusters, virtual machines, image-based hosts and clouds, and finding out why something failed. <!-- roadmap-status --> **Status.** As of 28 November 2026, 76 milestone items name this page: 12 available, 9 in progress and 55 planned (what is already in the Available today list is counted there). <!-- /roadmap-status --> **In short:** deploying with Argo CD, approvals, policy and verification is available today (see [deployments](../guide/deployments.md)); the depth described here is planned in [Milestone 3](milestone-3.md).
 
 ## The applications hierarchy
 

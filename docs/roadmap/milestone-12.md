@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 12 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available · 3 in progress · 33 planned · 48 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available · 3 in progress · 34 planned · 49 capabilities</p>
 
 Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.
 
@@ -45,7 +45,7 @@ flowchart TD
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
 | [Encryption at rest](#g-encryption-at-rest) | 11 | 5 | 3 | 3 |
-| [Launchway’s own vault](#g-launchway-s-own-vault) | 5 | 0 | 0 | 5 |
+| [Launchway’s own vault](#g-launchway-s-own-vault) | 6 | 0 | 0 | 6 |
 | [The security program](#g-the-security-program) | 5 | 2 | 0 | 3 |
 | [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 0 | 6 |
 | [The same standards for every repository](#g-the-same-standards-for-every-repository) | 20 | 5 | 0 | 15 |
@@ -168,11 +168,20 @@ After encryption at rest. A minimum to install, and always optional.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Keep secrets in Launchway with policies and an audit log, sealed by the same key hierarchy. It shares the database’s high availability.
+Keep secrets in Launchway with versions, a value for each Environment, policies and an audit log, sealed by the same key hierarchy. Values are write-only by default, and showing one needs a second person. Every use is in the audit log. It shares the database’s high availability.
 
 **Depends on:** An installation key and a key hierarchy.
 
 [Area page](security-trust.md)
+
+#### Secrets kept at your site {#secrets-kept-at-your-site}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A secret store can be placed at your site, so the values never leave your side while Launchway keeps only the names, versions and rules. It is the placement for a hosted customer who runs their own Runners and wants every secret in their own cloud or on their own premises.
+
+**Depends on:** A built-in secret store; The site agent.
+
 
 #### Popular backends instead {#popular-backends-instead}
 
@@ -188,7 +197,7 @@ Use a popular secret backend instead, with the same behavior through one interfa
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Short-lived credentials issued to a run for the time it needs them. A step never holds a long-lived secret. Uses the same issuer as Cloud sign-in per step in Milestone 1.
+Short-lived credentials issued to a run for the time it needs them. A step never holds a long-lived secret. Uses the same issuer as Cloud sign-in per step in Milestone 1. There is one issuer for each Organization, with its own signing key.
 
 **Depends on:** A built-in secret store.
 

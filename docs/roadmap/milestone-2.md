@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 2 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 15 available · 13 in progress · 118 planned · 146 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 15 available · 13 in progress · 122 planned · 150 capabilities</p>
 
 Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.
 
@@ -58,6 +58,7 @@ flowchart TD
 | [Bring work in from any system](#g-bring-work-in-from-any-system) | 13 | 0 | 0 | 13 |
 | [Run forms, complete](#g-run-forms-complete) | 2 | 0 | 0 | 2 |
 | [The fastest safe path](#g-the-fastest-safe-path) | 7 | 0 | 0 | 7 |
+| [A cleaner pipeline syntax](#g-a-cleaner-pipeline-syntax) | 4 | 0 | 0 | 4 |
 | [What starts a Flight](#g-what-starts-a-flight) | 8 | 0 | 1 | 7 |
 
 ### Write pipelines your way {#g-write-pipelines-your-way}
@@ -709,11 +710,11 @@ Environments and services as short lists with sensible defaults, not another set
 
 [Area page](pipelines.md)
 
-#### Shared connections {#shared-connections}
+#### One Connection model for every outside system {#one-connection-model-for-every-outside-system}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A connection to an artifacts, a cluster or a cloud set up once at a level and used below it, with its use shown. Secrets stay where they are; only the name of the connection is shared.
+Every outside system Launchway talks to (a Git host, a registry, a package repository, a cluster, a cloud, a secret store, a notification channel, a tracker, an identity system) is a Connection set up once at a level and used below it, and a built-in choice and an outside one are equal. A Connection has a name, a kind and a test, and its use is shown. Secrets stay where they are; only the name of the Connection is shared. One model replaces a separate setup for each kind of system, so adding a system means adding a Connection, not learning a new screen.
 
 **Depends on:** Overrides, locks and the hierarchy view.
 
@@ -753,7 +754,7 @@ Every kind of setting flows down the levels the same way: the nearest level wins
 
 Every capability has one slot per Project with exactly one provider in charge, built in or connected, and its page says which one serves it. Pipelines name the capability, never the product, so changing provider changes a setting and not pipeline files. A second provider is allowed only in a named role: in front, alongside for one stated purpose, or migrating with a visible end. A connected product's extra features appear in place, marked with where they come from. A built-in that is switched off leaves no menu and no empty page.
 
-**Depends on:** Shared connections.
+**Depends on:** One Connection model for every outside system.
 
 [Area page](platform-services.md)
 
@@ -1384,6 +1385,46 @@ A step that declares its paths gets those paths and what they need, not the whol
 **Depends on:** Steps that declare what they read
 
 [Area page](speed.md)
+
+### A cleaner pipeline syntax {#g-a-cleaner-pipeline-syntax}
+
+Fewer special cases to learn: one meaning for each key, tests of outcomes, and triggers written where the pipeline is.
+
+#### One meaning per key {#one-meaning-per-key}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Each key in a pipeline file means one thing wherever it appears, so a file can be read without remembering which key is special in which place. Old forms are replaced, not kept beside the new ones, and the error for an old form names the new one.
+
+[Area page](pipelines.md)
+
+#### Outcome tests per step {#outcome-tests-per-step}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A step can be conditioned on the outcome of another step by its name: it ran, passed, failed or was skipped. A condition then reads the way it is meant, and the checker can explain it before the Flight.
+
+**Depends on:** Two expression languages, each with a stated place.
+
+[Area page](pipelines.md)
+
+#### Triggers from another pipeline, written in the file {#triggers-from-another-pipeline-written-in-the-file}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A pipeline file says which other pipeline’s result starts it, beside its other triggers, so the chain is read in the code and reviewed like any other change. Result triggers exist today and are made in Launchway; writing them in the file is planned.
+
+**Depends on:** One condition for every trigger.
+
+[Read the documentation](../guide/result-triggers.md) · [Area page](pipelines.md)
+
+#### Local templates {#local-templates}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A pipeline can use templates and steps kept in its own repository, not only shared ones, with the same checks. A small team gets reuse without publishing a library first.
+
+[Area page](pipelines.md)
 
 ### What starts a Flight {#g-what-starts-a-flight}
 

@@ -58,15 +58,17 @@ In this order. What the owner has parked for later is marked Later in its text.
 8. **A cleaner pipeline syntax.** One meaning per key, outcome tests per step, triggers from another pipeline written in the file, and local templates. ([area page](roadmap/pipelines.md))
 
 
-**What changed in the roadmap, 23 November 2026.**
+**What changed in the roadmap, 28 November 2026.**
 
-- The first sentence of the vision now names every kind of place Launchway will launch to: a Kubernetes cluster, a virtual machine, a physical server, an image-based host or a serverless platform.
-- New groups: Run forms that offer, not ask, One record for everything, Bring work in from any system, Run forms, complete, The fastest safe path, What starts a Flight, policies: one choke point, no side doors, Every way of branching, Switches, Serverless, one kind of target, Hardening every runner, One home for insight and health and Your phone.
-- 200 new planned items, among them run forms that offer choices, triggers declared beside the pipeline, importing from other systems, policies judged at fixed points, faster pipelines, branching patterns, and one report for every Flight and release.
-- New pages that explain an area in depth: Inputs and forms, Triggers, Speed and continuous deployment, Quality and reports, Bringing work in, policies, Clearance and evidence and Branching patterns.
-- 13 items moved to sit with related work, such as the items about Switches, now gathered in one group; none was dropped or narrowed.
-- New principles under How we build: “One expression language, written one way”, “Logic is tested code; YAML holds only glue”, “Pick, do not type” and “Original answers, no other product named”.
-- 99 items describe more exactly what is built and what is still to come.
+- Statuses were checked against what is built. The tamper-evident audit log, change records with Freezes, incidents, delivery metrics, application configuration and toggles, widgets at every level, a terminal and port-forward on running workloads, Projects as application services, retention and archive of Flights, and a published description of the API are now listed as available.
+- Run forms that offer real values, image warming, runner scaling, event sources from queues and the walls between Organizations are listed as in progress, each with what is built and what is not.
+- The words follow the product’s vocabulary everywhere, including titles and the pages for each area, and the check that keeps them there now covers the roadmap’s titles too.
+- The promise of one expression language is replaced by the truth: two languages, one for decisions and one for values, each with a stated place. Promises that old syntax keeps working are gone.
+- Secrets are described for each way to run: held on the platform when fully hosted, kept in your own vault or on your own premises when you run your own Runners, and always encrypted except at the moment of use. There are now five ways to run instead of three.
+- Access control is described as one catalog of permissions with seven built-in roles, custom roles, groups, an Access view, time-boxed access and access reviews, with an organization’s own identity system connected rather than replaced.
+- New planned themes: one Connection model for every outside system, secrets kept at your site, Sites, one build published to many places, a catalog of everything stored or reached, Launches by Project and application, Projects as business application records, one dashboard at every level, and a cleaner pipeline syntax.
+- The order we are building in is replaced with the current one. Work that is parked for later is marked Later, and the three preview items became one.
+- Every area page now carries a status line generated from this data, with its date, so a page cannot say nothing is available when it is.
 
 
 Order is by value, not a schedule, and plans change. An item is **available** only when it is on the
@@ -369,6 +371,8 @@ A team can keep its repositories in Launchway, review and merge there, and run e
 | [A calmer look](roadmap/milestone-1.md#a-calmer-look) | Planned | Less green, more meaning in color, an overview first and detail one click down; pages do not need to look the same to be easy to read. |
 | [You can approve what you started, if policy allows](roadmap/milestone-1.md#you-can-approve-what-you-started-if-policy-allows) | Planned | A person who starts a run on a one-person team can be allowed to approve it, with a plain note in the record; larger teams keep separation of duties. |
 | [Projects as application services](roadmap/milestone-1.md#projects-as-application-services) | Available | A Project is an application service with an owner and a support group; Launchway keeps an inventory of its components from what it already knows, and can read one from an outside configuration database. ([docs](guide/projects.md)) |
+| [A wizard for a new business application](roadmap/milestone-1.md#a-wizard-for-a-new-business-application) | Planned | A short wizard turns a Project into a business application record: the owner, the support group, the Environments and the rules, with everything Launchway already knows filled in. ([docs](guide/projects.md)) |
+| [A connected inventory system, both ways](roadmap/milestone-1.md#a-connected-inventory-system-both-ways) | Planned | Connect an outside inventory or configuration database so that the records in Launchway and in the inventory agree, and a change on either side shows on the other. ([docs](guide/projects.md)) |
 
 ### Run forms that offer, not ask
 
@@ -477,7 +481,7 @@ Pipelines can be as dynamic as real code needs, and a team running an automation
 | [Templates that read like code](roadmap/milestone-2.md#templates-that-read-like-code) | Planned | A template says what it needs and offers, can be built on another, and a Repository fills in or overrides only what is open. |
 | [Language starters](roadmap/milestone-2.md#language-starters) | In progress | Starter templates for common languages that set up best practice, naming standards and help for your AI coding assistants. Available today: built-in pipeline templates for Go, Python, Node, Java, images, static sites and Helm charts, and a repository with no pipeline file runs the one that fits. |
 | [Light environments and services](roadmap/milestone-2.md#light-environments-and-services) | Planned | Environments and services as short lists with sensible defaults, not another set of ideas to learn before anything works. |
-| [Shared connections](roadmap/milestone-2.md#shared-connections) | Planned | A connection to an artifacts, a cluster or a cloud set up once at a level and used below it, with its use shown. |
+| [One Connection model for every outside system](roadmap/milestone-2.md#one-connection-model-for-every-outside-system) | Planned | Every outside system Launchway talks to (a Git host, a registry, a package repository, a cluster, a cloud, a secret store, a notification channel, a tracker, an identity system) is a Connection set up once at a level and used below it, and a built-in choice and an outside one are equal. |
 | [See what is shared and who uses it](roadmap/milestone-2.md#see-what-is-shared-and-who-uses-it) | Planned | For any template, library or connection, a list of every Repository that uses it and what would change if it changed. |
 | [Starters that deliver end to end](roadmap/milestone-2.md#starters-that-deliver-end-to-end) | In progress | A library of starters per language and kind, proven through delivery, with detection, a gallery and `launchway init`. |
 | [One inheritance rule for every setting](roadmap/milestone-2.md#one-inheritance-rule-for-every-setting) | Planned | Every kind of setting flows down the levels the same way: the nearest level wins, a lock from above wins over everything below, and a floor from above can be made stricter but never looser. |
@@ -579,6 +583,15 @@ Pipelines can be as dynamic as real code needs, and a team running an automation
 | [A speed budget for every pipeline](roadmap/milestone-2.md#a-speed-budget-for-every-pipeline) | Planned | Each pipeline has a time budget per kind of Flight; going over it is reported like a failing test, with the steps that grew and the change that made them grow. |
 | [A workspace of only what a step reads](roadmap/milestone-2.md#a-workspace-of-only-what-a-step-reads) | Planned | A step that declares its paths gets those paths and what they need, not the whole repository, and its cache entries are fetched while its image is pulled. |
 
+### A cleaner pipeline syntax
+
+| Item | Status | What it gives you |
+|---|---|---|
+| [One meaning per key](roadmap/milestone-2.md#one-meaning-per-key) | Planned | Each key in a pipeline file means one thing wherever it appears, so a file can be read without remembering which key is special in which place. |
+| [Outcome tests per step](roadmap/milestone-2.md#outcome-tests-per-step) | Planned | A step can be conditioned on the outcome of another step by its name: it ran, passed, failed or was skipped. |
+| [Triggers from another pipeline, written in the file](roadmap/milestone-2.md#triggers-from-another-pipeline-written-in-the-file) | Planned | A pipeline file says which other pipeline’s result starts it, beside its other triggers, so the chain is read in the code and reviewed like any other change. ([docs](guide/result-triggers.md)) |
+| [Local templates](roadmap/milestone-2.md#local-templates) | Planned | A pipeline can use templates and steps kept in its own repository, not only shared ones, with the same checks. |
+
 ### What starts a Flight
 
 | Item | Status | What it gives you |
@@ -617,6 +630,8 @@ See and control everything you run, whether it is an application in a cluster, a
 | [Progressive delivery without the GitOps controller](roadmap/milestone-3.md#progressive-delivery-without-the-gitops-controller) | Planned | Later: Use the rollout controller alone, or plain chart installs, when the GitOps controller is not wanted. |
 | [Ordered GitOps sync, parent then child](roadmap/milestone-3.md#ordered-gitops-sync-parent-then-child) | Available | An application and its values are written as two ordered commits, the values only once the cluster shows the new pin, and parents sync before children. |
 | [Look into everything a delivery created](roadmap/milestone-3.md#look-into-everything-a-delivery-created) | Available | From a pipeline's deploy step, see the live object tree: workloads, replica sets with their role, pods, services, routes with weights, configuration and test pods; open any object for status, events, manifest and logs; watch each proof and what test traffic sent and got back. |
+| [One build published to many places](roadmap/milestone-3.md#one-build-published-to-many-places) | Planned | A single build is published to several Environments, registries and clouds without being rebuilt, and each place records the digest it received. |
+| [Approver and merge rules by Environment, branch and path](roadmap/milestone-3.md#approver-and-merge-rules-by-environment-branch-and-path) | Planned | For a protected Environment, who must approve and how a change may merge are set by Environment, by branch and by path, so the rule that guards production is written once and shown on the pull request. |
 
 ### Debug a deployment, then see everything
 
@@ -629,6 +644,9 @@ See and control everything you run, whether it is an application in a cluster, a
 | [Fix actions with their consequence](roadmap/milestone-3.md#fix-actions-with-their-consequence) | In progress | Roll a setting back, retry an update or open the failing pod, each saying in words what will happen. |
 | [Terminal and port-forward on running workloads](roadmap/milestone-3.md#terminal-and-port-forward-on-running-workloads) | Available | Read the logs, events and description of a delivery’s pods, open a pod’s port in the browser or on your machine, and get a shell or a debug container, without a kubeconfig. ([docs](guide/access-to-workloads.md)) |
 | [Applications in each Project](roadmap/milestone-3.md#applications-in-each-project) | Available | Each Project lists its applications; an application page shows its resources, logs, configuration, feature toggles and history in one place. ([docs](guide/projects.md#applications)) |
+| [Launches organized by Project and application](roadmap/milestone-3.md#launches-organized-by-project-and-application) | Planned | Launches are listed under the Project and the application they belong to, so a Launch is found by what it is for. |
+| [Rich detail for each kind of target](roadmap/milestone-3.md#rich-detail-for-each-kind-of-target) | Planned | A Launch shows what matters for its kind of target: for a cluster its resources and rollout, for a machine its packages and boot version, for a function its versions and weights. |
+| [Time-boxed shell access, with replay](roadmap/milestone-3.md#time-boxed-shell-access-with-replay) | Planned | Terminal and port-forward access can be asked for, cleared by an approver for a stated time, ended by acknowledgement or by itself, and replayed in the browser from the recording. |
 
 ### Where Launches go
 
@@ -837,9 +855,11 @@ Images, Helm charts and other OCI artifacts stored beside the code, under the sa
 | [Keyless signing for images](roadmap/milestone-4.md#keyless-signing-for-images) | Planned | Sign with the Flight's short-lived identity instead of a stored signing key. |
 | [Per-package permissions for every format](roadmap/milestone-4.md#per-package-permissions-for-every-format) | Planned | Who may read, publish, withdraw and delete is set per package or per repository as role bindings at each level, the same for every format, and protected packages refuse overwrite and delete. |
 | [Retention keeps every version a rollback may need](roadmap/milestone-4.md#retention-keeps-every-version-a-rollback-may-need) | Planned | Retention never deletes the digest an environment runs, the digests in each environment's recent stable states, any digest a published release references, nor what a running host or function reports, so a roll back always finds what it returns to. |
-| [Search across everything Artifacts holds](roadmap/milestone-4.md#search-across-everything-artifacts-holds) | Planned | Find anything in the artifacts by name, version, tag, digest, a file inside a package or image layer, a component at a version, an advisory, a license or who uses it, filtered by what you may read. |
+| [Search across everything Artifacts lists](roadmap/milestone-4.md#search-across-everything-artifacts-lists) | Planned | Find anything in the artifacts by name, version, tag, digest, a file inside a package or image layer, a component at a version, an advisory, a license or who uses it, filtered by what you may read. |
 | [Infrastructure state as a kind Artifacts holds](roadmap/milestone-4.md#infrastructure-state-as-a-kind-artifacts-holds) | Planned | Infrastructure state versions appear in the artifacts beside everything else stored, with quotas, retention, search by stack and resource address, and reads that are permissioned and recorded. |
 | [An event when something arrives in Artifacts](roadmap/milestone-4.md#an-event-when-something-arrives-in-artifacts) | Planned | Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person. |
+| [A catalog of everything, stored or reached](roadmap/milestone-4.md#a-catalog-of-everything-stored-or-reached) | Planned | One catalog lists every image, package, chart and file, whether Launchway stores it or reaches it through a Connection to an outside store, with rights, search and the Git releases beside them. |
+| [Where is this running](roadmap/milestone-4.md#where-is-this-running) | Planned | For any image or package, see which Environments and applications run it now, by digest, and which do not yet. |
 
 ## Milestone 5: The software graph, with automated patching (Later)
 
@@ -979,6 +999,7 @@ Sign up and go, or keep your files on your own machines; shared hosted, dedicate
 | [Backup and recovery on your own machines](roadmap/milestone-7.md#backup-and-recovery-on-your-own-machines) | Planned | The second machine is a live copy, and an optional encrypted backup goes to storage you own, with a walk-through for “my laptop died”. |
 | [Self-hosted, including air-gapped](roadmap/milestone-7.md#self-hosted-including-air-gapped) | Planned | Everything on your own machines, installed with the guided installer, with the same features and the same export format, including on networks with no outside access. |
 | [Everything in one public cloud](roadmap/milestone-7.md#everything-in-one-public-cloud) | Planned | Launchway and everything it launches in a single public cloud account, using that cloud’s own storage, database and identity services, with nothing leaving the account. |
+| [Sites](roadmap/milestone-7.md#sites) | Planned | A Site is a named place where you run things, such as a datacentre, a cloud account or an office network; its Runners, secrets and Launch targets belong to it, and any of the five ways to run can use it. |
 | [Guided moves between the ways to run](roadmap/milestone-7.md#guided-moves-between-the-ways-to-run) | Planned | Move one Repository or a whole Organization, in either direction, from a button or one command, after a preview that lists what will move and what you must decide. |
 | [Secrets move without being exposed](roadmap/milestone-7.md#secrets-move-without-being-exposed) | Planned | Secret values are re-sealed to the destination’s key, exported under a passphrase only you know, or re-entered and rotated; a secret you keep in your own vault does not move at all. |
 
@@ -1350,7 +1371,8 @@ Everything Launchway holds is encrypted at rest with a key kept outside the data
 
 | Item | Status | What it gives you |
 |---|---|---|
-| [A built-in secret store](roadmap/milestone-12.md#a-built-in-secret-store) | Planned | Keep secrets in Launchway with policies and an audit log, sealed by the same key hierarchy. |
+| [A built-in secret store](roadmap/milestone-12.md#a-built-in-secret-store) | Planned | Keep secrets in Launchway with versions, a value for each Environment, policies and an audit log, sealed by the same key hierarchy. |
+| [Secrets kept at your site](roadmap/milestone-12.md#secrets-kept-at-your-site) | Planned | A secret store can be placed at your site, so the values never leave your side while Launchway keeps only the names, versions and rules. |
 | [Popular backends instead](roadmap/milestone-12.md#popular-backends-instead) | Planned | Use a popular secret backend instead, with the same behavior through one interface and a published parity matrix. |
 | [Workload identity and dynamic credentials](roadmap/milestone-12.md#workload-identity-and-dynamic-credentials) | Planned | Short-lived credentials issued to a run for the time it needs them. |
 | [Built in by default, a backend by choice](roadmap/milestone-12.md#built-in-by-default-a-backend-by-choice) | Planned | Every dependency has a built-in default and a popular external option, with the trade-offs written down. |
@@ -1453,6 +1475,8 @@ Work is planned and tracked beside the code, releases are managed as things that
 | [Cost sources, connected and named](roadmap/milestone-13.md#cost-sources-connected-and-named) | Planned | Connect the cost tool or cloud billing export a team already has, and see its numbers beside each Launch with the source named. |
 | [Error budgets that guard production Launches](roadmap/milestone-13.md#error-budgets-that-guard-production-launches) | Planned | A typed policy holds production Launches when a service's error budget is nearly spent, except fixes with a Clearance, and post-launch watch watches the burn rate. |
 | [A picture of each Project and Repository](roadmap/milestone-13.md#a-picture-of-each-project-and-repository) | In progress | A Project or Repository page made of cards: needs you, delivery measures, Flight and test health, applications, work velocity, cost and recent releases. ([docs](guide/home-page.md)) |
+| [Insights with written definitions](roadmap/milestone-13.md#insights-with-written-definitions) | Planned | Every measure on Insights has a written definition you can read, is worked out the same way at every level, and every number opens the list of Flights and Launches behind it. ([docs](guide/measuring-delivery.md)) |
+| [One dashboard at every level](roadmap/milestone-13.md#one-dashboard-at-every-level) | Planned | Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next. ([docs](guide/home-page.md)) |
 
 ## Milestone 14: Your editor, and your own systems (Next)
 
@@ -1526,3 +1550,5 @@ Throughout, not a milestone: the standard every item is held to.
 - **Logic is tested code; YAML holds only glue.** Anything that thinks is a real program with a manifest and tests that can be mocked and unit tested like any other production code. A pipeline may hold up to 10 lines of inline script, with a lint warning beyond that, and anything shared may hold 3, with an error beyond that. A policy can tighten these limits, never loosen them.
 - **Pick, do not type.** Inputs are as good as a modern web application: values are looked up, fetched, narrowed by earlier choices and validated as you go. Free text is the last resort, and when it is needed its validation is easy to set up.
 - **Original answers, no other product named.** Launchway has an answer for everything teams rely on elsewhere, and each answer comes from its own model, with its own shape, words and screens. No other product is named in the product, the documentation or the roadmap, except an open standard or a system you choose as a connection.
+- **Index everything, store where you choose.** Launchway lists what exists wherever it is kept, in its own store or in an outside one, and you decide where the thing itself is stored.
+- **Every action leaves a record.** Every action by a person, an agent or a tool leaves a record that says who did what, to what and why, as a by-product and never as extra work.

@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 13 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 4 available · 2 in progress · 16 planned · 22 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 4 available · 2 in progress · 18 planned · 24 capabilities</p>
 
 Work is planned and tracked beside the code, releases are managed as things that move through environments, and the services Launchway delivers are watched, diagnosed and, where you allow it, fixed.
 
@@ -45,7 +45,7 @@ flowchart TD
 | [Work tracking](#g-work-tracking) | 7 | 1 | 1 | 5 |
 | [Release management](#g-release-management) | 2 | 1 | 0 | 1 |
 | [Keep it healthy](#g-keep-it-healthy) | 6 | 1 | 0 | 5 |
-| [One home for insight and health](#g-one-home-for-insight-and-health) | 7 | 1 | 1 | 5 |
+| [One home for insight and health](#g-one-home-for-insight-and-health) | 9 | 1 | 1 | 7 |
 
 ### Work tracking {#g-work-tracking}
 
@@ -262,6 +262,26 @@ A Project or Repository page made of cards: needs you, delivery measures, Flight
 **Depends on:** Shared layouts and personal layouts.
 
 [Read the documentation](../guide/home-page.md) · [Area page](guided-interface.md)
+
+#### Insights with written definitions {#insights-with-written-definitions}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Every measure on Insights has a written definition you can read, is worked out the same way at every level, and every number opens the list of Flights and Launches behind it. The delivery measures that exist today are being rebuilt on those definitions; people are never ranked.
+
+**Depends on:** Delivery metrics and executive dashboards.
+
+[Read the documentation](../guide/measuring-delivery.md)
+
+#### One dashboard at every level {#one-dashboard-at-every-level}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next. Widgets, a shared layout per level and your own on top exist today; the remaining levels and widgets are planned.
+
+**Depends on:** Widgets at every level.
+
+[Read the documentation](../guide/home-page.md)
 
 ## What done means
 

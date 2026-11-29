@@ -1131,7 +1131,7 @@
               "status": "planned",
               "title": "Cloud sign-in per step",
               "value": "Each step proves its identity to a cloud with short-lived tokens, so no long-lived cloud keys are stored.",
-              "detail": "The trust is set up in the cloud once, and the token carries the Repository, branch and environment. One issuer in Launchway serves this item, Workload identity and dynamic credentials, and the short-lived credential a Flight uses to publish to the artifacts; tokens follow OpenID Connect, live no longer than the step's lease, are never stored, and are recorded as issued, never as the token.",
+              "detail": "The trust is set up in the cloud once, and the token carries the Repository, branch and environment. One issuer for each Organization serves this item, Workload identity and dynamic credentials, and the short-lived credential a Flight uses to publish to the artifacts; tokens follow OpenID Connect, live no longer than the step's lease, are never stored, and are recorded as issued, never as the token.",
               "area": "pipelines"
             },
             {
@@ -1376,7 +1376,7 @@
               "status": "planned",
               "title": "Terraform provider",
               "value": "Every kind of setting managed as code, each new kind shipping with its resource, so nothing is reachable only by clicking.",
-              "detail": "A test fails the build when an object exists without its Terraform resource. The provider ships beside the server.",
+              "detail": "A test fails the build when an object exists without its Terraform resource. The provider ships beside the server. It manages Launchway itself: Projects, Repositories and Environments come first, and a change made on screen to an object managed by Terraform is offered as a proposed change to its code.",
               "link": "reference/config-objects#terraform"
             },
             {
@@ -1703,6 +1703,22 @@
               "title": "Projects as application services",
               "value": "A Project is an application service with an owner and a support group; Launchway keeps an inventory of its components from what it already knows, and can read one from an outside configuration database.",
               "detail": "Nothing has to be set up: a component exists for every repository, pipeline file and image repository, and rules (a business application, a card-data scope, where a Project may launch) are added when wanted. Not built: the setup wizard for a new business application.",
+              "link": "guide/projects"
+            },
+            {
+              "status": "planned",
+              "title": "A wizard for a new business application",
+              "value": "A short wizard turns a Project into a business application record: the owner, the support group, the Environments and the rules, with everything Launchway already knows filled in.",
+              "detail": "A Project can also stay a plain folder with no application record.",
+              "needs": "Projects as application services.",
+              "link": "guide/projects"
+            },
+            {
+              "status": "planned",
+              "title": "A connected inventory system, both ways",
+              "value": "Connect an outside inventory or configuration database so that the records in Launchway and in the inventory agree, and a change on either side shows on the other.",
+              "detail": "Reading from an outside inventory works today; writing back and keeping both in step are planned.",
+              "needs": "Projects as application services.",
               "link": "guide/projects"
             }
           ]
@@ -2337,9 +2353,9 @@
             },
             {
               "status": "planned",
-              "title": "Shared connections",
-              "value": "A connection to an artifacts, a cluster or a cloud set up once at a level and used below it, with its use shown.",
-              "detail": "Secrets stay where they are; only the name of the connection is shared.",
+              "title": "One Connection model for every outside system",
+              "value": "Every outside system Launchway talks to (a Git host, a registry, a package repository, a cluster, a cloud, a secret store, a notification channel, a tracker, an identity system) is a Connection set up once at a level and used below it, and a built-in choice and an outside one are equal.",
+              "detail": "A Connection has a name, a kind and a test, and its use is shown. Secrets stay where they are; only the name of the Connection is shared. One model replaces a separate setup for each kind of system, so adding a system means adding a Connection, not learning a new screen.",
               "needs": "Overrides, locks and the hierarchy view.",
               "area": "pipelines"
             },
@@ -2371,7 +2387,7 @@
               "title": "One provider in charge for each capability",
               "value": "Every capability has one slot per Project with exactly one provider in charge, built in or connected, and its page says which one serves it.",
               "detail": "Pipelines name the capability, never the product, so changing provider changes a setting and not pipeline files. A second provider is allowed only in a named role: in front, alongside for one stated purpose, or migrating with a visible end. A connected product's extra features appear in place, marked with where they come from. A built-in that is switched off leaves no menu and no empty page.",
-              "needs": "Shared connections.",
+              "needs": "One Connection model for every outside system.",
               "area": "platform-services"
             },
             {
@@ -2913,6 +2929,43 @@
           ]
         },
         {
+          "name": "A cleaner pipeline syntax",
+          "blurb": "Fewer special cases to learn: one meaning for each key, tests of outcomes, and triggers written where the pipeline is.",
+          "items": [
+            {
+              "status": "planned",
+              "title": "One meaning per key",
+              "value": "Each key in a pipeline file means one thing wherever it appears, so a file can be read without remembering which key is special in which place.",
+              "detail": "Old forms are replaced, not kept beside the new ones, and the error for an old form names the new one.",
+              "area": "pipelines"
+            },
+            {
+              "status": "planned",
+              "title": "Outcome tests per step",
+              "value": "A step can be conditioned on the outcome of another step by its name: it ran, passed, failed or was skipped.",
+              "detail": "A condition then reads the way it is meant, and the checker can explain it before the Flight.",
+              "needs": "Two expression languages, each with a stated place.",
+              "area": "pipelines"
+            },
+            {
+              "status": "planned",
+              "title": "Triggers from another pipeline, written in the file",
+              "value": "A pipeline file says which other pipeline’s result starts it, beside its other triggers, so the chain is read in the code and reviewed like any other change.",
+              "detail": "Result triggers exist today and are made in Launchway; writing them in the file is planned.",
+              "needs": "One condition for every trigger.",
+              "area": "pipelines",
+              "link": "guide/result-triggers"
+            },
+            {
+              "status": "planned",
+              "title": "Local templates",
+              "value": "A pipeline can use templates and steps kept in its own repository, not only shared ones, with the same checks.",
+              "detail": "A small team gets reuse without publishing a library first.",
+              "area": "pipelines"
+            }
+          ]
+        },
+        {
           "name": "What starts a Flight",
           "blurb": "Every trigger declared beside the pipeline, each condition written in the language its field takes, tried before it fires, and explained on the record.",
           "items": [
@@ -3100,7 +3153,7 @@
               "status": "planned",
               "title": "Promotion across environments",
               "value": "Move a version from one environment to the next with checks and approvals in between.",
-              "detail": "The matrix shows what runs where, which places are behind, and a button to move a version.",
+              "detail": "The matrix shows what runs where, which places are behind, and a button to move a version. Promotion to a protected Environment can be a pull request that carries a change record.",
               "needs": "Releases across services.",
               "area": "delivery"
             },
@@ -3184,6 +3237,22 @@
               "value": "From a pipeline's deploy step, see the live object tree: workloads, replica sets with their role, pods, services, routes with weights, configuration and test pods; open any object for status, events, manifest and logs; watch each proof and what test traffic sent and got back.",
               "detail": "New pods take no real traffic until they pass tests through a preview path; pause, resume, promote, abort, restart and roll back are always at hand, checked against permissions and audited.",
               "area": "delivery"
+            },
+            {
+              "status": "planned",
+              "title": "One build published to many places",
+              "value": "A single build is published to several Environments, registries and clouds without being rebuilt, and each place records the digest it received.",
+              "detail": "The same bytes run everywhere, and a difference between places can only be a setting, never a rebuild.",
+              "needs": "Any other registry, equally.",
+              "area": "delivery"
+            },
+            {
+              "status": "planned",
+              "title": "Approver and merge rules by Environment, branch and path",
+              "value": "For a protected Environment, who must approve and how a change may merge are set by Environment, by branch and by path, so the rule that guards production is written once and shown on the pull request.",
+              "detail": "It is the same rule on every Repository that launches there.",
+              "needs": "Promotion across environments.",
+              "area": "delivery"
             }
           ]
         },
@@ -3245,6 +3314,28 @@
               "value": "Each Project lists its applications; an application page shows its resources, logs, configuration, feature toggles and history in one place.",
               "detail": "The same page offers the terminal and port-forward where they are granted.",
               "link": "guide/projects#applications"
+            },
+            {
+              "status": "planned",
+              "title": "Launches organized by Project and application",
+              "value": "Launches are listed under the Project and the application they belong to, so a Launch is found by what it is for.",
+              "detail": "The same organization is used on the Project page and the Launches page.",
+              "area": "delivery"
+            },
+            {
+              "status": "planned",
+              "title": "Rich detail for each kind of target",
+              "value": "A Launch shows what matters for its kind of target: for a cluster its resources and rollout, for a machine its packages and boot version, for a function its versions and weights.",
+              "detail": "Each kind is shown in its own terms and stays one page.",
+              "area": "delivery"
+            },
+            {
+              "status": "planned",
+              "title": "Time-boxed shell access, with replay",
+              "value": "Terminal and port-forward access can be asked for, cleared by an approver for a stated time, ended by acknowledgement or by itself, and replayed in the browser from the recording.",
+              "detail": "It builds on the terminal and port-forward that exist today, adds a break-glass path with a recorded reason, and keeps every session in the audit log.",
+              "needs": "Terminal and port-forward on running workloads.",
+              "area": "delivery"
             }
           ]
         },
@@ -4438,7 +4529,7 @@
             },
             {
               "status": "planned",
-              "title": "Search across everything Artifacts holds",
+              "title": "Search across everything Artifacts lists",
               "value": "Find anything in the artifacts by name, version, tag, digest, a file inside a package or image layer, a component at a version, an advisory, a license or who uses it, filtered by what you may read.",
               "detail": "One search from the artifacts page, the do bar, the HTTP API and the command line, with the same answers. It reads records the artifacts already keeps (names, digests, contents lists, licenses, findings, fetch records) and the file list security scan writes when it unpacks an item; there is no separate search service. Rights are checked at query time and an item you may not pull is neither listed nor counted. Infrastructure state is found by stack and resource address only, never by value. Filters are picked: kind, level, format, runs in an environment, severity of findings, signed or not.",
               "needs": "The artifacts: one area for everything stored; More package formats.",
@@ -4458,6 +4549,22 @@
               "value": "Every push, promotion and deletion in the artifacts is an event that can start a Flight, call a webhook or notify a person.",
               "detail": "A pipeline declares it beside its other triggers (a new tag of a base image, a chart version, a package version), filtered with a decision expression. Each event carries the digest, the repository, the Repository and who or what pushed it. Webhooks for artifacts events are not wired today; pushes and deletes are only in the audit log.",
               "needs": "A built-in OCI registry; A triggers page.",
+              "area": "registry"
+            },
+            {
+              "status": "planned",
+              "title": "A catalog of everything, stored or reached",
+              "value": "One catalog lists every image, package, chart and file, whether Launchway stores it or reaches it through a Connection to an outside store, with rights, search and the Git releases beside them.",
+              "detail": "Launchway indexes what exists wherever it is kept, and stores only what you choose to store with it.",
+              "needs": "One Connection model for every outside system.",
+              "area": "registry"
+            },
+            {
+              "status": "planned",
+              "title": "Where is this running",
+              "value": "For any image or package, see which Environments and applications run it now, by digest, and which do not yet.",
+              "detail": "The answer comes from what is recorded about each Launch, so it needs no extra tool.",
+              "needs": "A catalog of everything, stored or reached.",
               "area": "registry"
             }
           ]
@@ -5273,6 +5380,13 @@
               "title": "Everything in one public cloud",
               "value": "Launchway and everything it launches in a single public cloud account, using that cloud’s own storage, database and identity services, with nothing leaving the account.",
               "detail": "It is the same product with the cloud’s services behind each built-in capability."
+            },
+            {
+              "status": "planned",
+              "title": "Sites",
+              "value": "A Site is a named place where you run things, such as a datacentre, a cloud account or an office network; its Runners, secrets and Launch targets belong to it, and any of the five ways to run can use it.",
+              "detail": "Seeing the places as Sites makes it plain what lives where, and lets a move between ways to run be a move of a Site’s connection, not a rebuild.",
+              "needs": "The site agent."
             },
             {
               "status": "planned",
@@ -6873,7 +6987,7 @@
               "title": "Databases in environments",
               "value": "A database is a known connection in an environment, with its engine, version and state.",
               "detail": "Credentials are least-privilege and audited.",
-              "needs": "Shared connections.",
+              "needs": "One Connection model for every outside system.",
               "area": "databases"
             },
             {
@@ -7323,10 +7437,17 @@
             {
               "status": "planned",
               "title": "A built-in secret store",
-              "value": "Keep secrets in Launchway with policies and an audit log, sealed by the same key hierarchy.",
-              "detail": "It shares the database’s high availability.",
+              "value": "Keep secrets in Launchway with versions, a value for each Environment, policies and an audit log, sealed by the same key hierarchy.",
+              "detail": "Values are write-only by default, and showing one needs a second person. Every use is in the audit log. It shares the database’s high availability.",
               "needs": "An installation key and a key hierarchy.",
               "area": "security-trust"
+            },
+            {
+              "status": "planned",
+              "title": "Secrets kept at your site",
+              "value": "A secret store can be placed at your site, so the values never leave your side while Launchway keeps only the names, versions and rules.",
+              "detail": "It is the placement for a hosted customer who runs their own Runners and wants every secret in their own cloud or on their own premises.",
+              "needs": "A built-in secret store; The site agent."
             },
             {
               "status": "planned",
@@ -7340,7 +7461,7 @@
               "status": "planned",
               "title": "Workload identity and dynamic credentials",
               "value": "Short-lived credentials issued to a run for the time it needs them.",
-              "detail": "A step never holds a long-lived secret. Uses the same issuer as Cloud sign-in per step in Milestone 1.",
+              "detail": "A step never holds a long-lived secret. Uses the same issuer as Cloud sign-in per step in Milestone 1. There is one issuer for each Organization, with its own signing key.",
               "needs": "A built-in secret store.",
               "area": "security-trust"
             },
@@ -7845,6 +7966,22 @@
               "needs": "Shared layouts and personal layouts.",
               "area": "guided-interface",
               "link": "guide/home-page"
+            },
+            {
+              "status": "planned",
+              "title": "Insights with written definitions",
+              "value": "Every measure on Insights has a written definition you can read, is worked out the same way at every level, and every number opens the list of Flights and Launches behind it.",
+              "detail": "The delivery measures that exist today are being rebuilt on those definitions; people are never ranked.",
+              "needs": "Delivery metrics and executive dashboards.",
+              "link": "guide/measuring-delivery"
+            },
+            {
+              "status": "planned",
+              "title": "One dashboard at every level",
+              "value": "Home, each Group, each Project and each Repository show the same kind of dashboard of widgets, each answering one question, so what you learn at one level works at the next.",
+              "detail": "Widgets, a shared layout per level and your own on top exist today; the remaining levels and widgets are planned.",
+              "needs": "Widgets at every level.",
+              "link": "guide/home-page"
             }
           ]
         }
@@ -8159,18 +8296,28 @@
     {
       "title": "Original answers, no other product named",
       "value": "Launchway has an answer for everything teams rely on elsewhere, and each answer comes from its own model, with its own shape, words and screens. No other product is named in the product, the documentation or the roadmap, except an open standard or a system you choose as a connection."
+    },
+    {
+      "title": "Index everything, store where you choose",
+      "value": "Launchway lists what exists wherever it is kept, in its own store or in an outside one, and you decide where the thing itself is stored."
+    },
+    {
+      "title": "Every action leaves a record",
+      "value": "Every action by a person, an agent or a tool leaves a record that says who did what, to what and why, as a by-product and never as extra work."
     }
   ],
   "whatChanged": {
-    "date": "23 November 2026",
+    "date": "28 November 2026",
     "items": [
-      "The first sentence of the vision now names every kind of place Launchway will launch to: a Kubernetes cluster, a virtual machine, a physical server, an image-based host or a serverless platform.",
-      "New groups: Run forms that offer, not ask, One record for everything, Bring work in from any system, Run forms, complete, The fastest safe path, What starts a Flight, policies: one choke point, no side doors, Every way of branching, Switches, Serverless, one kind of target, Hardening every runner, One home for insight and health and Your phone.",
-      "200 new planned items, among them run forms that offer choices, triggers declared beside the pipeline, importing from other systems, policies judged at fixed points, faster pipelines, branching patterns, and one report for every Flight and release.",
-      "New pages that explain an area in depth: Inputs and forms, Triggers, Speed and continuous deployment, Quality and reports, Bringing work in, policies, Clearance and evidence and Branching patterns.",
-      "13 items moved to sit with related work, such as the items about Switches, now gathered in one group; none was dropped or narrowed.",
-      "New principles under How we build: “One expression language, written one way”, “Logic is tested code; YAML holds only glue”, “Pick, do not type” and “Original answers, no other product named”.",
-      "99 items describe more exactly what is built and what is still to come."
+      "Statuses were checked against what is built. The tamper-evident audit log, change records with Freezes, incidents, delivery metrics, application configuration and toggles, widgets at every level, a terminal and port-forward on running workloads, Projects as application services, retention and archive of Flights, and a published description of the API are now listed as available.",
+      "Run forms that offer real values, image warming, runner scaling, event sources from queues and the walls between Organizations are listed as in progress, each with what is built and what is not.",
+      "The words follow the product’s vocabulary everywhere, including titles and the pages for each area, and the check that keeps them there now covers the roadmap’s titles too.",
+      "The promise of one expression language is replaced by the truth: two languages, one for decisions and one for values, each with a stated place. Promises that old syntax keeps working are gone.",
+      "Secrets are described for each way to run: held on the platform when fully hosted, kept in your own vault or on your own premises when you run your own Runners, and always encrypted except at the moment of use. There are now five ways to run instead of three.",
+      "Access control is described as one catalog of permissions with seven built-in roles, custom roles, groups, an Access view, time-boxed access and access reviews, with an organization’s own identity system connected rather than replaced.",
+      "New planned themes: one Connection model for every outside system, secrets kept at your site, Sites, one build published to many places, a catalog of everything stored or reached, Launches by Project and application, Projects as business application records, one dashboard at every level, and a cleaner pipeline syntax.",
+      "The order we are building in is replaced with the current one. Work that is parked for later is marked Later, and the three preview items became one.",
+      "Every area page now carries a status line generated from this data, with its date, so a page cannot say nothing is available when it is."
     ]
   },
   "standsToday": {

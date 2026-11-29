@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 3 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 28 available · 12 in progress · 102 planned · 142 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 28 available · 12 in progress · 107 planned · 147 capabilities</p>
 
 See and control everything you run, whether it is an application in a cluster, a virtual machine or an image-based host, and deliver to it safely.
 
@@ -50,8 +50,8 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Applications and rollouts](#g-applications-and-rollouts) | 17 | 7 | 3 | 7 |
-| [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 7 | 3 | 3 | 1 |
+| [Applications and rollouts](#g-applications-and-rollouts) | 19 | 7 | 3 | 9 |
+| [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 10 | 3 | 3 | 4 |
 | [Where Launches go](#g-where-launches-go) | 25 | 0 | 3 | 22 |
 | [Infrastructure as code](#g-infrastructure-as-code) | 12 | 4 | 0 | 8 |
 | [Runtime configuration](#g-runtime-configuration) | 7 | 2 | 1 | 4 |
@@ -133,7 +133,7 @@ Ship several services as one ordered, gated release with a promotion view across
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Move a version from one environment to the next with checks and approvals in between. The matrix shows what runs where, which places are behind, and a button to move a version.
+Move a version from one environment to the next with checks and approvals in between. The matrix shows what runs where, which places are behind, and a button to move a version. Promotion to a protected Environment can be a pull request that carries a change record.
 
 **Depends on:** Releases across services.
 
@@ -231,6 +231,26 @@ From a pipeline's deploy step, see the live object tree: workloads, replica sets
 
 [Area page](delivery.md)
 
+#### One build published to many places {#one-build-published-to-many-places}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A single build is published to several Environments, registries and clouds without being rebuilt, and each place records the digest it received. The same bytes run everywhere, and a difference between places can only be a setting, never a rebuild.
+
+**Depends on:** Any other registry, equally.
+
+[Area page](delivery.md)
+
+#### Approver and merge rules by Environment, branch and path {#approver-and-merge-rules-by-environment-branch-and-path}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+For a protected Environment, who must approve and how a change may merge are set by Environment, by branch and by path, so the rule that guards production is written once and shown on the pull request. It is the same rule on every Repository that launches there.
+
+**Depends on:** Promotion across environments.
+
+[Area page](delivery.md)
+
 ### Debug a deployment, then see everything {#g-debug-a-deployment-then-see-everything}
 
 Why did it fail, in one sentence, then every resource behind it.
@@ -300,6 +320,32 @@ Read the logs, events and description of a delivery’s pods, open a pod’s por
 Each Project lists its applications; an application page shows its resources, logs, configuration, feature toggles and history in one place. The same page offers the terminal and port-forward where they are granted.
 
 [Read the documentation](../guide/projects.md#applications)
+
+#### Launches organized by Project and application {#launches-organized-by-project-and-application}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Launches are listed under the Project and the application they belong to, so a Launch is found by what it is for. The same organization is used on the Project page and the Launches page.
+
+[Area page](delivery.md)
+
+#### Rich detail for each kind of target {#rich-detail-for-each-kind-of-target}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A Launch shows what matters for its kind of target: for a cluster its resources and rollout, for a machine its packages and boot version, for a function its versions and weights. Each kind is shown in its own terms and stays one page.
+
+[Area page](delivery.md)
+
+#### Time-boxed shell access, with replay {#time-boxed-shell-access-with-replay}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Terminal and port-forward access can be asked for, cleared by an approver for a stated time, ended by acknowledgement or by itself, and replayed in the browser from the recording. It builds on the terminal and port-forward that exist today, adds a break-glass path with a recorded reason, and keeps every session in the audit log.
+
+**Depends on:** Terminal and port-forward on running workloads.
+
+[Area page](delivery.md)
 
 ### Where Launches go {#g-where-launches-go}
 

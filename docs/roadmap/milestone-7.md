@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 7 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available · 5 in progress · 78 planned · 84 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available · 5 in progress · 79 planned · 85 capabilities</p>
 
 Sign up and go, or keep your files on your own machines; shared hosted, dedicated hosted, hybrid with your own Runners, self-hosted including air-gapped, or all in one public cloud, with easy moves between them, and a wall around every customer’s Organization.
 
@@ -48,7 +48,7 @@ flowchart TD
 |---|---|---|---|---|
 | [Hosted service and demo](#g-hosted-service-and-demo) | 9 | 0 | 0 | 9 |
 | [Sign up and go](#g-sign-up-and-go) | 8 | 0 | 0 | 8 |
-| [Five ways to run, and easy moves between them](#g-five-ways-to-run-and-easy-moves-between-them) | 11 | 0 | 0 | 11 |
+| [Five ways to run, and easy moves between them](#g-five-ways-to-run-and-easy-moves-between-them) | 12 | 0 | 0 | 12 |
 | [A size ceiling, with notices, and nothing held hostage](#g-a-size-ceiling-with-notices-and-nothing-held-hostage) | 2 | 0 | 0 | 2 |
 | [Never a place to park files](#g-never-a-place-to-park-files) | 5 | 0 | 0 | 5 |
 | [Opening in stages](#g-opening-in-stages) | 4 | 0 | 0 | 4 |
@@ -308,6 +308,15 @@ Everything on your own machines, installed with the guided installer, with the s
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 Launchway and everything it launches in a single public cloud account, using that cloud’s own storage, database and identity services, with nothing leaving the account. It is the same product with the cloud’s services behind each built-in capability.
+
+
+#### Sites {#sites}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A Site is a named place where you run things, such as a datacentre, a cloud account or an office network; its Runners, secrets and Launch targets belong to it, and any of the five ways to run can use it. Seeing the places as Sites makes it plain what lives where, and lets a move between ways to run be a move of a Site’s connection, not a rebuild.
+
+**Depends on:** The site agent.
 
 
 #### Guided moves between the ways to run {#guided-moves-between-the-ways-to-run}

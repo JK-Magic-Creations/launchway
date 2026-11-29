@@ -148,7 +148,7 @@ First phase. A change set is a plan like any other.
 
 A database is a known connection in an environment, with its engine, version and state. Credentials are least-privilege and audited.
 
-**Depends on:** Shared connections.
+**Depends on:** One Connection model for every outside system.
 
 [Area page](databases.md)
 
