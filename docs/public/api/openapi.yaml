@@ -3939,7 +3939,7 @@ paths:
             x-launchway-access: signed-in
     /api/v1/dashboard/widgets:
         get:
-            description: 'Lists the widgets a Home dashboard holds: each one''s id, title, the question it answers, sizes (s, m, l), scopes (mine, team, all), levels and who may have it, with the roles and the longest dashboard. ?scope= (home, project, application, environment, repository or pipeline) lists only the widgets that level supports.'
+            description: 'Lists the widgets a Home dashboard holds: each one''s id, title, the question it answers, sizes (s, m, l), levels, whether it follows the page''s viewing and who may have it, with the roles and the longest dashboard. ?level= (home, project, application, environment, repository or pipeline) lists only the widgets that level supports.'
             operationId: get_api_v1_dashboard_widgets
             responses:
                 "200":
@@ -3956,7 +3956,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'Lists the widgets a Home dashboard holds: each one''s id, title, the question it answers, sizes (s, m, l), scopes (mine, team, all), levels and who may have it, with the roles and the longest dashboard.'
+            summary: 'Lists the widgets a Home dashboard holds: each one''s id, title, the question it answers, sizes (s, m, l), levels, whether it follows the page''s viewing and who may have it, with the roles and the longest dashboard.'
             tags:
                 - dashboard
             x-launchway-access: signed-in
@@ -4282,6 +4282,29 @@ paths:
                 - events
             x-launchway-access: signed-in
             x-launchway-audit: event.replay
+    /api/v1/findings/summary:
+        get:
+            description: 'The counts of security findings (critical, high, medium, low, total) in the newest Flight of each pipeline (the newest 500 pipelines; truncated says there may be more), narrowed by the dashboard''s viewing: ?view= (mine: the Flights and Launches you started or wrote, and the Clearances that wait on you; team: the Repositories of the Projects you are named on, where a role that covers every Repository does not count; all, the default: everything you may read), ?unit= (a Project), ?project= (a Repository), ?application=, ?environment=. It only narrows what you may read; a name you may not read is 404, as one that does not exist. The old spellings scope, flight and squadron are 400, and so is pipeline where the list has no pipeline (it narrows GET /api/v1/runs, GET /api/v1/home and GET /api/v1/findings/summary, and needs project=).'
+            operationId: get_api_v1_findings_summary
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: 'The counts of security findings (critical, high, medium, low, total) in the newest Flight of each pipeline (the newest 500 pipelines; truncated says there may be more), narrowed by the dashboard''s viewing: ?view= (mine: the Flights and Launches you started or wrote, and the Clearances that wait on you; team: the Repositories of the Projects you are named on, where a role that covers every Repository does not count; all, the default: everything you may read), ?unit= (a Project), ?project= (a Repository), ?application=, ?environment=.'
+            tags:
+                - findings
+            x-launchway-access: signed-in
     /api/v1/graph:
         get:
             description: 'What the caller may read of the graph: nodes by kind, edges, and when each source last read.'
@@ -4833,7 +4856,7 @@ paths:
             x-launchway-access: admin
     /api/v1/home:
         get:
-            description: 'The home in one answer: what needs you (by the attention rule), the Flights running now (yours first, then your Project''s, then the rest), the Repositories by Project with their health, favorites, and what finished lately. ?view=mine or all. Only what the caller may see; counts never include anything else.'
+            description: 'The home in one answer: what needs you (by the attention rule), the Flights running now (yours first, then your Project''s, then the rest), the Repositories by Project with their health, favorites, and what finished lately. ?view=mine or all. Only what the caller may see; counts never include anything else. Takes the dashboard''s viewing: ?view= (mine: the Flights and Launches you started or wrote, and the Clearances that wait on you; team: the Repositories of the Projects you are named on, where a role that covers every Repository does not count; all, the default: everything you may read), ?unit= (a Project), ?project= (a Repository), ?application=, ?environment=. It only narrows what you may read; a name you may not read is 404, as one that does not exist. The old spellings scope, flight and squadron are 400, and so is pipeline where the list has no pipeline (it narrows GET /api/v1/runs, GET /api/v1/home and GET /api/v1/findings/summary, and needs project=). recent includes canceled Flights; running carries progress; setup lists what needs a look that is not a Flight (an application that is unhealthy or differs from Git, a Runner that does not answer).'
             operationId: get_api_v1_home
             responses:
                 "200":
@@ -5364,7 +5387,7 @@ paths:
             x-launchway-access: public
     /api/v1/insights:
         get:
-            description: 'The Insights numbers over a period: ?flight= or ?squadron= (neither: every Repository the caller may read), ?from=, ?to= (default 30 days), ?branch=, ?bucket= (hour, day, week or month), ?format=csv for the series as a spreadsheet file. Counts only Repositories the caller may read; a Repository they may not read is 404.'
+            description: 'The Insights numbers over a period: ?project= (a Repository) or ?unit= (a Project) (neither: every Repository the caller may read), ?view= (team or mine: the Repositories of the caller''s Projects; the measures are the team''s), ?application=, ?environment=, ?days=, ?from=, ?to= (default 30 days), ?branch=, ?bucket= (hour, day, week or month), ?format=csv for the series as a spreadsheet file. Counts only Repositories the caller may read; a Repository they may not read is 404.'
             operationId: get_api_v1_insights
             responses:
                 "200":
@@ -5381,7 +5404,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: 'The Insights numbers over a period: ?flight= or ?squadron= (neither: every Repository the caller may read), ?from=, ?to= (default 30 days), ?branch=, ?bucket= (hour, day, week or month), ?format=csv for the series as a spreadsheet file.'
+            summary: 'The Insights numbers over a period: ?project= (a Repository) or ?unit= (a Project) (neither: every Repository the caller may read), ?view= (team or mine: the Repositories of the caller''s Projects; the measures are the team''s), ?application=, ?environment=, ?days=, ?from=, ?to= (default 30 days), ?branch=, ?bucket= (hour, day, week or month), ?format=csv for the series as a spreadsheet file.'
             tags:
                 - insights
             x-launchway-access: signed-in
@@ -6297,7 +6320,7 @@ paths:
             x-launchway-access: signed-in
             x-launchway-audit: prefs.dashboard.reset
         get:
-            description: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator). ?scope= and ?id= read, save (PUT) or reset (DELETE) the layout at a narrower level, such as ?scope=project&id=web.'
+            description: 'The caller''s Home dashboard: layout (their own, or the default of the role), the role''s default, and whether it is customized; ?role= picks the role (developer, team-lead, approver or administrator). ?level= and ?id= read, save (PUT) or reset (DELETE) the layout at a narrower level, such as ?level=project&id=web. The layout also holds the page''s viewing (mine, team, all; default team) and period (7, 30 or 90 days).'
             operationId: get_api_v1_me_dashboard
             responses:
                 "200":
@@ -6319,7 +6342,7 @@ paths:
                 - me
             x-launchway-access: signed-in
         put:
-            description: Saves the caller's own arrangement, {"widgets":[{"id","size","scope"}]}; known widgets only, each once, at most 24, with a size and scope the widget supports.
+            description: Saves the caller's own arrangement, {"widgets":[{"id","size"}],"viewing","period"}; known widgets only, each once, at most 24, with a size the widget supports. A body with no widgets keeps the arrangement and changes only the viewing or the period.
             operationId: put_api_v1_me_dashboard
             parameters:
                 - $ref: '#/components/parameters/Csrf'
@@ -6338,7 +6361,7 @@ paths:
                     $ref: '#/components/responses/Error'
                 "503":
                     $ref: '#/components/responses/Error'
-            summary: Saves the caller's own arrangement, {"widgets":[{"id","size","scope"}]}; known widgets only, each once, at most 24, with a size and scope the widget supports.
+            summary: Saves the caller's own arrangement, {"widgets":[{"id","size"}],"viewing","period"}; known widgets only, each once, at most 24, with a size the widget supports.
             tags:
                 - me
             x-launchway-access: signed-in
@@ -18366,6 +18389,29 @@ paths:
                 - runners
             x-launchway-access: signed-in
             x-launchway-audit: runner.rotate
+    /api/v1/runners/summary:
+        get:
+            description: How many Flights wait for a Runner (narrowed by the dashboard's viewing, see GET /api/v1/findings/summary) and how many Runners answer of all (may_see_runners says whether the caller may be told).
+            operationId: get_api_v1_runners_summary
+            responses:
+                "200":
+                    description: Success. The body is described in the HTTP API reference (docs/reference/http-api.md).
+                "400":
+                    $ref: '#/components/responses/Error'
+                "401":
+                    $ref: '#/components/responses/Error'
+                "403":
+                    $ref: '#/components/responses/Error'
+                "429":
+                    $ref: '#/components/responses/Error'
+                "500":
+                    $ref: '#/components/responses/Error'
+                "503":
+                    $ref: '#/components/responses/Error'
+            summary: How many Flights wait for a Runner (narrowed by the dashboard's viewing, see GET /api/v1/findings/summary) and how many Runners answer of all (may_see_runners says whether the caller may be told).
+            tags:
+                - runners
+            x-launchway-access: signed-in
     /api/v1/runs:
         get:
             description: Runs of the Repositories the caller may see, newest first.

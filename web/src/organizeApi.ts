@@ -13,12 +13,16 @@ export interface Retry { project: string; branch?: string; pull_request?: number
 export interface HomeRunning {
   id: string; project: string; number: number; branch?: string; pull_request?: number; status: string; step?: string; started_at: number; created_at: number;
   actor: string; message?: string; mine: boolean; unit?: string; retry_of?: number; waiting?: boolean;
+  /** How far along, in percent: finished or skipped steps of all. */
+  progress: number;
 }
 export interface HomeProject { name: string; favorite: boolean; last?: string; last_id?: string; last_number?: number; last_at?: number; running: number; needs: number; history: string[] }
 export interface HomeCategory { id: string; kind: "unit" | "none"; label: string; projects: HomeProject[]; needs: number; running: number; failing: number }
 export interface HomeRecent { id: string; project: string; number: number; branch?: string; status: string; finished_at: number }
+/** What needs a look that is not a Flight: an application that is unhealthy or differs from Git, a Runner that does not answer. */
+export interface SetupRow { key: string; tone: "bad" | "warn"; title: string; detail: string; href: string; button: string }
 export interface HomeAnswer {
-  view: "mine" | "all"; at: number; needs: AttentionItem[]; dismissed: AttentionItem[]; running: HomeRunning[]; categories: HomeCategory[];
+  view: "mine" | "team" | "all"; setup: SetupRow[]; at: number; needs: AttentionItem[]; dismissed: AttentionItem[]; running: HomeRunning[]; categories: HomeCategory[];
   favorites: HomeProject[]; recent: HomeRecent[]; counts: Record<string, number>; layout: LayoutAnswer;
 }
 export interface FolderView { id: string; scope: string; area: string; parent: string; name: string; description: string; position: number; path: string; count: number; may_arrange: boolean }
@@ -40,7 +44,7 @@ export const organizeApi = {
   note: (e: Partial<TrailEntry>) => call<void>("PUT", "/api/v1/activity", e),
   clearTrail: () => call<unknown>("DELETE", "/api/v1/activity"),
   pauseTrail: (paused: boolean) => call<unknown>("PUT", "/api/v1/activity/pause", { paused }),
-  home: (view: "mine" | "all", background = false) => call<HomeAnswer>("GET", `/api/v1/home?view=${view}`, undefined, { background }),
+  home: (query: string, background = false) => call<HomeAnswer>("GET", `/api/v1/home?${query}`, undefined, { background }),
   attention: (background = false) => call<{ needs: AttentionItem[]; dismissed: AttentionItem[]; retrying: Retry[]; count: number }>("GET", "/api/v1/attention", undefined, { background }),
   dismiss: (key: string, snoozeHours = 0) => call<unknown>("POST", "/api/v1/attention/dismiss", { key, snooze_hours: snoozeHours }),
   restore: (key: string) => call<unknown>("POST", "/api/v1/attention/restore", { key }),

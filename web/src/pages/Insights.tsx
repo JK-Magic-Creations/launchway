@@ -108,7 +108,7 @@ function Filters({ ask, set, csv }: { ask: InsightsAsk; set: (a: InsightsAsk) =>
 }
 
 /** One Insights page. scope says what it counts; the server limits it to what the person may read. */
-export function InsightsView({ base, head }: { base: Pick<InsightsAsk, "flight" | "squadron">; head: React.ReactNode }) {
+export function InsightsView({ base, head }: { base: Pick<InsightsAsk, "project" | "unit">; head: React.ReactNode }) {
   const [ask, setAsk] = useState<InsightsAsk>({ ...base, days: 30 });
   const fn = useCallback((b: boolean) => insightsApi.get(ask, b), [ask]);
   const data = useLoad<InsightsAnswer>(fn, 120000);
@@ -126,13 +126,13 @@ export function InsightsView({ base, head }: { base: Pick<InsightsAsk, "flight" 
 /** A Flight's Insights. */
 export function FlightInsightsPage({ name }: { name: string }) {
   useCrumbLabel("Insights");
-  return <div className="page page-wide"><InsightsView base={{ flight: name }} head={<ProjectHead name={name} on="insights" title={<>Insights of {name}</>} sentence="How its {runs}, steps, tests and deliveries are going, from what Launchway already records." />} /></div>;
+  return <div className="page page-wide"><InsightsView base={{ project: name }} head={<ProjectHead name={name} on="insights" title={<>Insights of {name}</>} sentence="How its {runs}, steps, tests and deliveries are going, from what Launchway already records." />} /></div>;
 }
 
 /** A Squadron's Insights: its Flights you may read. */
 export function SquadronInsightsPage({ name }: { name: string }) {
   useCrumbLabel("Insights");
-  return <div className="page page-wide"><InsightsView base={{ squadron: name }} head={<PageHead eyebrow={terms().say("{Units}")} title={<>Insights of {name}</>} sentence={terms().say("How the {projects} in it are doing together. Only the {projects} you may read are counted.")} />} /></div>;
+  return <div className="page page-wide"><InsightsView base={{ unit: name }} head={<PageHead eyebrow={terms().say("{Units}")} title={<>Insights of {name}</>} sentence={terms().say("How the {projects} in it are doing together. Only the {projects} you may read are counted.")} />} /></div>;
 }
 
 /** The installation's Insights: every Flight you may read. */

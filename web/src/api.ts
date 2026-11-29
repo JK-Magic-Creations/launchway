@@ -803,8 +803,8 @@ export interface Approval {
   branch: string;
   tag?: string;
   pull_request?: number;
-  waiting_since: number;
-  deadline: number;
+  waiting_since: number; deadline: number;
+  may_approve?: boolean; may_reject?: boolean; approve_why?: string; reject_why?: string; waits_on_me?: boolean; // from the server, for the person asking
 }
 
 // online: seen within the last two minutes. Runners not seen for a day are no longer listed.
@@ -961,7 +961,7 @@ export const api = {
     call<{ ok: boolean }>("POST", `/api/v1/runs/${id}/steps/${encodeURIComponent(step)}/approve`, { comment }),
   reject: (id: string, step: string, comment: string) =>
     call<{ ok: boolean }>("POST", `/api/v1/runs/${id}/steps/${encodeURIComponent(step)}/reject`, { comment }),
-  approvals: (background = false) => call<Approval[]>("GET", "/api/v1/approvals", undefined, { background }),
+  approvals: (query = "", background = false) => call<Approval[]>("GET", `/api/v1/approvals${query ? "?" + query : ""}`, undefined, { background }),
   projects: (background = false) => call<Project[]>("GET", "/api/v1/projects", undefined, { background }),
   project: (name: string) => call<Project>("GET", `/api/v1/projects/${encodeURIComponent(name)}`),
   refs: (name: string) => call<Ref[]>("GET", `/api/v1/projects/${name}/refs`),

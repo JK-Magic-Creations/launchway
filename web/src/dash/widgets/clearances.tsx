@@ -1,13 +1,13 @@
 import { api, type Approval } from "../../api";
-import { v2bApi, type ApprovalSettings } from "../../api/v2b";
 import { duration } from "../../format";
 import { launchApi } from "../../api/launch";
 import { terms } from "../../terms";
 import { defineWidget, type Action, type RowView } from "../contract";
-import { shared } from "../api";
-import { evidenceOf, tapsFor } from "../legacy";
+import { read, shared } from "../api";
 
-interface Data { approvals: Approval[]; settings: ApprovalSettings | null; evidence: Record<string, string[]> }
+import { evidenceOf } from "../evidence";
+
+interface Data { approvals: Approval[]; evidence: Record<string, string[]> }
 
 const key = (a: Approval) => a.run_id + "/" + a.step_id;
 
@@ -37,34 +37,36 @@ export default defineWidget<Data>({
   question: "What {clearances} wait for a decision?",
   sizes: ["m", "s", "l"],
   levels: ["home"],
+  // What "waits on me" means is the server's: the Clearances the person may approve (see MayDecide); the rows say why Clear is off.
+  controls: { viewing: true, filters: ["repository"] },
   live: ["clearance", "run"],
   every: 15000,
-  load: async (_ctx, o) => {
+  load: async (ctx, o) => {
     const bg = o.background;
     // The extras (the installation's rules, what each Flight already proves) are nice to have: without them the rows still say what they are.
-    const [approvals, settings, runs, lines] = await Promise.all([
-      shared("approvals", () => api.approvals(bg), bg),
-      shared("approval-settings", () => v2bApi.approvalSettings(), bg).catch(() => null),
+    const [approvals, runs, lines] = await Promise.all([
+      read<Approval[]>("/api/v1/approvals", ctx, bg),
       shared("runs:50", () => api.runs({ limit: 50 }, bg), bg).catch(() => []),
       shared("lines:30", () => launchApi.lines(30, bg), bg).catch(() => []),
     ]);
     const byRun = new Map(runs.map((r) => [r.id, r]));
     const now = new Map(lines.map((l) => [l.run, l.now]));
     return {
-      approvals, settings,
+      approvals,
       evidence: Object.fromEntries(approvals.map((a) => [key(a), [...evidenceOf(byRun.get(a.run_id)), ...(now.get(a.run_id) ? [now.get(a.run_id)!] : [])]])),
     };
   },
   show: {
     kind: "list",
     rows: (d, ctx) => d.approvals.map((a): RowView => {
-      const taps = tapsFor(a, ctx.viewer, d.settings, ctx.now);
+      // Why Clear or Hold is off is the server's answer for this person (the decision's own checks), never worked out here.
+      const quorum = (a.approvals_needed ?? 1) > 1 ? `${(a.approvals ?? []).length} of ${a.approvals_needed} approved` : "";
       return {
         key: key(a), status: "wait", title: `${a.project} #${a.run_number}`, href: `/runs/${a.run_id}`,
         detail: [a.message || a.commit_subject, a.started_by && `by ${a.started_by}`, a.deadline > ctx.now && `expires in ${duration(a.deadline - ctx.now)}`].filter(Boolean).join(" · "),
-        note: [taps.quorum, ...(d.evidence[key(a)] ?? [])].filter(Boolean).join(" · ") || undefined,
-        primary: answer(a, true, taps.clear),
-        more: [answer(a, false, taps.hold)],
+        note: [quorum, ...(d.evidence[key(a)] ?? [])].filter(Boolean).join(" · ") || undefined,
+        primary: answer(a, true, a.approve_why ?? ""),
+        more: [answer(a, false, a.reject_why ?? "")],
       };
     }),
   },

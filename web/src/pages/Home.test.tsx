@@ -2,21 +2,22 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Catalog, DashboardLayout } from "../api/dashboard";
-import { scan } from "../test/axe";
 import { me } from "../test/fixtures";
 import { homeFixture } from "../test/mockApi";
 import { Home } from "./Home";
 import { forget as forgetHome } from "../dash/api";
+import { scan } from "../test/axe";
 import { registry } from "../dash/registry";
 import { defineWidget } from "../dash/contract";
 
 // The page draws a widget from the registry alone: the server's list names the roles, the limit and the custom widgets.
 const CATALOG: Catalog = { max_widgets: 24, roles: [{ id: "approver", title: "Approver" }, { id: "developer", title: "Developer" }], widgets: [] };
-const DEFAULT: DashboardLayout = { widgets: [{ id: "needs", size: "m", scope: "mine" }, { id: "clearances", size: "s" }, { id: "finished", size: "m", scope: "mine" }] };
+const DEFAULT: DashboardLayout = { widgets: [{ id: "needs", size: "m" }, { id: "clearances", size: "s" }, { id: "finished", size: "m" }] };
 
 let mine: { layout: DashboardLayout; customized: boolean };
 let calls: { method: string; path: string; body?: unknown }[] = [];
 beforeEach(() => {
+  forgetHome(); // the widgets share reads made a moment ago; each test asks afresh
   calls = [];
   mine = { layout: DEFAULT, customized: false };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -26,18 +27,20 @@ beforeEach(() => {
     const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
     if (path.startsWith("/api/v1/dashboard/widgets")) return json(CATALOG);
     if (path.startsWith("/api/v1/me/dashboard")) {
-      if (method === "PUT") mine = { layout: body, customized: true };
+      // A body with no widgets only keeps the page's viewing or period; the arrangement stays as it was.
+      if (method === "PUT") mine = body.widgets ? { layout: { ...body }, customized: true } : { layout: { ...mine.layout, ...body }, customized: mine.customized };
       if (method === "DELETE") mine = { layout: DEFAULT, customized: false };
       return json({ role: "developer", default: DEFAULT, ...mine });
     }
     if (path.startsWith("/api/v1/home")) return json(homeFixture());
+    if (path.startsWith("/api/v1/units")) return json({ squadrons: [{ name: "shop", display_name: "Shop", flights: 2, needs: 1, failing: 1, running: 1 }], unfiled: [] });
     if (path.startsWith("/api/v1/launch-lines")) return json([]);
     if (path.startsWith("/api/v1/pulls/inbox")) return json({ items: [] });
     if (path.startsWith("/api/v1/approvals") || path.startsWith("/api/v1/projects") || path.startsWith("/api/v1/runs?") || path.startsWith("/api/v1/runners") || path.startsWith("/api/v1/environments")) return json([]);
     return json({});
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); forgetHome(); });
 
 const titles = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.replace(/\d+$/, "").trim());
 const saved = () => calls.filter((c) => c.method === "PUT" && c.path.startsWith("/api/v1/me/dashboard"));
@@ -51,14 +54,63 @@ describe("Home as a grid of widgets", () => {
     expect(screen.queryByRole("button", { name: /Add a (Flight|Squadron)/ })).toBeNull();
   });
 
-  it("shows what needs the person, and the scope switch changes the list asked for", async () => {
+  it("has one page-level choice of whose things Home shows, which every widget follows and which is kept for the person", async () => {
     const user = userEvent.setup();
     render(<Home me={me({ admin: false })} />);
     const needs = (await screen.findByRole("heading", { level: 2, name: /Needs you/ })).closest("section") as HTMLElement;
     expect(await within(needs).findByText(/#7 of shop-api failed on main/)).toBeInTheDocument();
-    await user.selectOptions(within(needs).getByRole("combobox", { name: /What Needs you shows/ }), "all");
-    await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/home?view=all")).toBe(true));
-    await waitFor(() => expect(saved().at(-1)?.body).toMatchObject({ widgets: [{ id: "needs", scope: "all" }, { id: "clearances" }, { id: "finished" }] }));
+    // No card has a choice of its own any more; the page has one, in the title row, and it starts at My Projects.
+    expect(screen.queryByRole("combobox", { name: /What .* shows/ })).toBeNull();
+    const group = screen.getByRole("group", { name: "Whose things Home shows" });
+    expect(within(group).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Mine", "false"], ["My Projects", "true"], ["Everything I can see", "false"]]);
+    expect(calls.some((c) => c.path.startsWith("/api/v1/home?view=team"))).toBe(true);
+    await user.click(within(group).getByRole("button", { name: "Everything I can see" }));
+    await waitFor(() => expect(calls.some((c) => c.path.startsWith("/api/v1/home?view=all"))).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.path.startsWith("/api/v1/approvals?view=all"))).toBe(true)); // the Clearances card follows it too
+    await waitFor(() => expect(saved().at(-1)?.body).toEqual({ viewing: "all" })); // only the choice: the arrangement is not touched
+    expect(within(group).getByRole("button", { name: "Everything I can see" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("has no accessibility violations with the page's choice, the period and the notice for a person in no Project", async () => {
+    mine = { layout: { widgets: [{ id: "needs", size: "m" }, { id: "metrics", size: "l" }], viewing: "mine", period: 30 }, customized: true };
+    const { container } = render(<Home me={me({ admin: false })} />);
+    await screen.findByRole("group", { name: "Whose things Home shows" });
+    await screen.findByText(/#7 of shop-api failed on main/);
+    expect(await scan(container)).toEqual([]);
+  });
+
+  it("keeps the period for the page, and draws its control only when a widget uses it", async () => {
+    const user = userEvent.setup();
+    expect(DEFAULT.widgets.some((w) => w.id === "metrics")).toBe(false);
+    const { unmount } = render(<Home me={me({ admin: false })} />);
+    await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+    expect(screen.queryByRole("combobox", { name: "Period" })).toBeNull();
+    unmount();
+    mine = { layout: { widgets: [{ id: "needs", size: "m" }, { id: "metrics", size: "l" }], viewing: "mine", period: 7 }, customized: true };
+    render(<Home me={me({ admin: false })} />);
+    const period = await screen.findByRole("combobox", { name: "Period" });
+    expect(period).toHaveValue("7");
+    expect(screen.getByRole("button", { name: "Mine" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("Your Projects")).toBeInTheDocument(); // the delivery measures are the team's: the header says so under Mine
+    await user.selectOptions(period, "90");
+    await waitFor(() => expect(saved().at(-1)?.body).toEqual({ period: 90 }));
+  });
+
+  it("tells a person in no Project so, and offers Everything I can see", async () => {
+    const user = userEvent.setup();
+    const fixture = homeFixture();
+    fixture.counts.projects = 0;
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.startsWith("/api/v1/home?view=team")) return new Response(JSON.stringify(fixture), { status: 200, headers: { "Content-Type": "application/json" } });
+      return base(input, init);
+    }));
+    render(<Home me={me({ admin: false })} />);
+    expect(await screen.findByText(/You are not in a Project yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show everything I can see" }));
+    await waitFor(() => expect(screen.queryByText(/You are not in a Project yet/)).toBeNull());
+    expect(screen.getByRole("button", { name: "Everything I can see" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("customizes: resize, move with the keyboard, remove, add from the catalog, and reset", async () => {
@@ -149,7 +201,7 @@ describe("Home as a grid of widgets", () => {
     expect(within(row).queryByRole("menu")).toBeNull();
     expect(more).toHaveFocus();
     // The sentence counts what the card counts, and the Clearance that waits on the person apart; it says nothing of changes on their way.
-    expect(await screen.findByText("1 thing needs you · 1 Clearance waits on you")).toBeInTheDocument();
+    expect(await screen.findByText("1 thing needs you")).toBeInTheDocument();
     expect(screen.queryByText(/on their way|on its way/)).toBeNull();
   });
 
@@ -181,7 +233,7 @@ describe("Home as a grid of widgets", () => {
 
   it("says each status in the words of the rest of the UI, and each count in the right number", async () => {
     forgetHome();
-    mine = { layout: { widgets: [{ id: "finished", size: "m", scope: "all" }, { id: "projects", size: "m", scope: "all" }] }, customized: true };
+    mine = { layout: { widgets: [{ id: "finished", size: "m" }, { id: "projects", size: "m" }] }, customized: true };
     render(<Home me={me({ admin: true, runners: true })} />);
     const finishedCard = (await screen.findByRole("heading", { level: 2, name: /Finished Flights/ })).closest("section") as HTMLElement;
     expect(await within(finishedCard).findByText(/^succeeded on main/)).toBeInTheDocument();
@@ -247,7 +299,7 @@ describe("a widget that is only in the registry", () => {
     });
     registry.set("sample", sample);
     try {
-      mine = { layout: { widgets: [{ id: "sample", size: "m" }, { id: "needs", size: "m", scope: "mine" }] }, customized: true };
+      mine = { layout: { widgets: [{ id: "sample", size: "m" }, { id: "needs", size: "m" }] }, customized: true };
       render(<Home me={me({ admin: false })} />);
       const card = (await screen.findByRole("heading", { level: 2, name: /Flights to sample/ })).closest("section") as HTMLElement;
       expect(await within(card).findByText("Flight one")).toBeInTheDocument();
@@ -262,7 +314,7 @@ describe("a widget that is only in the registry", () => {
 
   it("says a widget it does not know is not in this version while arranging, so it can be removed, and skips it otherwise", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    mine = { layout: { widgets: [{ id: "needs", size: "m", scope: "mine" }, { id: "ghost", size: "s" }] }, customized: true };
+    mine = { layout: { widgets: [{ id: "needs", size: "m" }, { id: "ghost", size: "s" }] }, customized: true };
     render(<Home me={me({ admin: false })} />);
     await screen.findByRole("heading", { level: 2, name: /Needs you/ });
     expect(screen.queryByText(/not in this version/)).toBeNull();
@@ -275,7 +327,7 @@ describe("a widget that is only in the registry", () => {
   });
 
   it("leaves out a widget the person may not have (Finish setting up, Queue and Runners), and while arranging says it is not available so it can be removed", async () => {
-    mine = { layout: { widgets: [{ id: "needs", size: "m", scope: "mine" }, { id: "setup", size: "s" }, { id: "queue", size: "s" }] }, customized: true };
+    mine = { layout: { widgets: [{ id: "needs", size: "m" }, { id: "setup", size: "s" }, { id: "queue", size: "s" }] }, customized: true };
     render(<Home me={me({ admin: false, runners: false })} />);
     await screen.findByRole("heading", { level: 2, name: /Needs you/ });
     expect(titles()).toEqual(["Needs you"]);

@@ -2,10 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { homeFixture } from "../test/mockApi";
-import { me, run, runner } from "../test/fixtures";
+import { me } from "../test/fixtures";
 import type { HomeAnswer } from "../organizeApi";
-import type { Installation } from "../guided/facts";
-import { NO_FACTS } from "../nav/model";
 import type { AnyWidget, Context } from "./contract";
 import { forget } from "./api";
 import { Shell } from "./Shell";
@@ -39,14 +37,13 @@ afterEach(() => { vi.unstubAllGlobals(); forget(); });
 
 const draw = (def: AnyWidget, ctx: Context = ctxFor(), size: "s" | "m" | "l" = "l", settings: Record<string, unknown> = {}) =>
   render(<><section aria-labelledby={"w-" + def.id}><Shell def={def} id={def.id} size={size} ctx={ctx} settings={settings} /></section><Toasts /></>);
-const facts = (over: Partial<Installation> = {}) => ({ installation: { loaded: true, projects: [], runs: [], runners: [], environments: [], libraries: [], applications: [], approvals: [], facts: NO_FACTS, reload: () => undefined, ...over }, lines: [] as never[] });
 const failed = (over: Record<string, unknown> = {}) => ({ ...answer.needs[0], run_id: "run_7", run_number: 7, ...over });
 
 describe("Needs you", () => {
   it("lists what needs the person, with the count in the header and the answer asked for the viewing", async () => {
     draw(needs, ctxFor({ viewing: "mine" }));
     expect(await screen.findByText(/#7 of shop-api failed on main/)).toBeInTheDocument();
-    expect(calls.some((c) => c.path === "/api/v1/home?view=mine")).toBe(true);
+    expect(calls.some((c) => c.path.startsWith("/api/v1/home?view=mine"))).toBe(true);
     expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveTextContent("Needs you 1");
     expect(screen.getByRole("link", { name: "View all: Needs you" })).toHaveAttribute("href", "/activity?attention=needs");
   });
@@ -120,32 +117,24 @@ describe("Needs you", () => {
     await waitFor(() => expect(calls.some((c) => c.path === "/api/v1/attention/restore" && JSON.stringify(c.body) === JSON.stringify({ key: "failed:run_7" }))).toBe(true));
   });
 
-  it("adds what only the browser can see (a Runner that does not answer) to the list and the count", async () => {
+  it("lists the rows the server says need a look beyond a Flight (a Runner that does not answer), and counts them", async () => {
     answer.needs = [];
-    const local = facts({ runners: [runner({ id: "r9", name: "build-9", online: false })] });
-    draw(needs, ctxFor({ local, viewer: me({ admin: true, runners: true }) }));
+    answer.setup = [{ key: "runner:r9", tone: "warn", title: "build-9 is not answering", detail: "Steps sent to it will wait.", href: "/settings/runners", button: "Open Runners" }];
+    draw(needs, ctxFor({ viewer: me({ admin: true, runners: true }) }));
     expect(await screen.findByText("build-9 is not answering")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toHaveTextContent("Needs you 1");
-    expect(screen.getByRole("link", { name: /^Open runners/ })).toHaveAttribute("href", "/settings/runners");
+    expect(screen.getByRole("link", { name: /^Open Runners/ })).toHaveAttribute("href", "/settings/runners");
   });
 
-  it("hides those under Mine for a person who is not an administrator", async () => {
-    answer.needs = [];
-    const local = facts({ runners: [runner({ online: false })] });
-    draw(needs, ctxFor({ local, viewing: "mine", viewer: me({ admin: false, runners: true }) }));
-    expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
-  });
-
-  it("narrows to the Repository of the context, and to the person's Projects under My Projects", async () => {
+  it("asks the server for the page's viewing and the Repository of its settings, and shows what comes back without filtering it again", async () => {
     answer.needs = [failed(), failed({ key: "failed:b", project: "shop-web", title: "Flight #3 of shop-web failed", branch: "dev" })];
-    const { unmount } = draw(needs, ctxFor({ repository: "shop-web" }));
+    draw(needs, ctxFor({ viewing: "team", repository: "shop-web", viewer: me({ admin: false, roles: {} }) }));
+    // Both rows are shown: the server narrows, the browser does not (it would hide both for a person with no role here).
     expect(await screen.findByText("Flight #3 of shop-web failed")).toBeInTheDocument();
-    expect(screen.queryByText(/shop-api failed/)).toBeNull();
-    unmount();
-    forget();
-    draw(needs, ctxFor({ viewing: "team", viewer: me({ admin: false, roles: { "shop-api": "viewer" } }) }));
-    expect(await screen.findByText(/shop-api failed/)).toBeInTheDocument();
-    expect(screen.queryByText(/shop-web failed/)).toBeNull();
+    expect(screen.getByText(/shop-api failed/)).toBeInTheDocument();
+    const q = new URL(calls.find((c) => c.path.startsWith("/api/v1/home"))!.path, "http://x").searchParams;
+    expect(q.get("view")).toBe("team");
+    expect(q.get("project")).toBe("shop-web");
   });
 
   it("is the count when the person chose to see it so", async () => {
@@ -158,12 +147,10 @@ describe("Flights in the air", () => {
   it("lists them with how long they have run, what they wait for, and how far along they are", async () => {
     answer.running = [
       { ...answer.running[0], started_at: 40_000 },
-      { id: "run_9", project: "shop-api", number: 9, status: "queued", started_at: 0, created_at: 90_000, actor: "ana", mine: false },
-      { id: "run_10", project: "shop-api", number: 10, status: "running", waiting: true, started_at: 90_000, created_at: 90_000, actor: "ana", mine: false },
+      { id: "run_9", project: "shop-api", number: 9, status: "queued", started_at: 0, created_at: 90_000, actor: "ana", mine: false, progress: 0 },
+      { id: "run_10", project: "shop-api", number: 10, status: "running", waiting: true, started_at: 90_000, created_at: 90_000, actor: "ana", mine: false, progress: 50 },
     ];
-    const steps = (done: number) => Array.from({ length: 4 }, (_, i) => ({ id: "s" + i, status: i < done ? "succeeded" : "queued" })) as never;
-    const local = facts({ runs: [run({ id: "run_2", project: "shop-web", number: 118, steps: steps(1) })] });
-    draw(running, ctxFor({ local }));
+    draw(running, ctxFor());
     const first = (await screen.findByRole("link", { name: "shop-web #118" })).closest("li") as HTMLElement;
     expect(within(first).getByText("step test · 1m 0s")).toBeInTheDocument();
     expect(within(first).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
@@ -194,12 +181,12 @@ describe("Flights in the air", () => {
     expect(screen.queryByRole("button", { name: /^More for / })).toBeNull();
   });
 
-  it("follows the viewing and the filters of its item", async () => {
-    answer.running = [{ ...answer.running[0] }, { ...answer.running[0], id: "run_5", project: "shop-api", number: 5, branch: "dev" }];
+  it("asks for the viewing and the filters of its item, and draws what the server answers", async () => {
+    answer.running = [{ ...answer.running[0], id: "run_5", project: "shop-api", number: 5, branch: "dev" }];
     draw(running, ctxFor({ viewing: "mine", branch: "dev" }), "m");
     expect(await screen.findByRole("link", { name: "shop-api #5" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "shop-web #118" })).toBeNull();
-    expect(calls.some((c) => c.path === "/api/v1/home?view=mine")).toBe(true);
+    const q = new URL(calls.find((c) => c.path.startsWith("/api/v1/home"))!.path, "http://x").searchParams;
+    expect([q.get("view"), q.get("branch")]).toEqual(["mine", "dev"]);
   });
 });
 
@@ -229,7 +216,7 @@ describe("Delivery metrics", () => {
   it("narrows to the Repository of its settings", async () => {
     draw(metrics, ctxFor({ repository: "shop-api" }));
     await screen.findByText("Lead time for changes");
-    expect(calls.find((c) => c.path.startsWith("/api/v1/insights"))!.path).toContain("flight=shop-api");
+    expect(calls.find((c) => c.path.startsWith("/api/v1/insights"))!.path).toContain("project=shop-api");
   });
 
   it("says each measure is missing when there is nothing to measure, and says it could not be loaded when it could not", async () => {

@@ -12,7 +12,7 @@
     "internal/engine/artifactlife.go": 14,
     "internal/engine/artifactqueries.go": 3,
     "internal/engine/artifacts.go": 28,
-    "internal/engine/attention_facts.go": 4,
+    "internal/engine/attention_facts.go": 3,
     "internal/engine/blobstores.go": 14,
     "internal/engine/cac.go": 6,
     "internal/engine/cache.go": 1,

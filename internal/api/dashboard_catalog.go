@@ -30,7 +30,7 @@ var (
 )
 
 // parseCatalog reads and checks the embedded catalog: every field is known, every widget well formed. A widget with no
-// scopes or settings gets an empty list (the page reads a list, never null).
+// viewing choices or settings gets an empty list (the page reads a list, never null).
 func parseCatalog(b []byte) ([]WidgetDef, error) {
 	var file struct {
 		Widgets []WidgetDef `json:"widgets"`
@@ -50,8 +50,8 @@ func parseCatalog(b []byte) ([]WidgetDef, error) {
 			return nil, fmt.Errorf("widgets.json: the widget %q is there twice", d.ID)
 		}
 		seen[d.ID] = true
-		if d.Scopes == nil {
-			d.Scopes = []string{}
+		if d.Viewing == nil {
+			d.Viewing = []string{}
 		}
 		if d.Settings == nil {
 			d.Settings = map[string]any{"type": "object", "properties": map[string]any{}}
@@ -64,7 +64,7 @@ func parseCatalog(b []byte) ([]WidgetDef, error) {
 }
 
 func checkWidget(d *WidgetDef) error {
-	allScopes := []string{scopeMine, scopeProjects, scopeAll}
+	allViewings := []string{viewMine, viewTeam, viewAll}
 	switch {
 	case !widgetIDRe.MatchString(d.ID):
 		return fmt.Errorf("the id is a lower case word of at most 16 letters and digits")
@@ -74,8 +74,8 @@ func checkWidget(d *WidgetDef) error {
 		return fmt.Errorf("its sizes are some of s, m and l, the default first")
 	case len(d.Levels) == 0 || !subset(d.Levels, dashLevels):
 		return fmt.Errorf("it names the levels it is for, among %v", dashLevels)
-	case !subset(d.Scopes, allScopes):
-		return fmt.Errorf("its scopes are some of %v", allScopes)
+	case !subset(d.Viewing, allViewings):
+		return fmt.Errorf("its viewing is some of %v", allViewings)
 	case !subset(d.Views, catalogViews) || !subset(d.Filters, catalogFilters):
 		return fmt.Errorf("its views are some of %v and its filters some of %v", catalogViews, catalogFilters)
 	case !slices.Contains(catalogWho, d.Who):
