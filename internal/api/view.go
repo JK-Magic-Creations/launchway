@@ -142,10 +142,19 @@ func (s *Server) verifiedAddresses(id *identity) []string {
 		return nil
 	}
 	out := []string{e}
-	if l := strings.ToLower(e); l != e {
+	if l := strings.ToLower(e); l != e && isASCIIText(e) {
 		out = append(out, l)
 	}
 	return out
+}
+
+func isASCIIText(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // MadeBy is the one rule of "mine" for a Flight: the person started it, or its commit was written by an address of theirs.

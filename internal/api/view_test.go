@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
@@ -410,5 +411,58 @@ func TestRefusedParametersAreRefused(t *testing.T) {
 	out := put(`{"viewing":"mine","period":7}`)
 	if !strings.Contains(out, `"level":"project"`) || strings.Contains(out, `"scope"`) || !strings.Contains(out, `"id":"metrics"`) || !strings.Contains(out, `"viewing":"mine"`) || !strings.Contains(out, `"period":7`) {
 		t.Errorf("the level's answer: %s", out)
+	}
+}
+
+// Two tokens of ONE person, one wide and one limited to pay-*, called back to back: the limited one never gets the wide one's answer.
+func TestTwoTokensOfOnePersonDoNotShareAHomeAnswer(t *testing.T) {
+	e, run := viewEnv(t)
+	ada := e.signIn(t, "ada")
+	base := e.srv.URL
+	_, wide, r1 := ada.makeToken(base, `{"name":"wide","expires_in_days":30}`)
+	_, narrow, r2 := ada.makeToken(base, `{"name":"narrow","role":"viewer","projects":["pay-*"],"expires_in_days":30}`)
+	if r1.status != 201 || r2.status != 201 {
+		t.Fatalf("%d %d", r1.status, r2.status)
+	}
+	cli := newBrowser(t)
+	for i := 0; i < 2; i++ {
+		got := cli.get(base+"/api/v1/home?view=all", bearer(wide)...)
+		if !strings.Contains(string(got.body), run["dana-web"]) {
+			t.Fatalf("the wide token should see web's Flight: %s", got.body)
+		}
+		got = cli.get(base+"/api/v1/home?view=all", bearer(narrow)...)
+		if strings.Contains(string(got.body), run["dana-web"]) || strings.Contains(string(got.body), `"web"`) {
+			t.Fatalf("the limited token got the wide token's answer: %s", got.body)
+		}
+	}
+}
+
+// An address vouched for by two people names neither, however its letters are cased: a second user presenting another user's
+// address (in other case) does not get that user's commits as Mine, and the first does not lose or gain by it silently.
+func TestAnAddressTwoPeopleVouchForNamesNobody(t *testing.T) {
+	e, _ := viewEnv(t)
+	e.signIn(t, "otto") // otto@example.com, vouched for by the provider
+	otto := &identity{User: "otto", Profile: store.Profile{Email: "otto@example.com"}}
+	if got := e.api.verifiedAddresses(otto); len(got) == 0 {
+		t.Fatal("otto's own address should name him")
+	}
+	now := time.Now().UnixMilli()
+	if err := e.eng.SignIn("mallory", nil, engine.Profile{Email: "OTTO@example.com", Verified: true}, "mallory-session-hash", now, now+3600_000, now-1); err != nil {
+		t.Fatal(err)
+	}
+	mallory := &identity{User: "mallory", Profile: store.Profile{Email: "OTTO@example.com"}}
+	if got := e.api.verifiedAddresses(mallory); len(got) != 0 {
+		t.Errorf("mallory matches %v", got)
+	}
+	if got := e.api.verifiedAddresses(otto); len(got) != 0 {
+		t.Errorf("an address two people vouch for still names otto: %v", got)
+	}
+	f := rowFilter{User: "mallory", Names: e.api.verifiedAddresses(mallory)}
+	if f.MadeBy("someone", "otto@example.com") {
+		t.Error("otto's commit is mallory's")
+	}
+	// A non-ASCII address names nobody.
+	if got := e.api.verifiedAddresses(&identity{User: "zoe", Profile: store.Profile{Email: "ZÖE@example.com"}}); len(got) != 0 {
+		t.Errorf("a non-ASCII address matched: %v", got)
 	}
 }
