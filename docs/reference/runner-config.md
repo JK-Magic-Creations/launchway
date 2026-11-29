@@ -506,7 +506,7 @@ Kubernetes API with its own identity, and runs no other steps. Its token must be
 | `deploy.targets.<name>.argocd_namespace` | text | `argocd` | Where the Argo CD Applications are |
 | `deploy.targets.<name>.applications[].projects` | list of patterns | required | Repositories a rule allows |
 | `deploy.targets.<name>.applications[].names` | list of patterns | required | Applications they may launch. At least one rule is required |
-| `deploy.targets.<name>.applications[].environments` | list of patterns | none | Limit the rule to deploy and revert steps for these environments. A step for another environment, or one that names none, is refused by this rule; a rule without the key holds for every environment. It binds the actions that write; watching a deployment, rollout commands and looking into a delivery carry no environment and match the rule by project and name |
+| `deploy.targets.<name>.applications[].environments` | list of patterns | none | Limit the rule to Launch and revert steps for these environments. A step for another environment, or one that names none, is refused by this rule; a rule without the key holds for every environment. It binds the actions that write; watching a deployment, rollout commands and looking into a delivery carry no environment and match the rule by project and name |
 | `deploy.targets.<name>.rollout_namespaces` | list | none | Namespaces whose Argo Rollouts rollouts deploy steps may watch |
 | `deploy.targets.<name>.config_namespaces` | list | none | Namespaces where the runner may write the ConfigMaps Launchway owns (application configuration) and roll the workloads that read them; none: it delivers no configuration. See [Configuration and feature toggles](../guide/configuration-and-toggles.md) |
 | `deploy.targets.<name>.refresh` | boolean | `true` | Ask Argo CD to look at the repository at once after a commit (the refresh annotation). Needs patch on the Application; without it, skipped with a note in the log |
@@ -528,7 +528,7 @@ Kubernetes API with its own identity, and runs no other steps. Its token must be
 | `deploy.repos.<name>.hosted` | boolean | `false` | The repository is hosted by Launchway and `url` is its address. Deploy steps then write with their own credential, which the server gives each deployment (the environment's `write_back`), and never with a stored one; `credentials`, if any, only read. A hosted repository needs the environment's `write_back`, and `write_back` needs `hosted: true` |
 | `deploy.repos.<name>.paths[].projects` | list of patterns | required | Repositories a rule allows |
 | `deploy.repos.<name>.paths[].files` | list of patterns | required | Files they may change; `**` matches any number of directories. At least one rule is required |
-| `deploy.repos.<name>.paths[].environments` | list of patterns | none | Limit the rule to deploy and revert steps for these environments, so that a step for a lower environment cannot name a production file. A step for another environment, or one that names none, may not change the files by this rule; a rule without the key holds for every environment |
+| `deploy.repos.<name>.paths[].environments` | list of patterns | none | Limit the rule to Launch and revert steps for these environments, so that a step for a lower environment cannot name a production file. A step for another environment, or one that names none, may not change the files by this rule; a rule without the key holds for every environment |
 | `deploy.repos.<name>.author.name` | text | `Launchway` | The commits' author |
 | `deploy.repos.<name>.author.email` | text | `launchway@localhost` | |
 
@@ -558,7 +558,7 @@ secrets:
 
 A rule names projects, not environments, so by default a step of a project for a lower
 environment may name a production file or application. Add `environments` to a rule to hold it
-to those environments. The environment is the one the step deploys to; a rule that lists
+to those environments. The environment is the one the step's Launch goes to; a rule that lists
 environments refuses a step for any other, and also a step that names none.
 
 <!-- validate-config runner -->
@@ -591,14 +591,14 @@ Things to know before relying on this:
 - Reverting is held to the same rule. Before a revert, rollback or pin restore the runner reads
   the files the commit it undoes changed, and refuses when the step's project may not change
   one of them for the step's environment.
-- The environment is named by the pipeline. A step says which environment it deploys to, and
+- The environment is named by the pipeline. A step says which environment its Launch goes to, and
   whoever can change the pipeline file on a branch chooses it. This binding stops a step for
   one environment from writing another's files; it does not stop a step from naming the
   production environment. Pair it with rules the pipeline cannot change: the server's
   environment `projects`, this runner's `accept.environments`, and [policies](policy-rules.md)
   scoped to the production environment, which live in the server's configuration and not in the
   pipeline file: a `refs` rule (for example `branches: [main]`) and an `approvals: { min: 1 }`
-  rule, which fails a deploy unless an approval step by someone other than the person who started
+  rule, which fails a Launch unless an approval step by someone other than the person who started
   the Flight succeeded before it. An environment's `protected` setting only strengthens an
   approval step that exists, and a pipeline's author can delete that step, so do not rely on it
   alone.
