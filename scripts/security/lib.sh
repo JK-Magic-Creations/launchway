@@ -4,9 +4,11 @@
 # nothing is bundled into Launchway. See docs/security/how-launchway-is-scanned.md.
 # Licenses of the scanners are recorded in docs/security/how-launchway-is-scanned.md.
 # Nothing here may ask a person for a username, password or passphrase, or read or
-# write a developer's own Git configuration (see docs/development/quality-gates.md).
+# write a developer's own Git configuration (see docs/development/quality-gates.md). A
+# workspace owned by another user, as a Runner step finds it, stays usable: safe.directory
+# comes from the environment, so the home's own .gitconfig is not needed for it.
 unset SSH_ASKPASS
-export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 CONTAINER="${CONTAINER:-podman}"
 GITLEAKS_MODULE='github.com/zricethezav/gitleaks/v8@v8.30.1'  # the version GITLEAKS_IMAGE is, for GITLEAKS_RUNNER=go
 GITLEAKS_IMAGE='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
