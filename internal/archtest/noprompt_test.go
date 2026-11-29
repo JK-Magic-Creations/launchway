@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -283,5 +284,58 @@ func TestNoPromptTablesHaveNoStaleEntries(t *testing.T) {
 		if dirs[p] == nil {
 			t.Errorf("gitRunnerPackages entry %s does not exist; remove it", p)
 		}
+	}
+}
+
+// networkGit matches a shell line that starts a Git command that can reach a
+// server, or an ssh program.
+var networkGit = regexp.MustCompile(`(^|[;&|(\x60]|\$\(|&&|\s)(git(\s+-[-\w]+(\s+\S+)?)*\s+(clone|fetch|pull|push|ls-remote|submodule)|ssh|scp|sftp)\s`)
+
+// The same rule for the scripts a developer or a pipeline runs: one that can
+// reach a Git server or ssh sets GIT_ASKPASS (and unsets SSH_ASKPASS) before it
+// does. Scripts under examples/ and internal/starters/library/ are product
+// content that runs inside a customer's pipeline, not this repository's own.
+func TestShellScriptsThatReachGitNeverPrompt(t *testing.T) {
+	root := repoRoot(t)
+	var bad []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			switch {
+			case path != root && strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", d.Name() == "testdata",
+				rel == "examples", rel == "internal/starters/library", rel == "web":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".sh") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		src := string(b)
+		reaches := false
+		for _, line := range strings.Split(src, "\n") {
+			if l := strings.TrimSpace(line); !strings.HasPrefix(l, "#") && networkGit.MatchString(" "+l+" ") {
+				reaches = true
+			}
+		}
+		if reaches && !(strings.Contains(src, "GIT_ASKPASS") && strings.Contains(src, "SSH_ASKPASS")) {
+			bad = append(bad, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(bad)
+	for _, b := range bad {
+		t.Errorf("%s runs Git or ssh against a server but does not set GIT_ASKPASS and unset SSH_ASKPASS at the top", b)
 	}
 }

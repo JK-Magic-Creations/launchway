@@ -12,6 +12,9 @@
 #   previous chart's secrets        the new chart renders none of the Secrets the previous chart rendered, so the
 #                                   hook Job must keep them (checked in internal/bootstrap)
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 command -v helm >/dev/null 2>&1 || { echo "upgrade-fast: needs helm" >&2; exit 2; }

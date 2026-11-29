@@ -3,6 +3,9 @@
 # (see seed-organize.py) and leaves it running: the address and PID are printed. Stop it with `kill PID`.
 #   scripts/ui-fixtures/seed-organize.sh WORKDIR
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=${1:?usage: seed-organize.sh WORKDIR}
 bin=$root/bin/launchway

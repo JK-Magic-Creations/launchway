@@ -8,6 +8,9 @@
 # Usage: deploy/test/make-test-repo.sh OUTPUT_DIR
 # The repository is built inside a throwaway Alpine container, so the host needs only Podman.
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 
 if [ "${1:-}" != "--inside" ]; then
 	out=${1:?usage: make-test-repo.sh OUTPUT_DIR}

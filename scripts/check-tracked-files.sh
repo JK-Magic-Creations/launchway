@@ -2,6 +2,9 @@
 # Fails when a tracked file is over 5 MB, or a known build output is tracked. Build outputs belong in .gitignore: a
 # 111 MB binary once reached a commit and the code host refused the push.
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 cd "$(dirname "$0")/.."
 bad=0
 big=$(git ls-files -z | xargs -0 -r stat -c '%s %n' 2>/dev/null | awk '$1 > 5000000 {print}' || true)

@@ -24,6 +24,9 @@
 #   CONTAINER    podman (default) or docker, for WEB_BUILD=container
 #   ALLOW_DIRTY  1 to build from a tree with uncommitted changes
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 
 usage() { echo "usage: $0 VERSION OUTDIR [os/arch ...]" >&2; exit 2; }
 [ $# -ge 2 ] || usage

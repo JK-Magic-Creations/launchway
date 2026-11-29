@@ -15,6 +15,9 @@
 # binary from (default: one is built in dist/runner-chart-test). Namespaces: lw-rc-server,
 # lw-rc-runners, lw-rc-steps; deleted afterwards unless KEEP=1. Refuses any context not kind-*.
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 
 ctx=
 while [ $# -gt 0 ]; do

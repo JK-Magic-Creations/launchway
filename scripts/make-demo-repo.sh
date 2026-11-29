@@ -1,6 +1,9 @@
 #!/bin/sh
 # Creates a small Git repository with a pipeline that shows what Launchway does.
 set -e
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 dir=${1:-../launchway-demo}
 if [ -d "$dir/.git" ]; then
   echo "$dir already exists; leaving it alone."

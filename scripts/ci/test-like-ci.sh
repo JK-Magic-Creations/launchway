@@ -26,6 +26,9 @@
 # Skips, saying so, when neither podman nor docker is installed. Exit status is the step's.
 # CONTAINER=<tool> chooses the tool; TEST_LIKE_CI_MEMORY and TEST_LIKE_CI_CPUS override the pipeline file's values.
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 cd "$(dirname "$0")/../.."
 pipeline=.launchway/pipeline.yaml
 tool=${CONTAINER:-}

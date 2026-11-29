@@ -21,6 +21,9 @@
 #   KEEP        1 to leave the containers running afterwards
 # Needs podman and jq. Containers and the network are named lw-it-*.
 set -eu
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$root"
