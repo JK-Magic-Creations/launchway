@@ -632,8 +632,8 @@ func TestTargetIsValidatedBeforeAnythingRuns(t *testing.T) {
 		if res.OK || res.Error == nil || res.ExitCode() != dbadapter.ExitRefused {
 			t.Errorf("target %q: %+v", target, res)
 		}
-		if f.called("upgrade") != 0 {
-			t.Errorf("target %q: upgrade ran: %q", target, f.calls())
+		if got := f.calls(); len(got) != 1 || got[0] != "" { // calls is [""] when the file is missing: nothing ran at all
+			t.Errorf("target %q: alembic was run: %q", target, got)
 		}
 	}
 	// a well-formed id the files do not have: refused after the history is read, still before any upgrade
@@ -733,6 +733,7 @@ func TestStderrMemoryIsBounded(t *testing.T) {
 	f.put("upgrade.sh", `
 z=$(head -c 3000 /dev/zero | tr "\\0" z)
 yes "INFO  [alembic.runtime.migration] Running upgrade a -> b, $z" | head -n 12000 >&2
+yes "just a long log line that is not an upgrade" | head -n 20000 >&2
 echo 'noise that is not an upgrade line' >&2
 `)
 	f.r.StderrCap = 4096
