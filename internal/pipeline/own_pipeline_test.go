@@ -227,3 +227,49 @@ func TestOwnPipelineOnlyTheContractStepStartsTheDatabase(t *testing.T) {
 		}
 	}
 }
+
+// The Runner runs a service as a numeric non-root user with no capabilities, and only its home and /tmp volumes are
+// writable: the PostgreSQL image's default data directory and socket directory belong to root, and a server that keeps
+// them there stops at start (the first real run of the contract step). The settings that make it run, proved in podman
+// under the same constraints, are pinned here, together with a readiness that logs in with the configured role.
+func TestOwnPipelineDatabaseServiceRunsUnderTheRestrictedProfile(t *testing.T) {
+	p, _ := loadOwnPipeline(t)
+	var svc *Container
+	for _, c := range p.Containers {
+		if c.Name == "contract-postgres" {
+			svc = c
+		}
+	}
+	if svc == nil {
+		t.Fatal("no service contract-postgres")
+	}
+	if !strings.Contains(svc.Image, "@sha256:") {
+		t.Errorf("the service image %q is not pinned by digest", svc.Image)
+	}
+	// Scram only: the contract test relies on a wrong password being refused.
+	if args := svc.Env["POSTGRES_INITDB_ARGS"]; !strings.Contains(args, "--auth-host=scram-sha-256") || !strings.Contains(args, "--auth-local=scram-sha-256") {
+		t.Errorf("POSTGRES_INITDB_ARGS = %q: every connection must ask for a scram password", args)
+	}
+	// The data directory is on a volume a non-root user can write: /tmp or the home volume, never the image's own path.
+	data := svc.Env["PGDATA"]
+	if !strings.HasPrefix(data, "/tmp/") && !strings.HasPrefix(data, "/home/launchway/") {
+		t.Errorf("PGDATA = %q: it must be under /tmp or /home/launchway, the only places the restricted user can write (the image's /var/lib/postgresql is root's)", data)
+	}
+	// The socket directory is moved off /run/postgresql (root's), and the image's own setup client is pointed there.
+	cmd := strings.Join(svc.Command, " ")
+	if !strings.Contains(cmd, "unix_socket_directories=/tmp") || !strings.Contains(cmd, "docker-entrypoint.sh") {
+		t.Errorf("the service command %q must run the image's entrypoint with the socket directory under /tmp", cmd)
+	}
+	if svc.Env["PGSERVICE"] == "" || !strings.HasPrefix(svc.Env["PGSERVICEFILE"], "/tmp/") || !strings.Contains(cmd, svc.Env["PGSERVICEFILE"]) || !strings.Contains(cmd, "host=/tmp") {
+		t.Errorf("the image's setup client is not pointed at the socket in /tmp (PGSERVICE %q, PGSERVICEFILE %q, command %q)", svc.Env["PGSERVICE"], svc.Env["PGSERVICEFILE"], cmd)
+	}
+	// Ready means a login with the configured role over TCP, not an open port.
+	if svc.Ready == nil || svc.Ready.Run == "" || svc.Ready.TCP != 0 {
+		t.Fatalf("ready = %+v: use a run check that logs in (an open port is not a server that accepts logins)", svc.Ready)
+	}
+	for _, want := range []string{"psql", "-h 127.0.0.1", "-U launchway", "select 1"} {
+		if !strings.Contains(svc.Ready.Run, want) {
+			t.Errorf("the readiness check %q lacks %q", svc.Ready.Run, want)
+		}
+	}
+}
