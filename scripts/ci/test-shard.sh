@@ -14,6 +14,11 @@ cd "$(dirname "$0")/../.."
 name=${1:?usage: test-shard.sh NAME}
 spec=$(awk -v n="$name" '$1 == n { print $2 }' scripts/ci/test-shards.txt)
 [ -n "$spec" ] || { echo "test-shard: no shard named '$name' in scripts/ci/test-shards.txt" >&2; exit 2; }
+# The step is repeated by for_each, so the runner sets LAUNCHWAY_EACH_SHARD for it. The tests must not see it: the
+# starter scripts that internal/starters runs read every LAUNCHWAY_EACH_* variable to name their report and Python
+# environment directories (scripts/common.sh), and with one set they look for .venv-<shard> where the tests made
+# .venv. The old single test step had none. Nothing the tests run takes the shard from the environment.
+unset LAUNCHWAY_EACH_SHARD
 mkdir -p reports
 status=0
 MODE=plain TIMEOUT="${TIMEOUT:-28m}" sh scripts/ci/race-group.sh "$spec" -json > reports/go-test.json || status=$?
