@@ -48,3 +48,17 @@ func toolsVolumeSource() corev1.Volume {
 func toolsMount(readOnly bool) corev1.VolumeMount {
 	return corev1.VolumeMount{Name: toolsVolume, MountPath: ToolsMount, ReadOnly: readOnly}
 }
+
+// stepVolume is the volume of the step's own files in a pod (script, environment, outputs, and the tools).
+const stepVolume = "launchway"
+
+// serviceMounts are the mounts of a service container: those of the pod but the step's own volume.
+func serviceMounts(all []corev1.VolumeMount) []corev1.VolumeMount {
+	var out []corev1.VolumeMount
+	for _, m := range all {
+		if m.Name != stepVolume {
+			out = append(out, m)
+		}
+	}
+	return out
+}

@@ -298,3 +298,47 @@ func TestKubernetesToolsVolumeIsReadOnlyInTheStepAndAbsentFromServices(t *testin
 		}
 	}
 }
+
+func mountNames(c corev1.Container) map[string]corev1.VolumeMount {
+	m := map[string]corev1.VolumeMount{}
+	for _, v := range c.VolumeMounts {
+		m[v.Name] = v
+	}
+	return m
+}
+
+// What each container of a step pod mounts. The step's script and environment (which holds the secrets)
+// are on the "launchway" volume: only the step's container and the Station's workspace helper have it. A
+// service container (a third party's image, with a command of its own) has the workspace and its home and
+// temporary directories, as before, and nothing of the step's own.
+func TestOnlyTheStepAndTheHelperMountTheStepsOwnVolume(t *testing.T) {
+	for _, withTools := range []bool{false, true} {
+		k := testKube(t, KubernetesOptions{})
+		if withTools {
+			tools, _ := NewTools([]string{"launchway-db"}, toolsDir(t, okTool))
+			if err := k.SetTools(tools); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pod, _ := k.podSpec("p", "run_1", podTestSpecs)
+		for _, c := range pod.Spec.Containers {
+			m := mountNames(c)
+			switch c.Name {
+			case "db":
+				if _, ok := m["launchway"]; ok {
+					t.Errorf("tools=%v: a service container mounts the step's volume: %+v", withTools, c.VolumeMounts)
+				}
+				if _, ok := m[toolsVolume]; ok {
+					t.Errorf("tools=%v: a service container mounts the tools: %+v", withTools, c.VolumeMounts)
+				}
+				if _, ok := m["workspace"]; !ok {
+					t.Errorf("tools=%v: a service lost the workspace: %+v", withTools, c.VolumeMounts)
+				}
+			case helperName, "python":
+				if m["launchway"].MountPath != "/launchway" || m["launchway"].ReadOnly || m["workspace"].MountPath != "/workspace" {
+					t.Errorf("tools=%v: %s: %+v", withTools, c.Name, c.VolumeMounts)
+				}
+			}
+		}
+	}
+}

@@ -612,6 +612,9 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 			inits = append(inits, k.userInit(sp))
 		}
 		if sp.Service {
+			// A service is a third party's image with a command of its own. It does not get the step's volume:
+			// the step's script and environment (with its secrets) are there.
+			c.VolumeMounts = serviceMounts(mounts)
 			c.Command = sp.Command // nil: the image's own entrypoint
 			c.WorkingDir = ""
 			c.ReadinessProbe = readinessProbe(sp.Ready)

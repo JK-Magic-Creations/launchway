@@ -372,6 +372,12 @@ from `/usr/libexec/launchway` in the Launchway image, so the Station must run fr
 When the Station starts it checks that every tool is there and runs the tool's own `self-check`; a
 Station that cannot place its tools does not start. A Station with no `tools` does none of this.
 
+On Kubernetes the step's own files (its script, its environment, which holds its secrets, and its outputs) are on
+a volume that only the step's container and the Station's workspace helper mount. A service container, which
+runs a third party's image and command, does not mount it, so it can neither read the step's secrets nor
+change what the step runs or the helper it runs. A service still has the workspace and its own home and
+temporary directories.
+
 Use a Station of its own for steps that need the helper (a pool that serves one database), not a general
 one.
 

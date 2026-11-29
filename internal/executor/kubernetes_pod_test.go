@@ -88,7 +88,8 @@ func TestKubePodRestrictedByDefault(t *testing.T) {
 			t.Fatalf("container %s should take the user from the pod: %+v", c.Name, sc)
 		}
 		m := mountsOf(c)
-		if m["/workspace"] != "workspace" || m["/launchway"] != "launchway" || m[stepHomeVolume] != "home" || m["/tmp"] != "tmp" {
+		// A service does not mount the step's own volume (/launchway): the step's script and environment are there.
+		if m["/workspace"] != "workspace" || (m["/launchway"] != "launchway") == (c.Name != "db") || m[stepHomeVolume] != "home" || m["/tmp"] != "tmp" {
 			t.Fatalf("container %s: mounts %v", c.Name, m)
 		}
 		env := envOf(c)
@@ -144,7 +145,7 @@ func TestKubePodUnrestricted(t *testing.T) {
 		t.Fatalf("volumes %+v", pod.Spec.Volumes)
 	}
 	for _, c := range pod.Spec.Containers {
-		if c.SecurityContext != nil || len(c.VolumeMounts) != 2 {
+		if want := map[bool]int{true: 1, false: 2}[c.Name == "db"]; c.SecurityContext != nil || len(c.VolumeMounts) != want {
 			t.Fatalf("container %s: %+v", c.Name, c)
 		}
 		if env := envOf(c); env["PIP_CACHE_DIR"] != "" || (c.Name != "db" && env["HOME"] != "") {
