@@ -272,7 +272,7 @@ func TestShellScriptsThatReachGitNeverPrompt(t *testing.T) {
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			switch {
-			case path != root && strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", d.Name() == "testdata",
+			case path != root && strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", d.Name() == "vendor", d.Name() == "testdata",
 				rel == "examples", rel == "internal/starters/library", rel == "web":
 				return filepath.SkipDir
 			}
