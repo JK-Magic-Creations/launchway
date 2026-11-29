@@ -26,7 +26,7 @@ egress: { allow_local: true }
 runner: { concurrency: 0, executor: host }
 YAML
 cd "$work"
-"$bin" server --config "$work/launchway.yaml" --listen "127.0.0.1:$port" >"$work/server.log" 2>&1 &
+env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 "$bin" server --config "$work/launchway.yaml" --listen "127.0.0.1:$port" >"$work/server.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT
 i=0; until curl -fsS -o /dev/null "http://127.0.0.1:$port/readyz" 2>/dev/null; do i=$((i+1)); [ $i -gt 120 ] && { echo "no start" >&2; exit 1; }; sleep 0.5; done

@@ -23,9 +23,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
+	cleanup := testlib.NoPrompt()
 	gitexec.Reexec()
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 const repoID = "rep1"

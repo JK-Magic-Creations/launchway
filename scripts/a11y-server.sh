@@ -85,7 +85,7 @@ projects:
 runner: { concurrency: 3, executor: host }
 YAML
 url=http://127.0.0.1:$port
-"$bin" server --config "$work/launchway.yaml" --listen "127.0.0.1:$port" >"$work/server.log" 2>&1 &
+env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 "$bin" server --config "$work/launchway.yaml" --listen "127.0.0.1:$port" >"$work/server.log" 2>&1 &
 server_pid=$!
 i=0
 until curl -fsS -o /dev/null "$url/readyz" 2>/dev/null; do

@@ -82,11 +82,17 @@ func scanFile(fset *token.FileSet, pkg, path string, src any) (npFile, error) {
 			continue
 		}
 		for i, st := range fd.Body.List {
-			es, ok := st.(*ast.ExprStmt)
-			if !ok {
-				continue
+			// "testlib.NoPrompt()" or "cleanup := testlib.NoPrompt()".
+			var x ast.Expr
+			switch st := st.(type) {
+			case *ast.ExprStmt:
+				x = st.X
+			case *ast.AssignStmt:
+				if len(st.Rhs) == 1 {
+					x = st.Rhs[0]
+				}
 			}
-			call, ok := es.X.(*ast.CallExpr)
+			call, ok := x.(*ast.CallExpr)
 			if !ok {
 				continue
 			}
@@ -237,7 +243,7 @@ func TestEveryPackageThatCanRunGitCallsNoPrompt(t *testing.T) {
 		t.Error(b)
 	}
 	if len(bad) > 0 {
-		t.Errorf("%d packages can start a Git or ssh client without NoPrompt: add\n\n\tfunc TestMain(m *testing.M) {\n\t\ttestlib.NoPrompt()\n\t\tos.Exit(m.Run())\n\t}\n\nsee docs/development/quality-gates.md", len(bad))
+		t.Errorf("%d packages can start a Git or ssh client without NoPrompt: add\n\n\tfunc TestMain(m *testing.M) {\n\t\tcleanup := testlib.NoPrompt()\n\t\tcode := m.Run()\n\t\tcleanup()\n\t\tos.Exit(code)\n\t}\n\nsee docs/development/quality-gates.md", len(bad))
 	}
 }
 
@@ -311,6 +317,18 @@ func TestShellScriptsThatReachGitNeverPrompt(t *testing.T) {
 		if strings.Contains(src, "GIT_CONFIG_GLOBAL=/dev/null") &&
 			!(strings.Contains(src, "GIT_CONFIG_COUNT=") && strings.Contains(src, "=safe.directory")) {
 			bad = append(bad, rel+": hides the global Git configuration without supplying safe.directory (GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0=safe.directory)")
+		}
+		// internal/gitexec lets a server's own Git settings (GIT_CONFIG_COUNT and
+		// friends: an operator's credentials, the egress pins) through to its
+		// remote Git calls, so a script that starts a Launchway server must not
+		// hand it the safe.directory this header exports.
+		if strings.Contains(src, "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory") {
+			for _, line := range strings.Split(src, "\n") {
+				l := strings.TrimSpace(line)
+				if strings.Contains(l, " server --config ") && !strings.HasPrefix(l, "#") && !strings.Contains(l, "env -u GIT_CONFIG_COUNT") && !strings.Contains(l, "sh -c '") { // a container's own shell does not inherit it
+					bad = append(bad, rel+": starts a server with the safe.directory variables in its environment (use env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0)")
+				}
+			}
 		}
 		return nil
 	})

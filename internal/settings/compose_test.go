@@ -251,8 +251,10 @@ func TestUnitsNarrowWhatTheirObjectsApplyTo(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
-	os.Exit(m.Run())
+	cleanup := testlib.NoPrompt()
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 // The artifact backend and the MCP endpoint's settings are the

@@ -11,7 +11,7 @@ import (
 var cfg *Config
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
+	cleanup := testlib.NoPrompt()
 	cfg = loadConfig()
 	if cfg != nil {
 		if cfg.Token == "" {
@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, "report:", err)
 		}
 	}
+	cleanup()
 	os.Exit(code)
 }
 

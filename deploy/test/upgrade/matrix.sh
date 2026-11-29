@@ -227,7 +227,7 @@ cell_install_laptop() {
 	CELLDIR=$WORK/cells/install-laptop; mkdir -p "$CELLDIR"
 	local d=$CELLDIR/data port=$((30000 + RANDOM % 5000)); rm -rf "$d"; mkdir -p "$d"
 	printf 'listen: 127.0.0.1:%s\ndata: %s\nauth:\n  mode: local\n' "$port" "$d" >"$CELLDIR/launchway.yaml"
-	"$BIN" server --config "$CELLDIR/launchway.yaml" >"$CELLDIR/server.log" 2>&1 &
+	env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 "$BIN" server --config "$CELLDIR/launchway.yaml" >"$CELLDIR/server.log" 2>&1 &
 	local pid=$!
 	for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:$port/readyz" >/dev/null 2>&1 && break; sleep 1; done
 	local code; code=$(grep -oE '[A-Z0-9]{5}(-[A-Z0-9]{5}){4}' "$CELLDIR/server.log" | head -1)

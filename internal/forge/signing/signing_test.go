@@ -18,8 +18,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
-	os.Exit(m.Run())
+	cleanup := testlib.NoPrompt()
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 type fixture struct {

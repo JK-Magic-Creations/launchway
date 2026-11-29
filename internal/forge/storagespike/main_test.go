@@ -7,7 +7,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
+	cleanup := testlib.NoPrompt()
 	HookMain() // git starts this binary as its hooks and as the receive-pack wrapper
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }

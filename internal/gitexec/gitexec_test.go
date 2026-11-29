@@ -18,9 +18,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
+	cleanup := testlib.NoPrompt()
 	Reexec()
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 // plain runs the system git the way the old wrappers did, for the control

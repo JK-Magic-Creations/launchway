@@ -3,9 +3,11 @@ package testlib
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // NoPrompt makes every Git or ssh client a test starts unable to ask a person
@@ -32,7 +34,12 @@ import (
 //
 // A test that needs an ssh agent, its own GIT_SSH_COMMAND or an askpass of its
 // own sets it explicitly on the command it starts.
-func NoPrompt() {
+//
+// NoPrompt returns a function that removes the one small directory it made in
+// the temporary directory; TestMain calls it after m.Run(). A process that is
+// killed leaves that directory (a file of a few bytes) behind, and the next
+// test process of the same user removes it once it is an hour old.
+func NoPrompt() (cleanup func()) {
 	os.Unsetenv("SSH_ASKPASS")
 	os.Setenv("SSH_ASKPASS_REQUIRE", "never")
 	os.Unsetenv("DISPLAY")
@@ -45,31 +52,68 @@ func NoPrompt() {
 	if !strings.Contains(os.Getenv("GIT_SSH_COMMAND"), "BatchMode=yes") {
 		os.Setenv("GIT_SSH_COMMAND", "ssh -oBatchMode=yes")
 	}
+	removeStaleConfigDirs()
+	return func() {
+		if configDir != "" {
+			os.RemoveAll(configDir)
+		}
+	}
 }
+
+var (
+	configOnce sync.Once
+	configPath string
+	configDir  string
+)
 
 // safeConfigFile is the one Git configuration file tests read instead of the
 // user's: it holds safe.directory=* and nothing else that matters (an empty
 // credential helper and askpass besides). It is a file, not GIT_CONFIG_COUNT
 // variables, so the variables stay free for the code under test, which reads
-// and tests them. The path is fixed per user and the file is replaced
-// atomically, so test processes running at once share it.
+// and tests them.
+//
+// A Git client trusts this file without question, so nobody else may be able
+// to make or change it: it is made once per process in a directory from
+// os.MkdirTemp (mode 0700, a name nobody can predict), and nothing at a
+// predictable path is ever read. Child processes get the path through
+// GIT_CONFIG_GLOBAL. Where the file cannot be made, /dev/null is used: nothing
+// can prompt, and a checkout owned by another user is then refused.
 func safeConfigFile() string {
-	const content = "[safe]\n\tdirectory = *\n[credential]\n\thelper =\n[core]\n\taskPass =\n"
-	path := filepath.Join(os.TempDir(), "launchway-test-gitconfig-"+strconv.Itoa(os.Getuid()))
-	if b, err := os.ReadFile(path); err == nil && string(b) == content {
-		return path
-	}
-	tmp, err := os.CreateTemp(os.TempDir(), "launchway-test-gitconfig-*")
+	configOnce.Do(func() {
+		configPath = os.DevNull
+		dir, err := os.MkdirTemp("", "launchway-test-git-")
+		if err != nil {
+			return
+		}
+		path := filepath.Join(dir, "gitconfig")
+		const content = "[safe]\n\tdirectory = *\n[credential]\n\thelper =\n[core]\n\taskPass =\n"
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			os.RemoveAll(dir)
+			return
+		}
+		configDir, configPath = dir, path
+	})
+	return configPath
+}
+
+// removeStaleConfigDirs removes the directories of earlier test processes of
+// this user that were killed before they could clean up (older than an hour,
+// so a process still running is never touched).
+func removeStaleConfigDirs() {
+	old, err := filepath.Glob(filepath.Join(os.TempDir(), "launchway-test-git-*"))
 	if err != nil {
-		return os.DevNull // nothing can prompt; a foreign checkout may then be refused
+		return
 	}
-	_, werr := tmp.WriteString(content)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil || os.Chmod(tmp.Name(), 0o644) != nil || os.Rename(tmp.Name(), path) != nil {
-		os.Remove(tmp.Name())
-		return os.DevNull
+	for _, d := range old {
+		fi, err := os.Lstat(d)
+		if err != nil || !fi.IsDir() || time.Since(fi.ModTime()) < time.Hour {
+			continue
+		}
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+			continue
+		}
+		os.RemoveAll(d)
 	}
-	return path
 }
 
 // GitEnv is a complete environment for a Git client run by a test through
