@@ -315,9 +315,8 @@ func (e *Engine) Lease(ctx context.Context, r RunnerInfo, wait time.Duration) (*
 		return nil, ErrClosed
 	default:
 	}
-	if !r.Scope.Valid() {
-		// A Runner whose Organization the caller did not say is refused, never served as some other Organization's.
-		return nil, fmt.Errorf("%w: the runner has no Organization (RunnerInfo.Scope)", ErrInvalid)
+	if err := r.needOrganization(); err != nil {
+		return nil, err
 	}
 	// The identity is read once for the poll's first look: touchRunner and the first tryLease take it as checked.
 	if r.Auth == AuthIdentity && e.knows(schemaIdentity) {

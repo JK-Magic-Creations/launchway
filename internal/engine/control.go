@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jk-magic-creations/launchway/internal/store"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 
 	"github.com/jk-magic-creations/launchway/internal/deploy"
 	"github.com/jk-magic-creations/launchway/internal/ids"
@@ -303,30 +304,6 @@ func (c *cmd) commandRefusal(depID, action, actor string) (string, deploy.Expect
 	return deployID, x, nil
 }
 
-func whoOf(cs *CommandState) string {
-	switch cs.Origin {
-	case OriginStep:
-		return "step " + cs.Step
-	case OriginPauses:
-		return "step " + cs.Step + " (pauses: promote)"
-	}
-	return cs.Actor
-}
-
-func stateWords(cs *CommandState) string {
-	if cs.State == CommandTaken {
-		return "taken it"
-	}
-	return "not taken it yet"
-}
-
-func verbOf(action string) string {
-	if action == pipeline.ActionPromoteFull {
-		return "full promotion"
-	}
-	return action
-}
-
 // RequestCommand gives a person's command to a deployment's rollout. It
 // fails with ErrConflict when the rollout is not where the command makes
 // sense, or the same command is already given, naming who gave it; with
@@ -447,6 +424,9 @@ const CommandReleased = "released"
 // TakeCommand hands a deploy runner the oldest command of its targets that
 // no runner holds, waiting up to wait for one.
 func (e *Engine) TakeCommand(ctx context.Context, r RunnerInfo, targets []string, wait time.Duration) (*CommandJob, error) {
+	if err := r.needOrganization(); err != nil {
+		return nil, err
+	}
 	if !e.knows(schemaControl) {
 		return nil, fmt.Errorf("%w: this server does not know commands on deployments", ErrConflict)
 	}

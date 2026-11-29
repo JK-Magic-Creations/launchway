@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jk-magic-creations/launchway/internal/store"
 	"path"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 
 	"github.com/jk-magic-creations/launchway/internal/deploy"
 	"github.com/jk-magic-creations/launchway/internal/ids"
@@ -325,27 +326,6 @@ func (e *Engine) CheckVerify(project string, p *pipeline.Pipeline) pipeline.Prob
 	return out
 }
 
-func knownList(names string) string {
-	if names == "" {
-		return ""
-	}
-	return "; it knows " + names
-}
-
-func sourceNames(m map[string]HealthSource) string {
-	return strings.Join(slices.Sorted(mapKeys(m)), ", ")
-}
-
-func mapKeys[V any](m map[string]V) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
-		}
-	}
-}
-
 // startVerify moves a verify step whose needs are met to its first
 // interval: it works out and records everything the decision depends on,
 // and queues the step for a deploy runner.
@@ -611,6 +591,9 @@ type VerifyAck struct {
 // LeaseVerify hands the oldest queued verify step of the given targets to
 // a deploy runner, waiting up to wait for one.
 func (e *Engine) LeaseVerify(ctx context.Context, r RunnerInfo, targets []string, wait time.Duration) (*Job, error) {
+	if err := r.needOrganization(); err != nil {
+		return nil, err
+	}
 	if !e.knows(schemaVerify) {
 		return nil, fmt.Errorf("%w: this server does not know verify steps", ErrConflict)
 	}

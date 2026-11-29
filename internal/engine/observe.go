@@ -51,6 +51,9 @@ func (e *Engine) kickDeploys() {
 // LeaseDeploy hands the oldest queued deploy or rollback step of the given
 // targets to a deploy runner, waiting up to wait for one.
 func (e *Engine) LeaseDeploy(ctx context.Context, r RunnerInfo, targets []string, wait time.Duration) (*Job, error) {
+	if err := r.needOrganization(); err != nil {
+		return nil, err
+	}
 	if !e.knows(schemaDeploy) {
 		return nil, fmt.Errorf("%w: this server does not know deploy steps", ErrConflict)
 	}

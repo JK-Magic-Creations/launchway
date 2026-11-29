@@ -1,6 +1,19 @@
 package engine
 
-import "github.com/jk-magic-creations/launchway/internal/store"
+import (
+	"fmt"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
+)
+
+// needOrganization refuses a Runner whose Organization the caller did not say: it is never served as some other
+// Organization's, and never answered as "no work", which would hide the mistake.
+func (r RunnerInfo) needOrganization() error {
+	if !r.Scope.Valid() {
+		return fmt.Errorf("%w: the runner has no Organization (RunnerInfo.Scope)", ErrInvalid)
+	}
+	return nil
+}
 
 // How the engine learns the Organization (docs/development/the-wall.md, "The engine knows the Organization"). The carrier is
 // an explicit store.Scope, and every entry point has one of five sources, so that nothing is looked up on the hot paths:
