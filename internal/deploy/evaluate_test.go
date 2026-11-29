@@ -3,6 +3,7 @@ package deploy
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 )
@@ -146,5 +147,59 @@ func TestEvaluateRules(t *testing.T) {
 				t.Fatalf("not deterministic: %+v then %+v", v, again)
 			}
 		})
+	}
+}
+
+// StalePoll is true only when Argo CD compared the application before the commit was made and that was longer than
+// twice the expected poll ago.
+func TestStalePoll(t *testing.T) {
+	const min = int64(60_000)
+	commit := int64(1_700_000_000_000)
+	at := func(m int64) time.Time { return time.UnixMilli(commit + m*min) }
+	cases := []struct {
+		name       string
+		reconciled int64
+		commitAt   int64
+		now        time.Time
+		want       bool
+	}{
+		{"compared before the commit, long ago", commit - 10*min, commit, at(30), true},
+		{"compared before the commit, not for long", commit - min, commit, at(2), false},
+		{"exactly twice the poll is not yet long", commit - 10*min, commit, time.UnixMilli(commit - 10*min).Add(2 * ExpectedPoll), false},
+		{"compared after the commit", commit + min, commit, at(30), false},
+		{"commit time unknown", commit - 10*min, 0, at(30), false},
+		{"never compared", 0, commit, at(30), false},
+	}
+	for _, c := range cases {
+		if got := StalePoll(c.reconciled, c.commitAt, c.now); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The runner's NotPolling flag adds words to the waiting text and nothing else: the verdict is the same with and
+// without it, and it says nothing once the application holds the commit.
+func TestNotPollingWords(t *testing.T) {
+	spec := Spec{Kind: "deploy", Commit: "abc", Health: "application", Windows: "wait"}
+	reconciled := int64(1_700_000_000_000)
+	mk := func(contains *bool, flag bool) Verdict {
+		a := okApp()
+		a.Contains, a.Sync, a.ReconciledAt, a.NotPolling = contains, "OutOfSync", reconciled, flag
+		return Evaluate(spec, Snapshot{App: a})
+	}
+	for name, contains := range map[string]*bool{"not held": b(false), "not compared": nil} {
+		on, off := mk(contains, true), mk(contains, false)
+		if !strings.Contains(on.Detail, "does not appear to be polling") || !strings.Contains(on.Detail, "since 22:13 UTC") {
+			t.Errorf("%s: the words are missing: %q", name, on.Detail)
+		}
+		if strings.Contains(off.Detail, "polling") {
+			t.Errorf("%s: words without the flag: %q", name, off.Detail)
+		}
+		if on.Outcome != off.Outcome || on.Phase != off.Phase || on.Outcome != Continue {
+			t.Errorf("%s: the verdict changed: %+v and %+v", name, on, off)
+		}
+	}
+	if d := mk(b(true), true).Detail; strings.Contains(d, "polling") {
+		t.Errorf("words once the application holds the commit: %q", d)
 	}
 }

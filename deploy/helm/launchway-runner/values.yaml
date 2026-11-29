@@ -445,6 +445,13 @@ deployRunner:
   argocdNamespace: argocd
   # -- Which Repositories may deploy which applications. Names must be written out (no
   # patterns): the RBAC rules name each application.
+  # environments: [shop-prod] on a rule limits it to deploy steps for those environments (names or
+  # patterns); a step for another environment, or one that names none, is refused. Without it
+  # the rule holds for any environment.
+  # Rules are alternatives: one rule without environments that matches the same application (or the
+  # same files, in repos) opens it to every environment again. * and *-prod style patterns are broad.
+  # The environment is named by the pipeline, so pair this with a server policy (a refs rule scoped
+  # to the environment) the pipeline cannot change. See the runner configuration reference.
   #   - { projects: [shop], names: [shop] }
   applications: []
   # -- Namespaces whose Argo Rollouts rollouts deploy steps may watch.
@@ -469,10 +476,12 @@ deployRunner:
   rbac:
     # -- Create the Roles below and bind them to the launch runner.
     create: true
-    # -- Grant patch on the named Applications, needed to request syncs and refreshes. With
-    # automated sync and a Git webhook it may be turned off (deploy steps then need
-    # sync.request: auto or never). The admission policy below limits what the patch may
-    # change.
+    # -- Grant patch on the named Applications, needed to request syncs and refreshes. It may
+    # be turned off where the applications sync by themselves and Argo CD is told of each
+    # commit by a Git webhook (deploy steps then need sync.request: auto or never). Argo CD's
+    # own poll of the repository is only a slow fallback: it can be turned off, and v3.3.7 did not
+    # run it, so without the webhook a commit can go unnoticed. The admission policy below limits what
+    # the patch may change.
     patchApplications: true
     # -- Grant get on Deployments in the rollout namespaces, needed only for rollouts that
     # take their pod template from a Deployment (workloadRef). Off by default: a Deployment

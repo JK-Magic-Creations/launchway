@@ -81,6 +81,11 @@ type App struct {
 	Operation *Operation `json:"operation,omitempty"`
 	// ReconciledAt is when Argo CD last compared the application (Unix ms).
 	ReconciledAt int64 `json:"reconciled_at,omitempty"`
+	// NotPolling is decided by the runner (see StalePoll) and says that Argo CD has not compared the
+	// application since before the commit was made, for longer than twice the expected poll. It changes at most
+	// once while ReconciledAt stays the same, so it does not make snapshots differ from one look to the next.
+	// Only the waiting text uses it.
+	NotPolling bool `json:"not_polling,omitempty"`
 	// Resources are the resources the deployment judges, as Argo CD reports
 	// them: those listed under sync.resources, else none (the application's
 	// own sync and health then decide).

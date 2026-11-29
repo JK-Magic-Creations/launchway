@@ -20,9 +20,13 @@ import (
 
 // Agent does a deploy runner's actions and observations.
 type Agent struct {
-	Config  Config
-	DataDir string // clones of the repositories are kept under it
-	Secrets *secrets.Resolver
+	// polls holds, for each watch (by its key), the time of the commit it waits for, or that reading it failed.
+	// An entry goes when its watch ends (see Watch). commitTime is how it is read; tests replace it.
+	polls      sync.Map
+	commitTime func(ctx context.Context, repo *gitops.Repo, commit string) (time.Time, error)
+	Config     Config
+	DataDir    string // clones of the repositories are kept under it
+	Secrets    *secrets.Resolver
 	// Connect makes a target's cluster client; default Connect. Tests give
 	// fakes.
 	Connect func(name string, t Target) (*Cluster, error)
@@ -49,6 +53,9 @@ type Agent struct {
 	// commit is not noticed (default 10s; it doubles up to three minutes). See refresh.go.
 	RefreshEvery time.Duration
 	refresh      refresher
+	// GitRetries is how many failures in a row to reach Git one action may have before it fails; default 30 (see gitguards.go).
+	GitRetries int
+	gitFails   sync.Map // action key -> consecutive transport failures
 
 	// KeepStaleOperations stops the runner from ending a sync operation that
 	// was started with source revisions the application no longer points at
@@ -199,17 +206,17 @@ func (a *Agent) check(project string, d *engine.DeployJob) (Target, error) {
 	if !ok {
 		return t, fmt.Errorf("this runner does not serve target %s", d.Target)
 	}
-	if !t.AppAllowed(project, d.Application) {
-		return t, fmt.Errorf("project %s may not deploy application %s on target %s (see deploy.targets.%s.applications in the runner's configuration)",
-			project, d.Application, d.Target, d.Target)
+	if !t.AppAllowedIn(project, d.Environment, d.Application) {
+		return t, fmt.Errorf("project %s may not deploy application %s on target %s for environment %q (see deploy.targets.%s.applications in the runner's configuration)",
+			project, d.Application, d.Target, d.Environment, d.Target)
 	}
 	rc, ok := a.Config.Repos[d.Repo]
 	if !ok {
 		return t, fmt.Errorf("repository %s is not in this deploy runner's configuration (deploy.repos)", d.Repo)
 	}
 	for _, c := range d.Changes {
-		if !rc.FileAllowed(project, c.File) {
-			return t, fmt.Errorf("project %s may not change %s in repository %s (see deploy.repos.%s.paths)", project, c.File, d.Repo, d.Repo)
+		if !rc.FileAllowedIn(project, d.Environment, c.File) {
+			return t, fmt.Errorf("project %s may not change %s in repository %s for environment %q (see deploy.repos.%s.paths)", project, c.File, d.Repo, d.Environment, d.Repo)
 		}
 	}
 	return t, nil
@@ -218,6 +225,11 @@ func (a *Agent) check(project string, d *engine.DeployJob) (Target, error) {
 // Apply commits a deployment's changes (unless an earlier try did) and asks
 // Argo CD to sync if it must.
 func (a *Agent) Apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
+	facts, err := a.apply(ctx, job, log)
+	return facts, a.gitUnavailable(ctx, job, err)
+}
+
+func (a *Agent) apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	d := job.Deploy
 	if _, err := a.check(job.Project, d); err != nil {
 		return nil, err
@@ -323,6 +335,11 @@ func fileEdit(d *engine.DeployJob, c engine.DeployChange, log func(string, ...an
 // nothing to revert. The revert of a rollback run names several deployments
 // (d.Reverts): they are reverted together, newest first, or not at all.
 func (a *Agent) Revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
+	facts, err := a.revert(ctx, job, log)
+	return facts, a.gitUnavailable(ctx, job, err)
+}
+
+func (a *Agent) revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	d := job.Deploy
 	if _, err := a.check(job.Project, d); err != nil {
 		return nil, err
@@ -357,8 +374,15 @@ func (a *Agent) Revert(ctx context.Context, job *engine.Job, log func(string, ..
 	}
 	if commit == "" {
 		unlock()
-		log("Deployment %s made no commit on %s, so there is nothing to revert", d.Deployment, d.Branch)
-		return facts, nil
+		return a.revertPinOnly(ctx, job, facts, log)
+	}
+	if err := a.checkRevertable(ctx, repo, job, commit); err != nil {
+		unlock()
+		return facts, err
+	}
+	if err := a.checkPinRevertable(ctx, repo, job); err != nil {
+		unlock()
+		return facts, err
 	}
 	res, err := repo.Revert(ctx, d.Deployment, commit, d.Message)
 	unlock()
@@ -583,6 +607,7 @@ func (a *Agent) Observe(ctx context.Context, it engine.WatchItem) deploy.Snapsho
 		return ok, err
 	}
 	snap := deploy.Snapshot{App: deploy.ReduceApplication(app, it.Spec, rc.ArgoCDURL, contains)}
+	a.noticeNotPolling(ctx, repo, it.Key, it.Spec.Commit, snap.App)
 	unlock()
 	a.noticeCommit(ctx, cl, t, it, snap.App)
 	a.afterReduce(ctx, cl, it, app, snap.App)
@@ -657,6 +682,7 @@ func (a *Agent) Watch(ctx context.Context, it engine.WatchItem, changed chan<- s
 	if ro := it.Spec.Rollout; ro != nil {
 		ns, name = ro.Namespace, ro.Name
 	}
+	context.AfterFunc(ctx, func() { a.polls.Delete(it.Key) })
 	cl.WatchChanges(ctx, it.Application, ns, name, changed)
 }
 
@@ -717,6 +743,10 @@ func (a *Agent) revertSeries(ctx context.Context, job *engine.Job, log func(stri
 		if commit == "" {
 			log("Deployment %s (%s) made no commit on %s, so there is nothing to revert for it", rv.Deployment, rv.Version, d.Branch)
 			continue
+		}
+		if err := a.checkRevertable(ctx, repo, job, commit); err != nil {
+			unlock()
+			return nil, err
 		}
 		items = append(items, gitops.RevertItem{Deployment: rv.Deployment, Commit: commit, Message: rv.Message})
 	}
@@ -857,6 +887,10 @@ func (a *Agent) revertPin(ctx context.Context, job *engine.Job, valueFiles []str
 		unlock()
 		return "", err
 	}
+	if err := a.checkRevertable(ctx, repo, job, pinCommit); err != nil {
+		unlock()
+		return "", err
+	}
 	if held := a.preflightPin(ctx, repo, job, pinCommit, files, valueFiles, log); held != "" {
 		unlock()
 		return "", &HeldError{Msg: held}
@@ -926,4 +960,40 @@ func (r *reask) again(ctx context.Context, seen bool) {
 		r.said = true
 		r.log("Asked Argo CD to re-read the repository for %s; it is asked again, with a growing pause, until it shows commit %s", r.app, short(r.commit))
 	}
+}
+
+// noticeNotPolling sets the snapshot's NotPolling flag when the application does not yet hold the commit and Argo
+// CD has not compared it since before the commit was made, for longer than twice the expected poll. The commit's
+// time never changes, so it is read once per commit, and only when the comparison is old enough to matter; nothing
+// else in the snapshot depends on the clock.
+func (a *Agent) noticeNotPolling(ctx context.Context, repo *gitops.Repo, key, commit string, app *deploy.App) {
+	if !app.Found || commit == "" || (app.Contains != nil && *app.Contains) || app.ReconciledAt <= 0 {
+		return
+	}
+	if time.Since(time.UnixMilli(app.ReconciledAt)) <= 2*deploy.ExpectedPoll {
+		return
+	}
+	st, _ := a.polls.Load(key)
+	ps, _ := st.(pollState)
+	if ps.commit != commit {
+		// Read once per watch and commit, whether it works or not: a failing read is not repeated at every look.
+		ps = pollState{commit: commit}
+		read := a.commitTime
+		if read == nil {
+			read = func(ctx context.Context, r *gitops.Repo, c string) (time.Time, error) { return r.CommitTime(ctx, c) }
+		}
+		if ct, err := read(ctx, repo, commit); err == nil {
+			ps.at = ct.UnixMilli()
+		}
+		if ctx.Err() == nil { // a watch that has ended leaves nothing behind
+			a.polls.Store(key, ps)
+		}
+	}
+	app.NotPolling = deploy.StalePoll(app.ReconciledAt, ps.at, time.Now())
+}
+
+// pollState is what is known of the commit a watch waits for: its time (0 when it could not be read).
+type pollState struct {
+	commit string
+	at     int64
 }

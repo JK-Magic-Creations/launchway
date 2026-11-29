@@ -76,18 +76,7 @@ func (g *fakeGitOps) handle(r *http.Request) int {
 			return http.StatusBadRequest
 		}
 	}
-	var p struct {
-		Ref        string `json:"ref"`
-		Before     string `json:"before"`
-		After      string `json:"after"`
-		Repository struct {
-			HTMLURL       string `json:"html_url"`
-			CloneURL      string `json:"clone_url"`
-			SSHURL        string `json:"ssh_url"`
-			FullName      string `json:"full_name"`
-			DefaultBranch string `json:"default_branch"`
-		} `json:"repository"`
-	}
+	var p githubPush // the receiver reads GitHub's types: an owner that is a string is refused, as Argo CD refuses it
 	if err := json.Unmarshal(body, &p); err != nil || p.Repository.HTMLURL == "" || !strings.HasPrefix(p.Ref, "refs/heads/") {
 		return http.StatusBadRequest
 	}
