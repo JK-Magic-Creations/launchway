@@ -355,6 +355,11 @@ describe("Security findings", () => {
     expect(screen.getByRole("heading", { level: 2, name: /Security findings/ })).toHaveTextContent("5");
     expect(calls.find((c) => c.path.startsWith("/api/v1/findings/summary"))!.path).toContain("view=mine");
   });
+  it("says when the summary was cut at the newest pipelines", async () => {
+    respond((p) => (p.startsWith("/api/v1/findings/summary") ? sums({ truncated: true }) : undefined));
+    draw(security, ctxFor(), "s");
+    expect(await screen.findByText(/Showing the newest 500 pipelines/)).toBeInTheDocument();
+  });
   it("says when there are no findings", async () => {
     respond((p) => (p.startsWith("/api/v1/findings/summary") ? sums({ critical: 0, high: 0, medium: 0, total: 0, flights: 1 }) : undefined));
     draw(security, ctxFor(), "s");
