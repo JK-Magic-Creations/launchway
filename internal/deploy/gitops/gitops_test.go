@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // server is a bare repository standing in for the GitOps repository.
@@ -748,5 +749,23 @@ func TestTheCommitCarriesTheFlightRunAndEnvironmentTrailers(t *testing.T) {
 	r2, _ := s.repo(t)
 	if found, err := r2.Find(ctx, "dep_abc"); err != nil || found != res.Commit {
 		t.Fatalf("the deployment's commit is not found by its trailer: %q %v", found, err)
+	}
+}
+
+func TestCommitTimeIsWhenTheCommitWasMade(t *testing.T) {
+	ctx := context.Background()
+	s := newServer(t)
+	r, _ := s.repo(t)
+	before := time.Now().Add(-2 * time.Second)
+	res, err := r.Apply(ctx, deploy("dep_time", "2.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.CommitTime(ctx, res.Commit)
+	if err != nil || got.Before(before) || got.After(time.Now().Add(2*time.Second)) {
+		t.Fatalf("CommitTime = %v, %v; the commit was made after %v", got, err, before)
+	}
+	if _, err := r.CommitTime(ctx, "0123456789abcdef0123456789abcdef01234567"); err == nil {
+		t.Fatal("the time of a commit the clone does not have was invented")
 	}
 }

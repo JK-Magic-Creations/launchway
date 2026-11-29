@@ -239,3 +239,35 @@ func TestTheSyncStepAsksForARefreshAfterTheLastCommitAndAgainUntilItIsSeen(t *te
 		t.Fatalf("asked %d times with sync.refresh: never", asked2())
 	}
 }
+
+// A target with refresh: false never has its parent application patched with a refresh while the step waits for
+// the new pin, as the sync step and the watch already honour it.
+func TestTheParentIsNotRefreshedWhenTheTargetTurnsRefreshOff(t *testing.T) {
+	bare := pairRepo(t)
+	ctl := &controller{t: t, bare: bare, looksAfter: 1 << 30, revisionsAt: func(bool) []any { return []any{"1.0.0", "x"} }}
+	dyn, cl := fakeCluster(t, ctl.app(false))
+	dyn.PrependReactor("get", "applications", func(k8stesting.Action) (bool, runtime.Object, error) {
+		ctl.look()
+		ctl.mu.Lock()
+		defer ctl.mu.Unlock()
+		return true, &unstructured.Unstructured{Object: ctl.app(false)}, nil
+	})
+	root := map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application", "metadata": map[string]any{"name": "root", "namespace": "argocd"}, "spec": map[string]any{}}
+	if err := dyn.Tracker().Create(appGVR, &unstructured.Unstructured{Object: root}, "argocd"); err != nil {
+		t.Fatal(err)
+	}
+	a := agentFor(t, bare, cl)
+	off := false
+	tg := a.Config.Targets["cluster-a"]
+	tg.RefreshAnnotation = &off
+	a.Config.Targets["cluster-a"] = tg
+	a.PairEvery, a.PairTimeout, a.PairSettle, a.RefreshEvery = 5*time.Millisecond, 300*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond
+	if _, err := a.Apply(context.Background(), pairJob(), func(string, ...any) {}); err == nil {
+		t.Fatal("the parent never applies the pin: the step should time out")
+	}
+	for _, p := range patches(dyn) {
+		if strings.Contains(asJSONText(p), "argocd.argoproj.io/refresh") {
+			t.Errorf("a refresh was asked although the target says refresh: false: %v", p)
+		}
+	}
+}

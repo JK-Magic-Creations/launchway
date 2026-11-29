@@ -583,6 +583,13 @@ func (a *Agent) Observe(ctx context.Context, it engine.WatchItem) deploy.Snapsho
 		return ok, err
 	}
 	snap := deploy.Snapshot{App: deploy.ReduceApplication(app, it.Spec, rc.ArgoCDURL, contains)}
+	if snap.App.Found && snap.App.Contains == nil || snap.App.Contains != nil && !*snap.App.Contains {
+		// Only the waiting text uses these: whether Argo CD has looked since the commit was made.
+		snap.App.ObservedAt = time.Now().UnixMilli()
+		if ct, err := repo.CommitTime(ctx, it.Spec.Commit); err == nil {
+			snap.App.CommitAt = ct.UnixMilli()
+		}
+	}
 	unlock()
 	a.noticeCommit(ctx, cl, t, it, snap.App)
 	a.afterReduce(ctx, cl, it, app, snap.App)

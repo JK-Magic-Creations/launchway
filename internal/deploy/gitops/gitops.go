@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -712,6 +713,25 @@ func (r *Repo) revParse(ctx context.Context, rev string) (string, error) {
 		return "", fmt.Errorf("finding %s: %w", rev, err)
 	}
 	return strings.TrimSpace(out), nil
+}
+
+// CommitTime is when commit was made (its committer time), if the clone has it.
+func (r *Repo) CommitTime(ctx context.Context, commit string) (time.Time, error) {
+	if err := r.check(); err != nil {
+		return time.Time{}, err
+	}
+	if err := checkRevision(commit); err != nil {
+		return time.Time{}, err
+	}
+	out, err := r.git(ctx, nil, "log", "-1", "--format=%ct", commit, "--")
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reading the time of %s: %w", commit, err)
+	}
+	sec, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reading the time of %s: %w", commit, err)
+	}
+	return time.Unix(sec, 0), nil
 }
 
 // resolve returns the commit rev names, and false if the clone has no such

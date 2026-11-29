@@ -352,7 +352,7 @@ func (a *Agent) waitForPin(ctx context.Context, job *engine.Job, pins []pinned, 
 			log("The cluster shows the new pin in %s's spec: %s", d.Application, pinWords(pins))
 			return nil
 		}
-		if parent != "" && d.Sync.Refresh != "never" {
+		if parent != "" && t.asksRefresh(d.Sync) {
 			// Not a sync: the controller re-reads the repository (it caches what a branch points at for minutes).
 			n, denied, rerr := a.refresh.try(ctx, cl, "parent:"+d.Deployment+":"+parent, parent, a.refreshFirst())
 			switch {

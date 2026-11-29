@@ -3,6 +3,7 @@ package deploy
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 )
@@ -146,5 +147,52 @@ func TestEvaluateRules(t *testing.T) {
 				t.Fatalf("not deterministic: %+v then %+v", v, again)
 			}
 		})
+	}
+}
+
+// A commit Argo CD has not noticed, and an application it has not compared since before the commit was made, for
+// longer than twice the expected poll, says so in words; every other case leaves the text as it was, and no case
+// changes the verdict.
+func TestNotPollingWords(t *testing.T) {
+	const min = int64(60_000)
+	commit := int64(1_700_000_000_000)
+	spec := Spec{Kind: "deploy", Commit: "abc", Health: "application", Windows: "wait"}
+	cases := []struct {
+		name string
+		edit func(a *App)
+		says bool
+	}{
+		{"compared before the commit, long ago", func(a *App) { a.ReconciledAt, a.ObservedAt = commit-10*min, commit+30*min }, true},
+		{"the same when the revision could not be compared", func(a *App) { a.Contains, a.ReconciledAt, a.ObservedAt = nil, commit-10*min, commit+30*min }, true},
+		{"compared before the commit, but not for long", func(a *App) { a.ReconciledAt, a.ObservedAt = commit-min, commit+2*min }, false},
+		{"exactly twice the poll is not yet long", func(a *App) {
+			a.ReconciledAt, a.ObservedAt = commit-10*min, commit-10*min+int64(2*ExpectedPoll/time.Millisecond)
+		}, false},
+		{"compared after the commit", func(a *App) { a.ReconciledAt, a.ObservedAt = commit+min, commit+30*min }, false},
+		{"commit time unknown", func(a *App) { a.CommitAt, a.ReconciledAt, a.ObservedAt = 0, commit-10*min, commit+30*min }, false},
+		{"never compared", func(a *App) { a.ReconciledAt, a.ObservedAt = 0, commit+30*min }, false},
+		{"time of looking unknown", func(a *App) { a.ReconciledAt, a.ObservedAt = commit-10*min, 0 }, false},
+		{"the application holds the commit", func(a *App) { a.Contains, a.ReconciledAt, a.ObservedAt = b(true), commit-10*min, commit+30*min }, false},
+	}
+	for _, c := range cases {
+		a := okApp()
+		a.Contains, a.Sync, a.CommitAt = b(false), "OutOfSync", commit
+		c.edit(a)
+		v := Evaluate(spec, Snapshot{App: a})
+		got := strings.Contains(v.Detail, "does not appear to be polling")
+		if got != c.says {
+			t.Errorf("%s: says it = %v, want %v: %q", c.name, got, c.says, v.Detail)
+		}
+		if a.Contains != nil && *a.Contains {
+			continue
+		}
+		if v.Outcome != Continue || v.Phase != PhaseSyncing {
+			t.Errorf("%s: the verdict changed: %+v", c.name, v)
+		}
+	}
+	a := okApp()
+	a.Contains, a.CommitAt, a.ReconciledAt, a.ObservedAt = b(false), commit, commit-10*min, commit+30*min
+	if d := Evaluate(spec, Snapshot{App: a}).Detail; !strings.Contains(d, "since 22:03 UTC") {
+		t.Errorf("the time Argo CD last compared is missing: %q", d)
 	}
 }

@@ -81,6 +81,10 @@ type App struct {
 	Operation *Operation `json:"operation,omitempty"`
 	// ReconciledAt is when Argo CD last compared the application (Unix ms).
 	ReconciledAt int64 `json:"reconciled_at,omitempty"`
+	// CommitAt is when the deployment's commit was made and ObservedAt when the runner looked (Unix ms); both
+	// are set by the runner, and only the waiting text uses them (see notPollingWords).
+	CommitAt   int64 `json:"commit_at,omitempty"`
+	ObservedAt int64 `json:"observed_at,omitempty"`
 	// Resources are the resources the deployment judges, as Argo CD reports
 	// them: those listed under sync.resources, else none (the application's
 	// own sync and health then decide).
