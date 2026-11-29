@@ -388,6 +388,7 @@ steps:
   a: { container: tools, services: [db], run: echo a }
   b: { container: tools, services: [cache], run: echo b }
   c: { image: golang:1.27, services: [], run: echo c }
+  d: { container: tools, run: echo d }
 `
 
 func parsed(t *testing.T, text string) *Pipeline {
@@ -413,9 +414,9 @@ func TestStepFingerprintSeesTheContainersAStepUses(t *testing.T) {
 		name, from, to string
 		changes        []string
 	}{
-		{"a service image", "postgres:16", "postgres:17", []string{"a"}},
-		{"another service's image", "redis:7", "redis:8", []string{"b"}},
-		{"the named container's image", "busybox:1", "busybox:2", []string{"a", "b"}},
+		{"a service image", "postgres:16", "postgres:17", []string{"a", "d"}},
+		{"another service's image", "redis:7", "redis:8", []string{"b", "d"}},
+		{"the named container's image", "busybox:1", "busybox:2", []string{"a", "b", "d"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			after := fps(parsed(t, strings.Replace(containersPipeline, tc.from, tc.to, 1)))
