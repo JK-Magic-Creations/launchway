@@ -561,3 +561,29 @@ func TestAnUpgradeDoesNotRunWhenTheLockWasLost(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// The same, through the command line: --pass-env cannot bring back LAUNCHWAY_* or the --url-from variable.
+func TestPassEnvCannotLetSecretsThrough(t *testing.T) {
+	w := newWorld(t, "linear")
+	t.Setenv("STORE_SECRET_SENTINEL", "store-sentinel-value")
+	t.Setenv("LAUNCHWAY_X", "lwx-sentinel")
+	t.Setenv("LISTED_BY_CALLER", "listed-ok")
+	w.recorded("current.out", "linear-current-head.stdout")
+	o := w.run("current", "--pass-env", "LAUNCHWAY_X", "--pass-env", "DB_URL", "--pass-env", "LISTED_BY_CALLER")
+	if o.code != 0 {
+		t.Fatalf("%+v", o)
+	}
+	b, err := os.ReadFile(filepath.Join(w.fakeDir, "env.current.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := string(b)
+	for _, bad := range []string{"STORE_SECRET_SENTINEL", "store-sentinel-value", "LAUNCHWAY_X", "lwx-sentinel", "LAUNCHWAY_OUTPUTS", "DB_URL="} {
+		if strings.Contains(env, bad) {
+			t.Errorf("%q reached the engine:\n%s", bad, env)
+		}
+	}
+	if !strings.Contains(env, "LISTED_BY_CALLER=listed-ok") || !strings.Contains(env, "DATABASE_URL=") {
+		t.Errorf("what is allowed is missing:\n%s", env)
+	}
+}
