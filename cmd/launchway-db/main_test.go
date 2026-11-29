@@ -183,9 +183,23 @@ func (w *world) readOutputs() string {
 
 func TestSelfCheck(t *testing.T) {
 	var out bytes.Buffer
-	if code := run([]string{"self-check"}, &out, &out); code != 0 || !strings.Contains(out.String(), "ok") {
-		t.Fatal(code, out.String())
+	// it starts itself as a child, so it needs the built binary
+	bin := filepath.Join(t.TempDir(), "launchway-db")
+	if o, err := exec.Command("go", "build", "-ldflags", "-X main.version=9.9.9", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, o)
 	}
+	// a program that does not answer "version" as this build does fails the check
+	if p := selfCheckProblems("/bin/true"); len(p) == 0 {
+		t.Error("a wrong child passed the self-check")
+	}
+	if p := selfCheckProblems(filepath.Join(t.TempDir(), "missing")); len(p) == 0 {
+		t.Error("a missing child passed the self-check")
+	}
+	o, err := exec.Command(bin, "self-check").CombinedOutput()
+	if err != nil || !strings.Contains(string(o), "ok (9.9.9,") {
+		t.Fatalf("%v: %s", err, o)
+	}
+	_ = out
 }
 
 func TestApplyWithNothingPending(t *testing.T) {

@@ -37,6 +37,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -45,6 +46,9 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/dbadapter/alembic"
 	"github.com/jk-magic-creations/launchway/internal/dbadapter/pgsession"
 )
+
+// version is set at build time (-X main.version=…).
+var version = "dev"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -79,9 +83,12 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return refusedBadInput
 	}
 	verb := dbadapter.Verb(args[0])
-	if args[0] == "self-check" {
-		fmt.Fprintln(stdout, "launchway-db self-check: ok")
+	switch args[0] {
+	case "version":
+		fmt.Fprintln(stdout, version)
 		return 0
+	case "self-check":
+		return selfCheck(stdout, stderr)
 	}
 	o, ok := parseFlags(args[1:], stderr)
 	if !ok {
@@ -426,4 +433,68 @@ func safeOutputPath(cwd, p string) (string, error) {
 		}
 	}
 	return full, nil
+}
+
+// selfCheck proves, without a database, that this build can do the helper's
+// work: it starts itself as a child through the same runner that starts the
+// engine (a process group, a limited environment, an address given by
+// variable and scrubbed from what comes back), and runs the contract, the
+// address handling and the output parser on built-in samples. A binary that
+// is the wrong build (no unix process control, a missing piece) fails here and
+// not in a pipeline.
+func selfCheck(stdout, stderr io.Writer) int {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(stderr, "launchway-db self-check: cannot find itself:", err)
+		return dbadapter.ExitEngineFailed
+	}
+	problems := selfCheckProblems(exe)
+	if len(problems) > 0 {
+		for _, p := range problems {
+			fmt.Fprintln(stderr, "launchway-db self-check:", p)
+		}
+		return dbadapter.ExitEngineFailed
+	}
+	fmt.Fprintf(stdout, "launchway-db self-check: ok (%s, %s)\n", version, runtime.GOOS+"/"+runtime.GOARCH)
+	return 0
+}
+
+// selfCheckProblems runs the checks; exe is the program to start as the child.
+func selfCheckProblems(exe string) (problems []string) {
+	bad := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
+	// the contract: a result survives a write and a strict read
+	if b, err := dbadapter.Marshal(dbadapter.Result{Format: dbadapter.Format, Verb: dbadapter.VerbCurrent, OK: true}); err != nil {
+		bad("the contract does not marshal: %v", err)
+	} else if _, err := dbadapter.ParseResult(b); err != nil {
+		bad("the contract does not read back: %v", err)
+	}
+	// the address: a password is found and hidden, a remote address with no TLS setting is refused
+	const sample = "postgresql+asyncpg://app:Sample-Secret-1@db.example/shop?ssl=true"
+	if err := dbadapter.CheckURL(sample); err != nil {
+		bad("an address was refused: %v", err)
+	}
+	if got := dbadapter.Scrub("x Sample-Secret-1 y", dbadapter.URLSecrets(sample)...); strings.Contains(got, "Sample-Secret-1") {
+		bad("a password was not hidden")
+	}
+	if n, err := pgsession.Normalise(sample); err != nil || !strings.Contains(n, "sslmode=verify-full") {
+		bad("the address was not normalised: %v", err)
+	}
+	if _, err := pgsession.Normalise("postgresql://app@db.example/shop"); err == nil {
+		bad("an address with no TLS setting was accepted")
+	}
+	// the parser
+	const rev = "Rev: 1a2b (head)\nParent: <base>\nPath: /app/m/v/1a2b_x.py\n\n    first\n"
+	if revs, err := alembic.ParseRevisions(rev); err != nil || len(revs) != 1 || !revs[0].Head {
+		bad("the output parser failed: %v", err)
+	}
+	// process control: start this program through the engine runner
+	t := &alembic.Runner{Command: exe, URL: sample, Unset: []string{"SELF_CHECK_SECRET"}, CommandTimeout: 20 * time.Second}
+	out, err := t.Run(context.Background(), "version")
+	switch {
+	case err != nil:
+		bad("could not start itself as a child: %v", err)
+	case out.ExitCode != 0 || strings.TrimSpace(out.Stdout) != version:
+		bad("the child answered %q (exit %d), want %q", strings.TrimSpace(out.Stdout), out.ExitCode, version)
+	}
+	return problems
 }

@@ -58,7 +58,7 @@ RUN echo "$REVISION" | grep -Eq '^[0-9a-f]{40}([0-9a-f]{24})?$' \
     && echo "$CREATED" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' \
     || { echo "CREATED must be the commit's time in UTC, such as 2026-11-20T06:12:56Z: got '$CREATED'" >&2; exit 1; }
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/launchway ./cmd/launchway \
-    && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/launchway-db ./cmd/launchway-db
+    && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/launchway-db ./cmd/launchway-db
 
 # ---- the runtime file system ----
 # Packages are installed into an empty root, without their install scripts,
