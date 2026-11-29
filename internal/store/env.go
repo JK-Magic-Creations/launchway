@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgconn"
 	"strconv"
 	"strings"
 	"time"
@@ -55,8 +56,35 @@ type CtxConn interface {
 	BeginCtx(ctx context.Context) (Tx, error)
 }
 
-// ErrTimedOut says a call bound by a context did not finish in time; nothing it changed was kept.
+// ErrTimedOut says a call bound by a context did not finish in time and its transaction was rolled back before the commit
+// was sent: nothing it changed was kept. When the commit itself was sent and its answer did not come, the outcome is
+// ErrOutcomeUnknown instead.
 var ErrTimedOut = errors.New("the database did not finish in time; nothing was changed")
+
+// ErrOutcomeUnknown says the commit of a transaction was sent and its answer did not come (the bound ended, or the
+// connection was lost): the change may or may not have been kept. A caller that can must look at the state before it tries
+// again.
+var ErrOutcomeUnknown = errors.New("the database did not answer the commit in time; the change may or may not have been kept")
+
+type outcomeUnknown struct{ err error }
+
+func (o *outcomeUnknown) Error() string        { return ErrOutcomeUnknown.Error() + ": " + o.err.Error() }
+func (o *outcomeUnknown) Unwrap() error        { return o.err }
+func (o *outcomeUnknown) Is(target error) bool { return target == ErrOutcomeUnknown }
+
+// OutcomeUnknown marks an error from a commit that may have left the change stored (a Conn's Commit says so for a
+// failure of that kind), so that DoCtx hands it on as ErrOutcomeUnknown.
+func OutcomeUnknown(err error) error { return &outcomeUnknown{err} }
+
+// timeoutCode says whether err is PostgreSQL's statement_timeout (57014) or lock_timeout (55P03).
+func timeoutCode(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return pg.Code == "57014" || pg.Code == "55P03"
+	}
+	// A driver of another kind: the text is all there is.
+	return strings.Contains(err.Error(), "statement timeout") || strings.Contains(err.Error(), "lock timeout")
+}
 
 func (e *Env) lock() func() {
 	if e.PG || e.WriteLock == nil {
@@ -237,7 +265,7 @@ func (e *Env) DoCtx(ctx context.Context, sc Scope, write bool, fn func(q *Q) err
 		if err == nil {
 			return nil
 		}
-		if ctx.Err() != nil || strings.Contains(err.Error(), "statement timeout") || strings.Contains(err.Error(), "lock timeout") {
+		if ctx.Err() != nil || timeoutCode(err) {
 			return fmt.Errorf("%w: %v", ErrTimedOut, err)
 		}
 		return err
@@ -279,5 +307,19 @@ func (e *Env) DoCtx(ctx context.Context, sc Scope, write bool, fn func(q *Q) err
 	if err := fn(&Q{Querier: tx, scope: sc, pg: e.PG}); err != nil {
 		return out(err)
 	}
-	return out(tx.Commit())
+	// An error from the commit is not a timeout of a call that kept nothing: unless the transaction was already rolled
+	// back (the context ended before the commit was sent, database/sql says so with ErrTxDone), the server may have
+	// committed.
+	if err := tx.Commit(); err != nil {
+		switch {
+		case errors.Is(err, sql.ErrTxDone):
+			return fmt.Errorf("%w: %v", ErrTimedOut, err)
+		case errors.Is(err, ErrOutcomeUnknown):
+			return err
+		case ctx.Err() != nil:
+			return &outcomeUnknown{err}
+		}
+		return err
+	}
+	return nil
 }
