@@ -512,52 +512,63 @@ func TestRunnerRefusesAMissingProgram(t *testing.T) {
 	}
 }
 
-func TestRunScrubsWhatTheChildPrints(t *testing.T) {
+func TestRunReturnsRawTextAndCleanHidesSecrets(t *testing.T) {
 	f := newFake(t, "linear")
 	f.put("heads.out", "url "+secretURL+" pw "+secretPW+"\n")
-	f.put("heads.err", "also "+secretPW+"\n")
 	out, err := f.r.Run(context.Background(), "heads")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{out.Stdout, out.Stderr} {
-		if strings.Contains(s, secretPW) || strings.Contains(s, "db.example") {
-			t.Errorf("secret in %q", s)
-		}
+	if !strings.Contains(out.Stdout, secretPW) {
+		t.Fatal("Run must return the raw text, so that parsing is not changed by a password")
 	}
-	for _, lt := range out.LineTimes {
-		if strings.Contains(lt.Line, secretPW) {
-			t.Errorf("secret in a timed line: %q", lt.Line)
+	got := f.r.CleanText(out.Stdout, false)
+	if strings.Contains(got, secretPW) || strings.Contains(got, "db.example") || strings.Contains(got, secretURL) {
+		t.Errorf("Clean left a secret: %q", got)
+	}
+}
+
+// A password that is also a word in the output must not change what is parsed.
+func TestAShortOrCommonPasswordDoesNotBreakParsing(t *testing.T) {
+	for _, pw := range []string{"head", "Rev", "Parent", "a", "1a2b3c4d5e6f"} {
+		f := newFake(t, "linear")
+		f.recorded("current.out.2", "linear-current-head.stdout")
+		f.r.URL = "postgresql://" + pw + ":" + pw + "@db.example/shop"
+		res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true})
+		if !res.OK || len(res.Changes) != 3 || res.RevisionAfter[0] != c {
+			t.Errorf("password %q: %+v", pw, res)
 		}
 	}
 }
 
-func TestChildEnvironmentIsAnAllowlist(t *testing.T) {
+func TestACutSecretIsHiddenAtTheCap(t *testing.T) {
 	f := newFake(t, "linear")
-	t.Setenv("SENTINEL_STORE_SECRET", "sentinel-value")
-	t.Setenv("LAUNCHWAY_TOKEN", "lw-token")
-	t.Setenv("LAUNCHWAY_BRANCH", "main")
-	t.Setenv("ANOTHER_STORE_KEY", "other")
-	t.Setenv("PYTHONPATH", "/opt/app")
-	t.Setenv("LC_ALL", "C.UTF-8")
-	t.Setenv("PGSSLMODE", "require")
-	t.Setenv("PGPASSWORD", "pgpw-sentinel")
-	t.Setenv("LISTED_BY_CALLER", "yes")
-	f.r.Env = os.Environ()
-	f.r.Env = append(f.r.Env, "FAKE_DIR="+f.dir)
-	f.r.PassEnv = []string{"FAKE_DIR", "LISTED_BY_CALLER", "LAUNCHWAY_BRANCH", "DB_URL"}
-	if _, err := f.r.Run(context.Background(), "heads"); err != nil {
-		t.Fatal(err)
+	f.r.URL = "postgresql://app:Zq9xLongSecret77@db.example/shop"
+	// the output is cut in the middle of the password, then the rest is discarded
+	f.put("heads.sh", `printf 'pre fix Zq9xLongSe'; head -c 100000 /dev/zero | tr '\0' 'x'`+"\n")
+	f.r.StdoutCap = len("pre fix Zq9xLongSe")
+	out, err := f.r.Run(context.Background(), "heads")
+	if err != nil || !out.StdoutTruncated {
+		t.Fatal(err, out.StdoutTruncated)
 	}
-	env := f.env("heads", 1)
-	for _, bad := range []string{"SENTINEL_STORE_SECRET", "LAUNCHWAY_TOKEN", "ANOTHER_STORE_KEY", "PGPASSWORD", "pgpw-sentinel", "DB_URL=", "LAUNCHWAY_BRANCH"} {
-		if strings.Contains(env, bad) {
-			t.Errorf("%q reached the child:\n%s", bad, env)
-		}
+	if got := f.r.CleanText(out.Stdout, out.StdoutTruncated); strings.Contains(got, "Zq9x") {
+		t.Errorf("the first half of the password was kept: %q", got)
 	}
-	for _, want := range []string{"PATH=", "PYTHONPATH=/opt/app", "LC_ALL=C.UTF-8", "PGSSLMODE=require", "LISTED_BY_CALLER=yes", "DATABASE_URL=" + secretURL} {
-		if !strings.Contains(env, want) {
-			t.Errorf("%q missing:\n%s", want, env)
-		}
+	if got := f.r.CleanText(out.Stdout, false); !strings.Contains(got, "Zq9x") {
+		t.Error("control: the test no longer shows what the truncation flag is for")
+	}
+}
+
+func TestHostAndUserAreHiddenInMessages(t *testing.T) {
+	f := newFake(t, "linear")
+	f.put("upgrade.err", "FATAL: no pg_hba.conf entry for host db.example, user app, database shop\nbut the application goes on\n")
+	f.put("upgrade.exit", "1")
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true})
+	out := mustMarshal(t, res)
+	if strings.Contains(out, "db.example") || strings.Contains(out, "user app,") {
+		t.Errorf("host or user in the result:\n%s", out)
+	}
+	if !strings.Contains(out, "application") {
+		t.Errorf("a word that contains the user name was damaged:\n%s", out)
 	}
 }

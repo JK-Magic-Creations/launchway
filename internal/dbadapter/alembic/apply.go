@@ -44,7 +44,7 @@ type stateError struct{ e dbadapter.Error }
 
 func (s *stateError) Error() string { return s.e.Message }
 
-func failureOf(out Output, what string) *stateError {
+func (r *Runner) failureOf(out Output, what string) *stateError {
 	if f := FindFailure(out.Stdout); f != nil || out.ExitCode != 0 {
 		if f != nil && f.UnknownRevision != "" {
 			return &stateError{dbadapter.Error{Kind: dbadapter.ErrUnknownRevision,
@@ -52,9 +52,9 @@ func failureOf(out Output, what string) *stateError {
 		}
 		msg := what + " failed"
 		if f != nil {
-			msg += ": " + f.Message
+			msg += ": " + r.CleanText(f.Message, out.StdoutTruncated)
 		} else if t := lastLine(out.Stderr); t != "" {
-			msg += ": " + t
+			msg += ": " + r.CleanText(t, out.StderrTruncated)
 		}
 		return &stateError{dbadapter.Error{Kind: dbadapter.ErrFailed, Message: cut(msg, maxFailureText)}}
 	}
@@ -71,7 +71,7 @@ func (r *Runner) read(ctx context.Context, what string, args ...string) ([]Revis
 	if err != nil {
 		return nil, &stateError{dbadapter.Error{Kind: dbadapter.ErrFailed, Message: cut(err.Error(), maxFailureText)}}
 	}
-	if se := failureOf(out, what); se != nil {
+	if se := r.failureOf(out, what); se != nil {
 		return nil, se
 	}
 	if out.StdoutTruncated {
@@ -171,8 +171,9 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 	if res.Target == "" {
 		res.Target = "heads"
 	}
-	secrets := r.secrets()
-	finish := func(res dbadapter.Result) dbadapter.Result { return dbadapter.ScrubResult(res, secrets...) }
+	finish := func(res dbadapter.Result) dbadapter.Result {
+		return dbadapter.MapText(res, func(s string) string { return r.CleanText(s, false) })
+	}
 
 	cur, err := r.Current(ctx)
 	if err != nil {
@@ -240,7 +241,7 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 			r.recordTimings(&res, out)
 			break
 		}
-		res.EngineMessages = tail(out.Stderr, dbadapter.MaxEngineMessages)
+		res.EngineMessages = tail(r.CleanText(out.Stderr, out.StderrTruncated), dbadapter.MaxEngineMessages)
 		after, cerr := r.Current(context.WithoutCancel(ctx))
 		if cerr == nil {
 			res.RevisionAfter = IDs(after)
@@ -253,7 +254,7 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 			return finish(fail(res, dbadapter.ErrUnknownRevision, fmt.Sprintf("alembic does not know the revision %q", f.UnknownRevision)))
 		}
 		if !lockTimeout.MatchString(text) {
-			return finish(fail(res, dbadapter.ErrFailed, "alembic upgrade failed: "+failureLine(out)))
+			return finish(fail(res, dbadapter.ErrFailed, "alembic upgrade failed: "+r.failureLine(out)))
 		}
 		// A lock timeout. Retry only if nothing was changed: the DDL is
 		// transactional, so the try rolled back, and the database is where it was.
@@ -285,12 +286,12 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 	return finish(res)
 }
 
-func failureLine(out Output) string {
+func (r *Runner) failureLine(out Output) string {
 	if f := FindFailure(out.Stdout); f != nil {
-		return f.Message
+		return r.CleanText(f.Message, out.StdoutTruncated)
 	}
 	if t := lastLine(out.Stderr); t != "" {
-		return cut(t, 300)
+		return cut(r.CleanText(t, out.StderrTruncated), 300)
 	}
 	return fmt.Sprintf("exit %d", out.ExitCode)
 }
@@ -298,7 +299,7 @@ func failureLine(out Output) string {
 // recordTimings fills the engine messages and each change's duration from
 // the arrival times of Alembic's "Running upgrade" lines.
 func (r *Runner) recordTimings(res *dbadapter.Result, out Output) {
-	res.EngineMessages = tail(out.Stderr, dbadapter.MaxEngineMessages)
+	res.EngineMessages = tail(r.CleanText(out.Stderr, out.StderrTruncated), dbadapter.MaxEngineMessages)
 	type stamp struct {
 		to string
 		at time.Time
@@ -346,14 +347,14 @@ func (r *Runner) preview(ctx context.Context, res *dbadapter.Result, cur []Revis
 		return
 	}
 	if out.ExitCode != 0 {
-		note("alembic could not produce the SQL: " + failureLine(out))
+		note("alembic could not produce the SQL: " + r.failureLine(out))
 		return
 	}
 	if out.StdoutTruncated {
 		note(fmt.Sprintf("the SQL is longer than %d bytes", len(out.Stdout)))
 		return
 	}
-	sum, werr := dbadapter.WriteSQL(path, []byte(out.Stdout))
+	sum, werr := dbadapter.WriteSQL(path, []byte(r.Clean(out.Stdout, false)))
 	if werr != nil {
 		note(werr.Error())
 		return

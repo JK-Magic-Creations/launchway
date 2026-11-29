@@ -25,9 +25,16 @@ const (
 // Runner runs the Alembic command line as a child process.
 //
 // The database address is given to the child in one environment variable
-// (URLVar) and nowhere else: not on the command line, not in a file. Every
-// byte read back from the child is scrubbed of the address, and of its
-// password, before it leaves this package.
+// (URLVar) and nowhere else: not on the command line, not in a file. What the
+// child prints is returned raw, because hiding a password inside text that is
+// about to be parsed would change the text (a short password such as "head"
+// would rewrite revision ids). Whatever is put into a result, an error, a log
+// line or a file must go through Clean, or through Apply, which does.
+//
+// Limits to know: a program that calls setsid escapes the process group, so
+// it is not stopped when the helper stops; text the child prints before its
+// first "Rev: " line (an application that logs to standard output) is not
+// something the parser can use and fails the read.
 type Runner struct {
 	Command string   // the program; "alembic" when empty
 	Dir     string   // the project directory: the child's working directory and where revision files are looked up
@@ -57,21 +64,20 @@ type Runner struct {
 
 // Output is what one command printed and how it ended.
 type Output struct {
-	Stdout          string // scrubbed, at most StdoutCap bytes
-	Stderr          string // scrubbed, at most StderrCap bytes
+	Stdout          string // raw, at most StdoutCap bytes
+	Stderr          string // raw, at most StderrCap bytes
 	StdoutTruncated bool
 	StderrTruncated bool
 	ExitCode        int // -1 when the command did not run or was killed by a signal
 	Duration        time.Duration
-	// Lines holds the time each line of standard error arrived, for commands
-	// that log progress; only lines that start "INFO" or similar are of interest,
-	// so only the first 10000 lines are kept.
+	// LineTimes holds the time each "Running upgrade" line of standard error
+	// arrived; no other line is kept.
 	LineTimes []LineTime
 }
 
 // LineTime is one line of standard error and when it arrived.
 type LineTime struct {
-	Line string // scrubbed
+	Line string // raw
 	At   time.Time
 }
 
@@ -100,18 +106,14 @@ func (r *Runner) Run(ctx context.Context, args ...string) (Output, error) {
 	stdout := &capBuffer{max: orDefault(r.StdoutCap, DefaultStdoutCap)}
 	stderr := &capBuffer{max: orDefault(r.StderrCap, DefaultStderrCap), stamp: true}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	secrets := r.secrets()
-
 	start := time.Now()
 	out := Output{ExitCode: -1}
 	cmd.WaitDelay = orDuration(r.Grace, DefaultGrace) // a grandchild that keeps the pipes open cannot hold Run
 	err := runGroup(ctx, cmd, orDuration(r.Grace, DefaultGrace))
 	out.Duration = time.Since(start)
-	out.Stdout, out.StdoutTruncated = scrub(stdout.String(), secrets), stdout.truncated
-	out.Stderr, out.StderrTruncated = scrub(stderr.String(), secrets), stderr.truncated
-	for _, lt := range stderr.lines() {
-		out.LineTimes = append(out.LineTimes, LineTime{Line: scrub(lt.Line, secrets), At: lt.At})
-	}
+	out.Stdout, out.StdoutTruncated = stdout.String(), stdout.truncated
+	out.Stderr, out.StderrTruncated = stderr.String(), stderr.truncated
+	out.LineTimes = stderr.lines()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -125,7 +127,7 @@ func (r *Runner) Run(ctx context.Context, args ...string) (Output, error) {
 		}
 		return out, fmt.Errorf("%s was stopped: %w", firstWord(args), ctx.Err())
 	default:
-		return out, fmt.Errorf("could not run %s: %s", command, scrub(err.Error(), secrets))
+		return out, fmt.Errorf("could not run %s: %s", command, r.CleanText(err.Error(), false))
 	}
 	return out, err
 }
@@ -137,11 +139,32 @@ func firstWord(args []string) string {
 	return "alembic " + args[0]
 }
 
-func scrub(s string, secrets []string) string {
-	for _, x := range secrets {
-		s = strings.ReplaceAll(s, x, "[redacted]")
+// Clean hides the address, its password in every form, and everything in
+// Secrets from s. truncated says that s was cut at a size cap: a secret that
+// was cut in the middle leaves its first half at the end of s, and that tail
+// is hidden too.
+func (r *Runner) Clean(s string, truncated bool) string {
+	secrets := r.secrets()
+	s = dbadapter.Scrub(s, secrets...)
+	if truncated {
+		for _, x := range secrets {
+			for k := len(x) - 1; k >= 1; k-- {
+				if strings.HasSuffix(s, x[:k]) {
+					s = s[:len(s)-k] + dbadapter.Redacted
+					break
+				}
+			}
+		}
 	}
 	return s
+}
+
+// CleanText is Clean for free text that goes into a result or a log: it also
+// hides the database's host name and the user name (as whole words). Do not use
+// it on SQL, where the user name is real content.
+func (r *Runner) CleanText(s string, truncated bool) string {
+	host, user := dbadapter.URLIdentity(r.URL)
+	return dbadapter.ScrubIdentity(r.Clean(s, truncated), host, user)
 }
 
 func orDefault(v, d int) int {
@@ -234,7 +257,10 @@ type capBuffer struct {
 	ls        []LineTime
 }
 
-const maxStampedLines = 10000
+const (
+	maxStampedLines = 10000
+	maxLineKept     = 1024 // an upgrade line is short; a longer one is cut
+)
 
 func (c *capBuffer) Write(p []byte) (int, error) {
 	c.mu.Lock()
@@ -256,8 +282,8 @@ func (c *capBuffer) Write(p []byte) (int, error) {
 			if i < 0 {
 				break
 			}
-			if len(c.ls) < maxStampedLines {
-				c.ls = append(c.ls, LineTime{Line: strings.TrimRight(string(c.partial[:i]), "\r"), At: now})
+			if line := string(c.partial[:i]); len(c.ls) < maxStampedLines && strings.Contains(line, "Running upgrade ") {
+				c.ls = append(c.ls, LineTime{Line: cut(strings.TrimRight(line, "\r"), maxLineKept), At: now})
 			}
 			c.partial = c.partial[i+1:]
 		}

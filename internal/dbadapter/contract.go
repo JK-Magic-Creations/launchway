@@ -6,7 +6,10 @@
 // that any program, inside or outside the product, can link it.
 package dbadapter
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Format is the value of Result.Format: the name and version of the document.
 const Format = "launchway-db/1"
@@ -171,28 +174,51 @@ func Scrub(s string, secrets ...string) string {
 }
 
 // ScrubResult returns r with every secret removed from its text fields: the
-// messages, the error message and the file names. It copies; r is unchanged.
+// messages, the error messages and the file names. It copies; r is unchanged.
 func ScrubResult(r Result, secrets ...string) Result {
+	return MapText(r, func(s string) string { return Scrub(s, secrets...) })
+}
+
+// ScrubIdentity hides a host name and a user name: the host wherever it
+// occurs, the user only as a whole word, so a user called "app" does not
+// damage the word "application".
+func ScrubIdentity(s, host, user string) string {
+	if host != "" {
+		s = strings.ReplaceAll(s, host, Redacted)
+	}
+	if user != "" {
+		re := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(user) + `($|[^A-Za-z0-9_])`)
+		for i := 0; i < 4 && re.MatchString(s); i++ { // adjacent matches share a boundary character
+			s = re.ReplaceAllString(s, "${1}"+Redacted+"${2}")
+		}
+	}
+	return s
+}
+
+// MapText returns r with f applied to every free-text field: the target, the
+// SQL file name, the engine messages, the error messages and the change files.
+// Ids, revisions and checksums are not touched. It copies; r is unchanged.
+func MapText(r Result, f func(string) string) Result {
 	out := r
 	out.EngineMessages = make([]string, len(r.EngineMessages))
 	for i, m := range r.EngineMessages {
-		out.EngineMessages[i] = Scrub(m, secrets...)
+		out.EngineMessages[i] = f(m)
 	}
 	if r.Error != nil {
 		e := *r.Error
-		e.Message = Scrub(e.Message, secrets...)
+		e.Message = f(e.Message)
 		out.Error = &e
 	}
-	out.Target = Scrub(r.Target, secrets...)
-	out.SQLFile = Scrub(r.SQLFile, secrets...)
 	if r.PreviewError != nil {
 		e := *r.PreviewError
-		e.Message = Scrub(e.Message, secrets...)
+		e.Message = f(e.Message)
 		out.PreviewError = &e
 	}
+	out.Target = f(r.Target)
+	out.SQLFile = f(r.SQLFile)
 	out.Changes = make([]Change, len(r.Changes))
 	for i, c := range r.Changes {
-		c.File = Scrub(c.File, secrets...)
+		c.File = f(c.File)
 		out.Changes[i] = c
 	}
 	return out
