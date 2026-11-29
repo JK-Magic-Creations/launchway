@@ -68,11 +68,16 @@ type options struct {
 	outputs                      bool
 	passEnv                      listFlag
 	set                          map[string]bool // the flags given on the command line
+	release                      func()          // set by apply: lets go of the database lock, after the result is written
 }
 
 // beforeExecute is called once the input is checked, before anything runs; tests
 // replace it to make the helper panic.
 var beforeExecute = func() {}
+
+// beforeRelease is called after the result is written and before the database lock is let go; tests replace it to
+// look at what exists at that moment.
+var beforeRelease = func() {}
 
 var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
@@ -154,6 +159,15 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrInvalidInput, Message: msg}
 		return emit(res)
 	}
+	// The database lock (apply) is released after the result is written, so that a result exists whenever the
+	// database may have been changed and the lock is gone: a helper killed between the two would leave a changed
+	// database with no result. It is registered first, so it runs last, a panic included.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	// A result is written on every path, a panic included.
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -189,6 +203,9 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse(err.Error())
 	}
+	if verb == dbadapter.VerbPreview && o.sqlPath == "" {
+		return refuse("preview needs --sql, the file to write the SQL to")
+	}
 	url := os.Getenv(o.urlFrom)
 	// The address leaves the helper's own environment now: nothing the helper
 	// starts later can inherit it, and nothing can read it back by accident.
@@ -203,6 +220,15 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	if err := dbadapter.CheckURL(url); err != nil {
 		return refuse(err.Error())
 	}
+	// The rules for the address (no options, only known parameters, a TLS setting for a host that is not this
+	// machine) hold for every verb: a read verb hands the address to the engine just the same. The helper's own
+	// PG* variables need no check here: the engine never receives them (alembic.Runner), and apply, the one verb
+	// that opens a session of its own, refuses them.
+	if dbadapter.Family(url) == "postgresql" {
+		if _, err := pgsession.Normalise(url); err != nil {
+			return refuse(err.Error())
+		}
+	}
 	if o.outputs && os.Getenv("LAUNCHWAY_OUTPUTS") == "" {
 		return refuse("--outputs needs LAUNCHWAY_OUTPUTS")
 	}
@@ -212,13 +238,20 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 
+	release = func() {
+		if o.release != nil {
+			o.release()
+		}
+	}
 	beforeExecute()
-	res = execute(ctx, runner, verb, o, url)
+	res = execute(ctx, runner, verb, &o, url)
 	res.Verb = verb
 	if res.Format == "" {
 		res.Format = dbadapter.Format
 	}
-	return emit(res)
+	code = emit(res)
+	beforeRelease()
+	return code
 }
 
 // parseFlags reads the flags that follow the verb. It prints its own usage
@@ -330,7 +363,7 @@ func checkInput(o options) (string, error) {
 	return dir, nil
 }
 
-func execute(ctx context.Context, r *alembic.Runner, verb dbadapter.Verb, o options, url string) dbadapter.Result {
+func execute(ctx context.Context, r *alembic.Runner, verb dbadapter.Verb, o *options, url string) dbadapter.Result {
 	res := dbadapter.Result{Format: dbadapter.Format, Verb: verb, Target: o.target}
 	fail := func(e dbadapter.Error) dbadapter.Result { res.OK, res.Error = false, &e; return res }
 	switch verb {
@@ -385,7 +418,7 @@ func errOf(err error) dbadapter.Error {
 
 // apply takes the lock and runs every check before the engine is asked
 // anything, and holds the one session until the result is made.
-func apply(ctx context.Context, r *alembic.Runner, o options, url string) dbadapter.Result {
+func apply(ctx context.Context, r *alembic.Runner, o *options, url string) dbadapter.Result {
 	res := dbadapter.Result{Format: dbadapter.Format, Verb: dbadapter.VerbApply, Target: o.target}
 	if dbadapter.Family(url) != "postgresql" {
 		res.Error = &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: "apply supports PostgreSQL databases only in this release"}
@@ -401,7 +434,7 @@ func apply(ctx context.Context, r *alembic.Runner, o options, url string) dbadap
 		}
 		return res
 	}
-	defer sess.Close(ctx)
+	o.release = func() { sess.Close(ctx) }
 	res = r.Apply(ctx, alembic.ApplyOptions{
 		Target: o.target, Transactional: true, Retries: o.retries, SQLPath: o.sqlPath,
 		RetryBudget:   o.retryBudget,

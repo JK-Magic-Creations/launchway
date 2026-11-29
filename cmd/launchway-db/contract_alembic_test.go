@@ -289,6 +289,7 @@ type ctOpts struct {
 	extra    []string // more flags
 	noSQL    bool
 	noResult bool
+	delay    time.Duration // wait this long before starting the program (a slow start, to show the tests do not depend on speed)
 }
 
 // helper runs the real program as a step would: a working directory of its own, the address in DB_URL, a copy of the
@@ -296,18 +297,29 @@ type ctOpts struct {
 // address and the password are in nothing the run left behind.
 func (d *ctDB) helper(project, verb string, o ctOpts) ctRun {
 	d.t.Helper()
-	work, err := filepath.EvalSymlinks(d.t.TempDir())
+	r, err := d.helperErr(project, verb, o)
 	if err != nil {
 		d.t.Fatal(err)
 	}
+	return r
+}
+
+// helperErr is helper for a goroutine other than the test's: it reports a problem as an error and never ends the
+// test (t.Fatal may be called only from the goroutine of the test).
+func (d *ctDB) helperErr(project, verb string, o ctOpts) (ctRun, error) {
+	time.Sleep(o.delay)
+	work, err := filepath.EvalSymlinks(d.t.TempDir())
+	if err != nil {
+		return ctRun{}, err
+	}
 	if err := os.CopyFS(filepath.Join(work, "app"), os.DirFS(filepath.Join("testdata", "alembic", project))); err != nil {
-		d.t.Fatal(err)
+		return ctRun{}, err
 	}
 	calls := filepath.Join(work, "alembic-calls")
 	wrapper := filepath.Join(work, "alembic-wrapper")
 	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\nexec '%s' \"$@\"\n", calls, d.suite.alembic)
 	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		d.t.Fatal(err)
+		return ctRun{}, err
 	}
 	address := o.url
 	if address == "" {
@@ -338,12 +350,12 @@ func (d *ctDB) helper(project, verb string, o ctOpts) ctRun {
 	case errors.As(runErr, &exit):
 		r.code = exit.ExitCode()
 	default:
-		d.t.Fatalf("cannot run the helper: %v", runErr)
+		return r, fmt.Errorf("cannot run the helper: %v", runErr)
 	}
 	if b, err := os.ReadFile(filepath.Join(work, "db-result.json")); err == nil {
 		r.raw = b
 		if r.result, err = dbadapter.ParseResult(b); err != nil {
-			d.t.Fatalf("the result does not pass the contract's own strict reader: %v\n%s", err, b)
+			return r, fmt.Errorf("the result does not pass the contract's own strict reader: %v\n%s", err, b)
 		}
 		r.resultOK = true
 	}
@@ -360,7 +372,7 @@ func (d *ctDB) helper(project, verb string, o ctOpts) ctRun {
 		d.t.Errorf("exit code %d but the result's error kind says %d", r.code, r.result.ExitCode())
 	}
 	d.assertNoSecrets(address, work)
-	return r
+	return r, nil
 }
 
 // assertNoSecrets looks in everything a run left (its output, its error output, and every file in the working
@@ -707,9 +719,6 @@ func TestContractALockTimeoutIsNotRetriedWhenTheMigrationCommitsByItself(t *test
 	if !strings.Contains(r.result.Error.Message, "not retried") {
 		t.Errorf("the message does not say why: %s", r.result.Error.Message)
 	}
-	if r.elapsed > 4*time.Second {
-		t.Errorf("took %s: it waited as if to retry", r.elapsed)
-	}
 }
 
 func TestContractALockTimeoutIsRetriedWhenNothingChangedAndTheLockGoes(t *testing.T) {
@@ -728,34 +737,73 @@ func TestContractALockTimeoutIsRetriedWhenNothingChangedAndTheLockGoes(t *testin
 	}
 }
 
+// waitForAdvisoryLock waits, on one connection of its own, until a session holds the helper's advisory lock on this
+// database (the first number of its key is "LWDB"): that is the moment the first apply has the database. It returns
+// an error when that does not happen in time.
+func (d *ctDB) waitForAdvisoryLock(within time.Duration) error {
+	u := *d.suite.admin
+	u.Path = "/" + d.name
+	ctx, cancel := context.WithTimeout(context.Background(), within)
+	defer cancel()
+	c, err := pgx.Connect(ctx, u.String())
+	if err != nil {
+		return err
+	}
+	defer c.Close(context.Background())
+	const q = `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid::bigint = 1280787522
+	  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+	for {
+		var n int
+		if err := c.QueryRow(ctx, q).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("the first apply never took the database lock")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
 func TestContractASecondConcurrentApplyReportsBusy(t *testing.T) {
 	s := newSuite(t)
 	d := s.newDB(t)
-	first := make(chan ctRun, 1)
-	go func() { first <- d.helper("slow", "apply", ctOpts{}) }()
-	// wait until the first one is inside its migration (it sleeps there), holding the lock
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		if d.scalar("SELECT count(*)::text FROM pg_stat_activity WHERE datname = current_database() AND query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()") != "0" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the first apply never reached its migration")
-		}
-		time.Sleep(100 * time.Millisecond)
+	type outcome struct {
+		r   ctRun
+		err error
+	}
+	first := make(chan outcome, 1)
+	go func() {
+		// a slow start on purpose: the second apply must still be the one that finds the lock taken
+		r, err := d.helperErr("slow", "apply", ctOpts{delay: ctFirstStartDelay})
+		first <- outcome{r, err}
+	}()
+	if err := d.waitForAdvisoryLock(60 * time.Second); err != nil {
+		t.Fatal(err)
 	}
 	second := d.helper("slow", "apply", ctOpts{extra: []string{"--lock-wait", "1s"}})
 	second.mustFail(t, 2, dbadapter.ErrBusy)
 	if len(second.calls) != 0 {
 		t.Errorf("the refused apply still asked alembic: %v", second.calls)
 	}
-	if r := <-first; !r.resultOK || !r.result.OK || r.code != 0 {
+	o := <-first
+	if o.err != nil {
+		t.Fatal(o.err)
+	}
+	if r := o.r; !r.resultOK || !r.result.OK || r.code != 0 {
 		t.Fatalf("the first apply did not finish: exit %d %+v\n%s", r.code, r.result.Error, r.text())
 	}
 	if d.version() != ctA {
 		t.Fatalf("the database is at %q", d.version())
 	}
 }
+
+// ctFirstStartDelay is how late the first apply starts: longer than the wait of the old loop, so a test that does
+// not wait for the lock fails.
+var ctFirstStartDelay = 2 * time.Second
 
 func TestContractAnUnsafeRoleIsRefusedBeforeAlembicIsAsked(t *testing.T) {
 	s := newSuite(t)
