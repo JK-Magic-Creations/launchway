@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -17,9 +18,9 @@ import (
 // own: SQLite always, and PostgreSQL as well when LAUNCHWAY_TEST_POSTGRES is set (testdb gives each test a schema).
 
 type pathBaseTest struct {
-	addr string
-	env  *store.Env
-	a, b store.Scope
+	addr    string
+	env     *store.Env
+	a, b, c store.Scope // c is the control: an Organization with nothing in it
 }
 
 func openPathBases(t *testing.T) pathBaseTest {
@@ -41,7 +42,7 @@ func openPathBases(t *testing.T) pathBaseTest {
 		}
 		return sc
 	}
-	return pathBaseTest{addr: addr, env: e.StoreEnv(), a: mk("acme"), b: mk("bravo")}
+	return pathBaseTest{addr: addr, env: e.StoreEnv(), a: mk("acme"), b: mk("bravo"), c: mk("empty")}
 }
 
 func pb(step string, order int, covered, passed string) store.PathBase {
@@ -55,10 +56,10 @@ func pb(step string, order int, covered, passed string) store.PathBase {
 
 func advance(t *testing.T, env *store.Env, sc store.Scope, rows ...store.PathBase) int {
 	t.Helper()
-	var n int
-	err := env.PathBases(sc, true, func(p *store.PathBasesTx) (err error) { n, err = p.Advance(rows); return })
-	if err != nil {
-		t.Fatalf("advance: %v", err)
+	var n, dropped int
+	err := env.PathBases(sc, true, func(p *store.PathBasesTx) (err error) { n, dropped, err = p.Advance(rows); return })
+	if err != nil || dropped != 0 {
+		t.Fatalf("advance: dropped %d, %v", dropped, err)
 	}
 	return n
 }
@@ -244,14 +245,14 @@ func TestPathBasesAdvanceTakesUpTo501RowsInOneCallAndNoMore(t *testing.T) {
 		t.Fatalf("wrote %d rows, want %d", n, store.PathBasesMaxRows)
 	}
 	err := x.env.PathBases(x.a, true, func(p *store.PathBasesTx) error {
-		_, err := p.Advance(append(rows, pb("one-too-many", 1, "c", "c")))
+		_, _, err := p.Advance(append(rows, pb("one-too-many", 1, "c", "c")))
 		return err
 	})
 	if err == nil {
 		t.Fatal("more rows than the limit were accepted")
 	}
 	err = x.env.PathBases(x.a, true, func(p *store.PathBasesTx) error {
-		_, err := p.Advance([]store.PathBase{pb("same", 1, "c", "c"), pb("same", 2, "d", "d")})
+		_, _, err := p.Advance([]store.PathBase{pb("same", 1, "c", "c"), pb("same", 2, "d", "d")})
 		return err
 	})
 	if err == nil {
@@ -370,5 +371,218 @@ func TestPathBasesSweepDeletesOnlyOldRowsAtMostMaxAndOnlyOurOwn(t *testing.T) {
 	}
 	if n := sweep(x.b, 100, store.PathBasesSweepMax+1000); n != 2 {
 		t.Fatalf("B's own sweep deleted %d", n)
+	}
+}
+
+// The wall's control case: a thing in another Organization and a thing that exists nowhere give the same answer, and so
+// does an Organization that has nothing at all.
+func TestPathBasesAnotherOrganizationsRowAndNoRowAtAllAnswerAlike(t *testing.T) {
+	x := openPathBases(t)
+	advance(t, x.env, x.a, pb("test", 5, "aaa", "aaa"))
+	type answer struct {
+		rows []store.PathBase
+		more bool
+		err  error
+	}
+	ask := func(sc store.Scope, project string) (a answer) {
+		a.err = x.env.PathBases(sc, false, func(p *store.PathBasesTx) (err error) {
+			a.rows, a.more, err = p.Read(project, "main", []string{""}, 10)
+			return
+		})
+		return
+	}
+	otherOrg := ask(x.b, "web")            // A's project, asked by B
+	nowhere := ask(x.b, "no-such-project") // exists in no Organization
+	control := ask(x.c, "web")             // the empty Organization
+	if !reflect.DeepEqual(otherOrg, nowhere) || !reflect.DeepEqual(otherOrg, control) {
+		t.Fatalf("answers differ: another Organization's %+v, nowhere %+v, empty Organization %+v", otherOrg, nowhere, control)
+	}
+	// A sweep says the same too: nothing of its own to delete, whatever others hold.
+	sweep := func(sc store.Scope) (n int, err error) {
+		err = x.env.PathBases(sc, true, func(p *store.PathBasesTx) (err error) { n, err = p.Sweep(1<<40, 10); return })
+		return
+	}
+	nb, eb := sweep(x.b)
+	nc, ec := sweep(x.c)
+	if nb != 0 || nc != 0 || eb != nil || ec != nil {
+		t.Fatalf("sweeps: B %d %v, empty Organization %d %v", nb, eb, nc, ec)
+	}
+	if got, _ := read(t, x.env, x.a, "web", "main", []string{""}, 10); len(got) != 1 {
+		t.Fatalf("A lost its row to another Organization's sweep: %+v", got)
+	}
+}
+
+func TestPathBasesAdvanceDropsRowsWithTooLongAKeyAndWritesTheRest(t *testing.T) {
+	x := openPathBases(t)
+	long := pb("long", 1, "c", "c")
+	long.Branch = strings.Repeat("b", store.PathBasesMaxKeyBytes) // the key is over the bound, which PostgreSQL could not index
+	exact := pb("exact", 1, "c", "c")
+	exact.Branch = strings.Repeat("e", store.PathBasesMaxKeyBytes-len(exact.Project)-len(exact.StepID)) // at the bound: kept
+	var written, dropped int
+	err := x.env.PathBases(x.a, true, func(p *store.PathBasesTx) (err error) {
+		written, dropped, err = p.Advance([]store.PathBase{pb("one", 1, "c", "c"), long, pb("two", 1, "c", "c"), exact})
+		return
+	})
+	if err != nil || written != 3 || dropped != 1 {
+		t.Fatalf("written %d dropped %d err %v, want 3 written and 1 dropped", written, dropped, err)
+	}
+	if got, _ := read(t, x.env, x.a, "web", "main", []string{""}, 10); len(got) != 2 {
+		t.Fatalf("the normal rows: %+v", got)
+	}
+	if got, _ := read(t, x.env, x.a, "web", exact.Branch, []string{""}, 10); len(got) != 1 {
+		t.Fatalf("the row at the bound: %+v", got)
+	}
+	// Reading a branch whose key cannot exist gives nothing, not an error.
+	if got, more := read(t, x.env, x.a, "web", long.Branch, []string{""}, 10); len(got) != 0 || more {
+		t.Fatalf("a read of an over-long branch: %+v %v", got, more)
+	}
+	// ...and it does not even ask the database.
+	var seen []recordedQuery
+	env := *x.env
+	env.DB = recordingConn{x.env.DB, &seen}
+	if err := env.PathBases(x.a, false, func(p *store.PathBasesTx) error {
+		_, _, err := p.Read("web", long.Branch, []string{""}, 10)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range seen {
+		if strings.Contains(q.sql, "FROM path_bases") {
+			t.Fatalf("a read of an over-long branch sent a statement: %q", q.sql)
+		}
+	}
+	// Only over-long rows: nothing is sent, and they are all counted.
+	err = x.env.PathBases(x.a, true, func(p *store.PathBasesTx) (err error) {
+		written, dropped, err = p.Advance([]store.PathBase{long})
+		return
+	})
+	if err != nil || written != 0 || dropped != 1 {
+		t.Fatalf("only a long row: written %d dropped %d err %v", written, dropped, err)
+	}
+}
+
+func TestPathBasesAdvanceRefusesNonsenseRows(t *testing.T) {
+	x := openPathBases(t)
+	advance(t, x.env, x.a, pb("keep", 1, "c", "c"))
+	noCovered := pb("a", 1, "", "c")
+	passedFlightNoCommit := pb("b", 1, "c", "")
+	passedFlightNoCommit.PassedNumber = 0
+	passedNumberNoCommit := pb("c", 1, "c", "")
+	passedNumberNoCommit.PassedRun = ""
+	for name, bad := range map[string]store.PathBase{"no covered commit": noCovered, "a passed Flight but no passed commit": passedFlightNoCommit, "a passed number but no passed commit": passedNumberNoCommit} {
+		err := x.env.PathBases(x.a, true, func(p *store.PathBasesTx) error {
+			_, _, err := p.Advance([]store.PathBase{pb("fine", 1, "c", "c"), bad})
+			return err
+		})
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Refusing is all or nothing: the good row beside the bad ones was not written.
+	if got, _ := read(t, x.env, x.a, "web", "main", []string{""}, 10); len(got) != 1 || got[0].StepID != "keep" {
+		t.Fatalf("rows after the refusals: %+v", got)
+	}
+}
+
+// The statement itself must carry the limit, not only the Go code that trims the rows, or a branch with many rows would be
+// read in full before being cut. These wrappers record what the store sends to the database.
+type recordedQuery struct {
+	sql  string
+	args []any
+}
+type recordingConn struct {
+	store.Conn
+	queries *[]recordedQuery
+}
+type recordingTx struct {
+	store.Tx
+	queries *[]recordedQuery
+}
+
+func (c recordingConn) Query(q string, a ...any) (*sql.Rows, error) {
+	*c.queries = append(*c.queries, recordedQuery{q, a})
+	return c.Conn.Query(q, a...)
+}
+func (c recordingConn) Begin() (store.Tx, error) {
+	tx, err := c.Conn.Begin()
+	return recordingTx{tx, c.queries}, err
+}
+func (t recordingTx) Query(q string, a ...any) (*sql.Rows, error) {
+	*t.queries = append(*t.queries, recordedQuery{q, a})
+	return t.Tx.Query(q, a...)
+}
+
+func TestPathBasesReadPutsTheLimitInTheStatement(t *testing.T) {
+	x := openPathBases(t)
+	var rows []store.PathBase
+	for i := 0; i < 12; i++ {
+		rows = append(rows, pb(fmt.Sprintf("s%02d", i), 1, "c", "c"))
+	}
+	advance(t, x.env, x.a, rows...)
+	var seen []recordedQuery
+	env := *x.env
+	env.DB = recordingConn{x.env.DB, &seen}
+	err := env.PathBases(x.a, false, func(p *store.PathBasesTx) error {
+		got, more, err := p.Read("web", "main", []string{""}, 5)
+		if err != nil || len(got) != 5 || !more {
+			t.Errorf("read: %d rows more=%v %v", len(got), more, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reads []recordedQuery
+	for _, q := range seen {
+		if strings.Contains(q.sql, "FROM path_bases") {
+			reads = append(reads, q)
+		}
+	}
+	if len(reads) != 1 {
+		t.Fatalf("a read sent %d statements on the table, want 1", len(reads))
+	}
+	q := reads[0]
+	if !strings.HasSuffix(strings.TrimSpace(q.sql), "LIMIT ?") || q.args[len(q.args)-1] != 6 {
+		t.Fatalf("the statement carries no limit of the caller's plus one: %q %v", q.sql, q.args)
+	}
+}
+
+func TestPathBasesReadAndSweepHoldTheirCeilings(t *testing.T) {
+	x := openPathBases(t)
+	var rows []store.PathBase
+	for i := 0; i < 12; i++ {
+		r := pb(fmt.Sprintf("s%02d", i), 1, "c", "c")
+		r.UpdatedAt = int64(10 + i)
+		rows = append(rows, r)
+	}
+	advance(t, x.env, x.a, rows...)
+	store.LowerPathBaseCeilings(t, 7, 4)
+	if got, more := read(t, x.env, x.a, "web", "main", []string{""}, 1000); len(got) != 7 || !more {
+		t.Fatalf("a read asking for more than the ceiling returned %d rows more=%v, want 7 and more", len(got), more)
+	}
+	var n int
+	err := x.env.PathBases(x.a, true, func(p *store.PathBasesTx) (err error) { n, err = p.Sweep(1000, 1000); return })
+	if err != nil || n != 4 {
+		t.Fatalf("a sweep asking for more than the ceiling deleted %d (%v), want 4", n, err)
+	}
+}
+
+func TestPathBasesSweepTakesTheOldestFirstNotTheFirstInKeyOrder(t *testing.T) {
+	x := openPathBases(t)
+	at := func(step string, when int64) store.PathBase {
+		r := pb(step, 1, "c", "c")
+		r.UpdatedAt = when
+		return r
+	}
+	// Key order a, b, c, d; age order c, b, a, d.
+	advance(t, x.env, x.a, at("a", 300), at("b", 200), at("c", 100), at("d", 400))
+	var n int
+	err := x.env.PathBases(x.a, true, func(p *store.PathBasesTx) (err error) { n, err = p.Sweep(1000, 2); return })
+	if err != nil || n != 2 {
+		t.Fatalf("deleted %d (%v)", n, err)
+	}
+	rest, _ := read(t, x.env, x.a, "web", "main", []string{""}, 10)
+	if len(rest) != 2 || rest[0].StepID != "a" || rest[1].StepID != "d" {
+		t.Fatalf("the two oldest (c and b) should have gone, left: %+v", rest)
 	}
 }
