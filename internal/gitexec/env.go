@@ -158,6 +158,7 @@ func (s Spec) build() (env []string, cfg []string, err error) {
 		// session) when GIT_ASKPASS is empty, so one that refuses is set and
 		// SSH_ASKPASS is never passed: nothing here can prompt a person.
 		"GIT_ASKPASS":            "/bin/false",
+		"SSH_ASKPASS_REQUIRE":    "never",
 		"GIT_PAGER":              "cat",
 		"LC_ALL":                 "C",
 		"GIT_OPTIONAL_LOCKS":     "0",
@@ -191,7 +192,10 @@ func (s Spec) build() (env []string, cfg []string, err error) {
 		ssh = inheritedSSH
 	}
 	if ssh == "" {
-		ssh = "ssh"
+		// A server process never waits for a person: no password, no
+		// passphrase, no host-key question, on a terminal or off one. An
+		// ssh command an operator names is theirs, and runs as given.
+		ssh = "ssh -oBatchMode=yes"
 	}
 	cfg = []string{
 		"-c", "core.hooksPath=" + hooks,
