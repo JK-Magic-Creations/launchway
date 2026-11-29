@@ -100,3 +100,47 @@ func TestLatestFlightOfEachPipeline(t *testing.T) {
 		t.Fatalf("the latest of ci: %v %v", only, err)
 	}
 }
+
+// WhereIn at every length that matters (empty, one, the edges of a chunk and of the array form, tens of thousands): the right
+// rows and no others, and an empty list matches nothing, on SQLite and on PostgreSQL.
+func TestWhereInAtEveryLength(t *testing.T) {
+	e, _ := newEngine(t)
+	for _, p := range []string{"repo-a", "repo-b", "repo-c"} {
+		if _, err := e.CreateRun(NewRun{Project: p, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []int{0, 1, 500, 501, 1000, 1001, 40000, 70000} {
+		names := make([]string, n)
+		for i := range names {
+			names[i] = fmt.Sprintf("filler-%06d", i)
+		}
+		want := 0
+		if n >= 1 {
+			names[n/2], want = "repo-a", 1
+		}
+		if n >= 2 {
+			names[n-1], want = "repo-b", 2
+		}
+		cond, args := store.WhereIn("project", names)
+		got, err := e.ListRuns(RunFilter{Cond: cond, CondArgs: args, Limit: 50})
+		if err != nil {
+			t.Fatalf("%d names: %v", n, err)
+		}
+		if len(got) != want {
+			t.Fatalf("%d names: %d runs, want %d", n, len(got), want)
+		}
+		for _, r := range got {
+			if r.Project != "repo-a" && r.Project != "repo-b" {
+				t.Fatalf("%d names: a run of %s", n, r.Project)
+			}
+		}
+		if n > 1000 && len(args) != 1 {
+			t.Fatalf("%d names bound as %d values, want one array", n, len(args))
+		}
+		within, err := e.LaunchRepositories("", "", names)
+		if err != nil || len(within) != 0 {
+			t.Fatalf("%d names: Launch repositories %v %v", n, within, err)
+		}
+	}
+}

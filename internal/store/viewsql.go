@@ -1,20 +1,36 @@
 package store
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // The pieces of SQL that the dashboard's viewing filter adds to the queries behind the widgets (runs, Launches,
 // Clearances, findings). They are fragments of a WHERE clause for the engine's list queries to join with AND, so the
 // filter is part of the query and never a loop over everything in Go. The rule they express is written once, in
 // internal/api/view.go; the fragments are only its translation.
 
-// maxMarks is the most `?` in one IN list: far under SQLite's and PostgreSQL's limits of bound values per statement.
-const maxMarks = 500
+// maxMarks is the most `?` in one IN list, and arrayAbove the length from which a list is bound as ONE array value instead:
+// a statement with tens of thousands of bound values fails on both databases (SQLite's limit is 32,766, PostgreSQL's 65,535).
+const (
+	maxMarks   = 500
+	arrayAbove = 1000
+)
 
-// WhereIn is "col IN (...)" for these values, split into several lists joined by OR when there are many, so that the
-// number of bound values stays inside what the databases accept. An empty list matches nothing.
+// ArrayMarker stands in a statement for "a JSON array bound as one value, read as rows of text"; Rebind writes the form each
+// database has (json_each on SQLite, json_array_elements_text on PostgreSQL).
+const ArrayMarker = "{{ARR}}"
+
+// WhereIn is "col IN (...)" for these values. A short list is one or two lists of marks joined by OR; from arrayAbove values the
+// whole list is bound as one JSON array, so the statement has a fixed number of bound values however long the list. An empty
+// list matches nothing.
 func WhereIn(col string, vals []string) (string, []any) {
 	if len(vals) == 0 {
 		return "1 = 0", nil
+	}
+	if len(vals) > arrayAbove {
+		b, _ := json.Marshal(vals)
+		return col + " IN " + ArrayMarker, []any{string(b)}
 	}
 	var parts []string
 	args := make([]any, 0, len(vals))
@@ -58,37 +74,32 @@ func WhereRunMadeBy(runCol, user string, names []string) (string, []any) {
 // the answer is at most as long as within. It runs on the engine's connection until the Flight tables move into the store.
 func LaunchRepositories(q Queryer, application, environment string, within []string) ([]string, error) {
 	out := []string{}
-	for i := 0; i < len(within); i += maxMarks {
-		chunk := within[i:min(i+maxMarks, len(within))]
-		c, args := WhereIn("project", chunk)
-		query := `SELECT DISTINCT project FROM deployments WHERE ` + c
-		if application != "" {
-			query += ` AND application = ?`
-			args = append(args, application)
-		}
-		if environment != "" {
-			query += ` AND environment = ?`
-			args = append(args, environment)
-		}
-		rows, err := q.Query(query+` ORDER BY project`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var p string
-			if err := rows.Scan(&p); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out = append(out, p)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
+	if len(within) == 0 {
+		return out, nil
 	}
-	return out, nil
+	c, args := WhereIn("project", within)
+	query := `SELECT DISTINCT project FROM deployments WHERE ` + c
+	if application != "" {
+		query += ` AND application = ?`
+		args = append(args, application)
+	}
+	if environment != "" {
+		query += ` AND environment = ?`
+		args = append(args, environment)
+	}
+	rows, err := q.Query(query+` ORDER BY project`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // AttentionRunRow is one run as the attention rule reads it.

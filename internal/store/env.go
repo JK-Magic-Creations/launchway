@@ -118,6 +118,13 @@ func (e *Env) doGlobal(write bool, fn func(q Querier) error) error {
 
 // Rebind turns ? placeholders into $1, $2 ... for PostgreSQL.
 func Rebind(pg bool, q string) string {
+	if strings.Contains(q, ArrayMarker) { // one JSON array bound as one value: see WhereIn
+		if pg {
+			q = strings.ReplaceAll(q, ArrayMarker, "(SELECT value FROM json_array_elements_text(?::json))")
+		} else {
+			q = strings.ReplaceAll(q, ArrayMarker, "(SELECT value FROM json_each(?))")
+		}
+	}
 	if !pg || !strings.Contains(q, "?") {
 		return q
 	}

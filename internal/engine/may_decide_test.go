@@ -147,13 +147,13 @@ func TestWhereInWithMoreThanOneChunk(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	names := make([]string, 0, 1300)
-	for i := 0; i < 1300; i++ {
+	names := make([]string, 0, 900)
+	for i := 0; i < 900; i++ {
 		names = append(names, fmt.Sprintf("filler-%04d", i))
 	}
-	names[3], names[700], names[1299] = "repo-first", "repo-middle", "repo-last" // one in each of three chunks
+	names[3], names[600], names[899] = "repo-first", "repo-middle", "repo-last" // one in each of three chunks
 	cond, args := store.WhereIn("project", names)
-	if !strings.Contains(cond, " OR ") || len(args) != 1300 {
+	if !strings.Contains(cond, " OR ") || len(args) != 900 {
 		t.Fatalf("expected several chunks: %q with %d values", cond, len(args))
 	}
 	got, err := e.ListRuns(RunFilter{Cond: cond, CondArgs: args, Limit: 50})
