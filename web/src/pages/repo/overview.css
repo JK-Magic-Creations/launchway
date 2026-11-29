@@ -4,6 +4,7 @@
 .ov-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; grid-auto-flow: row dense; }
 .ov-grid .ov-wide { grid-column: span 2; }
 .ov-grid .ov-readme { grid-column: span 2; grid-row: span 2; }
+.ov-grid .wmetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ov-readme .wb { max-height: 34rem; overflow: auto; }
 .ov-facts { margin: 0; display: grid; gap: 8px; }
 .ov-facts dt { color: var(--ink-3); font-size: 12.5px; }

@@ -31,3 +31,4 @@
 .rl-others .rl-tag { margin-top: 4px; }
 .rl-refused { color: var(--ink-2); margin: 0 0 12px; }
 .repo-head .repo-desc { margin: 4px 0 0; }
+.repo-sub:not(:has(h2, p, .acts > *)) { display: none; }
