@@ -168,24 +168,7 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	if cwd, err = os.Getwd(); err != nil {
 		return refuse("cannot read the working directory")
 	}
-	var pathProblem error
-	if wantResult != "" {
-		if abs, perr := safeOutputPath(cwd, wantResult); perr != nil {
-			pathProblem = perr
-		} else {
-			o.resultPath = abs
-		}
-	}
-	if o.sqlPath != "" {
-		if abs, perr := safeOutputPath(cwd, o.sqlPath); perr != nil {
-			if pathProblem == nil {
-				pathProblem = perr
-			}
-			o.sqlPath = ""
-		} else {
-			o.sqlPath = abs
-		}
-	}
+	pathProblem := checkOutputPaths(cwd, &o, wantResult)
 	if pathProblem != nil {
 		return refuse(pathProblem.Error())
 	}
@@ -200,24 +183,9 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		res.OK, res.Error = false, &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: string(verb) + " is not supported in this release"}
 		return emit(res)
 	}
-	if o.dir == "" {
-		return refuse("--dir is required")
-	}
-	dir, err := filepath.Abs(o.dir)
+	dir, err := checkInput(o)
 	if err != nil {
-		return refuse("--dir cannot be made absolute")
-	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return refuse("--dir is not a directory")
-	}
-	if !alembic.ValidTarget(o.target) {
-		return refuse("--target must be heads or a revision id")
-	}
-	if !envName.MatchString(o.urlTo) {
-		return refuse("--url-to must be an upper-case variable name (A-Z, 0-9, _)")
-	}
-	if o.urlFrom == "" || strings.ContainsAny(o.urlFrom, "=\x00") {
-		return refuse("--url-from must name a variable")
+		return refuse(err.Error())
 	}
 	url := os.Getenv(o.urlFrom)
 	// The address leaves the helper's own environment now: nothing the helper
@@ -280,6 +248,56 @@ func parseFlags(args []string, stderr io.Writer) (options, bool) {
 		return o, false
 	}
 	return o, true
+}
+
+// checkOutputPaths validates --result and --sql, and replaces them in o with
+// their absolute forms; one that is refused is cleared, so nothing is written
+// to it. It returns the first problem.
+func checkOutputPaths(cwd string, o *options, wantResult string) error {
+	var problem error
+	if wantResult != "" {
+		if abs, err := safeOutputPath(cwd, wantResult); err != nil {
+			problem = err
+		} else {
+			o.resultPath = abs
+		}
+	}
+	if o.sqlPath != "" {
+		if abs, err := safeOutputPath(cwd, o.sqlPath); err != nil {
+			if problem == nil {
+				problem = err
+			}
+			o.sqlPath = ""
+		} else {
+			o.sqlPath = abs
+		}
+	}
+	return problem
+}
+
+// checkInput validates the flags that name the project and the variables, and
+// returns the project directory as an absolute path.
+func checkInput(o options) (string, error) {
+	if o.dir == "" {
+		return "", errors.New("--dir is required")
+	}
+	dir, err := filepath.Abs(o.dir)
+	if err != nil {
+		return "", errors.New("--dir cannot be made absolute")
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", errors.New("--dir is not a directory")
+	}
+	if !alembic.ValidTarget(o.target) {
+		return "", errors.New("--target must be heads or a revision id")
+	}
+	if !envName.MatchString(o.urlTo) {
+		return "", errors.New("--url-to must be an upper-case variable name (A-Z, 0-9, _)")
+	}
+	if o.urlFrom == "" || strings.ContainsAny(o.urlFrom, "=\x00") {
+		return "", errors.New("--url-from must name a variable")
+	}
+	return dir, nil
 }
 
 func execute(ctx context.Context, r *alembic.Runner, verb dbadapter.Verb, o options, url string) dbadapter.Result {
