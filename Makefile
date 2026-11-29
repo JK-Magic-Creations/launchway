@@ -219,6 +219,7 @@ NFPM_VERSION := v2.49.0
 GOVULNCHECK_VERSION := v1.10.0
 GO_LICENSES_VERSION := v2.0.1
 ACTIONLINT_VERSION := v1.7.12
+HELM_VERSION := v4.3.2
 TOOL_BINS := $(TOOLS)/cosign $(TOOLS)/syft $(TOOLS)/nfpm $(TOOLS)/govulncheck $(TOOLS)/go-licenses $(TOOLS)/actionlint
 tools: $(TOOL_BINS)
 $(TOOLS)/cosign:      ; GOBIN=$(TOOLS) go install github.com/sigstore/cosign/v3/cmd/cosign@$(COSIGN_VERSION)
@@ -227,6 +228,9 @@ $(TOOLS)/nfpm:        ; GOBIN=$(TOOLS) go install github.com/goreleaser/nfpm/v2/
 $(TOOLS)/govulncheck: ; GOBIN=$(TOOLS) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 $(TOOLS)/go-licenses: ; GOBIN=$(TOOLS) go install github.com/google/go-licenses/v2@$(GO_LICENSES_VERSION)
 $(TOOLS)/actionlint:  ; GOBIN=$(TOOLS) go install github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
+# Helm, for the chart checks (make iac, make test-upgrade-fast) where it is not installed: `make bin/tools/helm`, then put
+# bin/tools on the PATH. Not one of the release tools (TOOL_BINS), so make tools does not build it.
+$(TOOLS)/helm:        ; GOBIN=$(TOOLS) go install helm.sh/helm/v4/cmd/helm@$(HELM_VERSION)
 
 # The version a release build stamps: the tag at HEAD, else a development version naming the
 # commit. Either way it depends only on the commit, so rebuilding gives the same bytes.
@@ -251,7 +255,7 @@ release-reproduce: tools charts-sync
 release-images: tools
 	PATH="$(TOOLS):$$PATH" packaging/release/images.sh $(RELEASE_VERSION) $(RELEASE_DIR)
 
-vulncheck: tools
+vulncheck: $(TOOLS)/govulncheck
 	$(TOOLS)/govulncheck ./...
 
 # Every third-party module compiled into the binary must carry one of these licenses. Launchway
@@ -260,7 +264,7 @@ vulncheck: tools
 # person has checked: they carry the short Apache-2.0 notice (checked for attestation v1.2.0 and
 # in-toto-golang v0.11.0; check again when they change).
 ALLOWED_LICENSES := Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT,ISC,MPL-2.0,Unlicense,0BSD
-license-check: tools
+license-check: $(TOOLS)/go-licenses
 	$(TOOLS)/go-licenses check ./cmd/launchway --allowed_licenses=$(ALLOWED_LICENSES) \
 		--ignore github.com/jk-magic-creations/launchway \
 		--ignore github.com/in-toto/attestation --ignore github.com/in-toto/in-toto-golang \
@@ -274,7 +278,7 @@ SHELL_SCRIPTS = $(shell git ls-files -co --exclude-standard 'packaging/*.sh' 'de
 lint-scripts:
 	$(CONTAINER) run --rm --security-opt label=disable -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) $(SHELL_SCRIPTS)
 
-lint-workflows: tools
+lint-workflows: $(TOOLS)/actionlint
 	$(TOOLS)/actionlint
 
 # The templates both charts use for the Kubernetes executor (step namespace, RBAC) are written
@@ -368,7 +372,7 @@ GOLANGCI_LINT_VERSION := v2.15.0
 GOLANGCI_LINT := $(TOOLS)/bin/golangci-lint
 QUALITY_DIR := $(CURDIR)/quality
 
-.PHONY: tracked-files image-inputs image-build-check test-sdks tools lint lint-baseline-update arch ratchet ratchet-update wall-update fmt-check vet \
+.PHONY: check-pins check-shards tracked-files image-inputs image-build-check test-sdks tools lint lint-baseline-update arch ratchet ratchet-update wall-update fmt-check vet \
 	web-lint web-test web-size web-a11y web-e2e coverage coverage-check coverage-update check check-all
 
 tools: $(GOLANGCI_LINT)
@@ -421,6 +425,16 @@ image-build-check:
 	@test -n "$(REVISION)" || { echo "make image-build-check: no Git commit; set REVISION=<full commit sha> and CREATED" >&2; exit 1; }
 	$(CONTAINER) build --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CREATED=$(CREATED) --build-arg SOURCE=$(SOURCE_REPOSITORY) -t launchway-image-check -f Dockerfile .
 	$(CONTAINER) run --rm --network none launchway-image-check self-check hosted-read
+
+# Every image the product's pipeline uses is named by digest, and so is every tool it installs by version
+# (scripts/ci/check-pins.sh).
+check-pins:
+	sh scripts/ci/check-pins.sh
+
+# Every Go package and test is in exactly one shard of the pipeline's test step (scripts/ci/check-shards.sh). Builds the test
+# binary of three large packages to list their tests.
+check-shards:
+	sh scripts/ci/check-shards.sh
 
 ratchet:
 	go test -count=1 -run TestSizeRatchet ./internal/archtest/
@@ -482,11 +496,11 @@ coverage-update: coverage
 	go run ./scripts/quality/covercheck update bin/coverage.txt $(QUALITY_DIR)/coverage-floor.json
 
 # The fast gates: a few minutes, no test suite of the server.
-check: test-upgrade-fast fmt-check vet lint arch originality vocabulary tracked-files image-inputs ratchet web-lint web-test learn-check
+check: test-upgrade-fast fmt-check vet lint arch originality vocabulary tracked-files image-inputs check-pins ratchet web-lint web-test learn-check
 	@echo "make check: all fast gates passed"
 
 # Everything, including the Go tests with the coverage floors and the bundle budget.
-check-all: check web-size coverage-check
+check-all: check check-shards web-size coverage-check
 
 # ---------------------------------------------------------------------------
 # Security gates (docs/security/how-launchway-is-scanned.md). Not in `make check`: they need network
