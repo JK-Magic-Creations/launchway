@@ -251,7 +251,7 @@ func (s *Store) rollup(ctx context.Context, db DB, id string, eff *Effective) (P
 		typ   string
 	}
 	var all []row
-	err := db.W().ItemDescendants(id, func(r store.Row) error {
+	more, err := db.W().ItemDescendants(id, func(r store.Row) error {
 		var x row
 		if err := r.Scan(&x.state, &x.est, &x.id, &x.typ); err != nil {
 			return err
@@ -262,6 +262,7 @@ func (s *Store) rollup(ctx context.Context, db DB, id string, eff *Effective) (P
 	if err != nil {
 		return p, err
 	}
+	s.cutIf(ctx, more, "the children of an item")
 	for _, r := range all {
 		p.Total++
 		p.Points += fromMilli(r.est)
@@ -720,7 +721,7 @@ func (s *Store) hydrateBlockers(ctx context.Context, db DB, byID map[string]*Ite
 		n         int
 	}
 	var blks []blk
-	err := db.W().BlockerRows(ids, func(r store.Row) error {
+	more, err := db.W().BlockerRows(ids, func(r store.Row) error {
 		var b blk
 		if err := r.Scan(&b.to, &b.state, &b.sc.Kind, &b.sc.ID, &b.n); err != nil {
 			return err
@@ -731,6 +732,7 @@ func (s *Store) hydrateBlockers(ctx context.Context, db DB, byID map[string]*Ite
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the items that block a page of items")
 	for _, b := range blks {
 		eff, err := s.settingsCachedIn(ctx, db, b.sc)
 		if err != nil {

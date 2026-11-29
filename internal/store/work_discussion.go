@@ -59,13 +59,16 @@ func (w *WorkTx) CommentRow(id string, scan func(Row) error) error {
 	}))
 }
 
-// CommentsOf reads an item's comments (as CommentRow does), oldest first, at most limit of them.
-func (w *WorkTx) CommentsOf(item string, limit int, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT id, author, author_kind, body, created_at, edited_at,
+// CommentsOf reads an item's comments (as CommentRow does), oldest first, at most limit of them; more says there were others.
+func (w *WorkTx) CommentsOf(item string, limit int, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT id, author, author_kind, body, created_at, edited_at,
 			(SELECT COUNT(*) FROM work_comment_edits e WHERE e.base_id = work_comments.base_id AND e.comment_id = work_comments.id)
-			FROM work_comments WHERE base_id = ? AND item_id = ? ORDER BY created_at, id LIMIT ?`, []any{q.Base(), item, limit}, scan)
+			FROM work_comments WHERE base_id = ? AND item_id = ? ORDER BY created_at, id LIMIT ?`, []any{q.Base(), item}, limit, scan)
+		return err
 	})
+	return more, err
 }
 
 // CommentEditNext is the number of the next edit of a comment.
@@ -88,9 +91,12 @@ func (w *WorkTx) CommentEdit(comment string, rev int, old, body, by string, at i
 	})
 }
 
-// CommentEdits reads the earlier texts of a comment (rev, text, editor, time), oldest first, at most limit of them.
-func (w *WorkTx) CommentEdits(comment string, limit int, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT rev, body, edited_by, at FROM work_comment_edits WHERE base_id = ? AND comment_id = ? ORDER BY rev LIMIT ?`, []any{q.Base(), comment, limit}, scan)
+// CommentEdits reads the earlier texts of a comment (rev, text, editor, time), oldest first, at most limit of them; more says there were others.
+func (w *WorkTx) CommentEdits(comment string, limit int, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT rev, body, edited_by, at FROM work_comment_edits WHERE base_id = ? AND comment_id = ? ORDER BY rev LIMIT ?`, []any{q.Base(), comment}, limit, scan)
+		return err
 	})
+	return more, err
 }

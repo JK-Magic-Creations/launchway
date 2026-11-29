@@ -95,10 +95,11 @@ func (s *Store) notifyComment(ctx context.Context, tx DB, c Caller, it *Item, bo
 			return err
 		}
 	}
-	ws, err := tx.W().WatchersOf(it.ID)
+	ws, more, err := tx.W().WatchersOf(it.ID)
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the watchers of an item")
 	for _, w := range ws {
 		if !done[w] {
 			if err := s.notify(ctx, tx, w, c.Name, InboxComment, it.ID, c.Name+" commented on "+it.Ref); err != nil {
@@ -174,7 +175,7 @@ func (s *Store) Comments(ctx context.Context, c Caller, ref string) ([]Comment, 
 		return nil, err
 	}
 	out := []Comment{}
-	err = s.rd(ctx).W().CommentsOf(it.ID, MaxComments, func(r store.Row) error {
+	more, err := s.rd(ctx).W().CommentsOf(it.ID, MaxComments, func(r store.Row) error {
 		var cm Comment
 		var cr, ed int64
 		if err := r.Scan(&cm.ID, &cm.Author, &cm.AuthorKind, &cm.Body, &cr, &ed, &cm.Edits); err != nil {
@@ -187,6 +188,7 @@ func (s *Store) Comments(ctx context.Context, c Caller, ref string) ([]Comment, 
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the comments of an item")
 	return out, s.fillCommentReactions(ctx, c, out)
 }
 
@@ -200,7 +202,7 @@ func (s *Store) CommentEdits(ctx context.Context, c Caller, id string) ([]Commen
 		return nil, err
 	}
 	out := []Comment{}
-	err = s.rd(ctx).W().CommentEdits(id, MaxComments, func(r store.Row) error {
+	more, err := s.rd(ctx).W().CommentEdits(id, MaxComments, func(r store.Row) error {
 		var cm Comment
 		var rev int
 		var at int64
@@ -211,6 +213,9 @@ func (s *Store) CommentEdits(ctx context.Context, c Caller, id string) ([]Commen
 		out = append(out, cm)
 		return nil
 	})
+	if err == nil {
+		s.cutIf(ctx, more, "the earlier texts of a comment")
+	}
 	return out, err
 }
 

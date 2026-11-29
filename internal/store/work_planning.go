@@ -8,27 +8,36 @@ package store
 const MaxPlanningRows = 100000
 
 // SprintItemStates reads (estimate, added at, committed, state, closed at) of the items in a sprint into scan.
-func (w *WorkTx) SprintItemStates(sprint string, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT si.estimate_milli, si.added_at, si.committed, i.state, i.closed_at FROM work_sprint_items si JOIN work_items i ON i.base_id = ? AND i.id = si.item_id
-			WHERE si.sprint_id = ? LIMIT ?`, []any{q.Base(), sprint, MaxPlanningRows}, scan)
+func (w *WorkTx) SprintItemStates(sprint string, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT si.estimate_milli, si.added_at, si.committed, i.state, i.closed_at FROM work_sprint_items si JOIN work_items i ON i.base_id = ? AND i.id = si.item_id
+			WHERE si.sprint_id = ? LIMIT ?`, []any{q.Base(), sprint}, ceilings.planning, scan)
+		return err
 	})
+	return more, err
 }
 
 // SprintItemRows reads (item, state, estimate) of the items in a sprint into scan.
-func (w *WorkTx) SprintItemRows(sprint string, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT si.item_id, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.base_id = ? AND i.id = si.item_id
-			WHERE si.sprint_id = ? LIMIT ?`, []any{q.Base(), sprint, MaxPlanningRows}, scan)
+func (w *WorkTx) SprintItemRows(sprint string, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT si.item_id, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.base_id = ? AND i.id = si.item_id
+			WHERE si.sprint_id = ? LIMIT ?`, []any{q.Base(), sprint}, ceilings.planning, scan)
+		return err
 	})
+	return more, err
 }
 
 // SprintProgressRows reads (estimate at commit, committed, completed, state, current estimate) of the items in a sprint into scan.
-func (w *WorkTx) SprintProgressRows(sprint string, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT si.estimate_milli, si.committed, si.completed, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.base_id = ? AND i.id = si.item_id
-			WHERE si.sprint_id = ? LIMIT ?`, []any{q.Base(), sprint, MaxPlanningRows}, scan)
+func (w *WorkTx) SprintProgressRows(sprint string, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT si.estimate_milli, si.committed, si.completed, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.base_id = ? AND i.id = si.item_id
+			WHERE si.sprint_id = ? LIMIT ?`, []any{q.Base(), sprint}, ceilings.planning, scan)
+		return err
 	})
+	return more, err
 }
 
 // SprintCommit marks the items of a sprint as committed to, at the estimate each has now.
@@ -41,42 +50,43 @@ func (w *WorkTx) SprintCommit(sprint string) error {
 }
 
 // ItemsOfMilestone reads (state, estimate, confidential, reporter, id) of the items in a milestone into scan.
-func (w *WorkTx) ItemsOfMilestone(milestone string, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT state, estimate_milli, confidential, reporter, id FROM work_items WHERE base_id = ? AND milestone_id = ? LIMIT ?`, []any{q.Base(), milestone, MaxPlanningRows}, scan)
+func (w *WorkTx) ItemsOfMilestone(milestone string, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT state, estimate_milli, confidential, reporter, id FROM work_items WHERE base_id = ? AND milestone_id = ? ORDER BY id LIMIT ?`, []any{q.Base(), milestone}, ceilings.planning, scan)
+		return err
 	})
+	return more, err
 }
 
-// ItemConfidentialIDs lists the confidential items of a scope.
-func (w *WorkTx) ItemConfidentialIDs(kind, scopeID string) ([]string, error) {
-	var out []string
-	err := w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT id FROM work_items WHERE base_id = ? AND scope_kind = ? AND scope_id = ? AND confidential = 1 ORDER BY id LIMIT ?`, []any{q.Base(), kind, scopeID, MaxPlanningRows}, func(r Row) error {
-			var id string
-			err := r.Scan(&id)
-			out = append(out, id)
-			return err
-		})
+// ItemStateEvents reads (item, time, kind, data) of the history of a scope's items that tells when each entered each state, at
+// most MaxPlanningRows of them (more says there were others). Confidential items' history is read only with confidential: a chart
+// of counts for a reader who may not see them must not be built from them, however many items the scope holds.
+func (w *WorkTx) ItemStateEvents(kind, scopeID string, confidential bool, scan func(Row) error) (more bool, err error) {
+	conf := 0
+	if confidential {
+		conf = 1
+	}
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT e.item_id, e.at, e.kind, e.data FROM work_events e JOIN work_items i ON i.base_id = ? AND i.id = e.item_id
+			WHERE i.scope_kind = ? AND i.scope_id = ? AND (? = 1 OR i.confidential = 0) AND e.kind IN ('created','state','claimed','review_requested','agent_released','agent_handed_back','lease_expired')
+			ORDER BY e.item_id, e.seq LIMIT ?`, []any{q.Base(), kind, scopeID, conf}, ceilings.planning, scan)
+		return err
 	})
-	return out, err
-}
-
-// ItemStateEvents reads (item, time, kind, data) of the history of a scope's items that tells when each entered each state.
-func (w *WorkTx) ItemStateEvents(kind, scopeID string, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT e.item_id, e.at, e.kind, e.data FROM work_events e JOIN work_items i ON i.base_id = ? AND i.id = e.item_id
-			WHERE i.scope_kind = ? AND i.scope_id = ? AND e.kind IN ('created','state','claimed','review_requested','agent_released','agent_handed_back','lease_expired')
-			ORDER BY e.item_id, e.seq LIMIT ?`, []any{q.Base(), kind, scopeID, MaxPlanningRows}, scan)
-	})
+	return more, err
 }
 
 // UsageByScope reads (scope kind, scope id, cents, tokens, seconds) of what agents reported spending on the Organization's items,
 // by scope, the most spent first.
-func (w *WorkTx) UsageByScope(scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT i.scope_kind, i.scope_id, COALESCE(SUM(u.cents),0), COALESCE(SUM(u.tokens),0), COALESCE(SUM(u.seconds),0) FROM work_usage u JOIN work_items i ON i.base_id = ? AND i.id = u.item_id
-			GROUP BY i.scope_kind, i.scope_id ORDER BY 3 DESC LIMIT ?`, []any{q.Base(), MaxWorkScopes}, scan)
+func (w *WorkTx) UsageByScope(scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT i.scope_kind, i.scope_id, COALESCE(SUM(u.cents),0), COALESCE(SUM(u.tokens),0), COALESCE(SUM(u.seconds),0) FROM work_usage u JOIN work_items i ON i.base_id = ? AND i.id = u.item_id
+			GROUP BY i.scope_kind, i.scope_id ORDER BY 3 DESC, i.scope_kind, i.scope_id LIMIT ?`, []any{q.Base()}, ceilings.scopes, scan)
+		return err
 	})
+	return more, err
 }
 
 // UsageByItem reads (item id, cents, tokens, seconds, an agent that worked it) of the Organization's costliest items, the most

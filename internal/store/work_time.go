@@ -83,14 +83,22 @@ func (w *WorkTx) TimeRunning(who string) (TimeRow, bool, error) {
 }
 
 // TimeRunningOn returns the running timers on an item.
-func (w *WorkTx) TimeRunningOn(item string) ([]TimeRow, error) {
-	var rows []TimeRow
-	err := w.run(false, func(q *Q) error {
+func (w *WorkTx) TimeRunningOn(item string) (rows []TimeRow, more bool, err error) {
+	err = w.run(false, func(q *Q) error {
 		var err error
-		rows, err = timeRows(q.Query(`SELECT `+timeCols+` FROM work_time_entries WHERE base_id = ? AND item_id = ? AND kind = 'timer' AND ended_at = 0 ORDER BY started_at LIMIT ?`, q.Base(), item, MaxTimeEntries))
+		rows, err = timeRows(q.Query(`SELECT `+timeCols+` FROM work_time_entries WHERE base_id = ? AND item_id = ? AND kind = 'timer' AND ended_at = 0 ORDER BY started_at LIMIT ?`, q.Base(), item, MaxTimeEntries+1))
+		rows, more = capTime(rows)
 		return err
 	})
-	return rows, err
+	return rows, more, err
+}
+
+// capTime cuts a read that asked for one row more than its ceiling back to the ceiling and says whether it had to.
+func capTime(rows []TimeRow) ([]TimeRow, bool) {
+	if len(rows) > MaxTimeEntries {
+		return rows[:MaxTimeEntries], true
+	}
+	return rows, false
 }
 
 // TimeFinish stops a running timer, giving the minutes it counts for; false when it was not running.
@@ -128,16 +136,16 @@ func (w *WorkTx) TimeDelete(id, who string) (bool, error) {
 	return ok, err
 }
 
-// TimeOfItem lists an item's finished entries, newest day first.
-func (w *WorkTx) TimeOfItem(item string) ([]TimeRow, error) {
-	var rows []TimeRow
-	err := w.run(false, func(q *Q) error {
+// TimeOfItem lists an item's finished entries, newest day first, at most MaxTimeEntries; more says there were others.
+func (w *WorkTx) TimeOfItem(item string) (rows []TimeRow, more bool, err error) {
+	err = w.run(false, func(q *Q) error {
 		var err error
 		rows, err = timeRows(q.Query(`SELECT `+timeCols+` FROM work_time_entries WHERE base_id = ? AND item_id = ? AND NOT (kind = 'timer' AND ended_at = 0) ORDER BY day DESC, created_at DESC, id LIMIT ?`,
-			q.Base(), item, MaxTimeEntries))
+			q.Base(), item, MaxTimeEntries+1))
+		rows, more = capTime(rows)
 		return err
 	})
-	return rows, err
+	return rows, more, err
 }
 
 // TimeFilter narrows the entries read across items: Visible is the condition on work_items (alias i) of what the

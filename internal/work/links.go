@@ -117,10 +117,11 @@ func (s *Store) blockPath(ctx context.Context, tx DB, start, target string) ([]s
 			}
 			return path, nil
 		}
-		next, err := tx.W().LinkBlocks(nodes[i].id, MaxLinksPerItem)
+		next, more, err := tx.W().LinkBlocks(nodes[i].id, MaxLinksPerItem)
 		if err != nil {
 			return nil, err
 		}
+		s.cutIf(ctx, more, "the items an item blocks")
 		for _, id := range next {
 			if !seen[id] {
 				seen[id] = true
@@ -177,7 +178,7 @@ func (s *Store) Links(ctx context.Context, c Caller, ref string) ([]Link, error)
 		at       int64
 	}
 	var rs []raw
-	err = s.rd(ctx).W().LinksOf(it.ID, MaxLinksPerItem, func(sc store.Row) error {
+	more, err := s.rd(ctx).W().LinksOf(it.ID, MaxLinksPerItem, func(sc store.Row) error {
 		var r raw
 		if err := sc.Scan(&r.l.ID, &r.from, &r.to, &r.l.Kind, &r.l.CreatedBy, &r.at); err != nil {
 			return err
@@ -188,6 +189,7 @@ func (s *Store) Links(ctx context.Context, c Caller, ref string) ([]Link, error)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the links of an item")
 	out := []Link{}
 	for _, r := range rs {
 		a, err := s.load(ctx, s.rd(ctx), r.from)
@@ -297,7 +299,7 @@ func (s *Store) CodeLinks(ctx context.Context, c Caller, ref string) ([]CodeLink
 
 func (s *Store) codeLinksOf(ctx context.Context, id string) ([]CodeLink, error) {
 	out := []CodeLink{}
-	err := s.rd(ctx).W().CodeLinksOf(id, MaxLinksPerItem, func(r store.Row) error {
+	more, err := s.rd(ctx).W().CodeLinksOf(id, MaxLinksPerItem, func(r store.Row) error {
 		var l CodeLink
 		var cl int
 		var cr, up int64
@@ -308,16 +310,20 @@ func (s *Store) codeLinksOf(ctx context.Context, id string) ([]CodeLink, error) 
 		out = append(out, l)
 		return nil
 	})
+	if err == nil {
+		s.cutIf(ctx, more, "the links of an item to code")
+	}
 	return out, err
 }
 
 // ItemsForCode finds the items tied to a piece of code (a commit, a pull
 // request), as the caller may see them.
 func (s *Store) ItemsForCode(ctx context.Context, c Caller, kind, repo, ref string) ([]*Item, error) {
-	idList, err := s.rd(ctx).W().CodeLinkItems(kind, repo, ref, MaxLinksPerItem)
+	idList, more, err := s.rd(ctx).W().CodeLinkItems(kind, repo, ref, MaxLinksPerItem)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the items tied to a piece of code")
 	out := []*Item{}
 	for _, id := range idList {
 		it, err := s.load(ctx, s.rd(ctx), id)

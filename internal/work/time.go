@@ -70,6 +70,8 @@ type TimeLog struct {
 	// nil when there is no estimate or the unit is points, with Note saying why.
 	RemainingHours *float64 `json:"remaining_hours,omitempty"`
 	Note           string   `json:"note,omitempty"`
+	// Truncated says the entries (or the running timers) stopped at the most one read returns, so the totals are of what is shown.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 func (s *Store) timeActor(c Caller) error {
@@ -118,11 +120,12 @@ func (s *Store) TimeOn(ctx context.Context, c Caller, ref string) (*TimeLog, err
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.rd(ctx).W().TimeOfItem(it.ID)
+	rows, more, err := s.rd(ctx).W().TimeOfItem(it.ID)
 	if err != nil {
 		return nil, err
 	}
-	out := &TimeLog{Item: it.Ref, Entries: []TimeEntry{}, ByPerson: []PersonMinutes{}, Running: []RunningTimer{}, Estimate: it.Estimate}
+	s.cutIf(ctx, more, "the time entries of an item")
+	out := &TimeLog{Truncated: more, Item: it.Ref, Entries: []TimeEntry{}, ByPerson: []PersonMinutes{}, Running: []RunningTimer{}, Estimate: it.Estimate}
 	per := map[string]int{}
 	for _, r := range rows {
 		out.Entries = append(out.Entries, entryOf(r, it.Ref, ""))
@@ -130,10 +133,12 @@ func (s *Store) TimeOn(ctx context.Context, c Caller, ref string) (*TimeLog, err
 		per[r.Who] += r.Minutes
 	}
 	out.ByPerson = sortedPeople(per)
-	run, err := s.rd(ctx).W().TimeRunningOn(it.ID)
+	run, runMore, err := s.rd(ctx).W().TimeRunningOn(it.ID)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, runMore, "the running timers on an item")
+	out.Truncated = out.Truncated || runMore
 	for _, r := range run {
 		out.Running = append(out.Running, s.runningOf(r, it.Ref, it.Title))
 	}

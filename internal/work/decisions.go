@@ -88,10 +88,11 @@ func (s *Store) Decision(ctx context.Context, c Caller, ref string) (*DecisionVi
 			v.SupersededBy = s.refOf(ctx, s.rd(ctx), row.SupersededBy)
 		}
 	}
-	older, err := s.rd(ctx).W().DecisionsSuperseded(it.ID)
+	older, more, err := s.rd(ctx).W().DecisionsSuperseded(it.ID)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the decisions an item replaced")
 	for _, id := range older {
 		if o, err := s.load(ctx, s.rd(ctx), id); err == nil && c.canSee(o) {
 			v.Supersedes = append(v.Supersedes, o.Ref)

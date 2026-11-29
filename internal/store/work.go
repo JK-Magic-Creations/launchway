@@ -36,6 +36,21 @@ func (w *WorkTx) run(write bool, fn func(q *Q) error) error {
 // read to work out which of them a person may read, so it grows with the Organization's projects, not with its items.
 const MaxWorkScopes = 20000
 
+// rowsScanMore is rowsScan for a read that has a ceiling: the query ends in LIMIT ? (its argument is added here), at most limit
+// rows go to scan, and it says whether there were more. A ceiling that cuts a list short without saying so is a wrong answer.
+func rowsScanMore(q *Q, query string, args []any, limit int, scan func(Row) error) (more bool, err error) {
+	n := 0
+	err = rowsScan(q, query, append(args, limit+1), func(r Row) error {
+		if n == limit {
+			more = true
+			return nil
+		}
+		n++
+		return scan(r)
+	})
+	return more, err
+}
+
 // rowsScan runs a query and hands each row to scan; the rows are closed before it returns.
 func rowsScan(q *Q, query string, args []any, scan func(Row) error) error {
 	rows, err := q.Query(query, args...)
@@ -159,15 +174,16 @@ func (w *WorkTx) ScopeSetPrefix(kind, id, prefix string) error {
 	})
 }
 
-// Scopes lists the scopes of the Organization (all of them, or only those with settings of their own), at most MaxWorkScopes.
-func (w *WorkTx) Scopes(withSettings bool) ([][2]string, error) {
+// Scopes lists the scopes of the Organization (all of them, or only those with settings of their own), at most MaxWorkScopes; more
+// says there were others.
+func (w *WorkTx) Scopes(withSettings bool) (out [][2]string, more bool, err error) {
 	query := `SELECT scope_kind, scope_id FROM work_scopes WHERE base_id = ? ORDER BY scope_kind, scope_id LIMIT ?`
 	if withSettings {
 		query = `SELECT scope_kind, scope_id FROM work_scopes WHERE base_id = ? AND settings <> '{}' ORDER BY scope_kind, scope_id LIMIT ?`
 	}
-	var out [][2]string
-	err := w.run(false, func(q *Q) error {
-		return rowsScan(q, query, []any{q.Base(), MaxWorkScopes}, func(r Row) error {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, query, []any{q.Base()}, ceilings.scopes, func(r Row) error {
 			var s [2]string
 			if err := r.Scan(&s[0], &s[1]); err != nil {
 				return err
@@ -175,6 +191,11 @@ func (w *WorkTx) Scopes(withSettings bool) ([][2]string, error) {
 			out = append(out, s)
 			return nil
 		})
+		return err
 	})
-	return out, err
+	return out, more, err
 }
+
+// ceilings are the limits in force of the reads that stop at one (the constants above and beside them); a test lowers them to
+// reach a ceiling without seeding thousands of rows.
+var ceilings = struct{ planning, scopes, watchers, blockers, decisions int }{MaxPlanningRows, MaxWorkScopes, MaxWatchers, MaxBlockerRows, MaxDecisions}

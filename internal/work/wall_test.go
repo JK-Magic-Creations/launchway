@@ -744,3 +744,28 @@ func TestSpendRanksTheCostliestItemsInsideTheOrganization(t *testing.T) {
 		}
 	}
 }
+
+// A read that stops at its ceiling tells its caller: the comments of an item past the most one read returns come back cut, with
+// the cut recorded for the caller to show.
+func TestAReadCutAtItsCeilingIsReported(t *testing.T) {
+	w := openWall(t)
+	s := w.seed(w.a)
+	// MaxComments + 1 comments, written in one statement.
+	if _, err := w.env.DB.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= ?)
+		INSERT INTO work_comments(base_id, id, item_id, author, body, created_at) SELECT ?, 'bulk' || i, ?, 'ada', 'x', i FROM n`, work.MaxComments, string(w.a.ID()), s.item.ID); err != nil {
+		t.Skipf("the database does not take the bulk insert: %v", err)
+	}
+	ctx, cuts := work.WithCuts(w.in(w.a))
+	cs, err := w.s.Comments(ctx, ada, s.item.Ref)
+	if err != nil || len(cs) != work.MaxComments {
+		t.Fatalf("%d comments, %v", len(cs), err)
+	}
+	if got := cuts.List(); len(got) != 1 || got[0] != "the comments of an item" {
+		t.Errorf("the cut was not reported: %v", got)
+	}
+	ctx, cuts = work.WithCuts(w.in(w.b))
+	w.seed(w.b)
+	if _, err := w.s.Comments(ctx, ada, "SHOP-1"); err != nil || len(cuts.List()) != 0 {
+		t.Errorf("a read that fits reported a cut: %v %v", cuts.List(), err)
+	}
+}

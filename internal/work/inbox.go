@@ -93,10 +93,11 @@ func (s *Store) notifyAssigned(ctx context.Context, tx DB, c Caller, itemID, tit
 // item, and the watchers of items that were waiting for this one.
 func (s *Store) notifyState(ctx context.Context, tx DB, c Caller, it *Item, to string, eff *Effective) error {
 	who := map[string]bool{}
-	watchers, err := tx.W().WatchersOf(it.ID)
+	watchers, more, err := tx.W().WatchersOf(it.ID)
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the watchers of an item")
 	for _, w := range watchers {
 		who[w] = true
 	}
@@ -113,10 +114,11 @@ func (s *Store) notifyState(ctx context.Context, tx DB, c Caller, it *Item, to s
 		return nil
 	}
 	// Items this one blocked, that nothing else blocks now.
-	blocked, err := tx.W().LinkBlocks(it.ID, MaxLinksPerItem)
+	blocked, more, err := tx.W().LinkBlocks(it.ID, MaxLinksPerItem)
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the items an item blocks")
 	for _, id := range blocked {
 		b, err := s.load(ctx, tx, id)
 		if err != nil {
@@ -131,10 +133,11 @@ func (s *Store) notifyState(ctx context.Context, tx DB, c Caller, it *Item, to s
 		for _, a := range b.Assignees {
 			recipients[a.Name] = true
 		}
-		ws, err := tx.W().WatchersOf(id)
+		ws, more, err := tx.W().WatchersOf(id)
 		if err != nil {
 			return err
 		}
+		s.cutIf(ctx, more, "the watchers of an item")
 		for _, w := range ws {
 			recipients[w] = true
 		}

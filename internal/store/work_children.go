@@ -139,18 +139,25 @@ func (w *WorkTx) WatcherSet(item, who string, on bool) error {
 	})
 }
 
-// WatchersOf lists an item's watchers.
-func (w *WorkTx) WatchersOf(item string) ([]string, error) {
-	var out []string
-	err := w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT who FROM work_watchers WHERE base_id = ? AND item_id = ?`, []any{q.Base(), item}, func(r Row) error {
+// MaxWatchers bounds what one read of an item's watchers returns.
+const MaxWatchers = 10000
+
+// MaxBlockerRows bounds what one read of the blockers of a page of items returns.
+const MaxBlockerRows = 50000
+
+// WatchersOf lists an item's watchers, at most MaxWatchers; more says there were others.
+func (w *WorkTx) WatchersOf(item string) (out []string, more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT who FROM work_watchers WHERE base_id = ? AND item_id = ? ORDER BY who LIMIT ?`, []any{q.Base(), item}, ceilings.watchers, func(r Row) error {
 			var s string
 			err := r.Scan(&s)
 			out = append(out, s)
 			return err
 		})
+		return err
 	})
-	return out, err
+	return out, more, err
 }
 
 // WatcherRows reads (item, who) of up to a few hundred items into scan.
@@ -190,11 +197,14 @@ func (w *WorkTx) CriteriaRows(items []string, scan func(Row) error) error {
 }
 
 // BlockerRows reads, for each of the items, the open-or-not items that block it: (blocked id, blocker's state, scope kind,
-// scope id, number).
-func (w *WorkTx) BlockerRows(items []string, scan func(Row) error) error {
+// scope id, number), at most MaxBlockerRows; more says there were others.
+func (w *WorkTx) BlockerRows(items []string, scan func(Row) error) (more bool, err error) {
 	in, args := WhereIn("l.to_id", items)
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT l.to_id, b.state, b.scope_kind, b.scope_id, b.number FROM work_links l JOIN work_items b ON b.base_id = l.base_id AND b.id = l.from_id
-			WHERE l.base_id = ? AND l.kind = 'blocks' AND `+in, append([]any{q.Base()}, args...), scan)
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT l.to_id, b.state, b.scope_kind, b.scope_id, b.number FROM work_links l JOIN work_items b ON b.base_id = l.base_id AND b.id = l.from_id
+			WHERE l.base_id = ? AND l.kind = 'blocks' AND `+in+` ORDER BY l.to_id, l.from_id LIMIT ?`, append([]any{q.Base()}, args...), ceilings.blockers, scan)
+		return err
 	})
+	return more, err
 }

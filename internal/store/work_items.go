@@ -60,13 +60,17 @@ func (w *WorkTx) ItemParentOf(id string) (string, error) {
 	return p, noRowsToNotFound(err)
 }
 
-// ItemDescendants reads an item's children and grandchildren (state, estimate, id, type) into scan.
-func (w *WorkTx) ItemDescendants(id string, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT c.state, c.estimate_milli, c.id, c.type FROM work_items c WHERE c.base_id = ? AND c.parent_id = ?
-			UNION ALL SELECT g.state, g.estimate_milli, g.id, g.type FROM work_items g JOIN work_items c ON c.base_id = g.base_id AND g.parent_id = c.id WHERE g.base_id = ? AND c.parent_id = ?`,
-			[]any{q.Base(), id, q.Base(), id}, scan)
+// ItemDescendants reads an item's children and grandchildren (state, estimate, id, type) into scan, at most MaxPlanningRows of
+// them; more says there were others.
+func (w *WorkTx) ItemDescendants(id string, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT c.state, c.estimate_milli, c.id, c.type FROM work_items c WHERE c.base_id = ? AND c.parent_id = ?
+			UNION ALL SELECT g.state, g.estimate_milli, g.id, g.type FROM work_items g JOIN work_items c ON c.base_id = g.base_id AND g.parent_id = c.id WHERE g.base_id = ? AND c.parent_id = ? LIMIT ?`,
+			[]any{q.Base(), id, q.Base(), id}, ceilings.planning, scan)
+		return err
 	})
+	return more, err
 }
 
 // ItemInsert writes a new item; vals are in WorkItemCols order.

@@ -156,10 +156,11 @@ func (s *Store) closedStates(ctx context.Context) ([]string, error) {
 	}
 	s.mu.Unlock()
 	set := map[string]bool{"done": true, "wont_do": true}
-	scopes, err := s.rd(ctx).W().Scopes(true)
+	scopes, more, err := s.rd(ctx).W().Scopes(true)
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the projects with their own workflow")
 	for _, pair := range scopes {
 		sc := Scope{Kind: pair[0], ID: pair[1]}
 		eff, err := s.Settings(ctx, sc)
@@ -189,10 +190,11 @@ func (s *Store) closedStates(ctx context.Context) ([]string, error) {
 // scopeFilter builds the part of a WHERE that holds the caller to what they
 // may read, and hides confidential items from those who may not see them.
 func (s *Store) visibility(ctx context.Context, c Caller, only []Scope) (string, []any, error) {
-	scopeList, err := s.rd(ctx).W().Scopes(false)
+	scopeList, more, err := s.rd(ctx).W().Scopes(false)
 	if err != nil {
 		return "", nil, err
 	}
+	s.cutIf(ctx, more, "the projects of the Organization")
 	var readable, maintained []string
 	for _, pair := range scopeList {
 		sc := Scope{Kind: pair[0], ID: pair[1]}

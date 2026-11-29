@@ -19,18 +19,19 @@ func (w *WorkTx) LinkAdd(id, from, to, kind, by string, at int64) error {
 	})
 }
 
-// LinkBlockedBy lists the items an item blocks (the ends of its "blocks" links), at most limit of them.
-func (w *WorkTx) LinkBlocks(from string, limit int) ([]string, error) {
-	var out []string
-	err := w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT to_id FROM work_links WHERE base_id = ? AND from_id = ? AND kind = 'blocks' ORDER BY to_id LIMIT ?`, []any{q.Base(), from, limit}, func(r Row) error {
+// LinkBlocks lists the items an item blocks (the ends of its "blocks" links), at most limit of them; more says there were others.
+func (w *WorkTx) LinkBlocks(from string, limit int) (out []string, more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT to_id FROM work_links WHERE base_id = ? AND from_id = ? AND kind = 'blocks' ORDER BY to_id LIMIT ?`, []any{q.Base(), from}, limit, func(r Row) error {
 			var s string
 			err := r.Scan(&s)
 			out = append(out, s)
 			return err
 		})
+		return err
 	})
-	return out, err
+	return out, more, err
 }
 
 // LinkEnds is a link's two ends and kind, or ErrNotFound.
@@ -49,12 +50,15 @@ func (w *WorkTx) LinkRemove(id string) error {
 	})
 }
 
-// LinksOf reads an item's links in both directions (id, from, to, kind, who, when), oldest first, at most limit.
-func (w *WorkTx) LinksOf(item string, limit int, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT id, from_id, to_id, kind, created_by, created_at FROM work_links WHERE base_id = ? AND (from_id = ? OR to_id = ?) ORDER BY created_at, id LIMIT ?`,
-			[]any{q.Base(), item, item, limit}, scan)
+// LinksOf reads an item's links in both directions (id, from, to, kind, who, when), oldest first, at most limit; more says there were others.
+func (w *WorkTx) LinksOf(item string, limit int, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT id, from_id, to_id, kind, created_by, created_at FROM work_links WHERE base_id = ? AND (from_id = ? OR to_id = ?) ORDER BY created_at, id LIMIT ?`,
+			[]any{q.Base(), item, item}, limit, scan)
+		return err
 	})
+	return more, err
 }
 
 // CodeLinkFind is an item's link to a piece of code (id, state), or ErrNotFound.
@@ -92,26 +96,30 @@ func (w *WorkTx) CodeLinkUpdate(id, title, state string, closes int, at int64) e
 	})
 }
 
-// CodeLinksOf reads an item's links to code (id, kind, repo, ref, title, state, closes, source, created, updated), at most limit.
-func (w *WorkTx) CodeLinksOf(item string, limit int, scan func(Row) error) error {
-	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT id, kind, repo, ref, title, state, closes, source, created_at, updated_at FROM work_code_links WHERE base_id = ? AND item_id = ? ORDER BY kind, created_at, id LIMIT ?`,
-			[]any{q.Base(), item, limit}, scan)
+// CodeLinksOf reads an item's links to code (id, kind, repo, ref, title, state, closes, source, created, updated), at most limit; more says there were others.
+func (w *WorkTx) CodeLinksOf(item string, limit int, scan func(Row) error) (more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT id, kind, repo, ref, title, state, closes, source, created_at, updated_at FROM work_code_links WHERE base_id = ? AND item_id = ? ORDER BY kind, created_at, id LIMIT ?`,
+			[]any{q.Base(), item}, limit, scan)
+		return err
 	})
+	return more, err
 }
 
-// CodeLinkItems lists the items tied to a piece of code, at most limit of them.
-func (w *WorkTx) CodeLinkItems(kind, repo, ref string, limit int) ([]string, error) {
-	var out []string
-	err := w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT item_id FROM work_code_links WHERE base_id = ? AND kind = ? AND repo = ? AND ref = ? ORDER BY item_id LIMIT ?`, []any{q.Base(), kind, repo, ref, limit}, func(r Row) error {
+// CodeLinkItems lists the items tied to a piece of code, at most limit of them; more says there were others.
+func (w *WorkTx) CodeLinkItems(kind, repo, ref string, limit int) (out []string, more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT item_id FROM work_code_links WHERE base_id = ? AND kind = ? AND repo = ? AND ref = ? ORDER BY item_id LIMIT ?`, []any{q.Base(), kind, repo, ref}, limit, func(r Row) error {
 			var s string
 			err := r.Scan(&s)
 			out = append(out, s)
 			return err
 		})
+		return err
 	})
-	return out, err
+	return out, more, err
 }
 
 // CodeLinkDropPullPlaceholder removes the placeholder pull link a closing-only apply makes for a repository.

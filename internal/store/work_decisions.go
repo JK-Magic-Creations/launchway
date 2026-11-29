@@ -60,18 +60,19 @@ func (w *WorkTx) DecisionSupersede(item, by string, at int64) (bool, error) {
 // MaxDecisions bounds what one read of the decisions an item replaced returns.
 const MaxDecisions = 1000
 
-// DecisionsSuperseded lists the decisions that the given one replaced.
-func (w *WorkTx) DecisionsSuperseded(by string) ([]string, error) {
-	var out []string
-	err := w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT item_id FROM work_decisions WHERE base_id = ? AND superseded_by = ? ORDER BY superseded_at, item_id LIMIT ?`, []any{q.Base(), by, MaxDecisions}, func(r Row) error {
+// DecisionsSuperseded lists the decisions that the given one replaced, at most MaxDecisions; more says there were others.
+func (w *WorkTx) DecisionsSuperseded(by string) (out []string, more bool, err error) {
+	err = w.run(false, func(q *Q) error {
+		var err error
+		more, err = rowsScanMore(q, `SELECT item_id FROM work_decisions WHERE base_id = ? AND superseded_by = ? ORDER BY superseded_at, item_id LIMIT ?`, []any{q.Base(), by}, ceilings.decisions, func(r Row) error {
 			var id string
 			err := r.Scan(&id)
 			out = append(out, id)
 			return err
 		})
+		return err
 	})
-	return out, err
+	return out, more, err
 }
 
 // DecisionListed is a decision as the list shows it, with the item's place for its reference.

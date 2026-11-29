@@ -147,7 +147,7 @@ func (s *Store) milestoneProgress(ctx context.Context, c Caller, m *Milestone) e
 	if err != nil {
 		return err
 	}
-	err = s.rd(ctx).W().ItemsOfMilestone(m.ID, func(r store.Row) error {
+	more, err := s.rd(ctx).W().ItemsOfMilestone(m.ID, func(r store.Row) error {
 		var state, rep, id string
 		var est int64
 		var conf int
@@ -169,6 +169,7 @@ func (s *Store) milestoneProgress(ctx context.Context, c Caller, m *Milestone) e
 	if err != nil {
 		return err
 	}
+	s.cutIf(ctx, more, "the items of a milestone")
 	if m.Total > 0 {
 		m.Percent = m.Done * 100 / m.Total
 	}
@@ -446,7 +447,7 @@ func (s *Store) CompleteSprint(ctx context.Context, c Caller, id, carryTo string
 			est       int64
 		}
 		var all []row
-		err = tx.W().SprintItemRows(id, func(r store.Row) error {
+		more, err := tx.W().SprintItemRows(id, func(r store.Row) error {
 			var x row
 			if err := r.Scan(&x.id, &x.state, &x.est); err != nil {
 				return err
@@ -456,6 +457,10 @@ func (s *Store) CompleteSprint(ctx context.Context, c Caller, id, carryTo string
 		})
 		if err != nil {
 			return err
+		}
+		if more {
+			// Completing a sprint moves every item that is not done; half of them would be wrong, so none are moved.
+			return invalid("the sprint holds more than %d items, too many to complete at once", store.MaxPlanningRows)
 		}
 		now := ms(s.now())
 		for _, r := range all {
@@ -516,7 +521,7 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 		return nil, err
 	}
 	sp.Unit = eff.Unit
-	err = s.rd(ctx).W().SprintProgressRows(id, func(r store.Row) error {
+	more, err := s.rd(ctx).W().SprintProgressRows(id, func(r store.Row) error {
 		var snap, cur int64
 		var committed, completed int
 		var state string
@@ -546,6 +551,7 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the items of a sprint")
 	for _, v := range sp.Capacity {
 		sp.TotalCap += v
 	}

@@ -409,7 +409,7 @@ func (s *Store) Spend(ctx context.Context, c Caller) ([]SpendRow, error) {
 		cents, tokens, secs int64
 	}
 	var projs []proj
-	err = s.rd(ctx).W().UsageByScope(func(r store.Row) error {
+	more, err := s.rd(ctx).W().UsageByScope(func(r store.Row) error {
 		var x proj
 		if err := r.Scan(&x.sc.Kind, &x.sc.ID, &x.cents, &x.tokens, &x.secs); err != nil {
 			return err
@@ -420,6 +420,7 @@ func (s *Store) Spend(ctx context.Context, c Caller) ([]SpendRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the spend by project")
 	for _, p := range projs {
 		if c.canRead(p.sc) {
 			out = append(out, SpendRow{Name: p.sc.String(), Kind: "project", Period: "all time", SpentCents: p.cents, SpentTokens: p.tokens, Seconds: p.secs})

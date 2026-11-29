@@ -198,7 +198,7 @@ func (s *Store) Burndown(ctx context.Context, c Caller, sprintID string) (*Burnd
 		done               bool
 	}
 	var items []it
-	err = s.rd(ctx).W().SprintItemStates(sprintID, func(r store.Row) error {
+	more, err := s.rd(ctx).W().SprintItemStates(sprintID, func(r store.Row) error {
 		var x it
 		var com int
 		var state string
@@ -212,6 +212,7 @@ func (s *Store) Burndown(ctx context.Context, c Caller, sprintID string) (*Burnd
 	if err != nil {
 		return nil, err
 	}
+	s.cutIf(ctx, more, "the items of the sprint")
 	var committed float64
 	for _, x := range items {
 		if x.committed || sp.State == "planned" {
@@ -319,9 +320,11 @@ type transition struct {
 
 // stateTimelines reconstructs when each item of a scope entered each state,
 // from the history alone.
-func (s *Store) stateTimelines(ctx context.Context, sc Scope) (map[string][]transition, error) {
+func (s *Store) stateTimelines(ctx context.Context, c Caller, sc Scope) (map[string][]transition, error) {
 	out := map[string][]transition{}
-	err := s.rd(ctx).W().ItemStateEvents(sc.Kind, sc.ID, func(r store.Row) error {
+	// Confidential items are left out of the read itself for a reader who may not see them: a chart of counts must not give
+	// them away, and a filter applied after a capped read would let them through past the cap.
+	more, err := s.rd(ctx).W().ItemStateEvents(sc.Kind, sc.ID, c.isMaintainer(sc), func(r store.Row) error {
 		var id, kind, data string
 		var at int64
 		if err := r.Scan(&id, &at, &kind, &data); err != nil {
@@ -344,6 +347,9 @@ func (s *Store) stateTimelines(ctx context.Context, sc Scope) (map[string][]tran
 		}
 		return nil
 	})
+	if err == nil {
+		s.cutIf(ctx, more, "the history of the project's items")
+	}
 	return out, err
 }
 
@@ -359,32 +365,19 @@ func (s *Store) CFD(ctx context.Context, c Caller, sc Scope, days int) (*CFD, er
 	if err != nil {
 		return nil, err
 	}
-	tl, err := s.stateTimelines(ctx, sc)
+	tl, err := s.stateTimelines(ctx, c, sc)
 	if err != nil {
 		return nil, err
 	}
-	// Confidential items count in the total only for those who may see them;
-	// a chart of counts must not give them away, so they are left out.
-	conf := map[string]bool{}
-	confIDs, err := s.rd(ctx).W().ItemConfidentialIDs(sc.Kind, sc.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range confIDs {
-		if !c.isMaintainer(sc) {
-			conf[id] = true
-		}
-	}
+	// Confidential items count in the total only for those who may see them; a chart of counts must not give them away, so
+	// stateTimelines does not read their history for anyone else.
 	out := &CFD{States: eff.States}
 	today := dayStart(s.now())
 	for d := days - 1; d >= 0; d-- {
 		day := today.AddDate(0, 0, -d)
 		end := day.Add(24*time.Hour).UnixMilli() - 1
 		counts := map[string]int{}
-		for id, ts := range tl {
-			if conf[id] {
-				continue
-			}
+		for _, ts := range tl {
 			cur := ""
 			for _, t := range ts {
 				if t.at <= end {
@@ -455,7 +448,7 @@ func (s *Store) Times(ctx context.Context, c Caller, sc Scope, days int) (*TimeS
 	if err != nil {
 		return nil, err
 	}
-	tl, err := s.stateTimelines(ctx, sc)
+	tl, err := s.stateTimelines(ctx, c, sc)
 	if err != nil {
 		return nil, err
 	}

@@ -39,3 +39,11 @@ func RebuildWithShortCopy(env *Env, table string) error {
 	}
 	return errors.New("no such table " + table)
 }
+
+// LowerWorkCeilings makes every read of the work tables that stops at a ceiling stop at n.
+func LowerWorkCeilings(t *testing.T, n int) {
+	t.Helper()
+	old := ceilings
+	ceilings.planning, ceilings.scopes, ceilings.watchers, ceilings.blockers, ceilings.decisions = n, n, n, n, n
+	t.Cleanup(func() { ceilings = old })
+}
