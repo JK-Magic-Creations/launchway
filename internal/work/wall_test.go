@@ -522,3 +522,150 @@ func TestClosedStatesAreKeptForEachOrganization(t *testing.T) {
 		t.Errorf("B's item in review is open in B's workflow, is:open found %d: A's closing state decided for B", n)
 	}
 }
+
+// agentWithClaim makes an agent for the Organization and an item it holds, for the reads that cover what agents did.
+func (w *wallWork) agentWithClaim(sc store.Scope, name, title string) (*work.Agent, *work.Item) {
+	w.t.Helper()
+	ctx := w.in(sc)
+	a, _, err := w.s.CreateAgent(ctx, ada, work.NewAgent{Name: name, Scope: work.Scope{Kind: work.ScopeInstallation}, Projects: []string{"acme/*"}, Labels: []string{"agent:docs"}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	it, err := w.s.Create(ctx, ada, work.NewItem{Scope: proj, Title: title, Labels: []string{"agent:docs"}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.s.Claim(ctx, a, work.ClaimOptions{Item: it.Ref}); err != nil {
+		w.t.Fatal(err)
+	}
+	return a, it
+}
+
+// The reads that cover what agents and people did across items answer for the Organization alone: Spend, the time report, the
+// decision list, the agent's queue and the count of items carried over from a sprint. Both Organizations use one project name.
+func TestReadsAcrossItemsAreOneOrganizationsOwn(t *testing.T) {
+	w := openWall(t)
+	ca, cb := w.in(w.a), w.in(w.b)
+	w.seed(w.a)
+	seedB := w.seed(w.b)
+	agentA, itemA := w.agentWithClaim(w.a, "agent-a", "A's costly work")
+	agentB, itemB := w.agentWithClaim(w.b, "agent-b", "B's cheap work")
+	if _, err := w.s.ReportUsage(ca, agentA, itemA.Ref, work.Usage{Cents: 900, Tokens: 9000, Seconds: 90}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.s.ReportUsage(cb, agentB, itemB.Ref, work.Usage{Cents: 7, Tokens: 70, Seconds: 7}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("Spend", func(t *testing.T) {
+		rows, err := w.s.Spend(cb, ada)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// (The agents themselves are not behind the wall yet; their rows are not asserted here.)
+		var projects int
+		for _, r := range rows {
+			switch {
+			case r.Kind == "project" && r.Name == proj.String():
+				projects++
+				if r.SpentCents != 7 || r.SpentTokens != 70 || r.Seconds != 7 {
+					t.Errorf("B's spend on the project is %d cents %d tokens %d seconds; A's 900 cents leaked into it", r.SpentCents, r.SpentTokens, r.Seconds)
+				}
+			case r.Kind == "item" && r.SpentCents != 7:
+				t.Errorf("an item of another Organization is in B's spend: %+v", r)
+			}
+		}
+		if projects != 1 {
+			t.Errorf("B's spend has %d rows for the project, want 1: %+v", projects, rows)
+		}
+	})
+
+	t.Run("time report", func(t *testing.T) {
+		if _, err := w.s.LogTime(ca, ada, itemA.Ref, 45, "2026-03-03", "only A's"); err != nil {
+			t.Fatal(err)
+		}
+		// Item ids are only unique inside an Organization (the key is base_id and id), so another Organization may hold an item
+		// of the same id: the join to the item must name the Organization too, or B's entry would be told twice, with A's title.
+		cols := strings.Split(store.WorkItemCols, ",")
+		sel := make([]string, len(cols))
+		for i, c := range cols {
+			switch c = strings.TrimSpace(c); c {
+			case "number":
+				c = "number + 1000"
+			case "title":
+				c = "'the twin in another Organization'"
+			}
+			sel[i] = c
+		}
+		if _, err := w.env.DB.Exec(`INSERT INTO work_items(base_id, `+store.WorkItemCols+`) SELECT ?, `+strings.Join(sel, ", ")+` FROM work_items WHERE base_id = ? AND id = ?`,
+			string(w.a.ID()), string(w.b.ID()), seedB.item.ID); err != nil {
+			t.Fatal(err)
+		}
+		rep, err := w.s.TimeReport(cb, ada, work.TimeQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.TotalMinutes != 30 || len(rep.Entries) != 1 {
+			t.Errorf("B's time report holds %d minutes in %d entries, want its own 30 in 1: %+v", rep.TotalMinutes, len(rep.Entries), rep.Entries)
+		}
+		repA, err := w.s.TimeReport(ca, ada, work.TimeQuery{})
+		if err != nil || repA.TotalMinutes != 75 {
+			t.Errorf("A's own report: %+v %v", repA, err)
+		}
+	})
+
+	t.Run("decisions", func(t *testing.T) {
+		d, err := w.s.Create(ca, ada, work.NewItem{Scope: proj, Title: "Only A decides this", Type: work.TypeDecision})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := w.s.ListDecisions(cb, ada, nil, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 {
+			t.Errorf("B has 1 decision, the list holds %d: %+v", len(rows), rows)
+		}
+		for _, r := range rows {
+			if r.Title == d.Title {
+				t.Errorf("A's decision is in B's list: %+v", r)
+			}
+		}
+	})
+
+	t.Run("queue", func(t *testing.T) {
+		other, err := w.s.Create(ca, ada, work.NewItem{Scope: proj, Title: "A's waiting work", Labels: []string{"agent:docs"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		extraB, err := w.s.Create(cb, ada, work.NewItem{Scope: proj, Title: "B's waiting work", Labels: []string{"agent:docs"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := w.s.Queue(cb, agentB, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(q) != 1 || q[0].ID != extraB.ID {
+			t.Errorf("B's queue is its one waiting item, got %d: %+v", len(q), q)
+		}
+		qa, err := w.s.Queue(ca, agentA, 20)
+		if err != nil || len(qa) != 1 || qa[0].ID != other.ID {
+			t.Errorf("A's queue: %d %v", len(qa), err)
+		}
+	})
+
+	t.Run("carried over", func(t *testing.T) {
+		// A's history says an item was carried over from a sprint; another Organization's sprint of that name counts none.
+		if _, err := w.env.DB.Exec(`INSERT INTO work_events(item_id, at, actor, actor_kind, via, kind, data) VALUES(?,?,?,?,?,?,?)`,
+			itemA.ID, 1, "ada", "person", "api", "carried_over", `{"from":"Sprint 1","to":"Sprint 2"}`); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := w.env.WorkOf(w.a).ItemsCarriedOver("Sprint 1"); err != nil || n != 1 {
+			t.Fatalf("A counts %d carried over: %v", n, err)
+		}
+		if n, err := w.env.WorkOf(w.b).ItemsCarriedOver("Sprint 1"); err != nil || n != 0 {
+			t.Errorf("B counts %d items carried over from a sprint of A's: %v", n, err)
+		}
+	})
+}
