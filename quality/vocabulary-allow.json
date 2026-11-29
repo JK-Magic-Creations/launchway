@@ -872,7 +872,7 @@
       "why": "The rename table names the old word on purpose."
     },
     {
-      "path": "docs/guide/squadrons-and-flights.md",
+      "path": "docs/guide/projects-and-repositories.md",
       "rule": "word:project",
       "why": "Explains the rename: names the old word and the permanent name on purpose."
     },

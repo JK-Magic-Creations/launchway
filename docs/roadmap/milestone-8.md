@@ -50,7 +50,7 @@ flowchart TD
 |---|---|---|---|---|
 | [One model for every deployment](#g-one-model-for-every-deployment) | 11 | 0 | 1 | 10 |
 | [Rollouts: every strategy, with an assistant](#g-rollouts-every-strategy-with-an-assistant) | 7 | 1 | 0 | 6 |
-| [Guarded after the deploy, and back to stable by itself](#g-guarded-after-the-deploy-and-back-to-stable-by-itself) | 6 | 1 | 0 | 5 |
+| [Guarded after the Launch, and back to stable by itself](#g-guarded-after-the-deploy-and-back-to-stable-by-itself) | 6 | 1 | 0 | 5 |
 | [Levers: toggles, configuration and secrets](#g-levers-toggles-configuration-and-secrets) | 4 | 0 | 1 | 3 |
 | [Hosts, serverless and other workloads](#g-hosts-serverless-and-other-workloads) | 13 | 0 | 0 | 13 |
 | [Argo CD, first class](#g-argo-cd-first-class) | 11 | 0 | 0 | 11 |
@@ -145,7 +145,7 @@ Launchway reads your application and tells you what stands in the way of a safe 
 
 A Launch to a cluster, a host group, an image-based fleet or a function passes through the same states, shown with the same words. Requested, checks, waiting for Clearance, queued for the lock, running (applying, then shifting), post-launch watch, and then succeeded, Failed, canceled or rolled back. Image-based hosts add a staged state between applying and shifting, because activation is a reboot. A machine that is offline during a Launch is shown as waiting for that host rather than silently missed.
 
-**Depends on:** Delivery plans
+**Depends on:** Delivery plans.
 
 [Area page](zero-downtime.md)
 
@@ -155,7 +155,7 @@ A Launch to a cluster, a host group, an image-based fleet or a function passes t
 
 Every Launch records whether it kept its promise: the fewest healthy copies against the floor, and failed requests during the shift against the baseline. Launchway measures, from readiness and from the traffic sources a team already has, how many copies were healthy and serving at every moment of the Launch and how many requests failed compared with the same time before it. The Launch record shows the answer in one sentence with its evidence, and says not measured, never zero, when a source is missing.
 
-**Depends on:** Proofs; Guarded queries for monitoring data
+**Depends on:** Proofs; Guarded queries for monitoring data.
 
 [Area page](zero-downtime.md)
 
@@ -165,7 +165,7 @@ Every Launch records whether it kept its promise: the fewest healthy copies agai
 
 Each service in an environment has a floor of healthy, serving copies that no Launch may go below, set as a policy and on by default for protected environments. Every strategy plans its batches from the floor; checks refuses a plan that would break it and says why (for example two copies with a floor of two cannot roll one at a time without a surge). The floor is also written as the platform's own disruption limit where one exists, so node maintenance keeps it too.
 
-**Depends on:** Delivery plans; Safeguards on by default
+**Depends on:** Delivery plans; Safeguards on by default.
 
 [Area page](zero-downtime.md)
 
@@ -223,13 +223,13 @@ Choose an earlier version and return to it, with what that will change spelled o
 
 [Area page](zero-downtime.md)
 
-#### A Clearance between Pathfinder steps {#a-clearance-between-pathfinder-steps}
+#### A Clearance between canary steps {#a-clearance-between-canary-steps}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 A canary plan can stop between two steps for a person's approval, with the step's evidence on the card, holding no runner while post-launch watch keeps watching. Weights stay where they are and the server keeps the Launch's state; any runner that serves the target continues after the approval. A fail while the card waits rolls back at once. The card shows the step's verdict, charts, per-subset verdicts, exposure and the next step. It is answered by an approver who did not start the Launch; on expiry the plan rolls back by default.
 
-**Depends on:** Every rollout strategy
+**Depends on:** Every rollout strategy.
 
 [Area page](zero-downtime.md)
 
@@ -239,11 +239,11 @@ A canary plan can stop between two steps for a person's approval, with the step'
 
 Send a copy of live requests to the new version, discard its answers, and compare errors and latency with the stable version before any user is served by it. Only where the gateway or mesh can copy requests, and only for requests marked safe to repeat (reads by default); a team opts a write path in only with a sandbox behind it. Off by default. The share copied is capped, and the copy stops by itself when the new version's errors or the stable version's latency rise.
 
-**Depends on:** Route a subset of clients or requests
+**Depends on:** Route a subset of clients or requests.
 
 [Area page](zero-downtime.md)
 
-### Guarded after the deploy, and back to stable by itself {#g-guarded-after-the-deploy-and-back-to-stable-by-itself}
+### Guarded after the Launch, and back to stable by itself {#g-guarded-after-the-deploy-and-back-to-stable-by-itself}
 
 First phase. The release is not finished when the last step is; the watch carries on and can return.
 
@@ -293,7 +293,7 @@ Lengthen a watch during a risky week, end it early, or override a return, each w
 
 Deployments, toggles, configuration and secrets on a single timeline, so what changed before it broke has an answer. It is the first place to look when a proof fails. It extends the timeline built and owned by 'A timeline of changes and symptoms' (Milestone 3), a reader of the one record, with the kinds that land in this milestone; there is one timeline component, not two.
 
-**Depends on:** The watch; A timeline of changes and symptoms
+**Depends on:** The watch; A timeline of changes and symptoms.
 
 [Area page](zero-downtime.md)
 
@@ -301,9 +301,7 @@ Deployments, toggles, configuration and secrets on a single timeline, so what ch
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-An owner can return a target to an earlier release from its launch runner while Launchway is unreachable; the return is recorded and reviewed when the server is back. Each launch runner keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per runner to named Commanders in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The runner writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges policies after the fact (a violation is a finding), and opens a Clearance afterwards on a protected environment.
-
-**Depends on:** Launch from the artifacts when the code host is down; roll back that nothing can block
+An owner can return a target to an earlier release from its launch runner while Launchway is unreachable; the return is recorded and reviewed when the server is back. Each launch runner keeps the last desired sets the server recorded and signed for its targets. A break-glass key, issued per runner to named Owners in advance, lets one re-apply an earlier signed set, and nothing else: no release the server never recorded can be launched this way. The runner writes a signed journal of who, why and what changed; when the server returns it records a Launch made while it was away, judges policies after the fact (a violation is a finding), and opens a Clearance afterwards on a protected environment.
 
 [Area page](zero-downtime.md)
 
@@ -361,7 +359,7 @@ Later phases. The same journey for virtual machines, bootable hosts, functions a
 
 Pools of virtual machines or hosts launched in batches behind a load balancer, with draining first. The first load balancer supported is a popular open-source one, then one cloud balancer. Each pool states a floor of hosts that must keep serving; a Launch that would cross it is refused before it starts, and a host that cannot be returned is kept out of rotation and reported, never silently put back.
 
-**Depends on:** Shifters; Fleet Launches scheduled by the server
+**Depends on:** Shifters.
 
 [Area page](zero-downtime.md)
 
@@ -381,7 +379,7 @@ Send test requests to a new host before any user reaches it, and read the result
 
 Roll a new host image across a fleet in batches with a watch and a return. The image is staged on every host first, then hosts reboot in batches inside the fleet's reboot window, drained first, checked after boot, and admitted or booted back into the previous image. A fleet of one says it will drop requests while it reboots. It joins the image work in Milestone 3.
 
-**Depends on:** Hosts and pools; Image-based hosts
+**Depends on:** Hosts and pools; Image-based hosts.
 
 [Area page](zero-downtime.md)
 
@@ -439,7 +437,7 @@ After a reboot into a new image, a small check on the host decides within a set 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A fleet states when its hosts may download a new image and when they may reboot, and a Launch stages early and reboots only inside the window. A Hold stops reboots as it stops any Launch. Roll back is never held by a window: going back is always allowed, and the page says the host will reboot now.
+A fleet states when its hosts may download a new image and when they may reboot, and a Launch stages early and reboots only inside the window. A Freeze stops reboots as it stops any Launch. Roll back is never held by a window: going back is always allowed, and the page says the host will reboot now.
 
 **Depends on:** Fleets of bootable-image hosts.
 
@@ -461,7 +459,7 @@ Drain and weight hosts through more kinds of load balancer: the open-source one 
 
 Any proof, from a health check to a metrics comparison, can run between batches of a fleet Launch and stop it before the next host is touched. Today a verification hook between steps exists only inside the library. This puts it in the pipeline, with the same verdicts as every proof: pass, fail or not enough data.
 
-**Depends on:** Proofs; Fleet Launches scheduled by the server.
+**Depends on:** Proofs.
 
 [Area page](zero-downtime.md)
 
@@ -535,7 +533,7 @@ Open any resource to see its events, manifest, desired against live, and logs in
 
 Sync with a preview, refresh, stop a stuck sync, run a resource action, and pause automatic sync during an incident with a banner and a reminder. A button appears only if it will work, and each press is recorded. These work on every controller application, launched by Launchway or not, each with a sentence stating its consequence before it runs, and under Launchway's roles: Viewer sees the tree, the operator role syncs, refreshes and runs actions (with a reason on a protected environment), an owner changes the controller's configuration. The controller's own interface can be left off, so access is granted in one place and recorded in one audit log.
 
-**Depends on:** See every application and its tree
+**Depends on:** See every application and its tree.
 
 [Area page](delivery.md)
 
@@ -585,7 +583,7 @@ The same panels over another GitOps engine or plain apply and Helm, through an a
 
 Generate applications and sets, and compose app-of-apps, from a guided screen. The generated manifests are shown as a change you review and merge, so GitOps remains the record. It is the guided screen of Create and change through Git.
 
-**Depends on:** Argo CD in depth; Create and change through Git
+**Depends on:** Argo CD in depth; Create and change through Git.
 
 [Area page](delivery.md)
 
@@ -595,7 +593,7 @@ Generate applications and sets, and compose app-of-apps, from a guided screen. T
 
 Write and test custom health checks for resources without editing configuration by hand. A check shows its result against live resources before you save it, and is proposed to the controller's configuration as a change in Git.
 
-**Depends on:** Argo CD in depth; See every application and its tree
+**Depends on:** Argo CD in depth; See every application and its tree.
 
 [Area page](delivery.md)
 
@@ -619,7 +617,7 @@ A controlled, authorized experiment that injects a fault, checks that steady sta
 
 Experiments are off until switched on, allowed only where declared, bounded in what they can reach, and cleared by someone other than the starter. Production may require a lock from a level above.
 
-**Depends on:** Chaos tests as plans.
+**Depends on:** Chaos experiments as plans.
 
 [Area page](zero-downtime.md)
 
@@ -629,7 +627,7 @@ Experiments are off until switched on, allowed only where declared, bounded in w
 
 Scheduled game days, rehearsals with a fault, and a scorecard of what the system survived. Findings such as “never survived losing a replica” join the findings list. A survival claim's last proof is a fact policies read, so a production Launch can require every claim proved within a set number of days; a roll back is never held by it.
 
-**Depends on:** Chaos tests as plans
+**Depends on:** Chaos experiments as plans.
 
 [Area page](zero-downtime.md)
 
@@ -663,7 +661,7 @@ Raise a namespace’s quota or a workload’s size for the length of a test, the
 
 [Area page](zero-downtime.md)
 
-#### Performance gates in preflight {#performance-gates-in-preflight}
+#### Performance gates in the checks before a Launch {#performance-gates-in-the-checks-before-a-launch}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -673,7 +671,7 @@ Require a passing performance result before a promotion to production, advisory 
 
 [Area page](zero-downtime.md)
 
-#### Outside chaos tools as Drill steps {#outside-chaos-tools-as-drill-steps}
+#### Outside chaos tools as chaos test steps {#outside-chaos-tools-as-chaos-test-steps}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -683,13 +681,13 @@ Run a fault-injection engine a team already uses as a chaos test step whose resu
 
 [Area page](zero-downtime.md)
 
-#### Performance results in the Debrief {#performance-results-in-the-debrief}
+#### Performance results in the test report {#performance-results-in-the-test-report}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 Percentiles, throughput, errors and saturation from a performance proof appear in the test report and the release report, beside the last release's. Not enough data is said plainly and never passes.
 
-**Depends on:** Performance tests as proofs
+**Depends on:** Performance tests as proofs.
 
 [Area page](quality-and-reports.md)
 
@@ -733,7 +731,7 @@ Knative revisions as a shifter with per-revision proofs, and eventing shown on t
 
 Launch edge functions like other serverless targets: a bundle by digest, a new version per Launch, weights or one region at a time, a preview address, and a return to the previous version. The record keeps the bundle digest and the platform's version identifier. Post-launch watch starts judging only after the active version has been read back from a sample of regions. Bundle size and time limits are probed and checked at checks. Data kept at the edge is outside the version and the Launch says so.
 
-**Depends on:** A new version for every serverless Launch; Platform limits probed before a serverless Launch
+**Depends on:** A new version for every serverless Launch.
 
 [Area page](zero-downtime.md)
 
@@ -747,11 +745,11 @@ Each Launch creates an immutable version of the function or service from a diges
 
 [Area page](zero-downtime.md)
 
-#### Return to base by weights {#return-to-base-by-weights}
+#### Rollback by weights {#rollback-by-weights}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Going back on a serverless target moves all traffic to the previous version in one change of weights: seconds, no build, no download. The previous version is kept until the stable state moves on. Roll back is never held by Clearance, a Hold or a window, and the record says who or what moved the weights.
+Going back on a serverless target moves all traffic to the previous version in one change of weights: seconds, no build, no download. The previous version is kept until the stable state moves on. Roll back is never held by Clearance, a Freeze or a window, and the record says who or what moved the weights.
 
 **Depends on:** A new version for every serverless Launch; The stable state.
 

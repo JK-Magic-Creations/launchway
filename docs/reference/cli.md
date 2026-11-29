@@ -51,7 +51,7 @@ launchway version
 
 ## squadrons
 
-Friendly aliases over the same routes the web pages use. A Project's permanent name is `unit` and a Repository's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Projects and Repositories](../guide/squadrons-and-flights.md).
+Friendly aliases over the same routes the web pages use. A Project's permanent name is `unit` and a Repository's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Projects and Repositories](../guide/projects-and-repositories.md).
 
 ```text
 launchway squadrons list [--json]
@@ -638,7 +638,7 @@ The numbers of the Insights pages, for the Repositories you may read.
 
 ## launchway debrief and launchway tests
 
-The report of a Flight's tests, and what the history of a Repository's tests says. See [The test report](../guide/debrief.md).
+The report of a Flight's tests, and what the history of a Repository's tests says. See [The test report](../guide/the-test-report.md).
 
 | Command | What it does |
 |---|---|

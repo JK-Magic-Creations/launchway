@@ -1,6 +1,6 @@
 # Test reports {#test-reports}
 
-The report of a Flight's tests is the [test report](debrief.md).
+The report of a Flight's tests is the [test report](the-test-report.md).
 
 How Launchway reads test result files and coverage, and what the Tests tab and the Repository Tests page show.
 

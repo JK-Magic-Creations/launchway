@@ -4,7 +4,7 @@
 #
 #   helm install launchway deploy/helm/launchway -n launchway -f deploy/helm/launchway/examples/scaling.yaml
 #
-# See docs/guide/scaling-stations.md. To scale the Stations with an event-driven autoscaler and your own
+# See docs/guide/scaling-runners.md. To scale the Stations with an event-driven autoscaler and your own
 # Prometheus instead, turn runner.stationScaling off and runner.queueScaling.keda on.
 externalURL: https://launchway.example.com
 

@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Inputs and forms · <a href="../roadmap-list.html">as a list</a></p>
 
-A person should almost never type what Launchway can offer. One typed input definition in the pipeline file becomes a form that offers real values, reacts to earlier answers, checks every value as you go, and is checked again on the server whoever sends it. **Status:** typed inputs with a pattern, a minimum, a maximum, a default and a fixed list of choices are **available today** (see the [pipeline reference](../reference/pipeline.md)); pickers, fetched choices and one form engine are planned in [Milestone 1](milestone-1.md) and [Milestone 2](milestone-2.md).
+A person should almost never type what Launchway can offer. One typed input definition in the pipeline file becomes a form that offers real values, reacts to earlier answers, checks every value as you go, and is checked again on the server whoever sends it. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 5 milestone items on this page: 0 available, 2 in progress, 3 planned. <!-- /roadmap-status --> **In short:** typed inputs with a pattern, a minimum, a maximum, a default and a list of choices are **available today** (see the [pipeline reference](../reference/pipeline.md)), and run forms with options fetched from branches, tags, artifacts, Environments and lookups, fields that follow earlier answers and checks as you type are built in a first slice (see [run forms](../guide/run-forms.md)); options from earlier Flights and one form engine for every wizard are planned in [Milestone 1](milestone-1.md) and [Milestone 2](milestone-2.md).
 
 ## One definition, every way in
 
@@ -17,8 +17,8 @@ flowchart LR
   Web --> Chk{"One server check"}
   Cli --> Chk
   Api --> Chk
-  Pat["Patrols and triggers"] --> Chk
-  Chk -->|valid| S["Sortie with typed values"]
+  Pat["Schedules and triggers"] --> Chk
+  Chk -->|valid| S["Flight with typed values"]
   Chk -->|refused| Why["A message per field, with the fix"]
 ```
 
@@ -29,9 +29,9 @@ The definition is data, not a script in the browser. Options, defaults, which fi
 ```mermaid
 flowchart TD
   Fixed["A fixed list in the file"] --> Form["The field offers values"]
-  Own["Launchway's own objects:<br/>Airfields, versions in the Depot,<br/>branches, people, Stations"] --> Form
-  Lookup["A lookup an operator defines,<br/>reached through the Detachment"] --> Form
-  Earlier["Outputs of an earlier Sortie"] --> Form
+  Own["Launchway's own objects:<br/>Environments, versions in Artifacts,<br/>branches, people, Runners"] --> Form
+  Lookup["A lookup an operator defines,<br/>reached through the site agent"] --> Form
+  Earlier["Outputs of an earlier Flight"] --> Form
   Form --> Narrow["Narrowed by earlier answers<br/>and by your own rights"]
 ```
 

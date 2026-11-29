@@ -15,7 +15,7 @@ none`, anyone).
    Project (`Main` is offered). A Project is a named folder of Repositories with its own people and shared
    settings, such as a team or a product line; it is always there, and you can make more at any time with
    just a name. The questions use the words you chose in the first step. See
-   [Projects and Repositories](../guide/squadrons-and-flights.md).
+   [Projects and Repositories](../guide/projects-and-repositories.md).
 3. **How do people sign in?**
    - *No sign-in* is for trying Launchway on your own machine: everyone is an administrator. The
      wizard says so plainly and warns against it on a server others can reach.

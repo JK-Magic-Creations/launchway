@@ -78,7 +78,7 @@ A runner that scales in finishes or hands back its steps first: keep `terminatio
 enough for them.
 
 To scale runners on the waiting work without an adapter, or with an event-driven autoscaler and a ScaledObject the chart
-creates, see [Scaling runners](../guide/scaling-stations.md).
+creates, see [Scaling runners](../guide/scaling-runners.md).
 
 ## Send traces
 
