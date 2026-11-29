@@ -224,6 +224,12 @@ func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
 
 // viewFilterOf reads the context of a request and works out its filter; on failure it has answered.
 func (s *Server) viewFilterOf(w http.ResponseWriter, r *http.Request) (rowFilter, bool) {
+	return s.viewFilterOrEmpty(w, r, false)
+}
+
+// viewFilterOrEmpty is viewFilterOf for the lists that have always answered an empty list, not a 404, for a Repository that is
+// unknown or that the caller may not read (the Flights and Launches lists): the two cases still look the same.
+func (s *Server) viewFilterOrEmpty(w http.ResponseWriter, r *http.Request, emptyForUnknown bool) (rowFilter, bool) {
 	c, err := readDashContext(r.URL.Query())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -231,6 +237,8 @@ func (s *Server) viewFilterOf(w http.ResponseWriter, r *http.Request) (rowFilter
 	}
 	f, err := s.viewFilter(identityFrom(r), c)
 	switch {
+	case errors.Is(err, errNoSuchEntity) && emptyForUnknown:
+		return rowFilter{Context: c, Repos: []string{}}, true
 	case errors.Is(err, errNoSuchEntity):
 		writeErr(w, http.StatusNotFound, "there is no such Project, Repository, application or environment here")
 		return f, false

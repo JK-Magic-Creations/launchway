@@ -91,7 +91,7 @@ func readRunQuery(q url.Values) (runQuery, error) {
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.viewFilterOf(w, r)
+	f, ok := s.viewFilterOrEmpty(w, r, true)
 	if !ok {
 		return
 	}

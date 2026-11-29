@@ -126,6 +126,7 @@ func TestViewingNeverWidensAndNamesDoNotLeak(t *testing.T) {
 	}
 	// A Repository, Project, application or environment the person cannot read answers as one that is not there.
 	for _, ep := range []string{"/api/v1/runs", "/api/v1/deployments", "/api/v1/approvals", "/api/v1/home", "/api/v1/findings/summary", "/api/v1/runners/summary", "/api/v1/pulls/inbox", "/api/v1/units", "/api/v1/insights"} {
+		// The Flights and Launches lists have always answered an empty list for both; the others answer 404 for both.
 		for _, param := range []string{"project", "unit", "application", "environment"} {
 			hidden := map[string]string{"project": "web", "unit": "shop", "application": "web-app", "environment": "staging"}[param]
 			absent := map[string]string{"project": "no-such-repo", "unit": "no-such-unit", "application": "no-such-app", "environment": "no-such-env"}[param]

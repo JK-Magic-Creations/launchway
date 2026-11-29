@@ -189,7 +189,7 @@ func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	f, ok := s.viewFilterOf(w, r)
+	f, ok := s.viewFilterOrEmpty(w, r, true)
 	if !ok {
 		return
 	}
