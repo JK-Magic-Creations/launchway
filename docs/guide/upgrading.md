@@ -144,16 +144,24 @@ pin, the step fails and **the values are not written**. A child that syncs befor
 and the old chart, is harmless anyway: the previous chart refuses values only the new chart knows (nothing is
 applied) until the parent applies the pin.
 
-After the values are written the step checks the application's last recorded sync. A **mixed render** is a
-sync whose repository revision already holds this launch's values commit while the chart was synced at
-something other than the pinned version: the new values rendered by the wrong chart. A sync from before the
+Argo CD keeps two records of an application's sync: its **last comparison** with Git (what it would render now)
+and what its **last sync operation applied**. After the values are written the step checks both. A **mixed
+render** is a record whose repository revision already holds this launch's values commit while the chart is at
+something other than the pinned version: the new values rendered by the wrong chart. A record from before the
 values commit is not mixed, however old its chart: it is an earlier, consistent state, and the application has
-only not synced the launch yet. When a mixed render is found, a Runner that may sync (`sync.request` is not
-`never` and it may patch the Application) asks for one corrective sync of the intended sources. A Runner that
-may not says so in the log and keeps waiting, for as long as the pin wait lasts, for Argo CD's own sync with the
-intended sources, which the application's spec already asks for; if none arrives the step fails with the
-mixed sources named, and you request a hard refresh of the application or sync it yourself. The step never
-reports success while the last sync is mixed.
+only not synced the launch yet. A record whose repository revision the Runner cannot resolve in Git (the Git
+host is restarting, say) is not judged yet: the step looks again, and the launch's own watch, which needs the
+values commit in the synced revision, decides.
+
+When a mixed render is found, a Runner that may sync (`sync.request` is not `never` and it may patch the
+Application) asks for one corrective sync of the intended sources. A Runner that may not says so in the log,
+asks for a hard refresh where `sync.refresh` and its rights allow, and keeps waiting, for as long as the pin
+wait lasts, for Argo CD's own sync with the intended sources, which the application's spec already asks for. If
+none arrives the step fails with the mixed sources named, and you request a hard refresh of the application or
+sync it yourself. The launch itself succeeds only when the revision Argo CD compared holds the values commit,
+every source the application pins (an exact chart version or a commit) was compared at that pin, and the
+application is Synced and Healthy; until the comparison is at the pin, the launch waits ("waiting for a
+comparison at the intended chart pin"). A rollback is judged the same way, with the old pin.
 
 If you apply it by hand, change the chart pin first, wait until the parent has applied it, then the image. Never the
 other way round in one commit. Roll back in the reverse order.
