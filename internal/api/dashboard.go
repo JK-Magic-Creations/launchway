@@ -375,27 +375,38 @@ func (s *Server) dashboardAnswer(w http.ResponseWriter, id *identity, role strin
 		s.fail(w, err)
 		return
 	}
+	// What the person chose for the page (viewing, period) is laid on whatever layout they see; only a stored arrangement replaces
+	// the layout. A person who only chose a viewing or a period still follows a shared layout, or still gets the migration.
+	var prefs DashboardLayout
+	arranged := false
 	if ok {
 		var l DashboardLayout
 		if json.Unmarshal([]byte(doc), &l) == nil {
-			if l.Widgets == nil {
-				// Only a viewing or a period was chosen: the default arrangement stays, with these.
-				d := def
-				d.Viewing, d.Period = nzs(l.Viewing, d.Viewing), nz(l.Period, d.Period)
-				out["layout"] = d
-			} else if c, bad := checkLayout(dropUnknownWith(l, res), res); bad == "" {
-				out["layout"], out["customized"] = c, true
+			prefs = DashboardLayout{Viewing: l.Viewing, Period: l.Period}
+			if l.Widgets != nil {
+				if c, bad := checkLayout(dropUnknownWith(l, res), res); bad == "" {
+					out["layout"], out["customized"] = c, true
+					arranged = true
+				}
 			}
 		}
-	} else if sh := s.following(id, res); sh != nil {
-		// Following a Project's layout: what the Project shares now, until the person arranges their own.
-		out["layout"], out["following"] = sh.Layout, map[string]any{"project": sh.Project, "name": sh.Name, "by": sh.By, "at": sh.At}
-	} else if mig := s.migratedPanels(id.User, def); len(mig.Widgets) > len(def.Widgets) {
-		// What the person kept on the old Home (notes, saved views, a pinned project) moves into their own layout once.
-		if b, err := json.Marshal(mig); err == nil && s.Engine.DashboardPut(dashUserKind, id.User, string(b), id.User) == nil {
-			out["layout"], out["customized"] = mig, true
-			s.forgetOldPanels(id.User)
+	}
+	if !arranged {
+		if sh := s.following(id, res); sh != nil {
+			// Following a Project's layout: what the Project shares now, until the person arranges their own.
+			out["layout"], out["following"] = sh.Layout, map[string]any{"project": sh.Project, "name": sh.Name, "by": sh.By, "at": sh.At}
+		} else if mig := s.migratedPanels(id.User, def); len(mig.Widgets) > len(def.Widgets) {
+			// What the person kept on the old Home (notes, saved views, a pinned project) moves into their own layout once.
+			mig.Viewing, mig.Period = prefs.Viewing, prefs.Period
+			if b, err := json.Marshal(mig); err == nil && s.Engine.DashboardPut(dashUserKind, id.User, string(b), id.User) == nil {
+				out["layout"], out["customized"] = mig, true
+				s.forgetOldPanels(id.User)
+			}
 		}
+	}
+	if l, ok := out["layout"].(DashboardLayout); ok {
+		l.Viewing, l.Period = nzs(prefs.Viewing, l.Viewing), nz(prefs.Period, l.Period)
+		out["layout"] = l
 	}
 	out["shared"] = s.sharedOffers(id)
 	// Whatever the layout is, the page has a viewing (My Projects) and a period (30 days) to start from.
