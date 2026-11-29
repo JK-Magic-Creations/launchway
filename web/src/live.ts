@@ -1,6 +1,5 @@
-import { clearances } from "./dash/clearances";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Approval, RunSummary } from "./api";
+import { api, type Approval, type RunSummary } from "./api";
 
 // useStream subscribes to the server's live event stream. Handlers are kept
 // in a ref so callers can pass inline functions without reconnecting.
@@ -71,7 +70,7 @@ export function useApprovals(): Approvals {
 
   const load = useCallback(() => {
     // Kept up to date on every page, by the page itself: not activity.
-    clearances({ viewing: "all", period: 30 }, true).then((l) => { setList(l); setError(null); }).catch(setError);
+    api.approvals("", true).then((l) => { setList(l); setError(null); }).catch(setError);
   }, []);
   useEffect(() => {
     load();

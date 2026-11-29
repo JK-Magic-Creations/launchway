@@ -3,8 +3,8 @@ import { duration } from "../../format";
 import { launchApi } from "../../api/launch";
 import { terms } from "../../terms";
 import { defineWidget, type Action, type RowView } from "../contract";
-import { shared } from "../api";
-import { clearances as readClearances } from "../clearances";
+import { read, shared } from "../api";
+
 import { evidenceOf } from "../evidence";
 
 interface Data { approvals: Approval[]; evidence: Record<string, string[]> }
@@ -45,7 +45,7 @@ export default defineWidget<Data>({
     const bg = o.background;
     // The extras (the installation's rules, what each Flight already proves) are nice to have: without them the rows still say what they are.
     const [approvals, runs, lines] = await Promise.all([
-      readClearances(ctx, bg),
+      read<Approval[]>("/api/v1/approvals", ctx, bg),
       shared("runs:50", () => api.runs({ limit: 50 }, bg), bg).catch(() => []),
       shared("lines:30", () => launchApi.lines(30, bg), bg).catch(() => []),
     ]);

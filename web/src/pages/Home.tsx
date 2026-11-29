@@ -183,7 +183,7 @@ export function Home({ me }: { me: Me }) {
   const visible = layout.widgets.filter((w) => editing || (known(w) && !gone.has(w.id)));
   const hasPeriod = visible.some((w) => widgetOf(w.id)?.controls?.period);
   // The header counts what the Needs you card counts, and the Clearances that wait on the person, both as the server says; until the answer is in, a calm general line.
-  const sentence = !counts.data ? "Here is what needs you." : homeSentence(counts.data.needs, counts.data.waiting);
+  const sentence = !counts.data ? "Here is what needs you." : homeSentence(counts.data.needs, inst.approvals.filter((a) => a.waits_on_me).length);
   const useShared = (project: string, mode: "adopt" | "follow") => {
     setBusy(true);
     dashboardApi.use(project, mode, role).then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); announce(mode === "adopt" ? "A copy of the shared layout is now yours." : "You are following the shared layout."); })

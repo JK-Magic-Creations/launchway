@@ -1,6 +1,5 @@
 import { useCallback } from "react";
 import { home } from "../../dash/api";
-import { clearances } from "../../dash/clearances";
 import type { Context } from "../../dash/contract";
 import type { Topic } from "../../homeLive";
 import { useLoad, type Loaded } from "../../guided/useLoad";
@@ -9,12 +8,12 @@ import { terms } from "../../terms";
 const TOPICS: Topic[] = ["run", "clearance", "launch"];
 
 /** What the header sentence of Home counts, both from the server: the things the Needs you card lists under the page's
- * viewing, and the Clearances that wait on this person (the ones they may approve, whatever the viewing). */
-export function useHomeCounts(ctx: Context | null): Loaded<{ needs: number; waiting: number; projects: number }> {
+ * viewing (the Clearances that wait on this person are counted from the list the sidebar badge already reads). */
+export function useHomeCounts(ctx: Context | null): Loaded<{ needs: number; projects: number }> {
   const fn = useCallback(async (bg: boolean) => {
     if (!ctx) return new Promise<never>(() => undefined);
-    const [h, mine] = await Promise.all([home(ctx, bg), clearances({ ...ctx, viewing: "all", project: undefined, repository: undefined }, bg)]);
-    return { needs: h.needs.filter((n) => n.kind !== "decision").length + h.setup.length, waiting: mine.filter((a) => a.waits_on_me).length, projects: h.counts.projects ?? 0 }; // the server says which wait on this person
+    const h = await home(ctx, bg);
+    return { needs: h.needs.filter((n) => n.kind !== "decision").length + h.setup.length, projects: h.counts.projects ?? 0 };
   }, [ctx]);
   return useLoad(fn, 10000, TOPICS);
 }
