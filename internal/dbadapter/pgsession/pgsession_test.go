@@ -370,3 +370,47 @@ func TestNormalise(t *testing.T) {
 		}
 	}
 }
+
+func TestStillHeldChecksOurKeyNotAnyLock(t *testing.T) {
+	e := newEnv(t)
+	r := e.role("")
+	s, err := open(t, e.url(r), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	ctx := context.Background()
+	if err := s.StillHeld(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// our lock is let go, another advisory lock is taken on the same connection
+	if _, err := s.conn.Exec(ctx, `select pg_advisory_unlock($1::int, $2::int)`, LockClass, s.lockObj); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.conn.Exec(ctx, `select pg_advisory_lock(12345)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StillHeld(ctx); err == nil {
+		t.Fatal("StillHeld accepted another advisory lock for ours")
+	}
+}
+
+func TestAnApplicationsOwnBigintLockDoesNotCollide(t *testing.T) {
+	e := newEnv(t)
+	r := e.role("")
+	ctx := context.Background()
+	app, err := pgx.Connect(ctx, e.url(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close(ctx)
+	// every bigint key an application could pick that the old scheme used
+	if _, err := app.Exec(ctx, `select pg_advisory_lock(hashtext('launchway-db:' || current_database())::bigint)`); err != nil {
+		t.Fatal(err)
+	}
+	s, err := open(t, e.url(r), time.Second)
+	if err != nil {
+		t.Fatalf("an application's bigint lock blocked the helper: %v", err)
+	}
+	s.Close(ctx)
+}

@@ -64,7 +64,7 @@ func (e *Error) Error() string { return e.Message }
 // Session is an open connection that holds the advisory lock.
 type Session struct {
 	conn     *pgx.Conn
-	lockKey  int64
+	lockObj  int32
 	clean    func(string) string
 	warnings []string
 }
@@ -363,17 +363,22 @@ func zero(v string) bool {
 	return strings.HasPrefix(v, "0")
 }
 
+// LockClass is the first of the two integers of the advisory lock ("LWDB").
+// The two-integer form is a different key space from the one-bigint form that
+// applications use, so a lock of the application's own cannot collide with it.
+const LockClass int32 = 0x4C574442
+
 // lock takes the advisory lock, trying until wait is over.
 func (s *Session) lock(ctx context.Context, wait, poll time.Duration) *Error {
-	var key int64
-	if err := s.query(ctx, `select hashtext('launchway-db:' || current_database())::bigint`, nil, &key); err != nil {
+	var obj int32
+	if err := s.query(ctx, `select hashtext(current_database())`, nil, &obj); err != nil {
 		return s.fail(dbadapter.ErrUnavailable, "could not compute the lock key: "+errText(err))
 	}
-	s.lockKey = key
+	s.lockObj = obj
 	deadline := time.Now().Add(wait)
 	for {
 		var got bool
-		if err := s.query(ctx, `select pg_try_advisory_lock($1)`, []any{key}, &got); err != nil {
+		if err := s.query(ctx, `select pg_try_advisory_lock($1::int, $2::int)`, []any{LockClass, obj}, &got); err != nil {
 			return s.fail(dbadapter.ErrUnavailable, "could not take the lock: "+errText(err))
 		}
 		if got {
@@ -391,14 +396,16 @@ func (s *Session) lock(ctx context.Context, wait, poll time.Duration) *Error {
 	}
 }
 
-// StillHeld checks that the connection is alive and still holds the lock. Call
+// StillHeld checks that the connection is alive and still holds our lock
+// (this key, not any advisory lock). Call
 // it before a step that must not run without the lock.
 func (s *Session) StillHeld(ctx context.Context) error {
 	var n int
 	if s.conn == nil {
 		return &Error{Kind: dbadapter.ErrFailed, Message: "the lock connection is closed"}
 	}
-	err := s.query(ctx, `select count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted`, nil, &n)
+	err := s.query(ctx, `select count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted
+		and objsubid = 2 and classid::int8 = ($1::int8 & 4294967295) and objid::int8 = ($2::int8 & 4294967295)`, []any{int64(LockClass), int64(s.lockObj)}, &n)
 	if err != nil {
 		return &Error{Kind: dbadapter.ErrFailed, Message: s.clean("the lock connection is gone: " + errText(err))}
 	}
