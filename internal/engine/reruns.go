@@ -149,6 +149,30 @@ func failedStarts(orig *RunState) []string {
 	return out
 }
 
+// skipReusedOnRerun says whether a step skipped for this kind of reason is
+// reused by a re-run (it blocked nothing, so there is nothing to run again)
+// or counts as a step that did not succeed. A step that decided to skip by
+// its own rule is reused; a skip caused by something that went wrong, or by
+// the circumstances of that one run, is not. Every known kind is decided
+// here, and a test fails when a new kind is added without a decision.
+func skipReusedOnRerun(kind string) bool {
+	switch kind {
+	case "condition": // its when expression said no: it would say the same
+		return true
+	case SkipNotNeeded: // a rollback nothing called for: nothing was undone, nothing to redo
+		return true
+	case SkipPaths: // its path rule kept it out for this commit's changes, which a re-run keeps
+		return true
+	case "upstream": // a step it needs failed or was canceled: it never got its turn
+		return false
+	case SkipSuperseded: // a newer run took its place in the environment's queue, so it never deployed
+		return false
+	case SkipRestricted: // the run was restricted; an approval since may lift that, so it is not settled
+		return false
+	}
+	return false // a kind this code does not know is not reused
+}
+
 // planRerun works out a re-run of a finished run from steps (or, with failed,
 // from the failed and canceled ones), or explains why there can be none.
 func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
@@ -184,7 +208,7 @@ func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
 		}
 		plan.Reuse = append(plan.Reuse, id)
 		s := orig.Steps[id]
-		if s.Status == StepSucceeded || (s.Status == StepSkippedS && s.SkipKind == "condition") || (s.Status == StepFailed && s.Allowed) {
+		if s.Status == StepSucceeded || (s.Status == StepSkippedS && skipReusedOnRerun(s.SkipKind)) || (s.Status == StepFailed && s.Allowed) {
 			continue // an allowed failure is reused too: it blocked nothing
 		}
 		desc := fmt.Sprintf("%s (%s)", id, s.Status)
