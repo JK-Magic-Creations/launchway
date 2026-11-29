@@ -85,7 +85,7 @@ func (e *Engine) appendLogs(leaseID string, offset int, lines []LogLine) error {
 	if err != nil {
 		return err
 	}
-	if err := sawRunner(tx, runnerID, now); err != nil {
+	if err := e.sawRunnerIn(tx, runnerID, now); err != nil {
 		return err
 	}
 	// The lines of this step attempt are numbered after those already stored for it: a step that waited for room
@@ -135,7 +135,7 @@ type LogBatch struct {
 // commitSeen records that a runner was seen and commits: the whole of a
 // repeated log batch was already stored.
 func (e *Engine) commitSeen(tx *txx, runnerID string, now time.Time) error {
-	if err := sawRunner(tx, runnerID, now); err != nil {
+	if err := e.sawRunnerIn(tx, runnerID, now); err != nil {
 		return err
 	}
 	return tx.Commit()

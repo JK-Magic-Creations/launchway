@@ -1,9 +1,10 @@
 package engine
 
 import (
-	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Generations and maximum age (schema 35).
@@ -37,11 +38,11 @@ func (cc *cacheContext) maxAge(name string) time.Duration {
 }
 
 // cacheBase is the entry a save says it started from, if the run may read it.
-func (e *Engine) cacheBase(q querier, cc *cacheContext, id string) *cacheRowT {
+func (e *Engine) cacheBase(ct *store.CacheTx, cc *cacheContext, id string) *cacheRowT {
 	if id == "" {
 		return nil
 	}
-	r, err := cacheRow(q, id)
+	r, err := cacheRow(ct, id)
 	if err != nil || r.Status != cacheKept || !cc.mayRead(r) {
 		return nil
 	}
@@ -51,17 +52,14 @@ func (e *Engine) cacheBase(q querier, cc *cacheContext, id string) *cacheRowT {
 // endOlderGenerations ends the kept entries of a committed entry's key that
 // are of an older generation: a restore takes the newest, so they only take
 // room. Their bytes stay for the grace period, for a download in flight.
-func endOlderGenerations(tx *txx, r *cacheRowT, now int64) error {
-	old, err := queryAll(tx, func(rows *sql.Rows) (string, error) {
-		var id string
-		return id, rows.Scan(&id)
-	}, `SELECT id FROM caches WHERE project = ? AND scope = ? AND pipeline = ? AND name = ? AND key = ? AND platform = ?
-		AND status = ? AND generation < ?`, r.Project, r.Scope, r.Pipeline, r.Name, r.Key, r.Platform, cacheKept, r.Generation)
+func endOlderGenerations(ct *store.CacheTx, r *cacheRowT, now int64) error {
+	old, err := ct.Older(store.CacheRow{Project: r.Project, Scope: r.Scope, Pipeline: r.Pipeline, Name: r.Name, Key: r.Key, Platform: r.Platform,
+		Generation: r.Generation}, cacheKept)
 	if err != nil {
 		return err
 	}
 	for _, id := range old {
-		if _, _, err := endKeptCache(tx, id, "", fmt.Sprintf("replaced by generation %d", r.Generation), now); err != nil {
+		if _, _, err := endKeptCache(ct, id, "", fmt.Sprintf("replaced by generation %d", r.Generation), now); err != nil {
 			return err
 		}
 	}

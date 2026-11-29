@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"github.com/jk-magic-creations/launchway/internal/metrics"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ---- looking up ----
@@ -106,32 +106,21 @@ func (e *Engine) LookupCache(leaseID string, in CacheLookup) (*CacheLookupResult
 	// newest made); fresh leaves out entries older than the maximum age.
 	find := func(exact, fresh bool) (*CacheEntry, error) {
 		for _, scope := range cc.scopes.readFor(d != nil && d.Sensitive) {
-			q := `SELECT id, key, scope, platform, bytes, files, sha256, generation, born_at, content FROM caches
-				WHERE project = ? AND scope = ? AND pipeline = ? AND (sensitive = 0 OR scope = ?) AND name = ? AND platform = ? AND status = ? AND store = ?`
-			args := []any{project, scope, ns, cc.scopes.write, in.Name, in.Platform, cacheKept, store.Name()}
-			if exact {
-				q += ` AND key = ?`
-				args = append(args, in.Key)
-			}
-			if fresh {
-				q += ` AND born_at >= ?`
-				args = append(args, cutoff)
-			}
-			if exact {
-				q += ` ORDER BY generation DESC, created_at DESC, id DESC LIMIT 1`
-			} else {
-				q += ` ORDER BY created_at DESC, generation DESC, id DESC LIMIT 1`
-			}
-			en := &CacheEntry{Exact: exact}
-			var born int64
-			err := e.db.QueryRow(q, args...).Scan(&en.ID, &en.Key, &en.Scope, &en.Platform, &en.Bytes, &en.Files, &en.SHA256, &en.Generation, &born, &en.Content)
-			if errors.Is(err, sql.ErrNoRows) {
+			var h istore.CacheHit
+			err := e.cacheDo(e.scope0(), false, func(ct *istore.CacheTx) (err error) {
+				h, err = ct.Find(istore.CacheFind{Project: project, Scope: scope, Pipeline: ns, WriteScope: cc.scopes.write, Name: in.Name, Platform: in.Platform,
+					Status: cacheKept, Store: store.Name(), Exact: exact, Key: in.Key, Fresh: fresh, Cutoff: cutoff})
+				return err
+			})
+			if errors.Is(err, istore.ErrNotFound) {
 				continue
 			}
 			if err != nil {
 				return nil, err
 			}
-			en.AgeSeconds = max((now-born)/1000, 0)
+			en := &CacheEntry{Exact: exact, ID: h.ID, Key: h.Key, Scope: h.Scope, Platform: h.Platform, Bytes: h.Bytes, Files: h.Files, SHA256: h.SHA256,
+				Generation: h.Generation, Content: h.Content}
+			en.AgeSeconds = max((now-h.BornAt)/1000, 0)
 			return en, nil
 		}
 		return nil, nil
@@ -159,18 +148,12 @@ func (e *Engine) LookupCache(leaseID string, in CacheLookup) (*CacheLookupResult
 	used := false
 	err = e.artifactTx(func(tx *txx, now int64) error {
 		used = false
-		q := `UPDATE caches SET hits = hits + 1, last_used_at = ? WHERE id = ? AND status = ?`
-		args := []any{now, en.ID, cacheKept}
-		if !en.Exact {
-			q, args = `UPDATE caches SET hits = hits + 1 WHERE id = ? AND status = ?`, []any{en.ID, cacheKept}
-		}
-		r, err := tx.Exec(q, args...)
+		ct, err := e.cachesIn(tx, e.scope0())
 		if err != nil {
 			return err
 		}
-		n, _ := r.RowsAffected()
-		used = n == 1
-		return nil
+		used, err = ct.Use(en.ID, cacheKept, now, en.Exact)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -233,13 +216,13 @@ func (r *cacheReader) Close() error {
 // ended too (last_used_at is not otherwise looked at then). A failure only
 // shortens the protection.
 func (e *Engine) touchCache(id string, now int64) {
-	if _, err := e.db.Exec(`UPDATE caches SET last_used_at = ? WHERE id = ? AND last_used_at < ?`, now, id, now); err != nil {
+	if err := e.cacheDo(e.scope0(), true, func(ct *istore.CacheTx) error { return ct.Touched(id, now) }); err != nil {
 		e.log.Warn("recording that a cache download is in progress", "entry", id, "err", err)
 	}
 }
 
 func (e *Engine) openCache(ctx context.Context, leaseID, id string, offset int64) (io.ReadCloser, int64, string, error) {
-	row, err := cacheRow(e.db, id)
+	row, err := e.cacheRowOf(e.scope0(), id)
 	if err != nil {
 		return nil, 0, "", err
 	}
@@ -284,7 +267,7 @@ func (e *Engine) openCache(ctx context.Context, leaseID, id string, offset int64
 // discarded, only the run's own project's, and only one of the scope the run
 // writes to.
 func (e *Engine) DiscardCache(leaseID, id, why string) error {
-	row, err := cacheRow(e.db, id)
+	row, err := e.cacheRowOf(e.scope0(), id)
 	if err != nil {
 		return err
 	}

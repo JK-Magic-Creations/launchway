@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ---- the pruner ----
@@ -24,80 +25,105 @@ func (e *Engine) pruneCaches(ctx context.Context) {
 	if !e.knows(schemaCache) {
 		return
 	}
+	// Every Organization's caches, each under its own scope: an entry, its bytes and its project's charge are never
+	// looked at or ended on behalf of another Organization.
+	err := e.eachBase(ctx, func(sc store.Scope) error {
+		e.pruneCachesOf(ctx, sc)
+		return nil
+	})
+	if err != nil {
+		e.log.Warn("listing the Organizations to prune the caches of; trying again later", "err", err)
+	}
+}
+
+// cacheKeyPrefix is where an Organization's cache bytes are in the blob store: "caches/" for the default Organization
+// (where they always were) and "bases/<id>/caches/" for any other, so that what an Organization keeps can be listed,
+// measured and removed by prefix.
+func (e *Engine) cacheKeyPrefix(sc store.Scope) string {
+	if sc == e.scope0() {
+		return "caches/"
+	}
+	return "bases/" + string(sc.ID()) + "/caches/"
+}
+
+func (e *Engine) pruneCachesOf(ctx context.Context, sc store.Scope) {
 	// It has a budget of its own, whatever is left of the caller's.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
 	now := e.now().UnixMilli()
-	if err := e.expireCaches(now); err != nil {
+	if err := e.expireCaches(sc, now); err != nil {
 		e.log.Warn("ending idle caches; trying again later", "err", err)
 	}
-	if err := e.failStaleCacheUploads(now); err != nil {
+	if err := e.failStaleCacheUploads(sc, now); err != nil {
 		e.log.Warn("ending abandoned cache uploads; trying again later", "err", err)
 	}
-	if err := e.trimCaches(); err != nil {
+	if err := e.trimCaches(sc); err != nil {
 		e.log.Warn("trimming caches to their quota; trying again later", "err", err)
 	}
 	if e.arts.Store == nil {
 		return
 	}
-	if err := e.removeCacheBytes(ctx, e.arts.Store, now); err != nil {
+	if err := e.removeCacheBytes(ctx, sc, e.arts.Store, now); err != nil {
 		e.log.Warn("removing the bytes of ended caches; trying again later", "err", err)
 	}
-	e.collectCacheStrays(ctx)
+	e.collectCacheStrays(ctx, sc)
 }
 
 // expireCaches ends kept entries not restored for their project's idle
 // days.
-func (e *Engine) expireCaches(now int64) error {
-	projects, err := e.idsOf(`SELECT DISTINCT project FROM caches WHERE status = ?`, cacheKept)
-	if err != nil {
+func (e *Engine) expireCaches(sc store.Scope, now int64) error {
+	var projects []string
+	if err := e.cacheDo(sc, false, func(ct *store.CacheTx) (err error) {
+		projects, err = ct.KeptProjects(cacheKept)
+		return err
+	}); err != nil {
 		return err
 	}
 	n := 0
 	for _, project := range projects {
-		lim, err := e.readCacheLimits(e.db, project)
+		lim, err := e.cacheLimitsOf(sc, project)
 		if err != nil {
 			return err
 		}
 		cutoff := now - lim.idle.Milliseconds()
-		list, err := e.idsOf(`SELECT id FROM caches WHERE project = ? AND status = ? AND last_used_at < ? ORDER BY last_used_at LIMIT ?`,
-			project, cacheKept, cutoff, pruneBatchCaches)
-		if err != nil {
-			return err
-		}
-		for _, id := range list {
-			err := e.artifactTx(func(tx *txx, now int64) error {
-				if err := lockCacheUsage(tx, project); err != nil {
-					return err
-				}
-				k, _, err := endKeptCache(tx, id, "", fmt.Sprintf("not used for %d days", int(lim.idle/(24*time.Hour))), now)
-				n += k
-				return err
-			})
+		var list, old []string
+		if err := e.cacheDo(sc, false, func(ct *store.CacheTx) (err error) {
+			list, err = ct.Idle(project, cacheKept, cutoff, pruneBatchCaches)
 			if err != nil {
 				return err
 			}
-		}
-		// An entry whose contents were started from scratch longer ago than
-		// the maximum age is never restored (the step rebuilds it); it only
-		// takes room. A cache's own max_age may be shorter than the policy's,
-		// never longer, so the policy's is when none can be restored.
-		old, err := e.idsOf(`SELECT id FROM caches WHERE project = ? AND status = ? AND born_at < ? ORDER BY born_at LIMIT ?`,
-			project, cacheKept, now-lim.maxAge.Milliseconds(), pruneBatchCaches)
-		if err != nil {
+			// An entry whose contents were started from scratch longer ago than
+			// the maximum age is never restored (the step rebuilds it); it only
+			// takes room. A cache's own max_age may be shorter than the policy's,
+			// never longer, so the policy's is when none can be restored.
+			old, err = ct.Aged(project, cacheKept, now-lim.maxAge.Milliseconds(), pruneBatchCaches)
+			return err
+		}); err != nil {
 			return err
 		}
-		for _, id := range old {
-			err := e.artifactTx(func(tx *txx, now int64) error {
-				if err := lockCacheUsage(tx, project); err != nil {
+		for _, x := range []struct {
+			ids []string
+			why string
+		}{
+			{list, fmt.Sprintf("not used for %d days", int(lim.idle/(24*time.Hour)))},
+			{old, fmt.Sprintf("older than the maximum age of %d days", int(lim.maxAge/(24*time.Hour)))},
+		} {
+			for _, id := range x.ids {
+				err := e.artifactTx(func(tx *txx, now int64) error {
+					ct, err := e.cachesIn(tx, sc)
+					if err != nil {
+						return err
+					}
+					if err := lockCacheUsage(ct, project); err != nil {
+						return err
+					}
+					k, _, err := endKeptCache(ct, id, "", x.why, now)
+					n += k
+					return err
+				})
+				if err != nil {
 					return err
 				}
-				k, _, err := endKeptCache(tx, id, "", fmt.Sprintf("older than the maximum age of %d days", int(lim.maxAge/(24*time.Hour))), now)
-				n += k
-				return err
-			})
-			if err != nil {
-				return err
 			}
 		}
 	}
@@ -109,20 +135,25 @@ func (e *Engine) expireCaches(now int64) error {
 
 // failStaleCacheUploads ends uploads that made no progress for 48 hours,
 // and uploads whose step attempt no runner holds any more.
-func (e *Engine) failStaleCacheUploads(now int64) error {
-	list, err := e.idsOf(`SELECT c.id FROM caches c WHERE c.status = ? AND (c.last_used_at < ? OR (c.created_at < ?
-		AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.run_id = c.created_run AND l.step_id = c.created_step AND l.attempt = c.created_attempt))) LIMIT ?`,
-		cacheUploading, now-cacheStaleUpload.Milliseconds(), now-cacheOrphanedUpload.Milliseconds(), pruneBatchCaches)
-	if err != nil {
+func (e *Engine) failStaleCacheUploads(sc store.Scope, now int64) error {
+	var list []string
+	if err := e.cacheDo(sc, false, func(ct *store.CacheTx) (err error) {
+		list, err = ct.StaleUploads(cacheUploading, now-cacheStaleUpload.Milliseconds(), now-cacheOrphanedUpload.Milliseconds(), pruneBatchCaches)
+		return err
+	}); err != nil {
 		return err
 	}
 	for _, id := range list {
-		r, err := cacheRow(e.db, id)
+		r, err := e.cacheRowOf(sc, id)
 		if err != nil {
 			continue
 		}
 		if err := e.artifactTx(func(tx *txx, now int64) error {
-			_, err := endCacheTx(tx, r, "", "the upload did not complete", now)
+			ct, err := e.cachesIn(tx, sc)
+			if err != nil {
+				return err
+			}
+			_, err = endCacheTx(ct, r, "", "the upload did not complete", now)
 			return err
 		}); err != nil {
 			return err
@@ -155,43 +186,43 @@ func queryAll[T any](db interface {
 
 // trimCaches ends the least recently used entries of projects that keep
 // more than their quota allows, which happens when the quota is lowered.
-func (e *Engine) trimCaches() error {
-	type use struct {
-		project string
-		bytes   int64
-	}
-	all, err := queryAll(e.db, func(rows *sql.Rows) (u use, err error) {
-		return u, rows.Scan(&u.project, &u.bytes)
-	}, `SELECT project, bytes FROM cache_usage WHERE bytes > 0`)
-	if err != nil {
+func (e *Engine) trimCaches(sc store.Scope) error {
+	var all []store.UsageOf
+	if err := e.cacheDo(sc, false, func(ct *store.CacheTx) (err error) {
+		all, err = ct.Charged()
+		return err
+	}); err != nil {
 		return err
 	}
 	for _, u := range all {
-		lim, err := e.readCacheLimits(e.db, u.project)
+		lim, err := e.cacheLimitsOf(sc, u.Project)
 		if err != nil {
 			return err
 		}
-		if u.bytes <= lim.maxProject {
+		if u.Bytes <= lim.maxProject {
 			continue
 		}
 		err = e.artifactTx(func(tx *txx, now int64) error {
-			if err := lockCacheUsage(tx, u.project); err != nil {
+			ct, err := e.cachesIn(tx, sc)
+			if err != nil {
 				return err
 			}
-			var used int64
-			if err := tx.QueryRow(`SELECT bytes FROM cache_usage WHERE project = ?`, u.project).Scan(&used); err != nil {
+			if err := lockCacheUsage(ct, u.Project); err != nil {
+				return err
+			}
+			used, err := ct.Usage(u.Project)
+			if err != nil {
 				return err
 			}
 			for used > lim.maxProject {
-				var victim string
-				err := tx.QueryRow(cacheVictimSQL, u.project, cacheKept).Scan(&victim)
-				if errors.Is(err, sql.ErrNoRows) {
-					return nil
-				}
+				victim, found, err := ct.Victim(u.Project, cacheKept, cacheScopeDefault)
 				if err != nil {
 					return err
 				}
-				_, freed, err := endKeptCache(tx, victim, "", "evicted: the project's caches were over their quota", now)
+				if !found {
+					return nil
+				}
+				_, freed, err := endKeptCache(ct, victim, "", "evicted: the project's caches were over their quota", now)
 				if err != nil {
 					return err
 				}
@@ -207,34 +238,27 @@ func (e *Engine) trimCaches() error {
 }
 
 // removeCacheBytes deletes the bytes of ended entries, and then their rows.
-func (e *Engine) removeCacheBytes(ctx context.Context, store blobstore.Store, now int64) error {
-	type cand struct {
-		id, key, upload, status string
-		endedAt                 int64
-	}
-	cands, err := queryAll(e.db, func(rows *sql.Rows) (c cand, err error) {
-		return c, rows.Scan(&c.id, &c.key, &c.upload, &c.status, &c.endedAt)
-	}, `SELECT id, blob_key, upload_id, status, ended_at FROM caches
-		WHERE (status = ? AND ended_at < ? AND last_used_at < ?) OR (status = ? AND ended_at < ?) ORDER BY ended_at LIMIT ?`,
-		cacheEnded, now-cacheEndedGrace.Milliseconds(), now-cacheEndedGrace.Milliseconds(), cacheRemoving, now-cacheOrphanedUpload.Milliseconds(), pruneBatchCaches)
-	if err != nil {
+func (e *Engine) removeCacheBytes(ctx context.Context, sc store.Scope, blobs blobstore.Store, now int64) error {
+	var cands []store.RemovalCandidate
+	if err := e.cacheDo(sc, false, func(ct *store.CacheTx) (err error) {
+		cands, err = ct.Removable(cacheEnded, cacheRemoving, now-cacheEndedGrace.Milliseconds(), now-cacheOrphanedUpload.Milliseconds(), pruneBatchCaches)
+		return err
+	}); err != nil {
 		return err
 	}
 	removed := 0
 	for _, c := range cands {
-		if e.caches.reading(c.id) {
+		if e.caches.reading(c.ID) {
 			continue // a download of its bytes is in progress; they go once it is over and the grace has passed
 		}
 		var claimed bool
 		err := e.artifactTx(func(tx *txx, now int64) error {
-			res, err := tx.Exec(`UPDATE caches SET status = ?, ended_at = ? WHERE id = ? AND status = ? AND ended_at = ?`,
-				cacheRemoving, now, c.id, c.status, c.endedAt)
+			ct, err := e.cachesIn(tx, sc)
 			if err != nil {
 				return err
 			}
-			k, _ := res.RowsAffected()
-			claimed = k == 1
-			return nil
+			claimed, err = ct.Claim(c.ID, c.Status, cacheRemoving, c.EndedAt, now)
+			return err
 		})
 		if err != nil {
 			return err
@@ -242,17 +266,20 @@ func (e *Engine) removeCacheBytes(ctx context.Context, store blobstore.Store, no
 		if !claimed {
 			continue
 		}
-		if c.upload != "" {
-			if err := store.AbortUpload(ctx, c.key, c.upload); err != nil && !errors.Is(err, blobstore.ErrNotFound) {
-				return fmt.Errorf("abandoning the upload of cache entry %s: %w", c.id, err)
+		if c.Upload != "" {
+			if err := blobs.AbortUpload(ctx, c.Key, c.Upload); err != nil && !errors.Is(err, blobstore.ErrNotFound) {
+				return fmt.Errorf("abandoning the upload of cache entry %s: %w", c.ID, err)
 			}
 		}
-		if err := store.Delete(ctx, c.key); err != nil && !errors.Is(err, blobstore.ErrNotFound) {
-			return fmt.Errorf("deleting the bytes of cache entry %s: %w", c.id, err)
+		if err := blobs.Delete(ctx, c.Key); err != nil && !errors.Is(err, blobstore.ErrNotFound) {
+			return fmt.Errorf("deleting the bytes of cache entry %s: %w", c.ID, err)
 		}
 		err = e.artifactTx(func(tx *txx, now int64) error {
-			_, err := tx.Exec(`DELETE FROM caches WHERE id = ? AND status = ?`, c.id, cacheRemoving)
-			return err
+			ct, err := e.cachesIn(tx, sc)
+			if err != nil {
+				return err
+			}
+			return ct.Forget(c.ID, cacheRemoving)
 		})
 		if err != nil {
 			return err
@@ -269,36 +296,47 @@ func (e *Engine) removeCacheBytes(ctx context.Context, store blobstore.Store, no
 // (left by a server that stopped between writing the bytes and recording
 // the entry), in the database store, which can list its keys. Like
 // removeStrays, it reads keys in pages from where the last pass stopped.
-func (e *Engine) collectCacheStrays(ctx context.Context) {
+func (e *Engine) collectCacheStrays(ctx context.Context, sc store.Scope) {
 	d, ok := e.arts.Store.(*blobstore.Database)
 	if !ok {
 		return
 	}
-	if err := e.removeCacheStrays(ctx, d); err != nil {
+	if err := e.removeCacheStrays(ctx, sc, d); err != nil {
 		e.log.Warn("removing objects of the database store that no cache entry refers to; trying again later", "err", err)
 	}
 }
 
-func (e *Engine) removeCacheStrays(ctx context.Context, d *blobstore.Database) error {
-	keys, err := d.Keys(ctx, "caches/", e.caches.strayAfter, pruneBatchCaches)
+func (e *Engine) removeCacheStrays(ctx context.Context, sc store.Scope, d *blobstore.Database) error {
+	prefix := e.cacheKeyPrefix(sc)
+	e.caches.mu.Lock()
+	after := e.caches.strayAfter[prefix]
+	e.caches.mu.Unlock()
+	keys, err := d.Keys(ctx, prefix, after, pruneBatchCaches)
 	if err != nil {
 		return err
 	}
-	if len(keys) < pruneBatchCaches {
-		e.caches.strayAfter = "" // start over next time
-	} else {
-		e.caches.strayAfter = keys[len(keys)-1]
+	e.caches.mu.Lock()
+	if e.caches.strayAfter == nil {
+		e.caches.strayAfter = map[string]string{}
 	}
+	if len(keys) < pruneBatchCaches {
+		e.caches.strayAfter[prefix] = "" // start over next time
+	} else {
+		e.caches.strayAfter[prefix] = keys[len(keys)-1]
+	}
+	e.caches.mu.Unlock()
 	cutoff := e.now().Add(-strayGrace).UnixMilli()
 	removed := 0
 	for _, k := range keys {
-		var one int
-		err := e.db.QueryRow(`SELECT 1 FROM caches WHERE blob_key = ?`, k).Scan(&one)
-		if err == nil {
-			continue
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		var used bool
+		if err := e.cacheDo(sc, false, func(ct *store.CacheTx) (err error) {
+			used, err = ct.KeyInUse(k)
 			return err
+		}); err != nil {
+			return err
+		}
+		if used {
+			continue
 		}
 		var created int64
 		if err := e.db.QueryRow(`SELECT created_at FROM blob_objects WHERE key = ?`, k).Scan(&created); err != nil || created > cutoff {

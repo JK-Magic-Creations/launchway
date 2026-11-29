@@ -29,7 +29,7 @@ func (s *Server) verifyLease(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	wait := time.Duration(min(max(in.WaitSeconds, 0), 50)) * time.Second
+	wait := time.Duration(min(max(in.WaitSeconds, 0), engine.MaxLongPollSeconds)) * time.Second
 	ctx, cancel := s.longLived(r)
 	defer cancel()
 	job, err := s.Engine.LeaseVerify(ctx, in.Runner, targets, wait)

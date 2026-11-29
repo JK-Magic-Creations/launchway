@@ -99,3 +99,9 @@ func (i *Inspected) BaseIDs(ctx context.Context) ([]string, error) {
 func (i *Inspected) InBase(_ context.Context, _ string, fn func(keyring.DB) error) error {
 	return fn(i)
 }
+
+// rosterReader is what the reads that join the roster run on: the database, or a transaction bound to an Organization (roster_read.go).
+type rosterReader interface {
+	Query(q string, args ...any) (*sql.Rows, error)
+	QueryRow(q string, args ...any) *rowx
+}

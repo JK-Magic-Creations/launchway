@@ -215,7 +215,7 @@ type cachesWithUse struct {
 
 func (s *Server) listCaches(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	out, err := s.Engine.Caches(name)
+	out, err := s.Engine.CachesOf(s.baseScope(r), name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -253,7 +253,7 @@ func (s *Server) cacheUse(project string) CacheUse {
 func (s *Server) deleteCache(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	setAudit(r, id, "")
-	out, err := s.Engine.DeleteCaches(r.PathValue("name"), id, "", identityFrom(r).User)
+	out, err := s.Engine.DeleteCachesOf(s.baseScope(r), r.PathValue("name"), id, "", identityFrom(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -269,7 +269,7 @@ func (s *Server) deleteCachesNamed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, name, "")
-	out, err := s.Engine.DeleteCaches(r.PathValue("name"), "", name, identityFrom(r).User)
+	out, err := s.Engine.DeleteCachesOf(s.baseScope(r), r.PathValue("name"), "", name, identityFrom(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -326,7 +326,7 @@ func policyText(v engine.CachePolicyView) string {
 }
 
 func (s *Server) getCachePolicy(w http.ResponseWriter, r *http.Request) {
-	v, err := s.Engine.CachePolicyInstallation()
+	v, err := s.Engine.CachePolicyInstallationOf(s.baseScope(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -340,12 +340,12 @@ func (s *Server) setCachePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAudit(r, "installation", "")
-	cur, err := s.Engine.CachePolicyInstallation()
+	cur, err := s.Engine.CachePolicyInstallationOf(s.baseScope(r))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	before, after, err := s.Engine.SetCachePolicy("", in.over(cur.CachePolicy), identityFrom(r).User)
+	before, after, err := s.Engine.SetCachePolicyOf(s.baseScope(r), "", in.over(cur.CachePolicy), identityFrom(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -355,7 +355,7 @@ func (s *Server) setCachePolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getProjectCachePolicy(w http.ResponseWriter, r *http.Request) {
-	v, err := s.Engine.CachePolicyFor(r.PathValue("name"))
+	v, err := s.Engine.CachePolicyForOf(s.baseScope(r), r.PathValue("name"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -376,12 +376,12 @@ func (s *Server) setProjectCachePolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	cur, err := s.Engine.CachePolicyFor(project)
+	cur, err := s.Engine.CachePolicyForOf(s.baseScope(r), project)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	before, after, err := s.Engine.SetCachePolicy(project, in.over(cur.CachePolicy), identityFrom(r).User)
+	before, after, err := s.Engine.SetCachePolicyOf(s.baseScope(r), project, in.over(cur.CachePolicy), identityFrom(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -393,7 +393,7 @@ func (s *Server) setProjectCachePolicy(w http.ResponseWriter, r *http.Request) {
 func (s *Server) clearProjectCachePolicy(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("name")
 	setAudit(r, project, "")
-	before, after, err := s.Engine.ClearCachePolicy(project, identityFrom(r).User)
+	before, after, err := s.Engine.ClearCachePolicyOf(s.baseScope(r), project, identityFrom(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return

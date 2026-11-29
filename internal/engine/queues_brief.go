@@ -80,25 +80,29 @@ func (e *Engine) decorateWait(v *StepView, st *RunState, def *pipeline.Step) {
 // seen lately, or every runner is busy. Empty when a runner is free (the step
 // is about to start).
 func (e *Engine) runnerWait() (string, string) {
-	rows, err := e.db.Query(`SELECT r.id, (SELECT COUNT(*) FROM leases l WHERE l.runner = r.id) FROM runners r
-		WHERE r.last_seen >= ? AND r.kind <> ?`, e.now().Add(-RunnerOffline).UnixMilli(), PoolDeploy)
-	if err != nil {
-		return "", ""
-	}
-	defer rows.Close()
 	total, busy := 0, 0
-	for rows.Next() {
-		var id string
-		var n int
-		if rows.Scan(&id, &n) != nil {
-			return "", ""
+	err := e.rosterRead(func(rd rosterReader) error {
+		cond, args := e.rosterJoin("r")
+		rows, err := rd.Query(`SELECT r.id, (SELECT COUNT(*) FROM leases l WHERE l.runner = r.id) FROM runners r
+		WHERE `+cond+`r.last_seen >= ? AND r.kind <> ?`, append(args, e.now().Add(-RunnerOffline).UnixMilli(), PoolDeploy)...)
+		if err != nil {
+			return err
 		}
-		total++
-		if n > 0 {
-			busy++
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var n int
+			if err := rows.Scan(&id, &n); err != nil {
+				return err
+			}
+			total++
+			if n > 0 {
+				busy++
+			}
 		}
-	}
-	if rows.Err() != nil {
+		return rows.Err()
+	})
+	if err != nil {
 		return "", ""
 	}
 	switch {

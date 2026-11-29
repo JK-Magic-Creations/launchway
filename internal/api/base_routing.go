@@ -86,6 +86,10 @@ func baseAware(pattern string) bool {
 		// A runner enrols in, and gets its tokens from, the Organization whose address it was given; it leases work of that
 		// Organization only (and, until the run engine moves, that is none for any but the default one).
 		return true
+	case path == "/api/v1/cache-policy":
+		return true // an Organization's own default policy for build caches (schema 90); the project routes read the Projects, which are not Organization tables yet
+	case path == "/api/v1/runners":
+		return true // the Runners' roster of the Organization (schema 90); what a runner holds is the default Organization's until the Flight engine moves
 	case path == "/api/v1/runner-join-tokens" || strings.HasPrefix(path, "/api/v1/runner-join-tokens/"),
 		path == "/api/v1/runners/{id}/revoke", path == "/api/v1/runners/{id}/rotate":
 		return true

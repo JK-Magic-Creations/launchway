@@ -60,7 +60,7 @@ func (s *Server) deployLease(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	wait := time.Duration(min(max(in.WaitSeconds, 0), 50)) * time.Second
+	wait := time.Duration(min(max(in.WaitSeconds, 0), engine.MaxLongPollSeconds)) * time.Second
 	ctx, cancel := s.longLived(r)
 	defer cancel()
 	job, err := s.Engine.LeaseDeploy(ctx, in.Runner, targets, wait)

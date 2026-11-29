@@ -148,6 +148,7 @@ type Engine struct {
 	cfgMu       sync.Mutex
 	cfgWatchers []func()
 	caches      cacheState // build caches (schema 25): see cache.go
+	roster      rosterGate // what the roster was last told about each runner (see roster_gate.go)
 
 	// deployKick wakes the reaper to hand free locks to waiting deploy steps
 	// at once (see kickDeploys).
@@ -857,9 +858,9 @@ func (e *Engine) resume(runID, actor string, draftSecrets *bool) error {
 // other servers alone; a missed notification costs at most this long.
 const recheckEvery = 2 * time.Second
 
-func (e *Engine) tryLease(r RunnerInfo) (*Job, error) {
+func (e *Engine) tryLease(r RunnerInfo, identityChecked bool) (*Job, error) {
 	now := e.now()
-	if r.Auth == AuthIdentity && e.knows(schemaIdentity) {
+	if r.Auth == AuthIdentity && e.knows(schemaIdentity) && !identityChecked {
 		// Read from the database, not from what authenticated the request:
 		// a runner revoked a moment ago gets nothing more.
 		if err := e.identityUsable(r.ID); err != nil {
@@ -871,11 +872,7 @@ func (e *Engine) tryLease(r RunnerInfo) (*Job, error) {
 	if err != nil || !some {
 		return nil, err
 	}
-	ownOnly, err := e.leaveNewRunsToIdle(r, now)
-	if err != nil {
-		return nil, err
-	}
-	cands, err := e.leaseCandidates(r, now, ownOnly, poolWhere, poolArgs)
+	ownOnly, cands, err := e.leaseReads(r, now, poolWhere, poolArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -952,11 +949,13 @@ func (e *Engine) tryLease(r RunnerInfo) (*Job, error) {
 // leaveNewRunsToIdle reports whether a runner should take steps only of the
 // runs it holds: it holds a lease, and another runner that holds none has
 // been seen within the lease TTL.
-func (e *Engine) leaveNewRunsToIdle(r RunnerInfo, now time.Time) (bool, error) {
+func (e *Engine) leaveNewRunsToIdle(rd rosterReader, r RunnerInfo, now time.Time) (bool, error) {
 	// Deploy runners (of a pool) never take ordinary steps, so they are not
 	// idle runners to leave work to; nor are runners of other build pools,
 	// which may not take this runner's runs.
-	notPool, args := "", []any{r.ID, now.Add(-e.ttl).UnixMilli()}
+	baseCond, args := e.rosterJoin("o")
+	notPool := ""
+	args = append(args, r.ID, now.Add(-e.ttl).UnixMilli())
 	switch {
 	case e.knows(schemaIdentity):
 		notPool = ` AND o.pool = ? AND o.kind <> 'deploy'`
@@ -965,8 +964,8 @@ func (e *Engine) leaveNewRunsToIdle(r RunnerInfo, now time.Time) (bool, error) {
 		notPool = ` AND o.pool = ''`
 	}
 	var n int
-	err := e.db.QueryRow(`SELECT COUNT(*) FROM runners o
-		WHERE o.id <> ? AND o.last_seen >= ?`+notPool+`
+	err := rd.QueryRow(`SELECT COUNT(*) FROM runners o
+		WHERE `+baseCond+`o.id <> ? AND o.last_seen >= ?`+notPool+`
 		AND NOT EXISTS (SELECT 1 FROM leases WHERE leases.runner = o.id)
 		AND EXISTS (SELECT 1 FROM leases WHERE leases.runner = ?)`,
 		append(args, r.ID)...).Scan(&n)
@@ -975,12 +974,15 @@ func (e *Engine) leaveNewRunsToIdle(r RunnerInfo, now time.Time) (bool, error) {
 
 // runnerAlive reports whether a runner has been seen within RunnerTimeout.
 func (c *cmd) runnerAlive(id string) (bool, error) {
-	var seen int64
-	err := c.tx.QueryRow(`SELECT last_seen FROM runners WHERE id = ?`, id).Scan(&seen)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil // it left, or was forgotten
+	t, err := c.e.rosterIn(c.tx, c.e.scope0())
+	if err != nil {
+		return false, err
 	}
-	return err == nil && seen >= c.now-c.e.runnerTimeout.Milliseconds(), err
+	seen, ok, err := t.LastSeen(id)
+	if err != nil || !ok {
+		return false, err // it left, or was forgotten
+	}
+	return seen >= c.now-c.e.runnerTimeout.Milliseconds(), nil
 }
 
 // leaseRef is where a lease points.
@@ -1043,7 +1045,7 @@ func (e *Engine) Heartbeat(leaseID string) (cancel bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if err := sawRunner(e.db, runnerID, now); err != nil {
+	if err := e.sawRunnerOwn(runnerID, now); err != nil {
 		return false, err
 	}
 	var flag int
@@ -1884,21 +1886,7 @@ const (
 	// forgetRunnerAfter is how long a runner may go unseen before its row is
 	// removed. Several servers may remove the same rows; that is harmless.
 	forgetRunnerAfter = 24 * time.Hour
-	// seenEvery bounds how often heartbeats and log uploads write that their
-	// runner was seen: log batches arrive several times a second.
-	seenEvery = 5 * time.Second
 )
-
-// sawRunner records that a runner was seen at now, unless that was recorded
-// less than seenEvery ago. A runner that has no row is not added: rows are
-// made by Lease, which knows the runner's name.
-func sawRunner(q interface {
-	Exec(string, ...any) (sql.Result, error)
-}, id string, now time.Time) error {
-	_, err := q.Exec(`UPDATE runners SET last_seen = ? WHERE id = ? AND last_seen < ?`,
-		now.UnixMilli(), id, now.Add(-seenEvery).UnixMilli())
-	return err
-}
 
 // RunnerLeft forgets a runner that is shutting down and holds no more steps,
 // so that other runners may take over its runs at once instead of after
@@ -1911,7 +1899,12 @@ func (e *Engine) RunnerLeft(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM runners WHERE id = ?`, id); err != nil {
+	t, err := e.rosterIn(tx, e.scope0())
+	if err != nil {
+		return err
+	}
+	e.roster.forget(e.rosterKey(e.scope0(), id))
+	if err := t.Forget(id); err != nil {
 		return err
 	}
 	// Runners waiting on other servers may now take over its runs.
@@ -1927,15 +1920,21 @@ func (e *Engine) RunnerLeft(id string) error {
 
 // forgetRunners removes runners not seen for forgetRunnerAfter.
 func (e *Engine) forgetRunners() {
-	unlock := e.writeLock()
-	defer unlock()
-	res, err := e.db.Exec(`DELETE FROM runners WHERE last_seen < ?`, e.now().Add(-forgetRunnerAfter).UnixMilli())
+	// Every Organization's roster, each under its own scope (and the store takes the write lock).
+	var total int64
+	err := e.eachBase(context.Background(), func(sc store.Scope) error {
+		return e.wall.roster.Do(sc, true, func(t *store.RosterTx) error {
+			n, err := t.ForgetBefore(e.now().Add(-forgetRunnerAfter).UnixMilli())
+			total += n
+			return err
+		})
+	})
 	if err != nil {
 		e.log.Error("forgetting runners that are long gone", "err", err)
 		return
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		e.log.Info("forgot runners not seen for a day", "count", n)
+	if total > 0 {
+		e.log.Info("forgot runners not seen for a day", "count", total)
 	}
 }
 
@@ -1972,60 +1971,4 @@ func (e *Engine) sweepFacts() (busy map[string]bool, queued bool) {
 		return nil, true
 	}
 	return busy, queued
-}
-
-// touchRunner records that a runner is alive and what it says it is.
-func (e *Engine) touchRunner(r RunnerInfo) {
-	if r.ID == "" {
-		return
-	}
-	runnerPools.Store(r.ID, r.Pool)
-	unlock := e.writeLock()
-	defer unlock()
-	if e.knows(schemaIdentity) {
-		if r.Auth == AuthIdentity && e.identityUsable(r.ID) != nil {
-			return // revoked a moment ago: it must not look alive again
-		}
-		kind := nonEmpty(r.Kind, PoolBuild)
-		if _, err := e.db.Exec(`INSERT INTO runners(id, name, executor, version, last_seen, targets, pool, features, kind, auth, labels, accept, os, arch)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET name = excluded.name, executor = excluded.executor, version = excluded.version,
-				last_seen = excluded.last_seen, targets = excluded.targets, pool = excluded.pool, features = excluded.features,
-				kind = excluded.kind, auth = excluded.auth, labels = excluded.labels, accept = excluded.accept, os = excluded.os, arch = excluded.arch`,
-			r.ID, clipText(r.Name, 200), clipText(r.Executor, 50), clipText(r.Version, 100), e.now().UnixMilli(), strings.Join(r.Targets, ","), r.Pool,
-			r.Features, kind, r.Auth, labelText(validLabels(r.Labels)), encodeAccept(r), clipText(r.OS, 50), clipText(r.Arch, 50)); err != nil {
-			e.log.Error("recording runner", "err", err)
-		}
-		if r.Auth == AuthIdentity {
-			if _, err := e.db.Exec(`UPDATE runner_identities SET last_seen = ?, version = ?, executor = ? WHERE id = ?`,
-				e.now().UnixMilli(), clipText(r.Version, 100), clipText(r.Executor, 50), r.ID); err != nil {
-				e.log.Error("recording runner", "err", err)
-			}
-		}
-		return
-	}
-	if e.knows(schemaImages) {
-		if _, err := e.db.Exec(`INSERT INTO runners(id, name, executor, version, last_seen, targets, pool, features) VALUES(?,?,?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET name = excluded.name, executor = excluded.executor, version = excluded.version,
-				last_seen = excluded.last_seen, targets = excluded.targets, pool = excluded.pool, features = excluded.features`,
-			r.ID, r.Name, r.Executor, r.Version, e.now().UnixMilli(), strings.Join(r.Targets, ","), r.Pool, r.Features); err != nil {
-			e.log.Error("recording runner", "err", err)
-		}
-		return
-	}
-	if e.knows(schemaDeploy) {
-		if _, err := e.db.Exec(`INSERT INTO runners(id, name, executor, version, last_seen, targets, pool) VALUES(?,?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET name = excluded.name, executor = excluded.executor,
-				version = excluded.version, last_seen = excluded.last_seen, targets = excluded.targets, pool = excluded.pool`,
-			r.ID, r.Name, r.Executor, r.Version, e.now().UnixMilli(), strings.Join(r.Targets, ","), r.Pool); err != nil {
-			e.log.Error("recording runner", "err", err)
-		}
-		return
-	}
-	if _, err := e.db.Exec(`INSERT INTO runners(id, name, executor, version, last_seen) VALUES(?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET name = excluded.name, executor = excluded.executor,
-			version = excluded.version, last_seen = excluded.last_seen`,
-		r.ID, r.Name, r.Executor, r.Version, e.now().UnixMilli()); err != nil {
-		e.log.Error("recording runner", "err", err)
-	}
 }

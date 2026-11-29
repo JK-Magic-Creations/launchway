@@ -34,8 +34,33 @@ func snapshotRun(st *RunState) *runSnapshot {
 	return s
 }
 
-// runnerPools remembers each Station's pool, for the queue wait metric.
-var runnerPools sync.Map // runner id -> pool name
+// runnerPools remembers each Station's pool, for the queue wait metric. It is bounded: ids come from the runners (and a shared
+// token's client chooses its own), so when it holds more than runnerPoolsCap entries it is emptied (the next contact of each
+// live runner puts its entry back).
+var runnerPools = &poolMemory{}
+
+const runnerPoolsCap = 50000
+
+type poolMemory struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func (p *poolMemory) Load(runner string) (any, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	v, ok := p.m[runner]
+	return v, ok
+}
+
+func (p *poolMemory) Store(runner, pool string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.m == nil || len(p.m) >= runnerPoolsCap {
+		p.m = map[string]string{}
+	}
+	p.m[runner] = pool
+}
 
 func poolName(runner string) string {
 	if p, ok := runnerPools.Load(runner); ok && p.(string) != "" {

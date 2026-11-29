@@ -1,9 +1,11 @@
 package engine
 
 import (
-	"github.com/jk-magic-creations/launchway/internal/accept"
 	"slices"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/accept"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // RunnerView is a runner as last seen.
@@ -48,59 +50,44 @@ type RunnerWork struct {
 
 // Runners lists runners, most recently seen first. Runners not seen for a
 // day are forgotten and not listed.
-func (e *Engine) Runners() ([]RunnerView, error) {
+func (e *Engine) Runners() ([]RunnerView, error) { return e.RunnersOf(e.scope0()) }
+
+// RunnersOf lists the runners of one Organization, most recently seen first. Another Organization's runners are not in it.
+func (e *Engine) RunnersOf(sc store.Scope) ([]RunnerView, error) {
 	if e.knows(schemaIdentity) {
-		return e.runnersWithIdentity()
+		return e.runnersWithIdentity(sc)
 	}
-	extra := `, '', '', ''`
-	switch {
-	case e.knows(schemaImages):
-		extra = `, pool, targets, features`
-	case e.knows(schemaDeploy):
-		extra = `, pool, targets, ''`
-	}
-	rows, err := e.db.Query(`SELECT id, name, executor, version, last_seen` + extra + ` FROM runners ORDER BY last_seen DESC`)
+	list, err := e.rosterList(sc, false)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	online := e.now().Add(-RunnerOffline).UnixMilli()
 	out := []RunnerView{}
-	for rows.Next() {
-		var r RunnerView
-		var targets, features string
-		if err := rows.Scan(&r.ID, &r.Name, &r.Executor, &r.Version, &r.LastSeen, &r.Pool, &targets, &features); err != nil {
-			return nil, err
-		}
-		r.Images = slices.Contains(strings.Fields(features), FeatureImages)
-		if targets != "" {
-			r.Targets = strings.Split(targets, ",")
+	for _, x := range list {
+		r := RunnerView{ID: x.ID, Name: x.Name, Executor: x.Executor, Version: x.Version, LastSeen: x.LastSeen, Pool: x.Pool}
+		r.Images = slices.Contains(strings.Fields(x.Features), FeatureImages)
+		if x.Targets != "" {
+			r.Targets = strings.Split(x.Targets, ",")
 		}
 		r.Online = r.LastSeen >= online
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // runnersWithIdentity lists runners with what schema 20 records: enrolled runners
 // that have not asked for work yet (or were forgotten) included.
-func (e *Engine) runnersWithIdentity() ([]RunnerView, error) {
-	rows, err := e.db.Query(`SELECT id, name, executor, version, last_seen, pool, targets, features, kind, auth, labels, accept, os, arch
-		FROM runners ORDER BY last_seen DESC`)
+func (e *Engine) runnersWithIdentity(sc store.Scope) ([]RunnerView, error) {
+	list, err := e.rosterList(sc, true)
 	if err != nil {
 		return nil, err
 	}
 	online := e.now().Add(-RunnerOffline).UnixMilli()
 	out := []RunnerView{}
 	at := map[string]int{}
-	for rows.Next() {
-		var r RunnerView
-		var targets, features, labels, acc string
-		if err := rows.Scan(&r.ID, &r.Name, &r.Executor, &r.Version, &r.LastSeen, &r.Pool, &targets, &features, &r.Kind, &r.Auth,
-			&labels, &acc, &r.OS, &r.Arch); err != nil {
-			rows.Close()
-			return nil, err
-		}
+	for _, x := range list {
+		r := RunnerView{ID: x.ID, Name: x.Name, Executor: x.Executor, Version: x.Version, LastSeen: x.LastSeen, Pool: x.Pool, Kind: x.Kind, Auth: x.Auth, OS: x.OS, Arch: x.Arch}
+		targets, features, labels, acc := x.Targets, x.Features, x.Labels, x.Accept
 		r.Images = slices.Contains(strings.Fields(features), FeatureImages)
 		if targets != "" {
 			r.Targets = strings.Split(targets, ",")
@@ -123,11 +110,7 @@ func (e *Engine) runnersWithIdentity() ([]RunnerView, error) {
 		at[r.ID] = len(out)
 		out = append(out, r)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	idents, err := e.RunnerIdentities()
+	idents, err := e.RunnerAuthorityOf(sc).RunnerIdentities()
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +129,11 @@ func (e *Engine) runnersWithIdentity() ([]RunnerView, error) {
 		if out[i].Pool == "" {
 			out[i].Pool = id.Pool
 		}
+	}
+	if sc != e.scope0() {
+		// The leases and Flights are the default Organization's until the Flight engine moves (stage S2): no other
+		// Organization's runner holds any, whatever its id.
+		return out, nil
 	}
 	work, err := e.db.Query(`SELECT l.runner, l.run_id, runs.project, runs.number, l.step_id FROM leases l JOIN runs ON runs.id = l.run_id
 		ORDER BY l.run_id, l.step_id`)

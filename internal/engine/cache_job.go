@@ -110,8 +110,10 @@ func (c *cmd) jobCache(def *pipeline.Step) *JobCache {
 		jc.Caches = append(jc.Caches, JobCacheEntry{Name: ca.Name, Paths: slices.Clone(ca.Paths), KeyFiles: slices.Clone(ca.Key.Files),
 			KeyText: ca.Key.Text, KeyVersions: slices.Clone(ca.Key.Versions), Fallback: ca.Fallback, Save: ca.Save})
 	}
-	if lim, err := c.e.readCacheLimits(c.tx, c.st.Project); err == nil {
-		jc.MaxEntryBytes = lim.maxEntry
+	if ct, err := c.e.cachesIn(c.tx, c.e.scope0()); err == nil {
+		if lim, err := c.e.readCacheLimits(ct, c.st.Project); err == nil {
+			jc.MaxEntryBytes = lim.maxEntry
+		}
 	}
 	if c.e.arts.Store == nil {
 		jc.Problem = "this server keeps no caches: " + c.e.arts.StoreProblem

@@ -40,6 +40,7 @@ func openStore(t *testing.T, addr string, clk *clock, dir string, o ArtifactOpti
 		t.Fatal(err)
 	}
 	o.Store = store
+	beforeOpen(t, addr, 0)
 	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Artifacts: o})
 	if err != nil {
 		t.Fatal(err)

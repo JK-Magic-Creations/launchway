@@ -17,8 +17,7 @@ import (
 	_ "modernc.org/sqlite" // pure Go SQLite, for a single server
 )
 
-// dbx wraps a database so that queries can be written once with ? and run
-// on either SQLite or PostgreSQL.
+// dbx wraps a database so that queries are written once with ? and run on SQLite or PostgreSQL.
 type dbx struct {
 	*sql.DB
 	pg        bool
@@ -28,7 +27,8 @@ type dbx struct {
 
 type txx struct {
 	*sql.Tx
-	pg bool
+	pg    bool
+	bound *store.ScopedTx // the Organization it acts for, once the store needed one (bindTx)
 }
 
 func rebind(pg bool, q string) string { return store.Rebind(pg, q) }

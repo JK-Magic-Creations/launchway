@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Build caches (schema 25). A step's cache: key (see pipeline.Cache) keeps
@@ -117,38 +117,78 @@ type cacheRowT struct {
 	BornAt     int64
 }
 
-const cacheCols = `id, project, scope, name, key, platform, blob_key, store, sha256, bytes, files, created_run, created_step, created_attempt,
-	created_at, last_used_at, hits, status, ended_at, upload_id, received, hash_state, parts, pipeline, sensitive, generation, content, born_at`
-
-func scanCache(r interface{ Scan(...any) error }) (*cacheRowT, error) {
-	c := &cacheRowT{}
-	var parts string
-	var sens int
-	err := r.Scan(&c.ID, &c.Project, &c.Scope, &c.Name, &c.Key, &c.Platform, &c.BlobKey, &c.Store, &c.SHA256, &c.Bytes, &c.Files, &c.CreatedRun,
-		&c.CreatedStep, &c.CreatedAttempt, &c.CreatedAt, &c.LastUsedAt, &c.Hits, &c.Status, &c.EndedAt, &c.UploadID, &c.Received, &c.HashState, &parts, &c.Pipeline, &sens, &c.Generation, &c.Content, &c.BornAt)
-	if err != nil {
-		return nil, err
-	}
-	c.Sensitive = sens != 0
-	if err := json.Unmarshal([]byte(parts), &c.Parts); err != nil {
+// cacheFrom is an entry as the engine uses it, read from the store's row.
+func cacheFrom(r store.CacheRow) (*cacheRowT, error) {
+	c := &cacheRowT{ID: r.ID, Project: r.Project, Scope: r.Scope, Name: r.Name, Key: r.Key, Platform: r.Platform, BlobKey: r.BlobKey, Store: r.Store,
+		SHA256: r.SHA256, Bytes: r.Bytes, Files: r.Files, CreatedRun: r.CreatedRun, CreatedStep: r.CreatedStep, CreatedAttempt: r.CreatedAttempt,
+		CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, Hits: r.Hits, Status: r.Status, EndedAt: r.EndedAt, UploadID: r.UploadID, Received: r.Received,
+		HashState: r.HashState, Pipeline: r.Pipeline, Sensitive: r.Sensitive, Generation: r.Generation, Content: r.Content, BornAt: r.BornAt}
+	if err := json.Unmarshal([]byte(r.Parts), &c.Parts); err != nil {
 		return nil, fmt.Errorf("cache entry %s: reading its parts: %w", c.ID, err)
 	}
 	return c, nil
 }
 
-func cacheRow(q querier, id string) (*cacheRowT, error) {
-	r, err := scanCache(q.QueryRow(`SELECT `+cacheCols+` FROM caches WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
+// cacheRow reads an entry of the Organization the transaction is for, or ErrNotFound.
+func cacheRow(ct *store.CacheTx, id string) (*cacheRowT, error) {
+	r, err := ct.Row(id)
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, fmt.Errorf("%w: cache entry %s", ErrNotFound, clipText(id, 60))
 	}
+	if err != nil {
+		return nil, err
+	}
+	return cacheFrom(r)
+}
+
+// cachesIn is the caches of an Organization on a transaction of the engine's (the same transaction as the lease that is
+// checked beside it, until the Flight engine moves).
+func (e *Engine) cachesIn(tx *txx, sc store.Scope) (*store.CacheTx, error) {
+	b, err := e.bindTx(tx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return e.wall.env.CachesIn(b), nil
+}
+
+// bindTx binds an engine transaction to an Organization the first time the store is used on it. One transaction acts for one
+// Organization: asking for another is store.ErrScopeConflict.
+func (e *Engine) bindTx(tx *txx, sc store.Scope) (*store.ScopedTx, error) {
+	b, err := e.wall.env.Bind(txConn{tx}, sc, tx.bound)
+	if err == nil {
+		tx.bound = b
+	}
+	return b, err
+}
+
+// rosterIn is the roster of an Organization on an engine transaction.
+func (e *Engine) rosterIn(tx *txx, sc store.Scope) (*store.RosterTx, error) {
+	b, err := e.bindTx(tx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return e.wall.roster.In(b), nil
+}
+
+// cacheDo runs fn on the Organization's caches in a transaction of the store's own.
+func (e *Engine) cacheDo(sc store.Scope, write bool, fn func(ct *store.CacheTx) error) error {
+	return e.wall.env.Caches(sc, write, fn)
+}
+
+// cacheRowOf reads an entry of the Organization.
+func (e *Engine) cacheRowOf(sc store.Scope, id string) (r *cacheRowT, err error) {
+	err = e.cacheDo(sc, false, func(ct *store.CacheTx) error {
+		r, err = cacheRow(ct, id)
+		return err
+	})
 	return r, err
 }
 
 // cacheState is what the engine keeps for build caches between calls. It is
 // one field of Engine so that engine.go does not grow with the feature.
 type cacheState struct {
-	// strayAfter is where removeCacheStrays carries on.
-	strayAfter string
+	// strayAfter is where removeCacheStrays carries on, for each prefix (one for each Organization).
+	strayAfter map[string]string
 	// defaultBranch is how to find a project's default branch (see
 	// SetDefaultBranch).
 	defaultBranch atomic.Pointer[func(string) string]

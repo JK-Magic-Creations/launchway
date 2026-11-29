@@ -933,6 +933,10 @@ func (e *Engine) addControl(out []DeploymentView) error {
 		return nil
 	}
 	now := e.now().UnixMilli()
+	observers, err := e.targetObservers()
+	if err != nil {
+		return err
+	}
 	for i := range out {
 		v := &out[i]
 		v.Commands = []CommandView{}
@@ -952,15 +956,8 @@ func (e *Engine) addControl(out []DeploymentView) error {
 			v.Commands = append(v.Commands, cv)
 		}
 		rows.Close()
-		var who string
-		var until int64
-		err = e.db.QueryRow(`SELECT COALESCE(r.name, o.runner), o.expires_at FROM target_observers o LEFT JOIN runners r ON r.id = o.runner
-			WHERE o.target = ?`, v.Target).Scan(&who, &until)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if until >= now {
-			v.Observer, v.ObserverExpires = who, until
+		if o, ok := observers[v.Target]; ok && o[1].(int64) >= now {
+			v.Observer, v.ObserverExpires = o[0].(string), o[1].(int64)
 		}
 	}
 	return nil

@@ -186,7 +186,7 @@ func (e *Engine) cacheFor(leaseID, name string) (*cacheContext, error) {
 	if st.Project == "" {
 		return nil, fmt.Errorf("%w: this run belongs to no project, so it has no cache", ErrInvalid)
 	}
-	limits, err := e.readCacheLimits(e.db, st.Project)
+	limits, err := e.cacheLimitsOf(e.scope0(), st.Project)
 	if err != nil {
 		return nil, err
 	}

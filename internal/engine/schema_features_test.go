@@ -121,6 +121,7 @@ func TestUpgradeFromSchema16AndBack(t *testing.T) {
 
 	// Upgrade: this build migrates 17 and 18 and carries the run on.
 	var logCur syncBuffer
+	beforeOpen(t, addr, 0)
 	cur, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Logger: slogTo(&logCur),
 		Artifacts: ArtifactOptions{Choice: StoreAuto, Store: fsStore(t, t.TempDir())}})
 	if err != nil {
