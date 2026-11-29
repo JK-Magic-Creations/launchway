@@ -19,7 +19,7 @@ import (
 // ref and starts the pipeline), not through a webhook to ourselves.
 
 func (s *Server) hookRepo(r forge.Repository) webhooks.Repo {
-	return webhooks.Repo{Path: r.Path, Owner: r.Home, Name: r.Name, DefaultBranch: r.DefaultBranch, Visibility: string(r.Visibility),
+	return webhooks.Repo{Path: r.Path, Owner: webhooks.OwnerOf(r.Home), Name: r.Name, DefaultBranch: r.DefaultBranch, Visibility: string(r.Visibility),
 		CloneHTTPS: r.Clone.HTTPS, CloneSSH: r.Clone.SSH,
 		FullName: r.Path, HTMLURL: strings.TrimSuffix(r.Clone.HTTPS, ".git"), CloneURL: r.Clone.HTTPS, SSHURL: r.Clone.SSH}
 }

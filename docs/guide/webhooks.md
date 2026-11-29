@@ -75,11 +75,11 @@ A push:
   "delivery": "5b1f0c1e-3f55-8d6c-2a41-0e9c7f66b1d2",
   "at": "2026-11-21T10:15:30Z",
   "repository": {
-    "path": "acme/shop", "owner": "acme", "name": "shop", "default_branch": "main", "visibility": "private",
+    "path": "acme/shop", "owner": { "login": "acme", "name": "acme" }, "name": "shop", "default_branch": "main", "visibility": "private",
     "clone_https": "https://launchway.example.com/git/acme/shop.git",
     "clone_ssh": "ssh://git@launchway.example.com:2222/acme/shop.git"
   },
-  "sender": { "name": "ada" },
+  "sender": { "login": "ada", "name": "ada" },
   "ref": "refs/heads/main",
   "before": "9c2d0f6d0b1a5d8f4e3c7a6b5d4c3b2a19087766",
   "after": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4"
@@ -92,14 +92,15 @@ A new branch adds `"created": true` (and a `create` event with `"ref_type": "bra
 ```json
 {
   "event": "repository", "delivery": "…", "at": "2026-11-21T10:20:00Z",
-  "repository": { "path": "acme/store", "owner": "acme", "name": "store" },
-  "sender": { "name": "ada" },
+  "repository": { "path": "acme/store", "owner": { "login": "acme", "name": "acme" }, "name": "store" },
+  "sender": { "login": "ada", "name": "ada" },
   "action": "renamed",
   "changes": { "old_path": "acme/shop" }
 }
 ```
 
-`action` is `created`, `renamed` or `deleted`. The ping carries a short `zen` line.
+`repository.owner` and `sender` are objects, as in GitHub's payloads (`login` and `name` carry the same name), so a receiver
+written for GitHub's format reads them; `repository.path` is the Launchway name (`acme/shop`). `action` is `created`, `renamed` or `deleted`. The ping carries a short `zen` line.
 
 ## Retries, the log and turning off
 

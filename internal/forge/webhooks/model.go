@@ -152,7 +152,7 @@ func CheckURL(raw string) string {
 // Repo is the repository a payload is about.
 type Repo struct {
 	Path          string `json:"path"`
-	Owner         string `json:"owner"`
+	Owner         Owner  `json:"owner"`
 	Name          string `json:"name"`
 	DefaultBranch string `json:"default_branch,omitempty"`
 	Visibility    string `json:"visibility,omitempty"`
@@ -167,9 +167,27 @@ type Repo struct {
 	SSHURL   string `json:"ssh_url,omitempty"`
 }
 
-// Sender is who did it.
+// Owner is the repository's owner, in the shape of GitHub's push event, where repository.owner is an object
+// (a receiver written for that format fails to read a string there). Login and Name both carry the owner's name.
+type Owner struct {
+	Login string `json:"login"`
+	Name  string `json:"name"`
+}
+
+// OwnerOf is the Owner of an owner's name.
+func OwnerOf(name string) Owner { return Owner{Login: name, Name: name} }
+
+// Sender is who did it. On the wire it is GitHub's shape, an object with the name as login as well.
 type Sender struct {
 	Name string `json:"name"`
+}
+
+// MarshalJSON adds login, the name GitHub's sender object carries.
+func (s Sender) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Login string `json:"login"`
+		Name  string `json:"name"`
+	}{s.Name, s.Name})
 }
 
 // Payload is the body of a delivery. Fields that do not apply to an event are

@@ -87,7 +87,7 @@ func TestCanaryEveryKindOfStoredDataHoldsNoSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := hooks.Ping(ctx, hook.ID, webhooks.Repo{Path: "acme/shop", Owner: "acme", Name: "shop"}, "ada")
+	d, err := hooks.Ping(ctx, hook.ID, webhooks.Repo{Path: "acme/shop", Owner: webhooks.OwnerOf("acme"), Name: "shop"}, "ada")
 	if err != nil || d.Status != 200 || !strings.Contains(d.Response, "received") || sawSignature == "" {
 		t.Fatalf("the delivery did not happen: %+v %v", d, err)
 	}
