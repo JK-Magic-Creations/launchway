@@ -1,6 +1,7 @@
-# Launchway's own pipeline: test, build the image, and deploy it to itself (sandbox first, then dev).
+# Launchway's own pipeline: check, test, build the image, and deploy it to itself (sandbox first, then dev).
 # Runbook: docs/howto/self-deploy.md. Design: the self-hosting design notes (build, gates, gitops commit,
 # watch, roll back). Everything below uses features that exist; docs/howto/self-deploy.md lists what does not.
+# What runs before a merge, and why each step is there: docs/development/quality-gates.md ("The product's own pipeline").
 #
 # What an operator must have configured first (none of it is in this file, on purpose):
 #   - runner: images.builders (project launchway), images.registries.harbor with a push rule for
@@ -9,6 +10,12 @@
 #     verification sources `prometheus` and `loki`.
 #   - deploy runner: repos.gitops (the GitOps repository, paths limited to the two launchway files per
 #     environment), applications limited to launchway-sandbox and launchway-dev, accept: limited to the same.
+#
+# The shape: the checks and the tests run side by side (each in its own pod); the steps that build need the tests; the
+# image waits for every required step, so one red step stops the deploy steps after it. A step that may fail without
+# stopping them says so with on_failure: continue and a comment saying why and what makes it required. Every image is
+# named by digest and every tool by version (make check-pins fails otherwise), so a new upstream release cannot change a
+# check between two runs. The vulnerability scans also run on a schedule: .launchway/pipelines/security-scan.yaml.
 pipeline: launchway
 on:
   # Feature branches run the checks and the full test suite on the build cluster, so
@@ -20,13 +27,18 @@ on:
 # still going. A run holding an open deployment is never cancelled this way: it finishes first.
 supersede: true
 
+# Go 1.27.4, by digest; the steps that need Node, a browser or another scanner name their own image.
+defaults:
+  image: docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+
 steps:
-  # A push that changes only documentation (docs/ or Markdown files) builds the docs and nothing else: every
-  # step below is skipped by its path rule ("no file ... changed"), so no image is built and nobody is asked
-  # to approve a deploy. The docs are published by .github/workflows/docs-pages.yml from the same push.
+  # ---- checks: what `make check` covers, in parallel ---------------------------------------------
+  # A push that changes only documentation (docs/ or Markdown files) builds the docs and scans for secrets and nothing
+  # else: every other step is skipped by its path rule ("no file ... changed"), so no image is built and nobody is
+  # asked to approve a deploy. The docs are published by .github/workflows/docs-pages.yml from the same push.
   docs:
-    description: Build the documentation site
-    image: docker.io/library/node:24-alpine
+    description: Build the documentation site, and check the Learn pages and their diagrams
+    image: docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
     cache:
       - name: npm
         paths: [.cache/npm]
@@ -40,105 +52,262 @@ steps:
       cd docs
       npm ci --no-audit --no-fund
       npx vitepress build .
+      # make learn-check: every page the product's Learn area shows is valid, and every diagram is drawn.
+      cd ..
+      node scripts/docs/render-diagrams.mjs --check
+      node scripts/docs/build-learn.mjs --check
     resources: { cpu: 1, memory: 4Gi }
 
   check-code:
-    description: Look for common mistakes with go vet
-    image: docker.io/library/golang:1.27
-    run: |
-      # The module and build caches live in the workspace, where the step's cache saves them (the key is the
-      # lock files and the toolchain, so a changed dependency or Go version starts a new one).
-      export GOMODCACHE="${GOMODCACHE:-$PWD/.cache/go-mod}" GOCACHE="$PWD/.cache/go-build" GOFLAGS="${GOFLAGS:-} -modcacherw"
-      go vet ./...
-    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    description: Formatting, go vet, and no build output tracked in Git
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+    run: |
+      . scripts/ci/go-env.sh
+      make fmt-check vet tracked-files
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 1, memory: 2Gi }
 
-  test:
-    description: Run every Go test
-    image: docker.io/library/golang:1.27
-    needs: check-code
-    # The results go to a report file as go test -json; the step still fails
-    # when a test fails (the exit status is kept, not lost in a pipe).
-    run: |
-      # The module and build caches live in the workspace, where the step's cache saves them (the key is the
-      # lock files and the toolchain, so a changed dependency or Go version starts a new one).
-      export GOMODCACHE="${GOMODCACHE:-$PWD/.cache/go-mod}" GOCACHE="$PWD/.cache/go-build" GOFLAGS="${GOFLAGS:-} -modcacherw"
-      mkdir -p reports
-      status=0
-      go test -count=1 -timeout 28m -json ./... > reports/go-test.json || status=$?
-      # One line per package in the log, and for each failure its name and the last lines of
-      # its output (scripts/ci/go-test-summary.sh); every test, with its whole output, is in
-      # the Tests tab.
-      sh scripts/ci/go-test-summary.sh reports/go-test.json
-      exit $status
-    reports:
-      tests: reports/go-test.json
+  check-architecture:
+    description: Allowed imports, no other product named, size ratchet, SQL only in the store
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
-    # The api package alone runs about 18 minutes on 2 CPUs (it reached the old 18m limit as the suite grew), so go
-    # test gets 28m per package and the step 35m. Splitting that package is the lasting answer.
-    # Killed for memory twice as the suite grew (last at 6Gi); 8Gi is what the local pipeline-like run uses.
+    run: |
+      . scripts/ci/go-env.sh
+      make arch originality ratchet
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
-    resources: { cpu: 2, cpu_limit: 4, memory: 4Gi, memory_limit: 8Gi }
-    timeout: 35m
+    resources: { cpu: 1, memory: 2Gi }
 
-  # Security gates that need only the toolchain (docs/security/how-launchway-is-scanned.md). The ones
-  # that need a container runtime (secret scan of the history, Trivy and hadolint on the manifests, the
-  # ZAP baseline) run in .github/workflows/security.yml and with `make security` on a developer machine.
-  security-go:
-    description: Reachable Go vulnerabilities fail; a short fuzz run of every parser
-    image: docker.io/library/golang:1.27
-    # After test, not beside it: steps that use the same image share one container and its memory limit on a
-    # Station, and both compiling the whole module at once was killed for memory (run 79). Running second,
-    # this step also starts from the build cache the test step just filled.
-    needs: [check-code, test]
-    run: |
-      # The module and build caches live in the workspace, where the step's cache saves them (the key is the
-      # lock files and the toolchain, so a changed dependency or Go version starts a new one).
-      export GOMODCACHE="${GOMODCACHE:-$PWD/.cache/go-mod}" GOCACHE="$PWD/.cache/go-build" GOFLAGS="${GOFLAGS:-} -modcacherw"
-      go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
-      FUZZTIME=20s scripts/security/fuzz.sh
-    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+  # make lint fails on main today: 305 findings beyond quality/lint-baseline.json, which was last lowered on
+  # 2026-11-22 (mostly contextcheck, from the audit trail's calls). The baseline may only shrink and is not raised to make a
+  # run pass, so the step reports and does not stop the deploy until the findings are fixed. It becomes required, by
+  # deleting the on_failure line, the day make lint passes on main.
+  check-lint:
+    description: Go lint against the baseline (reporting only until main passes it)
+    on_failure: continue
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
-    # Each step now has its own pod and so its own limit (it used to share the test step's 8Gi container):
-    # the vulnerability check compiling the whole module was killed at 3Gi.
-    resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
+      - name: lint-tool
+        paths: [bin/tools]
+        key: { versions: ["grep -m1 '^GOLANGCI_LINT_VERSION' Makefile"], text: golangci-lint }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make lint
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 2, memory: 4Gi, memory_limit: 8Gi }
     timeout: 20m
 
-  security-web:
-    description: npm audit of the web UI and the documentation tools (high and above fail)
-    image: docker.io/library/node:24-alpine
-    needs: check-code
+  check-web:
+    description: Web lint (eslint) and type check
+    image: docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
+    cache:
+      - name: npm
+        paths: [.cache/npm]
+        key: { files: ["web/package-lock.json"], text: node-24 }
+        fallback: latest
+        max_age: 7d
     run: |
-      (cd web && npm audit --package-lock-only --audit-level=high)
-      (cd docs && npm audit --package-lock-only --audit-level=high)
+      export npm_config_cache="$PWD/.cache/npm"
+      cd web
+      npm ci --no-audit --no-fund
+      npm run lint
+      npx tsc --noEmit
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 1, memory: 2Gi }
+
+  test-web:
+    description: Web unit tests (vitest, with the accessibility checks in jsdom)
+    image: docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
+    cache:
+      - name: npm
+        paths: [.cache/npm]
+        key: { files: ["web/package-lock.json"], text: node-24 }
+        fallback: latest
+        max_age: 7d
+    run: |
+      export npm_config_cache="$PWD/.cache/npm"
+      cd web
+      npm ci --no-audit --no-fund
+      npm test
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 2, memory: 3Gi }
+    timeout: 15m
+
+  check-repo:
+    description: Vocabulary, the web UI's image inputs, and no unpinned image or tool in the pipeline
+    image: docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
+    run: |
+      node scripts/vocabulary/check.mjs
+      node scripts/check-image-inputs.mjs
+      sh scripts/ci/check-pins.sh
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 500m, memory: 512Mi }
 
+  check-shards:
+    description: Every Go package and test is in exactly one test shard
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+    run: |
+      . scripts/ci/go-env.sh
+      sh scripts/ci/check-shards.sh
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
+    timeout: 15m
+
+  # The charts render and are valid (kubeconform, kube-linter), their pods meet Pod Security "restricted", and the
+  # previous release's values still work with them. Helm is built from source at a pinned version (make bin/tools/helm).
+  # test-upgrade-fast reads the history for the previous release's chart: a checkout without it fails here with Git's
+  # own message ("invalid object name"), and the fix is a checkout that holds the history, not a weaker check.
+  check-charts:
+    description: Render the Helm charts; schema, lint and Pod Security checks; upgrade from the previous release
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -m1 '^HELM_VERSION' Makefile"], text: helm }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make "$PWD/bin/tools/helm"
+      export PATH="$PWD/bin/tools:$PATH"
+      IAC_RENDERED="$PWD/build/iac" sh scripts/security/iac.sh render
+      make chart-pss test-upgrade-fast
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 2, memory: 4Gi, memory_limit: 8Gi }
+    timeout: 25m
+
+  scan-charts:
+    description: Trivy misconfiguration scan of the rendered charts and the Dockerfile (high and critical fail)
+    image: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    needs: check-charts
+    run: IAC_DIRECT=1 IAC_RENDERED="$PWD/build/iac" TRIVY_CACHE_DIR="$PWD/.cache/trivy" sh scripts/security/iac.sh trivy
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 1, memory: 1Gi }
+    timeout: 10m
+
+  scan-dockerfile:
+    description: Lint the Dockerfile (hadolint)
+    image: ghcr.io/hadolint/hadolint:v2.15.1-alpine@sha256:a1d49ae1a4e83c1dbad26b8c1ad7588c8bd1e04f4866b34ad3cac50335198552
+    run: IAC_DIRECT=1 sh scripts/security/iac.sh hadolint
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 500m, memory: 256Mi }
+
+  # ---- tests ----------------------------------------------------------------------------------
+  # Every Go test, no race detector, no -short, as the whole suite ran when it was one step: the same packages and the same
+  # per-package limit, in shards that run side by side. scripts/ci/test-shards.txt names the shards and what each runs
+  # (the api, engine and storage packages are split by test name, the rest by package); check-shards fails when this list
+  # and that file differ, or when a package or test is in no shard. max_parallel keeps the cluster from running all of
+  # them at once: each pod asks for 2 CPUs and compiles a large package.
+  test:
+    description: Run every Go test, in shards
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+    needs: check-code
+    for_each:
+      shard: [api-1, api-2, api-3, api-4, engine-1, engine-2, storage-1, storage-2, forge, spike, rest-1, rest-2, rest-3]
+    max_parallel: 6
+    run: |
+      . scripts/ci/go-env.sh
+      sh scripts/ci/test-shard.sh "$LAUNCHWAY_EACH_SHARD"
+    reports:
+      tests: reports/go-test.json
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    # The api package alone ran about 18 minutes on 2 CPUs in one piece and was killed for memory twice as the suite grew;
+    # a shard holds a quarter of it. 28 minutes per package (go test's own limit) and 35 for the step leave room for a
+    # loaded node; 8Gi is what the local pipeline-like run (make test-like-ci) uses.
+    resources: { cpu: 2, cpu_limit: 4, memory: 4Gi, memory_limit: 8Gi }
+    timeout: 35m
+
+  # Security gates that need only the toolchain (docs/security/how-launchway-is-scanned.md): reachable Go
+  # vulnerabilities, every locked dependency against OSV, the license of every module in the binary, and a short fuzz run
+  # of every parser. Beside the tests, not after them: each step has a pod and so a memory limit of its own.
+  security-go:
+    description: Go vulnerabilities, locked dependencies, licenses, and a short fuzz run of every parser
+    needs: check-code
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+      - name: tools
+        paths: [bin/tools]
+        key: { versions: ["grep -E '^(GOVULNCHECK|GO_LICENSES)_VERSION' Makefile"], text: tools }
+        fallback: none
+        max_age: 30d
+    run: |
+      . scripts/ci/go-env.sh
+      make vulncheck license-check
+      sh scripts/security/osv.sh lockfiles
+      FUZZTIME=20s scripts/security/fuzz.sh
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    # The vulnerability check compiling the whole module was killed at 3Gi.
+    resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
+    timeout: 30m
+
+  security-web:
+    description: npm audit of the web UI and the documentation tools (high and above fail)
+    image: docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
+    run: sh scripts/security/osv.sh npm
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
+    resources: { cpu: 500m, memory: 512Mi }
+
+  # Runs on every push, documentation included: a secret can be written in a Markdown file. The history of this commit
+  # is scanned with gitleaks at its pinned version, against the shrink-only baseline quality/gitleaks-baseline.json.
+  scan-secrets:
+    description: No secret in the Git history beyond the recorded baseline (gitleaks)
+    cache:
+      - name: go
+        paths: [.cache/go-mod, .cache/go-build]
+        key: { files: ["**/go.sum"], text: go-1.27 }
+        fallback: latest
+        max_age: 7d
+    run: |
+      . scripts/ci/go-env.sh
+      GITLEAKS_RUNNER=go GITLEAKS_SCOPE=head sh scripts/security/gitleaks.sh
+    resources: { cpu: 1, memory: 2Gi }
+    timeout: 15m
+
+  # ---- build ---------------------------------------------------------------------------------
   build-ui:
-    description: Build the web UI into web/dist
-    image: docker.io/library/node:24-alpine
+    description: Build the web UI into web/dist, within its bundle budget
+    image: docker.io/library/node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
     needs: test   # after test, because building the UI rewrites web/dist
     run: |
       export npm_config_cache="$PWD/.cache/npm"
       cd web
       npm ci --no-audit --no-fund
       npm run build
+      # make web-size, on the build just made instead of a second one: the first load and the whole build stay inside
+      # web/bundle-budget.json, which may only shrink.
+      node scripts/check-bundle.mjs dist
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     cache:
       - name: npm
@@ -150,56 +319,50 @@ steps:
 
   build-binary:
     description: Build the launchway binary, with the UI inside it
-    image: docker.io/library/golang:1.27
-    needs: build-ui
-    run: |
-      # The module and build caches live in the workspace, where the step's cache saves them (the key is the
-      # lock files and the toolchain, so a changed dependency or Go version starts a new one).
-      export GOMODCACHE="${GOMODCACHE:-$PWD/.cache/go-mod}" GOCACHE="$PWD/.cache/go-build" GOFLAGS="${GOFLAGS:-} -modcacherw"
-      version=$(echo "$LAUNCHWAY_COMMIT" | cut -c1-8)
-      CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o bin/launchway ./cmd/launchway
-      ls -lh bin/launchway
-      echo "size=$(du -h bin/launchway | cut -f1)" >> "$LAUNCHWAY_OUTPUTS"
-    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     cache:
       - name: go
         paths: [.cache/go-mod, .cache/go-build]
         key: { files: ["**/go.sum"], text: go-1.27 }
         fallback: latest
         max_age: 7d
+    needs: build-ui
+    run: |
+      . scripts/ci/go-env.sh
+      version=$(echo "$LAUNCHWAY_COMMIT" | cut -c1-8)
+      CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o bin/launchway ./cmd/launchway
+      ls -lh bin/launchway
+      echo "size=$(du -h bin/launchway | cut -f1)" >> "$LAUNCHWAY_OUTPUTS"
+    when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
 
   # The new binary checks the pipeline files that ship with it. (The design also asks the RUNNING
   # server to validate them and the previous binary to read the new configuration; neither check
   # exists yet, see the gaps in docs/howto/self-deploy.md.)
   gate-pipeline:
-    description: The built binary reads this repository's own pipeline
-    image: docker.io/library/golang:1.27
+    description: The built binary reads this repository's own pipelines
     needs: build-binary
-    run: bin/launchway validate .launchway/pipeline.yaml
+    run: bin/launchway validate   # with no file, every pipeline file of the repository
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 500m, memory: 512Mi }
 
-  # The sidebar and Home in a real browser (web/e2e), against a throwaway server with demo data.
-  # TODO: this step installs Alpine's Chromium when it runs, and a package that floats must not decide whether an image is
-  # built. Until a digest-pinned image with Chromium for playwright-core 1.65.1 (Playwright's own, built for glibc) is
-  # mirrored into Harbor and named here, the step is allowed to fail (on_failure: continue) and the image build does not
-  # wait for it. Run it with make web-e2e before merging a change to the sidebar or Home.
+  # The sidebar, Home and the other pages in a real browser (web/e2e), against a throwaway server with demo data. The
+  # image is Playwright's own, by digest, built for playwright-core 1.65.1 (web/package.json): it carries the Chromium
+  # that version drives, runs as a plain user, and installs nothing when the step runs. (Alpine's Chromium, installed
+  # with apk, could not: the step has no root and the browser's version did not match.) When playwright-core moves,
+  # move the image tag with it and its digest here (check-pins fails on an unpinned reference).
   web-e2e:
-    description: Drive the sidebar and Home in a real browser
-    image: docker.io/library/node:24-alpine
+    description: Drive the sidebar, Home and the other pages in a real browser
+    image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     needs: build-binary
-    on_failure: continue
     run: |
-      apk add --no-cache chromium git curl python3
-      export npm_config_cache="$PWD/.cache/npm" LAUNCHWAY_A11Y_CHROME=/usr/bin/chromium LAUNCHWAY_E2E_NO_SANDBOX=1
-      (cd web && npm ci --no-audit --no-fund)
+      export npm_config_cache="$PWD/.cache/npm" LAUNCHWAY_E2E_NO_SANDBOX=1
+      (cd web && npm ci --no-audit --no-fund --ignore-scripts)
       scripts/a11y-server.sh node web/e2e/run.mjs
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     cache:
       - name: npm
         paths: [.cache/npm]
-        key: { files: ["web/package-lock.json"], text: node-24 }
+        key: { files: ["web/package-lock.json"], text: node-26 }
         fallback: latest
         max_age: 7d
     resources: { cpu: 1, memory: 3Gi }
@@ -209,10 +372,30 @@ steps:
   # The image is built from the sources alone. The workspace by now also holds the steps' caches (Go
   # modules and build cache, npm) and node_modules, several gigabytes that the builder would never read
   # but that would be copied out of the Sortie's pod with the build context and can pass its size limit.
+  #
+  # `needs` here is the list of everything that must have passed before an image exists: this step is what stops the
+  # deploy steps after a red check, because the image, both approvals and both deploys come after it. A step left off the
+  # list would be a check that cannot stop anything (internal/archtest's pipeline test fails if one is).
   image-context:
     description: Set the sources apart for the image build
-    image: docker.io/library/golang:1.27
-    needs: [test, gate-pipeline, security-go, security-web]
+    needs:
+      - docs
+      - check-code
+      - check-architecture
+      - check-lint
+      - check-web
+      - test-web
+      - check-repo
+      - check-shards
+      - check-charts
+      - scan-charts
+      - scan-dockerfile
+      - scan-secrets
+      - test
+      - security-go
+      - security-web
+      - gate-pipeline
+      - web-e2e
     when: { branch: main, changed: [ "**", "!docs/**", "!**/*.md" ] }
     run: |
       rm -rf build/context && mkdir -p build/context

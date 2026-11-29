@@ -6,7 +6,8 @@ import (
 )
 
 // Launchway's own pipeline: a push that changes only documentation builds the
-// docs and runs nothing else (no image, no deploy approvals); a push that
+// docs, scans the history for secrets (a secret can be written in a Markdown
+// file) and runs nothing else (no image, no deploy approvals); a push that
 // changes code runs everything as before.
 func TestOwnPipelineSkipsEverythingButDocsForDocsOnlyChanges(t *testing.T) {
 	data, err := os.ReadFile("../../.launchway/pipeline.yaml")
@@ -26,9 +27,9 @@ func TestOwnPipelineSkipsEverythingButDocsForDocsOnlyChanges(t *testing.T) {
 		runsDocs := s.When.Match(docsOnly)
 		runsCode := s.When.Match(code)
 		switch {
-		case s.ID == "docs":
+		case s.ID == "docs" || s.ID == "scan-secrets":
 			if !runsDocs || !runsCode {
-				t.Errorf("the docs step must always run")
+				t.Errorf("step %s must always run", s.ID)
 			}
 		case s.IsRollback():
 			// A rollback runs only when its deployment fails.

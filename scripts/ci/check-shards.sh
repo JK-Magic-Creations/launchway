@@ -7,6 +7,7 @@
 # It builds the test binary of the three split packages to list their tests (cached with the rest of the Go build).
 # Run it with `make check-shards`; the pipeline runs it in step `check-shards`.
 set -eu
+export LC_ALL=C
 cd "$(dirname "$0")/../.."
 pipeline=.launchway/pipeline.yaml
 work=$(mktemp -d "${TMPDIR:-/tmp}/check-shards.XXXXXX")

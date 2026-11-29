@@ -45,6 +45,7 @@ rm -f "${TMPDIR:-/tmp}/check-pins.$$"
 # A scanner image the pipeline names is the one of lib.sh, character for character.
 for f in $files; do
 	for repo in ghcr.io/gitleaks/gitleaks ghcr.io/aquasecurity/trivy ghcr.io/hadolint/hadolint; do
+		# shellcheck disable=SC2013 # a reference holds no space
 		for ref in $(grep -oE "$repo:[^[:space:]\"']+" "$f" | sort -u); do
 			grep -qF "'$ref'" scripts/security/lib.sh || bad "$f: $ref is not the reference scripts/security/lib.sh pins"
 		done
