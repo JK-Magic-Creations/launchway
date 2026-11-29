@@ -354,7 +354,7 @@ func (s *Server) mintedBy(r *http.Request, name string) []string {
 	}
 	for _, e := range es {
 		if e.Outcome == "ok" && !listed[e.Target] && mintedForOther(e.Detail) {
-			out = append(out, e.Target+" ("+e.Detail+", "+time.UnixMilli(e.At).UTC().Format("2006-01-02")+", from the audit trail)")
+			out = append(out, e.Target+" ("+e.Detail+", "+time.UnixMilli(e.At).UTC().Format("2006-01-02")+", from the audit log)")
 		}
 	}
 	return out
