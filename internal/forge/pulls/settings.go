@@ -2,10 +2,10 @@ package pulls
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
+
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Merge methods.
@@ -100,23 +100,20 @@ func (s *Settings) Validate() error {
 
 // Settings returns a repository's settings.
 func (s *Store) Settings(ctx context.Context, repoID string) (Settings, error) {
-	var m, sq, rb, del, dis int
-	var extra string
-	var out Settings
-	err := s.db.QueryRow(ctx, `SELECT allow_merge, allow_squash, allow_rebase, default_method, delete_branch, dismiss_stale, merge_template, squash_template, extra
-		FROM repo_pull_settings WHERE repo_id = ?`, repoID).Scan(&m, &sq, &rb, &out.DefaultMethod, &del, &dis, &out.MergeTemplate, &out.SquashTemplate, &extra)
-	if errors.Is(err, sql.ErrNoRows) {
+	row, err := s.pulls.PullSettings(s.sc(ctx), repoID)
+	if err != nil {
+		return Settings{}, nf(err)
+	}
+	if row == nil {
 		return DefaultSettings, nil
 	}
-	if err != nil {
-		return out, err
-	}
+	out := Settings{DefaultMethod: row.DefaultMethod, MergeTemplate: row.MergeTemplate, SquashTemplate: row.SquashTemplate,
+		AllowMerge: row.AllowMerge, AllowSquash: row.AllowSquash, AllowRebase: row.AllowRebase, DeleteBranch: row.DeleteBranch, DismissStale: row.DismissStale}
 	var ex struct {
 		Assign string `json:"assign"`
 	}
-	_ = json.Unmarshal([]byte(extra), &ex)
+	_ = json.Unmarshal([]byte(row.Extra), &ex)
 	out.AssignReviewers = ex.Assign
-	out.AllowMerge, out.AllowSquash, out.AllowRebase, out.DeleteBranch, out.DismissStale = m != 0, sq != 0, rb != 0, del != 0, dis != 0
 	if out.MergeTemplate == "" {
 		out.MergeTemplate = DefaultSettings.MergeTemplate
 	}
@@ -126,17 +123,11 @@ func (s *Store) Settings(ctx context.Context, repoID string) (Settings, error) {
 	return out, nil
 }
 
-// SetSettings replaces a repository's settings.
 func (s *Store) SetSettings(ctx context.Context, repoID string, in Settings, by string) error {
 	if err := in.Validate(); err != nil {
 		return err
 	}
 	eb, _ := json.Marshal(map[string]string{"assign": in.AssignReviewers})
-	extra := string(eb)
-	_, err := s.db.Exec(ctx, `INSERT INTO repo_pull_settings(repo_id, allow_merge, allow_squash, allow_rebase, default_method, delete_branch, dismiss_stale, merge_template, squash_template, updated_at, updated_by, extra)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(repo_id) DO UPDATE SET allow_merge = excluded.allow_merge, allow_squash = excluded.allow_squash, allow_rebase = excluded.allow_rebase,
-		default_method = excluded.default_method, delete_branch = excluded.delete_branch, dismiss_stale = excluded.dismiss_stale, merge_template = excluded.merge_template,
-		squash_template = excluded.squash_template, updated_at = excluded.updated_at, updated_by = excluded.updated_by, extra = excluded.extra`,
-		repoID, b2i(in.AllowMerge), b2i(in.AllowSquash), b2i(in.AllowRebase), in.DefaultMethod, b2i(in.DeleteBranch), b2i(in.DismissStale), in.MergeTemplate, in.SquashTemplate, ms(s.now()), by, extra)
-	return err
+	return nf(s.pulls.SetPullSettings(s.sc(ctx), repoID, istore.PullSettingsRow{AllowMerge: in.AllowMerge, AllowSquash: in.AllowSquash, AllowRebase: in.AllowRebase,
+		DefaultMethod: in.DefaultMethod, DeleteBranch: in.DeleteBranch, DismissStale: in.DismissStale, MergeTemplate: in.MergeTemplate, SquashTemplate: in.SquashTemplate, Extra: string(eb)}, by, ms(s.now())))
 }

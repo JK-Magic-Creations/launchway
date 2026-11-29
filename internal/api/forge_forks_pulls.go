@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge/forks"
 	"github.com/jk-magic-creations/launchway/internal/forge/pulls"
 	"github.com/jk-magic-creations/launchway/internal/source"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Pull requests from forks (docs/guide/forks.md). The head lives in the fork;
@@ -232,18 +233,33 @@ func (s *Server) mayUpdateHead(r *http.Request, id *identity, repo forge.Reposit
 // forkGate tells the project watcher whether a pull request of the project's
 // repository comes from a fork, and whether its run waits for approval.
 func (s *Server) forkGate(ctx context.Context, _, url string, number int, _ string) source.ForkVerdict {
+	// The project poller has no Organization in its context: it works for the one the server runs on.
+	if _, ok := store.ScopeFrom(ctx); !ok {
+		ctx = s.Engine.LiveContext(ctx)
+	}
 	repo, ok := s.hostedRepoOf(ctx, url)
 	if !ok || s.Forge == nil || s.Forge.Pulls == nil {
-		return source.ForkVerdict{}
+		return source.ForkVerdict{} // not a repository this server hosts: there is no fork to speak of
 	}
-	if fork, err := s.Forge.Pulls.IsFork(ctx, repo.ID, number); err != nil || !fork {
+	// From here the repository is hosted, and a gate that cannot tell fails closed: the run waits, it does not start.
+	unknown := source.ForkVerdict{Fork: true, Reason: "pull request that could not be checked", Wait: fmt.Sprintf("pull request #%d could not be checked for being from a fork, so its pipeline waits", number)}
+	fork, err := s.Forge.Pulls.IsFork(ctx, repo.ID, number)
+	if err != nil {
+		return unknown
+	}
+	if !fork {
 		return source.ForkVerdict{}
 	}
 	v := source.ForkVerdict{Fork: true, Reason: "pull request from a fork"}
 	if p, err := s.Forge.Pulls.Store.Get(ctx, repo.ID, number); err == nil {
 		v.Reason = fmt.Sprintf("pull request from the fork %s (%s)", s.forkPath(ctx, p.SourceRepo), p.Author)
 	}
-	if needs, why, err := s.Forge.Pulls.ForkRunNeedsApproval(ctx, repo.ID, number); err == nil && needs {
+	needs, why, err := s.Forge.Pulls.ForkRunNeedsApproval(ctx, repo.ID, number)
+	if err != nil {
+		v.Wait = "whether this fork's pull request was approved to run could not be checked, so its pipeline waits"
+		return v
+	}
+	if needs {
 		v.Wait = why + "; approve it with: launchway pr approve-run " + fmt.Sprint(number)
 	}
 	return v

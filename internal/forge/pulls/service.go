@@ -64,6 +64,10 @@ type Service struct {
 	// (nil: pull requests from forks are not available).
 	SameNetwork func(ctx context.Context, a, b string) (bool, error)
 	Log         *slog.Logger
+	// EachBase runs fn once for each active Organization with a context that is for it; the periodic sweep (the merge
+	// queues, auto-merge) walks the Organizations with it and never acts on one Organization's pull request under
+	// another's scope. Nil: fn runs once with the context given (a single Organization).
+	EachBase func(ctx context.Context, fn func(ctx context.Context) error) error
 	// Clock gives the time of commits made by the server (default time.Now).
 	Clock func() time.Time
 

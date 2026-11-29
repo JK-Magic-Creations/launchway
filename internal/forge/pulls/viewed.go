@@ -40,23 +40,15 @@ func (g gitRunner) blobsAt(ctx context.Context, commit string, paths []string) (
 // Viewed lists the files of a pull request that a person has marked viewed and
 // that have not changed since.
 func (s *Service) Viewed(ctx context.Context, repoID string, p PullRequest, person string) ([]string, error) {
-	rows, err := s.Store.db.Query(ctx, `SELECT path, blob FROM pull_viewed WHERE pull_id = ? AND person = ? ORDER BY path`, p.ID, person)
+	rows, err := s.Store.pulls.PullViewed(s.Store.sc(ctx), p.ID, person)
 	if err != nil {
-		return nil, err
+		return nil, nf(err)
 	}
-	defer rows.Close()
 	marks := map[string]string{}
 	var paths []string
-	for rows.Next() {
-		var path, blob string
-		if err := rows.Scan(&path, &blob); err != nil {
-			return nil, err
-		}
-		marks[path] = blob
-		paths = append(paths, path)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	for _, r := range rows {
+		marks[r.Path] = r.Blob
+		paths = append(paths, r.Path)
 	}
 	out := []string{}
 	if len(paths) == 0 {
@@ -89,12 +81,7 @@ func (s *Service) SetViewed(ctx context.Context, repoID string, p PullRequest, p
 		}
 	}
 	if !on {
-		for _, path := range paths {
-			if _, err := s.Store.db.Exec(ctx, `DELETE FROM pull_viewed WHERE pull_id = ? AND person = ? AND path = ?`, p.ID, person, path); err != nil {
-				return err
-			}
-		}
-		return nil
+		return nf(s.Store.pulls.ClearPullViewed(s.Store.sc(ctx), p.ID, person, paths))
 	}
 	var blobs map[string]string
 	if err := s.read(ctx, repoID, func(g gitRunner) error {
@@ -104,11 +91,5 @@ func (s *Service) SetViewed(ctx context.Context, repoID string, p PullRequest, p
 	}); err != nil {
 		return err
 	}
-	for _, path := range paths {
-		if _, err := s.Store.db.Exec(ctx, `INSERT INTO pull_viewed(pull_id, person, path, blob, viewed_at) VALUES(?,?,?,?,?)
-			ON CONFLICT(pull_id, person, path) DO UPDATE SET blob = excluded.blob, viewed_at = excluded.viewed_at`, p.ID, person, path, blobs[path], ms(s.now())); err != nil {
-			return err
-		}
-	}
-	return nil
+	return nf(s.Store.pulls.SetPullViewed(s.Store.sc(ctx), p.ID, person, blobs, paths, ms(s.now())))
 }

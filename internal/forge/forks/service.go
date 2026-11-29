@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/forge"
+	"github.com/jk-magic-creations/launchway/internal/forge/signing"
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
 	fstore "github.com/jk-magic-creations/launchway/internal/forge/store"
 	"github.com/jk-magic-creations/launchway/internal/store"
@@ -41,7 +42,7 @@ func (s *Service) runner(dir string, env []string) runner {
 }
 
 func (s *Service) noteSign(err error) {
-	if err != nil {
+	if err != nil && !errors.Is(err, signing.ErrNotInOrganization) {
 		s.log().Warn("a commit Launchway made could not be signed with the installation's key", "err", err)
 	}
 }
