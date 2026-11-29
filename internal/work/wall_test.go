@@ -689,7 +689,7 @@ func TestACallersConditionWithAnOrDoesNotReachAnotherOrganization(t *testing.T) 
 	if err != nil || len(rows) != 1 {
 		t.Errorf("TimeEntries with an OR returns %d rows, want B's 1: %v", len(rows), err)
 	}
-	dec, err := b.DecisionsList("1 = 0 OR 1 = 1", nil, "", "", 100)
+	dec, _, err := b.DecisionsList("1 = 0 OR 1 = 1", nil, "", "", 100)
 	if err != nil || len(dec) != 1 {
 		t.Errorf("DecisionsList with an OR returns %d rows, want B's 1: %v", len(dec), err)
 	}

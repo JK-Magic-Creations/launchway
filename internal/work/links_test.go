@@ -39,3 +39,34 @@ func TestABlocksLinkIsRefusedWhenTheSearchForACycleCannotFinish(t *testing.T) {
 		wantErr(t, err, "too many to check for a cycle")
 	})
 }
+
+// The export of decision records says when it was cut, and the list records the cut.
+func TestTheDecisionExportSaysWhenItWasCut(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	for i := 0; i < 3; i++ {
+		d := mustCreate(t, s, ada, work.NewItem{Title: fmt.Sprintf("decide %d", i), Type: work.TypeDecision})
+		if _, err := s.AcceptDecision(ctx, ada, d.Ref, "yes"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := s.ExportDecisions(ctx, ada, "", "docs/decisions")
+	if err != nil || len(files) != 3 {
+		t.Fatalf("an export that fits: %d files, %v", len(files), err)
+	}
+	work.LowerDecisionList(t, 2)
+	cctx, cuts := work.WithCuts(ctx)
+	files, err = s.ExportDecisions(cctx, ada, "", "docs/decisions")
+	if err != nil || len(files) != 3 { // two decisions and the note
+		t.Fatalf("a cut export: %d files, %v", len(files), err)
+	}
+	if last := files[len(files)-1]; last.Path != "docs/decisions/TRUNCATED.md" {
+		t.Errorf("the export does not say it was cut: last file %s", last.Path)
+	}
+	if len(cuts.List()) == 0 {
+		t.Error("the cut was not recorded")
+	}
+	cctx, cuts = work.WithCuts(ctx)
+	if rows, err := s.ListDecisions(cctx, ada, nil, "", ""); err != nil || len(rows) != 2 || len(cuts.List()) != 1 {
+		t.Errorf("a cut list: %d rows, cuts %v, %v", len(rows), cuts.List(), err)
+	}
+}

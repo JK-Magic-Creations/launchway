@@ -9,3 +9,11 @@ func LowerBlockSearch(t *testing.T, nodes, perItem int) {
 	search.nodes, search.perItem = nodes, perItem
 	t.Cleanup(func() { search = old })
 }
+
+// LowerDecisionList lowers the most decision records one list or export returns.
+func LowerDecisionList(t *testing.T, n int) {
+	t.Helper()
+	old := decisionListCeiling
+	decisionListCeiling = n
+	t.Cleanup(func() { decisionListCeiling = old })
+}
