@@ -4,7 +4,7 @@ import { MeContext } from "../../auth";
 import { me, project, run } from "../../test/fixtures";
 import { OverviewPage } from "./OverviewPage";
 
-const row = { path: "acme/shop", name: "shop-flight", host: "Launchway", project: "payments", project_name: "Payments", history: [], running: 0, needs: 0, open_pulls: 3, updated_at: 0, mine: false, starred: false };
+const row = { description: "Card payments service", path: "acme/shop", name: "shop-flight", host: "Launchway", project: "payments", project_name: "Payments", history: [], running: 0, needs: 0, open_pulls: 3, updated_at: 0, mine: false, starred: false };
 let withPipeline = false, mayManage = false, filed = false;
 
 const repo = { id: "r", path: "acme/shop", home: "acme", name: "shop", default_branch: "main", visibility: "private", clone: { https: "https://lw.example/git/acme/shop.git" } };
@@ -125,6 +125,7 @@ describe("the head of a repository", () => {
     expect(screen.queryByRole("button", { name: "Watch" })).toBeNull();
     expect(screen.getByText("Payments").className).toContain("rl-tag");
     expect(screen.getByText(/hosted on Launchway/)).toBeTruthy();
+    expect(screen.getByText("Card payments service")).toBeTruthy();
   });
   it("shows Run pipeline only to someone who may run it", async () => {
     withPipeline = true;

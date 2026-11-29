@@ -170,6 +170,9 @@ describe("one repository", () => {
     const box = (w) => page.locator(`[data-widget="${w}"]`).boundingBox();
     const [readme, about, note, pulls] = await Promise.all(["readme", "about", "pipeline-note", "pulls"].map(box));
     assert.ok(readme.x < about.x && about.x < note.x, "the README is on the left, About and the note on the right");
+    assert.ok(await page.locator('[data-widget="about"]').evaluate((e) => parseFloat(getComputedStyle(e).paddingLeft) >= 12), "a card's content is inset from its edge");
+    assert.ok(Math.abs(about.height - note.height) <= 1, `cards of one row are as tall as each other: ${about.height} and ${note.height}`);
+    assert.equal(await page.locator("section.readme").count(), 0, "the README is drawn once, not inside another card");
     assert.ok(about.height < 400, `About is compact, not ${about.height}px tall`);
     assert.ok(note.height < 300, `the pipeline note is compact, not ${note.height}px tall`);
     assert.ok(pulls.y >= about.y + about.height - 1 || pulls.x < about.x, "pull requests come below the first cards");

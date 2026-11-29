@@ -30,3 +30,4 @@
 .rl-others summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
 .rl-others .rl-tag { margin-top: 4px; }
 .rl-refused { color: var(--ink-2); margin: 0 0 12px; }
+.repo-head .repo-desc { margin: 4px 0 0; }

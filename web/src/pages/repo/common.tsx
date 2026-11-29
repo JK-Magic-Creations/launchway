@@ -123,6 +123,7 @@ export function RepoHeader({ path }: { path: string }) {
     <header className="phead repo-head">
       <div className="t">
         <h1>{name} {st && <StateChip state={st.state}>{st.word}</StateChip>}</h1>
+        {row?.description && <p className="sentence repo-desc">{row.description}</p>}
         <p className="sentence repo-facts">
           {row?.project ? <Link href={`/units/${encodeURIComponent(row.project)}`} className="rl-tag home">{row.project_name || row.project}</Link>
             : linked.loaded ? <><span className="rl-tag">No Project</span>{mayAssign && <a href="/units/organize" onClick={onLink} className="rl-assign" aria-label={`Assign ${name} to a Project`}>Assign</a>}</> : null}
