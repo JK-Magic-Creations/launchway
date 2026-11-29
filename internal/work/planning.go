@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Milestone is a goal with a date that items belong to.
@@ -145,21 +147,16 @@ func (s *Store) milestoneProgress(ctx context.Context, c Caller, m *Milestone) e
 	if err != nil {
 		return err
 	}
-	rows, err := s.rd(ctx).Query(ctx, `SELECT state, estimate_milli, confidential, reporter, id FROM work_items WHERE milestone_id = ?`, m.ID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err = s.rd(ctx).W().ItemsOfMilestone(m.ID, func(r store.Row) error {
 		var state, rep, id string
 		var est int64
 		var conf int
-		if err := rows.Scan(&state, &est, &conf, &rep, &id); err != nil {
+		if err := r.Scan(&state, &est, &conf, &rep, &id); err != nil {
 			return err
 		}
 		cat := eff.Category(state)
 		if cat == CatCancelled {
-			continue
+			return nil
 		}
 		m.Total++
 		m.Points += fromMilli(est)
@@ -167,11 +164,15 @@ func (s *Store) milestoneProgress(ctx context.Context, c Caller, m *Milestone) e
 			m.Done++
 			m.PointsDone += fromMilli(est)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if m.Total > 0 {
 		m.Percent = m.Done * 100 / m.Total
 	}
-	return rows.Err()
+	return nil
 }
 
 // Milestones lists a scope's milestones, soonest due first.
@@ -405,7 +406,7 @@ func (s *Store) StartSprint(ctx context.Context, c Caller, id string) (*Sprint, 
 			return err
 		}
 		// What each item is estimated at, as of now, is what was committed to.
-		if _, err := tx.Exec(ctx, `UPDATE work_sprint_items SET committed = 1, estimate_milli = (SELECT estimate_milli FROM work_items i WHERE i.id = work_sprint_items.item_id) WHERE sprint_id = ?`, id); err != nil {
+		if err := tx.W().SprintCommit(id); err != nil {
 			return err
 		}
 		return nil
@@ -444,11 +445,15 @@ func (s *Store) CompleteSprint(ctx context.Context, c Caller, id, carryTo string
 			id, state string
 			est       int64
 		}
-		all, err := queryAll(ctx, tx, func(r scanner) (row, error) {
+		var all []row
+		err = tx.W().SprintItemRows(id, func(r store.Row) error {
 			var x row
-			err := r.Scan(&x.id, &x.state, &x.est)
-			return x, err
-		}, `SELECT si.item_id, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.id = si.item_id WHERE si.sprint_id = ?`, id)
+			if err := r.Scan(&x.id, &x.state, &x.est); err != nil {
+				return err
+			}
+			all = append(all, x)
+			return nil
+		})
 		if err != nil {
 			return err
 		}
@@ -461,7 +466,7 @@ func (s *Store) CompleteSprint(ctx context.Context, c Caller, id, carryTo string
 				}
 			} else {
 				// Not finished: it carries over, and the sprint keeps the record.
-				if _, err := tx.Exec(ctx, `UPDATE work_items SET sprint_id = ?, version = version + 1, updated_at = ? WHERE id = ?`, next, now, r.id); err != nil {
+				if err := tx.W().ItemSetSprint(r.id, next, now); err != nil {
 					return err
 				}
 				if next != "" {
@@ -511,17 +516,12 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 		return nil, err
 	}
 	sp.Unit = eff.Unit
-	rows, err := s.rd(ctx).Query(ctx, `SELECT si.estimate_milli, si.committed, si.completed, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.id = si.item_id WHERE si.sprint_id = ?`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err = s.rd(ctx).W().SprintProgressRows(id, func(r store.Row) error {
 		var snap, cur int64
 		var committed, completed int
 		var state string
-		if err := rows.Scan(&snap, &committed, &completed, &state, &cur); err != nil {
-			return nil, err
+		if err := r.Scan(&snap, &committed, &completed, &state, &cur); err != nil {
+			return err
 		}
 		sp.Items++
 		est := cur
@@ -541,6 +541,10 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 			sp.ItemsDone++
 			sp.Completed += fromMilli(est)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	for _, v := range sp.Capacity {
 		sp.TotalCap += v
@@ -549,9 +553,9 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 		sp.Warning = "The sprint holds more work than the team's capacity. Taking something out, or raising a capacity, are both fine; nothing is changed for you."
 	}
 	if sp.State == "completed" {
-		_ = s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_events e WHERE e.kind = 'carried_over' AND e.data LIKE ?`, `%"from":"`+sp.Name+`"%`).Scan(&sp.CarriedOver)
+		sp.CarriedOver, _ = s.rd(ctx).W().ItemsCarriedOver(sp.Name)
 	}
-	return sp, rows.Err()
+	return sp, nil
 }
 
 // Sprints lists a scope's sprints, newest first.

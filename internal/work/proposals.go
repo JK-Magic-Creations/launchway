@@ -310,8 +310,7 @@ const overflowGroup = "~overflow"
 // syncOverflow keeps the single "and N more" item for what the cap folded.
 func (s *Store) syncOverflow(ctx context.Context, tx DB, sc Scope, eff *Effective, b Batch, folded []*group, res *ProposeResult) error {
 	key := fmt.Sprintf("proposal:%s:%s", b.Source, overflowGroup)
-	var id string
-	err := tx.QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key = ?`, sc.Kind, sc.ID, key).Scan(&id)
+	id, err := tx.W().ItemBySource(sc.Kind, sc.ID, key)
 	if len(folded) == 0 && isNoRows(err) {
 		return nil
 	}
@@ -342,7 +341,7 @@ func (s *Store) syncOverflow(ctx context.Context, tx DB, sc Scope, eff *Effectiv
 		_ = it
 		return nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE work_items SET title = ?, body = ?, updated_at = ? WHERE id = ?`, title, body, ms(s.now()), id)
+	err = tx.W().ItemSetText(id, title, body, ms(s.now()))
 	res.Synced++
 	return err
 }

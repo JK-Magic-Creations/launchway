@@ -395,16 +395,16 @@ func (s *Store) TakeOver(ctx context.Context, c Caller, ref string) (*Item, erro
 		if _, err := tx.Exec(ctx, `DELETE FROM work_claims WHERE item_id = ?`, it.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM work_assignees WHERE item_id = ? AND kind = 'agent'`, it.ID); err != nil {
+		if err := tx.W().AssigneesClearAgents(it.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM work_assignees WHERE item_id = ? AND who = ?`, it.ID, c.Name); err != nil {
+		if err := tx.W().AssigneeRemove(it.ID, c.Name); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO work_assignees(item_id, who, kind) VALUES(?,?,?)`, it.ID, c.Name, KindPerson); err != nil {
+		if err := tx.W().AssigneeAdd(it.ID, c.Name, KindPerson); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE work_items SET version = version + 1, updated_at = ? WHERE id = ?`, ms(s.now()), it.ID); err != nil {
+		if err := tx.W().ItemBump(it.ID, ms(s.now())); err != nil {
 			return err
 		}
 		for _, a := range agents {

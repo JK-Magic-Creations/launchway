@@ -36,7 +36,6 @@ func (w *WorkTx) run(write bool, fn func(q *Q) error) error {
 // read to work out which of them a person may read, so it grows with the Organization's projects, not with its items.
 const MaxWorkScopes = 20000
 
-
 // rowsScan runs a query and hands each row to scan; the rows are closed before it returns.
 func rowsScan(q *Q, query string, args []any, scan func(Row) error) error {
 	rows, err := q.Query(query, args...)

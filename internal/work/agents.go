@@ -196,7 +196,7 @@ func (s *Store) CreateAgent(ctx context.Context, c Caller, in NewAgent) (*Agent,
 		if n > 0 {
 			return conflict("there is already an agent called %s", name)
 		}
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM work_assignees WHERE who = ? AND kind = 'person'`, name).Scan(&n); err != nil {
+		if n, err = tx.W().AssigneeCount(name, KindPerson); err != nil {
 			return err
 		}
 		if n > 0 {
@@ -356,7 +356,7 @@ func (s *Store) DeleteAgent(ctx context.Context, c Caller, name string) error {
 		if err := s.releaseAll(ctx, tx, c.Actor, a.Name, "the agent was removed"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM work_assignees WHERE who = ? AND kind = 'agent'`, a.Name); err != nil {
+		if err := tx.W().AssigneesRemoveAgentEverywhere(a.Name); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM work_agents WHERE id = ?`, a.ID)
@@ -409,12 +409,9 @@ func (s *Store) agentCounts(ctx context.Context, a *Agent) error {
 	if err != nil {
 		return err
 	}
-	in, args := inList(closed)
-	if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_assignees x JOIN work_items i ON i.id = x.item_id WHERE x.who = ? AND x.kind = 'agent' AND i.state NOT IN (`+in+`) AND i.state IN ('backlog','ready')`,
-		append([]any{a.Name}, args...)...).Scan(&a.Queued); err != nil {
-		return err
-	}
-	return s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_assignees x JOIN work_items i ON i.id = x.item_id WHERE x.who = ? AND x.kind = 'agent' AND i.state = 'in_review'`, a.Name).Scan(&a.Review)
+	var err2 error
+	a.Queued, a.Review, err2 = s.rd(ctx).W().AgentLoad(a.Name, closed)
+	return err2
 }
 
 // Agents lists the registered agents the caller may see: those of levels they read.

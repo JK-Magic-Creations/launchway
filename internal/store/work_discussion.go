@@ -11,14 +11,17 @@ func (w *WorkTx) CommentAdd(id, item, author, authorKind, body string, at int64)
 	})
 }
 
-// CommentAddOnce is CommentAdd for an import: nothing when the item already has a comment with this author, text and time.
-func (w *WorkTx) CommentAddOnce(id, item, author, authorKind, body string, created, edited int64) error {
-	return w.run(true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO work_comments(base_id, id, item_id, author, author_kind, body, created_at, edited_at) SELECT ?,?,?,?,?,?,?,?
-			WHERE NOT EXISTS (SELECT 1 FROM work_comments WHERE base_id = ? AND item_id = ? AND author = ? AND created_at = ? AND body = ?)`,
-			q.Base(), id, item, author, authorKind, body, created, edited, q.Base(), item, author, created, body)
+// CommentAddOnce is CommentAdd for an import: nothing when the Organization already has a comment with this id. It says whether
+// the comment was added.
+func (w *WorkTx) CommentAddOnce(id, item, author, authorKind, body string, created, edited int64) (bool, error) {
+	var ok bool
+	err := w.run(true, func(q *Q) error {
+		var err error
+		ok, err = changed(q.Exec(`INSERT INTO work_comments(base_id, id, item_id, author, author_kind, body, created_at, edited_at) SELECT ?,?,?,?,?,?,?,?
+			WHERE NOT EXISTS (SELECT 1 FROM work_comments WHERE base_id = ? AND id = ?)`, q.Base(), id, item, author, authorKind, body, created, edited, q.Base(), id))
 		return err
 	})
+	return ok, err
 }
 
 // CommentCountOf counts an item's comments.
@@ -28,15 +31,6 @@ func (w *WorkTx) CommentCountOf(item string) (int, error) {
 		return q.QueryRow(`SELECT COUNT(*) FROM work_comments WHERE base_id = ? AND item_id = ?`, q.Base(), item).Scan(&n)
 	})
 	return n, err
-}
-
-// CommentHas says whether the item has a comment with this author, time and text.
-func (w *WorkTx) CommentHas(item, author string, created int64, body string) (bool, error) {
-	var n int
-	err := w.run(false, func(q *Q) error {
-		return q.QueryRow(`SELECT COUNT(*) FROM work_comments WHERE base_id = ? AND item_id = ? AND author = ? AND created_at = ? AND body = ?`, q.Base(), item, author, created, body).Scan(&n)
-	})
-	return n > 0, err
 }
 
 // CommentHead is a comment's item, author and text, or ErrNotFound.

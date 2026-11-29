@@ -7,6 +7,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Comment is a comment on an item.
@@ -21,6 +23,9 @@ type Comment struct {
 	Edits      int             `json:"edits,omitempty"`
 	Reactions  []ReactionCount `json:"reactions,omitempty"`
 }
+
+// MaxComments is the most comments (or earlier texts of one comment) a single read returns.
+const MaxComments = 5000
 
 var mention = regexp.MustCompile(`(^|[\s(])@([A-Za-z0-9][A-Za-z0-9._-]{0,60})`)
 
@@ -58,10 +63,10 @@ func (s *Store) AddComment(ctx context.Context, c Caller, ref, body string) (*Co
 	cm := &Comment{ID: newID("wcm"), Author: c.Name, AuthorKind: c.Kind, Body: body}
 	err = s.tx(ctx, func(tx DB) error {
 		now := ms(s.now())
-		if _, err := tx.Exec(ctx, `INSERT INTO work_comments(id, item_id, author, author_kind, body, created_at, edited_at) VALUES(?,?,?,?,?,?,0)`, cm.ID, it.ID, c.Name, c.Kind, body, now); err != nil {
+		if err := tx.W().CommentAdd(cm.ID, it.ID, c.Name, c.Kind, body, now); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE work_items SET updated_at = ? WHERE id = ?`, now, it.ID); err != nil {
+		if err := tx.W().ItemTouch(it.ID, now); err != nil {
 			return err
 		}
 		if err := s.event(ctx, tx, it.ID, c.Actor, "commented", 0, map[string]any{"comment": cm.ID}); err != nil {
@@ -90,7 +95,7 @@ func (s *Store) notifyComment(ctx context.Context, tx DB, c Caller, it *Item, bo
 			return err
 		}
 	}
-	ws, err := queryAll(ctx, tx, scanString, `SELECT who FROM work_watchers WHERE item_id = ?`, it.ID)
+	ws, err := tx.W().WatchersOf(it.ID)
 	if err != nil {
 		return err
 	}
@@ -115,8 +120,7 @@ func slicesHasAssignee(it *Item, n string) bool {
 
 // EditComment changes a comment its author wrote; the earlier text is kept.
 func (s *Store) EditComment(ctx context.Context, c Caller, id, body string) (*Comment, error) {
-	var itemID, author, old string
-	err := s.rd(ctx).QueryRow(ctx, `SELECT item_id, author, body FROM work_comments WHERE id = ?`, id).Scan(&itemID, &author, &old)
+	itemID, author, old, err := s.rd(ctx).W().CommentHead(id)
 	if isNoRows(err) {
 		return nil, notFound("no comment " + id)
 	}
@@ -138,15 +142,11 @@ func (s *Store) EditComment(ctx context.Context, c Caller, id, body string) (*Co
 		return s.commentByID(ctx, id)
 	}
 	err = s.tx(ctx, func(tx DB) error {
-		var rev int
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(rev), 0) + 1 FROM work_comment_edits WHERE comment_id = ?`, id).Scan(&rev); err != nil {
+		rev, err := tx.W().CommentEditNext(id)
+		if err != nil {
 			return err
 		}
-		now := ms(s.now())
-		if _, err := tx.Exec(ctx, `INSERT INTO work_comment_edits(comment_id, rev, body, edited_by, at) VALUES(?,?,?,?,?)`, id, rev, old, c.Name, now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE work_comments SET body = ?, edited_at = ? WHERE id = ?`, body, now, id); err != nil {
+		if err := tx.W().CommentEdit(id, rev, old, body, c.Name, ms(s.now())); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, itemID, c.Actor, "comment_edited", 0, map[string]any{"comment": id})
@@ -160,8 +160,9 @@ func (s *Store) EditComment(ctx context.Context, c Caller, id, body string) (*Co
 func (s *Store) commentByID(ctx context.Context, id string) (*Comment, error) {
 	cm := &Comment{}
 	var cr, ed int64
-	err := s.rd(ctx).QueryRow(ctx, `SELECT id, author, author_kind, body, created_at, edited_at, (SELECT COUNT(*) FROM work_comment_edits e WHERE e.comment_id = work_comments.id) FROM work_comments WHERE id = ?`, id).
-		Scan(&cm.ID, &cm.Author, &cm.AuthorKind, &cm.Body, &cr, &ed, &cm.Edits)
+	err := s.rd(ctx).W().CommentRow(id, func(r store.Row) error {
+		return r.Scan(&cm.ID, &cm.Author, &cm.AuthorKind, &cm.Body, &cr, &ed, &cm.Edits)
+	})
 	cm.CreatedAt, cm.EditedAt = iso(cr), iso(ed)
 	return cm, err
 }
@@ -172,55 +173,45 @@ func (s *Store) Comments(ctx context.Context, c Caller, ref string) ([]Comment, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.rd(ctx).Query(ctx, `SELECT id, author, author_kind, body, created_at, edited_at, (SELECT COUNT(*) FROM work_comment_edits e WHERE e.comment_id = work_comments.id)
-		FROM work_comments WHERE item_id = ? ORDER BY created_at, id`, it.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []Comment{}
-	for rows.Next() {
+	err = s.rd(ctx).W().CommentsOf(it.ID, MaxComments, func(r store.Row) error {
 		var cm Comment
 		var cr, ed int64
-		if err := rows.Scan(&cm.ID, &cm.Author, &cm.AuthorKind, &cm.Body, &cr, &ed, &cm.Edits); err != nil {
-			return nil, err
+		if err := r.Scan(&cm.ID, &cm.Author, &cm.AuthorKind, &cm.Body, &cr, &ed, &cm.Edits); err != nil {
+			return err
 		}
 		cm.CreatedAt, cm.EditedAt, cm.ItemRef = iso(cr), iso(ed), it.Ref
 		out = append(out, cm)
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	rows.Close()
 	return out, s.fillCommentReactions(ctx, c, out)
 }
 
 // CommentEdits lists the earlier texts of a comment, oldest first.
 func (s *Store) CommentEdits(ctx context.Context, c Caller, id string) ([]Comment, error) {
-	var itemID string
-	if err := s.rd(ctx).QueryRow(ctx, `SELECT item_id FROM work_comments WHERE id = ?`, id).Scan(&itemID); err != nil {
+	itemID, err := s.rd(ctx).W().CommentItem(id)
+	if err != nil {
 		return nil, notFound("no comment " + id)
 	}
 	if _, err := s.Get(ctx, c, itemID); err != nil {
 		return nil, err
 	}
-	rows, err := s.rd(ctx).Query(ctx, `SELECT rev, body, edited_by, at FROM work_comment_edits WHERE comment_id = ? ORDER BY rev`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []Comment{}
-	for rows.Next() {
+	err = s.rd(ctx).W().CommentEdits(id, MaxComments, func(r store.Row) error {
 		var cm Comment
 		var rev int
 		var at int64
-		if err := rows.Scan(&rev, &cm.Body, &cm.Author, &at); err != nil {
-			return nil, err
+		if err := r.Scan(&rev, &cm.Body, &cm.Author, &at); err != nil {
+			return err
 		}
 		cm.ID, cm.CreatedAt, cm.Edits = id, iso(at), rev
 		out = append(out, cm)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // Attachment is a file on an item. A transcript or summary an agent posted is

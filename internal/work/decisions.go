@@ -6,7 +6,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-
 )
 
 // Decision records: a work item of type decision is a question, the options, a recommendation and what it blocks (its

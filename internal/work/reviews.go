@@ -7,6 +7,8 @@ import (
 	"hash/fnv"
 	"slices"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // checkClass refuses an agent whose declared class the level's mapping does
@@ -406,11 +408,15 @@ func (s *Store) Spend(ctx context.Context, c Caller) ([]SpendRow, error) {
 		sc                  Scope
 		cents, tokens, secs int64
 	}
-	projs, err := queryAll(ctx, s.rd(ctx), func(r scanner) (proj, error) {
+	var projs []proj
+	err = s.rd(ctx).W().UsageByScope(func(r store.Row) error {
 		var x proj
-		err := r.Scan(&x.sc.Kind, &x.sc.ID, &x.cents, &x.tokens, &x.secs)
-		return x, err
-	}, `SELECT i.scope_kind, i.scope_id, COALESCE(SUM(u.cents),0), COALESCE(SUM(u.tokens),0), COALESCE(SUM(u.seconds),0) FROM work_usage u JOIN work_items i ON i.id = u.item_id GROUP BY i.scope_kind, i.scope_id ORDER BY 3 DESC`)
+		if err := r.Scan(&x.sc.Kind, &x.sc.ID, &x.cents, &x.tokens, &x.secs); err != nil {
+			return err
+		}
+		projs = append(projs, x)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}

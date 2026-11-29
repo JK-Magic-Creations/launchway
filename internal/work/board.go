@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Column is one column of a board: a state of the workflow.
@@ -195,16 +197,18 @@ func (s *Store) Burndown(ctx context.Context, c Caller, sprintID string) (*Burnd
 		committed          bool
 		done               bool
 	}
-	items, err := queryAll(ctx, s.rd(ctx), func(r scanner) (it, error) {
+	var items []it
+	err = s.rd(ctx).W().SprintItemStates(sprintID, func(r store.Row) error {
 		var x it
 		var com int
 		var state string
 		if err := r.Scan(&x.est, &x.added, &com, &state, &x.closed); err != nil {
-			return x, err
+			return err
 		}
 		x.committed, x.done = com == 1, eff.Category(state) == CatDone
-		return x, nil
-	}, `SELECT si.estimate_milli, si.added_at, si.committed, i.state, i.closed_at FROM work_sprint_items si JOIN work_items i ON i.id = si.item_id WHERE si.sprint_id = ?`, sprintID)
+		items = append(items, x)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -316,18 +320,12 @@ type transition struct {
 // stateTimelines reconstructs when each item of a scope entered each state,
 // from the history alone.
 func (s *Store) stateTimelines(ctx context.Context, sc Scope) (map[string][]transition, error) {
-	rows, err := s.rd(ctx).Query(ctx, `SELECT e.item_id, e.at, e.kind, e.data FROM work_events e JOIN work_items i ON i.id = e.item_id
-		WHERE i.scope_kind = ? AND i.scope_id = ? AND e.kind IN ('created','state','claimed','review_requested','agent_released','agent_handed_back','lease_expired') ORDER BY e.item_id, e.seq`, sc.Kind, sc.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string][]transition{}
-	for rows.Next() {
+	err := s.rd(ctx).W().ItemStateEvents(sc.Kind, sc.ID, func(r store.Row) error {
 		var id, kind, data string
 		var at int64
-		if err := rows.Scan(&id, &at, &kind, &data); err != nil {
-			return nil, err
+		if err := r.Scan(&id, &at, &kind, &data); err != nil {
+			return err
 		}
 		var m struct {
 			State string `json:"state"`
@@ -344,8 +342,9 @@ func (s *Store) stateTimelines(ctx context.Context, sc Scope) (map[string][]tran
 		if to != "" {
 			out[id] = append(out[id], transition{at, to})
 		}
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // CFD computes the cumulative flow of a scope over the last days.
@@ -367,7 +366,7 @@ func (s *Store) CFD(ctx context.Context, c Caller, sc Scope, days int) (*CFD, er
 	// Confidential items count in the total only for those who may see them;
 	// a chart of counts must not give them away, so they are left out.
 	conf := map[string]bool{}
-	confIDs, err := queryAll(ctx, s.rd(ctx), scanString, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND confidential = 1`, sc.Kind, sc.ID)
+	confIDs, err := s.rd(ctx).W().ItemConfidentialIDs(sc.Kind, sc.ID)
 	if err != nil {
 		return nil, err
 	}

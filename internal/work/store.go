@@ -119,7 +119,9 @@ func (s *Store) rd(ctx context.Context) DB {
 
 // isNoRows is "there is no such row" however it was said: by the database, or by the store, which answers the same for a row of
 // another Organization.
-func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) || errors.Is(err, store.ErrNotFound) }
+func isNoRows(err error) bool {
+	return errors.Is(err, sql.ErrNoRows) || errors.Is(err, store.ErrNotFound)
+}
 
 // tx runs f in one transaction for the Organization of ctx, retried a few times when another writer got there first.
 func (s *Store) tx(ctx context.Context, f func(DB) error) error {
