@@ -208,7 +208,7 @@ func (s *Store) PutRepository(ctx context.Context, r forge.Repository, project s
 	if r.Visibility == "" {
 		r.Visibility = forge.Private
 	}
-	if err := r.Validate(); err != nil {
+	if err := r.ValidateWatched(); err != nil {
 		return r, err
 	}
 	if r.Name == "" {

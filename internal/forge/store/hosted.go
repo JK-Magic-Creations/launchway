@@ -57,6 +57,9 @@ func (s *Store) CreateRepository(ctx context.Context, r forge.Repository) (forge
 // address that goes with it). A path in use is ErrExists. The address it had
 // keeps answering until another repository takes it.
 func (s *Store) MoveRepository(ctx context.Context, id, home, name, path string, clone forge.CloneAddresses) error {
+	if err := clone.Validate(); err != nil {
+		return err
+	}
 	err := s.rows.MoveRepository(s.scope(ctx), id, home, name, path, clone.HTTPS, clone.SSH, ms(s.now()), "")
 	if errors.Is(err, istore.ErrConflict) {
 		return fmt.Errorf("%w: repository %s", ErrExists, path)

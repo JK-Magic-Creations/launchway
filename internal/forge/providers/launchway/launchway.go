@@ -50,7 +50,7 @@ type Options struct {
 	// CreatesPerMinute caps how fast repositories are made, in all (0: 60).
 	CreatesPerMinute int
 	// SSHPrefix is what an SSH clone address starts with when Git over SSH is
-	// on ("ssh://git@host:2222/" or "git@host:"); empty when it is off.
+	// on ("ssh://git@host/", with ":port" when it is not 22); empty when it is off.
 	SSHPrefix string
 	// CredentialTTL is how long Access.Credential's secret lasts (default 1h).
 	CredentialTTL time.Duration

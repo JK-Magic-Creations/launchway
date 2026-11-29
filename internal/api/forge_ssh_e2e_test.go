@@ -609,3 +609,38 @@ func TestSSHCertificatesFromTheConfiguredAuthority(t *testing.T) {
 		t.Errorf("a certificate was accepted with no authority configured:\n%s", out)
 	}
 }
+
+// With Git over SSH on the standard port (forge.ssh.public_port: 22) a repository can be made by the API and by the
+// compatibility route, shows an ssh:// address without a port, and is cloned and pushed to over the SSH listener.
+func TestRepositoriesAreMadeWithSSHOnPort22(t *testing.T) {
+	h := sshEnvWith(t, envOpts{sshPrefix: forge.SSHClonePrefix("127.0.0.1", 22)}, nil)
+	ada := h.e.signIn(t, "ada")
+	var made forge.Repository
+	r := ada.do("POST", h.e.srv.URL+"/api/v1/repositories", `{"owner":"acme","name":"shop"}`)
+	r.json(t, &made)
+	if r.status != 201 || made.Clone.SSH != "ssh://git@127.0.0.1/acme/shop.git" {
+		t.Fatalf("create: %d %s", r.status, r.body)
+	}
+	var got forge.Repository
+	ada.get(h.e.srv.URL+"/api/v1/repositories/acme/shop").json(t, &got)
+	if got.Clone.SSH != "ssh://git@127.0.0.1/acme/shop.git" {
+		t.Errorf("read back %q", got.Clone.SSH)
+	}
+	r = ada.do("POST", h.e.srv.URL+"/api/v1/user/repos", `{"name":"mine"}`)
+	if r.status != 201 { // its shape names only the HTTPS address; the stored SSH one is read back below
+		t.Errorf("compat create: %d %s", r.status, r.body)
+	}
+	if ada.get(h.e.srv.URL+"/api/v1/repositories/ada/mine").json(t, &got); got.Clone.SSH != "ssh://git@127.0.0.1/ada/mine.git" {
+		t.Errorf("compat repository shows %q", got.Clone.SSH)
+	}
+	// The listener is on another port, so the clone and push use the address with that port.
+	key, pub := h.key(t, "ada")
+	h.register(t, ada, "laptop", pub)
+	src := workingCopy(t)
+	h.mustGit(t, key, src, "push", "-q", h.url("acme/shop"), "HEAD:refs/heads/main")
+	c := t.TempDir()
+	h.mustGit(t, key, c, "clone", "-q", h.url("acme/shop"), "c")
+	if got := strings.TrimSpace(mustGit(t, filepath.Join(c, "c"), "log", "-1", "--format=%s")); got != "first" {
+		t.Fatalf("cloned %q", got)
+	}
+}

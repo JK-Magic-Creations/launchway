@@ -190,7 +190,12 @@ type Repository struct {
 }
 
 // Validate checks a repository before it is stored.
-func (r Repository) Validate() error {
+func (r Repository) Validate() error { return r.validate(false) }
+
+// ValidateWatched is Validate for a repository that is only watched, whose SSH address may be the short host:path form.
+func (r Repository) ValidateWatched() error { return r.validate(true) }
+
+func (r Repository) validate(watched bool) error {
 	if r.Connection == "" {
 		return fmt.Errorf("%w: repository: connection is required", ErrInvalid)
 	}
@@ -202,10 +207,8 @@ func (r Repository) Validate() error {
 	default:
 		return fmt.Errorf("%w: repository: unknown visibility %q", ErrInvalid, r.Visibility)
 	}
-	for _, a := range []string{r.Clone.HTTPS, r.Clone.SSH} {
-		if u, err := url.Parse(a); a != "" && (err != nil || u.User != nil && u.User.String() != "git" && u.Scheme != "ssh") {
-			return fmt.Errorf("%w: repository: a clone address must not carry credentials", ErrInvalid)
-		}
+	if err := r.Clone.validate(watched); err != nil {
+		return err
 	}
 	return nil
 }

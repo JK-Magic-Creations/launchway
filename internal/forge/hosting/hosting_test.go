@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
 	"github.com/jk-magic-creations/launchway/internal/forge/hosting"
+	"github.com/jk-magic-creations/launchway/internal/forge/mirror"
 	"github.com/jk-magic-creations/launchway/internal/forge/providers/launchway"
 	"github.com/jk-magic-creations/launchway/internal/forge/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
@@ -249,5 +250,64 @@ func TestPurgeEndsOnlyAStorageInTheTrash(t *testing.T) {
 	// A second purge finds no note of this Organization's and removes nothing: an ID that is nobody's here is not purged.
 	if _, err := h.Purge(ctx, r.ID); !errors.Is(err, forge.ErrNotFound) {
 		t.Fatalf("a second purge: %v", err)
+	}
+}
+
+// A repository can be made, read back, renamed (MoveRepository) and made by an import, whatever the SSH port is: the
+// SSH address is one URL, with the port left out when it is 22.
+func TestRepositoriesAreMadeWithEveryFormOfSSHAddress(t *testing.T) {
+	for _, c := range []struct {
+		name, prefix, want, wantMoved string
+	}{
+		{"port 22", forge.SSHClonePrefix("git.example.com", 22), "ssh://git@git.example.com/acme/demo.git", "ssh://git@git.example.com/acme/renamed.git"},
+		{"port 2222", forge.SSHClonePrefix("git.example.com", 2222), "ssh://git@git.example.com:2222/acme/demo.git", "ssh://git@git.example.com:2222/acme/renamed.git"},
+		{"ssh off", "", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, _ := open(t, launchway.Options{SSHPrefix: c.prefix})
+			ctx := context.Background()
+			repos := h.Provider.Repositories()
+			r, err := repos.Create(ctx, forge.NewRepository{Home: "acme", Name: "demo"})
+			if err != nil || r.Clone.SSH != c.want || r.Clone.HTTPS != "https://lw.example/git/acme/demo.git" {
+				t.Fatalf("%+v %v", r.Clone, err)
+			}
+			if got, err := repos.Get(ctx, "acme/demo"); err != nil || got.Clone.SSH != c.want {
+				t.Errorf("read back %+v %v", got.Clone, err)
+			}
+			// An import makes its repository through the same creator.
+			var creator mirror.Creator = repos
+			if m, err := creator.Create(ctx, forge.NewRepository{Home: "acme", Name: "imported"}); err != nil || m.Clone.SSH != strings.Replace(c.want, "demo", "imported", 1) {
+				t.Errorf("import: %+v %v", m.Clone, err)
+			}
+			moved, err := h.Provider.Rename(ctx, "acme/demo", "", "renamed")
+			if err != nil || moved.Clone.SSH != c.wantMoved {
+				t.Errorf("rename: %+v %v", moved.Clone, err)
+			}
+		})
+	}
+}
+
+// The store holds URLs for hosted repositories; the short form, and credentials, are refused, with the right message.
+func TestHostedStoreRefusesBadCloneAddresses(t *testing.T) {
+	h, _ := open(t, launchway.Options{})
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		clone forge.CloneAddresses
+		want  string
+	}{
+		"short form":  {forge.CloneAddresses{SSH: "git@git.example.com:acme/x.git"}, "is not a valid clone address"},
+		"credentials": {forge.CloneAddresses{SSH: "ssh://git:pw@git.example.com/acme/x.git"}, "must not carry credentials"},
+	} {
+		r := forge.Repository{Connection: h.Connection.ID, Name: "x", Path: "acme/x", Visibility: forge.Private, Clone: c.clone}
+		if _, err := h.Forge.CreateRepository(ctx, r); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: create %v", name, err)
+		}
+	}
+	r, err := h.Provider.Repositories().Create(ctx, forge.NewRepository{Home: "acme", Name: "ok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Forge.MoveRepository(ctx, r.ID, "acme", "ok2", "acme/ok2", forge.CloneAddresses{SSH: "git@git.example.com:acme/ok2.git"}); !errors.Is(err, forge.ErrInvalid) {
+		t.Errorf("move: %v", err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/githttp"
 	"github.com/jk-magic-creations/launchway/internal/forge/hosting"
+	"github.com/jk-magic-creations/launchway/internal/forge/providers/launchway"
 )
 
 // hostedPolicy: ada administers everything, vic reads and otto pushes to
@@ -33,7 +34,7 @@ func hostedPolicy(t *testing.T) *auth.Policy {
 // hostedEnv is a signed-in server with Git hosting on.
 func hostedEnv(t *testing.T, o envOpts) (*authEnv, *hosting.Hosting) {
 	t.Helper()
-	return hostedEnvWith(t, o, hosting.Options{}, githttp.Options{})
+	return hostedEnvWith(t, o, hosting.Options{Provider: launchway.Options{SSHPrefix: o.sshPrefix}}, githttp.Options{})
 }
 
 // hostedEnvWith is hostedEnv with limits.

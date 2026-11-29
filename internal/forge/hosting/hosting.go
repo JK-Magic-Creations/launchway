@@ -347,24 +347,17 @@ func (h *Hosting) sweepPulls(ctx context.Context) {
 	}
 }
 
-// sshCloneAddress is a repository's SSH clone address for an Organization, built from the parts of the server's prefix
-// ("git@host:" or "ssh://git@host:2222/") with the Organization's user name in place of the user. A prefix with no user part
-// gives no address: it is not one an Organization's user name can be put in.
+// sshCloneAddress is a repository's SSH clone address for an Organization, built from the server's prefix
+// ("ssh://git@host/" or "ssh://git@host:2222/") with the Organization's user name in place of the user. A prefix that is
+// not that gives no address.
 func sshCloneAddress(prefix, user, path string) string {
 	if prefix == "" || user == "" {
 		return ""
 	}
-	if strings.HasPrefix(prefix, "ssh://") {
-		u, err := url.Parse(prefix)
-		if err != nil || u.User == nil || u.User.Username() == "" || u.Host == "" {
-			return ""
-		}
-		u.User = url.User(user)
-		return strings.TrimSuffix(u.String(), "/") + "/" + path + ".git"
-	}
-	at := strings.Index(prefix, "@")
-	if at <= 0 || strings.ContainsAny(prefix[:at], "/:") || at == len(prefix)-1 {
+	u, err := url.Parse(prefix)
+	if err != nil || u.Scheme != "ssh" || u.User == nil || u.User.Username() == "" || u.Host == "" {
 		return ""
 	}
-	return user + prefix[at:] + path + ".git"
+	u.User = url.User(user)
+	return strings.TrimSuffix(u.String(), "/") + "/" + path + ".git"
 }

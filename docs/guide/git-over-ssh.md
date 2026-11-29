@@ -60,7 +60,7 @@ ssh-keygen -t ed25519 -C "laptop"
 
 The repository page shows the clone address with an **HTTPS / SSH** switch. The SSH choice appears only
 when SSH is on, so a button never offers an address that does not work. The addresses look like
-`ssh://git@git.example.com:2222/acme/shop.git`, or `git@git.example.com:acme/shop.git` when the port is 22.
+`ssh://git@git.example.com:2222/acme/shop.git`, or `ssh://git@git.example.com/acme/shop.git` when the port is 22 (the port is left out).
 The user name is always `git`; who you are comes from your key.
 
 ## Check the server's host key

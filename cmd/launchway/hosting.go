@@ -18,6 +18,7 @@ import (
 	depservice "github.com/jk-magic-creations/launchway/internal/depupdate/service"
 	"github.com/jk-magic-creations/launchway/internal/egress"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/forge"
 	forgeegress "github.com/jk-magic-creations/launchway/internal/forge/egress"
 	"github.com/jk-magic-creations/launchway/internal/forge/githttp"
 	"github.com/jk-magic-creations/launchway/internal/forge/hosting"
@@ -61,12 +62,7 @@ func startHosting(ctx context.Context, cfg *config.Config, eng *engine.Engine, l
 	}
 	sshPrefix := ""
 	if f.SSH.On() {
-		host := sshPublicHost(f)
-		if port := f.SSH.Port(); port == 22 {
-			sshPrefix = "git@" + host + ":"
-		} else {
-			sshPrefix = fmt.Sprintf("ssh://git@%s:%d/", host, port)
-		}
+		sshPrefix = forge.SSHClonePrefix(sshPublicHost(f), f.SSH.Port())
 	}
 	h, err := hosting.New(ctx, hosting.Options{
 		Engine: eng, Data: cfg.Data, Server: host + fmt.Sprintf("-%d", os.Getpid()), BaseURL: f.PublicURL, Log: log,

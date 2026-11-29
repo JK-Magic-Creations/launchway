@@ -105,6 +105,7 @@ type envOpts struct {
 	clk         *testClock
 	redirectURL string // default this server's own /auth/callback
 	trustProxy  bool
+	sshPrefix   string // the start of the SSH clone addresses hosting shows (forge.SSHClonePrefix); empty: SSH off
 	ping        time.Duration
 	drafts      *auth.DraftRules // who may start draft runs; default the built-in rule
 	// More projects, beside pay-api and web, and the libraries their
