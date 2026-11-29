@@ -348,12 +348,12 @@ func TestAnImportConnectionOfAnotherOrganizationNamesNoServerSecret(t *testing.T
 	g := newWallGit(t)
 	ctx := g.scoped("acme")
 	for _, ref := range []forge.SecretRef{{Env: "PATH"}, {File: "/etc/hostname"}, forge.Sealed("someone-elses-token")} {
-		if _, err := g.h.Mirrors.AddConnection(ctx, "src", forge.KindGitea, "https://git.example.com", ref, "ada"); !errors.Is(err, forge.ErrInvalid) || !strings.Contains(err.Error(), "server itself") {
+		if _, err := g.h.Mirrors.AddConnection(ctx, "src", forge.KindPlain, "https://git.example.com", ref, "ada"); !errors.Is(err, forge.ErrInvalid) || !strings.Contains(err.Error(), "server itself") {
 			t.Errorf("a connection naming %v: %v", ref, err)
 		}
 	}
 	// One that is already stored (made before this check, or by another path) is refused when it is used.
-	if err := g.eng.ForgeRows().CreateConnection(g.scope["acme"], store.ConnectionRow{ID: "con_src", Name: "old", Kind: "gitea", BaseURL: "https://git.example.com", CredEnv: "PATH", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
+	if err := g.eng.ForgeRows().CreateConnection(g.scope["acme"], store.ConnectionRow{ID: "con_src", Name: "old", Kind: "plain", BaseURL: "https://git.example.com", CredEnv: "PATH", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.h.Mirrors.Import(ctx, mirror.ImportRequest{SourceRequest: mirror.SourceRequest{Connection: "old"}}, "ada"); !errors.Is(err, forge.ErrInvalid) || !strings.Contains(err.Error(), "server itself") {
