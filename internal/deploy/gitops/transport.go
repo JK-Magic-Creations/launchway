@@ -17,26 +17,33 @@ var ErrTransport = errors.New("the Git server could not be reached")
 
 var (
 	// A 4xx status is the server's answer to this request, not a fault of the
-	// connection: git prints it as "returned error: 403" (HTTP transport) or
-	// "RPC failed; HTTP 403" (push and fetch bodies).
-	clientStatus = regexp.MustCompile(`(returned error: |http )4\d\d`)
-	serverStatus = regexp.MustCompile(`(returned error: |http )5\d\d`)
+	// connection: git prints it as "returned error: 403" (HTTP transport),
+	// "RPC failed; HTTP 403" (push and fetch bodies) or, older, "RPC failed;
+	// result=22, HTTP code = 403".
+	clientStatus = regexp.MustCompile(`(returned error: |http(?: code =)? )4\d\d`)
+	serverStatus = regexp.MustCompile(`(returned error: |http(?: code =)? )5\d\d`)
 )
 
+// Every 4xx is final, a 404 included. A proxy that answers 404 while the Git
+// host restarts looks the same as a repository that is not there, and
+// waiting for a mistyped address is worse than giving up on a restart that
+// does not look like one. A bare "not found" is not matched (it also ends
+// "command not found" and the like): only git's own "repository not found".
+//
 // answered are signs that the server read the request and decided about it.
 // They win over any transport sign in the same output (git often ends a
 // refused push with "the remote end hung up unexpectedly").
 var answered = []string{
 	"[rejected]", "[remote rejected]", "authentication failed", "permission denied",
 	"could not read username", "could not read password", "access denied",
-	"repository not found", "not found", "(fetch first)", "(non-fast-forward)",
+	"repository not found", "(fetch first)", "(non-fast-forward)",
 }
 
 // transportSigns are the stable forms git and libcurl print when the
 // connection, not the request, failed. They are matched in lower case.
 var transportSigns = []string{
 	"could not resolve host", "temporary failure in name resolution", "name or service not known",
-	"could not connect to server", "connection refused", "connection reset", "connection timed out",
+	"could not connect to server", "couldn't connect", "couldn't resolve", "connection refused", "connection reset", "connection timed out",
 	"operation timed out", "timed out", "network is unreachable", "no route to host",
 	"empty reply from server", "end of response with", "transfer closed with",
 	"recv failure", "send failure", "ssl_error_syscall", "tls connection was non-properly terminated",

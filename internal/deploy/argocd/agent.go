@@ -53,6 +53,13 @@ type Agent struct {
 	// commit is not noticed (default 10s; it doubles up to three minutes). See refresh.go.
 	RefreshEvery time.Duration
 	refresh      refresher
+	// GitRetries is how many failures in a row to reach the Git server one
+	// action may have before it stops being tried again and fails; default
+	// 30 (about 13 minutes with the runner's growing pauses). Without it, a
+	// server that answers 5xx every time would be retried until the step's
+	// deadline.
+	GitRetries int
+	gitFails   sync.Map // action key -> consecutive transport failures
 
 	// KeepStaleOperations stops the runner from ending a sync operation that
 	// was started with source revisions the application no longer points at
@@ -223,19 +230,7 @@ func (a *Agent) check(project string, d *engine.DeployJob) (Target, error) {
 // Argo CD to sync if it must.
 func (a *Agent) Apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	facts, err := a.apply(ctx, job, log)
-	return facts, gitUnavailable(err)
-}
-
-// gitUnavailable makes a failure to reach the Git server (it may be
-// restarting, because the deploy is of the Git host itself) an
-// ErrUnavailable, so the runner waits and tries the action again. Doing an
-// action again is safe: a commit already made is found by its trailer. Any
-// other error is returned as it is.
-func gitUnavailable(err error) error {
-	if err != nil && errors.Is(err, gitops.ErrTransport) && !errors.Is(err, ErrUnavailable) {
-		return fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
-	return err
+	return facts, a.gitUnavailable(job, err)
 }
 
 func (a *Agent) apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
@@ -345,7 +340,7 @@ func fileEdit(d *engine.DeployJob, c engine.DeployChange, log func(string, ...an
 // (d.Reverts): they are reverted together, newest first, or not at all.
 func (a *Agent) Revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	facts, err := a.revert(ctx, job, log)
-	return facts, gitUnavailable(err)
+	return facts, a.gitUnavailable(job, err)
 }
 
 func (a *Agent) revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
@@ -385,6 +380,10 @@ func (a *Agent) revert(ctx context.Context, job *engine.Job, log func(string, ..
 		unlock()
 		log("Deployment %s made no commit on %s, so there is nothing to revert", d.Deployment, d.Branch)
 		return facts, nil
+	}
+	if err := a.checkRevertable(ctx, repo, job, commit); err != nil {
+		unlock()
+		return facts, err
 	}
 	res, err := repo.Revert(ctx, d.Deployment, commit, d.Message)
 	unlock()
@@ -746,6 +745,10 @@ func (a *Agent) revertSeries(ctx context.Context, job *engine.Job, log func(stri
 			log("Deployment %s (%s) made no commit on %s, so there is nothing to revert for it", rv.Deployment, rv.Version, d.Branch)
 			continue
 		}
+		if err := a.checkRevertable(ctx, repo, job, commit); err != nil {
+			unlock()
+			return nil, err
+		}
 		items = append(items, gitops.RevertItem{Deployment: rv.Deployment, Commit: commit, Message: rv.Message})
 	}
 	facts := &engine.DeployFacts{Repo: d.Repo, Branch: d.Branch}
@@ -882,6 +885,10 @@ func (a *Agent) revertPin(ctx context.Context, job *engine.Job, valueFiles []str
 	}
 	files, err := repo.CommitFiles(ctx, pinCommit)
 	if err != nil {
+		unlock()
+		return "", err
+	}
+	if err := a.checkRevertable(ctx, repo, job, pinCommit); err != nil {
 		unlock()
 		return "", err
 	}

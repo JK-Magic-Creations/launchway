@@ -321,3 +321,42 @@ func TestRevertDoesNotRetryWhatWaitingCannotFix(t *testing.T) {
 		}
 	})
 }
+
+// A Git server that never answers is not waited for until the step's
+// deadline: after GitRetries failures in a row the action fails.
+func TestGitRetriesAreBounded(t *testing.T) {
+	bare, _ := bareRepo(t)
+	a, f := flakyAgent(t, bare)
+	a.GitRetries = 3
+	f.set(func(f *flakyGit) { f.failPushes = 1000 })
+	do := func() error {
+		_, err := a.Apply(context.Background(), applyJob("dep_1", "2"), func(string, ...any) {})
+		return err
+	}
+	for i := 1; i <= 2; i++ {
+		if err := do(); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("failure %d: %v, want a retryable one", i, err)
+		}
+	}
+	err := do()
+	if err == nil || errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "giving up") {
+		t.Fatalf("failure 3: %v, want a final one", err)
+	}
+	// The count starts again after that, and also after any other outcome.
+	if err := do(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("after giving up: %v", err)
+	}
+	rc := a.Config.Repos["gitops"]
+	rc.Paths = []PathRule{{Projects: []string{"shop"}, Files: []string{"none.yaml"}}}
+	a.Config.Repos["gitops"] = rc
+	if err := do(); err == nil || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a refusal: %v", err)
+	}
+	rc.Paths = []PathRule{{Projects: []string{"shop"}, Files: []string{"**"}}}
+	a.Config.Repos["gitops"] = rc
+	for i := 1; i <= 2; i++ {
+		if err := do(); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("failure %d after the refusal: %v, want a retryable one", i, err)
+		}
+	}
+}

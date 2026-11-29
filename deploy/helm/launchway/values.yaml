@@ -1242,6 +1242,10 @@ delivery:
     # environments: [shop-prod] on a rule limits it to deploy steps for those environments (names or
     # patterns); a step for another environment, or one that names none, is refused. Without it
     # the rule holds for any environment.
+    # Rules are alternatives: one rule without environments that matches the same application (or the
+    # same files, in repos) opens it to every environment again. * and *-prod style patterns are broad.
+    # The environment is named by the pipeline, so pair this with a server policy (a refs rule scoped
+    # to the environment) the pipeline cannot change. See the runner configuration reference.
     #   - { projects: [shop], names: [shop] }
     applications: []
     # -- Namespaces whose Argo Rollouts rollouts deploy steps may watch.

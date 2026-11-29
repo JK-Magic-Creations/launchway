@@ -34,6 +34,13 @@ func TestTransientOutput(t *testing.T) {
 		{"timeout, operation", "fatal: unable to access '" + u + "': Operation timed out after 30000 milliseconds with 0 bytes received", true},
 		{"early eof", "error: 1234 bytes of body are still expected\nfetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF\nfatal: fetch-pack: invalid index-pack output", true},
 
+		{"older git, 403", "error: RPC failed; result=22, HTTP code = 403\nfatal: the remote end hung up unexpectedly", false},
+		{"older git, 502", "error: RPC failed; result=22, HTTP code = 502\nfatal: the remote end hung up unexpectedly", true},
+		{"older libcurl, cannot connect", "fatal: unable to access '" + u + "': couldn't connect to server", true},
+		{"older libcurl, cannot resolve", "fatal: unable to access '" + u + "': Couldn't resolve host 'git.example'", true},
+		{"proxy 404 (final: indistinguishable from a wrong address)", "fatal: unable to access '" + u + "': The requested URL returned error: 404", false},
+		{"repository not found", "fatal: repository '" + u + "' not found", false},
+		{"a message that only says not found, with a transport fault", "error: RPC failed; curl 56 recv failure\nhint: pager not found\nfatal: the remote end hung up unexpectedly", true},
 		{"403", "remote: forbidden\nfatal: unable to access '" + u + "': The requested URL returned error: 403", false},
 		{"401", "fatal: unable to access '" + u + "': The requested URL returned error: 401", false},
 		{"push, 403 with the objects", "error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403\nfatal: the remote end hung up unexpectedly", false},

@@ -579,6 +579,35 @@ deploy:
         - { projects: [shop], files: ["shop-prod/**"], environments: [shop-prod] }
 ```
 
+Things to know before relying on this:
+
+- Rules are alternatives. A step is allowed when any one rule allows it. A single rule without
+  `environments` that matches the same files or application (for example `files: ["**"]`)
+  opens them to every environment again. Give every rule that can match a production file or
+  application an `environments` list.
+- Patterns are broad. `*` matches every environment, and `*-prod` matches every environment
+  whose name ends so. Write the names out where you can. A step that names no environment never
+  matches a rule that lists some, whatever the pattern.
+- Reverting is held to the same rule. Before a revert, rollback or pin restore the runner reads
+  the files the commit it undoes changed, and refuses when the step's project may not change
+  one of them for the step's environment.
+- The environment is named by the pipeline. A step says which environment it deploys to, and
+  whoever can change the pipeline file on a branch chooses it. This binding stops a step for
+  one environment from writing another's files; it does not stop a step from naming the
+  production environment. Pair it with rules the pipeline cannot change: the server's
+  environment `projects` and `protected` setting, this runner's `accept.environments`, and a
+  [policy](policy-rules.md) scoped to the production environment with a `refs` rule (for
+  example `branches: [main]`), which lives in the server's configuration and not in the pipeline
+  file.
+- Watching a deployment, rollout commands and looking into a delivery do not carry the
+  environment yet, so they match the `applications` rules by project and name only. Keep the
+  cluster rights of the runner that serves production read-only until they do.
+- A Git server that cannot be reached is waited for: fetch, push and clone failures that show a
+  transport fault (a 5xx answer, a refused or reset connection, an unresolved name, a cut
+  connection) are tried again with growing pauses, 2 seconds up to 30. An answer from the server,
+  such as a refused credential or any 4xx status, fails at once. After 30 failures in a row for
+  one action (about 13 minutes) the action fails; the step's own timeout also ends it.
+
 ## Health sources
 
 On a launch runner, `health_sources` says where the monitoring systems are, for
