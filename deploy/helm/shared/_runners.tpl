@@ -62,6 +62,8 @@ server configuration, plus the server URL and the data directory. */}}
 {{- /* Labels and the runner's own limits (schemas 20 and 21): only when set. */ -}}
 {{- with .r.labels }}{{ $_ := set $runner "labels" . }}{{ end -}}
 {{- with .r.accept }}{{ $_ := set $runner "accept" . }}{{ end -}}
+{{- /* Only when set: tools the Station places in each step's container (docs/reference/runner-config.md). */ -}}
+{{- with .r.tools }}{{ $_ := set $runner "tools" . }}{{ end -}}
 {{- toYaml $runner -}}
 {{- end -}}
 

@@ -23,6 +23,8 @@ type Container struct {
 	// engine's own default. Steps of a pipeline never set it; a test that must reach a fake
 	// registry on the host's loopback address does.
 	Network string
+	// Tools, if set, are placed in each step's container (see tools.go).
+	Tools *Tools
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -40,6 +42,9 @@ func DetectContainer() (*Container, error) {
 	return nil, errors.New("neither podman nor docker was found")
 }
 
+// Check is what the Station does when it starts: its tools, if it has any, must be there and pass their own check.
+func (c *Container) Check(ctx context.Context) error { return c.Tools.Check(ctx) }
+
 func (c *Container) Name() string { return "container (" + filepath.Base(c.Bin) + ")" }
 
 // WorkspacePath is /workspace, where the workspace is mounted.
@@ -52,6 +57,14 @@ func (c *Container) Run(ctx context.Context, s Spec, out Sink) (int, error) {
 	}
 	if _, err := writeScript(s); err != nil {
 		return -1, err
+	}
+	if c.Tools != nil {
+		// A directory of the step's own, mounted read-only over /launchway/bin: the step can run the tools
+		// and cannot change them, whoever it runs as in its container.
+		if err := c.Tools.placeInDir(filepath.Join(s.MetaDir, "bin")); err != nil {
+			return -1, err
+		}
+		s.Env = c.Tools.set(s.Env)
 	}
 	s.Name = containerName(s.Name)
 	s = s.withParallelism()
@@ -82,6 +95,9 @@ func (c *Container) Run(ctx context.Context, s Spec, out Sink) (int, error) {
 		"-v", s.MetaDir + ":/launchway",
 		"-w", "/workspace",
 		"--entrypoint", "/bin/sh",
+	}
+	if c.Tools != nil {
+		args = append(args, "-v", filepath.Join(s.MetaDir, "bin")+":"+ToolsMount+":ro")
 	}
 	args = append(args, sandbox.args...)
 	args = append(args, podArgs...)

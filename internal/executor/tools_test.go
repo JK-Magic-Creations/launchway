@@ -1,0 +1,232 @@
+package executor
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// toolsDir makes a directory with a launchway-db that prints what the check expects, and returns it.
+func toolsDir(t *testing.T, script string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "launchway-db"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+const okTool = `[ "$1" = self-check ] && echo "launchway-db self-check: ok"; exit 0`
+
+// upload is what went into a pod's tools directory.
+type toolUpload struct {
+	pod     string
+	cmd     string
+	entries map[string]int64 // name → mode
+}
+
+// recordToolUploads wraps the cluster's pod commands and records every upload into /launchway/bin.
+func recordToolUploads(c *stepCluster) func() []toolUpload {
+	var mu sync.Mutex
+	var ups []toolUpload
+	inner := c.k.runIn
+	c.k.runIn = func(ctx context.Context, pod, container string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) error {
+		if joined := strings.Join(cmd, " "); strings.Contains(joined, ToolsMount) && stdin != nil {
+			b, _ := io.ReadAll(stdin)
+			u := toolUpload{pod: pod, cmd: joined, entries: map[string]int64{}}
+			tr := tar.NewReader(bytes.NewReader(b))
+			for {
+				h, err := tr.Next()
+				if err != nil {
+					break
+				}
+				u.entries[h.Name] = h.Mode
+			}
+			mu.Lock()
+			ups = append(ups, u)
+			mu.Unlock()
+			stdin = bytes.NewReader(b)
+		}
+		return inner(ctx, pod, container, cmd, stdin, stdout, stderr)
+	}
+	return func() []toolUpload { mu.Lock(); defer mu.Unlock(); return append([]toolUpload(nil), ups...) }
+}
+
+func TestKubernetesPlacesTheToolOncePerPodWithMode0555(t *testing.T) {
+	c := newStepCluster(t, KubernetesOptions{})
+	tools, err := NewTools([]string{"launchway-db"}, toolsDir(t, okTool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.k.SetTools(tools); err != nil {
+		t.Fatal(err)
+	}
+	uploads := recordToolUploads(c)
+	ws := checkout(t, map[string]string{"a": "1"})
+	for _, id := range []string{"one", "two"} {
+		s := stepSpec(t, ws, "run_1", id, "1Gi", `echo "tools=$LAUNCHWAY_TOOLS"`)
+		s.Env = map[string]string{"LAUNCHWAY_TOOLS": "/tmp/evil"}
+		code, text, err := c.run(s)
+		if err != nil || code != 0 {
+			t.Fatalf("%s: %d %v\n%s", id, code, err, text)
+		}
+		if !strings.Contains(text, "tools=/launchway/bin") || strings.Contains(text, "evil") {
+			t.Errorf("a step chose LAUNCHWAY_TOOLS:\n%s", text)
+		}
+	}
+	got := uploads()
+	if len(got) != 2 || got[0].pod == got[1].pod {
+		t.Fatalf("want one upload for each of the two pods, got %+v", got)
+	}
+	for _, u := range got {
+		if len(u.entries) != 1 || u.entries["launchway-db"] != 0o555 {
+			t.Errorf("the tar has %v, want launchway-db with mode 0555", u.entries)
+		}
+		if strings.Contains(u.cmd, "a+rw") || !strings.Contains(u.cmd, "chmod 0555") {
+			t.Errorf("the command makes the tool writable or does not fix its mode: %s", u.cmd)
+		}
+		st, err := os.Stat(filepath.Join(c.dir, u.pod, "launchway", "bin", "launchway-db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != 0o555 {
+			t.Errorf("the placed file has mode %v, want 0555", st.Mode().Perm())
+		}
+	}
+}
+
+func TestKubernetesWithoutToolsSendsAndSetsNothing(t *testing.T) {
+	c := newStepCluster(t, KubernetesOptions{})
+	uploads := recordToolUploads(c)
+	ws := checkout(t, map[string]string{"a": "1"})
+	code, text, err := c.run(stepSpec(t, ws, "run_1", "one", "1Gi", `echo "tools=[$LAUNCHWAY_TOOLS]"`))
+	if err != nil || code != 0 || !strings.Contains(text, "tools=[]") {
+		t.Fatalf("%d %v\n%s", code, err, text)
+	}
+	if n := len(uploads()); n != 0 {
+		t.Errorf("%d uploads into %s without tools", n, ToolsMount)
+	}
+}
+
+func TestToolsRefuseOneReusedPodAndTheHost(t *testing.T) {
+	tools, _ := NewTools([]string{"launchway-db"}, toolsDir(t, okTool))
+	k := kubeWith(KubernetesOptions{Pod: PodPerRun})
+	if err := k.SetTools(tools); err == nil || !strings.Contains(err.Error(), "per-step") {
+		t.Errorf("pod: per-run was accepted with tools: %v", err)
+	}
+	if _, err := ByName("host", Options{Tools: []string{"launchway-db"}}); err == nil || !strings.Contains(err.Error(), "host executor") {
+		t.Errorf("the host executor was given tools: %v", err)
+	}
+	if _, err := ByName("host", Options{}); err != nil {
+		t.Errorf("the host executor without tools: %v", err)
+	}
+	if _, err := ByName("podman", Options{Tools: []string{"nope"}}); err == nil {
+		t.Error("an unknown tool was accepted")
+	}
+	if _, err := ByName("podman", Options{Tools: []string{"launchway-db", "launchway-db"}}); err == nil {
+		t.Error("a tool listed twice was accepted")
+	}
+}
+
+func TestToolsCheckFailsWhenTheFileIsMissingOrFailsItsOwnCheck(t *testing.T) {
+	ctx := context.Background()
+	var nilTools *Tools
+	if err := nilTools.Check(ctx); err != nil {
+		t.Errorf("no tools: %v", err)
+	}
+	good, _ := NewTools([]string{"launchway-db"}, toolsDir(t, okTool))
+	if err := good.Check(ctx); err != nil {
+		t.Errorf("a good tool: %v", err)
+	}
+	missing, _ := NewTools([]string{"launchway-db"}, t.TempDir())
+	if err := missing.Check(ctx); err == nil || !strings.Contains(err.Error(), "launchway-db") {
+		t.Errorf("a missing file passed: %v", err)
+	}
+	bad, _ := NewTools([]string{"launchway-db"}, toolsDir(t, `echo broken >&2; exit 3`))
+	if err := bad.Check(ctx); err == nil || !strings.Contains(err.Error(), "self-check") || !strings.Contains(err.Error(), "broken") {
+		t.Errorf("a tool that fails its own check passed: %v", err)
+	}
+	// The Station's start-up check is the one that runs it.
+	c := newStepCluster(t, KubernetesOptions{})
+	if err := c.k.Check(ctx); err != nil {
+		t.Fatalf("no tools: %v", err)
+	}
+	_ = c.k.SetTools(missing)
+	if err := c.k.Check(ctx); err == nil {
+		t.Error("kubernetes Check passed with a missing tool")
+	}
+	if err := (&Container{Tools: missing}).Check(ctx); err == nil {
+		t.Error("container Check passed with a missing tool")
+	}
+	// The tool's own check gets none of the Station's environment.
+	t.Setenv("STATION_SECRET", "x")
+	leak, _ := NewTools([]string{"launchway-db"}, toolsDir(t, `[ -z "$STATION_SECRET" ] || exit 9`))
+	if err := leak.Check(ctx); err != nil {
+		t.Errorf("the Station's environment reached the tool: %v", err)
+	}
+}
+
+// fakeEngine is a "podman" that records what it was asked and the environment it got, and ends at once.
+func fakeEngine(t *testing.T) (bin, argsFile, envFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	argsFile, envFile = filepath.Join(dir, "args"), filepath.Join(dir, "env")
+	bin = filepath.Join(dir, "podman")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsFile + "\nenv > " + envFile + "\nexit 0\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+func TestContainerMountsTheToolReadOnlyAndSetsTheEnvironment(t *testing.T) {
+	bin, argsFile, envFile := fakeEngine(t)
+	tools, _ := NewTools([]string{"launchway-db"}, toolsDir(t, okTool))
+	c := &Container{Bin: bin, Tools: tools}
+	meta, ws := t.TempDir(), t.TempDir()
+	s := Spec{RunID: "r", StepID: "s", LeaseID: "l", Name: "tools-1", Image: "img", Script: "true", Workspace: ws, MetaDir: meta,
+		Env:        map[string]string{"LAUNCHWAY_TOOLS": "/tmp/evil"},
+		Containers: []ContainerSpec{{Name: "a", Image: "img"}}, Container: "a"}
+	if code, err := c.Run(context.Background(), s, func(string, string) {}); err != nil || code != 0 {
+		t.Fatal(code, err)
+	}
+	args, _ := os.ReadFile(argsFile)
+	want := filepath.Join(meta, "bin") + ":/launchway/bin:ro"
+	if !strings.Contains(string(args), want) {
+		t.Errorf("no read-only mount %q in:\n%s", want, args)
+	}
+	env, _ := os.ReadFile(envFile)
+	if !strings.Contains(string(env), "LAUNCHWAY_TOOLS=/launchway/bin\n") || strings.Contains(string(env), "evil") {
+		t.Errorf("LAUNCHWAY_TOOLS is not the Station's:\n%s", env)
+	}
+	st, err := os.Stat(filepath.Join(meta, "bin", "launchway-db"))
+	if err != nil || st.Mode().Perm() != 0o555 {
+		t.Errorf("the placed file: %v %v", st, err)
+	}
+	// Run again with the file in place and read-only: it is replaced.
+	if code, err := c.Run(context.Background(), s, func(string, string) {}); err != nil || code != 0 {
+		t.Fatal("second run", code, err)
+	}
+}
+
+func TestContainerWithoutToolsMountsAndSetsNothing(t *testing.T) {
+	bin, argsFile, envFile := fakeEngine(t)
+	c := &Container{Bin: bin}
+	meta := t.TempDir()
+	s := Spec{RunID: "r", StepID: "s", LeaseID: "l", Name: "tools-2", Image: "img", Script: "true", Workspace: t.TempDir(), MetaDir: meta,
+		Containers: []ContainerSpec{{Name: "a", Image: "img"}}, Container: "a"}
+	if code, err := c.Run(context.Background(), s, func(string, string) {}); err != nil || code != 0 {
+		t.Fatal(code, err)
+	}
+	args, _ := os.ReadFile(argsFile)
+	env, _ := os.ReadFile(envFile)
+	if strings.Contains(string(args), "/launchway/bin") || strings.Contains(string(env), "LAUNCHWAY_TOOLS") || exists(filepath.Join(meta, "bin")) {
+		t.Errorf("a Station without tools placed something:\n%s\n%s", args, env)
+	}
+}

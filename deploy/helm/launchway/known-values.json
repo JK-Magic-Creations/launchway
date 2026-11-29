@@ -472,6 +472,7 @@
     },
     "terminationGracePeriodSeconds": true,
     "tolerations": true,
+    "tools": true,
     "topologySpreadConstraints": true,
     "warm": {
       "images": true,

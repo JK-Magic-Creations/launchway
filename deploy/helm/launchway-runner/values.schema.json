@@ -751,6 +751,11 @@
             "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
           }
         },
+        "tools": {
+          "type": ["array", "null"],
+          "items": { "type": "string", "enum": ["launchway-db"] },
+          "uniqueItems": true
+        },
         "accept": {
           "type": [
             "object",

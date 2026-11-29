@@ -113,6 +113,7 @@ reports:
 | `allow_unsandboxed_steps` | boolean | `false` | Whether the host executor may run [custom steps](step-manifest.md), although it runs them as plain processes and cannot enforce their sandbox (no network, a read-only workspace). Off, a runner with the host executor refuses them and says why; only for a machine that runs code its owner trusts. The container and Kubernetes executors always sandbox them |
 | `ai` | boolean | `false` | Whether this runner may call the AI models the server lists, for `ai` steps (and, on a launch runner, to explain verifications). Keys come from the runner's own secret stores and never enter a step's container. See [AI models](../guide/ai.md) |
 | `executor` | text | `auto` | Where steps run: `auto` (Podman or Docker if found, else the host), `container` (Podman or Docker), `podman`, `docker`, `host` (directly on the machine: only for trusted pipelines) or `kubernetes` (one pod for each step) |
+| `tools` | list of names | none | Programs of Launchway's own that this Station puts into each step container it runs. Only `launchway-db` (the database change helper) exists. Unset, the Station changes nothing and sends nothing. See [Tools](#tools) |
 | `spool.max_mib` | whole number | `256` | While the server cannot be reached (no answer, or `503`), the runner keeps executing the step and keeps its log lines and its result on its own disk, under `<data>/spool`, and delivers them in order when the server answers. This is how many MiB of log lines it keeps per step; when it is full the oldest lines are dropped and one line in the log says how many. The result is never dropped. Nothing is written to disk until the first failure |
 | `spool.max_age` | duration | `15m` | How old a kept log line may be before it is dropped, with the same marker. A runner that restarts during an outage delivers what it finds. The step's log shows a line such as "The server could not be reached from 14:02:10 to 14:03:40; nothing was lost." |
 | `warm.images` | `true` or `false` | `false` | Keeps the images that waiting steps need, and the ones this runner's pool uses most, on the runner's machine, so that a step does not wait for a pull. The runner asks the server for the list every `warm.interval`. Only images its `accept:` section allows are kept. See [Fast start](/guide/fast-start) |
@@ -354,6 +355,46 @@ depends on them must be run again, or hand them on as [artifacts](../guide/artif
 costs a few seconds to start a pod and some re-work, and in return a failed Flight never holds quota.
 An operator who prefers a resume to find the old pod may set `keep_failed` to a short period such
 as `10m`; the pod then holds quota for that long, and `max_pod_age` is still the upper bound.
+
+## Tools {#tools}
+
+`tools: [launchway-db]` makes the Station place the helper in the container of every step it runs, at
+`/launchway/bin/launchway-db`, mode `0555`, and set `LAUNCHWAY_TOOLS=/launchway/bin` for the step. A
+step cannot set `LAUNCHWAY_TOOLS` itself; the Station's value is applied after the step's. The files come
+from `/usr/libexec/launchway` in the Launchway image, so the Station must run from it.
+
+| Executor | How the tool gets there |
+|---|---|
+| `kubernetes` | One upload for each step pod, through the same path as the step's script, into the pod's in-memory `/launchway` volume. Needs `kubernetes.pod: per-step`, the default; `per-run` is refused |
+| `podman`, `docker` | Written to the step's own directory on the Station's machine and mounted read-only at `/launchway/bin`, so the step cannot change it, whatever user it runs as |
+| `host` | Refused when the Station starts: there is no container to put it in |
+
+When the Station starts it checks that every tool is there and runs the tool's own `self-check`; a
+Station that cannot place its tools does not start. A Station with no `tools` does none of this.
+
+Use a Station of its own for steps that need the helper (a pool that serves one database), not a general
+one.
+
+### What a step's process tree does when the step ends
+
+A tool may start a program of its own (the helper starts the migration engine). What happens to it
+when the step ends, is cancelled or times out depends on the executor:
+
+- **Kubernetes** with `pod: per-step`: the step has a pod of its own, and the Station deletes the pod
+  when the step ends, which ends every process in it. This is why `tools` refuses `pod: per-run`:
+  there the run's pod outlives the step, and only the step's own shell is signalled.
+- **Podman and Docker**: the step is a container of its own with its own process namespace and an init
+  process. When the step ends or is cancelled the Station stops the container (`stop`, then `rm -f`
+  after a grace period), which ends every process in it. A step container that joins a service pod
+  does not share the pod's process namespace unless the engine is set up to.
+- **Host**: not available with tools.
+
+### Keep the secret out of the other commands of the step
+
+A secret store's value reaches the step as an environment variable of the whole step. Every command in
+the step's `run` can read it, not only the helper. So a step that migrates a database should have the
+helper as its whole `run`: one command, no other program before or after it. Anything else in the same
+`run` (a shell loop, a second tool, a script that is checked out with the code) sees the credential.
 
 ## Secrets
 
