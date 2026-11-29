@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,14 @@ func TestAWriteDuringAContractionWaitsAndIsNotLost(t *testing.T) {
 	t.Run("a table of the group still to come", func(t *testing.T) { writeDuringContraction(t, "work_labels") })
 }
 
+// insertSQL is the insert a writer makes into one of the two tables the test uses.
+func insertSQL(table string) string {
+	if table == "work_labels" {
+		return `INSERT INTO work_labels(base_id, item_id, label) VALUES('bs_default',$1,'x')`
+	}
+	return `INSERT INTO work_scopes(base_id, scope_kind, scope_id, prefix, next_number, settings, created_at) VALUES('bs_default','project',$1,$1,1,'{}',1)`
+}
+
 func writeDuringContraction(t *testing.T, table string) {
 	addr := testdb.New(t)
 	e, err := engine.Open(engine.Options{Database: addr})
@@ -39,11 +48,7 @@ func writeDuringContraction(t *testing.T, table string) {
 	insert := func(db interface {
 		Exec(string, ...any) (sql.Result, error)
 	}, id string) error {
-		if table == "work_labels" {
-			_, err := db.Exec(`INSERT INTO work_labels(base_id, item_id, label) VALUES('bs_default',$1,'x')`, id)
-			return err
-		}
-		_, err := db.Exec(`INSERT INTO work_scopes(base_id, scope_kind, scope_id, prefix, next_number, settings, created_at) VALUES('bs_default','project',$1,$1,1,'{}',1)`, id)
+		_, err := db.Exec(insertSQL(table), id)
 		return err
 	}
 	col := map[string]string{"work_scopes": "scope_id", "work_labels": "item_id"}[table]
@@ -63,13 +68,26 @@ func writeDuringContraction(t *testing.T, table string) {
 		t.Fatal("the contraction never reached its hold")
 	}
 
+	// The writer has a connection of its own, so that what it waits for can be told from any other session of the server.
+	writer, err := other.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	var pid int
+	if err := writer.QueryRowContext(context.Background(), `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
 	wrote := make(chan error, 1)
-	go func() { wrote <- insert(other, "during") }()
+	go func() {
+		_, err := writer.ExecContext(context.Background(), insertSQL(table), "during")
+		wrote <- err
+	}()
 	// The insert must be waiting for a lock, not done.
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		var waiting int
-		if err := other.QueryRow(`SELECT COUNT(*) FROM pg_locks WHERE NOT granted`).Scan(&waiting); err != nil {
+		if err := other.QueryRow(`SELECT COUNT(*) FROM pg_locks WHERE NOT granted AND pid = $1`, pid).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting > 0 {
@@ -148,5 +166,70 @@ func TestContractionPutsRowSecurityBackInTheSameTransactionButOnlyWhereItWasOn(t
 				}
 			}
 		})
+	}
+}
+
+// A long-running transaction that holds a lock on a table of the group cannot stall the contraction for good: each try waits a
+// bounded time, a few tries are made, and the error says what to do. Nothing is changed when it gives up, and the contraction goes
+// through once the transaction ends.
+func TestAContractionGivesUpWithAClearErrorWhenALongTransactionHoldsALock(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("row locks are PostgreSQL's: set " + testdb.EnvVar)
+	}
+	addr := testdb.New(t)
+	e, err := engine.Open(engine.Options{Database: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	env := e.StoreEnv()
+	other, err := sql.Open("pgx", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	blocker, err := other.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback()
+	if _, err := blocker.Exec(`INSERT INTO work_scopes(base_id, scope_kind, scope_id, prefix, next_number, settings, created_at) VALUES('bs_default','project','held','H',1,'{}',1)`); err != nil {
+		t.Fatal(err)
+	}
+
+	tries := 0
+	store.LowerContractLocks(t, 150*time.Millisecond, 3, func(n int) { tries = n })
+	err = env.ContractWorkKeys(context.Background(), 93)
+	if err == nil || !strings.Contains(err.Error(), "end that transaction") || tries != 3 {
+		t.Fatalf("after %d tries: %v", tries, err)
+	}
+	if ok, _ := env.WorkKeysAreComposite(); ok {
+		t.Error("the contraction that gave up was recorded")
+	}
+
+	// The transaction ends between two tries: the second goes through.
+	store.LowerContractLocks(t, 150*time.Millisecond, 3, func(n int) {
+		if n == 2 {
+			_ = blocker.Rollback()
+		}
+	})
+	if err := env.ContractWorkKeys(context.Background(), 93); err != nil {
+		t.Fatalf("the contraction after the transaction ended: %v", err)
+	}
+	if ok, _ := env.WorkKeysAreComposite(); !ok {
+		t.Error("the contraction was not recorded")
+	}
+}
+
+// The error of the column check names the table list of its own group.
+func TestTheColumnCheckNamesTheGroupsOwnList(t *testing.T) {
+	e, err := engine.Open(engine.Options{Database: testdb.New(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	err = store.CheckColumnsOfAShortenedWorkList(e.StoreEnv())
+	if err == nil || !strings.Contains(err.Error(), "add them to contractWorkTables") {
+		t.Fatalf("%v", err)
 	}
 }

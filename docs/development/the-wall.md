@@ -110,6 +110,16 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
    raises the lowest schema a build may run against to 93 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables, the Runner identity tables, the Runners' roster and the cache tables, and the first part of the work tracking tables, are rebuilt in the same step, the last by `store.ContractWorkKeys`).
+   While it runs, the rebuild stops every write to the tables of the group it is working on (PostgreSQL's EXCLUSIVE lock, taken
+   on the whole group before the first table is copied) and, for each table, every read too, from the moment that table is
+   rebuilt until the group commits. A table is copied aside and back, so the time is that of two copies of the group's data:
+   measured on a busy workstation, a million narrow rows took about four seconds, and a large group of work items and comments
+   would take minutes. Each try waits for its locks at most 15 seconds and the whole step is tried again up to five times, so
+   that a transaction that has been open for hours cannot stall it (and, with it, the writers already waiting behind it); when
+   it gives up the server does not start, and the message says which group and what to look for in `pg_stat_activity`. Row-level
+   security that was on for a table (enabled and forced) is put back before the step commits; a table with it enabled but not
+   forced has it off until the next `EnsureRLS`, which every start runs. Turn several Organizations on in a quiet hour for now:
+   a form that swaps the rebuilt table in under a short lock is planned.
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.

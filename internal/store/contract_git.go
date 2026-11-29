@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ContractGitKeys is the third part of the one-way step that turns on several Organizations (after ContractKeys and
@@ -18,15 +19,59 @@ import (
 // default Organization. Like the others it is one way (undone only from a backup), records itself (meta wall_keys_s3),
 // raises the lowest schema a build may run against and is safe to call again and from several servers at once.
 func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s3", 7123404, contractGitTables, minSchema)
+	return e.contractTables("wall_keys_s3", 7123404, contractGitTables, "contractGitTables", minSchema)
 }
 
 // contractTables rebuilds the tables so that their keys begin with base_id, once (recorded under the meta key), in one
-// transaction, raising the lowest schema a build may run against to minSchema.
-func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, minSchema int) error {
+// transaction, raising the lowest schema a build may run against to minSchema. list names the group's own table list, for the
+// error that says a table has a column the list does not know.
+//
+// On PostgreSQL the group's tables are locked against writers (EXCLUSIVE MODE) for the whole transaction, and each table
+// against readers too from its turn (the rebuild drops it) until the commit; a table is rebuilt by copying it aside and back,
+// so the time is that of two copies of the group's data. The locks are waited for at most lockTimeout, and the whole
+// transaction is tried again a few times, so that a long-running transaction cannot hold the contraction (and with it the
+// writers it has already blocked) for good; when it gives up, the error says so and the server does not start.
+//
+// Row-level security that was on for a table (enabled and forced) is put back before the transaction ends. A table that has it
+// enabled but not forced ends up with it off after the rebuild, until EnsureRLS runs, which is what every start does next.
+func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, list string, minSchema int) error {
+	var err error
+	for attempt := 1; attempt <= contractAttempts; attempt++ {
+		if contractAttemptHook != nil {
+			contractAttemptHook(attempt)
+		}
+		if err = e.contractOnce(metaKey, lock, tables, list, minSchema); err == nil || !e.PG || !isLockTimeout(err) {
+			return err
+		}
+		if attempt < contractAttempts {
+			time.Sleep(contractPause)
+		}
+	}
+	return fmt.Errorf("the keys of %s could not be made to begin with base_id: a transaction that has been running a long time holds a lock on one of its tables, and %d tries of %s each did not get them; end that transaction (see pg_stat_activity) and start the server again; nothing was changed: %w",
+		list, contractAttempts, contractLockTimeout, err)
+}
+
+// How long one try waits for the group's locks, how many tries, and the pause between them (a test lowers them).
+var (
+	contractLockTimeout = 15 * time.Second
+	contractAttempts    = 5
+	contractPause       = 5 * time.Second
+	// contractAttemptHook is called before each try (a test uses it).
+	contractAttemptHook func(attempt int)
+)
+
+func isLockTimeout(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "lock timeout") || strings.Contains(err.Error(), "55P03"))
+}
+
+func (e *Env) contractOnce(metaKey string, lock int, tables []rebuild, list string, minSchema int) error {
 	return e.doGlobal(true, func(q Querier) error {
 		if e.PG {
 			if _, err := q.Exec(`SELECT pg_advisory_xact_lock(` + strconv.Itoa(lock) + `)`); err != nil {
+				return err
+			}
+			// After the advisory lock: waiting for another server that is contracting the same group is not a stall.
+			if _, err := q.Exec(`SET LOCAL lock_timeout = ` + strconv.FormatInt(contractLockTimeout.Milliseconds(), 10)); err != nil {
 				return err
 			}
 		}
@@ -59,7 +104,7 @@ func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, minSche
 			}
 		}
 		for _, t := range tables {
-			if err := t.checkColumns(q, e.PG); err != nil {
+			if err := t.checkColumns(q, e.PG, list); err != nil {
 				return err
 			}
 			if err := t.rebuild(q, e.PG); err != nil {
@@ -85,7 +130,7 @@ func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, minSche
 // repository's branches and tags, its webhooks and their deliveries). It is separate from ContractGitKeys so that a
 // database that was contracted by an earlier build gets these too. One way, recorded as meta wall_keys_s3_rules.
 func (e *Env) ContractGitRulesKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s3_rules", 7123405, contractGitRulesTables, minSchema)
+	return e.contractTables("wall_keys_s3_rules", 7123405, contractGitRulesTables, "contractGitRulesTables", minSchema)
 }
 
 // GitRulesKeysAreComposite says whether ContractGitRulesKeys has run.
@@ -332,7 +377,7 @@ var contractGitTables = []rebuild{
 
 // checkColumns refuses to rebuild a table whose columns are not the ones this build knows: a column it would drop on the
 // copy back is data lost, and a migration that added one must add it to the list here in the same change.
-func (t rebuild) checkColumns(q Querier, pg bool) error {
+func (t rebuild) checkColumns(q Querier, pg bool, list string) error {
 	stmt := `SELECT name FROM pragma_table_info('` + t.name + `')`
 	if pg {
 		stmt = `SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '` + t.name + `'`
@@ -372,7 +417,7 @@ func (t rebuild) checkColumns(q Querier, pg bool) error {
 	}
 	if len(diff) > 0 {
 		sort.Strings(diff)
-		return fmt.Errorf("the columns of %s are not the ones the contraction knows (%s): add them to contractGitTables before turning several Organizations on", t.name, strings.Join(diff, "; "))
+		return fmt.Errorf("the columns of %s are not the ones the contraction knows (%s): add them to %s before turning several Organizations on", t.name, strings.Join(diff, "; "), list)
 	}
 	return nil
 }

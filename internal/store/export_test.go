@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // LowerPathBaseCeilings lets a test of the path bases reach the ceilings without seeding thousands of rows.
@@ -107,4 +108,19 @@ func DropConstraintsOf(t *testing.T, table string) {
 		}
 	}
 	t.Fatalf("no description of %s", table)
+}
+
+// LowerContractLocks makes a contraction give up waiting for locks quickly; hook (may be nil) runs before each try.
+func LowerContractLocks(t *testing.T, timeout time.Duration, attempts int, hook func(attempt int)) {
+	t.Helper()
+	to, at, pa, hk := contractLockTimeout, contractAttempts, contractPause, contractAttemptHook
+	contractLockTimeout, contractAttempts, contractPause, contractAttemptHook = timeout, attempts, time.Millisecond, hook
+	t.Cleanup(func() { contractLockTimeout, contractAttempts, contractPause, contractAttemptHook = to, at, pa, hk })
+}
+
+// CheckColumnsOfAShortenedWorkList is the error the column check gives for a table whose description forgets a column.
+func CheckColumnsOfAShortenedWorkList(env *Env) error {
+	t := contractWorkTables[0]
+	t.columns = t.columns[1:]
+	return t.checkColumns(env.DB, env.PG, "contractWorkTables")
 }

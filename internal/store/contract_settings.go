@@ -12,7 +12,7 @@ import (
 // (undone only from a backup), records itself (meta wall_keys_s4), raises the lowest schema a build may run against and
 // is safe to call again and from several servers at once.
 func (e *Env) ContractSettingsKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s4", 7123403, contractSettingsTables, minSchema)
+	return e.contractTables("wall_keys_s4", 7123403, contractSettingsTables, "contractSettingsTables", minSchema)
 }
 
 // SettingsKeysAreComposite says whether ContractSettingsKeys has run.
