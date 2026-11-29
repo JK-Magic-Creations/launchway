@@ -78,7 +78,7 @@ type Store struct {
 	cache    map[scoped]cached
 	hook     Hook
 	inboxed  func(ctx context.Context, who, by, kind, itemID, text string)
-	closed   map[string]bool
+	closed   map[string]map[string]bool // the states that end work, for each Organization (by its base_id)
 	prefixes map[scoped]string
 }
 

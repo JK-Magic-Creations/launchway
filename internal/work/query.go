@@ -140,12 +140,14 @@ type Page struct {
 	Offset int     `json:"offset"`
 }
 
-// closedStates are the state keys, across all workflows, that end work.
+// closedStates are the state keys, across all workflows of the Organization the call is for, that end work. What is
+// remembered is kept for each Organization: one's own state names decide nothing in another.
 func (s *Store) closedStates(ctx context.Context) ([]string, error) {
+	base := string(s.baseOf(ctx).ID())
 	s.mu.Lock()
-	if s.closed != nil {
-		out := make([]string, 0, len(s.closed))
-		for k := range s.closed {
+	if mine, ok := s.closed[base]; ok {
+		out := make([]string, 0, len(mine))
+		for k := range mine {
 			out = append(out, k)
 		}
 		s.mu.Unlock()
@@ -171,7 +173,10 @@ func (s *Store) closedStates(ctx context.Context) ([]string, error) {
 		}
 	}
 	s.mu.Lock()
-	s.closed = set
+	if s.closed == nil {
+		s.closed = map[string]map[string]bool{}
+	}
+	s.closed[base] = set
 	s.mu.Unlock()
 	out := make([]string, 0, len(set))
 	for k := range set {

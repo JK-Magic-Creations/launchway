@@ -30,7 +30,9 @@ type wallWork struct {
 	a, b, c store.Scope
 }
 
-func (w *wallWork) in(sc store.Scope) context.Context { return store.WithScope(context.Background(), sc) }
+func (w *wallWork) in(sc store.Scope) context.Context {
+	return store.WithScope(context.Background(), sc)
+}
 
 // openWall opens an engine with several Organizations on and makes the three. Its work keys are contracted as turning several
 // Organizations on does (so that two Organizations may use the same project name), and row-level security is put back on the
@@ -285,7 +287,7 @@ func (w *wallWork) countRows(wantItems map[string]int) {
 	w.t.Helper()
 	for table, want := range wantItems {
 		var n int
-		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&n); err != nil {
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil {
 			w.t.Fatal(err)
 		}
 		if n != want {
@@ -385,7 +387,7 @@ func TestWorkRowLevelSecurityHoldsForTheApplicationRole(t *testing.T) {
 		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE base_id = ?`, string(w.b.ID())).Scan(&mine); err != nil {
 			t.Fatal(err)
 		}
-		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&all); err != nil {
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&all); err != nil {
 			t.Fatal(err)
 		}
 		if mine == 0 || all <= mine {
@@ -393,7 +395,7 @@ func TestWorkRowLevelSecurityHoldsForTheApplicationRole(t *testing.T) {
 		}
 		err := env.Do(w.b, true, func(q *store.Q) error {
 			var n int
-			if err := q.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&n); err != nil || n != mine {
+			if err := q.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil || n != mine {
 				t.Errorf("%s: an unscoped count inside B's transaction is %d (%v), want B's %d", table, n, err, mine)
 			}
 			res, err := q.Exec(`DELETE FROM ` + table)
@@ -409,7 +411,7 @@ func TestWorkRowLevelSecurityHoldsForTheApplicationRole(t *testing.T) {
 			t.Fatalf("%s: %v", table, err)
 		}
 		var still int
-		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&still); err != nil || still != all {
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&still); err != nil || still != all {
 			t.Errorf("%s: %d rows after the rolled-back delete, want %d (%v)", table, still, all, err)
 		}
 		if err := env.Do(w.b, true, func(q *store.Q) error {
@@ -484,5 +486,39 @@ func TestLeaseSweepOfOneOrganizationLeavesAnothersClaimsAlone(t *testing.T) {
 	}
 	if n, err := w.s.SweepLeases(w.in(c.sc)); err != nil || n != 1 {
 		t.Fatalf("C's sweep released %d, want 1: %v", n, err)
+	}
+}
+
+// What ends work is each Organization's own: A's custom workflow calls in_review a closing state, and B, whose project keeps the
+// default workflow, still has its in_review item open. The first Organization to ask must not decide for the other.
+func TestClosedStatesAreKeptForEachOrganization(t *testing.T) {
+	w := openWall(t)
+	ca, cb := w.in(w.a), w.in(w.b)
+	if err := w.s.PutSettings(ca, proj, work.Settings{States: []work.State{{Key: "backlog", Name: "Backlog", Category: "todo"}, {Key: "in_review", Name: "Shipped", Category: "done"}}}, ada.Actor); err != nil {
+		t.Fatal(err)
+	}
+	ib, err := w.s.Create(cb, ada, work.NewItem{Scope: proj, Title: "in review for B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.s.Update(cb, ada, ib.Ref, work.Patch{State: ptr("in_review")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.s.Create(ca, ada, work.NewItem{Scope: proj, Title: "A's item"}); err != nil {
+		t.Fatal(err)
+	}
+	open := func(ctx context.Context) int {
+		p, err := w.s.List(ctx, ada, work.ListOptions{Query: "is:open"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Total
+	}
+	// A asks first, so that its closed states are the ones remembered.
+	if n := open(ca); n != 1 {
+		t.Fatalf("A has 1 open item, is:open found %d", n)
+	}
+	if n := open(cb); n != 1 {
+		t.Errorf("B's item in review is open in B's workflow, is:open found %d: A's closing state decided for B", n)
 	}
 }
