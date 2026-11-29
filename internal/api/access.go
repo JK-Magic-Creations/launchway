@@ -773,5 +773,14 @@ func (s *Server) agentIdentity(r *http.Request, tok string, touch bool) (*identi
 		s.tokenDenied(r, touch, "agent:"+a.Name, a.Name, "the agent "+a.Name+" is switched off")
 		return nil, nil
 	}
+	if a.Owner != "" {
+		// An agent acts for the person accountable for it: when their account is switched off, so is its token.
+		if _, err := s.Engine.LiveGroupsIn(s.Engine.LiveScope(), a.Owner, []string{}, false); errors.Is(err, engine.ErrAccountOff) {
+			s.tokenDenied(r, touch, "agent:"+a.Name, a.Name, "the owner of the agent "+a.Name+" is switched off")
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
 	return &identity{User: "agent:" + a.Name, Via: viaToken, tokenTag: "agent " + a.Name, capRole: auth.Operator, scope: a.Projects, agent: a}, nil
 }

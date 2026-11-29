@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Who a credential acts as, and whether that person still may: the standing of a person in a Base now, as against what
@@ -127,28 +128,145 @@ func (i *Identity) LiveGroups(sc Scope, user string, stored []string, provider b
 	return out, err
 }
 
-// revokeCredentials deletes what acts as a person apart from their sessions: their API tokens and their SSH keys. The
-// names of what went are returned for the audit trail.
-func revokeCredentials(q *Q, user string) (tokens, keys []string, err error) {
-	collect := func(query string) ([]string, error) {
-		rows, err := q.Query(query, q.Base(), user)
-		if err != nil {
-			return nil, err
+// ErrLastAdmin is returned by a change that would leave the Base with no enabled built-in administrator, when the caller
+// asked for one to be kept (KeepAnAdmin).
+var ErrLastAdmin = errors.New("this would leave no administrator")
+
+// Revoked is what ending a built-in account's standing took away, as it was when it went, for the audit trail. Nothing in
+// it is a secret.
+type Revoked struct {
+	Tokens     []RevokedToken
+	Keys       []RevokedKey
+	Links      int64 // invite and reset links not yet used
+	JoinTokens []RevokedJoin
+	Runners    []string // runners the person enrolled, which stay (the names are for the administrator to review)
+}
+
+// RevokedToken is an API token that was deleted: its id (never its value), name, role cap, expiry and last use.
+type RevokedToken struct {
+	ID, Name, Role, LastUsedFrom string
+	ExpiresAt, LastUsed          int64
+}
+
+// RevokedKey is an SSH key that was deleted.
+type RevokedKey struct{ Fingerprint, Name string }
+
+// RevokedJoin is a runner join token that could still enrol runners and was revoked.
+type RevokedJoin struct {
+	ID, Pool string
+	Uses     int
+}
+
+// ChangeOpt adjusts a change to a built-in account.
+type ChangeOpt func(*ChangeOpts)
+
+type ChangeOpts struct {
+	keepAdmin bool
+	report    *Revoked
+}
+
+// KeepAnAdmin makes the change refuse, inside its own transaction, when it would leave no enabled administrator
+// (ErrLastAdmin). The check is made after taking the administrators' rows, so two changes at once cannot both pass.
+func KeepAnAdmin() ChangeOpt { return func(o *ChangeOpts) { o.keepAdmin = true } }
+
+// Reporting stores in r what the change revoked.
+func Reporting(r *Revoked) ChangeOpt { return func(o *ChangeOpts) { o.report = r } }
+
+func optsOf(opts []ChangeOpt) ChangeOpts {
+	var o ChangeOpts
+	for _, f := range opts {
+		f(&o)
+	}
+	return o
+}
+
+// lockAdmins takes the rows of the Base's administrators for the rest of the transaction (a write that changes nothing),
+// so that a count made after it sees every earlier change and the next change waits for this one.
+func lockAdmins(q *Q) error {
+	_, err := q.Exec(`UPDATE local_accounts SET role = role WHERE base_id = ? AND role = 'admin'`, q.Base())
+	return err
+}
+
+func (o ChangeOpts) checkAdmin(q *Q) error {
+	if !o.keepAdmin {
+		return nil
+	}
+	var n int
+	if err := q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND role = 'admin' AND disabled = 0`, q.Base()).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+// rowsOf runs a statement with RETURNING and scans each row with f.
+func rowsOf(q *Q, query string, args []any, f func(scan func(...any) error) error) error {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := f(rows.Scan); err != nil {
+			return err
 		}
-		defer rows.Close()
-		var names []string
-		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
-				return nil, err
+	}
+	return rows.Err()
+}
+
+// revokeCredentials deletes what acts as a person apart from their sessions, in the caller's transaction: their API
+// tokens, SSH keys, unused invite and reset links and runner join tokens that can still enrol. It reports what went.
+func revokeCredentials(q *Q, user string) (Revoked, error) {
+	var out Revoked
+	if err := rowsOf(q, `DELETE FROM api_tokens WHERE base_id = ? AND username = ? RETURNING id, name, role, expires_at, last_used, last_used_from`, []any{q.Base(), user},
+		func(scan func(...any) error) error {
+			var t RevokedToken
+			if err := scan(&t.ID, &t.Name, &t.Role, &t.ExpiresAt, &t.LastUsed, &t.LastUsedFrom); err != nil {
+				return err
 			}
-			names = append(names, n)
-		}
-		return names, rows.Err()
+			out.Tokens = append(out.Tokens, t)
+			return nil
+		}); err != nil {
+		return out, err
 	}
-	if tokens, err = collect(`DELETE FROM api_tokens WHERE base_id = ? AND username = ? RETURNING name`); err != nil {
-		return nil, nil, err
+	if err := rowsOf(q, `DELETE FROM ssh_keys WHERE base_id = ? AND kind = 'user' AND owner = ? RETURNING fingerprint, name`, []any{q.Base(), user},
+		func(scan func(...any) error) error {
+			var k RevokedKey
+			if err := scan(&k.Fingerprint, &k.Name); err != nil {
+				return err
+			}
+			out.Keys = append(out.Keys, k)
+			return nil
+		}); err != nil {
+		return out, err
 	}
-	keys, err = collect(`DELETE FROM ssh_keys WHERE base_id = ? AND kind = 'user' AND owner = ? RETURNING name`)
-	return tokens, keys, err
+	res, err := q.Exec(`DELETE FROM local_links WHERE base_id = ? AND username = ? AND used_at = 0`, q.Base(), user)
+	if err != nil {
+		return out, err
+	}
+	out.Links, _ = res.RowsAffected()
+	now := time.Now().UnixMilli()
+	if err := rowsOf(q, `UPDATE runner_join_tokens SET revoked_at = ?, revoked_by = ? WHERE base_id = ? AND created_by = ? AND revoked_at = 0 AND expires_at > ? AND uses < max_uses RETURNING id, pool, uses`,
+		[]any{now, user, q.Base(), user, now}, func(scan func(...any) error) error {
+			var j RevokedJoin
+			if err := scan(&j.ID, &j.Pool, &j.Uses); err != nil {
+				return err
+			}
+			out.JoinTokens = append(out.JoinTokens, j)
+			return nil
+		}); err != nil {
+		return out, err
+	}
+	err = rowsOf(q, `SELECT name FROM runner_identities WHERE base_id = ? AND enrolled_by = ? AND revoked_at = 0`, []any{q.Base(), user},
+		func(scan func(...any) error) error {
+			var n string
+			if err := scan(&n); err != nil {
+				return err
+			}
+			out.Runners = append(out.Runners, n)
+			return nil
+		})
+	return out, err
 }

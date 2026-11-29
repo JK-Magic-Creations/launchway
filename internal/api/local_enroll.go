@@ -297,6 +297,10 @@ func (s *Server) acceptBegin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if acct.Disabled {
+		linkRefused(w) // a disabled account has no way in, by a link either
+		return
+	}
 	rq.Username = acct.Username
 	if rq.DisplayName == "" {
 		rq.DisplayName = acct.DisplayName
@@ -321,6 +325,10 @@ func (s *Server) acceptComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, step, ok := s.factorFor(w, p, rq.Code)
 	if !ok {
+		return
+	}
+	if acct, err := s.Engine.LocalAccountByName(p.Username); err != nil || acct.Disabled {
+		linkRefused(w) // switched off since the step before
 		return
 	}
 	now := s.Now().UnixMilli()
@@ -360,4 +368,9 @@ func (s *Server) acceptComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.signInAfterEnroll(w, r, acct, codes)
+}
+
+// linkRefused answers a link that cannot be used, in the words of an invalid one.
+func linkRefused(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "this link is not valid any more", "code": "link_invalid", "next": "Ask an administrator for a new link."})
 }

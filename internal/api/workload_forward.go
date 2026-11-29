@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -257,6 +258,9 @@ func (s *Server) forwardStillAllowed(info *engine.SessionInfo) bool {
 	return true
 }
 
+// tokenAuth marks, in place of a browser sign-in's hash, the id of the API token a session was opened with.
+const tokenAuth = "token:"
+
 func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 	if s.Auth == nil {
 		return false
@@ -264,6 +268,18 @@ func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 	hash := s.Engine.SessionAuth(info.ID)
 	if hash == "" {
 		return false
+	}
+	if tokID, ok := strings.CutPrefix(hash, tokenAuth); ok {
+		// Opened with an API token: it holds while the token is there and its owner's account is on and still has the grant.
+		groups, live := s.tokenStands(info.Actor, tokID)
+		if !live {
+			return false
+		}
+		t, err := s.Engine.InspectTargetOf(info.RunID, info.Deployment)
+		if err != nil {
+			return false
+		}
+		return s.workloadCan(&identity{User: info.Actor, Groups: groups, Via: viaToken, tokenID: tokID, base: s.Engine.LiveScope()}, t, sessionPerm[info.Kind]).Allowed
 	}
 	sess, err := s.Engine.SessionByHash(hash)
 	if err != nil || s.Now().UnixMilli() >= sess.ExpiresAt || sess.User != info.Actor {
@@ -274,6 +290,17 @@ func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 		return false
 	}
 	return s.workloadCan(&identity{User: sess.User, Groups: sess.Groups, Via: viaSession, session: hash}, t, sessionPerm[info.Kind]).Allowed
+}
+
+// tokenStands says whether an API token that opened a session is still there and unexpired and its owner's account is
+// on, with the groups the owner has now.
+func (s *Server) tokenStands(user, tokID string) ([]string, bool) {
+	toks, err := s.Engine.TokenList(user)
+	if err != nil || !slices.ContainsFunc(toks, func(x engine.APIToken) bool { return x.ID == tokID && s.Now().UnixMilli() < x.ExpiresAt }) {
+		return nil, false
+	}
+	groups, err := s.Engine.LiveGroupsIn(s.Engine.LiveScope(), user, nil, false)
+	return groups, err == nil
 }
 
 var forwardDropRequest = map[string]bool{"cookie": true, "authorization": true, "host": true, "connection": true, "upgrade": true, "content-length": true,

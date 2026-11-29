@@ -4,7 +4,10 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/work"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -370,5 +373,194 @@ func TestAccountRoleGroupIsTheLocalGroup(t *testing.T) {
 	}
 	if _, err := e.eng.LiveGroupsIn(e.sc, "gus", nil, false); !errors.Is(err, engine.ErrAccountOff) {
 		t.Errorf("a disabled account has groups: %v", err)
+	}
+}
+
+// An agent acts for the person who owns it: with their account off its token is refused, and switching a person off
+// switches off the agents they own.
+func TestAnAgentOfASwitchedOffPersonIsRefused(t *testing.T) {
+	e := newAccessEnv(t)
+	e.person(t, "lou", "local", "admin")
+	owner := work.Caller{Actor: work.Actor{Name: "lou", Kind: work.KindPerson, Via: "api"}, Maintain: func(work.Scope) bool { return true }}
+	_, tok, err := e.api.work().CreateAgent(t.Context(), owner, work.NewAgent{Name: "bot", Projects: []string{"web"}, Scope: work.Scope{Kind: work.ScopeInstallation}, Concurrency: 1, PerDay: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func() *identity {
+		id, err := e.api.agentIdentity(httptest.NewRequest("GET", "/", nil), tok, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	if ask() == nil {
+		t.Fatal("the agent is refused before anything changed")
+	}
+	if err := e.eng.SetLocalDisabled("lou", true); err != nil {
+		t.Fatal(err)
+	}
+	if ask() != nil {
+		t.Error("the token of an agent whose owner is switched off works")
+	}
+	if err := e.eng.SetLocalDisabled("lou", false); err != nil {
+		t.Fatal(err)
+	}
+	if ask() == nil {
+		t.Error("an agent is refused once its owner is back (the administrator did not switch it off)")
+	}
+	names, err := e.api.work().DisableAgentsOf(t.Context(), "lou")
+	if err != nil || len(names) != 1 || names[0] != "bot" {
+		t.Errorf("agents switched off: %v %v", names, err)
+	}
+	if ask() != nil {
+		t.Error("a switched-off agent's token works")
+	}
+}
+
+// The revocation says, from what the database deleted, exactly what went.
+func TestRevokingReportsWhatTheDatabaseDeleted(t *testing.T) {
+	e := newAccessEnv(t)
+	c := e.person(t, "lou", "local", "admin")
+	now := time.Now().UnixMilli()
+	if _, _, err := e.eng.CreateJoinToken(engine.JoinTokenSpec{Pool: "default", MaxUses: 5}, "lou"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.eng.Identity().CreateLink(e.sc, store.Link{Hash: "lh", Username: "lou", Kind: "reset", CreatedAt: now, ExpiresAt: now + 3600_000}); err != nil {
+		t.Fatal(err)
+	}
+	var r store.Revoked
+	if err := e.eng.SetLocalDisabled("lou", true, store.Reporting(&r)); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Tokens) != 1 || r.Tokens[0].ID != "tok_lou" || r.Tokens[0].Name != "t" || r.Tokens[0].ExpiresAt == 0 {
+		t.Errorf("tokens: %+v", r.Tokens)
+	}
+	if len(r.Keys) != 1 || r.Keys[0].Name != "k" || r.Keys[0].Fingerprint != ssh.FingerprintSHA256(c.key) {
+		t.Errorf("keys: %+v", r.Keys)
+	}
+	if r.Links != 1 || len(r.JoinTokens) != 1 || r.JoinTokens[0].Pool != "default" {
+		t.Errorf("links %d, join tokens %+v", r.Links, r.JoinTokens)
+	}
+	if jts, _ := e.eng.JoinTokens(); len(jts) != 1 || jts[0].RevokedAt == 0 {
+		t.Errorf("the join token is still usable: %+v", jts)
+	}
+	if _, err := e.eng.Identity().LinkByHash(e.sc, "lh", now); err == nil {
+		t.Error("an unused link of a disabled account survived")
+	}
+	// Nothing in the report is a secret: it holds ids and names, never the token's value or hash.
+	if strings.Contains(fmt.Sprint(r), auth.Hash(c.token)) || strings.Contains(fmt.Sprint(r), c.token) {
+		t.Error("the report holds a token's secret")
+	}
+}
+
+// Two administrators who disable each other at once cannot leave the Organization with none.
+func TestTwoAdministratorsCannotDisableEachOther(t *testing.T) {
+	e := newAccessEnv(t)
+	e.person(t, "ann", "local", "admin")
+	e.person(t, "bob", "local", "admin")
+	errs := make(chan error, 2)
+	start := make(chan struct{})
+	for _, n := range []string{"ann", "bob"} {
+		go func() {
+			<-start
+			errs <- e.eng.SetLocalDisabled(n, true, store.KeepAnAdmin())
+		}()
+	}
+	close(start)
+	var refused, ok int
+	for range 2 {
+		switch err := <-errs; {
+		case err == nil:
+			ok++
+		case errors.Is(err, store.ErrLastAdmin):
+			refused++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if ok != 1 || refused != 1 {
+		t.Errorf("%d changes went through and %d were refused; want one each", ok, refused)
+	}
+	if n, _ := e.eng.CountLocalAdmins(); n != 1 {
+		t.Errorf("%d administrators are left", n)
+	}
+	// Demoting the one that is left is refused too, and the refusal changes nothing.
+	left := "ann"
+	if a, _ := e.eng.LocalAccountByName("ann"); a.Disabled {
+		left = "bob"
+	}
+	if err := e.eng.SetLocalRole(left, "viewer", store.KeepAnAdmin()); !errors.Is(err, store.ErrLastAdmin) {
+		t.Errorf("demoting the last administrator: %v", err)
+	}
+	if a, _ := e.eng.LocalAccountByName(left); a.Role != "admin" {
+		t.Error("a refused change was kept")
+	}
+	if err := e.eng.DeleteLocalAccount(left, store.KeepAnAdmin()); !errors.Is(err, store.ErrLastAdmin) {
+		t.Errorf("deleting the last administrator: %v", err)
+	}
+	if _, err := e.eng.LocalAccountByName(left); err != nil {
+		t.Error("a refused delete was kept")
+	}
+}
+
+// A token that opened a session holds while it is there and its owner's account is on.
+func TestATokenSessionEndsWithItsTokenAndItsOwner(t *testing.T) {
+	e := newAccessEnv(t)
+	e.person(t, "lou", "local", "admin")
+	if _, ok := e.api.tokenStands("lou", "tok_lou"); !ok {
+		t.Fatal("a live token does not stand")
+	}
+	if _, ok := e.api.tokenStands("lou", "tok_other"); ok {
+		t.Error("a token that is not there stands")
+	}
+	if err := e.eng.SetLocalRole("lou", "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	if g, ok := e.api.tokenStands("lou", "tok_lou"); !ok || len(g) != 1 || g[0] != auth.LocalGroup(auth.Viewer) {
+		t.Errorf("after a demotion: %v %v", g, ok)
+	}
+	if err := e.eng.SetLocalDisabled("lou", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.api.tokenStands("lou", "tok_lou"); ok {
+		t.Error("the token of a disabled account stands")
+	}
+}
+
+// An invitation or reset link of a switched-off account is not valid, and the audit entry says what was ended and what
+// to review.
+func TestDisabledAccountsLinksAreDeadAndTheAuditSaysSo(t *testing.T) {
+	e := setupLocal(t, nil)
+	admin := newBrowser(t)
+	e.setUpAdmin(t, admin, "ada")
+	st, inv := e.post(admin, "/api/v1/users", map[string]string{"username": "vic", "role": "viewer", "display_name": "Vic"})
+	if st != 200 {
+		t.Fatalf("invite: %d %v", st, inv)
+	}
+	link := strings.TrimPrefix(inv["path"].(string), "/accept?token=")
+	if err := e.eng.Audit(engine.AuditEntry{At: time.Now().UnixMilli(), User: "vic", Action: "token.create", Target: "deploy-bot", Detail: "for svc-ci", Outcome: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	owner := work.Caller{Actor: work.Actor{Name: "vic", Kind: work.KindPerson, Via: "api"}, Maintain: func(work.Scope) bool { return true }}
+	if _, _, err := e.api.work().CreateAgent(t.Context(), owner, work.NewAgent{Name: "vicbot", Projects: []string{"web"}, Scope: work.Scope{Kind: work.ScopeInstallation}, Concurrency: 1, PerDay: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.eng.CreateJoinToken(engine.JoinTokenSpec{Pool: "default"}, "vic"); err != nil {
+		t.Fatal(err)
+	}
+	if r := admin.do(http.MethodPost, e.srv.URL+"/api/v1/users/vic", `{"disabled":true}`); r.status != 200 {
+		t.Fatalf("disable: %d %s", r.status, r.body)
+	}
+	if st, out := e.post(newBrowser(t), "/api/v1/auth/link/begin", map[string]string{"token": link, "password": goodPassword}); st != 404 {
+		t.Errorf("an invitation of a disabled account was accepted: %d %v", st, out)
+	}
+	es, _ := e.eng.AuditLog(engine.AuditFilter{Action: "user.credentials_revoked"})
+	if len(es) != 1 {
+		t.Fatalf("%d credential entries", len(es))
+	}
+	for _, want := range []string{"vic was disabled", "unused invite or reset links", "runner join tokens revoked", "vicbot", "review and rotate", "deploy-bot"} {
+		if !strings.Contains(es[0].Detail, want) {
+			t.Errorf("the audit entry %q lacks %q", es[0].Detail, want)
+		}
 	}
 }

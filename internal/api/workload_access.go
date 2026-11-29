@@ -265,6 +265,8 @@ func (s *Server) openSessionH(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
 	if id.session != "" {
 		s.Engine.SetSessionAuth(sid, id.session)
+	} else if id.Via == viaToken && id.tokenID != "" {
+		s.Engine.SetSessionAuth(sid, tokenAuth+id.tokenID) // checked again like a browser's sign-in, so a port opened with a token ends with it
 	}
 	s.record(&engine.AuditEntry{At: now.UnixMilli(), User: id.User, Source: s.clientAddr(r), RequestID: reqID(r), Action: "access.session_start",
 		Project: t.Project, Target: t.RunID + "/" + t.Deployment + "/" + in.Pod,

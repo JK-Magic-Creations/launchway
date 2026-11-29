@@ -1,13 +1,15 @@
 package api
 
 import (
+	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
-	"github.com/jk-magic-creations/launchway/internal/forge/sshkeys"
 	"github.com/jk-magic-creations/launchway/internal/localauth"
 )
 
@@ -185,7 +187,11 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request) {
 				"next": "Send them a reset link (it sets one up), then change the role."})
 			return
 		}
-		if err := s.Engine.SetLocalRole(name, role.String()); err != nil {
+		if err := s.Engine.SetLocalRole(name, role.String(), s.adminKept(rq.Confirm)); err != nil {
+			if errors.Is(err, store.ErrLastAdmin) {
+				refuse("this is the last administrator; make another person an administrator first")
+				return
+			}
 			s.fail(w, err)
 			return
 		}
@@ -198,17 +204,18 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		gone := ""
-		if *rq.Disabled {
-			gone = s.credentialsOf(r, name)
-		}
-		if err := s.Engine.SetLocalDisabled(name, *rq.Disabled); err != nil {
+		var gone store.Revoked
+		if err := s.Engine.SetLocalDisabled(name, *rq.Disabled, s.adminKept(rq.Confirm), store.Reporting(&gone)); err != nil {
+			if errors.Is(err, store.ErrLastAdmin) {
+				refuse("this is the last administrator; make another person an administrator first")
+				return
+			}
 			s.fail(w, err)
 			return
 		}
 		s.audit(r, identityFrom(r).User, "user.disabled", "ok", name)
-		if gone != "" {
-			s.audit(r, identityFrom(r).User, "user.credentials_revoked", "ok", name+" was disabled: "+gone)
+		if *rq.Disabled {
+			s.auditRevoked(r, name, "was disabled", gone)
 		}
 	}
 	if rq.BreakGlass != nil {
@@ -239,14 +246,16 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "code": "last_administrator", "next": "Add or keep another administrator, then try again."})
 		return
 	}
-	gone := s.credentialsOf(r, name)
-	if err := s.Engine.DeleteLocalAccount(name); err != nil {
+	var gone store.Revoked
+	if err := s.Engine.DeleteLocalAccount(name, s.adminKept(rq.Confirm), store.Reporting(&gone)); err != nil {
+		if errors.Is(err, store.ErrLastAdmin) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "this is the last administrator; make another person an administrator first", "code": "last_administrator", "next": "Add or keep another administrator, then try again."})
+			return
+		}
 		s.fail(w, err)
 		return
 	}
-	if gone != "" {
-		s.audit(r, identityFrom(r).User, "user.credentials_revoked", "ok", name+" was deleted: "+gone)
-	}
+	s.auditRevoked(r, name, "was deleted", gone)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -267,25 +276,81 @@ func (s *Server) signOutUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ended": n})
 }
 
-// credentialsOf names the API tokens and SSH keys of a person, for the audit entry that says they were revoked with the
-// account ("" if there are none).
-func (s *Server) credentialsOf(r *http.Request, name string) string {
+// adminKept is the option that makes a change refuse, in its own transaction, to leave the Organization with no enabled
+// administrator: always, unless an identity provider is the sign-in and the caller confirmed removing the break-glass one.
+func (s *Server) adminKept(confirm string) store.ChangeOpt {
+	if !s.Auth.Local.Required && confirm == "remove-break-glass" {
+		return func(*store.ChangeOpts) {}
+	}
+	return store.KeepAnAdmin()
+}
+
+// auditRevoked records what a person's account taking leave of the Organization (disabled or deleted) ended, as the
+// database deleted it, and everything of theirs that was not ended and an administrator should review. Secrets are
+// never in it.
+func (s *Server) auditRevoked(r *http.Request, name, what string, gone store.Revoked) {
+	who := identityFrom(r).User
 	var parts []string
-	if toks, err := s.Engine.TokenList(name); err == nil && len(toks) > 0 {
-		names := make([]string, len(toks))
-		for i, t := range toks {
-			names[i] = t.Name
-		}
-		parts = append(parts, fmt.Sprintf("%d API tokens revoked (%s)", len(names), strings.Join(names, ", ")))
-	}
-	if s.Forge != nil && s.Forge.Keys != nil {
-		if ks, err := s.Forge.Keys.List(r.Context(), sshkeys.User, name); err == nil && len(ks) > 0 {
-			names := make([]string, len(ks))
-			for i, k := range ks {
-				names[i] = k.Name
+	if len(gone.Tokens) > 0 {
+		var ts []string
+		for _, t := range gone.Tokens {
+			x := fmt.Sprintf("%s (%s", t.Name, t.ID)
+			if t.Role != "" {
+				x += ", role cap " + t.Role
 			}
-			parts = append(parts, fmt.Sprintf("%d SSH keys removed (%s)", len(names), strings.Join(names, ", ")))
+			if t.LastUsed > 0 {
+				x += ", last used " + time.UnixMilli(t.LastUsed).UTC().Format(time.RFC3339) + " from " + t.LastUsedFrom
+			}
+			ts = append(ts, x+", expires "+time.UnixMilli(t.ExpiresAt).UTC().Format("2006-01-02")+")")
+		}
+		parts = append(parts, fmt.Sprintf("%d API tokens revoked: %s", len(ts), strings.Join(ts, "; ")))
+	}
+	if len(gone.Keys) > 0 {
+		var ks []string
+		for _, k := range gone.Keys {
+			ks = append(ks, k.Name+" "+k.Fingerprint)
+		}
+		parts = append(parts, fmt.Sprintf("%d SSH keys removed: %s", len(ks), strings.Join(ks, "; ")))
+	}
+	if gone.Links > 0 {
+		parts = append(parts, fmt.Sprintf("%d unused invite or reset links removed", gone.Links))
+	}
+	if len(gone.JoinTokens) > 0 {
+		var js []string
+		for _, j := range gone.JoinTokens {
+			js = append(js, j.ID+" for pool "+j.Pool)
+		}
+		parts = append(parts, fmt.Sprintf("%d runner join tokens revoked: %s", len(js), strings.Join(js, "; ")))
+	}
+	if len(gone.Runners) > 0 {
+		parts = append(parts, "runners they enrolled stay on, review: "+strings.Join(gone.Runners, ", "))
+	}
+	if agents, err := s.work().DisableAgentsOf(r.Context(), name); err != nil {
+		s.Log.Error("switching off the agents of a person who left", "user", name, "err", err)
+		parts = append(parts, "THEIR AGENTS COULD NOT BE SWITCHED OFF, do it by hand")
+	} else if len(agents) > 0 {
+		parts = append(parts, fmt.Sprintf("%d agents they own switched off: %s", len(agents), strings.Join(agents, ", ")))
+	}
+	if made := s.mintedBy(name); len(made) > 0 {
+		parts = append(parts, "review and rotate, made by them for service accounts or repositories (not ended with them): "+strings.Join(made, "; "))
+	}
+	if len(parts) > 0 {
+		s.audit(r, who, "user.credentials_revoked", "ok", clip(name+" "+what+": "+strings.Join(parts, ". "), maxDetail))
+	}
+}
+
+// mintedBy lists the tokens a person made for service accounts and repositories, as the audit trail attributes them to
+// them. A token has no record of who minted it, so this is the best the trail gives (the newest 500 entries of theirs).
+func (s *Server) mintedBy(name string) []string {
+	es, err := s.Engine.AuditLog(engine.AuditFilter{User: name, Action: "token.create", Limit: 500})
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range es {
+		if e.Outcome == "ok" && strings.HasPrefix(e.Detail, "for ") {
+			out = append(out, e.Target+" "+e.Detail+" ("+time.UnixMilli(e.At).UTC().Format("2006-01-02")+")")
 		}
 	}
-	return strings.Join(parts, "; ")
+	return out
 }
