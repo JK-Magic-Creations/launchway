@@ -86,4 +86,6 @@ func TestResumeRefusalRecommendsARerunThePlannerAccepts(t *testing.T) {
 			t.Fatal(msg)
 		}
 	}
+	// Several failures in both orders, a canceled sibling, an open deployment: every piece of advice works.
+	t.Run("several failures", TestEveryPieceOfAdviceNamesAnActionThatWorks)
 }

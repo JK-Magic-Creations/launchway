@@ -91,7 +91,7 @@ func (c dbxConn) BeginBound(ctx context.Context, b store.Binding) (store.BoundTx
 		t, err := c.d.DB.BeginTx(open, nil)
 		if err == nil {
 			// Its statements run with ctx alone: the binding was sent once, with the first of them.
-			return ctxTx{t: t, pg: true, ctx: ctx, scope: b.Scope}, nil
+			return ctxTx{t: t, pg: true, ctx: ctx, scope: b.Scope()}, nil
 		}
 		if ctx.Err() != nil {
 			return nil, err

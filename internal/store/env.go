@@ -93,9 +93,9 @@ func (e *Env) lock() func() {
 	return e.WriteLock()
 }
 
-// SetBaseStatement is the statement and argument that make a PostgreSQL transaction see only one Organization's rows
-// (for work that has its own transaction, as Env.Do has, and must set the Organization first).
-func SetBaseStatement(base string) (string, []any) {
+// setBaseStatement is the statement and argument that make a PostgreSQL transaction see only one Organization's rows. It is
+// not exported: code outside the store gets a binding from NewBinding, never a statement to send.
+func setBaseStatement(base string) (string, []any) {
 	return `SELECT set_config('app.base_id', ?, true)`, []any{base}
 }
 

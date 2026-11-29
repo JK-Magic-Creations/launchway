@@ -239,10 +239,10 @@ func planRerun(orig *RunState, froms []string, failed bool) (RerunPlan, error) {
 	switch {
 	case len(upstream) > 0:
 		return plan, fmt.Errorf("%w: cannot re-run from %s: it needs %s, which did not succeed in run #%d, so there is nothing to reuse. "+
-			"Re-run from an earlier step, or resume the run", ErrConflict, named, strings.Join(upstream, ", "), orig.Number)
+			"Re-run from an earlier step%s", ErrConflict, named, strings.Join(upstream, ", "), orig.Number, planAlternative(orig, failed))
 	case len(others) > 0:
 		return plan, fmt.Errorf("%w: cannot re-run from %s: %s did not succeed in run #%d and does not come after %s, so it can be neither reused nor run again. "+
-			"Re-run from a step it needs, or resume the run", ErrConflict, named, strings.Join(others, ", "), orig.Number, named)
+			"Re-run from a step it needs%s", ErrConflict, named, strings.Join(others, ", "), orig.Number, named, planAlternative(orig, failed))
 	}
 	return plan, nil
 }
@@ -290,7 +290,8 @@ func (e *Engine) finishedRun(runID string) (*RunState, error) {
 
 // Rerun creates a re-run of a finished run, from a step (see the top of
 // this file). It refuses if a step that would be reused did not succeed
-// (or was not skipped by its condition) in the original. Approvals after
+// (or was skipped for a reason that a re-run reuses: its condition, its path
+// rule, or nothing calling for a rollback; skipReusedOnRerun) in the original. Approvals after
 // the step wait for a decision again; approvals before it are reused with
 // the decision made in the original. A draft run's re-run is a draft run
 // of the same text.

@@ -16,21 +16,45 @@ var ErrNotBound = errors.New("this PostgreSQL connection cannot bind a transacti
 // Binding is what makes a PostgreSQL transaction act for one Organization: the statement that sets app.base_id for that
 // transaction only (and, for a call with a bound, the statement and lock timeouts), and the Organization it is for. It always
 // travels WITH the transaction's first statement (internal/store/pgpipe), never as a call of its own and never for the session.
+//
+// Its fields are unexported on purpose: code outside the store cannot build a Binding that sends a statement of its own. The
+// only ways to get one are NewBinding (an Organization and a timeout, and the statement is made here) and the zero value, which
+// binds no Organization (every row of a table behind the wall is invisible to it).
 type Binding struct {
-	Scope Scope
-	Query string // the statement, with ? placeholders
-	Args  []any
+	scope Scope
+	query string // the statement, with ? placeholders
+	args  []any
+}
+
+// Scope is the Organization the Binding is for.
+func (b Binding) Scope() Scope { return b.scope }
+
+// setup is the statement and arguments to send with the transaction's first statement: the zero Binding sends the one that
+// binds no Organization.
+func (b Binding) setup() (string, []any) {
+	if b.query == "" {
+		return setBaseStatement("")
+	}
+	return b.query, b.args
 }
 
 // NewBinding is the Binding of an Organization; a timeoutMs above zero also bounds each statement and each wait for a lock.
 func NewBinding(sc Scope, timeoutMs int64) Binding {
 	if timeoutMs > 0 {
 		ms := strconv.FormatInt(timeoutMs, 10)
-		return Binding{Scope: sc, Query: `SELECT set_config('app.base_id', ?, true), set_config('statement_timeout', ?, true), set_config('lock_timeout', ?, true)`,
-			Args: []any{string(sc.id), ms, ms}}
+		return Binding{scope: sc, query: `SELECT set_config('app.base_id', ?, true), set_config('statement_timeout', ?, true), set_config('lock_timeout', ?, true)`,
+			args: []any{string(sc.id), ms, ms}}
 	}
-	q, a := SetBaseStatement(string(sc.id))
-	return Binding{Scope: sc, Query: q, Args: a}
+	q, a := setBaseStatement(string(sc.id))
+	return Binding{scope: sc, query: q, args: a}
+}
+
+// NewBindingForID is the Binding of the Organization an identifier names, for the jobs that go over every Organization by the
+// identifiers the registry lists (the sealing of columns, the rewrapping of keys) and have no Scope to hand. It carries no
+// Scope (BoundScope of a transaction begun with it is the zero Scope), and builds the same statement as NewBinding.
+func NewBindingForID(id string) Binding {
+	q, a := setBaseStatement(id)
+	return Binding{query: q, args: a}
 }
 
 // BoundTx is a transaction begun already bound to an Organization.
@@ -61,9 +85,7 @@ type pipeQuerier struct {
 	b   Binding
 }
 
-func (p pipeQuerier) with() context.Context {
-	return pgpipe.WithSetup(p.ctx, pgpipe.Setup{Query: Rebind(true, p.b.Query), Args: p.b.Args})
-}
+func (p pipeQuerier) with() context.Context                 { return WithBinding(p.ctx, p.b) }
 func (pipeQuerier) Exec(string, ...any) (sql.Result, error) { return nil, ErrReadWrites }
 func (p pipeQuerier) Query(q string, a ...any) (*sql.Rows, error) {
 	return p.db.QueryContext(p.with(), Rebind(true, q), a...)
@@ -84,11 +106,11 @@ func (c SQLConn) BeginBound(ctx context.Context, b Binding) (BoundTx, error) {
 	if !c.PG || !pgpipe.IsPipelined(c.DB) {
 		return nil, ErrNotBound
 	}
-	tx, err := c.DB.BeginTx(pgpipe.WithSetup(ctx, pgpipe.Setup{Query: Rebind(true, b.Query), Args: b.Args}), nil)
+	tx, err := c.DB.BeginTx(WithBinding(ctx, b), nil)
 	if err != nil {
 		return nil, err
 	}
-	return sqlBoundTx{sqlTx{tx, true}, b.Scope}, nil
+	return sqlBoundTx{sqlTx{tx, true}, b.scope}, nil
 }
 
 type sqlBoundTx struct {
@@ -120,7 +142,8 @@ type (
 // Organization travels with its first statement. It is the one way code outside the store makes a binding travel, so such
 // code cannot build any other setting.
 func WithBinding(ctx context.Context, b Binding) context.Context {
-	return pgpipe.WithSetup(ctx, pgpipe.Setup{Query: Rebind(true, b.Query), Args: b.Args})
+	q, a := b.setup()
+	return pgpipe.WithSetup(ctx, pgpipe.Setup{Query: Rebind(true, q), Args: a})
 }
 
 // OpenPool opens a PostgreSQL pool that honours WithBinding.

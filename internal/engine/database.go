@@ -150,15 +150,15 @@ func (db *Database) InBase(ctx context.Context, base string, fn func(keyring.DB)
 	if base == "" || !db.d.pg {
 		return fn(db)
 	}
-	tx, err := db.Begin(ctx)
+	if err := db.d.needPipelined(); err != nil {
+		return err
+	}
+	raw, err := db.d.BeginTx(store.WithBinding(ctx, store.NewBindingForID(base)), nil)
 	if err != nil {
 		return err
 	}
+	tx := &Tx{t: raw, pg: true}
 	defer func() { _ = tx.Rollback() }()
-	q, args := store.SetBaseStatement(base)
-	if _, err := tx.Exec(ctx, q, args...); err != nil {
-		return err
-	}
 	if err := fn(tx); err != nil {
 		return err
 	}

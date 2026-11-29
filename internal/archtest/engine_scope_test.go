@@ -5,7 +5,7 @@ package archtest
 //   - No new package-level sync.Map in internal/engine or internal/api. A map that lives in the package, keyed by a
 //     pointer or an id, is state every Organization shares and nothing ties to one of them; the ones listed here predate
 //     the rule and may only be removed (moved into the Engine or the Server, or keyed by an Organization).
-//   - Code that acts for the default Organization by name (scope0()) is counted per file and the counts only go down, so
+//   - Code that acts for the default Organization by name (scope0(), LiveScope(), DefaultScope()) is counted per file and the counts only go down, so
 //     that the stages that make the engine act for one Organization at a time have to remove them.
 //   - A transaction that binds no Organization (beginGlobal) is begun only from the files that are listed here.
 
@@ -204,7 +204,7 @@ func TestSyncMapDetectorSeesEveryForm(t *testing.T) {
 	}
 }
 
-// scope0Uses counts, per file, the calls that make the engine act for the default Organization by name (scope0()) in non-test
+// scope0Uses counts, per file, the calls that make the engine act for the default Organization by name (scope0(), LiveScope(), DefaultScope()) in non-test
 // engine code. Each is a place that must be given the Organization it acts for (S2.x). The counts only go down: a file that
 // gains one fails, and one that loses one must lower its number here (a count of zero is removed).
 var scope0Uses = map[string]int{
@@ -228,6 +228,7 @@ var scope0Uses = map[string]int{
 	"internal/engine/configstore.go":         3,
 	"internal/engine/control.go":             1,
 	"internal/engine/dashboards.go":          4,
+	"internal/engine/database.go":            1, // Database.LiveScope, the forward of LiveScope to the packages that keep tables here
 	"internal/engine/engine.go":              5,
 	"internal/engine/eventlog.go":            2,
 	"internal/engine/eventsources.go":        4,
@@ -251,8 +252,13 @@ var scope0Uses = map[string]int{
 	"internal/engine/scopes.go":              2,
 	"internal/engine/tokens.go":              12,
 	"internal/engine/triggers.go":            1,
-	"internal/engine/wall.go":                3,
+	"internal/engine/wall.go":                4, // scope0 (which calls DefaultScope) and what returns the same Scope
 }
+
+// defaultScopeForms are the ways engine code acts for the default Organization by name: scope0() itself and the two doors that
+// hand out the same Scope (LiveScope(), an alias of it, and the registry's DefaultScope()). All are counted, so that renaming
+// the call does not leave the list.
+var defaultScopeForms = map[string]bool{"scope0": true, "LiveScope": true, "DefaultScope": true}
 
 func TestDefaultOrganizationByNameOnlyShrinks(t *testing.T) {
 	root := repoRoot(t)
@@ -273,7 +279,7 @@ func TestDefaultOrganizationByNameOnlyShrinks(t *testing.T) {
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if c, ok := n.(*ast.CallExpr); ok {
-				if s, ok := c.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "scope0" {
+				if s, ok := c.Fun.(*ast.SelectorExpr); ok && defaultScopeForms[s.Sel.Name] {
 					got[rel]++
 				}
 			}
@@ -283,14 +289,14 @@ func TestDefaultOrganizationByNameOnlyShrinks(t *testing.T) {
 	for _, k := range sortedKeys(got) {
 		switch want := scope0Uses[k]; {
 		case got[k] > want:
-			t.Errorf("%s calls scope0() %d times, %d allowed: act for the Organization the caller gave (a Scope parameter), not the default one by name", k, got[k], want)
+			t.Errorf("%s calls scope0(), LiveScope() or DefaultScope() %d times, %d allowed: act for the Organization the caller gave (a Scope parameter), not the default one by name", k, got[k], want)
 		case got[k] < want:
-			t.Errorf("%s calls scope0() %d times, fewer than the %d listed: lower scope0Uses in internal/archtest/engine_scope_test.go", k, got[k], want)
+			t.Errorf("%s calls scope0(), LiveScope() or DefaultScope() %d times, fewer than the %d listed: lower scope0Uses in internal/archtest/engine_scope_test.go", k, got[k], want)
 		}
 	}
 	for _, k := range sortedKeys(scope0Uses) {
 		if got[k] == 0 {
-			t.Errorf("%s no longer calls scope0(): remove it from scope0Uses", k)
+			t.Errorf("%s no longer calls scope0(), LiveScope() or DefaultScope(): remove it from scope0Uses", k)
 		}
 	}
 }

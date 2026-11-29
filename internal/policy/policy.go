@@ -131,6 +131,9 @@ type Policy struct {
 	Mode        string `json:"mode"`
 	Scope       Scope  `json:"scope"`
 	Rules       Rules  `json:"rules"`
+	// Waivers, when "none", says nobody may waive this policy, whoever holds the waiver role: no waiver is granted for it and
+	// none on file counts. Empty is the usual rule (the server's policy.waivers.allow decides who may waive).
+	Waivers string `json:"waivers,omitempty"`
 	// Where it was written: the source ("config", or a source's name), the
 	// file and line, and the source's version (a commit for a Git source;
 	// a hash of the policies for the configuration).
@@ -139,6 +142,12 @@ type Policy struct {
 	File    string `json:"file,omitempty"`
 	Line    int    `json:"line,omitempty"`
 }
+
+// WaiversNone is the value of Policy.Waivers that forbids waiving the policy.
+const WaiversNone = "none"
+
+// NoWaivers says the policy cannot be waived by anyone.
+func (p Policy) NoWaivers() bool { return p.Waivers == WaiversNone }
 
 // Scope says which runs a policy applies to. Every non-empty list must
 // match; an empty list matches everything.

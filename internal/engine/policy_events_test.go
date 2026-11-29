@@ -160,3 +160,30 @@ func TestRefsEventsRuleOnARerun(t *testing.T) {
 		}
 	}
 }
+
+// A Launch that waited for the environment's lock is judged by the policies when it gets the lock, as one that found it free
+// is: the rule that refuses a manual Flight refuses it then, and no deployment is opened for it.
+func TestAWaiterForTheLockIsJudgedWhenItGetsIt(t *testing.T) {
+	e, _, _ := newPolicyEngine(t, shopEnvs, onlyPushPolicy)
+	prodOnly := eventsPipeline[:strings.Index(eventsPipeline, "  deploy-dev:")]
+	a := startEventOf(t, e, prodOnly, Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main"}, nil, nil)
+	b := startEventOf(t, e, prodOnly, Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main"}, nil, nil)
+	if v := stepViewOf(t, e, a, "deploy-prod"); v.Status == StepFailed {
+		t.Fatalf("the push to main was refused: %q", v.Error)
+	}
+	if v := stepViewOf(t, e, b, "deploy-prod"); v.Status != StepWaitingS || v.WaitKind != WaitLock {
+		t.Fatalf("the manual Flight is not waiting for the lock: %s %q", v.Status, v.WaitKind)
+	}
+	// The holder ends and the lock is handed on.
+	d, _ := e.GetRun(a)
+	for d.Status == RunRunning || d.Status == RunQueued {
+		if err := e.Cancel(e.LiveScope(), a, "dana"); err != nil {
+			t.Fatal(err)
+		}
+		d, _ = e.GetRun(a)
+	}
+	e.dispatchLocks()
+	if !eventVerdict(t, e, b, "deploy-prod") {
+		t.Fatalf("a waiter that got the lock was not judged: %+v", stepViewOf(t, e, b, "deploy-prod"))
+	}
+}

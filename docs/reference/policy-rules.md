@@ -280,6 +280,8 @@ policies:
       refs: { branches: [main], tags: ["v*"] }
 ```
 
+This example lets anyone who may push a tag deploy any commit: a tag matching `v*` can point at any commit, including one that is on no protected branch, so the rule checks the name of the tag and not where its commit came from. Limit who may create tags in the Git hosting, or list `branches` only.
+
 #### Only a push to main may launch to an Environment
 
 A policy's `scope` cannot say this. `scope.events` only chooses which Flights the policy governs: a manual Flight is outside a policy scoped to `push`, so the policy would not judge it at all and it would go ahead. The `events` option of `refs` is a rule: a Flight it does not name is refused.
@@ -288,10 +290,13 @@ A policy's `scope` cannot say this. `scope.events` only chooses which Flights th
 policies:
   - name: only-main-pushes-reach-prod
     mode: enforce
+    waivers: none
     scope: { environments: [shop-prod] }
     rules:
       refs: { branches: [main], events: [push] }
 ```
+
+This holds an environment **by its name**. It does not decide what else a Flight on another branch may write: a pipeline that targets a lower environment can still change files or an application that production uses. Pair it with the Runner's environment-bound path and application rules (every rule listing `environments`), which hold what each environment name may write. Neither is enough alone. Name every environment that can reach production's files: an environment the policy does not name, or a name misspelled in `scope.environments`, is not governed (a server warns, when policies are loaded, about a scope that names an environment that is not configured). And `waivers: none` (see [Policy keys](#policy-keys)) stops anyone from waiving the rule.
 
 The pipeline file cannot change this. It is judged on the server, before the Launch is queued, with the event that started the Flight:
 
@@ -338,6 +343,7 @@ Each policy is a mapping with these keys. Unknown keys are refused.
 | `name` | text, required | none | lower-case letters, digits and hyphens, at most 63 characters; unique across the configuration and every source |
 | `description` | text | none | at most 500 characters |
 | `mode` | text, required | none | `enforce` or `report` |
+| `waivers` | text | usual rule | `none`: nobody may waive this policy, whatever role they hold (a waiver cannot be granted for it, and one on file does not count). The server-wide `policy.waivers.allow` is unchanged and still decides who may waive every other policy |
 | `scope` | mapping | every Flight | see [Scope](#scope) |
 | `rules` | mapping, required | none | at least one rule from the catalog |
 
@@ -345,7 +351,7 @@ There may be at most 200 policies in one list, and at most 100 values in any lis
 
 ## Scope
 
-`scope` narrows the runs a policy applies to. Every list that is given must match; an empty or missing list matches everything.
+`scope` narrows the runs a policy applies to. Every list that is given must match; an empty or missing list matches everything. **A policy with no `scope` governs every project and every environment**, so a deploy rule written without one also judges deployments to staging and development.
 
 | Key | Values | Matching |
 |---|---|---|
@@ -489,6 +495,7 @@ How waivers behave:
 - Waivers are a log of grants and revocations. Each is written to the audit log as `policy.waive` or `policy.revoke_waiver`, allowed or refused.
 - A waiver counts only while it is in force: a decision made after it expires does not count it, even in a Flight that started before. A decision notes waivers that would have applied but had expired.
 - A rule is judged again when the Flight is resumed or re-run, so the usual path is to grant a waiver, then resume the Flight.
+- A policy with `waivers: none` cannot be waived by anyone: granting a waiver for it is refused, and a waiver on file for it (granted before the policy said so) does not count; the decision notes it.
 - Who may waive is `policy.waivers.allow` on the Repository. A deploy rule needs that role on the environment too; a waiver that names no environment needs it from an access binding not limited to environments. A limited API token never grants more than its limits. See [roles](roles.md).
 - On an environment with `protected: true`, the person who started a Flight may not waive its deploy rules, unless `approvals.allow_self` lets people approve their own runs: a waiver of theirs for that Flight is refused, and a project-wide waiver they granted is not applied to their Flights there.
 

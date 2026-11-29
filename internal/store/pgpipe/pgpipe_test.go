@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -404,5 +405,25 @@ func TestAResultOverTheCeilingIsRefused(t *testing.T) {
 	var n int
 	if err := db.QueryRowContext(ctx, `SELECT 1`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("after a refused result: %v", err)
+	}
+}
+
+// The ceiling is a real bound, not a backstop: a read of more than this many rows or bytes in one call is a missing LIMIT.
+func TestTheCeilingIsARealBound(t *testing.T) {
+	if MaxBufferedRows > 50_000 || MaxBufferedBytes > 16<<20 {
+		t.Fatalf("a bound read may hold %d rows and %d bytes; that is too generous for one call (50,000 rows, 16 MiB)", MaxBufferedRows, MaxBufferedBytes)
+	}
+}
+
+// The refusal names the statement, so the read that lacks a LIMIT can be found.
+func TestAnOversizeResultNamesTheStatement(t *testing.T) {
+	db, _ := open(t)
+	rows := MaxBufferedRows
+	defer func() { MaxBufferedRows = rows }()
+	MaxBufferedRows = 3
+	ctx := WithSetup(context.Background(), setBase)
+	_, err := db.QueryContext(ctx, "SELECT generate_series(1, 11)\n   AS   n  -- the roster of runners")
+	if !errors.Is(err, ErrResultTooLarge) || !strings.Contains(err.Error(), "SELECT generate_series(1, 11) AS n") {
+		t.Fatalf("the error does not name the statement: %v", err)
 	}
 }

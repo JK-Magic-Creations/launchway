@@ -178,6 +178,8 @@ func waiverApplies(w *Waiver, p Policy, rule string, in Input, at int64) (bool, 
 		return false, ""
 	}
 	switch {
+	case p.NoWaivers():
+		return false, fmt.Sprintf("waiver %s (%s) does not count: policy %s cannot be waived (waivers: none)", w.ID, w.GrantedBy, p.Name)
 	case at < w.GrantedAt:
 		return false, ""
 	case at >= w.ExpiresAt:

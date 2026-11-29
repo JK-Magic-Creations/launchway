@@ -256,7 +256,7 @@ func (ps *parser) policies(n *yaml.Node, at, source string) []Policy {
 func (ps *parser) policy(n *yaml.Node, at, source string) Policy {
 	p := Policy{Source: source, File: ps.file, Line: n.Line}
 	var rulesNode *yaml.Node
-	ps.mapping(n, at, []string{"name", "description", "mode", "scope", "rules"}, func(key string, k, v *yaml.Node) {
+	ps.mapping(n, at, []string{"name", "description", "mode", "waivers", "scope", "rules"}, func(key string, k, v *yaml.Node) {
 		where := join(at, key)
 		switch key {
 		case "name":
@@ -271,6 +271,11 @@ func (ps *parser) policy(n *yaml.Node, at, source string) Policy {
 			case ModeReport, ModeEnforce, "":
 			default:
 				ps.add(v, where, "%q: write report or enforce", p.Mode)
+			}
+		case "waivers":
+			if p.Waivers = ps.str(v, where, 20); p.Waivers != WaiversNone && p.Waivers != "" {
+				ps.add(v, where, "%q: write none (nobody may waive this policy), or leave it out", p.Waivers)
+				p.Waivers = ""
 			}
 		case "scope":
 			p.Scope = ps.scope(v, where)

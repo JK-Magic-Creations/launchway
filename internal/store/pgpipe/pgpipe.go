@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -305,7 +306,7 @@ func (c *conn) send(ctx context.Context, pre []step, q string, args []driver.Nam
 		if qerr != nil {
 			return tag, nil, qerr
 		}
-		if rows, err = collect(pc.TypeMap(), r); err != nil {
+		if rows, err = collect(pc.TypeMap(), r, q); err != nil {
 			return tag, nil, err
 		}
 	} else if tag, err = br.Exec(); err != nil {
@@ -449,18 +450,29 @@ func (r *bufRows) Next(dest []driver.Value) error {
 }
 
 // The most a result read in full may hold. A bound read is buffered where a plain one streams, so it is bounded: a statement
-// that would return more fails with ErrResultTooLarge instead of filling the server's memory. They are variables so that a
-// test can lower them.
+// that would return more fails with ErrResultTooLarge instead of filling the server's memory. The bound is per call, and many
+// calls run at once, so it is a real limit and not a backstop: a read that comes near it is missing its LIMIT, and the fix is
+// the LIMIT (the error names the statement), never a higher ceiling. They are variables so that a test can lower them.
 var (
-	MaxBufferedRows  = 1_000_000
-	MaxBufferedBytes = 256 << 20
+	MaxBufferedRows  = 50_000
+	MaxBufferedBytes = 16 << 20
 )
 
 // ErrResultTooLarge says a statement returned more rows or bytes than MaxBufferedRows or MaxBufferedBytes allow. Read in
 // pages (LIMIT) instead.
 var ErrResultTooLarge = errors.New("pgpipe: the result is larger than a bound read may hold; read it in pages")
 
-func collect(m *pgtype.Map, r pgx.Rows) (*bufRows, error) {
+// tooLarge is ErrResultTooLarge naming the statement (its first 200 characters, on one line), so that the read that lacks a LIMIT
+// can be found.
+func tooLarge(query string) error {
+	q := strings.Join(strings.Fields(query), " ")
+	if len(q) > 200 {
+		q = q[:200] + "..."
+	}
+	return fmt.Errorf("%w (more than %d rows or %d bytes in one call; add a LIMIT to: %s)", ErrResultTooLarge, MaxBufferedRows, MaxBufferedBytes, q)
+}
+
+func collect(m *pgtype.Map, r pgx.Rows, query string) (*bufRows, error) {
 	defer r.Close()
 	bytes := 0
 	fds := r.FieldDescriptions()
@@ -473,13 +485,13 @@ func collect(m *pgtype.Map, r pgx.Rows) (*bufRows, error) {
 	for r.Next() {
 		raw := r.RawValues()
 		if len(out.rows) >= MaxBufferedRows {
-			return nil, ErrResultTooLarge
+			return nil, tooLarge(query)
 		}
 		for _, v := range raw {
 			bytes += len(v)
 		}
 		if bytes > MaxBufferedBytes {
-			return nil, ErrResultTooLarge
+			return nil, tooLarge(query)
 		}
 		row := make([]driver.Value, len(raw))
 		for i, v := range raw {
