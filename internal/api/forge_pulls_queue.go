@@ -159,6 +159,12 @@ func (s *Server) pullInbox(w http.ResponseWriter, r *http.Request) {
 	if !s.pullsOn(w) {
 		return
 	}
+	// With no view the answer is what it always was: the personal inbox, what waits on the caller. Listing the open pull requests
+	// of the Repositories the caller may read is something to ask for (view=team or view=all).
+	if q := r.URL.Query(); !q.Has("view") {
+		q.Set("view", viewMine)
+		r.URL.RawQuery = q.Encode()
+	}
 	f, ok := s.viewFilterOf(w, r)
 	if !ok {
 		return
