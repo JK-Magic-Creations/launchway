@@ -200,7 +200,7 @@ func TestAffinityAcrossServers(t *testing.T) {
 				t.Error(err)
 			}
 			jobs[i] = j
-		}(i, srv, []RunnerInfo{Scope: testScope, r2, r3}[i])
+		}(i, srv, []RunnerInfo{r2, r3}[i])
 	}
 	wg.Wait()
 	if t.Failed() {
@@ -223,7 +223,7 @@ func TestAffinityAcrossServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The run's last step goes to the winner, through either server.
-	for _, r := range []RunnerInfo{Scope: testScope, r1, r2, r3} {
+	for _, r := range []RunnerInfo{r1, r2, r3} {
 		if r.ID != winner.ID {
 			noLease(t, a, r)
 			noLease(t, b, r)
