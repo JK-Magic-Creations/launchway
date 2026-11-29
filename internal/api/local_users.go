@@ -1,11 +1,13 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/forge/sshkeys"
 	"github.com/jk-magic-creations/launchway/internal/localauth"
 )
 
@@ -196,11 +198,18 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		gone := ""
+		if *rq.Disabled {
+			gone = s.credentialsOf(r, name)
+		}
 		if err := s.Engine.SetLocalDisabled(name, *rq.Disabled); err != nil {
 			s.fail(w, err)
 			return
 		}
 		s.audit(r, identityFrom(r).User, "user.disabled", "ok", name)
+		if gone != "" {
+			s.audit(r, identityFrom(r).User, "user.credentials_revoked", "ok", name+" was disabled: "+gone)
+		}
 	}
 	if rq.BreakGlass != nil {
 		if err := s.Engine.SetLocalBreakGlass(name, *rq.BreakGlass); err != nil {
@@ -230,9 +239,13 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "code": "last_administrator", "next": "Add or keep another administrator, then try again."})
 		return
 	}
+	gone := s.credentialsOf(r, name)
 	if err := s.Engine.DeleteLocalAccount(name); err != nil {
 		s.fail(w, err)
 		return
+	}
+	if gone != "" {
+		s.audit(r, identityFrom(r).User, "user.credentials_revoked", "ok", name+" was deleted: "+gone)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -252,4 +265,27 @@ func (s *Server) signOutUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ended": n})
+}
+
+// credentialsOf names the API tokens and SSH keys of a person, for the audit entry that says they were revoked with the
+// account ("" if there are none).
+func (s *Server) credentialsOf(r *http.Request, name string) string {
+	var parts []string
+	if toks, err := s.Engine.TokenList(name); err == nil && len(toks) > 0 {
+		names := make([]string, len(toks))
+		for i, t := range toks {
+			names[i] = t.Name
+		}
+		parts = append(parts, fmt.Sprintf("%d API tokens revoked (%s)", len(names), strings.Join(names, ", ")))
+	}
+	if s.Forge != nil && s.Forge.Keys != nil {
+		if ks, err := s.Forge.Keys.List(r.Context(), sshkeys.User, name); err == nil && len(ks) > 0 {
+			names := make([]string, len(ks))
+			for i, k := range ks {
+				names[i] = k.Name
+			}
+			parts = append(parts, fmt.Sprintf("%d SSH keys removed (%s)", len(names), strings.Join(names, ", ")))
+		}
+	}
+	return strings.Join(parts, "; ")
 }

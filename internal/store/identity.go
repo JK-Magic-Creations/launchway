@@ -78,18 +78,22 @@ func (i *Identity) SessionByHash(sc Scope, hash string) (*Session, error) {
 	s := &Session{}
 	var groups, name, email sql.NullString
 	err := i.env.Do(sc, false, func(q *Q) error {
-		return q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at
+		if err := q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at
 			FROM sessions s LEFT JOIN users u ON u.base_id = s.base_id AND u.username = s.username
 			WHERE s.base_id = ? AND s.id_hash = ?`, q.Base(), hash).
-			Scan(&s.User, &groups, &name, &email, &s.CreatedAt, &s.LastSeen, &s.ExpiresAt)
+			Scan(&s.User, &groups, &name, &email, &s.CreatedAt, &s.LastSeen, &s.ExpiresAt); err != nil {
+			return err
+		}
+		var err error
+		s.Groups, err = liveGroups(q, s.User, decodeGroups(groups), false) // a role change or a switch-off reaches the session on its next request
+		return err
 	})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrAccountOff) {
 		return nil, notFound("session")
 	}
 	if err != nil {
 		return nil, err
 	}
-	s.Groups = decodeGroups(groups)
 	s.Profile = Profile{Name: name.String, Email: email.String}
 	return s, nil
 }
@@ -216,27 +220,35 @@ func scanToken(sc Row, extra ...any) (*APIToken, error) {
 }
 
 // TokenByHash finds a token of this Base by either stored form of the hash of
-// its value, with its owner's groups as of their latest sign-in. A token of
+// its value, with its owner's groups as they are now (see liveGroups); a token of a switched-off account is ErrAccountOff. A token of
 // another Base is not found.
 func (i *Identity) TokenByHash(sc Scope, hash string, limitedHashes ...string) (*APIToken, []string, error) {
 	var groups, name, email sql.NullString
 	var t *APIToken
+	var live []string
 	err := i.env.Do(sc, false, func(q *Q) error {
 		var err error
 		t, err = scanToken(q.QueryRow(`SELECT `+tokenColumns+`, u.group_list, u.display_name, u.email
 			FROM api_tokens t LEFT JOIN users u ON u.base_id = t.base_id AND u.username = t.username
 			WHERE t.base_id = ? AND t.hash IN (`+strings.TrimSuffix(strings.Repeat("?,", 1+len(limitedHashes)), ",")+`)`,
 			append([]any{q.Base(), hash}, anys(limitedHashes)...)...), &groups, &name, &email)
+		if err != nil {
+			return err
+		}
+		live, err = liveGroups(q, t.User, decodeGroups(groups), false) // the owner's rights now, never as of their last sign-in
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, notFound("token")
 	}
+	if errors.Is(err, ErrAccountOff) {
+		return t, nil, err // t says whose token it was, for the audit trail
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	t.Owner = Profile{Name: name.String, Email: email.String}
-	return t, decodeGroups(groups), nil
+	return t, live, nil
 }
 
 // TouchToken records that a token was used at now from an address, unless
@@ -444,12 +456,20 @@ func (i *Identity) SetRole(sc Scope, name, role string) error {
 		if err := affected(res, name); err != nil {
 			return err
 		}
-		_, err = q.Exec(`UPDATE memberships SET role = ? WHERE base_id = ? AND handle = ?`, role, q.Base(), name)
+		if _, err = q.Exec(`UPDATE memberships SET role = ? WHERE base_id = ? AND handle = ?`, role, q.Base(), name); err != nil {
+			return err
+		}
+		// What the person last signed in with says the same as the account now (every credential asks the account).
+		g, _ := json.Marshal([]string{localGroupPrefix + role})
+		_, err = q.Exec(`UPDATE users SET group_list = ? WHERE base_id = ? AND username = ?`, string(g), q.Base(), name)
 		return err
 	})
 }
 
-// SetDisabled turns an account off or on; turning off ends its sessions.
+// SetDisabled turns an account off or on. Turning it off ends its sessions and deletes its API tokens and SSH keys: they
+// are not suspended, because nothing here could tell later which were suspended by this and which by their owner, and
+// an account that comes back must not bring back credentials someone may have forgotten. The account's role and its
+// membership are untouched. Turning it on revives nothing.
 func (i *Identity) SetDisabled(sc Scope, name string, disabled bool) error {
 	state := "active"
 	if disabled {
@@ -467,7 +487,10 @@ func (i *Identity) SetDisabled(sc Scope, name string, disabled bool) error {
 			return err
 		}
 		if disabled {
-			_, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND username = ?`, q.Base(), name)
+			if _, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND username = ?`, q.Base(), name); err != nil {
+				return err
+			}
+			_, _, err = revokeCredentials(q, name)
 		}
 		return err
 	})
@@ -580,7 +603,7 @@ func (i *Identity) Unlock(sc Scope, name string) error {
 }
 
 // DeleteLocalAccount removes an account, its recovery codes, its links, its
-// sessions and its place in the Base.
+// sessions, its API tokens and SSH keys, and its place in the Base.
 func (i *Identity) DeleteLocalAccount(sc Scope, name string) error {
 	return i.env.Do(sc, true, func(q *Q) error {
 		res, err := q.Exec(`DELETE FROM local_accounts WHERE base_id = ? AND username = ?`, q.Base(), name)
@@ -594,10 +617,14 @@ func (i *Identity) DeleteLocalAccount(sc Scope, name string) error {
 			`DELETE FROM local_recovery_codes WHERE base_id = ? AND username = ?`,
 			`DELETE FROM local_links WHERE base_id = ? AND username = ?`,
 			`DELETE FROM sessions WHERE base_id = ? AND username = ?`,
+			`DELETE FROM users WHERE base_id = ? AND username = ?`, // the groups of its last sign-in
 		} {
 			if _, err := q.Exec(stmt, q.Base(), name); err != nil {
 				return err
 			}
+		}
+		if _, _, err := revokeCredentials(q, name); err != nil {
+			return err
 		}
 		return removeMember(q, name)
 	})

@@ -674,6 +674,10 @@ func (s *Server) tokenIdentity(r *http.Request, tok string, touch bool) (*identi
 		s.tokenDenied(r, touch, "", "", "an unknown or revoked token")
 		return nil, nil
 	}
+	if errors.Is(err, engine.ErrAccountOff) {
+		s.tokenDenied(r, touch, t.User, t.Name, "the account of the token "+t.Name+" is switched off")
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

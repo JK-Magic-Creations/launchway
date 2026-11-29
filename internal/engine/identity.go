@@ -19,6 +19,9 @@ import (
 // only Base an installation without the multi_base switch has. A caller that
 // knows its Base uses Identity() with the scope the request resolved.
 
+// ErrAccountOff: the person's account is switched off; nothing acting as them works.
+var ErrAccountOff = store.ErrAccountOff
+
 // Session is a signed-in browser.
 type Session = store.Session
 
@@ -90,6 +93,14 @@ func (e *Engine) TokenByHash(hash string) (*APIToken, []string, error) {
 // sign-in; ErrNotFound if they never signed in.
 func (e *Engine) LastSignIn(user string) ([]string, Profile, error) {
 	return e.ident().LastSignIn(e.scope0(), user)
+}
+
+// LiveGroupsIn is the groups a person acts with now in one Organization (their built-in account's role, or the groups of
+// their latest sign-in), or ErrAccountOff if their account is switched off. With stored nil they are read from the
+// latest sign-in; otherwise stored (a provider's fresher claim) is what a provider person has. With provider the person
+// is one an identity provider vouched for, so a built-in account of the same name does not give them its role.
+func (e *Engine) LiveGroupsIn(sc store.Scope, user string, stored []string, provider bool) ([]string, error) {
+	return e.ident().LiveGroups(sc, user, stored, provider)
 }
 
 // TouchToken records that a token was used at now, unless that was already

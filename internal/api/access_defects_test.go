@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ import (
 //	provider  someone signed in through an identity provider (groups from the provider)
 
 type credentials struct {
+	local         bool
 	token, cookie string
 	key           ssh.PublicKey
 	keyID         string
@@ -64,7 +66,7 @@ func (e *accessEnv) person(t *testing.T, name, kind, role string) *credentials {
 			t.Fatal(err)
 		}
 	}
-	c := &credentials{token: "lw_" + name + strings.Repeat("1", 30), cookie: "cookie-" + name}
+	c := &credentials{local: kind == "local", token: "lw_" + name + strings.Repeat("1", 30), cookie: "cookie-" + name}
 	if err := e.eng.Identity().SignIn(e.sc, name, groups, store.Profile{}, auth.Hash(c.cookie), now, now+3600_000, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +93,9 @@ func (e *accessEnv) person(t *testing.T, name, kind, role string) *credentials {
 // admin is what each credential is asked: an administrator's call, the roughest probe. It reports what the credential
 // is allowed, never why.
 type probe struct {
-	name string
-	run  func(t *testing.T, e *accessEnv, c *credentials, user string) bool
+	name         string
+	providerOnly bool // a built-in account has no provider access token; its MCP calls use its API tokens
+	run          func(t *testing.T, e *accessEnv, c *credentials, user string) bool
 }
 
 func (e *accessEnv) call(t *testing.T, header, value string) int {
@@ -112,13 +115,13 @@ func (e *accessEnv) call(t *testing.T, header, value string) int {
 }
 
 var probes = []probe{
-	{"API token", func(t *testing.T, e *accessEnv, c *credentials, _ string) bool {
+	{"API token", false, func(t *testing.T, e *accessEnv, c *credentials, _ string) bool {
 		return e.call(t, "Authorization", "Bearer "+c.token) == http.StatusOK
 	}},
-	{"browser session", func(t *testing.T, e *accessEnv, c *credentials, _ string) bool {
+	{"browser session", false, func(t *testing.T, e *accessEnv, c *credentials, _ string) bool {
 		return e.call(t, "Cookie", sessionCookie+"="+c.cookie) == http.StatusOK
 	}},
-	{"SSH key", func(t *testing.T, e *accessEnv, c *credentials, _ string) bool {
+	{"SSH key", false, func(t *testing.T, e *accessEnv, c *credentials, _ string) bool {
 		id, err := sshHandler{e.api}.Authenticate(gitssh.WithUser(t.Context(), "git"), c.key, "")
 		if err != nil {
 			return false
@@ -126,7 +129,8 @@ var probes = []probe{
 		d, ok := id.Data.(sshCaller)
 		return ok && d.id != nil && e.api.authorize(d.id, auth.Administer, "")
 	}},
-	{"MCP (provider access token)", func(t *testing.T, e *accessEnv, _ *credentials, user string) bool {
+	{"MCP (provider access token)", true, func(t *testing.T, e *accessEnv, _ *credentials, user string) bool {
+
 		// The provider's own token vouches for the person; what Launchway adds is whether they are still a person here.
 		id, err := e.api.oauthPerson(&auth.Claims{Username: user}, "c")
 		if id != nil {
@@ -139,6 +143,9 @@ var probes = []probe{
 func (e *accessEnv) wantAll(t *testing.T, user, when string, want bool) {
 	t.Helper()
 	for _, p := range probes {
+		if p.providerOnly && e.cred[user].local {
+			continue
+		}
 		if got := p.run(t, e, e.cred[user], user); got != want {
 			t.Errorf("%s: %s of %s is allowed %v; want %v", when, p.name, user, got, want)
 		}
@@ -241,6 +248,20 @@ func TestSwitchingOffAProviderPersonStopsEveryCredential(t *testing.T) {
 	e.wantAll(t, "pat", "after the membership was active again", true) // a provider person's credentials are the provider's to withdraw
 }
 
+// A provider person whose name is a built-in account's does not get that account's role from the provider's token.
+func TestAProviderTokenOfALocalNameIsNotTheLocalAccount(t *testing.T) {
+	e := newAccessEnv(t)
+	e.person(t, "sam", "local", "admin")
+	id, err := e.api.oauthPerson(&auth.Claims{Username: "sam", Groups: []string{"staff"}}, "c")
+	if err != nil || id == nil {
+		t.Fatal(id, err)
+	}
+	id.base = e.sc
+	if e.api.authorize(id, auth.Administer, "") {
+		t.Error("a provider's person took the role of a built-in account of the same name")
+	}
+}
+
 // A provider's person can never carry a built-in role, even if a row says so (a deleted account's leftover groups).
 func TestAProviderPersonNeverHoldsABuiltInRole(t *testing.T) {
 	e := newAccessEnv(t)
@@ -258,3 +279,68 @@ func TestAProviderPersonNeverHoldsABuiltInRole(t *testing.T) {
 }
 
 var _ = engine.ErrNotFound
+
+// The administrator's own screens: disabling and deleting a person through the API ends their API tokens at once, says
+// so in the audit trail, and enabling again brings nothing back.
+func TestDisablingThroughTheAPIRevokesTokensAndSaysSo(t *testing.T) {
+	e := setupLocal(t, nil)
+	admin := newBrowser(t)
+	e.setUpAdmin(t, admin, "ada")
+	st, inv := e.post(admin, "/api/v1/users", map[string]string{"username": "vic", "role": "viewer", "display_name": "Vic"})
+	if st != 200 {
+		t.Fatalf("invite: %d %v", st, inv)
+	}
+	vic := newBrowser(t)
+	_, begin := e.post(vic, "/api/v1/auth/link/begin", map[string]string{"token": strings.TrimPrefix(inv["path"].(string), "/accept?token="), "password": goodPassword})
+	if st, out := e.post(vic, "/api/v1/auth/link/complete", map[string]string{"pending": begin["pending"].(string)}); st != 200 {
+		t.Fatalf("accept: %d %v", st, out)
+	}
+	st, made := e.post(vic, "/api/v1/tokens", map[string]any{"name": "laptop", "days": 30})
+	if st != 201 && st != 200 {
+		t.Fatalf("a token: %d %v", st, made)
+	}
+	tok, _ := made["token"].(string)
+	me := func() int {
+		r := newBrowser(t).do(http.MethodGet, e.srv.URL+"/api/v1/me", "", "Authorization", "Bearer "+tok)
+		return r.status
+	}
+	if tok == "" || me() != 200 {
+		t.Fatalf("the token does not work to begin with: %q %d", tok, me())
+	}
+	if r := admin.do(http.MethodPost, e.srv.URL+"/api/v1/users/vic", `{"disabled":true}`); r.status != 200 {
+		t.Fatalf("disable: %d %s", r.status, r.body)
+	}
+	if got := me(); got != 401 {
+		t.Errorf("the token of a disabled account answers %d", got)
+	}
+	if r := admin.do(http.MethodPost, e.srv.URL+"/api/v1/users/vic", `{"disabled":false}`); r.status != 200 {
+		t.Fatalf("enable: %d %s", r.status, r.body)
+	}
+	if got := me(); got != 401 {
+		t.Errorf("enabling the account brought its token back: %d", got)
+	}
+	if !auditActions(t, e.eng)["user.credentials_revoked"] {
+		t.Error("revoking a person's tokens with their account is not in the audit trail")
+	}
+}
+
+// The group a built-in account's role carries is the one the policy reads.
+func TestAccountRoleGroupIsTheLocalGroup(t *testing.T) {
+	e := newAccessEnv(t)
+	e.person(t, "gus", "local", "admin")
+	for _, r := range []auth.Role{auth.Admin, auth.Operator, auth.Viewer} {
+		if err := e.eng.SetLocalRole("gus", r.String()); err != nil {
+			t.Fatal(err)
+		}
+		g, err := e.eng.LiveGroupsIn(e.sc, "gus", nil, false)
+		if err != nil || len(g) != 1 || g[0] != auth.LocalGroup(r) {
+			t.Errorf("role %s: groups %v %v; want %s", r, g, err, auth.LocalGroup(r))
+		}
+	}
+	if err := e.eng.SetLocalDisabled("gus", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.eng.LiveGroupsIn(e.sc, "gus", nil, false); !errors.Is(err, engine.ErrAccountOff) {
+		t.Errorf("a disabled account has groups: %v", err)
+	}
+}

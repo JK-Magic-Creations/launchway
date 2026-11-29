@@ -100,7 +100,11 @@ func (s *Server) oauthIdentity(r *http.Request, raw string) (*identity, error) {
 		s.tokenDenied(r, true, "", "", "an OAuth access token that does not check out: "+clip(err.Error(), 200))
 		return nil, nil
 	}
-	return s.oauthPerson(claims, client)
+	id, err := s.oauthPerson(claims, client)
+	if id == nil && err == nil {
+		s.tokenDenied(r, true, claims.Username, "", "the account of "+claims.Username+" is switched off")
+	}
+	return id, err
 }
 
 // oauthPerson is the identity of a person whose provider access token checked out: their groups from the token or, if
@@ -118,6 +122,15 @@ func (s *Server) oauthPerson(claims *auth.Claims, client string) (*identity, err
 		default:
 			groups, profile = g, p
 		}
+	}
+	// What the provider says is theirs; whether they are still a person here, and what a built-in account's role is, is
+	// Launchway's to say now.
+	groups, err := s.Engine.LiveGroupsIn(s.Engine.LiveScope(), claims.Username, groups, true)
+	if errors.Is(err, engine.ErrAccountOff) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	tag := "OAuth client"
 	if client != "" {
