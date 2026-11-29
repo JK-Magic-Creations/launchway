@@ -39,7 +39,7 @@ func TestMCPVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployer := engine.RunnerInfo{ID: "deployer", Name: "deployer", Targets: []string{"cluster-a"}, Pool: "deploy", Features: "verify"}
+	deployer := engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "deployer", Name: "deployer", Targets: []string{"cluster-a"}, Pool: "deploy", Features: "verify"}
 	j, err := e.eng.LeaseVerify(context.Background(), deployer, deployer.Targets, 0)
 	if err != nil || j == nil {
 		d, _ := e.eng.GetRun(r.ID)
