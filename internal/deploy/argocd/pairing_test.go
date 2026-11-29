@@ -251,12 +251,12 @@ func TestPairedDeployFallsBackToTwoCommitsWithoutTheControllerAPI(t *testing.T) 
 // A sync that already ran with a mixed set of sources is reported plainly and
 // followed by a corrective sync.
 func TestVerifyPairReportsAMixedRenderAndSyncsAgain(t *testing.T) {
-	bare := pairRepo(t)
-	ctl := &controller{t: t, bare: bare, pinNew: true, revisionsAt: func(bool) []any { return []any{"1.0.0", "x"} }}
+	bare, _, values := valuesCommit(t)
+	ctl := &controller{t: t, bare: bare, pinNew: true, revisionsAt: func(bool) []any { return []any{"1.0.0", values} }}
 	a, cl := pairSetup(t, ctl)
 	_ = cl
 	var lines []string
-	note, err := a.verifyPair(context.Background(), pairJob(), []pinned{{Index: 0, Chart: "shop", Revision: "2.0.0"}}, "abc", func(f string, args ...any) { lines = append(lines, fmt.Sprintf(f, args...)) })
+	note, err := a.verifyPair(context.Background(), pairJob(), []pinned{{Index: 0, Chart: "shop", Revision: "2.0.0"}}, values, func(f string, args ...any) { lines = append(lines, fmt.Sprintf(f, args...)) })
 	if err != nil || !strings.Contains(note, "mixed render") || !strings.Contains(strings.Join(lines, "\n"), "MIXED RENDER") {
 		t.Fatalf("%q %v %v", note, err, lines)
 	}
