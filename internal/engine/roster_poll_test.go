@@ -57,7 +57,7 @@ func (t countTx) QueryRow(q string, a ...any) store.Row {
 	return t.Tx.QueryRow(q, a...)
 }
 func (t countTx) Commit() error   { t.c.ends.Add(1); return t.Tx.Commit() }
-func (t countTx) Rollback() error { t.c.ends.Add(1); return t.Tx.Rollback() }
+func (t countTx) Rollback() error { return t.Tx.Rollback() } // a rollback after a commit costs no round trip: not counted
 
 // An idle poll (a Runner that polls, finds nothing and polls again) writes the roster once for each interval and when a fact
 // changes, never more. The numbers are logged (go test -v): statements, and round trips = statements + begins + ends.

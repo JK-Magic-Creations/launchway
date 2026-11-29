@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,4 +132,42 @@ func (e *Engine) mustLastSeen(t *testing.T, id string) int64 {
 	}
 	t.Fatalf("runner %s is not in the roster", id)
 	return 0
+}
+
+// After the contraction the roster's key is (base_id, id): the join of the lease query, which names the Organization, uses that
+// key (an index scan on it, with seq scans off so that the small test table does not hide it); the join on the id alone cannot.
+func TestTheLeaseQueryJoinUsesTheRostersKey(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("EXPLAIN of the key is PostgreSQL's: set " + testdb.EnvVar)
+	}
+	e := openMulti(t, testdb.New(t), newClock())
+	plan := func(join string, args ...any) string {
+		tx, err := e.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`SET LOCAL enable_seqscan = off`); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := tx.Query(`EXPLAIN SELECT s.run_id, o.last_seen FROM steps s JOIN runs ON runs.id = s.run_id LEFT JOIN runners o ON `+join+` WHERE s.status = 'queued'`, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out string
+		for rows.Next() {
+			var l string
+			if err := rows.Scan(&l); err != nil {
+				t.Fatal(err)
+			}
+			out += l + "\n"
+		}
+		return out
+	}
+	with := plan(`o.base_id = ? AND o.id = runs.runner`, string(e.scope0().ID()))
+	if !strings.Contains(with, "runners_pkey") || !strings.Contains(with, "base_id") {
+		t.Errorf("the lease query's join does not use the roster's key:\n%s", with)
+	}
+	t.Logf("plan with the Organization named:\n%s", with)
 }
