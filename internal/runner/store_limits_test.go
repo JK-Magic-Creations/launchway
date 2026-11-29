@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -253,7 +254,7 @@ func TestAStepThatReadsALimitedStoreMayNotHaveCacheVersionCommands(t *testing.T)
 }
 
 // The helper is told, by a variable only the runner sets (a pipeline cannot name LAUNCHWAY_* variables), that
-// its step reads a limited store, so it refuses flags that name a program or a place outside the workspace.
+// its step reads a limited store, so it refuses flags that name a program and paths with a .. part.
 func TestTheStepOfALimitedStoreGetsTheMarkerAndOthersDoNot(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -272,15 +273,16 @@ func TestTheStepOfALimitedStoreGetsTheMarkerAndOthersDoNot(t *testing.T) {
 		if c.tools {
 			r.Tools = []string{"launchway-db"}
 		}
-		job := migrationJob(map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push", "OTHER": "1"})
+		job := migrationJob(map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push", "OTHER": "1",
+			"LAUNCHWAY_STORE_LIMITED": ""}) // present and empty in the lease: the runner sets the marker after it
 		job.Script = "/launchway/bin/launchway-db current --dir app"
 		job.Source = engine.Source{Kind: "dir", Path: ws}
 		job.Timeout = pipeline.Duration(time.Minute)
 		job.LeaseID = "lease-1"
 		r.runStep(context.Background(), job, func(string, ...any) {}, func(string, string) {})
-		got, ok := rec.env["LAUNCHWAY_STORE_LIMITED"]
-		if want := c.limited && c.tools; ok != want || (ok && got != "1") {
-			t.Errorf("%s: marker %q present=%v, want present=%v (spec ran: %v)", c.name, got, ok, want, rec.ran)
+		got := rec.env["LAUNCHWAY_STORE_LIMITED"]
+		if want := c.limited && c.tools; (got == "1") != want || (got != "" && got != "1") {
+			t.Errorf("%s: marker %q, want set=%v (spec ran: %v)", c.name, got, want, rec.ran)
 		}
 	}
 	// the marker cannot come from the pipeline
@@ -299,4 +301,59 @@ func (e *recordingExec) WorkspacePath(dir string) string { return dir }
 func (e *recordingExec) Run(_ context.Context, s executor.Spec, _ executor.Sink) (int, error) {
 	e.env, e.ran = s.Env, true
 	return 0, nil
+}
+
+// PATH, PYTHONPATH and VIRTUAL_ENV choose which program and which modules the helper's engine runs: a step that
+// reads a limited store may not set them, in its own env or in its container's (a program in the workspace
+// would run with the address).
+func TestAStepThatReadsALimitedStoreMayNotSetWhatChoosesTheProgram(t *testing.T) {
+	r, st := storeRunner([]string{"main"}, []string{"push"})
+	r.Tools = []string{"launchway-db"}
+	base := map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push"}
+	newJob := func() *engine.Job {
+		job := migrationJob(maps.Clone(base))
+		job.Script = "/launchway/bin/launchway-db current --dir app"
+		return job
+	}
+	if _, failed := resolve(r, newJob()); failed != nil {
+		t.Fatalf("a plain step: %+v", failed)
+	}
+	other := newJob()
+	other.Env["LANG"] = "C"
+	if _, failed := resolve(r, other); failed != nil {
+		t.Errorf("another variable: %+v", failed)
+	}
+	for _, name := range []string{"PATH", "PYTHONPATH", "VIRTUAL_ENV"} {
+		// the step's own env, which the server merges into the lease's environment
+		job := newJob()
+		job.Env[name] = "/workspace/bin"
+		before := st.gets
+		if _, failed := resolve(r, job); failed == nil || !strings.Contains(failed.Error, name) || st.gets != before {
+			t.Errorf("step env %s: %+v", name, failed)
+		}
+		// the container's env, as the lease carries the containers
+		for _, mod := range map[string]func(*engine.Job){
+			"container": func(j *engine.Job) {
+				j.Container = "toolbox"
+				j.Containers = []pipeline.Container{{Name: "toolbox", Image: "x", Env: map[string]string{name: "/w"}}}
+			},
+			"step container": func(j *engine.Job) {
+				j.StepContainer = &pipeline.Container{Name: "toolbox", Image: "x", Env: map[string]string{name: "/w"}}
+			},
+		} {
+			job := newJob()
+			mod(job)
+			before := st.gets
+			if _, failed := resolve(r, job); failed == nil || !strings.Contains(failed.Error, name) || st.gets != before {
+				t.Errorf("%s env %s: %+v", name, name, failed)
+			}
+		}
+	}
+	// a Station without tools, or a store without limits, is not held to it
+	r2, _ := storeRunner([]string{"main"}, []string{"push"})
+	job := newJob()
+	job.Env["PATH"] = "/x"
+	if _, failed := resolve(r2, job); failed != nil {
+		t.Errorf("no tools: %+v", failed)
+	}
 }

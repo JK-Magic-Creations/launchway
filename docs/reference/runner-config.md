@@ -376,7 +376,11 @@ On Kubernetes the step's own files (its script, its environment, which holds its
 a volume that only the step's container and the Station's workspace helper mount. A service container, which
 runs a third party's image and command, does not mount it, so it can neither read the step's secrets nor
 change what the step runs or the helper it runs. A service still has the workspace and its own home and
-temporary directories.
+temporary directories. It also shares the workspace, **read-write**, and the pod's network namespace. So a
+service can change files in the workspace, migration files and `alembic.ini` included, before the step reads
+them: when the migration files live in the workspace, a service image you do not trust can change what the
+migration runs. And when the database address is `localhost`, a service can listen on that address in the
+step's own network; use the database's real host name.
 
 Use a Station of its own for steps that need the helper (a pool that serves one database), not a general
 one.
@@ -407,6 +411,8 @@ event](#limit-a-store-by-branch-and-event). It refuses a step that reads one unl
 - the step's `run` is exactly one call of `$LAUNCHWAY_TOOLS/launchway-db` or `/launchway/bin/launchway-db`,
   whose arguments are plain words (letters, digits and `_ . / : = , @ % + -`, separated by single spaces): no
   second command, pipe, redirect, quote, variable, substitution, glob or comment;
+- the step's `env` and its container's `env` do not set `PATH`, `PYTHONPATH` or `VIRTUAL_ENV`, which choose the
+  program and the modules the engine runs (a `bin/alembic` in the workspace would run with the address);
 - the arguments do not include `--command` (which names the program the helper starts), and `--dir` and
   `--config` have no `..` part. Both may be absolute or relative: the migration files are code that the engine
   runs wherever they are, in the workspace (a checkout of the pushed commit) or in the step image's own
@@ -423,11 +429,10 @@ same `--command`, and `..` in `--dir` and `--config`, itself.
 A service with a command of its own is not refused. On Kubernetes it does not mount the volume that holds the
 step's environment and script, and it has its own process namespace, so it cannot read the secret.
 
-What this is: a boundary for what the step's text may ask the helper to do (the run text and these fields), not for what the migration code does. It is **not a sandbox against a hostile step image**:
+What this is: a boundary for what the step's text may ask the helper to do. The `--command`, `PATH` and similar refusals stop the pipeline's text from asking the helper for something else; they do not constrain the reviewed commit or the step image, whose `env.py`, programs and modules run as the migration, with the address. It is **not a sandbox against a hostile step image**:
 the step's own image provides the shell that runs the script and the program the helper starts (Alembic, and
 whatever its configuration imports), so an image that is not trusted can do anything with the credential. Use an
-image you built, and keep the Station for those steps alone. A step that reads a store with no limits, or a
-Station without `tools`, is not held to any of this, and then anything else in the `run` sees the value.
+image you built, and keep the Station for those steps alone. A step that reads a store with no limits is not held to any of this, and neither is a step on a Station without `tools`, even when it reads a limited store: that Station applies none of these checks, and then anything else in the `run` sees the value.
 
 ## Secrets
 

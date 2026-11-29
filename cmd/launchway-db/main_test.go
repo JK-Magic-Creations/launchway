@@ -636,8 +636,8 @@ func TestPassEnvCannotBringBackPGVariablesOnAReadVerb(t *testing.T) {
 }
 
 // When the runner says that the step reads a limited store (LAUNCHWAY_STORE_LIMITED), the helper refuses the
-// flags that name a program to run, and --dir and --config that are not paths inside the workspace.
-func TestALimitedStoresStepMayNotNameAProgramOrALocationOutsideTheWorkspace(t *testing.T) {
+// flags that name a program to run (--command), and --dir and --config with a .. part.
+func TestALimitedStoresStepMayNotNameAProgramOrUseDotDotInDirOrConfig(t *testing.T) {
 	w := newWorld(t, "linear")
 	// the engine is found on the path, as a step that is not allowed --command would find it
 	t.Setenv("PATH", filepath.Dir(mustAbs(t, filepath.Join(alembicTestdata, "fake", "alembic")))+string(os.PathListSeparator)+os.Getenv("PATH"))
