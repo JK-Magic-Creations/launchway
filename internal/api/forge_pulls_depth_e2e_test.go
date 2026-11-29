@@ -175,6 +175,20 @@ func TestReviewDepthThroughTheAPI(t *testing.T) {
 	if len(inbox.Items) != 0 {
 		t.Fatalf("someone else's inbox: %+v", inbox)
 	}
+	// A pull request vic can merely read is not in the default inbox, nor in view=mine; it is in the list the dashboard asks for
+	// with view=all, as an open one, and never as a review requested of vic.
+	vic.get(e.srv.URL+"/api/v1/pulls/inbox?view=mine").json(t, &inbox)
+	if len(inbox.Items) != 0 {
+		t.Fatalf("view=mine shows what is merely readable: %+v", inbox)
+	}
+	vic.get(e.srv.URL+"/api/v1/pulls/inbox?view=all").json(t, &inbox)
+	if len(inbox.Items) != 1 || inbox.Items[0].Kind != "open" {
+		t.Fatalf("view=all: %+v", inbox)
+	}
+	ada.get(e.srv.URL+"/api/v1/pulls/inbox?view=mine").json(t, &inbox)
+	if len(inbox.Items) != 1 || inbox.Items[0].Kind != "review_requested" {
+		t.Fatalf("ada, view=mine: %+v", inbox)
+	}
 	// Changes asked on otto's pull request reach otto's inbox.
 	if r := ada.do("POST", prURL+"/reviews", `{"verdict":"request_changes","body":"please"}`); r.status != 201 {
 		t.Fatalf("%d", r.status)
