@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
@@ -151,26 +152,69 @@ func (s *Server) pullViewedSet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"viewed": files})
 }
 
-// pullInbox lists the pull requests that wait on the caller, in the
-// repositories they may read.
+// pullInbox is GET /api/v1/pulls/inbox: the open pull requests the dashboard's viewing and entity name, in the
+// repositories the caller may read. Mine is what waits on the caller (review asked of them, changes asked on their own,
+// theirs the merge queue took out); My Projects and Everything list the open pull requests of those repositories.
 func (s *Server) pullInbox(w http.ResponseWriter, r *http.Request) {
 	if !s.pullsOn(w) {
 		return
 	}
-	id := identityFrom(r)
-	items, err := s.Forge.Pulls.Store.Inbox(r.Context(), id.User, auth.StripReservedGroups(id.Groups))
-	if err != nil {
-		s.failPull(w, err)
+	f, ok := s.viewFilterOf(w, r)
+	if !ok {
 		return
 	}
-	out := make([]pulls.InboxItem, 0, len(items))
-	for _, it := range items {
-		repo, err := s.Forge.RepoByID(r.Context(), it.RepoID)
-		if err != nil || !s.authorize(id, auth.Read, repo.Path) {
-			continue
+	id := identityFrom(r)
+	out := make([]pulls.InboxItem, 0)
+	paths := map[string]string{} // repository id -> path ("" when the caller may not read it)
+	pathOf := func(repoID string) string {
+		if p, ok := paths[repoID]; ok {
+			return p
 		}
-		it.Repository = repo.Path
-		out = append(out, it)
+		repo, err := s.Forge.RepoByID(r.Context(), repoID)
+		p := ""
+		if err == nil && s.authorize(id, auth.Read, repo.Path) && f.Keeps(repo.Path) {
+			p = repo.Path
+		}
+		paths[repoID] = p
+		return p
+	}
+	if f.None() {
+		writeJSON(w, http.StatusOK, map[string]any{"items": out})
+		return
+	}
+	if f.Mine {
+		items, err := s.Forge.Pulls.Store.Inbox(r.Context(), id.User, auth.StripReservedGroups(id.Groups))
+		if err != nil {
+			s.failPull(w, err)
+			return
+		}
+		for _, it := range items {
+			if p := pathOf(it.RepoID); p != "" {
+				it.Repository = p
+				out = append(out, it)
+			}
+		}
+	} else {
+		const page, want, pages = 200, 100, 5
+		for off := 0; off < page*pages && len(out) < want; off += page {
+			list, err := s.Forge.Pulls.Store.OpenPulls(r.Context(), f.Repos, page, off)
+			if err != nil {
+				s.failPull(w, err)
+				return
+			}
+			for _, p := range list {
+				if path := pathOf(p.RepoID); path != "" && len(out) < want {
+					kind, why := "open", "opened by "+p.Author
+					if p.Draft {
+						kind, why = "draft", "a draft by "+p.Author
+					}
+					out = append(out, pulls.InboxItem{Repository: path, Number: p.Number, Title: p.Title, Kind: kind, Why: why, At: time.UnixMilli(p.UpdatedAt)})
+				}
+			}
+			if len(list) < page {
+				break
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }

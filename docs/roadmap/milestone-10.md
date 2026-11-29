@@ -74,7 +74,7 @@ One chart setting gives one primary and two copies, with the primary not reporti
 
 Continuous archiving, point-in-time restore and an automatic restore drill that includes stored files. A restore that has not been tested is not counted. The drill restores the newest point daily and a random point in the window weekly into a throwaway installation, checks secrets, the record chain, stored files and Git refs, and reports time to restore and data at risk. A real restore is a wizard that picks the point on the record's timeline and lists by name the Flights, pushes and setting changes that will be lost; it restores to a throwaway copy first. Builds on 'Scheduled backups with a restore drill, on any installation'.
 
-**Depends on:** A highly available database mode
+**Depends on:** A highly available database mode.
 
 [Area page](databases.md)
 
@@ -114,7 +114,7 @@ Keep large stored files in a separate database or store so replication stays fas
 
 A standby installation in another site with a deliberate, rehearsed promotion and the replication lag on the status page. Automatic cross-site promotion is avoided to prevent split-brain. The standby accepts no runner and sends nothing until promoted. Promotion raises the record's generation number so the old primary, runners and Launch runners refuse older work; runners and site agents reconnect by address with their own keys and deliver spooled results; the wizard lists by name what the gap loses. An isolated promotion rehearsal runs weekly on a schedule, and a full switch-over and back runs in a window under a Clearance.
 
-**Depends on:** A highly available database mode
+**Depends on:** A highly available database mode.
 
 [Area page](databases.md)
 
@@ -148,7 +148,7 @@ First phase. A change set is a plan like any other.
 
 A database is a known connection in an environment, with its engine, version and state. Credentials are least-privilege and audited.
 
-**Depends on:** Shared connections.
+**Depends on:** One Connection model for every outside system.
 
 [Area page](databases.md)
 
@@ -162,7 +162,7 @@ Apply a change set from your repository with Liquibase first, with dry run, appl
 
 [Area page](databases.md)
 
-#### Preflight and clearance {#preflight-and-clearance}
+#### Checks and Clearance {#checks-and-clearance}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

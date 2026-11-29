@@ -1,7 +1,6 @@
 import type { ComponentType, LazyExoticComponent } from "react";
 import type { Me } from "../api";
-import type { Installation } from "../guided/facts";
-import type { LaunchLineView } from "../api/launch";
+import type { Viewing } from "../api/dashboard";
 import type { State } from "../kit/Status";
 import type { Topic } from "../homeLive";
 import type { Toast } from "./toast";
@@ -10,24 +9,29 @@ import type { Toast } from "./toast";
 // everything else. Types only, apart from defineWidget, which is the identity that gives a definition its type.
 
 export type Level = "home" | "project" | "application" | "environment" | "repository" | "pipeline";
-/** Whose things a widget shows: Mine, My Projects, Everything I can see. */
-export type Viewing = "mine" | "team" | "all";
+export type { Viewing };
 export type Size = "s" | "m" | "l";
 export type Period = 7 | 30 | 90;
 
-/** What a widget is asked about: where the dashboard is, whose things, and for how long. */
+/** What a widget is asked about: where the dashboard is (the level and the thing at it), whose things (the viewing) and for
+ * how long. A widget reads only this; it never filters by viewing or level itself. */
 export interface Context {
   level: Level;
+  /** The Project (folder), Repository, application, environment and pipeline file the dashboard is about, below Home. A
+   * Repository may also be an item's own filter (its settings), which narrows and never widens. */
+  project?: string;
+  repository?: string;
+  application?: string;
+  environment?: string;
+  pipeline?: string;
+  /** An item's branch filter. */
+  branch?: string;
+  /** Below Home always "all". */
   viewing: Viewing;
   period: Period;
-  /** The Repository (machine key `project`) and branch the item was narrowed to in its settings. */
-  repository?: string;
-  branch?: string;
   viewer: Me;
   /** Ticks every 30 s, for "ago". */
   now: number;
-  /** TEMPORARY (until slice 3 moves them to the server): what only the browser knows, for Needs you's setup rows and the progress of a Flight. */
-  local?: { installation: Installation; lines: LaunchLineView[] | null };
 }
 
 export type Said = string | Toast;
@@ -107,7 +111,7 @@ export interface WidgetDef<D = unknown> {
   sizes: Size[];
   levels: Level[];
   controls?: {
-    /** Follows Mine / My Projects / Everything (until slice 3 each card has its own select). */
+    /** Follows the page's Mine / My Projects / Everything. */
     viewing?: boolean;
     period?: boolean;
     filters?: ("repository" | "branch")[];
@@ -132,6 +136,8 @@ export interface WidgetDef<D = unknown> {
   /** The header count; default the number of rows of a list. */
   count?(d: D, ctx: Context): number | null;
   viewAll?(ctx: Context): string | null;
+  /** A short line under the title when what is shown is not what the page's viewing says (the delivery measures are the team's). */
+  note?(ctx: Context): string | null;
   empty: string;
 }
 

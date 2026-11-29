@@ -25,7 +25,10 @@
 .rs-nav a.on { background: var(--signal-wash); color: var(--ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--signal); }
 .rs-body { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 @media (max-width: 800px) { .rs-layout { grid-template-columns: 1fr; } .rs-nav ul { display: flex; flex-wrap: wrap; gap: 4px; position: static; } }
+.repo-head .rl-assign { font-size: 12.5px; margin-right: 6px; }
 .rl-others { display: inline-block; }
 .rl-others summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
 .rl-others .rl-tag { margin-top: 4px; }
 .rl-refused { color: var(--ink-2); margin: 0 0 12px; }
+.repo-head .repo-desc { margin: 4px 0 0; }
+.repo-sub:not(:has(h2, p, .acts > *)) { display: none; }

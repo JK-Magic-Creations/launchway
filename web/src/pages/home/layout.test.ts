@@ -35,9 +35,9 @@ describe("editing a layout", () => {
   });
   it("adds from the catalog once, in a size, up to the longest dashboard", () => {
     const x = add(L, def("x"), 24);
-    expect(x.widgets[3]).toEqual({ id: "x", size: "s", scope: "mine" });
+    expect(x.widgets[3]).toEqual({ id: "x", size: "s" });
     expect(add(L, def("z", ["l", "m"]), 24).widgets[3].size).toBe("l"); // the first size is the default
-    expect(add(L, { id: "y", sizes: ["s"] }, 24).widgets[3]).toEqual({ id: "y", size: "s" }); // no scope switch: no scope
+    expect(add(L, { id: "y", sizes: ["s"] }, 24).widgets[3]).toEqual({ id: "y", size: "s" });
     expect(add(x, def("x"), 24)).toBe(x);
     expect(add(L, def("y"), 3)).toBe(L);
     expect(notOnLayout(L, [def("a"), def("z")]).map((d) => d.id)).toEqual(["z"]);

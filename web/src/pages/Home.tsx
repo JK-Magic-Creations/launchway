@@ -1,11 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Me } from "../api";
-import { baseId, dashboardApi, isCustom, type Catalog, type DashboardItem, type DashboardLayout, type Following, type SharedOffer, type WidgetScope, type WidgetSize } from "../api/dashboard";
+import { baseId, dashboardApi, isCustom, type Catalog, type DashboardItem, type DashboardLayout, type Following, type SharedOffer, type Viewing, type WidgetSize } from "../api/dashboard";
 import { useMe } from "../auth";
 import { Link } from "../components/ui";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useInstallation } from "../guided/facts";
-import { useLaunchLines } from "../guided/useLaunchLines";
 import { announce } from "../kit/announce";
 import { DivLoading, DivPage, PSub } from "../kit/bits";
 import { Dialog } from "../kit/Dialog";
@@ -14,9 +13,9 @@ import { PageHead } from "../kit/layout";
 import { useNow } from "../live";
 import { terms } from "../terms";
 import { useHostedRepos } from "./hostedRepos";
-import { setScope as setScopeOf, setSettings, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
+import { setSettings, add, dashboardRole, moveBy, moveTo, notOnLayout, remove, resize, type RoleId } from "./home/layout";
 import { flushSave, queueSave } from "./home/saver";
-import { homeSentence, useNeeds } from "./home/needs";
+import { homeSentence, useHomeCounts } from "./home/needs";
 import { SettingsDialog } from "./home/SettingsDialog";
 import { Toasts } from "../dash/toast";
 import { whenForgotten } from "../dash/api";
@@ -31,7 +30,8 @@ import { leadProjects, ShareDialog, SharedBanner } from "./home/Shared";
 const WidgetEditor = lazy(() => import("./home/WidgetEditor").then((m) => ({ default: m.WidgetEditor })));
 
 const SIZE_WORD: Record<WidgetSize, string> = { s: "Small", m: "Wide", l: "Full width" };
-const SCOPES: WidgetScope[] = ["mine", "team", "all"];
+/** The page-level choices, in the words the person reads. */
+const viewings = (): [Viewing, string][] => [["mine", "Mine"], ["team", terms().say("My {Units}")], ["all", "Everything I can see"]];
 /** Items the page could not draw, said once to the console. */
 const told = new Set<string>();
 
@@ -86,17 +86,6 @@ export function Home({ me }: { me: Me }) {
   const [over, setOver] = useState<string | null>(null);
   const focusId = useRef<string | null>(null);
 
-  // What the Needs you card lists, read once for the card and for the header sentence (the same scope and filters), so setting an entry aside changes both.
-  const needsItem = layout?.widgets.find((w) => baseId(w.id) === "needs");
-  const needsScope = layout && catalog ? (needsItem?.scope ?? "mine") : null;
-  const lines = useLaunchLines(30);
-  const needs = useNeeds(needsScope, needsItem, me, now, lines);
-  // The sentence reads the answer the Needs you widget reads; when an action there forgets it, the sentence reads again.
-  const reloadNeeds = needs.reload;
-  useEffect(() => whenForgotten(reloadNeeds), [reloadNeeds]);
-  const [period, setPeriod] = useState<Period>(30);
-  const local = useMemo(() => ({ installation: inst, lines }), [inst, lines]);
-
   // The catalog and the person's arrangement; an administrator editing a role's default sees that role's.
   useEffect(() => {
     let live = true;
@@ -108,11 +97,19 @@ export function Home({ me }: { me: Me }) {
     p.then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); setError(""); }).catch(() => setError("Your Home could not be loaded."));
   }, [role]);
   useEffect(() => { load("me"); }, [load]);
+  // The sentence under the title and the notice for a person in no Project are the server's counts for the page's viewing.
+  const pageViewing = layout?.viewing ?? "team", pagePeriod = layout?.period ?? 30;
+  const loaded = !!layout;
+  const countCtx = useMemo<Context | null>(() => (loaded ? { level: "home", viewing: pageViewing, period: pagePeriod, viewer: me, now: 0 } : null), [loaded, pageViewing, pagePeriod, me]);
+  const counts = useHomeCounts(countCtx);
+  // The sentence reads the answers the widgets read; when an action there forgets them, it reads again.
+  const reloadCounts = counts.reload;
+  useEffect(() => whenForgotten(reloadCounts), [reloadCounts]);
 
   // Every change is kept a moment after it is made, together with where it goes; it is written at once on Done, when
   // another layout is chosen, on leaving the page and when the tab is closed.
   const save = useCallback((next: DashboardLayout) => {
-    setLayout(next);
+    setLayout((cur) => ({ ...next, viewing: cur?.viewing, period: cur?.period }));
     queueSave({
       layout: next, target,
       run: () => (target === "me" ? dashboardApi.saveMine(role, next).then((d) => { setCustomized(d.customized); setFollowing(d.following); }) : dashboardApi.saveRole(target, next).then(() => setCustomized(true))),
@@ -141,6 +138,12 @@ export function Home({ me }: { me: Me }) {
   if (error && !layout) return <DivPage><p role="alert" className="callout">{error} <button type="button" className="btn btn-sm" onClick={() => load(target)}>Try again</button></p></DivPage>;
   if (!layout || !catalog) return <DivPage><DivLoading>Loading…</DivLoading></DivPage>;
 
+  const viewing: Viewing = layout.viewing ?? "team";
+  const period: Period = layout.period ?? 30;
+  const choose = (v: { viewing?: Viewing; period?: Period }) => {
+    setLayout({ ...layout, ...v });
+    if (target === "me") dashboardApi.saveView(role, v).catch(() => setError("That choice could not be kept. Try again."));
+  };
   const sizeOf = (item: DashboardItem) => { const d = widgetOf(item.id); return d && !d.sizes.includes(item.size) ? d.sizes[0] : item.size; };
   /** What a card is called: a note or a pinned view by the title its person wrote, the others by their own. */
   const titleOf = (item?: DashboardItem): string => {
@@ -148,9 +151,10 @@ export function Home({ me }: { me: Me }) {
     const own = w?.settings?.title && typeof item?.settings?.title === "string" ? item.settings.title.trim() : "";
     return own || (w ? terms().say(w.title) : item?.id ?? "");
   };
-  // What a widget on the shared shell is asked: for now the viewing it had as its own scope (until the page has one control), the filters of its item, a period the page holds.
+  // What a widget is asked: where the page is, whose things (the page's one choice, for the widgets that follow it) and for how long,
+  // and the filters of its own item. Below Home the viewing is always everything. The server does the filtering.
   const ctxOf = (item: DashboardItem, follows?: boolean): Context => ({
-    level: "home", viewing: follows ? (item.scope ?? "mine") : "all", period, viewer: me, now, local,
+    level: "home", viewing: follows ? viewing : "all", period, viewer: me, now,
     repository: typeof item.settings?.filter_project === "string" ? item.settings.filter_project : undefined,
     branch: typeof item.settings?.filter_branch === "string" ? item.settings.filter_branch : undefined,
   });
@@ -178,8 +182,8 @@ export function Home({ me }: { me: Me }) {
   // A widget the person may not have is left out of the page, but shown while arranging as not available, so it can be removed.
   const visible = layout.widgets.filter((w) => editing || (known(w) && !gone.has(w.id)));
   const hasPeriod = visible.some((w) => widgetOf(w.id)?.controls?.period);
-  // The header counts what the Needs you card counts, and the Clearances that wait on the person; until the answer is in, a calm general line.
-  const sentence = !needs.data ? "Here is what needs you." : homeSentence(needs.total, needs.waiting);
+  // The header counts what the Needs you card counts, and the Clearances that wait on the person, both as the server says; until the answer is in, a calm general line.
+  const sentence = !counts.data ? "Here is what needs you." : homeSentence(counts.data.needs, inst.approvals.filter((a) => a.waits_on_me).length);
   const useShared = (project: string, mode: "adopt" | "follow") => {
     setBusy(true);
     dashboardApi.use(project, mode, role).then((d) => { setLayout(d.layout); setCustomized(d.customized); setFollowing(d.following); setOffers(d.shared ?? []); announce(mode === "adopt" ? "A copy of the shared layout is now yours." : "You are following the shared layout."); })
@@ -199,11 +203,17 @@ export function Home({ me }: { me: Me }) {
     <div className={"page home" + (editing ? " editing" : "")}>
       <PageHead eyebrow={me.user ? `Hello, ${me.user}` : undefined} title={terms().say("{Home}")} sentence={sentence}
         actions={<>
-          {hasPeriod && <label className="hbar-sel">Period <select value={period} onChange={(e) => setPeriod(Number(e.target.value) as Period)}>{[7, 30, 90].map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>}
+          <div role="group" aria-label="Whose things Home shows" className="hview">
+            {viewings().map(([v, word]) => <button key={v} type="button" className="btn" aria-pressed={viewing === v} onClick={() => choose({ viewing: v })}>{word}</button>)}
+          </div>
+          {hasPeriod && <label className="hbar-sel">Period <select value={period} onChange={(e) => choose({ period: Number(e.target.value) as Period })}>{[7, 30, 90].map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>}
           {editing ? done : <button type="button" className="btn" onClick={() => setEditing(true)} data-act="customize"><Icon name="edit" size="s" />Customize</button>}
         </>} />
       <ErrorBoundary name="The repositories without a pipeline"><HostedWithoutPipelines projects={inst.projects.length} admin={!!me.admin} /></ErrorBoundary>
       {error && <p role="alert" className="callout">{error}</p>}
+      {viewing === "team" && counts.data?.projects === 0 && (
+        <p role="status" className="callout">{terms().say("You are not in a {unit} yet.")} <button type="button" className="btn btn-sm" onClick={() => choose({ viewing: "all" })}>Show everything I can see</button></p>
+      )}
       {!editing && <SharedBanner offers={offers} following={following} customized={customized} busy={busy} onUse={useShared} onStop={stopFollowing} onArrange={() => setEditing(true)} />}
 
       {editing && (
@@ -271,8 +281,7 @@ export function Home({ me }: { me: Me }) {
                 </div>
               )}
               <ErrorBoundary name={`The ${title.toLowerCase()} widget`} resetKey={item.id}>
-                <Shell def={w} id={item.id} size={size} settings={item.settings} ctx={ctxOf(item, w.controls?.viewing)} onEmpty={(g) => unavailable(item.id, g)}
-                  scope={w.controls?.viewing ? { value: item.scope ?? "mine", options: SCOPES, onChange: (sc) => save(setScopeOf(layout, item.id, sc)) } : undefined} />
+                <Shell def={w} id={item.id} size={size} settings={item.settings} ctx={ctxOf(item, w.controls?.viewing)} onEmpty={(g) => unavailable(item.id, g)} />
               </ErrorBoundary>
               {editing && gone.has(item.id) && <p className="wmuted wgone">Nothing to show for you now, so this is hidden when you are done.</p>}
             </section>

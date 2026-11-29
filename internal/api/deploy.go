@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // RunnerPool is a set of deploy runners with a token of their own. Only a
@@ -188,18 +189,25 @@ func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	only, err := s.visibleProjects(identityFrom(r))
-	if err != nil {
-		s.fail(w, err)
+	f, ok := s.viewFilterOrEmpty(w, r, true, false)
+	if !ok {
 		return
 	}
-	project := q.Get("project")
-	if project != "" && !s.authorize(identityFrom(r), auth.Read, project) {
+	if f.None() {
 		writeJSON(w, http.StatusOK, []engine.DeploymentView{})
 		return
 	}
-	list, err := s.Engine.Deployments(engine.DeploymentFilter{Environment: q.Get("environment"), Project: project,
-		Service: q.Get("service"), Limit: limit, OnlyProjects: only})
+	var conds []string
+	var cargs []any
+	add := func(c string, a []any) { conds, cargs = append(conds, c), append(cargs, a...) }
+	if f.Mine {
+		add(store.WhereRunMadeBy("d.run_id", f.User, f.Names))
+	}
+	if f.Context.Application != "" {
+		add(store.WhereIn("d.application", []string{f.Context.Application}))
+	}
+	list, err := s.Engine.Deployments(engine.DeploymentFilter{Environment: f.Context.Environment, Service: q.Get("service"), Limit: limit,
+		OnlyProjects: f.Repos, Cond: strings.Join(conds, " AND "), CondArgs: cargs})
 	if err != nil {
 		s.fail(w, err)
 		return

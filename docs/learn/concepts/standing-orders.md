@@ -32,4 +32,4 @@ a Project, the Repository and a file in the repository, `.launchway/standards.ya
 above can **lock** a value, so no one below weakens it. A risk can be accepted with a reason and an end date;
 when the date comes the finding counts again.
 
-Read more: [policies](../../guide/standing-orders.md), [the reference](../../reference/standing-orders.md).
+Read more: [policies](../../guide/repository-policies.md), [the reference](../../reference/standing-orders.md).

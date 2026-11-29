@@ -233,6 +233,16 @@ func TestPullRequestsAreOneOrganizationsOwn(t *testing.T) {
 		if !strings.Contains(body, "INBOX-"+strings.ToUpper(c.mine)) || strings.Contains(body, "INBOX-"+c.other) {
 			t.Errorf("%s's inbox: %s", c.mine, body)
 		}
+		// The dashboard's list of open pull requests across Repositories (view=all) stays inside the Organization too.
+		body = g.mustAs(t, c.mine, "GET", "/api/v1/pulls/inbox?view=all", "")
+		if !strings.Contains(body, "INBOX-"+strings.ToUpper(c.mine)) || strings.Contains(body, "INBOX-"+c.other) {
+			t.Errorf("%s's open pull requests: %s", c.mine, body)
+		}
+		// A hosted repository that has never had a Flight is a valid name for the filter, and the list pages inside it.
+		body = g.mustAs(t, c.mine, "GET", "/api/v1/pulls/inbox?view=all&project=ops/web", "")
+		if !strings.Contains(body, "INBOX-"+strings.ToUpper(c.mine)) || strings.Contains(body, "INBOX-"+c.other) {
+			t.Errorf("%s's open pull requests of ops/web: %s", c.mine, body)
+		}
 	}
 }
 

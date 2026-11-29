@@ -114,10 +114,17 @@ func TestASharedLayoutIsAdoptedOrFollowed(t *testing.T) {
 	if a := getDash(t, otto, base); widgetIDs(a.Layout) != "queue" || a.Following == nil {
 		t.Errorf("a follower did not get the change: %+v", a)
 	}
+	// Choosing only a viewing or a period does not stop following: the shared layout stays, with the new choice laid on it.
+	if r := otto.do("PUT", base+"/api/v1/me/dashboard", `{"viewing":"mine","period":90}`); r.status != 200 {
+		t.Fatalf("a viewing alone: %d %s", r.status, r.body)
+	}
+	if a := getDash(t, otto, base); a.Customized || a.Following == nil || widgetIDs(a.Layout) != "queue" || a.Layout.Viewing != "mine" || a.Layout.Period != 90 {
+		t.Errorf("a follower who chose a viewing: %+v", a)
+	}
 	if a := getDash(t, vic, base); widgetIDs(a.Layout) != "clearances,finished" {
 		t.Errorf("an adopter's copy changed: %+v", a)
 	}
-	if r := otto.do("PUT", base+"/api/v1/me/dashboard", `{"widgets":[{"id":"needs","size":"m","scope":"mine"}]}`); r.status != 200 {
+	if r := otto.do("PUT", base+"/api/v1/me/dashboard", `{"widgets":[{"id":"needs","size":"m"}]}`); r.status != 200 {
 		t.Fatalf("customizing: %d", r.status)
 	}
 	if got := share(lena, "pay-api", `{"name":"Pay team","layout":{"widgets":[{"id":"setup","size":"s"}]}}`); got != 200 {

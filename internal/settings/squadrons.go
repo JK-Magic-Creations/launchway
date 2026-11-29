@@ -15,7 +15,7 @@ import (
 
 // Squadrons and Flights: the folder (stored as a unit) and the repository's pipelines (stored as a project).
 // Nothing here is stored beyond the objects that already exist: a move changes the `unit` of a project, and a
-// preview only reads. See docs/guide/squadrons-and-flights.md.
+// preview only reads. See docs/guide/projects-and-repositories.md.
 
 // UnitNameProblem says in a sentence what is wrong with a name given to a new Squadron, or "" when it is fine.
 func UnitNameProblem(name string) string {

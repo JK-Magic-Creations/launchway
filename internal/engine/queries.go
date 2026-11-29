@@ -420,6 +420,9 @@ type RunFilter struct {
 	// OnlyProjects, if not nil, limits the list to runs of these projects;
 	// an empty, non-nil list matches nothing.
 	OnlyProjects []string
+	// Cond is a condition on the runs table made by the dashboard's viewing filter (store.WhereMadeBy), with its arguments.
+	Cond     string
+	CondArgs []any
 	// Before, if set, lists only runs after this one in the list's order
 	// (older, or as old with a smaller ID): the next page after it.
 	Before *RunCursor
@@ -443,8 +446,12 @@ func (e *Engine) ListRuns(f RunFilter) ([]*RunSummary, error) {
 		args = append(args, f.Project)
 	}
 	if f.Status != "" {
-		where = append(where, "status = ?")
-		args = append(args, f.Status)
+		// One status, or several joined by commas ("queued,running").
+		c, a := store.WhereIn("status", strings.Split(f.Status, ","))
+		where, args = append(where, c), append(args, a...)
+	}
+	if f.Cond != "" {
+		where, args = append(where, f.Cond), append(args, f.CondArgs...)
 	}
 	if f.Branch != "" {
 		where = append(where, "branch = ?")
@@ -485,12 +492,8 @@ func (e *Engine) ListRuns(f RunFilter) ([]*RunSummary, error) {
 		if len(f.OnlyProjects) == 0 {
 			return []*RunSummary{}, nil
 		}
-		marks := make([]string, len(f.OnlyProjects))
-		for i, p := range f.OnlyProjects {
-			marks[i] = "?"
-			args = append(args, p)
-		}
-		where = append(where, "project IN ("+strings.Join(marks, ",")+")")
+		c, a := store.WhereIn("project", f.OnlyProjects) // in chunks, so thousands of names stay under the database's limit
+		where, args = append(where, c), append(args, a...)
 	}
 	if b := f.Before; b != nil {
 		where = append(where, "(created_at < ? OR (created_at = ? AND id < ?))")

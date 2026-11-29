@@ -7,8 +7,8 @@
 //
 // Writes docs/public/roadmap.html (self-contained, readable without JavaScript),
 // docs/roadmap-list.md (the same items as Markdown) and one detail page per milestone,
-// docs/roadmap/milestone-N.md and docs/roadmap/beyond.md. With --check, writes nothing and exits 1 if
-// either file is out of date. The build refuses data that has unknown fields, a bad status, a
+// docs/roadmap/milestone-N.md and docs/roadmap/beyond.md, and the generated status line of every area page
+// (between <!-- roadmap-status --> markers). With --check, writes nothing and exits 1 if any of them is out of date. The build refuses data that has unknown fields, a bad status, a
 // link to a page that does not exist, or text on the DENY list.
 // Usage: node scripts/docs/build-roadmap.mjs [--check] [repo-root]
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -57,6 +57,7 @@ for (const a of src.available) {
 }
 for (const [k, what] of [['strong', 'standsToday'], ['missing', 'standsToday']]) if (!Array.isArray(src[what]?.[k]) || !src[what][k].length) fail(`"${what}" needs a list "${k}"`)
 for (const q of src.buildQueue || []) { only(q, ['title', 'value', 'area'], `queue item ${q.title}`); need(q, ['title', 'value'], `queue item ${q.title}`); checkArea(q.area, q.title) }
+const anchors = new Set()
 const ids = new Set(src.milestones.map((m) => m.id))
 for (const m of src.milestones) {
   only(m, ['id', 'number', 'when', 'name', 'short', 'promise', 'audience', 'what', 'scenarios', 'diagram', 'diagramNote', 'done', 'notIncluded', 'buildsOn', 'deepDives', 'groups'], `milestone ${m.id}`)
@@ -66,27 +67,53 @@ for (const m of src.milestones) {
   for (const d of m.deepDives || []) { only(d, ['title', 'area'], `a deep dive of ${m.id}`); checkArea(d.area, `a deep dive of ${m.id}`) }
   if (!/^(flowchart|sequenceDiagram|graph|stateDiagram)/.test(m.diagram)) fail(`milestone ${m.id}: the diagram must be Mermaid`)
   for (const g of m.groups) {
-    only(g, ['name', 'blurb', 'items'], `a group of ${m.id}`)
+    only(g, ['name', 'anchor', 'blurb', 'items'], `a group of ${m.id}`)
     need(g, ['name', 'blurb', 'items'], `a group of ${m.id}`)
     for (const i of g.items) {
-      only(i, ['status', 'title', 'value', 'detail', 'needs', 'area', 'link'], `item ${i.title}`)
+      only(i, ['status', 'title', 'anchor', 'later', 'value', 'detail', 'needs', 'area', 'link'], `item ${i.title}`)
       need(i, ['status', 'title', 'value', 'detail'], `item ${i.title}`)
       if (!STATUS[i.status]) fail(`item ${i.title}: status ${i.status} is not one of ${Object.keys(STATUS).join(', ')}`)
       checkLink(i.link, i.title)
       checkArea(i.area, i.title)
       note(i.title)
+      const a = `${m.id}/${i.anchor || i.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+      if (anchors.has(a)) fail(`two items of ${m.id} have the address ${a}; give one an explicit "anchor"`)
+      anchors.add(a)
     }
   }
+}
+
+// Every `needs` entry and every "see <title>" in the text must name an item or an Available card that exists.
+{
+  const known = [...titles].sort((a, b) => b.length - a.length)
+  const problems = []
+  for (const m of src.milestones) for (const g of m.groups) for (const i of g.items) {
+    if (i.needs) {
+      let rest = i.needs.toLowerCase()
+      for (const t of known) rest = rest.split(t.toLowerCase()).join('\u0000')
+      rest = rest.replace(/\u0000/g, '').replace(/[\s;.,]|\band\b/g, '')
+      if (rest) problems.push(`${i.title}: needs names something that is not an item: ${i.needs}`)
+    }
+    for (const k of ['value', 'detail']) for (const mt of (i[k] || '').matchAll(/\bsee ((?:[A-Z][^.;()]*?))(?=[).;]|$)/g)) {
+      const t = mt[1].trim()
+      if (/^Milestone \d+$/.test(t) || /^(the|a|an) /i.test(t)) continue
+      if (![...titles].some((x) => x.toLowerCase() === t.toLowerCase())) problems.push(`${i.title}: "see ${t}" does not name an item`)
+    }
+  }
+  if (problems.length) fail(`unresolved references:\n  ${problems.join('\n  ')}`)
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const href = (link) => (/^https:/.test(link) ? link : `./${link.replace(/#.*$/, '')}.html${link.includes('#') ? '#' + link.split('#')[1] : ''}`)
 const mdHref = (link, from = '') => (/^https:/.test(link) ? link : `${from}${link.replace(/#.*$/, '')}.md${link.includes('#') ? '#' + link.split('#')[1] : ''}`)
 const icon = { available: '✓', 'in-progress': '◐', planned: '○' }
-const chip = (s) => `<span class="chip st-${s}"><span aria-hidden="true">${icon[s]}</span> ${STATUS[s]}</span>`
+const chip = (s, later) => `<span class="chip st-${s}"><span aria-hidden="true">${icon[s]}</span> ${STATUS[s]}</span>${later ? ' <span class="chip st-planned">Later</span>' : ''}`
 const anchor = (m) => (m.id === 'beyond' ? 'beyond' : `milestone-${m.number}`)
 const pageName = (m) => (m.id === 'beyond' ? 'beyond' : `milestone-${m.number}`)
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+// An item or a group may carry an explicit `anchor` (a slug) so that a rename of its words keeps the address other pages link to.
+const iSlug = (i) => i.anchor || slug(i.title)
+const gSlug = (g) => g.anchor || slug(g.name)
 const itemsOf = (m) => m.groups.flatMap((g) => g.items)
 const count = (list) => ({
   available: list.filter((i) => i.status === 'available').length,
@@ -110,13 +137,13 @@ const AREAS = [
   ['build-order', 'How the build is ordered', 'The phases, from what exists today to the longer plans, in one picture.'],
   ['git-hosting', 'Built-in Git hosting and change review', 'How a push travels, how it is kept safe, and how a change is reviewed and merged.'],
   ['pipelines', 'Pipelines and flow control', 'How a run is planned, ordered and controlled, and how custom and generated steps fit.'],
-  ['registry', 'The built-in registry', 'Images, charts and other artifacts from build to running, with policy at both ends.'],
+  ['registry', 'The built-in artifacts store', 'Images, charts and other artifacts from build to running, with policy at both ends.'],
   ['delivery', 'Delivery: applications, rollouts and hosts', 'The applications hierarchy, rollouts, machine images and image-based hosts, and how to debug a deployment.'],
   ['traffic', 'Live traffic, protection and reliability', 'The traffic map, limits and attack signals, reliability targets and toggles in one view.'],
   ['software-graph', 'The software graph and automated patching', 'What is deployed where, and the loop that patches it safely.'],
   ['ai', 'AI as an optional helper', 'The gateway, local models, spending limits and the protected path.'],
-  ['hosted-service', 'The hosted service and sandboxed runners', 'Sign-up, three ways to run with easy moves, size limits, never public file storage, opening in stages, isolation layers and the public demo.'],
-  ['guided-interface', 'The guided interface', 'Follow a change on its launch line, and the overview, focus and detail pattern.'],
+  ['hosted-service', 'The hosted service and sandboxed runners', 'Sign-up, five ways to run with easy moves, size limits, never public file storage, opening in stages, isolation layers and the public demo.'],
+  ['guided-interface', 'The guided interface', 'Follow a change on its delivery path, and the overview, focus and detail pattern.'],
   ['zero-downtime', 'Zero-downtime delivery', 'One model for every deployment: a plan, a shifter, proofs, controls and the last stable state, with the watch afterward.'],
   ['network', 'Network and traffic', 'The path of a request from the edge to a workload, where findings come from, DNS and service meshes.'],
   ['databases', 'Databases', 'Keeping Launchway\u2019s own database up, and delivering changes to yours.'],
@@ -130,12 +157,12 @@ const AREAS = [
   ['developer-experience', 'Developer experience and the golden path', 'A small workload description, landings per environment, change records and editor and assistant tools.'],
   ['installing', 'Installing Launchway', 'One guided installer for a laptop, a server or Kubernetes, and a first sign-in that walks you through the rest.'],
   ['inputs-and-forms', 'Inputs and forms', 'Run forms, pickers and lookups, so values are picked and checked, not typed.'],
-  ['triggers', 'Triggers', 'Everything that starts a Sortie, declared beside the pipeline and explained on the record.'],
+  ['triggers', 'Triggers', 'Everything that starts a Flight, declared beside the pipeline and explained on the record.'],
   ['importing', 'Bringing work in', 'Pipelines and more brought in from other systems, with nothing dropped silently.'],
-  ['policy-and-governance', 'Standing orders, Clearance and evidence', 'The fixed points where rules are judged, Clearances and Holds, and the evidence an auditor asks for.'],
+  ['policy-and-governance', 'Policies, Clearance and evidence', 'The fixed points where rules are judged, Clearances and Freezes, and the evidence an auditor asks for.'],
   ['speed', 'Speed and continuous deployment', 'Where the time goes, building only what a change affects, speed budgets, and continuous deployment where the rules allow.'],
   ['branching', 'Branching patterns', 'Recognizing the branching pattern a repository uses, branch roles pipelines read, and moving between patterns.'],
-  ['quality-and-reports', 'Quality and reports', 'The Debrief, coverage of changed lines, quality gates and one report for every Sortie and release.'],
+  ['quality-and-reports', 'Quality and reports', 'The test report, coverage of changed lines, quality gates and one report for every Flight and release.'],
 ]
 
 // The big picture: one change travelling from idea to running software, with what surrounds it.
@@ -143,7 +170,7 @@ const stations = [
   ['Idea', ['work items', 'decisions'], 'Milestone 1', 'milestone-1'],
   ['Code', ['hosting, review', 'search'], 'Milestone 1', 'milestone-1'],
   ['Pipelines', ['build, test', 'scan'], 'Milestones 1, 2', 'milestone-2'],
-  ['Packages', ['registry', 'promotion'], 'Milestone 4', 'milestone-4'],
+  ['Packages', ['artifacts', 'promotion'], 'Milestone 4', 'milestone-4'],
   ['Deploy', ['apps, hosts', 'clouds'], 'Milestone 3', 'milestone-3'],
   ['Runtime', ['settings, toggles', 'traffic, protection'], 'Milestone 3', 'milestone-3'],
   ['Insight', ['graph, metrics', 'patching'], 'Milestones 3, 5', 'milestone-5'],
@@ -164,7 +191,7 @@ ${arrows}
   <path d="M${last} ${y0 + h + 2} V${y0 + h + 34} H${first} V${y0 + h + 4}" class="bp-loop" marker-end="url(#bp-head)"/>
   <text x="510" y="${y0 + h + 54}" class="bp-label bp-mid">What is learned and patched comes back as the next change</text>
   <rect x="20" y="230" width="980" height="38" rx="10" class="bp-band"/>
-  <text x="510" y="254" class="bp-band-t bp-mid">Policy, permissions and audit at every station · AI helps where you turn it on (Milestone 6)</text>
+  <text x="510" y="254" class="bp-band-t bp-mid">Policy, permissions and audit at every stage · AI helps where you turn it on (Milestone 6)</text>
   <rect x="20" y="280" width="980" height="38" rx="10" class="bp-band bp-base"/>
   <text x="510" y="304" class="bp-band-t bp-mid">One database and Git · your servers, your Kubernetes or the hosted service (Milestone 7)</text>
 </svg>`
@@ -233,7 +260,7 @@ ${m.groups.map((g) => {
     <summary><span class="g-name">${esc(g.name)}</span><span class="g-count">${g.items.length} · ${bar(gc)}</span></summary>
     <p class="g-blurb">${esc(g.blurb)}</p>
     <ul class="grid">
-${g.items.map((i) => `      <li class="card st-${i.status}" data-status="${i.status}">${chip(i.status)}<h4><a href="./roadmap/${pageName(m)}.html#${slug(i.title)}">${esc(i.title)}</a></h4><p>${esc(i.value)}${more(i)}</p></li>`).join('\n')}
+${g.items.map((i) => `      <li class="card st-${i.status}" data-status="${i.status}">${chip(i.status, i.later)}<h4><a href="./roadmap/${pageName(m)}.html#${iSlug(i)}">${esc(i.title)}</a></h4><p>${esc(i.value)}${more(i)}</p></li>`).join('\n')}
     </ul>
   </details>`
 }).join('\n')}
@@ -272,7 +299,7 @@ ${wf.map((x) => `      <li><b>${esc(x.who)}.</b> ${esc(x.wants)} <i>${esc(x.toda
   </section>` : ''
 const queueHtml = (src.buildQueue || []).length ? `<section class="what-changed" aria-labelledby="h-queue">
     <h2 id="h-queue">The order we are building in</h2>
-    <p class="wc-date">After what is already in flight, in this order.</p>
+    <p class="wc-date">In this order. Work parked for later is marked Later.</p>
     <ol>
 ${src.buildQueue.map((q) => `      <li><b>${q.area ? `<a href="./roadmap/${q.area}.html">${esc(q.title)}</a>` : esc(q.title)}.</b> ${esc(q.value)}</li>`).join('\n')}
     </ol>
@@ -285,7 +312,6 @@ const body = `<main id="content">
 ${src.vision.map((v) => `    <li>${esc(v)}</li>`).join('\n')}
   </ol>
   <p class="asof">As of ${src.updated}. Items are ordered by value, in milestones marked Now, Next and Later. There are no dates: plans change, and an item moves to Available only when it is merged, tested and documented. Read it at three levels: this page, a detail page for each milestone, and a page for each large area.</p>
-  <p class="asof">How it is designed, chapter by chapter, with diagrams and screen designs: <a href="./plan/index.html">the platform plan</a>. Planned work there is labelled as planned. Decisions still open are collected in one place: <a href="./plan/index.html#open">open questions</a>.</p>
 
 ${whatChangedHtml}
 
@@ -307,11 +333,11 @@ ${journey}
   </nav>
 
   <section class="picture" aria-labelledby="h-picture">
-    <div class="sec-head"><h2 id="h-picture">The big picture</h2><span class="sec-note">Choose a station to open its milestone.</span></div>
+    <div class="sec-head"><h2 id="h-picture">The big picture</h2><span class="sec-note">Choose a stage to open its milestone.</span></div>
     <div class="diagram-wrap">
 ${bigPicture()}
     </div>
-    <p class="diagram-note">Code, pipelines, packages, deployments, runtime settings and insight fit together around one change. Each station is a milestone below.</p>
+    <p class="diagram-note">Code, pipelines, packages, deployments, runtime settings and insight fit together around one change. Each stage is a milestone below.</p>
   </section>
 
   <section class="picture" aria-labelledby="h-deps">
@@ -362,7 +388,7 @@ if (!tpl.includes('/*ROADMAP_BODY*/')) fail('template.html has no /*ROADMAP_BODY
 const html = tpl.replace('/*ROADMAP_BODY*/', () => body)
 
 const cell = (s) => String(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
-const row = (i, m) => `| [${cell(i.title)}](${m ? `roadmap/${pageName(m)}.md#${slug(i.title)}` : '#'}) | ${STATUS[i.status]} | ${cell(i.value)}${i.link ? ` ([docs](${mdHref(i.link)}))` : ''} |`
+const row = (i, m) => `| [${cell(i.title)}](${m ? `roadmap/${pageName(m)}.md#${iSlug(i)}` : '#'}) | ${STATUS[i.status]}${i.later ? ' (later)' : ''} | ${cell(i.value)}${i.link ? ` ([docs](${mdHref(i.link)}))` : ''} |`
 const md = `# Roadmap, as a list
 
 What Launchway does today and what is planned, in milestones marked Now, Next and Later. The same
@@ -376,7 +402,7 @@ ${st ? `## Where Launchway stands today\n\n**Already strong.**\n\n${st.strong.ma
 
 ${wf.length ? `## Who Launchway is for\n\n${src.whoForNote || ''}\n\n${wf.map((x) => `- **${x.who}.** ${x.wants} *${x.today}*`).join('\n')}\n` : ''}
 
-${(src.buildQueue || []).length ? `## The order we are building in\n\nAfter what is already in flight, in this order.\n\n${src.buildQueue.map((q, n) => `${n + 1}. **${q.title}.** ${q.value}${q.area ? ` ([area page](roadmap/${q.area}.md))` : ''}`).join('\n')}\n` : ''}
+${(src.buildQueue || []).length ? `## The order we are building in\n\nIn this order. Work parked for later is marked Later.\n\n${src.buildQueue.map((q, n) => `${n + 1}. **${q.title}.** ${q.value}${q.area ? ` ([area page](roadmap/${q.area}.md))` : ''}`).join('\n')}\n` : ''}
 
 ${wc ? `**What changed in the roadmap, ${wc.date}.**\n\n${wc.items.map((x) => `- ${x}`).join('\n')}\n` : ''}
 
@@ -407,7 +433,7 @@ Throughout, not a milestone: the standard every item is held to.
 ${src.principles.map((x) => `- **${x.title}.** ${x.value}`).join('\n')}
 `
 
-const pageChip = (s) => `<span class="rm-chip st-${s}"><span aria-hidden="true">${icon[s]}</span> ${STATUS[s]}</span>`
+const pageChip = (s, later) => `<span class="rm-chip st-${s}"><span aria-hidden="true">${icon[s]}</span> ${STATUS[s]}</span>${later ? ' <span class="rm-chip st-planned">Later</span>' : ''}`
 const bullets = (a) => a.map((x) => `- ${x}`).join('\n')
 const milestonePage = (m, n) => {
   const list = itemsOf(m), c = count(list)
@@ -447,15 +473,15 @@ ${m.deepDives && m.deepDives.length ? `\n**Go deeper:** ${m.deepDives.map((d) =>
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-${m.groups.map((g) => { const gc = count(g.items); return `| [${cell(g.name)}](#g-${slug(g.name)}) | ${g.items.length} | ${gc.available} | ${gc['in-progress']} | ${gc.planned} |` }).join('\n')}
+${m.groups.map((g) => { const gc = count(g.items); return `| [${cell(g.name)}](#g-${gSlug(g)}) | ${g.items.length} | ${gc.available} | ${gc['in-progress']} | ${gc.planned} |` }).join('\n')}
 
-${m.groups.map((g) => `### ${g.name} {#g-${slug(g.name)}}
+${m.groups.map((g) => `### ${g.name} {#g-${gSlug(g)}}
 
 ${g.blurb}
 
-${g.items.map((i) => `#### ${i.title} {#${slug(i.title)}}
+${g.items.map((i) => `#### ${i.title} {#${iSlug(i)}}
 
-<p class="rm-meta">${pageChip(i.status)}</p>
+<p class="rm-meta">${pageChip(i.status, i.later)}</p>
 
 ${i.value} ${i.detail}
 
@@ -477,7 +503,27 @@ ${nav}
 }
 for (const [a] of AREAS) if (!existsSync(p(`docs/roadmap/${a}.md`))) fail(`the capability page docs/roadmap/${a}.md does not exist`)
 
-const outputs = [['docs/public/roadmap.html', html], ['docs/roadmap-list.md', md], ...src.milestones.map((m, n) => [`docs/roadmap/${pageName(m)}.md`, milestonePage(m, n)])]
+// The status line of each hand-written area page is generated here, between two markers, from the items
+// of the roadmap data that name the page, so that it cannot drift from the data. The prose around it is
+// written by hand; the date is the data's own date.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const [uy, um, ud] = src.updated.split('-').map(Number)
+const prettyDate = `${ud} ${MONTHS[um - 1]} ${uy}`
+const areaStatus = (a) => {
+  const list = allMilestoneItems.filter((i) => i.area === a)
+  if (!list.length) return `**Status.** As of ${prettyDate}. This page describes an order, not a schedule.`
+  const c = count(list)
+  return `**Status.** As of ${prettyDate}. Of the ${list.length} milestone items on this page: ${c.available} available, ${c['in-progress']} in progress, ${c.planned} planned.`
+}
+const START = '<!-- roadmap-status -->', END = '<!-- /roadmap-status -->'
+const areaPage = (a) => {
+  const f = `docs/roadmap/${a}.md`
+  const cur = readFileSync(p(f), 'utf8')
+  const i = cur.indexOf(START), k = cur.indexOf(END)
+  if (i < 0 || k < i) fail(`${f} has no ${START} ... ${END} for its generated status line`)
+  return [f, cur.slice(0, i + START.length) + ' ' + areaStatus(a) + ' ' + cur.slice(k)]
+}
+const outputs = [['docs/public/roadmap.html', html], ['docs/roadmap-list.md', md], ...src.milestones.map((m, n) => [`docs/roadmap/${pageName(m)}.md`, milestonePage(m, n)]), ...AREAS.map(([a]) => areaPage(a))]
 for (const [f, content] of outputs.slice(1)) for (const d of DENY) if (d.test(content)) fail(`${f} matches ${d}, which must not be published`)
 let stale = 0
 for (const [f, content] of outputs) {

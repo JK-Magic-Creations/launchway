@@ -4,11 +4,12 @@ import { call } from "../api";
 // They mirror internal/api/dashboard.go.
 
 export type WidgetSize = "s" | "m" | "l";
-export type WidgetScope = "mine" | "team" | "all";
+/** Whose things a page shows: Mine, My Projects, Everything I can see. */
+export type Viewing = "mine" | "team" | "all";
 export type WidgetView = "list" | "number" | "chart" | "table" | "line-of-changes" | "text" | "link";
 
 export interface WidgetDef {
-  id: string; title: string; /** The one question the widget answers. */ description: string; sizes: WidgetSize[]; scopes: WidgetScope[];
+  id: string; title: string; /** The one question the widget answers. */ description: string; sizes: WidgetSize[]; /** The viewing choices the widget follows; empty when it does not follow the page's. */ viewing: Viewing[];
   /** How a custom widget is drawn; a shipped widget draws itself. */
   view?: WidgetView;
   settings: Record<string, unknown>; multiple?: boolean;
@@ -33,8 +34,9 @@ export interface WidgetData { view: WidgetView; rows: WidgetRow[]; count: number
 export interface SharedOffer { project: string; name: string; by: string; at: number }
 export interface Following { project: string; name: string; by: string; at: number }
 export interface CustomList { widgets: CustomWidget[]; views: WidgetView[]; entities: Record<string, Record<string, string[] | null>>; metrics: string[] }
-export interface DashboardItem { id: string; size: WidgetSize; scope?: WidgetScope; settings?: Record<string, unknown> }
-export interface DashboardLayout { widgets: DashboardItem[] }
+export interface DashboardItem { id: string; size: WidgetSize; settings?: Record<string, unknown> }
+/** The arrangement and, for the whole page, whose things it shows and for how many days (the server fills both in). */
+export interface DashboardLayout { widgets: DashboardItem[]; viewing?: Viewing; period?: 7 | 30 | 90 }
 export interface RoleInfo { id: string; title: string }
 export interface Catalog { widgets: WidgetDef[]; roles: RoleInfo[]; max_widgets: number }
 export interface MyDashboard { role: string; layout: DashboardLayout; default: DashboardLayout; customized: boolean; following: Following | null; shared: SharedOffer[] }
@@ -43,6 +45,8 @@ export const dashboardApi = {
   catalog: () => call<Catalog>("GET", "/api/v1/dashboard/widgets"),
   mine: (role: string) => call<MyDashboard>("GET", `/api/v1/me/dashboard?role=${encodeURIComponent(role)}`),
   saveMine: (role: string, layout: DashboardLayout) => call<MyDashboard>("PUT", `/api/v1/me/dashboard?role=${encodeURIComponent(role)}`, layout),
+  /** Keeps what the page shows (whose things, how many days) without touching the arrangement. */
+  saveView: (role: string, v: { viewing?: Viewing; period?: 7 | 30 | 90 }) => call<MyDashboard>("PUT", `/api/v1/me/dashboard?role=${encodeURIComponent(role)}`, v),
   resetMine: (role: string) => call<MyDashboard>("DELETE", `/api/v1/me/dashboard?role=${encodeURIComponent(role)}`),
   role: (role: string) => call<{ role: string; layout: DashboardLayout; customized: boolean; built_in: DashboardLayout }>("GET", `/api/v1/dashboards/roles/${encodeURIComponent(role)}`),
   saveRole: (role: string, layout: DashboardLayout) => call<{ layout: DashboardLayout }>("PUT", `/api/v1/dashboards/roles/${encodeURIComponent(role)}`, layout),

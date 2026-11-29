@@ -317,10 +317,10 @@ export function toggleFixtures(): Record<string, unknown> {
 /** Home as the server answers it: one failure that needs a person, one Sortie running (retrying another), two projects in a Squadron. */
 export function homeFixture() {
   return {
-    view: "all", at: 1, counts: { needs: 1, running: 1, projects: 2 }, favorites: [{ name: "shop-api", favorite: true, last: "failed", last_number: 7, last_at: 1000, running: 1, needs: 1, history: ["succeeded", "failed"] }],
+    view: "all", at: 1, counts: { needs: 1, running: 1, projects: 2 }, setup: [], favorites: [{ name: "shop-api", favorite: true, last: "failed", last_number: 7, last_at: 1000, running: 1, needs: 1, history: ["succeeded", "failed"] }],
     needs: [{ key: "failed:run_7", kind: "failed", tone: "bad", project: "shop-api", title: "Flight #7 of shop-api failed on main", why: "It is the latest result on main, the default branch; nothing newer has run.", do: "See what went wrong, then fix it or run it again.", since: 1000, href: "/runs/run_7" }],
     dismissed: [],
-    running: [{ id: "run_2", project: "shop-web", number: 118, branch: "main", status: "running", step: "test", started_at: 1000, created_at: 900, actor: "ana", mine: true, retry_of: 117 }],
+    running: [{ id: "run_2", project: "shop-web", number: 118, branch: "main", status: "running", step: "test", started_at: 1000, created_at: 900, actor: "ana", mine: true, retry_of: 117, progress: 25 }],
     categories: [{ id: "unit:shop", kind: "unit", label: "Shop", needs: 1, running: 1, failing: 1, projects: [
       { name: "shop-api", favorite: true, last: "failed", last_number: 7, last_at: 1000, running: 0, needs: 1, history: ["succeeded", "failed"] },
       { name: "shop-web", favorite: false, last: "succeeded", last_number: 118, last_at: 1000, running: 1, needs: 0, history: ["succeeded", "succeeded"] }] }],

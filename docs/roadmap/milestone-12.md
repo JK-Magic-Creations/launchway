@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 12 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 9 available · 1 in progress · 37 planned · 47 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available · 3 in progress · 34 planned · 49 capabilities</p>
 
 Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.
 
@@ -44,12 +44,12 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Encryption at rest](#g-encryption-at-rest) | 10 | 2 | 1 | 7 |
-| [Launchway’s own vault](#g-launchway-s-own-vault) | 5 | 0 | 0 | 5 |
+| [Encryption at rest](#g-encryption-at-rest) | 11 | 5 | 3 | 3 |
+| [Launchway’s own vault](#g-launchway-s-own-vault) | 6 | 0 | 0 | 6 |
 | [The security program](#g-the-security-program) | 5 | 2 | 0 | 3 |
 | [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 0 | 6 |
 | [The same standards for every repository](#g-the-same-standards-for-every-repository) | 20 | 5 | 0 | 15 |
-| [Hardening every Station](#g-hardening-every-station) | 1 | 0 | 0 | 1 |
+| [Hardening every Runner](#g-hardening-every-runner) | 1 | 0 | 0 | 1 |
 
 ### Encryption at rest {#g-encryption-at-rest}
 
@@ -95,33 +95,42 @@ Artifacts, caches, repository data and logs are encrypted as streams, re-encrypt
 
 #### Rotation without downtime {#rotation-without-downtime}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Rotate keys, re-wrap them and re-encrypt over time while Launchway keeps serving. Backups and restores keep working across rotations.
+Rotate keys, re-wrap them and re-encrypt over time while Launchway keeps serving. Built: a new key-encryption key re-wraps every data key, and an option also makes new data keys and re-seals every stored value; both run online with no restart, old key versions stay readable until nothing needs them, and each rotation is in the audit log. The doctor warns when the oldest key is over a year old. Stored files, logs and caches are not yet encrypted by Launchway, so they are not rotated.
 
 **Depends on:** Encrypt stored files, logs and caches.
 
-[Area page](security-trust.md)
+[Read the documentation](../guide/encryption-at-rest.md) · [Area page](security-trust.md)
 
 #### The doctor reports encryption plainly {#the-doctor-reports-encryption-plainly}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A plain report of what is encrypted, what is not, and the one step to fix each gap. It never says encrypted when it is not.
+A plain report of what is encrypted, what is not, and the one step to fix each gap. Built: the doctor command and Settings, Security say what is encrypted and what is not, and whether a database dump alone could reveal secrets, and never say encrypted when it is not.
 
 **Depends on:** Encrypt stored secrets and tokens.
 
-[Area page](security-trust.md)
+[Read the documentation](../guide/encryption-at-rest.md) · [Area page](security-trust.md)
 
-#### Tamper-evident audit trail {#tamper-evident-audit-trail}
+#### Tamper-evident audit log {#tamper-evident-audit-log}
+
+<p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
+
+The audit log forms a chain, so a deletion or an edit shows. Built: every entry holds the hash of the one before it; verify names the first entry that does not follow, and prints the chain’s head to write down somewhere the database does not reach. Pruning keeps the last removed entry as the anchor, so the chain still verifies.
+
+**Depends on:** Encrypt stored secrets and tokens.
+
+[Read the documentation](../guide/history.md) · [Area page](security-trust.md)
+
+#### Signed audit checkpoints {#signed-audit-checkpoints}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-the audit log forms a chain so a deletion or an edit shows. The chain head can be exported for safekeeping. One chain per Organization over the one record, shared with Tamper-evident audit and SIEM export in Milestone 7. Checkpoints are signed by the Organization, can be timestamped by an authority the Organization chooses, and a verify command works offline on an export.
+Checkpoints of the audit chain are signed by the Organization, can be stamped by a time authority the Organization chooses, and verify offline from an export. One chain per Organization over the one record, so the chain’s head is anchored outside the database.
 
-**Depends on:** Encrypt stored secrets and tokens
+**Depends on:** Tamper-evident audit log.
 
-[Area page](security-trust.md)
 
 #### Transport and sign-in hardening {#transport-and-sign-in-hardening}
 
@@ -133,23 +142,23 @@ Built-in transport encryption, refusal of unencrypted database connections, and 
 
 #### Customer-held keys and deletion by key destruction {#customer-held-keys-and-deletion-by-key-destruction}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-For the hosted service, keep logs and artifacts under a key you hold, and prove deletion by destroying it. Leaving is complete.
+For the hosted service, keep logs and artifacts under a key you hold, and prove deletion by destroying it. Built: deletion by destroying an Organization’s keys, for the secrets and tokens that are sealed today. Not built: keeping logs and artifacts under a key the customer holds, and the cloud key services that make that possible.
 
 **Depends on:** Rotation without downtime.
 
 [Area page](security-trust.md)
 
-#### A data key for every Base {#a-data-key-for-every-base}
+#### A data key for every Organization {#a-data-key-for-every-organization}
 
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+<p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Each Organization's data is sealed under data keys of its own, so deleting an Organization ends with destroying its keys. Today data keys are per purpose and per Group, bound to the installation, Group, table, column and row. Adding the Organization to the key and to the bound data means a value copied into another Organization never opens, and key destruction makes every copy of a deleted Organization, backups included, unreadable.
+Each Organization’s data is sealed under keys of its own, so deleting an Organization ends with destroying its keys. Built: each Organization has its own key-encryption key under the root key, and its keys can be rotated and, for a suspended Organization, shredded. Shredding does not defeat a copy of the database taken before it, used with the root key. Not built: binding every sealed value to its Organization, and key destruction covering stored files and backups.
 
 **Depends on:** An installation key and a key hierarchy.
 
-[Area page](security-trust.md)
+[Read the documentation](../development/the-wall.md) · [Area page](security-trust.md)
 
 ### Launchway’s own vault {#g-launchway-s-own-vault}
 
@@ -159,11 +168,20 @@ After encryption at rest. A minimum to install, and always optional.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Keep secrets in Launchway with policies and an audit log, sealed by the same key hierarchy. It shares the database’s high availability.
+Keep secrets in Launchway with versions, a value for each Environment, policies and an audit log, sealed by the same key hierarchy. Values are write-only by default, and showing one needs a second person. Every use is in the audit log. It shares the database’s high availability.
 
 **Depends on:** An installation key and a key hierarchy.
 
 [Area page](security-trust.md)
+
+#### Secrets kept at your site {#secrets-kept-at-your-site}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A secret store can be placed at your site, so the values never leave your side while Launchway keeps only the names, versions and rules. It is the placement for a hosted customer who runs their own Runners and wants every secret in their own cloud or on their own premises.
+
+**Depends on:** A built-in secret store; The site agent.
+
 
 #### Popular backends instead {#popular-backends-instead}
 
@@ -171,7 +189,7 @@ Keep secrets in Launchway with policies and an audit log, sealed by the same key
 
 Use a popular secret backend instead, with the same behavior through one interface and a published parity matrix. Vault and OpenBao work today for runners; this widens it. One store interface on the runner (resolve, list names, versions, health, lease and revoke); a script-backed store for anything else; every backend passes one conformance suite and the parity matrix is generated from its results at each release.
 
-**Depends on:** A built-in secret store
+**Depends on:** A built-in secret store.
 
 [Area page](security-trust.md)
 
@@ -179,7 +197,7 @@ Use a popular secret backend instead, with the same behavior through one interfa
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Short-lived credentials issued to a run for the time it needs them. A step never holds a long-lived secret. Uses the same issuer as Cloud sign-in per step in Milestone 1.
+Short-lived credentials issued to a run for the time it needs them. A step never holds a long-lived secret. Uses the same issuer as Cloud sign-in per step in Milestone 1. There is one issuer for each Organization, with its own signing key.
 
 **Depends on:** A built-in secret store.
 
@@ -193,13 +211,13 @@ Every dependency has a built-in default and a popular external option, with the 
 
 [Area page](security-trust.md)
 
-#### Secret release rules by branch and kind of Sortie {#secret-release-rules-by-branch-and-kind-of-sortie}
+#### Secret release rules by branch and kind of Flight {#secret-release-rules-by-branch-and-kind-of-flight}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner. A condition in the one expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.
+A store releases a secret only to the branches, environments and kinds of Flight its rule names, judged on the runner. A condition in the decision expression language over branch, protection, kind of Flight (restricted, re-run, draft, debug, schedule), trigger and environment; facts arrive signed in the lease and the runner's accept section stays the hard limit; a refusal names the store, key and condition.
 
-**Depends on:** Secrets that stay with runners
+**Depends on:** Secrets as references, read on the Runner.
 
 [Area page](security-trust.md)
 
@@ -237,7 +255,7 @@ A guide and an automated check for how to harden an installation, in the style o
 
 Independent testing, a response runbook and a public summary of what was found. Scheduled after encryption at rest and the vault ship.
 
-**Depends on:** The security program.
+**Depends on:** Security scans as a program.
 
 [Area page](security-trust.md)
 
@@ -275,7 +293,7 @@ Signed provenance for every release, then a build platform that isolates runs an
 
 A specialist firm audits the server, sign-in, runner protocol, encryption and chart defaults, and a summary is published. It follows encryption at rest and the vault, and includes the policies judge, supply-chain verification and the site agent.
 
-**Depends on:** An installation key and a key hierarchy
+**Depends on:** An installation key and a key hierarchy.
 
 [Area page](security-trust.md)
 
@@ -295,7 +313,7 @@ A build variant that uses a validated cryptographic module, claimed only for tha
 
 An independent report on the hosted service’s controls, then a longer-period report. It follows once the hosted service has run.
 
-**Depends on:** Hosted service that holds nothing sensitive.
+**Depends on:** The site agent.
 
 [Area page](security-trust.md)
 
@@ -425,7 +443,7 @@ See a score with what moves it, the top risks, repositories without a profile an
 
 A report for a period shows which checks were on, evidence that they ran, findings and fixes, and exceptions. Built from the same evidence packs and audit log as everything else. Evidence support only; not a certification.
 
-**Depends on:** An evidence pack for every release
+**Depends on:** An evidence pack for every release.
 
 [Area page](repository-standards.md)
 
@@ -443,17 +461,17 @@ On the hosted service checks run on your runners, so source code and finding det
 
 The security scan scans built images and reports into the same findings list and gates. Today the image step scans; the security scan's own image check is not available yet.
 
-**Depends on:** Findings in one list
+**Depends on:** Findings in one list.
 
 [Area page](repository-standards.md)
 
-#### Steps a level adds to every Sortie {#steps-a-level-adds-to-every-sortie}
+#### Steps a level adds to every Flight {#steps-a-level-adds-to-every-flight}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 A level adds its own pinned steps to every Flight below it, as the security scan's steps are added today. A policy names a pinned step template and its place (start, after image steps, before deploy steps, end); the steps are marked on the graph, cannot be removed or reordered below, run in the sandbox and see no secret unless declared and released.
 
-**Depends on:** Policies for every repository
+**Depends on:** Policies for every repository.
 
 [Area page](repository-standards.md)
 
@@ -463,17 +481,17 @@ A level adds its own pinned steps to every Flight below it, as the security scan
 
 Evaluation reports of AI features are read like test results, shown in the test report against the last release, and can gate a Launch with a floor per metric and per environment. The team's evaluation tool runs as a step; Launchway reads one documented report format; too few cases is not enough data, never a pass; waivers as for every policy.
 
-**Depends on:** Quality gates as policies
+**Depends on:** Quality gates as policies.
 
 [Area page](repository-standards.md)
 
-#### Quality gates as Standing orders {#quality-gates-as-standing-orders}
+#### Quality gates as policies {#quality-gates-as-policies}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers. Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under keeps working.
+No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers. Judged at the merge point and before each Launch; offered in report mode first; never judged on a roll back. A step's own fail_under stays a check of that step.
 
-**Depends on:** Policy gates; Exceptions with an owner and an expiry
+**Depends on:** Policy gates; Exceptions with an owner and an expiry.
 
 [Area page](quality-and-reports.md)
 
@@ -487,11 +505,11 @@ A typed policy that reports, or where a level requires it blocks, a Launch to pr
 
 [Area page](repository-standards.md)
 
-### Hardening every Station {#g-hardening-every-station}
+### Hardening every Runner {#g-hardening-every-runner}
 
 Every executor enforces the same sandbox, every runner proves who it is, and builds reach only what they need, with every refusal shown.
 
-#### Every Station proves who it is {#every-station-proves-who-it-is}
+#### Every Runner proves who it is {#every-runner-proves-who-it-is}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
