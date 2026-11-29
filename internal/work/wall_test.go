@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/store"
@@ -425,3 +426,63 @@ var errRollback = &rollback{}
 type rollback struct{}
 
 func (*rollback) Error() string { return "rolled back on purpose" }
+
+// A sweep of expired leases is the sweep of one Organization: B's sweep leaves A's expired claim, and A's item, for A's own sweep,
+// which then returns the item and writes its history entry.
+func TestLeaseSweepOfOneOrganizationLeavesAnothersClaimsAlone(t *testing.T) {
+	w := openWall(t)
+	clk := withClock(w.s)
+	type org struct {
+		sc    store.Scope
+		agent *work.Agent
+		item  *work.Item
+	}
+	var orgs []*org
+	for i, sc := range []store.Scope{w.a, w.b, w.c} {
+		ctx := w.in(sc)
+		name := "agent-" + string(rune('a'+i))
+		a, _, err := w.s.CreateAgent(ctx, ada, work.NewAgent{Name: name, Scope: work.Scope{Kind: work.ScopeInstallation}, Projects: []string{"acme/*"}, Labels: []string{"agent:docs"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		it, err := w.s.Create(ctx, ada, work.NewItem{Scope: proj, Title: "stuck", Labels: []string{"agent:docs"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.s.Claim(ctx, a, work.ClaimOptions{Item: it.Ref, Lease: 10 * time.Minute}); err != nil {
+			t.Fatal(err)
+		}
+		orgs = append(orgs, &org{sc, a, it})
+	}
+	clk.advance(11 * time.Minute)
+	a, b, c := orgs[0], orgs[1], orgs[2]
+
+	if n, err := w.s.SweepLeases(w.in(b.sc)); err != nil || n != 1 {
+		t.Fatalf("B's sweep released %d claims, want its own 1: %v", n, err)
+	}
+	got, err := w.s.Get(w.in(a.sc), ada, a.item.Ref)
+	if err != nil || got.Claim == nil || got.State != "in_progress" {
+		t.Fatalf("B's sweep touched A's claim: %+v state %s %v", got.Claim, got.State, err)
+	}
+	if n, err := w.s.SweepLeases(w.in(a.sc)); err != nil || n != 1 {
+		t.Fatalf("A's own sweep released %d claims, want 1: %v", n, err)
+	}
+	got, err = w.s.Get(w.in(a.sc), ada, a.item.Ref)
+	if err != nil || got.Claim != nil || got.State != "ready" {
+		t.Fatalf("A's item after its sweep: %+v state %s %v", got.Claim, got.State, err)
+	}
+	evs, err := w.s.History(w.in(a.sc), a.item.ID, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range evs {
+		found = found || e.Kind == "lease_expired"
+	}
+	if !found {
+		t.Errorf("A's history has no lease_expired entry: %+v", evs)
+	}
+	if n, err := w.s.SweepLeases(w.in(c.sc)); err != nil || n != 1 {
+		t.Fatalf("C's sweep released %d, want 1: %v", n, err)
+	}
+}

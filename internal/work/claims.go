@@ -21,33 +21,40 @@ const (
 // back to Ready, the owner of the agent is told, the history says why.
 func (s *Store) SweepLeases(ctx context.Context) (int, error) {
 	now := ms(s.now())
-	type cl struct{ item, agent string }
-	list, err := queryAll(ctx, s.rd(ctx), func(r scanner) (cl, error) {
-		var x cl
-		err := r.Scan(&x.item, &x.agent)
-		return x, err
-	}, `SELECT item_id, agent FROM work_claims WHERE lease_until < ?`, now)
-	if err != nil {
-		return 0, err
-	}
 	n := 0
+	for {
+		list, more, err := s.env.WorkOf(s.baseOf(ctx)).ExpiredClaims(now)
+		if err != nil {
+			return n, err
+		}
+		if err := s.sweepClaims(ctx, now, list, &n); err != nil {
+			return n, err
+		}
+		if !more || len(list) == 0 {
+			return n, nil
+		}
+	}
+}
+
+// sweepClaims releases the claims of one batch.
+func (s *Store) sweepClaims(ctx context.Context, now int64, list []store.ExpiredClaim, n *int) error {
 	for _, x := range list {
 		err := s.tx(ctx, func(tx DB) error {
-			res, err := tx.Exec(ctx, `DELETE FROM work_claims WHERE item_id = ? AND lease_until < ?`, x.item, now)
+			res, err := tx.Exec(ctx, `DELETE FROM work_claims WHERE item_id = ? AND lease_until < ?`, x.Item, now)
 			if err != nil {
 				return err
 			}
 			if k, _ := res.RowsAffected(); k == 0 {
 				return nil
 			}
-			n++
-			return s.returnItem(ctx, tx, Actor{Name: x.agent, Kind: KindAgent, Via: "system"}, x.item, x.agent, "the lease ran out without a heartbeat", "lease_expired")
+			*n++
+			return s.returnItem(ctx, tx, Actor{Name: x.Agent, Kind: KindAgent, Via: "system"}, x.Item, x.Agent, "the lease ran out without a heartbeat", "lease_expired")
 		})
 		if err != nil {
-			return n, err
+			return err
 		}
 	}
-	return n, nil
+	return nil
 }
 
 // returnItem puts an item back to Ready after an agent let go of it, tells
