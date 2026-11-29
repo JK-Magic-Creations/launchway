@@ -59,11 +59,11 @@ func TestViewingIsAppliedInsideTheQuery(t *testing.T) {
 	}
 	// The number of queries does not grow with the rows: a list of five and a list of five hundred cost the same.
 	count := func(limit int) int {
-		b := f.ops["query"]
+		b := f.count("query")
 		if _, err := e.ListRuns(RunFilter{OnlyProjects: team, Cond: cond, CondArgs: args, Limit: limit}); err != nil {
 			t.Fatal(err)
 		}
-		return f.ops["query"] - b
+		return f.count("query") - b
 	}
 	if few, many := count(5), count(500); few != many || many > 12 {
 		t.Fatalf("5 rows cost %d queries and 500 rows %d", few, many)

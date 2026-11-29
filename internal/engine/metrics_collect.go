@@ -48,17 +48,21 @@ func (e *Engine) collectMetrics() {
 		fillQueue(q)
 	}
 	metrics.StationsOnline.Reset()
-	if rows, err := store.StationsByPool(e.db, now-RunnerOffline.Milliseconds()); err == nil {
+	_ = e.rosterMetrics(func(q *store.Q) error {
+		rows, err := store.StationsByPool(q, now-RunnerOffline.Milliseconds())
 		for _, r := range rows {
 			metrics.StationsOnline.Set(float64(r.N), r.Pool)
 		}
-	}
+		return err
+	})
 	metrics.LeasesActive.Reset()
-	if rows, err := store.LeasesByPool(e.db); err == nil {
+	_ = e.rosterMetrics(func(q *store.Q) error {
+		rows, err := store.LeasesByPool(q)
 		for _, r := range rows {
 			metrics.LeasesActive.Set(float64(r.N), r.Pool)
 		}
-	}
+		return err
+	})
 	if n, oldest, err := store.ApprovalsWaiting(e.db); err == nil {
 		metrics.ApprovalsWaiting.Set(float64(n))
 		age := 0.0

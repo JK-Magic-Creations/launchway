@@ -40,5 +40,12 @@ if [ "${1:-}" = "--update" ]; then
   $tool update ${BASELINE_INIT:+-init} "$out/found.json" quality/gitleaks-baseline.json
   exit $?
 fi
-# shellcheck disable=SC2086
-$tool check $([ "${GITLEAKS_SCOPE:-}" = head ] && echo -head) "$out/found.json" quality/gitleaks-baseline.json
+# The commits of the baseline that this checkout holds (for a scan of the checked-out history alone: and that are in
+# it); the Go program judges an entry that matches nothing only for these.
+: > "$out/held"
+for c in $(sed -n 's/.*"Commit": *"\([0-9a-f]*\)".*/\1/p' quality/gitleaks-baseline.json | sort -u); do
+  git cat-file -e "$c^{commit}" 2>/dev/null || continue
+  if [ "${GITLEAKS_SCOPE:-}" = head ]; then git merge-base --is-ancestor "$c" HEAD 2>/dev/null || continue; fi
+  echo "$c" >> "$out/held"
+done
+$tool check -held "$out/held" "$out/found.json" quality/gitleaks-baseline.json

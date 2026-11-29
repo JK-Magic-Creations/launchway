@@ -32,6 +32,7 @@ const ttl = 30 * time.Second
 // address again is a restart, or, while the first is open, a second server.
 func open(t *testing.T, addr string, clk *clock) *Engine {
 	t.Helper()
+	beforeOpen(t, addr, 0)
 	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)

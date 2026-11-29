@@ -166,12 +166,12 @@ func TestStandInRepairEachSchema(t *testing.T) {
 	}
 }
 
-// The eight schemas that an old build could not be left out of a database
+// The nine schemas that an old build could not be left out of a database
 // that went on to later migrations: each has a later migration that alters
 // what it makes, so the old build stops there, and only a repair that runs
 // before the migrations lets the upgrade finish.
 func TestStandInRepairBeforeTheMigrationsThatNeedIt(t *testing.T) {
-	for _, n := range []int{30, 31, 32, 33, 36, 42, 46, 54} {
+	for _, n := range []int{30, 31, 32, 33, 35, 36, 42, 46, 54} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			addr, clk := testdb.New(t), newClock()
 			t.Setenv(schemaCheckSkipEnv, "1")
@@ -201,7 +201,9 @@ func TestStandInRepairOfCacheGenerations(t *testing.T) {
 	addr, clk := testdb.New(t), newClock()
 	t.Setenv(schemaCheckSkipEnv, "1")
 	restore := emptied(t, schemaCacheTrust)
-	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	// The build that recorded 35 empty is one before schema 90, which indexes the columns 35 brings (so the current
+	// build, which holds 90, would stop here: TestStandInRepairBeforeTheMigrationsThatNeedIt shows that it repairs 35 first).
+	e := mustOpenAs(t, addr, clk, schemaWallRestOfGit, &syncBuffer{})
 	e.Close()
 	restore()
 	t.Setenv(schemaCheckSkipEnv, "")

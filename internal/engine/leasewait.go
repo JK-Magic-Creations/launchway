@@ -315,17 +315,24 @@ func (e *Engine) Lease(ctx context.Context, r RunnerInfo, wait time.Duration) (*
 		return nil, ErrClosed
 	default:
 	}
-	e.touchRunner(r)
+	// The identity is read once for the poll's first look: touchRunner and the first tryLease take it as checked.
+	if r.Auth == AuthIdentity && e.knows(schemaIdentity) {
+		if err := e.identityUsable(r.ID); err != nil {
+			return nil, err
+		}
+	}
+	e.touchRunnerChecked(r, true)
 	w := &leaseWaiter{ch: make(chan struct{}, 1), info: r, sig: leaseSignature(r)}
 	e.leases.add(w) // before the first look, so that nothing queued from now on is missed
 	defer e.leases.remove(e, w)
 	e.leases.sweeper.Do(func() { go e.sweepLeases() })
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
-	woken := false
+	woken, checked := false, true
 	for {
 		tk := e.leases.settle(w)
-		job, err := e.tryLease(r)
+		job, err := e.tryLease(r, checked)
+		checked = false
 		if err != nil {
 			return nil, err
 		}

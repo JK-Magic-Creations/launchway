@@ -28,8 +28,13 @@ func TestCheck(t *testing.T) {
 		{"same", one, one, 0},
 		{"new finding", one, none, 1},
 		{"entry for a commit this checkout does not hold", none, one, 0},
+		{"entry for a commit this checkout holds", none, one, 1},
 	} {
-		got := run([]string{"check", write(t, dir, "found.json", c.found), write(t, dir, "base.json", c.base)})
+		held := write(t, dir, "held.txt", "")
+		if c.name == "entry for a commit this checkout holds" {
+			held = write(t, dir, "held.txt", "aaaa\n")
+		}
+		got := run([]string{"check", "-held", held, write(t, dir, "found.json", c.found), write(t, dir, "base.json", c.base)})
 		if got != c.want {
 			t.Errorf("%s: exit %d, want %d", c.name, got, c.want)
 		}

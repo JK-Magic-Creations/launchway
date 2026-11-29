@@ -932,21 +932,10 @@ func (e *Engine) EnvironmentStates(visible func(project string) bool) ([]Environ
 	}
 	observers := map[string][2]any{}
 	if e.knows(schemaDeploy) {
-		rows, err := e.db.Query(`SELECT o.target, COALESCE(r.name, o.runner), o.expires_at FROM target_observers o
-			LEFT JOIN runners r ON r.id = o.runner`)
-		if err != nil {
+		var err error
+		if observers, err = e.targetObservers(); err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var t, who string
-			var until int64
-			if err := rows.Scan(&t, &who, &until); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			observers[t] = [2]any{who, until}
-		}
-		rows.Close()
 	}
 	for _, env := range e.Environments() {
 		v := EnvironmentView{Name: env.Name, Target: env.Target, Queue: env.Queue, Projects: env.Projects, Services: []UnitView{}, Protected: env.Protected, MinApprovals: env.MinApprovals,

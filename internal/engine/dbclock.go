@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync/atomic"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Leases are judged on the database's time. Servers sharing a PostgreSQL
@@ -84,21 +86,34 @@ func (e *Engine) markAlive() {
 }
 
 func (e *Engine) markAliveTx() error {
+	// After the database was unreachable for a while the runners of every Organization are revived; the Organizations are
+	// listed before the transaction begins.
+	var bases []store.Scope
+	revive := false
+	if last := e.db.clk.lastGood.Load(); last != 0 && e.db.clk.realNow().Sub(time.Unix(0, last)) > e.ttl/2 {
+		revive = true
+		if err := e.eachBase(context.Background(), func(sc store.Scope) error { bases = append(bases, sc); return nil }); err != nil {
+			return err
+		}
+	}
+	now := e.now()
+	// One transaction for each Organization (a transaction acts for one), each idempotent.
+	// (The caller holds the SQLite write lock, so the transactions are the engine's own, not store.Env.Do's.)
+	for _, sc := range bases {
+		if err := e.reviveRoster(sc, now); err != nil {
+			return err
+		}
+	}
 	tx, err := e.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	now := e.now()
 	clk := e.db.clk
-	if last := clk.lastGood.Load(); last != 0 && clk.realNow().Sub(time.Unix(0, last)) > e.ttl/2 {
+	if revive {
 		until := now.Add(e.ttl).UnixMilli()
 		res, err := tx.Exec(`UPDATE leases SET expires_at = ? WHERE expires_at < ?`, until, until)
 		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE runners SET last_seen = ? WHERE last_seen < ? AND last_seen > ?`,
-			now.UnixMilli(), now.UnixMilli(), now.Add(-3*e.runnerTimeout).UnixMilli()); err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
@@ -113,4 +128,22 @@ func (e *Engine) markAliveTx() error {
 	}
 	clk.lastGood.Store(clk.realNow().UnixNano())
 	return nil
+}
+
+// reviveRoster moves the last-seen of an Organization's runners seen shortly before the outage to now, in a transaction that
+// acts for that Organization only.
+func (e *Engine) reviveRoster(sc store.Scope, now time.Time) error {
+	tx, err := e.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	t, err := e.rosterIn(tx, sc)
+	if err != nil {
+		return err
+	}
+	if err := t.Revive(now.UnixMilli(), now.Add(-3*e.runnerTimeout).UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
