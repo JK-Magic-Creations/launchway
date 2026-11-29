@@ -203,7 +203,7 @@ func fill(t *testing.T, tb twoBases, sc store.Scope, canary, role string) {
 		if err := tb.id.ReplaceRecoveryCodes(sc, name, []string{"rc-" + canary + "-" + name}); err != nil {
 			t.Fatal(err)
 		}
-		if err := tb.id.SignIn(sc, name, []string{"g-" + canary}, store.Profile{Name: name + " " + canary, Email: canary + "@x.test"}, "sess-"+canary+"-"+name, 10, 1<<40, 0); err != nil {
+		if err := tb.id.SignIn(sc, name, []string{"launchway:local:" + role, "g-" + canary}, store.Profile{Name: name + " " + canary, Email: canary + "@x.test"}, "sess-"+canary+"-"+name, 10, 1<<40, 0); err != nil {
 			t.Fatal(err)
 		}
 		tok := store.APIToken{ID: "tok-" + canary + "-" + name, Name: "ci", User: name, CreatedAt: 1, ExpiresAt: 1 << 40}
@@ -534,7 +534,7 @@ func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
 		if s, err := e.SessionByHash("sh"); err != nil || s.User != "root" || s.Profile.Name != "Root" {
 			t.Errorf("%s: session: %+v %v", when, s, err)
 		}
-		if tk, groups, err := e.LookupToken("th"); err != nil || tk.User != "root" || len(groups) != 1 || groups[0] != "launchway:local:admin" { // a built-in account's token acts with its account's current role
+		if tk, groups, err := e.LookupToken("th"); err != nil || tk.User != "root" || len(groups) != 0 {
 			t.Errorf("%s: token: %+v %v %v", when, tk, groups, err)
 		}
 		if tk, _, err := e.LookupToken("th2"); err != nil || tk.Role != "viewer" || len(tk.Projects) != 1 || tk.Projects[0] != "shop" {
