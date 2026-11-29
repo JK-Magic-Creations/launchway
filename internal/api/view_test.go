@@ -9,6 +9,8 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // viewEnv is the sign-in server with two Projects (payments holds pay-api, shop holds web), three Flights (two of
@@ -282,5 +284,54 @@ func TestClearancesPastTheCheckingCapAreNeverActionable(t *testing.T) {
 	mine.json(t, &m)
 	if len(m) != 1 || mine.header.Get("X-Launchway-Unchecked") != "2" {
 		t.Errorf("mine: %d rows, unchecked header %q", len(m), mine.header.Get("X-Launchway-Unchecked"))
+	}
+}
+
+// "Mine" is one rule: the person started the Flight or wrote its commit (by a verified address of theirs). A Flight a bot
+// started for otto's commit is otto's in Home, in the Flights list and in the Launches' rule alike; a person with the same
+// display name but another address does not match it.
+func TestAFlightAStartedByABotForMyCommitIsMineEverywhere(t *testing.T) {
+	e, _ := viewEnv(t)
+	p, err := pipeline.Parse([]byte(gatedPipeline))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.eng.CreateRun(engine.NewRun{Project: "pay-api", Pipeline: p, Trigger: engine.Trigger{Event: "push", Branch: "main", Actor: "build-bot", Author: "otto@example.com"}, Source: engine.Source{Kind: "dir", Path: "/tmp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otto, vic := e.signIn(t, "otto"), e.signIn(t, "vic")
+	if got, _ := runIDs(t, otto, e.srv.URL+"/api/v1/runs?view=mine"); !slices.Contains(got, r.ID) {
+		t.Errorf("/runs: %v want %s", got, r.ID)
+	}
+	if got, _ := runIDs(t, vic, e.srv.URL+"/api/v1/runs?view=mine"); slices.Contains(got, r.ID) {
+		t.Errorf("another person's /runs: %v", got)
+	}
+	var h struct {
+		Running []struct {
+			ID   string `json:"id"`
+			Mine bool   `json:"mine"`
+		} `json:"running"`
+	}
+	otto.do("GET", e.srv.URL+"/api/v1/home?view=mine", "").json(t, &h)
+	found := false
+	for _, x := range h.Running {
+		found = found || (x.ID == r.ID && x.Mine)
+	}
+	if !found {
+		t.Errorf("Home's Flights in the air: %+v want %s", h.Running, r.ID)
+	}
+	// The Launches' rule is the same fragment over the same table.
+	cond, args := store.WhereRunMadeBy("id", "otto", []string{"otto@example.com"})
+	if n, err := e.eng.CountRuns(cond, args); err != nil || n < 1 {
+		t.Errorf("the Launch rule: %d %v", n, err)
+	}
+	cond, args = store.WhereRunMadeBy("id", "vic", nil)
+	if n, _ := e.eng.CountRuns(cond+" AND id = ?", append(args, r.ID)); n != 0 {
+		t.Errorf("another person matched the Launch rule: %d", n)
+	}
+	// A display name never matches, and an address nobody vouched for for this person names nobody.
+	if f := (rowFilter{User: "x", Names: e.api.verifiedAddresses(&identity{User: "x", Profile: store.Profile{Name: "Otto", Email: "other@example.com"}})}); f.MadeBy("someone", "Otto") || len(f.Names) != 0 {
+		t.Error("a display name or an unvouched address matched")
 	}
 }

@@ -351,7 +351,7 @@ type projectAgg struct {
 }
 
 // aggregateRuns summarizes the runs (newest first) per project.
-func aggregateRuns(runs []engine.AttentionRun, defaults map[string]string, user string) map[string]*projectAgg {
+func aggregateRuns(runs []engine.AttentionRun, defaults map[string]string, madeBy func(actor, author string) bool) map[string]*projectAgg {
 	by := map[string]*projectAgg{}
 	for i := range runs {
 		r := &runs[i]
@@ -360,7 +360,7 @@ func aggregateRuns(runs []engine.AttentionRun, defaults map[string]string, user 
 			a = &projectAgg{}
 			by[r.Project] = a
 		}
-		if r.Actor == user && user != "" {
+		if madeBy(r.Actor, r.Author) {
 			a.mine = true
 		}
 		if r.Status == engine.RunQueued || r.Status == engine.RunRunning {
@@ -394,7 +394,8 @@ type homeInputs struct {
 	// flights says which Repositories the lists of Flights draw from: the viewing's own (Mine does not narrow by Repository).
 	flights func(string) bool
 	mine    bool
-	user    string
+	// madeBy is the one rule of "mine" for a Flight: the person started it or wrote its commit (rowFilter.MadeBy).
+	madeBy func(actor, author string) bool
 }
 
 func (in homeInputs) shown(p string) bool { return in.keep(p) }
@@ -483,7 +484,7 @@ func (s *Server) runningCards(id *identity, runs []engine.AttentionRun, in homeI
 	out := []homeRunning{}
 	for _, r := range sums {
 		hr := homeRunning{ID: r.ID, Project: r.Project, Number: r.Number, Branch: r.Branch, PR: r.PullRequest, Status: string(r.Status), StartedAt: r.StartedAt,
-			CreatedAt: r.CreatedAt, Actor: r.Actor, Message: r.Message, Mine: r.Actor == id.User && id.User != "", Squadron: in.unit[r.Project], RetryOf: retryOf[r.ID], Waiting: waiting[r.ID]}
+			CreatedAt: r.CreatedAt, Actor: r.Actor, Message: r.Message, Mine: in.madeBy(r.Actor, r.Author), Squadron: in.unit[r.Project], RetryOf: retryOf[r.ID], Waiting: waiting[r.ID]}
 		done := 0
 		for _, st := range r.Steps {
 			if st.Status == engine.StepRunning && hr.Step == "" {
@@ -496,7 +497,7 @@ func (s *Server) runningCards(id *identity, runs []engine.AttentionRun, in homeI
 		if len(r.Steps) > 0 && r.Status != engine.RunQueued {
 			hr.Progress = 100 * done / len(r.Steps)
 		}
-		if in.mine && r.Actor != in.user {
+		if in.mine && !in.madeBy(r.Actor, r.Author) {
 			continue
 		}
 		out = append(out, hr)
@@ -526,7 +527,7 @@ func recentFinished(runs []engine.AttentionRun, in homeInputs) []homeRecent {
 		if len(out) >= 8 {
 			break
 		}
-		if (r.Status == engine.RunSucceeded || r.Status == engine.RunFailed || r.Status == engine.RunCanceled) && r.FinishedAt > 0 && in.flights(r.Project) && (!in.mine || r.Actor == in.user) {
+		if (r.Status == engine.RunSucceeded || r.Status == engine.RunFailed || r.Status == engine.RunCanceled) && r.FinishedAt > 0 && in.flights(r.Project) && (!in.mine || in.madeBy(r.Actor, r.Author)) {
 			out = append(out, homeRecent{ID: r.ID, Project: r.Project, Number: r.Number, Branch: r.Branch, Status: string(r.Status), FinishedAt: r.FinishedAt})
 		}
 	}
@@ -568,7 +569,7 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	prefs := s.prefsOf(id.User)
 	now := s.Now().UnixMilli()
 	open, set := dismissedSplit(res.Needs, prefs, now)
-	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: pf.Keeps, flights: f.Keeps, mine: f.Mine, user: id.User}
+	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: pf.Keeps, flights: f.Keeps, mine: f.Mine, madeBy: f.MadeBy}
 	for _, f := range prefs.Favorites {
 		if n, ok := strings.CutPrefix(f, "project:"); ok {
 			in.fav[n] = true
@@ -594,7 +595,7 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Strings(in.names)
-	in.by = aggregateRuns(runs, in.defaults, id.User)
+	in.by = aggregateRuns(runs, in.defaults, f.MadeBy)
 	for _, n := range open {
 		in.needsBy[n.Project]++
 	}
@@ -604,7 +605,7 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	}
 	mineRuns := map[string]bool{}
 	for _, r := range runs {
-		if r.Actor == id.User && id.User != "" {
+		if f.MadeBy(r.Actor, r.Author) {
 			mineRuns[r.ID] = true
 		}
 	}

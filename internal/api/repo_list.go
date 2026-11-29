@@ -140,7 +140,7 @@ func (s *Server) repositoryList(w http.ResponseWriter, r *http.Request) {
 			names = append(names, b.Name)
 		}
 	}
-	by := aggregateRuns(runs, defaults, id.User)
+	by := aggregateRuns(runs, defaults, func(actor, _ string) bool { return id.User != "" && actor == id.User })
 	needs := map[string]int{}
 	for _, n := range res.Needs {
 		needs[n.Project]++

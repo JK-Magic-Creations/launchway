@@ -39,6 +39,7 @@ type AttentionRun struct {
 	Ref        string    `json:"ref"`
 	Branch     string    `json:"branch"`
 	Actor      string    `json:"actor"`
+	Author     string    `json:"-"` // the commit's author, as the run recorded it
 	Message    string    `json:"message"`
 	CreatedAt  int64     `json:"created_at"`
 	StartedAt  int64     `json:"started_at"`

@@ -107,3 +107,43 @@ func CountRuns(q Queryer, where string, args []any) (int, error) {
 	}
 	return n, err
 }
+
+// AttentionRunRow is one run as the attention rule reads it.
+type AttentionRunRow struct {
+	ID, Project            string
+	Number                 int
+	Status, Event, Ref     string
+	Branch, Actor, Message string
+	Author                 string
+	CreatedAt, StartedAt   int64
+	FinishedAt             int64
+	RerunOf                string
+}
+
+// AttentionRuns reads the newest runs created since a time, at most limit of them (the rule's window), with the commit's
+// author so that "mine" means the same here as in every other list. withRerun says the database knows the re-run column.
+// It runs on the engine's connection until the Flight tables move into the store.
+func AttentionRuns(q Queryer, since int64, limit int, withRerun bool) ([]AttentionRunRow, error) {
+	cols := `id, project, number, status, event, ref, branch, actor, message, author, created_at, started_at, finished_at`
+	if withRerun {
+		cols += `, rerun_of`
+	}
+	rows, err := q.Query(`SELECT `+cols+` FROM runs WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT ?`, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AttentionRunRow
+	for rows.Next() {
+		var r AttentionRunRow
+		dst := []any{&r.ID, &r.Project, &r.Number, &r.Status, &r.Event, &r.Ref, &r.Branch, &r.Actor, &r.Message, &r.Author, &r.CreatedAt, &r.StartedAt, &r.FinishedAt}
+		if withRerun {
+			dst = append(dst, &r.RerunOf)
+		}
+		if err := rows.Scan(dst...); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

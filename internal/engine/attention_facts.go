@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"strconv"
 	"strings"
 	"time"
@@ -34,30 +35,18 @@ func (e *Engine) AttentionFacts(only []string) ([]AttentionRun, []AttentionDeplo
 }
 
 func (e *Engine) attentionRuns(since int64, filter bool, allowed map[string]bool) ([]AttentionRun, error) {
-	cols := `id, project, number, status, event, ref, branch, actor, message, created_at, started_at, finished_at`
-	if e.knows(schemaReruns) {
-		cols += `, rerun_of`
-	}
-	rows, err := e.db.Query(`SELECT `+cols+` FROM runs WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT ?`, since, AttentionRunCap)
+	rows, err := store.AttentionRuns(e.db, since, AttentionRunCap, e.knows(schemaReruns))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var runs []AttentionRun
-	for rows.Next() {
-		var r AttentionRun
-		dst := []any{&r.ID, &r.Project, &r.Number, &r.Status, &r.Event, &r.Ref, &r.Branch, &r.Actor, &r.Message, &r.CreatedAt, &r.StartedAt, &r.FinishedAt}
-		if e.knows(schemaReruns) {
-			dst = append(dst, &r.RerunOf)
-		}
-		if err := rows.Scan(dst...); err != nil {
-			return nil, err
-		}
+	for _, r := range rows {
 		if !filter || allowed[r.Project] {
-			runs = append(runs, r)
+			runs = append(runs, AttentionRun{ID: r.ID, Project: r.Project, Number: r.Number, Status: RunStatus(r.Status), Event: r.Event, Ref: r.Ref, Branch: r.Branch,
+				Actor: r.Actor, Author: r.Author, Message: r.Message, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, RerunOf: r.RerunOf})
 		}
 	}
-	return runs, rows.Err()
+	return runs, nil
 }
 
 func (e *Engine) attentionDeployments(since int64, filter bool, allowed map[string]bool) ([]AttentionDeployment, error) {

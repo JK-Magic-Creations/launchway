@@ -112,15 +112,35 @@ func (f rowFilter) RunCond(projectCol, actorCol, authorCol string) (string, []an
 	return strings.Join(parts, " AND "), args
 }
 
-// namesOf are the names a commit may carry for the person.
-func namesOf(id *identity) []string {
-	var out []string
-	for _, n := range []string{id.Profile.Email, id.Profile.Name} {
-		if n = strings.TrimSpace(n); n != "" && n != id.User && !slices.Contains(out, n) {
-			out = append(out, n)
-		}
+// verifiedAddresses are the addresses a commit's author may carry for the person: the address the provider gave, only when the
+// provider vouched for it for this very person (the users table says so, and says it for one person only). A display name never
+// matches, so two people with the same name cannot match each other's rows, and a local account's address matches nothing.
+func (s *Server) verifiedAddresses(id *identity) []string {
+	e := strings.TrimSpace(id.Profile.Email)
+	if e == "" || id.User == "" {
+		return nil
+	}
+	sc := id.base
+	if !sc.Valid() {
+		sc = s.Engine.LiveScope()
+	}
+	who, err := s.Engine.Changes().PeopleByEmail(sc, []string{e})
+	if err != nil || who[strings.ToLower(e)] != id.User {
+		return nil
+	}
+	out := []string{e}
+	if l := strings.ToLower(e); l != e {
+		out = append(out, l)
 	}
 	return out
+}
+
+// MadeBy is the one rule of "mine" for a Flight: the person started it, or its commit was written by an address of theirs.
+func (f rowFilter) MadeBy(actor, author string) bool {
+	if f.User == "" {
+		return false
+	}
+	return actor == f.User || (author != "" && slices.Contains(f.Names, author))
 }
 
 // memberRepositories are the Repositories in Projects the person belongs to: a Project is the person's when a role
@@ -149,7 +169,7 @@ func (s *Server) memberRepositories(id *identity, known []string) []string {
 // viewFilter is the one function that says what a viewing and an entity mean for a person. It returns errNoSuchEntity
 // for a named Project, Repository, application or environment that is unknown or that the person may not read.
 func (s *Server) viewFilter(id *identity, c dashContext) (rowFilter, error) {
-	f := rowFilter{Context: c, User: id.User, Names: namesOf(id)}
+	f := rowFilter{Context: c, User: id.User, Names: s.verifiedAddresses(id)}
 	readable, err := s.visibleProjects(id) // nil: everything
 	if err != nil {
 		return f, err
