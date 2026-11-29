@@ -79,9 +79,6 @@ func Evaluate(spec Spec, s Snapshot) Verdict {
 	if app.SourceError != "" {
 		return fail(PhaseSourceBad, "%s", app.SourceError)
 	}
-	if len(app.PinChanged) > 0 {
-		return fail(PhaseSourceBad, "the chart pin was changed while the deployment was being watched (%s); waiting would never end, so the deployment fails: its chart and values are no longer the pair it intended", strings.Join(app.PinChanged, "; "))
-	}
 	// A sync of our commit that failed is final: Argo CD does not retry a
 	// failed operation by itself unless the application syncs on its own,
 	// and then it fails the same way.
@@ -110,6 +107,9 @@ func Evaluate(spec Spec, s Snapshot) Verdict {
 
 	// The revision is ours, but a comparison made with another chart pin than the one the application now asks for is
 	// no proof of what the deployment intended, however Synced and Healthy it is: the next comparison decides.
+	// What is checked: each exact pin (chart version or commit) in the application's spec as it shows now. What is
+	// not: a pin changed in Git by someone else while the deployment is watched is not detected; the spec then
+	// shows the new pin and the comparison agrees with it.
 	if len(app.ComparedOffPin) > 0 {
 		return cont(PhaseSyncing, "waiting for a comparison at the intended chart pin (%s)%s", strings.Join(app.ComparedOffPin, "; "), refreshWords(app)+notPollingWords(app)+controllerWords(app))
 	}

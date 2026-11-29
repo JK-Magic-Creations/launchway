@@ -67,20 +67,6 @@ func TestNoPinnedSourceBehavesAsBefore(t *testing.T) {
 	}
 }
 
-// The chart pin changed while the deployment was watched: the verdict is a failure, not a wait that never ends.
-func TestAChangedPinFailsTheDeployment(t *testing.T) {
-	spec := Spec{Kind: "deploy", Commit: "c0ffee", Health: "application", Windows: "wait"}
-	app := &App{Found: true, Sync: "Synced", Health: "Healthy", Contains: b(true), PinChanged: []string{"source 0 (shop) is at \"1.0.0\", the deployment wants \"2.0.0\""}}
-	v := Evaluate(spec, Snapshot{App: app})
-	if v.Outcome != Failed || !strings.Contains(v.Detail, "chart pin was changed") || !strings.Contains(v.Detail, "wants \"2.0.0\"") {
-		t.Fatalf("%+v", v)
-	}
-	app.PinChanged = nil
-	if v := Evaluate(spec, Snapshot{App: app}); v.Outcome != Succeeded {
-		t.Fatalf("%+v", v)
-	}
-}
-
 // Comparison revisions belong to the sources the comparison used, which can be in another order than the spec's.
 func TestComparedRevisionsAreMatchedBySource(t *testing.T) {
 	app := shopApp("2.0.0", []any{"v", "2.0.0"}, nil) // the comparison lists the GitOps source first
@@ -90,5 +76,52 @@ func TestComparedRevisionsAreMatchedBySource(t *testing.T) {
 		map[string]any{"repoURL": "https://charts.example", "chart": "shop", "targetRevision": "2.0.0"}}}
 	if v := verdictFor("deploy", app); v.Outcome != Succeeded {
 		t.Fatalf("%+v", v)
+	}
+}
+
+// Two Git sources from one repository (a chart path pinned to a commit, a values reference on a branch) are two
+// sources: the comparison in the spec's order is not off pin.
+func TestSourcesOfOneRepositoryAreNotConfused(t *testing.T) {
+	const repo = "https://git.example/gitops.git"
+	pin := strings.Repeat("ab", 20)
+	app := map[string]any{
+		"spec": map[string]any{"sources": []any{
+			map[string]any{"repoURL": repo, "path": "chart", "targetRevision": pin},
+			map[string]any{"repoURL": repo, "ref": "values", "targetRevision": "main"},
+			map[string]any{"repoURL": "https://other.example/x.git", "targetRevision": "main"}}},
+		"status": map[string]any{
+			"sync": map[string]any{"status": "Synced", "revisions": []any{pin, "v", "w"},
+				"comparedTo": map[string]any{"sources": []any{
+					map[string]any{"repoURL": repo, "path": "chart", "targetRevision": pin},
+					map[string]any{"repoURL": repo, "ref": "values", "targetRevision": "main"},
+					map[string]any{"repoURL": "https://other.example/x.git", "targetRevision": "main"}}}},
+			"health": map[string]any{"status": "Healthy"}}}
+	spec := Spec{Kind: "deploy", Commit: "c0ffee", Health: "application", Windows: "wait"}
+	st := ReduceApplication(app, spec, "https://other.example/x.git", func(string) (bool, error) { return true, nil })
+	if len(st.ComparedOffPin) != 0 || Evaluate(spec, Snapshot{App: st}).Outcome != Succeeded {
+		t.Fatalf("%v %+v", st.ComparedOffPin, Evaluate(spec, Snapshot{App: st}))
+	}
+	// A comparison at another commit of the chart path is off pin, and it is the chart path that is named.
+	app["status"].(map[string]any)["sync"].(map[string]any)["revisions"] = []any{strings.Repeat("cd", 20), "v", "w"}
+	st = ReduceApplication(app, spec, "https://other.example/x.git", func(string) (bool, error) { return true, nil })
+	if len(st.ComparedOffPin) != 1 || !strings.HasPrefix(st.ComparedOffPin[0], "source 0 ") {
+		t.Fatalf("%v", st.ComparedOffPin)
+	}
+	// A comparison that lists no source for the spec's pinned one is not judged.
+	app["status"].(map[string]any)["sync"].(map[string]any)["comparedTo"] = map[string]any{"sources": []any{
+		map[string]any{"repoURL": repo, "path": "elsewhere", "targetRevision": pin}}}
+	app["status"].(map[string]any)["sync"].(map[string]any)["revisions"] = []any{strings.Repeat("cd", 20)}
+	if st = ReduceApplication(app, spec, "https://other.example/x.git", func(string) (bool, error) { return true, nil }); len(st.ComparedOffPin) != 0 {
+		t.Fatalf("%v", st.ComparedOffPin)
+	}
+}
+
+// An application with no source list is never judged off pin.
+func TestNoSourcesIsNotOffPin(t *testing.T) {
+	if got := comparedOffPin(map[string]any{}, []any{"1.0.0"}, nil, 0); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+	if got := comparedOffPin(nil, nil, nil, -1); len(got) != 0 {
+		t.Fatalf("%v", got)
 	}
 }

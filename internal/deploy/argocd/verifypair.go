@@ -192,7 +192,8 @@ func (a *Agent) verifyPair(ctx context.Context, job *engine.Job, pins []pinned, 
 				d.Application, what, why, a.pairTimeout(), howToRefresh(d.Application), d.Application)
 		}
 		if t.asksRefresh(d.Sync) {
-			// Not a sync: a comparison older than the spec is the usual reason a mixed state stays.
+			// Not a sync: a comparison older than the spec is the usual reason a mixed state stays. refresh.try is
+			// throttled (it asks again only after a growing pause), and a line is logged for each NEW ask only.
 			if n, deniedRefresh, _ := a.refresh.try(ctx, cl, "mixed:"+d.Deployment, d.Application, a.refreshFirst()); !deniedRefresh && n > askedBefore {
 				askedBefore = n
 				log("Asked Argo CD to refresh %s (hard, which syncs nothing) so that it compares the application again", d.Application)

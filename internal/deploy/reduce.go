@@ -589,16 +589,20 @@ func comparedOffPin(spec map[string]any, revs, comparedSources []any, skip int) 
 	for i, s := range list(spec, "sources") {
 		m := asMap(s)
 		want := str(m, "targetRevision")
-		// revs[j] belongs to the j-th source of the comparison (comparedTo.sources), which is the spec's source i
-		// unless the spec changed since: match by repository and chart, and by position only when the comparison
-		// does not say which sources it used.
+		// revs[j] belongs to the j-th source of the comparison (comparedTo.sources). That is the spec's source i
+		// when the two are the same source (same repository, chart, path and ref); if the spec changed or was
+		// reordered since, the source is searched by that whole identity, never by repository and chart alone
+		// (two sources can come from one repository). A comparison that does not say which sources it used is
+		// read by position.
 		j := i
 		if len(comparedSources) > 0 {
 			j = -1
-			for k, c := range comparedSources {
-				if cm := asMap(c); sameRepo(str(cm, "repoURL"), str(m, "repoURL")) && str(cm, "chart") == str(m, "chart") {
+			if i < len(comparedSources) && sameSource(asMap(comparedSources[i]), m) {
+				j = i
+			}
+			for k := 0; j < 0 && k < len(comparedSources); k++ {
+				if sameSource(asMap(comparedSources[k]), m) {
 					j = k
-					break
 				}
 			}
 		}
@@ -613,6 +617,12 @@ func comparedOffPin(spec map[string]any, revs, comparedSources []any, skip int) 
 		}
 	}
 	return out
+}
+
+// sameSource says that two application sources are the same source: repository, chart, path and ref all equal.
+func sameSource(a, b map[string]any) bool {
+	return sameRepo(str(a, "repoURL"), str(b, "repoURL")) && str(a, "chart") == str(b, "chart") &&
+		str(a, "path") == str(b, "path") && str(a, "ref") == str(b, "ref")
 }
 
 var exactVersionRE = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)

@@ -22,11 +22,7 @@ import (
 type Agent struct {
 	// polls holds, for each watch (by its key), the time of the commit it waits for, or that reading it failed.
 	// An entry goes when its watch ends (see Watch). commitTime is how it is read; tests replace it.
-	polls sync.Map
-	// intended is kept per deployment id and dropped when its watch ends (see Watch). A rollback is watched under
-	// the deployment id its revert names, which may differ from job.Deploy.Deployment: if it does, no pins are found
-	// for it and it is judged against the application's current pin.
-	intended   sync.Map // deployment id -> []pinned: the chart pins this runner last wrote for it (a rollback overwrites them with the old ones)
+	polls      sync.Map
 	commitTime func(ctx context.Context, repo *gitops.Repo, commit string) (time.Time, error)
 	Config     Config
 	DataDir    string // clones of the repositories are kept under it
@@ -264,9 +260,6 @@ func (a *Agent) apply(ctx context.Context, job *engine.Job, log func(string, ...
 			vcs.Files = append(vcs.Files, editFor(c))
 		}
 		res, pins, err = a.applySequenced(ctx, job, pl, mcs, vcs, log)
-		if len(pins) > 0 {
-			a.intended.Store(d.Deployment, pins)
-		}
 	} else {
 		repo, unlock, err = a.repoWrite(ctx, job, log)
 		if err != nil {
@@ -614,9 +607,6 @@ func (a *Agent) Observe(ctx context.Context, it engine.WatchItem) deploy.Snapsho
 		return ok, err
 	}
 	snap := deploy.Snapshot{App: deploy.ReduceApplication(app, it.Spec, rc.ArgoCDURL, contains)}
-	if v, ok := a.intended.Load(it.Deployment); ok && app != nil {
-		snap.App.PinChanged = mismatch(app, v.([]pinned))
-	}
 	a.noticeNotPolling(ctx, repo, it.Key, it.Spec.Commit, snap.App)
 	unlock()
 	a.noticeCommit(ctx, cl, t, it, snap.App)
@@ -684,9 +674,6 @@ func (a *Agent) afterReduce(ctx context.Context, cl *Cluster, it engine.WatchIte
 
 // Watch makes changed fire when what an item watches changes.
 func (a *Agent) Watch(ctx context.Context, it engine.WatchItem, changed chan<- struct{}) {
-	// What is kept for a watch ends with it: the commit's time, and the pins this runner wrote for the deployment
-	// (a later watch of the same deployment is then judged against the application's current pin).
-	context.AfterFunc(ctx, func() { a.polls.Delete(it.Key); a.intended.Delete(it.Deployment) })
 	cl, _, err := a.cluster(it.Target)
 	if err != nil {
 		return
@@ -695,6 +682,7 @@ func (a *Agent) Watch(ctx context.Context, it engine.WatchItem, changed chan<- s
 	if ro := it.Spec.Rollout; ro != nil {
 		ns, name = ro.Namespace, ro.Name
 	}
+	context.AfterFunc(ctx, func() { a.polls.Delete(it.Key) })
 	cl.WatchChanges(ctx, it.Application, ns, name, changed)
 }
 
@@ -921,9 +909,6 @@ func (a *Agent) revertPin(ctx context.Context, job *engine.Job, valueFiles []str
 		return "", fmt.Errorf("reverting the application's own manifest (%s): %w", short(pinCommit), err)
 	}
 	log("Rollback, step 2 of 2: reverted the application's own manifest %s with %s; waiting for the cluster to show the old chart pin before the sync is judged", short(pinCommit), short(res.Commit))
-	if len(pins) > 0 {
-		a.intended.Store(d.Deployment, pins)
-	}
 	if err := a.waitForPin(ctx, job, pins, res.Commit, log); err != nil {
 		return "", fmt.Errorf("%w. The pin revert %s is in Git but the cluster does not show it: Git and the cluster may disagree until it does. To put Git back to what is running, revert %s on %s",
 			err, short(res.Commit), short(res.Commit), d.Branch)

@@ -163,12 +163,9 @@ every source the application pins (an exact chart version or a commit) was compa
 application is Synced and Healthy; until the comparison is at the pin, the launch waits ("waiting for a
 comparison at the intended chart pin"). A rollback is judged the same way, with the old pin.
 
-If someone changes the chart pin of the application (in Git) while the launch is being watched, the launch
-**fails** with "the chart pin was changed while the deployment was being watched": the chart and the values are
-no longer the pair it intended, and waiting would never end. Decide which pin is right, then launch again or
-roll back. This check is held in memory by the Runner that applied the launch, and only while the launch is
-watched: if that Runner restarts, or another Runner observes, the launch is judged against the application's
-current pin instead, and a changed pin is not noticed.
+The launch is judged against the application's pinned sources as its spec shows them. A chart pin changed in Git
+by someone else while the launch is watched is not detected yet: the spec then shows the new pin, and the launch
+is judged against that.
 
 If you apply it by hand, change the chart pin first, wait until the parent has applied it, then the image. Never the
 other way round in one commit. Roll back in the reverse order.

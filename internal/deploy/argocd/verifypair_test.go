@@ -17,8 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/jk-magic-creations/launchway/internal/engine"
 )
 
 // valuesCommit seeds the GitOps repository and adds one more commit (the
@@ -329,54 +327,5 @@ func TestNoRefreshWhileWaitingWhereRefreshIsOff(t *testing.T) {
 				t.Fatalf("%d patches sent: %v", n, patches(s.dyn))
 			}
 		})
-	}
-}
-
-// Someone changes the chart pin while the deployment is watched: the runner that wrote the pin sees it in the
-// snapshot, and that is a failure, not a wait.
-func TestAChangedPinIsInTheSnapshot(t *testing.T) {
-	bare, _, values := valuesCommit(t)
-	s := &syncState{bare: bare, revisions: []any{"1.0.0", values}}
-	a, _ := s.setup(t)
-	it := engine.WatchItem{Key: "k", Deployment: "dep_1", Project: "shop", Target: "cluster-a", Application: "shop", Repo: "gitops", Branch: "main"}
-	it.Spec.Kind, it.Spec.Commit, it.Spec.Health, it.Spec.Windows = "deploy", values, "application", "wait"
-	if snap := a.Observe(context.Background(), it); snap.App == nil || len(snap.App.PinChanged) != 0 {
-		t.Fatalf("no pin was written yet: %+v", snap.App)
-	}
-	a.intended.Store("dep_1", []pinned{{Index: 0, Chart: "shop", Revision: "3.0.0"}}) // the spec shows 2.0.0
-	snap := a.Observe(context.Background(), it)
-	if snap.App == nil || len(snap.App.PinChanged) != 1 || !strings.Contains(snap.App.PinChanged[0], "wants \"3.0.0\"") {
-		t.Fatalf("%+v", snap.App)
-	}
-}
-
-// The pins kept for a deployment end with its watch, so a long-lived runner does not collect them.
-func TestThePinsKeptForADeploymentEndWithItsWatch(t *testing.T) {
-	bare, _, values := valuesCommit(t)
-	s := &syncState{bare: bare, revisions: []any{"2.0.0", values}}
-	a, _ := s.setup(t)
-	a.intended.Store("dep_1", chartPin)
-	a.intended.Store("dep_other", chartPin)
-	it := engine.WatchItem{Key: "k", Deployment: "dep_1", Project: "shop", Target: "cluster-a", Application: "shop", Repo: "gitops", Branch: "main"}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { a.Watch(ctx, it, make(chan struct{}, 1)); close(done) }()
-	if _, ok := a.intended.Load("dep_1"); !ok {
-		t.Fatal("the pins went while the watch was running")
-	}
-	cancel()
-	<-done
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, ok := a.intended.Load("dep_1"); !ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the pins of the deployment are still kept after its watch ended")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if _, ok := a.intended.Load("dep_other"); !ok {
-		t.Fatal("another deployment's pins were dropped")
 	}
 }
