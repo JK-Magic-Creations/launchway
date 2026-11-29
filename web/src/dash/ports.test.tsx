@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { homeFixture } from "../test/mockApi";
-import { approval, me, project, run, runner } from "../test/fixtures";
+import { approval, me, run } from "../test/fixtures";
 import type { HomeAnswer } from "../organizeApi";
 import type { AnyWidget, Context } from "./contract";
 import { forget } from "./api";
@@ -108,8 +108,8 @@ describe("Clearances waiting", () => {
     await waitFor(() => expect(calls.some((c) => c.path.endsWith("/approve"))).toBe(true));
   });
 
-  it("switches Clear off with the reason written under the row, for a person who may not operate there", async () => {
-    give();
+  it("switches Clear off with the reason the server gave for this person, written under the row", async () => {
+    give({ may_approve: false, approve_why: "You need the operator role here." });
     draw(clearances, ctxFor({ viewer: me({ admin: false, roles: { "shop-web": "viewer" } }) }), "m");
     const clear = await screen.findByRole("button", { name: "Clear shop-web #118 for launch" });
     expect(clear).toBeDisabled();
@@ -117,41 +117,50 @@ describe("Clearances waiting", () => {
     expect(screen.getAllByText(/operator role/).length).toBeGreaterThan(0);
   });
 
-  it("turns Clear off for the person who started the Flight, with the reason", async () => {
-    give({ started_by: "sam" });
+  it("turns Clear off for a Clearance the person may only reject, but leaves Hold, with the server's reason", async () => {
+    give({ started_by: "sam", may_approve: false, approve_why: "sam started this run, so someone else must approve it (you may still reject it)" });
     draw(clearances, ctxFor({ viewer: me({ user: "sam", admin: false, roles: { "shop-web": "operator" } }) }), "m");
     const clear = await screen.findByRole("button", { name: "Clear shop-web #118 for launch" });
     expect(clear).toBeDisabled();
-    expect(clear).toHaveAccessibleDescription(/You started this/);
+    expect(clear).toHaveAccessibleDescription(/started this run/);
+    await userEvent.click(screen.getByRole("button", { name: /^More for / }));
+    expect(screen.getByRole("menuitem", { name: /Hold/ })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("asks the server with the page's viewing, so what waits on the person is the server's list", async () => {
+    give({ waits_on_me: true });
+    draw(clearances, ctxFor({ viewing: "mine", viewer: operator() }), "m");
+    await screen.findByRole("link", { name: "shop-web #118" });
+    expect(calls.some((c) => c.path.startsWith("/api/v1/approvals?view=mine"))).toBe(true);
   });
 
   const clearBtn = () => screen.findByRole("button", { name: "Clear shop-web #118 for launch" });
   const holdItem = async () => { await userEvent.click(screen.getByRole("button", { name: "More for shop-web #118" })); return screen.getByRole("menuitem", { name: /^Hold/ }); };
 
   it("turns Clear off but leaves Hold on for a person who already gave their approval", async () => {
-    give({ approvals_needed: 2, approvals: [{ actor: "sam", at: 1 }] });
+    give({ approvals_needed: 2, approvals: [{ actor: "sam", at: 1 }], may_approve: false, approve_why: "sam has already approved gate; another person must approve it", may_reject: true });
     draw(clearances, ctxFor({ viewer: me({ user: "sam", admin: false, roles: { "shop-web": "operator" } }) }), "m");
     const clear = await clearBtn();
     expect(clear).toBeDisabled();
-    expect(clear).toHaveAccessibleDescription(/already gave your approval/);
+    expect(clear).toHaveAccessibleDescription(/already approved/);
     expect(await holdItem()).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("turns both off once it expired", async () => {
-    give({ deadline: 5 });
+    give({ deadline: 5, may_approve: false, may_reject: false, approve_why: "gate is no longer waiting: nobody decided in time", reject_why: "gate is no longer waiting: nobody decided in time" });
     draw(clearances, ctxFor({ viewer: operator() }), "m");
     const clear = await clearBtn();
     expect(clear).toBeDisabled();
-    expect(clear).toHaveAccessibleDescription(/expired/);
-    expect((await holdItem()).textContent).toMatch(/expired/);
+    expect(clear).toHaveAccessibleDescription(/no longer waiting/);
+    expect((await holdItem()).textContent).toMatch(/no longer waiting/);
   });
 
-  it("turns both off for a person who is not among the named approvers", async () => {
-    give({ approvers: { users: ["cy"], count: 1 } });
+  it("turns both off for a person who is not among the named approvers, with the server's reason", async () => {
+    give({ approvers: { users: ["cy"], count: 1 }, may_approve: false, may_reject: false, approve_why: "only user cy may decide gate", reject_why: "only user cy may decide gate" });
     draw(clearances, ctxFor({ viewer: operator() }), "m");
     const clear = await clearBtn();
     expect(clear).toBeDisabled();
-    expect(clear).toHaveAccessibleDescription(/not among the people named/);
+    expect(clear).toHaveAccessibleDescription(/only user cy/);
   });
 
   it("sends one call for a double tap, and shows a refusal on the row as well as in the message", async () => {
@@ -221,11 +230,12 @@ describe("Latest Launches", () => {
     expect(within(dialog).getByRole("button", { name: /Roll back: 1\.3\.2/ })).toBeDisabled(); // a reason first
   });
 
-  it("narrows to the Repository of the context, and to My Projects", async () => {
-    give([dep(), dep({ id: "dep3", project: "shop-api" })]);
-    draw(launches, ctxFor({ repository: "shop-api" }));
+  it("asks for the viewing and the Repository of the context, and draws what the server answers (Mine works)", async () => {
+    give([dep({ id: "dep3", project: "shop-api" })]);
+    draw(launches, ctxFor({ viewing: "mine", repository: "shop-api" }));
     expect(await screen.findByRole("link", { name: "shop-api → production" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "shop-web → production" })).toBeNull();
+    const q = new URL(calls.find((c) => c.path.startsWith("/api/v1/deployments"))!.path, "http://x").searchParams;
+    expect([q.get("view"), q.get("project"), q.get("limit")]).toEqual(["mine", "shop-api", "12"]);
   });
 });
 
@@ -255,31 +265,26 @@ describe("Open pull requests", () => {
 });
 
 describe("My Projects", () => {
-  it("lists Projects (folders) with their health, not Repositories", async () => {
-    draw(projects, ctxFor({ viewing: "all" }));
+  const units = (squadrons: object[], unfiled: object[] = []) => respond((p) => (p.startsWith("/api/v1/units") ? { squadrons, unfiled } : undefined));
+  const unit = (over = {}) => ({ name: "shop", display_name: "Shop", flights: 2, needs: 1, failing: 1, running: 1, ...over });
+
+  it("lists Projects (folders) with their health, from the server's own list", async () => {
+    units([unit()]);
+    draw(projects, ctxFor({ viewing: "team" }));
     const row = (await screen.findByRole("link", { name: "Shop" })).closest("li") as HTMLElement;
     expect(row).toHaveTextContent("2 Repositories · 1 needs a look");
     expect(screen.getByRole("link", { name: "Shop" })).toHaveAttribute("href", "/units/shop");
-    expect(screen.queryByText("shop-api")).toBeNull();
+    expect(calls.find((c) => c.path.startsWith("/api/v1/units"))!.path).toContain("view=team");
     expect(screen.getByRole("heading", { level: 2, name: /My Projects/ })).toHaveTextContent("1");
   });
 
   it("says in the right number what needs a look, and lists Repositories in no Project under their own line", async () => {
-    answer.categories = [
-      { id: "unit:pay", kind: "unit", label: "Pay", needs: 2, running: 0, failing: 0, projects: [{ name: "pay-api", favorite: false, last: "failed", running: 0, needs: 2, history: [] }] },
-      { id: "none", kind: "none", label: "", needs: 0, running: 1, failing: 0, projects: [{ name: "lone", favorite: false, last: "succeeded", running: 1, needs: 0, history: [] }] },
-    ];
+    units([unit({ name: "pay", display_name: "Pay", flights: 1, needs: 2, failing: 0, running: 0 }), unit({ name: "run", display_name: "Run", flights: 1, needs: 0, failing: 0, running: 1 })], [{ name: "lone" }]);
     draw(projects);
     expect(await screen.findByText(/2 need a look/)).toBeInTheDocument();
     expect(screen.queryByText(/2 needs a look/)).toBeNull();
     expect(screen.getByText("Not in a Project")).toBeInTheDocument();
     expect(screen.getByText(/1 running/)).toBeInTheDocument();
-  });
-
-  it("narrows to the person's own places under My Projects", async () => {
-    draw(projects, ctxFor({ viewing: "team", viewer: me({ admin: false, roles: { "shop-web": "viewer" } }) }));
-    expect(await screen.findByRole("link", { name: "Shop" })).toBeInTheDocument();
-    expect(screen.getByText(/1 Repository · 1 running/)).toBeInTheDocument();
   });
 
   it("says it could not be loaded", async () => {
@@ -323,53 +328,55 @@ describe("Finished Flights", () => {
     expect(screen.queryByRole("button", { name: /^More for / })).toBeNull();
   });
 
-  it("says nothing has finished, shows the count when asked, and narrows to a branch", async () => {
+  it("says nothing has finished, shows the count when asked, and asks for a branch", async () => {
     answer.recent = [];
     const { unmount } = draw(finished);
     expect(await screen.findByText("Nothing has finished lately.")).toBeInTheDocument();
     unmount();
     forget();
-    answer.recent = [{ id: "a", project: "x", number: 1, branch: "main", status: "succeeded", finished_at: 1 }, { id: "b", project: "x", number: 2, branch: "dev", status: "failed", finished_at: 1 }];
+    answer.recent = [{ id: "b", project: "x", number: 2, branch: "dev", status: "failed", finished_at: 1 }]; // the server has already kept the branch
     draw(finished, ctxFor({ branch: "dev" }), "l", { view: "number" });
     expect(await screen.findByText("Flights finished lately")).toBeInTheDocument();
     expect(screen.getByText("1", { selector: ".wbig" })).toBeInTheDocument();
+    expect(calls.some((c) => c.path.startsWith("/api/v1/home") && c.path.includes("branch=dev"))).toBe(true);
   });
 });
 
 describe("Security findings", () => {
-  const proj = (name: string, actor: string, findings: object) => project({ name, last_run: run({ project: name, actor, findings: { total: 0, critical: 0, high: 0, medium: 0, low: 0, unknown: 0, ...findings } }) });
-  const give = () => respond((p) => (p.startsWith("/api/v1/projects") ? [proj("a", "sam", { total: 4, critical: 1, high: 1, medium: 2 }), proj("b", "ana", { total: 1, high: 1 })] : undefined));
+  const sums = (over = {}) => ({ critical: 1, high: 2, medium: 2, low: 0, total: 5, flights: 2, ...over });
 
-  it("adds up the critical and high findings of the latest Flights, with chips by severity and the total in the header", async () => {
-    give();
-    draw(security, ctxFor(), "s");
+  it("shows the critical and high findings of the server's summary, with chips by severity and the total in the header", async () => {
+    respond((p) => (p.startsWith("/api/v1/findings/summary") ? sums() : undefined));
+    draw(security, ctxFor({ viewing: "mine" }), "s");
     expect(await screen.findByText("3", { selector: ".wbig" })).toHaveClass("bad");
     expect(screen.getByText("Critical 1")).toBeInTheDocument();
     expect(screen.getByText("High 2")).toBeInTheDocument();
     expect(screen.getByText("Medium 2")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: /Security findings/ })).toHaveTextContent("5");
+    expect(calls.find((c) => c.path.startsWith("/api/v1/findings/summary"))!.path).toContain("view=mine");
   });
-  it("counts only the person's own Flights under Mine, and says when there are no findings", async () => {
-    give();
-    const { unmount } = draw(security, ctxFor({ viewing: "mine", viewer: me({ user: "ana" }) }), "s");
-    expect(await screen.findByText("1", { selector: ".wbig" })).toBeInTheDocument();
-    unmount();
-    forget();
-    replies = [(p) => (p.startsWith("/api/v1/projects") ? [proj("c", "sam", {})] : undefined)];
+  it("says when the summary was cut at the newest pipelines", async () => {
+    respond((p) => (p.startsWith("/api/v1/findings/summary") ? sums({ truncated: true }) : undefined));
+    draw(security, ctxFor(), "s");
+    expect(await screen.findByText(/Showing the newest 500 pipelines/)).toBeInTheDocument();
+  });
+  it("says when there are no findings", async () => {
+    respond((p) => (p.startsWith("/api/v1/findings/summary") ? sums({ critical: 0, high: 0, medium: 0, total: 0, flights: 1 }) : undefined));
     draw(security, ctxFor(), "s");
     expect(await screen.findByText("No findings")).toBeInTheDocument();
   });
 });
 
 describe("Queue and Runners", () => {
-  it("says how many Flights wait and how many Runners answer, with a bar", async () => {
-    respond((p) => (p.startsWith("/api/v1/runs?") ? [run({ id: "a", status: "queued" }), run({ id: "b", status: "queued" }), run({ id: "c", status: "running" })] : p.startsWith("/api/v1/runners") ? [runner({ id: "1" }), runner({ id: "2", online: false })] : undefined));
-    draw(queue, ctxFor(), "s");
+  it("says how many Flights wait (for the viewing) and how many Runners answer, with a bar", async () => {
+    respond((p) => (p.startsWith("/api/v1/runners/summary") ? { waiting: 2, online: 1, total: 2, may_see_runners: true } : undefined));
+    draw(queue, ctxFor({ viewing: "team" }), "s");
     expect(await screen.findByText("waiting")).toBeInTheDocument();
     expect(screen.getByText("2", { selector: ".wbig" })).toBeInTheDocument();
     expect(screen.getByText("1 of 2 runners answering")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: /answering/ })).toHaveAttribute("aria-valuenow", "1");
     expect(queue.who).toBe("runners");
+    expect(calls.find((c) => c.path.startsWith("/api/v1/runners/summary"))!.path).toContain("view=team");
   });
 });
 

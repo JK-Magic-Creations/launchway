@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
 	"io"
 	"log/slog"
 	"os"
@@ -44,6 +45,7 @@ func newService(t *testing.T) (*Service, *storage.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	forgetest.SeedRepository(t, eng, repoID)
 	if err := st.Create(context.Background(), repoID); err != nil {
 		t.Fatal(err)
 	}

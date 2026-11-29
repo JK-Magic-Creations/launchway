@@ -23,7 +23,7 @@ var ErrNameTaken = fmt.Errorf("%w: that name belongs to a built-in account and t
 // How a credential was made: by a built-in account's own sign-in (SourceLocal) or through the identity provider
 // (SourceProvider). It is written when the credential is made and never changed; only a credential made by a built-in
 // sign-in can carry a built-in role. "" is a credential not yet sorted (made by a build that did not record it): it is
-// treated as the provider's, and sorted at the next start (SortCredentialSources).
+// not built-in for good: the migration that added the column sorted what existed, once, and what an older server writes is left as it is.
 const (
 	SourceLocal    = "local"
 	SourceProvider = "provider"
@@ -33,9 +33,10 @@ const (
 // agent's, which are made by Launchway and never by a sign-in.
 var ErrReservedName = errors.New("that name is reserved for service accounts and agents")
 
+// hasLocalGroup says whether a group list holds a built-in role group, exactly (never as part of a longer name).
 func hasLocalGroup(groups []string) bool {
 	for _, g := range groups {
-		if strings.HasPrefix(g, localGroupPrefix) {
+		if g == localGroupPrefix+"admin" || g == localGroupPrefix+"operator" || g == localGroupPrefix+"viewer" {
 			return true
 		}
 	}
@@ -137,13 +138,7 @@ func liveGroups(q *Q, user string, stored []string, source string) ([]string, er
 	case source == SourceLocal:
 		return nil, ErrAccountOff // made by an account that is gone
 	}
-	out := make([]string, 0, len(stored))
-	for _, g := range stored {
-		if !strings.HasPrefix(g, localGroupPrefix) {
-			out = append(out, g)
-		}
-	}
-	return out, nil
+	return StripReserved(stored), nil
 }
 
 // memberOn is ErrAccountOff for a membership that is switched off.
@@ -215,6 +210,7 @@ var ErrLastAdmin = errors.New("this would leave no administrator")
 type Revoked struct {
 	Tokens     []RevokedToken
 	Keys       []RevokedKey
+	Sessions   int64 // sessions deleted (when a call that deletes only some says so)
 	Links      int64 // invite and reset links not yet used
 	JoinTokens []RevokedJoin
 	Agents     []string // agents they owned, now switched off
@@ -277,12 +273,12 @@ func lockAdmins(q *Q) error {
 	return err
 }
 
-// admins counts the administrators who can act now: enabled, with a password chosen (an invitation not accepted is not
-// one) and not locked out.
+// admins counts the administrators there are: enabled and with a password chosen (an invitation not accepted is not one).
+// A temporary lock is ignored: anyone can lock an account by failing its password, and the rule must not go off with it.
 func (o ChangeOpts) admins(q *Q) (int, error) {
 	var n int
-	err := q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND role = 'admin' AND disabled = 0 AND password_hash <> '' AND locked_until <= ?`,
-		q.Base(), o.at()).Scan(&n)
+	err := q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND role = 'admin' AND disabled = 0 AND password_hash <> ''`,
+		q.Base()).Scan(&n)
 	return n, err
 }
 
@@ -392,7 +388,7 @@ func revokeCredentials(q *Q, user string, now int64) (Revoked, error) {
 func (i *Identity) MintedBy(sc Scope, user string) ([]APIToken, error) {
 	out := []APIToken{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+q.tokenColumns()+` FROM api_tokens t WHERE t.base_id = ? AND t.minted_by = ? ORDER BY t.created_at DESC, t.id DESC`, q.Base(), user)
+		rows, err := q.Query(`SELECT `+tokenColumns+` FROM api_tokens t WHERE t.base_id = ? AND t.minted_by = ? ORDER BY t.created_at DESC, t.id DESC`, q.Base(), user)
 		if err != nil {
 			return err
 		}

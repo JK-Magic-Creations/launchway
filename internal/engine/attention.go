@@ -31,19 +31,21 @@ import (
 
 // AttentionRun is the part of a run the rule needs.
 type AttentionRun struct {
-	ID         string    `json:"id"`
-	Project    string    `json:"project"`
-	Number     int       `json:"number"`
-	Status     RunStatus `json:"status"`
-	Event      string    `json:"event"`
-	Ref        string    `json:"ref"`
-	Branch     string    `json:"branch"`
-	Actor      string    `json:"actor"`
-	Message    string    `json:"message"`
-	CreatedAt  int64     `json:"created_at"`
-	StartedAt  int64     `json:"started_at"`
-	FinishedAt int64     `json:"finished_at"`
-	RerunOf    string    `json:"rerun_of,omitempty"`
+	ID           string    `json:"id"`
+	Project      string    `json:"project"`
+	Number       int       `json:"number"`
+	Status       RunStatus `json:"status"`
+	Event        string    `json:"event"`
+	Ref          string    `json:"ref"`
+	Branch       string    `json:"branch"`
+	Actor        string    `json:"actor"`
+	PipelineFile string    `json:"-"` // the pipeline file the run is of ("" is the default one)
+	Author       string    `json:"-"` // the commit's author, as the run recorded it
+	Message      string    `json:"message"`
+	CreatedAt    int64     `json:"created_at"`
+	StartedAt    int64     `json:"started_at"`
+	FinishedAt   int64     `json:"finished_at"`
+	RerunOf      string    `json:"rerun_of,omitempty"`
 }
 
 // PullRequest is the pull request number of a pull-request run; 0 otherwise.

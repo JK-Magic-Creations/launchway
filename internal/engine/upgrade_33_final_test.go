@@ -29,8 +29,8 @@ const schemaLast = schemaCredentialSource
 
 func TestUpgradeFromSchema33ToTheFinalSchemaKeepsEverything(t *testing.T) {
 	ctx := context.Background()
-	if len(migrations) != schemaLast || schemaLast != 89 {
-		t.Fatalf("the final schema is %d with %d migrations; this test and the upgrade notes name 89", schemaLast, len(migrations))
+	if len(migrations) != schemaLast || schemaLast != 90 {
+		t.Fatalf("the final schema is %d with %d migrations; this test and the upgrade notes name 90", schemaLast, len(migrations))
 	}
 	for i := schemaEncryption; i <= schemaLast; i++ {
 		if strings.TrimSpace(migrations[i-1].sql) == "" {

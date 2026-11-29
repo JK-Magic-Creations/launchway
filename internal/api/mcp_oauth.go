@@ -127,7 +127,14 @@ func (s *Server) oauthPersonIn(sc store.Scope, claims *auth.Claims, client strin
 		return nil, err
 	}
 	groups := claims.Groups
+	if groups != nil {
+		groups = auth.StripReservedGroups(groups)
+	}
 	profile := engine.Profile{Name: claims.Name, Email: claims.Email, Verified: claims.EmailVerified}
+	// What a sign-in would have written, so that their SSH keys and agents are judged like anyone's who signed in.
+	if err := s.Engine.RecordProviderPerson(sc, claims.Username, groups, groups != nil, profile); err != nil {
+		return nil, err
+	}
 	if groups == nil {
 		g, p, err := s.Engine.Identity().LastSignIn(sc, claims.Username)
 		switch {

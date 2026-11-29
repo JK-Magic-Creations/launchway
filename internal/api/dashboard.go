@@ -27,13 +27,6 @@ const (
 	dashRoleKind = "role"
 )
 
-// Scopes: whose things a widget lists. The server already filters every list by what the person may see.
-const (
-	scopeMine     = "mine" // started by me, from my commits, or waiting on me
-	scopeProjects = "team" // in the places I belong to
-	scopeAll      = "all"  // everything I can see
-)
-
 // WidgetDef is one widget of the catalog. The title and description may hold the installation's own words as tokens
 // ({runs}, {Clearances}): the page fills them in, so a renamed word arrives on its own. A shipped widget is written in
 // web/src/dash/widgets and reaches this file as widgets.json (see dashboard_catalog.go); a custom one is built from its
@@ -43,7 +36,7 @@ type WidgetDef struct {
 	Title   string   `json:"title"`
 	Summary string   `json:"description"` // the one question the widget answers
 	Sizes   []string `json:"sizes"`       // s (one column), m (two) or l (the whole row); the first is the default
-	Scopes  []string `json:"scopes"`      // empty: the widget has no scope switch
+	Viewing []string `json:"viewing"`     // empty: the widget does not follow the page's viewing (Mine, My Projects, Everything)
 	// View is how a custom widget is drawn: list, number, chart, table or line-of-changes. A shipped widget draws itself.
 	View string `json:"view,omitempty"`
 	// Settings is a JSON-schema-like description of the widget's own settings (a note's text, a pinned address).
@@ -68,16 +61,34 @@ type WidgetDef struct {
 
 // DashboardItem is one widget of a layout.
 type DashboardItem struct {
-	ID    string `json:"id"`
-	Size  string `json:"size"`
-	Scope string `json:"scope,omitempty"`
+	ID   string `json:"id"`
+	Size string `json:"size"`
 	// Settings are the widget's own choices (filters); kept as given, up to a bound.
 	Settings map[string]any `json:"settings,omitempty"`
 }
 
 // DashboardLayout is the arrangement: the widgets in reading order.
 type DashboardLayout struct {
+	// Widgets are the widgets in reading order; nil says the person has not arranged any (they only chose a viewing
+	// or a period), so the default of their role is what they see.
 	Widgets []DashboardItem `json:"widgets"`
+	// Viewing is whose things the page shows (mine, team or all) and Period the days its measures cover (7, 30 or 90):
+	// one of each for the whole page, kept with the layout. Empty and 0 mean the defaults.
+	Viewing string `json:"viewing,omitempty"`
+	Period  int    `json:"period,omitempty"`
+}
+
+// checkPrefs says what is wrong with the viewing and the period of a layout, or "".
+func checkPrefs(l DashboardLayout) string {
+	switch l.Viewing {
+	case "", viewMine, viewTeam, viewAll:
+	default:
+		return "the viewing is one of mine, team, all"
+	}
+	if l.Period != 0 && l.Period != 7 && l.Period != 30 && l.Period != 90 {
+		return "the period is 7, 30 or 90 days"
+	}
+	return ""
 }
 
 // DashboardRoles are the roles that have a default layout, with the words the page shows.
@@ -130,7 +141,10 @@ var renamedWidgets = map[string]string{"activity": "finished"}
 
 // dropUnknownWith is dropUnknown for a person who may also use custom widgets (res says which).
 func dropUnknownWith(l DashboardLayout, res resolver) DashboardLayout {
-	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
+	if l.Widgets == nil { // not arranged: only a viewing or a period
+		return l
+	}
+	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets)), Viewing: l.Viewing, Period: l.Period}
 	has := func(id string) bool {
 		return slices.ContainsFunc(l.Widgets, func(w DashboardItem) bool { return w.ID == id })
 	}
@@ -210,17 +224,10 @@ func defaultDashboard(role string) DashboardLayout {
 		"approver":      {"clearances", "needs", "finished"},
 		"administrator": {"needs", "queue", "security", "setup", "metrics", "projects", "finished"},
 	}[role]
-	scope := map[string]string{"developer": scopeMine, "team-lead": scopeProjects, "approver": scopeMine, "administrator": scopeAll}[role]
-	l := DashboardLayout{Widgets: []DashboardItem{}}
+	l := DashboardLayout{Widgets: []DashboardItem{}, Viewing: viewTeam, Period: 30}
 	for _, id := range ids {
 		d := widgetDef(id)
 		it := DashboardItem{ID: id, Size: d.Sizes[0]}
-		if len(d.Scopes) > 0 {
-			it.Scope = scope
-			if !slices.Contains(d.Scopes, scope) {
-				it.Scope = d.Scopes[0]
-			}
-		}
 		// The widths of the approved design.
 		switch id {
 		case "metrics":
@@ -234,7 +241,7 @@ func defaultDashboard(role string) DashboardLayout {
 }
 
 // checkDashboard says what is wrong with a layout, or "" when it is fit to keep. It returns the layout cleaned: a
-// scope left out is filled in for a widget that has one.
+// the viewing and period are checked.
 func checkDashboard(l DashboardLayout) (DashboardLayout, string) { return checkLayout(l, nil) }
 
 // checkDashboardFor is checkDashboard for a person, who may also use the custom widgets they can see.
@@ -247,7 +254,10 @@ func checkLayout(l DashboardLayout, res resolver) (DashboardLayout, string) {
 		return l, "a dashboard holds at most 24 widgets"
 	}
 	seen := map[string]bool{}
-	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
+	if bad := checkPrefs(l); bad != "" {
+		return l, bad
+	}
+	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets)), Viewing: l.Viewing, Period: l.Period}
 	for _, it := range l.Widgets {
 		d := defFor(it.ID, res)
 		switch {
@@ -262,14 +272,6 @@ func checkLayout(l DashboardLayout, res resolver) (DashboardLayout, string) {
 		var bad string
 		if it.Settings, bad = cleanSettings(d, it.ID, it.Settings); bad != "" {
 			return l, bad
-		}
-		switch {
-		case len(d.Scopes) == 0:
-			it.Scope = ""
-		case it.Scope == "":
-			it.Scope = d.Scopes[0]
-		case !slices.Contains(d.Scopes, it.Scope):
-			return l, "the widget " + quote(it.ID) + " has scopes " + strings.Join(d.Scopes, ", ") + ", not " + quote(it.Scope)
 		}
 		out.Widgets = append(out.Widgets, it)
 	}
@@ -317,9 +319,13 @@ func (s *Server) dashboardWidgets(w http.ResponseWriter, r *http.Request) {
 	for _, d := range DashboardRoles {
 		roles = append(roles, map[string]string{"id": d.ID, "title": d.Title})
 	}
-	level := r.URL.Query().Get("scope")
+	if r.URL.Query().Has("scope") {
+		writeErr(w, http.StatusBadRequest, "scope is not a parameter any more: use level")
+		return
+	}
+	level := r.URL.Query().Get("level")
 	if level != "" && !slices.Contains(dashLevels, level) {
-		writeErr(w, http.StatusBadRequest, "the scope is one of "+strings.Join(dashLevels, ", "))
+		writeErr(w, http.StatusBadRequest, "the level is one of "+strings.Join(dashLevels, ", "))
 		return
 	}
 	widgets := []WidgetDef{}
@@ -373,24 +379,45 @@ func (s *Server) dashboardAnswer(w http.ResponseWriter, id *identity, role strin
 		s.fail(w, err)
 		return
 	}
+	// What the person chose for the page (viewing, period) is laid on whatever layout they see; only a stored arrangement replaces
+	// the layout. A person who only chose a viewing or a period still follows a shared layout, or still gets the migration.
+	var prefs DashboardLayout
+	arranged := false
 	if ok {
 		var l DashboardLayout
 		if json.Unmarshal([]byte(doc), &l) == nil {
-			if c, bad := checkLayout(dropUnknownWith(l, res), res); bad == "" {
-				out["layout"], out["customized"] = c, true
+			prefs = DashboardLayout{Viewing: l.Viewing, Period: l.Period}
+			if l.Widgets != nil {
+				if c, bad := checkLayout(dropUnknownWith(l, res), res); bad == "" {
+					out["layout"], out["customized"] = c, true
+					arranged = true
+				}
 			}
 		}
-	} else if sh := s.following(id, res); sh != nil {
-		// Following a Project's layout: what the Project shares now, until the person arranges their own.
-		out["layout"], out["following"] = sh.Layout, map[string]any{"project": sh.Project, "name": sh.Name, "by": sh.By, "at": sh.At}
-	} else if mig := s.migratedPanels(id.User, def); len(mig.Widgets) > len(def.Widgets) {
-		// What the person kept on the old Home (notes, saved views, a pinned project) moves into their own layout once.
-		if b, err := json.Marshal(mig); err == nil && s.Engine.DashboardPut(dashUserKind, id.User, string(b), id.User) == nil {
-			out["layout"], out["customized"] = mig, true
-			s.forgetOldPanels(id.User)
+	}
+	if !arranged {
+		if sh := s.following(id, res); sh != nil {
+			// Following a Project's layout: what the Project shares now, until the person arranges their own.
+			out["layout"], out["following"] = sh.Layout, map[string]any{"project": sh.Project, "name": sh.Name, "by": sh.By, "at": sh.At}
+		} else if mig := s.migratedPanels(id.User, def); len(mig.Widgets) > len(def.Widgets) {
+			// What the person kept on the old Home (notes, saved views, a pinned project) moves into their own layout once.
+			mig.Viewing, mig.Period = prefs.Viewing, prefs.Period
+			if b, err := json.Marshal(mig); err == nil && s.Engine.DashboardPut(dashUserKind, id.User, string(b), id.User) == nil {
+				out["layout"], out["customized"] = mig, true
+				s.forgetOldPanels(id.User)
+			}
 		}
 	}
+	if l, ok := out["layout"].(DashboardLayout); ok {
+		l.Viewing, l.Period = nzs(prefs.Viewing, l.Viewing), nz(prefs.Period, l.Period)
+		out["layout"] = l
+	}
 	out["shared"] = s.sharedOffers(id)
+	// Whatever the layout is, the page has a viewing (My Projects) and a period (30 days) to start from.
+	if l, ok := out["layout"].(DashboardLayout); ok {
+		l.Viewing, l.Period = nzs(l.Viewing, viewTeam), nz(l.Period, 30)
+		out["layout"] = l
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -416,14 +443,38 @@ func (s *Server) myDashboardSet(w http.ResponseWriter, r *http.Request) {
 	if !decodeSmall(w, r, &in) {
 		return
 	}
-	l, bad := s.checkDashboardFor(id, in)
-	if bad != "" {
-		writeErr(w, http.StatusBadRequest, bad)
+	// What was chosen before: a body that leaves out the viewing or the period keeps them, and a body that leaves out
+	// the widgets only changes them.
+	var prev DashboardLayout
+	if doc, ok, err := s.Engine.DashboardGet(dashUserKind, id.User); err != nil {
+		s.fail(w, err)
 		return
+	} else if ok {
+		_ = json.Unmarshal([]byte(doc), &prev)
 	}
+	arranged := in.Widgets != nil
+	var l DashboardLayout
+	if arranged {
+		var bad string
+		if l, bad = s.checkDashboardFor(id, in); bad != "" {
+			writeErr(w, http.StatusBadRequest, bad)
+			return
+		}
+	} else {
+		if bad := checkPrefs(in); bad != "" {
+			writeErr(w, http.StatusBadRequest, bad)
+			return
+		}
+		l = DashboardLayout{Widgets: prev.Widgets}
+	}
+	l.Viewing, l.Period = nzs(in.Viewing, prev.Viewing), nz(in.Period, prev.Period)
 	b, _ := json.Marshal(l)
 	if err := s.Engine.DashboardPut(dashUserKind, id.User, string(b), id.User); err != nil {
 		s.fail(w, err)
+		return
+	}
+	if !arranged {
+		s.dashboardAnswer(w, id, r.URL.Query().Get("role"))
 		return
 	}
 	// Arranging a Home of their own ends following a Project's: what they kept is theirs now.

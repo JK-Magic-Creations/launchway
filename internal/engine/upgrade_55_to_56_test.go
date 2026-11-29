@@ -29,10 +29,7 @@ func TestUpgradeFromSchema55KeepsEverythingAndAddsTheOutsideRelease(t *testing.T
 	}
 	exec(`INSERT INTO repo_mirrors(id, repo_id, direction, url) VALUES('mir_1','rep1','push','https://git.example.com/acme/app.git')`)
 	exec(`INSERT INTO step_usage(run_id, step_id, attempt, measured, memory_peak) VALUES('run_1','build',1,1,123456)`)
-	if err := old.CreateLimitedToken(APIToken{ID: "tok_ltd", Name: "mirror", User: "service:gitops", CreatedAt: 1, ExpiresAt: 9999999999999,
-		Repositories: []TokenRepo{{Pattern: "acme/app", ID: "rep1"}}, RepoAccess: "read"}, "h-ltd"); err != nil {
-		t.Fatal(err)
-	}
+	exec(`INSERT INTO api_tokens(id, hash, username, name, created_at, expires_at, repos, repo_access) VALUES('tok_ltd','v3:h-ltd','service:gitops','mirror',1,9999999999999,'[{"pattern":"acme/app","id":"rep1"}]','read')`)
 	if err := old.CreateServiceAccount(ServiceAccount{Name: "gitops", Role: "viewer", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}

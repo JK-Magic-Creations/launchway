@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -8,103 +9,250 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
-// Migration 89 on a database that has people: each session, token and SSH key made before the source was recorded is
-// sorted by what the database shows, and what cannot be told is revoked and audited, not guessed. On SQLite and, with
-// LAUNCHWAY_TEST_POSTGRES set, on PostgreSQL.
-func TestUpgradeToCredentialSourceSortsEveryRow(t *testing.T) {
+// Migration 90 on a database that has people: every session, token and SSH key that exists is sorted in the migration, once,
+// by what the database shows and with no guess. A row is "local" only on positive evidence, and everything else is
+// "provider", which is refused under a built-in account's name and costs nothing that cannot be undone. Nothing is deleted.
+// On SQLite and, with LAUNCHWAY_TEST_POSTGRES set, on PostgreSQL.
+
+type planted struct {
+	t   *testing.T
+	old *Engine
+}
+
+func (p planted) exec(q string, args ...any) {
+	p.t.Helper()
+	if _, err := p.old.db.Exec(q, args...); err != nil {
+		p.t.Fatalf("%s: %v", q, err)
+	}
+}
+
+// account makes a built-in account at schema 89 made at time `at`; users says what its users row holds ("" for none).
+func (p planted) account(name, role string, at int64, users string) {
+	p.t.Helper()
+	if err := p.old.Identity().CreateLocalAccount(p.old.LiveScope(), &store.LocalAccount{Username: name, Role: role, PasswordHash: "x", CreatedAt: at}, nil); err != nil {
+		p.t.Fatal(err)
+	}
+	if users != "" {
+		p.exec(`INSERT INTO users(base_id, username, group_list, last_login) VALUES('bs_default',?,?,1)`, name, users)
+	}
+}
+
+// creds plants a session, a token and a key under a name, all made at `at`; keyGroups is what the key was registered with.
+func (p planted) creds(name string, at int64, keyGroups string) {
+	p.t.Helper()
+	p.exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at) VALUES('bs_default',?,?,?,1,99999999999999)`, "sh-"+name, name, at)
+	p.exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default',?,?,?,'ci',?,99999999999999)`, "tk-"+name, "th-"+name, name, at)
+	p.exec(`INSERT INTO ssh_keys(base_id, id, kind, owner, name, key_type, public, fingerprint, groups, created_at) VALUES('bs_default',?,'user',?,'key','ssh-ed25519','k',?,?,?)`, "ky-"+name, name, "SHA256:"+name, keyGroups, at)
+}
+
+func (p planted) upgrade(addr string, clk *clock) *Engine {
+	p.t.Helper()
+	p.old.Close()
+	return mustOpenAs(p.t, addr, clk, 0, &syncBuffer{})
+}
+
+func srcOf(t *testing.T, e *Engine, table, id string) string {
+	t.Helper()
+	var s string
+	if err := e.db.QueryRow(`SELECT source FROM `+table+` WHERE id`+map[bool]string{true: "_hash", false: ""}[table == "sessions"]+` = ?`, id).Scan(&s); err != nil {
+		return "(gone)"
+	}
+	return s
+}
+
+func (e *Engine) groupsFor(name, source string) ([]string, error) {
+	return e.LiveGroupsIn(e.LiveScope(), name, nil, source)
+}
+
+func TestUpgradeCredentialSourceWalkOneBuiltInAccountsOnly(t *testing.T) { // the owner's production
 	if len(migrations) != schemaCredentialSource {
 		t.Fatalf("%d migrations; this test names schema %d as the last", len(migrations), schemaCredentialSource)
 	}
 	clk, addr := newClock(), testdb.New(t)
-	old := mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})
-	sc := old.LiveScope()
-	for _, n := range []string{"ann", "bob", "cy"} {
-		if err := old.Identity().CreateLocalAccount(sc, &store.LocalAccount{Username: n, Role: "admin", PasswordHash: "x", CreatedAt: 1}, nil); err != nil {
-			t.Fatal(err)
+	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
+	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
+	p.account("bob", "viewer", 100, `["launchway:local:viewer"]`)
+	p.creds("ann", 200, `["launchway:local:admin"]`)
+	p.creds("bob", 200, `["launchway:local:viewer"]`)
+	// An automation token the administrator made for a service account, and a token that account owns.
+	p.exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default','tk-svc','th-svc','service:deploy','deploy',300,99999999999999)`)
+	cur := p.upgrade(addr, clk)
+	for _, n := range []string{"ann", "bob"} {
+		for _, c := range [][2]string{{"sessions", "sh-" + n}, {"api_tokens", "tk-" + n}, {"ssh_keys", "ky-" + n}} {
+			if got := srcOf(t, cur, c[0], c[1]); got != "local" {
+				t.Errorf("%s %s: source %q, want local", c[0], c[1], got)
+			}
 		}
 	}
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := old.db.Exec(q, args...); err != nil {
+	if got := srcOf(t, cur, "api_tokens", "tk-svc"); got != "provider" {
+		t.Errorf("a service account's token: %q", got)
+	}
+	if g, err := cur.groupsFor("ann", "local"); err != nil || len(g) != 1 || g[0] != "launchway:local:admin" {
+		t.Errorf("ann's credentials after the upgrade: %v %v", g, err)
+	}
+	// The service token still works at its own role (the service account's record decides), and nothing was deleted.
+	if _, g, err := cur.LookupTokenIn(cur.LiveScope(), "th-svc"); err != nil || len(g) != 0 {
+		t.Errorf("the automation token: %v %v", g, err)
+	}
+	if n := scalar(t, cur, `SELECT count(*) FROM sessions`) + scalar(t, cur, `SELECT count(*) FROM api_tokens`) + scalar(t, cur, `SELECT count(*) FROM ssh_keys`); n != 7 {
+		t.Errorf("%d credentials after the upgrade, want 7", n)
+	}
+	if r, err := cur.RefusedCredentials(cur.LiveScope(), ""); err != nil || len(r) != 0 {
+		t.Errorf("refused: %v %v", r, err)
+	}
+}
+
+func TestUpgradeCredentialSourceWalkTwoProviderOnly(t *testing.T) { // the owner's dev installation
+	clk, addr := newClock(), testdb.New(t)
+	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
+	p.exec(`INSERT INTO users(base_id, username, group_list, last_login) VALUES('bs_default','pat','["staff"]',1)`)
+	p.creds("pat", 200, `["staff"]`)
+	cur := p.upgrade(addr, clk)
+	for _, c := range [][2]string{{"sessions", "sh-pat"}, {"api_tokens", "tk-pat"}, {"ssh_keys", "ky-pat"}} {
+		if got := srcOf(t, cur, c[0], c[1]); got != "provider" {
+			t.Errorf("%s %s: source %q, want provider", c[0], c[1], got)
+		}
+	}
+	if g, err := cur.groupsFor("pat", "provider"); err != nil || len(g) != 1 || g[0] != "staff" {
+		t.Errorf("pat after the upgrade: %v %v", g, err)
+	}
+	if n := scalar(t, cur, `SELECT count(*) FROM api_tokens`); n != 1 {
+		t.Errorf("%d tokens", n)
+	}
+}
+
+func TestUpgradeCredentialSourceWalkThreeMixedWithClashes(t *testing.T) {
+	clk, addr := newClock(), testdb.New(t)
+	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
+	// ann: a built-in account with nothing against it.
+	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
+	p.creds("ann", 200, `["launchway:local:admin"]`)
+	// cy: the latest sign-in under the name is the provider's.
+	p.account("cy", "admin", 100, `["staff"]`)
+	p.creds("cy", 200, `["launchway:local:admin"]`)
+	// dee: the users row says built-in, but the provider's callback signed a "dee" in once (the audit log remembers).
+	p.account("dee", "admin", 100, `["launchway:local:admin"]`)
+	p.creds("dee", 200, `["launchway:local:admin"]`)
+	p.exec(`INSERT INTO audit(at, username, source, action, project, target, outcome, detail) VALUES(50,'dee','','auth.sign_in','','','ok','groups: staff')`)
+	// eve: credentials made before her account existed were made by somebody else.
+	p.account("eve", "admin", 5000, `["launchway:local:admin"]`)
+	p.creds("eve", 200, `["launchway:local:admin"]`)
+	// fay: a key registered with the provider's groups (the provider's access token), a token and a session of the built-in kind.
+	p.account("fay", "admin", 100, `["launchway:local:admin"]`)
+	p.creds("fay", 200, `[]`)
+	// gus and hal: a provider group that merely CONTAINS the reserved text, or spells it in another case, is not the built-in group.
+	p.account("gus", "admin", 100, `["x-launchway:local:admin"]`)
+	p.creds("gus", 200, `["launchway:local:admin"]`)
+	p.account("hal", "admin", 100, `["LAUNCHWAY:LOCAL:ADMIN"]`)
+	p.creds("hal", 200, `["launchway:local:admin"]`)
+	// pat: a provider person with no account.
+	p.exec(`INSERT INTO users(base_id, username, group_list, last_login) VALUES('bs_default','pat','["staff"]',1)`)
+	p.creds("pat", 200, `["staff"]`)
+	cur := p.upgrade(addr, clk)
+	want := map[string]string{"ann": "local", "cy": "provider", "dee": "provider", "eve": "provider", "gus": "provider", "hal": "provider", "pat": "provider"}
+	for n, w := range want {
+		for _, c := range [][2]string{{"sessions", "sh-" + n}, {"api_tokens", "tk-" + n}, {"ssh_keys", "ky-" + n}} {
+			if got := srcOf(t, cur, c[0], c[1]); got != w {
+				t.Errorf("%s %s: source %q, want %q", c[0], c[1], got, w)
+			}
+		}
+	}
+	// fay's session and token are sorted by the name's facts (local), but her key carries no built-in group: provider.
+	if got := srcOf(t, cur, "ssh_keys", "ky-fay"); got != "provider" {
+		t.Errorf("a key registered with the provider's groups: %q", got)
+	}
+	if got := srcOf(t, cur, "sessions", "sh-fay") + srcOf(t, cur, "api_tokens", "tk-fay"); got != "locallocal" {
+		t.Errorf("fay's session and token: %q", got)
+	}
+	// What is refused is refused, not deleted, and the administrator can see it and delete it.
+	if _, err := cur.groupsFor("cy", "provider"); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("a provider credential under a built-in name: %v", err)
+	}
+	r, err := cur.RefusedCredentials(cur.LiveScope(), "cy")
+	if err != nil || len(r) != 3 {
+		t.Errorf("refused for cy: %v %v", r, err)
+	}
+	if n := scalar(t, cur, `SELECT count(*) FROM api_tokens`); n != 8 {
+		t.Errorf("%d tokens, want 8 (nothing deleted)", n)
+	}
+	gone, err := cur.DeleteRefusedCredentials("cy")
+	if err != nil || len(gone.Tokens) != 1 || len(gone.Keys) != 1 || gone.Sessions != 1 {
+		t.Errorf("deleting cy's refused credentials: %+v %v", gone, err)
+	}
+	clashes, _ := cur.wall.identity.NameClashes(cur.LiveScope())
+	var names []string
+	for _, c := range clashes {
+		names = append(names, c.Name)
+	}
+	if strings.Join(names, ",") != "cy,gus,hal" { // exact elements: an infix or another case is the provider's
+		t.Errorf("name clashes: %v", names)
+	}
+}
+
+// A second start changes nothing: the sort happened once, in the migration.
+func TestUpgradeCredentialSourceIsOnce(t *testing.T) {
+	clk, addr := newClock(), testdb.New(t)
+	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
+	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
+	cur := p.upgrade(addr, clk)
+	// What an older server writes during a rolling deploy has no source, and stays "not built-in" at the next start.
+	if _, err := cur.db.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default','tk-old','th-old','ann','old',500,99999999999999)`); err != nil {
+		t.Fatal(err)
+	}
+	cur.Close()
+	again := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	if got := srcOf(t, again, "api_tokens", "tk-old"); got != "" {
+		t.Errorf("a token an older server wrote: source %q after another start, want it left unsorted", got)
+	}
+	if _, _, err := again.LookupTokenIn(again.LiveScope(), "th-old"); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("that token under a built-in name: %v", err)
+	}
+}
+
+// Several Organizations, and on PostgreSQL the server connected as the restricted role the wall recommends: the sorting
+// statements of the migration (run here on rows planted unsorted in two Organizations, since the migration itself runs
+// once at the upgrade) see every Organization's rows as the owner of the tables, and the application's own role then finds
+// each credential sorted.
+func TestUpgradeCredentialSourceSortsEveryOrganization(t *testing.T) {
+	clk, addr := newClock(), testdb.New(t)
+	cur := openMulti(t, addr, clk)
+	tb := newTwoBases(t, cur)
+	for _, sc := range []store.Scope{tb.a, tb.b} {
+		if err := cur.Identity().CreateLocalAccount(sc, &store.LocalAccount{Username: "ann", Role: "admin", PasswordHash: "x", CreatedAt: 100}, nil); err != nil {
+			t.Fatal(err)
+		}
+		b := string(sc.ID())
+		for _, q := range []string{
+			`INSERT INTO users(base_id, username, group_list, last_login) VALUES('` + b + `','ann','["launchway:local:admin"]',1)`,
+			`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('` + b + `','tk-` + b + `','th-` + b + `','ann','ci',200,99999999999999)`,
+			`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at) VALUES('` + b + `','sh-` + b + `','ann',200,1,99999999999999)`,
+		} {
+			if _, err := cur.db.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+	}
+	for _, q := range []string{sortSource("sessions", "username", "") + ` WHERE source = ''`, sortSource("api_tokens", "username", "") + ` WHERE source = ''`} {
+		if _, err := cur.db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	// ann: signed in as the built-in account; bob: the latest sign-in under the name is the provider's (a clash); cy:
-	// a built-in account with no sign-in row; pat: a provider person; service:ci: a service account's token.
-	exec(`INSERT INTO users(base_id, username, group_list, last_login) VALUES('bs_default','ann','["launchway:local:admin"]',1)`)
-	exec(`INSERT INTO users(base_id, username, group_list, last_login) VALUES('bs_default','bob','["staff"]',1)`)
-	exec(`INSERT INTO users(base_id, username, group_list, last_login) VALUES('bs_default','pat','["staff"]',1)`)
-	for i, n := range []string{"ann", "bob", "cy", "pat"} {
-		exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at) VALUES('bs_default',?,?,1,1,99999999999999)`, "sh"+n, n)
-		exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default',?,?,?,?,1,99999999999999)`, "tk"+n, "th"+n, n, "ci"+n)
-		exec(`INSERT INTO ssh_keys(base_id, id, kind, owner, name, key_type, public, fingerprint, created_at) VALUES('bs_default',?,'user',?,?,'ssh-ed25519','k','SHA256:`+n+`',1)`, "ky"+n, n, "key"+n)
-		_ = i
+	if n := scalar(t, cur, `SELECT count(*) FROM api_tokens WHERE source = 'local'`) + scalar(t, cur, `SELECT count(*) FROM sessions WHERE source = 'local'`); n != 4 {
+		t.Fatalf("%d of 4 rows sorted local in the two Organizations", n)
 	}
-	exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default','tksvc','thsvc','service:ci','pipeline',1,99999999999999)`)
-	exec(`INSERT INTO ssh_keys(base_id, id, kind, owner, repo_id, name, key_type, public, fingerprint, created_at) VALUES('bs_default','kydep','deploy','','r1','dk','ssh-ed25519','k','SHA256:dep',1)`)
-	// The audit trail knows that ann made the service token.
-	if err := old.Audit(AuditEntry{At: 5, User: "ann", Action: "token.create", Target: "pipeline", Detail: "expires in 90 days, for service:ci", Outcome: "ok"}); err != nil {
-		t.Fatal(err)
+	if !testdb.Postgres() {
+		return
 	}
-	old.Close()
-
-	var log syncBuffer
-	cur := mustOpenAs(t, addr, clk, 0, &log)
-	source := func(table, key, id string) string {
-		t.Helper()
-		var s string
-		if err := cur.db.QueryRow(`SELECT source FROM `+table+` WHERE `+key+` = ?`, id).Scan(&s); err != nil {
-			return "(gone)"
+	app := appRole(t, cur, addr)
+	env := &store.Env{DB: store.SQLConn{DB: app, PG: true}, PG: true}
+	asApp := store.NewIdentity(env)
+	for _, sc := range []store.Scope{tb.a, tb.b} {
+		_, g, err := asApp.TokenByHash(sc, "th-"+string(sc.ID()))
+		if err != nil || len(g) != 1 || g[0] != "launchway:local:admin" {
+			t.Errorf("as the restricted role in %s: %v %v", sc.ID(), g, err)
 		}
-		return s
-	}
-	for _, c := range []struct{ table, key, id, want string }{
-		{"sessions", "id_hash", "shann", "local"}, {"api_tokens", "id", "tkann", "local"}, {"ssh_keys", "id", "kyann", "local"},
-		{"sessions", "id_hash", "shcy", "local"}, {"api_tokens", "id", "tkcy", "local"}, {"ssh_keys", "id", "kycy", "local"},
-		{"sessions", "id_hash", "shpat", "provider"}, {"api_tokens", "id", "tkpat", "provider"}, {"ssh_keys", "id", "kypat", "provider"},
-		{"api_tokens", "id", "tksvc", "provider"},
-		{"sessions", "id_hash", "shbob", "(gone)"}, {"api_tokens", "id", "tkbob", "(gone)"}, {"ssh_keys", "id", "kybob", "(gone)"},
-		{"ssh_keys", "id", "kydep", ""},
-	} {
-		if got := source(c.table, c.key, c.id); got != c.want {
-			t.Errorf("%s %s: source %q, want %q", c.table, c.id, got, c.want)
+		if _, err := asApp.SessionByHash(sc, "sh-"+string(sc.ID())); err != nil {
+			t.Errorf("session as the restricted role in %s: %v", sc.ID(), err)
 		}
-	}
-	// The ambiguous name is audited, with ids, names and fingerprints and no secret, and warned about at start.
-	es, err := cur.AuditLog(AuditFilter{Action: "user.credentials_revoked"})
-	if err != nil || len(es) != 1 {
-		t.Fatalf("audit entries: %d %v", len(es), err)
-	}
-	for _, want := range []string{"bob", "tkbob", "cibob", "SHA256:bob", "1 sessions"} {
-		if !strings.Contains(es[0].Detail, want) {
-			t.Errorf("the audit entry %q lacks %q", es[0].Detail, want)
-		}
-	}
-	if strings.Contains(es[0].Detail, "thbob") {
-		t.Error("the audit entry holds a token's hash")
-	}
-	if !strings.Contains(log.String(), "credentials of an ambiguous name were revoked") || !strings.Contains(log.String(), "both a built-in account and a person of the identity provider") {
-		t.Errorf("the start-up log does not warn:\n%s", log.String())
-	}
-	// Who made the service token comes from the audit trail.
-	var by string
-	if err := cur.db.QueryRow(`SELECT minted_by FROM api_tokens WHERE id = 'tksvc'`).Scan(&by); err != nil || by != "ann" {
-		t.Errorf("minted_by of the service token: %q %v", by, err)
-	}
-	// Starting again changes nothing and revokes nothing more.
-	cur.Close()
-	again := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
-	if es, _ := again.AuditLog(AuditFilter{Action: "user.credentials_revoked"}); len(es) != 1 {
-		t.Errorf("a second start wrote %d revocation entries", len(es))
-	}
-	if n := scalar(t, again, `SELECT count(*) FROM api_tokens`); n != 4 {
-		t.Errorf("%d tokens after a second start, want 4", n)
-	}
-	// What the lookups make of them now.
-	if _, _, err := again.LookupToken("thann"); err != nil {
-		t.Errorf("the built-in account's token: %v", err)
-	}
-	if _, g, err := again.LookupTokenIn(again.LiveScope(), "thpat"); err != nil || len(g) != 1 || g[0] != "staff" {
-		t.Errorf("the provider person's token: %v %v", g, err)
 	}
 }

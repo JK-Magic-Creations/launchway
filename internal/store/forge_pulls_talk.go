@@ -4,6 +4,8 @@ package store
 // repository's pull request settings and the lists that wait on a person. See forge_pulls.go for the rules every
 // statement here follows.
 
+import "database/sql"
+
 // PullCommentRow is one row of pull_comments.
 type PullCommentRow struct {
 	ID, ReviewID, ThreadID, Author, Body, Path, CommitSHA, Side string
@@ -528,6 +530,55 @@ func (p *Pulls) OwnOpenPulls(sc Scope, author string) ([]PullOwn, error) {
 				return err
 			}
 			out = append(out, m)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// OpenPull is one open pull request, for the dashboard's list of pull requests across Repositories.
+type OpenPull struct {
+	RepoID    string
+	Number    int
+	Title     string
+	Author    string
+	Draft     bool
+	UpdatedAt int64
+}
+
+// OpenPullsPage lists the Organization's open pull requests, most recently changed first, a page at a time. With paths not nil
+// only the pull requests of repositories at those paths are listed (and none for an empty list), so a person's list pages inside
+// what they may read. The caller asks for the next page while it has fewer than it wants, up to its own maximum, so a request reads
+// a bounded number of rows however many pull requests an installation holds.
+func (p *Pulls) OpenPullsPage(sc Scope, paths []string, limit, offset int) ([]OpenPull, error) {
+	var out []OpenPull
+	if paths != nil && len(paths) == 0 {
+		return out, nil
+	}
+	err := p.env.Do(sc, false, func(q *Q) error {
+		var rows *sql.Rows
+		var err error
+		if paths == nil {
+			rows, err = q.Query(`SELECT pr.repo_id, pr.number, pr.title, pr.author, pr.draft, pr.updated_at FROM pull_requests pr WHERE pr.base_id = ? AND pr.state = 'open'
+				ORDER BY pr.updated_at DESC, pr.repo_id, pr.number LIMIT ? OFFSET ?`, q.Base(), limit, offset)
+		} else {
+			c, a := WhereIn("fr.path", paths)
+			rows, err = q.Query(`SELECT pr.repo_id, pr.number, pr.title, pr.author, pr.draft, pr.updated_at FROM pull_requests pr
+				JOIN forge_repositories fr ON fr.base_id = pr.base_id AND fr.id = pr.repo_id WHERE pr.base_id = ? AND pr.state = 'open' AND `+c+`
+				ORDER BY pr.updated_at DESC, pr.repo_id, pr.number LIMIT ? OFFSET ?`, append(append([]any{q.Base()}, a...), limit, offset)...)
+		}
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var o OpenPull
+			var draft int
+			if err := rows.Scan(&o.RepoID, &o.Number, &o.Title, &o.Author, &draft, &o.UpdatedAt); err != nil {
+				return err
+			}
+			o.Draft = draft != 0
+			out = append(out, o)
 		}
 		return rows.Err()
 	})

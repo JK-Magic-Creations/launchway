@@ -24,12 +24,13 @@ export interface Insights {
 }
 export interface InsightsAnswer { scope: "flight" | "squadron" | "installation"; name: string; insights: Insights }
 /** `before` shifts the period back by that many days: the period before, to compare with. */
-export interface InsightsAsk { flight?: string; squadron?: string; days: number; before?: number; branch?: string }
+/** `flight` is the old name of `project` that pages/repo still asks with (another branch owns that page); it is sent as `project`. */
+export interface InsightsAsk { flight?: string; project?: string; unit?: string; view?: string; application?: string; environment?: string; days: number; before?: number; branch?: string }
 
 const query = (a: InsightsAsk, format?: string) => {
   const q = new URLSearchParams();
-  if (a.flight) q.set("flight", a.flight);
-  if (a.squadron) q.set("squadron", a.squadron);
+  for (const k of ["project", "unit", "view", "application", "environment"] as const) if (a[k]) q.set(k, a[k]);
+  if (a.flight && !a.project) q.set("project", a.flight);
   const back = a.before ?? 0;
   q.set("from", new Date(Date.now() - (a.days + back) * 86400000).toISOString());
   if (back) q.set("to", new Date(Date.now() - back * 86400000).toISOString());

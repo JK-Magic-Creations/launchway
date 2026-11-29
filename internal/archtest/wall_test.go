@@ -203,7 +203,7 @@ var doors = map[string][]string{
 	"ScopeForSSHUser": {"internal/api/forge_ssh.go"},
 	// A background job acting in a named Base, and the loop over all of them.
 	"ServiceScope": {},
-	"ForEachBase":  {"internal/settings/service_status.go", "internal/forge/hosting/hosting.go", "internal/engine/runnerids.go"},
+	"ForEachBase":  {"internal/settings/service_status.go", "internal/forge/hosting/hosting.go", "internal/engine/runnerids.go", "internal/engine/metrics_collect.go", "internal/engine/credential_refused.go"},
 }
 
 // TestScopeDoorsAreCalledOnlyFromTheirFiles lists who may obtain a Scope.

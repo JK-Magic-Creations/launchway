@@ -106,6 +106,7 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 		schemaChangeFreezes,
 		schemaWallGitRules,
 		schemaWallPulls,
+		schemaWallRestOfGit,
 		schemaCredentialSource}
 	for i := 1; i < len(order); i++ {
 		if order[i] != order[i-1]+1 {

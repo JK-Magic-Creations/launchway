@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"slices"
 	"sort"
 	"strconv"
@@ -791,6 +792,9 @@ type DeploymentFilter struct {
 	Limit                         int
 	// OnlyProjects, if not nil, limits the list to these projects.
 	OnlyProjects []string
+	// Cond is a condition made by the dashboard's viewing filter (store.Where*), with its arguments.
+	Cond     string
+	CondArgs []any
 }
 
 // Deployments lists deployments, newest first.
@@ -809,10 +813,11 @@ func (e *Engine) Deployments(f DeploymentFilter) ([]DeploymentView, error) {
 		if len(f.OnlyProjects) == 0 {
 			return []DeploymentView{}, nil
 		}
-		where = append(where, "d.project IN ("+inList(len(f.OnlyProjects))+")")
-		for _, p := range f.OnlyProjects {
-			args = append(args, p)
-		}
+		c, a := store.WhereIn("d.project", f.OnlyProjects)
+		where, args = append(where, c), append(args, a...)
+	}
+	if f.Cond != "" {
+		where, args = append(where, f.Cond), append(args, f.CondArgs...)
 	}
 	return e.deployments(strings.Join(where, " AND "), args, f.Limit, false)
 }

@@ -30,6 +30,9 @@ type userView struct {
 	BreakGlass   bool   `json:"break_glass"`
 	LastLoginAt  int64  `json:"last_login_at"`
 	CreatedAt    int64  `json:"created_at"`
+	// RefusedCredentials counts sessions, tokens and SSH keys made under this name before the upgrade, which nothing shows
+	// this account made: they are refused. Delete them (delete_refused_credentials) or have the person sign in again.
+	RefusedCredentials int `json:"refused_credentials,omitempty"`
 }
 
 func (s *Server) userViewOf(a *engine.LocalAccount) userView {
@@ -56,11 +59,26 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	refused, err := s.Engine.RefusedCredentials(s.baseScope(r), "")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	count := map[string]int{}
+	for _, c := range refused {
+		count[c.User]++
+	}
 	out := make([]userView, 0, len(as))
 	for _, a := range as {
-		out = append(out, s.userViewOf(a))
+		v := s.userViewOf(a)
+		v.RefusedCredentials = count[a.Username]
+		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": out, "enabled": true, "second_factor_rule": s.Auth.Local.SecondFactor})
+	resp := map[string]any{"users": out, "enabled": true, "second_factor_rule": s.Auth.Local.SecondFactor}
+	if len(refused) > 0 {
+		resp["refused_note"] = "Some credentials were made before the upgrade under the name of a built-in account, and nothing shows the account made them, so they are refused: delete them (POST /api/v1/users/{name} with delete_refused_credentials) or have the person sign in again and make new ones."
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type newUser struct {
@@ -125,6 +143,8 @@ type userChange struct {
 	Disabled   *bool   `json:"disabled"`
 	BreakGlass *bool   `json:"break_glass"`
 	Confirm    string  `json:"confirm"`
+	// DeleteRefusedCredentials deletes the sessions, tokens and SSH keys under this name that are refused (see userView).
+	DeleteRefusedCredentials bool `json:"delete_refused_credentials"`
 }
 
 // lastAdminRefusal explains why an account may not stop being an enabled
@@ -218,6 +238,14 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request) {
 			s.auditRevoked(r, name, "was disabled", gone)
 		}
 	}
+	if rq.DeleteRefusedCredentials {
+		gone, err := s.Engine.DeleteRefusedCredentials(name)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.auditRevoked(r, name, "had refused credentials deleted", gone)
+	}
 	if rq.BreakGlass != nil {
 		if err := s.Engine.SetLocalBreakGlass(name, *rq.BreakGlass); err != nil {
 			s.fail(w, err)
@@ -291,6 +319,9 @@ func (s *Server) adminKept(confirm string) store.ChangeOpt {
 func (s *Server) auditRevoked(r *http.Request, name, what string, gone store.Revoked) {
 	who := identityFrom(r).User
 	var parts []string
+	if gone.Sessions > 0 {
+		parts = append(parts, fmt.Sprintf("%d sessions ended", gone.Sessions))
+	}
 	if len(gone.Tokens) > 0 {
 		var ts []string
 		for _, t := range gone.Tokens {
@@ -336,34 +367,28 @@ func (s *Server) auditRevoked(r *http.Request, name, what string, gone store.Rev
 	}
 }
 
-// mintedBy lists the tokens a person made for service accounts and repositories that are still there (the token's own
-// record of who minted it), and, for tokens made before that was recorded, the entries of the audit trail that attribute
-// one to them (such a token may be gone already).
+// mintedBy lists the tokens a person made for service accounts and repositories that are still there, by the token's own
+// record of who minted it. Tokens made before that was recorded say nobody: they are listed as "minter unknown" (at most a
+// few, with their count), for the administrator to review, because the audit log's free text is not trusted to say.
 func (s *Server) mintedBy(r *http.Request, name string) []string {
 	var out []string
-	listed := map[string]bool{}
 	if toks, err := s.Engine.MintedBy(s.baseScope(r), name); err == nil {
 		for _, t := range toks {
-			listed[t.Name] = true
 			out = append(out, t.Name+" (for "+t.User+", expires "+time.UnixMilli(t.ExpiresAt).UTC().Format("2006-01-02")+")")
 		}
 	}
-	es, err := s.Engine.AuditLog(engine.AuditFilter{User: name, Action: "token.create", Limit: 500})
-	if err != nil {
-		return out
-	}
-	for _, e := range es {
-		if e.Outcome == "ok" && !listed[e.Target] && mintedForOther(e.Detail) {
-			out = append(out, e.Target+" ("+e.Detail+", "+time.UnixMilli(e.At).UTC().Format("2006-01-02")+", from the audit log)")
+	if toks, err := s.Engine.UnknownMinter(s.baseScope(r)); err == nil && len(toks) > 0 {
+		var names []string
+		for _, t := range toks[:min(len(toks), 10)] {
+			names = append(names, t.Name+" (for "+t.User+")")
 		}
+		more := ""
+		if len(toks) > 10 {
+			more = fmt.Sprintf(" and %d more", len(toks)-10)
+		}
+		out = append(out, fmt.Sprintf("%d service tokens of unknown minter, which may include theirs: %s%s", len(toks), strings.Join(names, ", "), more))
 	}
 	return out
-}
-
-// mintedForOther says whether the detail of a token.create entry is of a token made for someone else ("expires in 90
-// days, for service:ci", possibly led by "via MCP; ", or a repository's "for owner/name").
-func mintedForOther(detail string) bool {
-	return strings.HasPrefix(detail, "for ") || strings.Contains(detail, ", for ") || strings.Contains(detail, "; for ")
 }
 
 // auditKept writes an audit entry and, should the database refuse it, tries again, and failing that logs the whole entry

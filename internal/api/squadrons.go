@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -79,7 +80,7 @@ func (s *Server) squadronData(r *http.Request) (map[string][]flightRow, *setting
 	}
 	prefs := s.prefsOf(id.User)
 	open, _ := dismissedSplit(res.Needs, prefs, s.Now().UnixMilli())
-	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, view: "all"}
+	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: func(string) bool { return true }, flights: func(string) bool { return true }, madeBy: func(string, string) bool { return false }}
 	allowed := map[string]bool{}
 	for _, n := range only {
 		allowed[n] = true
@@ -91,7 +92,7 @@ func (s *Server) squadronData(r *http.Request) (map[string][]flightRow, *setting
 		}
 	}
 	sort.Strings(in.names)
-	in.by = aggregateRuns(runs, in.defaults, id.User)
+	in.by = aggregateRuns(runs, in.defaults, rowFilter{User: id.User, Names: s.viewMemoOf(id).names}.MadeBy)
 	for _, n := range open {
 		in.needsBy[n.Project]++
 	}
@@ -122,29 +123,54 @@ func (s *Server) squadronData(r *http.Request) (map[string][]flightRow, *setting
 
 // GET /api/v1/units: the Squadrons, with how many Flights each holds, and the Flights that sit in none.
 func (s *Server) unitsList(w http.ResponseWriter, r *http.Request) {
+	c, err := readDashContext(r.URL.Query(), false)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if c.Viewing == viewMine {
+		c.Viewing = viewTeam // a person's Projects are the ones they belong to
+	}
+	f, err := s.viewFilter(identityFrom(r), c)
+	if errors.Is(err, errNoSuchEntity) {
+		writeErr(w, http.StatusNotFound, "there is no such Project, Repository, application or environment here")
+		return
+	} else if err != nil {
+		s.fail(w, err)
+		return
+	}
 	by, lay, _, err := s.squadronData(r)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	narrowed := c.Viewing != viewAll || c.Unit != "" || c.Repository != "" || c.Application != "" || c.Environment != ""
 	out := []squadronSummary{}
 	if lay != nil {
 		for _, u := range lay.Units {
 			sm := squadronSummary{Name: u.Name, DisplayName: nzs(u.DisplayName, u.Name), Description: u.Description}
-			for _, f := range by[u.Name] {
+			for _, fl := range by[u.Name] {
+				if !f.Keeps(fl.Name) {
+					continue
+				}
 				sm.Flights++
-				sm.Needs += f.Needs
-				sm.Running += f.Running
-				if f.Last == "failed" {
+				sm.Needs += fl.Needs
+				sm.Running += fl.Running
+				if fl.Last == "failed" {
 					sm.Failing++
 				}
+			}
+			if narrowed && sm.Flights == 0 {
+				continue // a Project none of whose Repositories the view includes is not listed
 			}
 			out = append(out, sm)
 		}
 	}
-	unfiled := by[""]
-	if unfiled == nil {
-		unfiled = []flightRow{}
+	unfiled := []flightRow{}
+	if !narrowed {
+		if u := by[""]; u != nil {
+			unfiled = u
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].DisplayName) < strings.ToLower(out[j].DisplayName) })
 	resp := map[string]any{"squadrons": out, "unfiled": unfiled, "may_manage": s.mayManage(r)}

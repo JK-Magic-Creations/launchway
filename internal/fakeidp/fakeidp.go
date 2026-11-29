@@ -256,7 +256,7 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		"iss": p.URL, "sub": "sub-" + g.user, "aud": p.ClientID, "nonce": g.nonce,
 		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
 		"preferred_username": g.user, "email": g.user + "@example.com", "groups": g.groups,
-		"name": DisplayName(g.user),
+		"name": DisplayName(g.user), "email_verified": true,
 	}
 	key, kid := p.key, "k1"
 	switch g.fail {

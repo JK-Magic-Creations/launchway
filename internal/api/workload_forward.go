@@ -312,6 +312,17 @@ func (s *Server) tokenStands(sc store.Scope, user, tokID string) (*identity, boo
 		return nil, false
 	}
 	id := &identity{User: user, Groups: groups, Via: viaToken, tokenID: t.ID, source: t.Source, scope: t.Projects, tokenTag: t.Name, repos: t.Repositories, repoAccess: t.RepoAccess, base: sc}
+	if strings.HasPrefix(user, engine.ServicePrincipalPrefix) {
+		// A service account's token holds while the account exists and is on, at the role the account has now. (Its source
+		// ranges were checked on the request that opened the session; a stream that is already open has no new address.)
+		acct, err := s.Engine.ServiceAccountIn(sc, strings.TrimPrefix(user, engine.ServicePrincipalPrefix))
+		if err != nil || acct.Disabled {
+			return nil, false
+		}
+		if id.floor, err = auth.ParseRole(acct.Role); err != nil {
+			return nil, false
+		}
+	}
 	if t.Role != "" {
 		if id.capRole, err = auth.ParseRole(t.Role); err != nil {
 			return nil, false

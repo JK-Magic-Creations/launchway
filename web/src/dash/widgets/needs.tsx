@@ -1,17 +1,14 @@
-import { defineWidget, type Context, type RowView } from "../contract";
+import { defineWidget, type RowView } from "../contract";
 import { bringBack, mayOperate, rerunFailed, seeWhy, setAside, snooze } from "../actions";
 import { home } from "../api";
-import { extraNeeds, narrowNeeds } from "../legacy";
-import type { AttentionItem } from "../../organizeApi";
+import type { AttentionItem, SetupRow } from "../../organizeApi";
 import { terms } from "../../terms";
 
 const KIND_WORD: Record<AttentionItem["kind"], () => string> = {
   failed: () => "Failed", decision: () => terms().say("{Clearance}"), deployment: () => "Needs a look", stuck: () => "Stuck",
 };
 
-interface Data { list: AttentionItem[]; setAside: AttentionItem[] }
-
-const extra = (ctx: Context) => (ctx.local ? extraNeeds(ctx.local.installation, ctx.local.lines, ctx.viewing, ctx.viewer, ctx.now) : []);
+interface Data { list: AttentionItem[]; setAside: AttentionItem[]; setup: SetupRow[] }
 
 const row = (n: AttentionItem): RowView => ({
   key: n.key, status: n.tone === "bad" ? "bad" : "wait", title: n.title, href: n.href,
@@ -28,13 +25,14 @@ export default defineWidget<Data>({
   live: ["run", "clearance", "launch"],
   every: 10000,
   load: async (ctx, o) => {
-    const { list, setAside } = narrowNeeds(await home(ctx.viewing === "mine" ? "mine" : "all", o.background), ctx.viewing, ctx.repository ?? "", ctx.viewer);
-    return { list, setAside };
+    // The server has narrowed everything by the viewing; a Clearance is not listed here (the Clearances widget has them).
+    const data = await home(ctx, o.background);
+    return { list: data.needs.filter((n) => n.kind !== "decision"), setAside: data.dismissed.filter((n) => n.kind !== "decision"), setup: data.setup };
   },
   show: {
     kind: "list",
     rows: (d, ctx) => [
-      ...extra(ctx).map((n): RowView => ({ key: n.key, status: n.tone === "bad" ? "bad" : "warn", title: n.title, detail: n.detail, primary: { label: n.button, href: n.href } })),
+      ...d.setup.map((n): RowView => ({ key: n.key, status: n.tone === "bad" ? "bad" : "warn", title: n.title, detail: n.detail, primary: { label: n.button, href: n.href } })),
       ...d.list.map((n): RowView => {
         const re = n.kind === "failed" && n.run_id && mayOperate(ctx, n.project) ? rerunFailed({ id: n.run_id, project: n.project, number: n.run_number ?? 0 }) : null;
         return { ...row(n), primary: re ?? { label: "See why", href: n.href }, more: [...(re ? [seeWhy(n.href)] : []), snooze(n.key), setAside(n.key)] };

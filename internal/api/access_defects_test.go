@@ -291,34 +291,47 @@ func TestAProviderPersonNeverHoldsABuiltInRole(t *testing.T) {
 }
 
 // A clash that exists already (credentials a provider person made under a built-in account's name, from before such
-// sign-ins were refused) gives the provider person nothing: their session, token and key carry the provider's source.
+// sign-ins were refused) gives the provider person nothing. The rows are planted as an older server leaves them, with no
+// source ("not built-in", whatever the upgrade made of the rows that existed), and are refused while the account's own
+// credentials are untouched.
 func TestAnExistingClashGivesTheProviderPersonNoBuiltInRole(t *testing.T) {
 	e := newAccessEnv(t)
 	e.person(t, "sam", "local", "admin")
 	now := time.Now().UnixMilli()
-	if _, err := e.eng.StoreEnv().DB.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at, source) VALUES(?,?,?,?,?,?,?)`,
-		string(e.sc.ID()), auth.Hash("pcookie"), "sam", now, now, now+3600_000, store.SourceProvider); err != nil {
+	if _, err := e.eng.StoreEnv().DB.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at) VALUES(?,?,?,?,?,?)`,
+		string(e.sc.ID()), auth.Hash("pcookie"), "sam", now, now, now+3600_000); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.eng.Identity().CreateToken(e.sc, store.APIToken{ID: "tok_p", Name: "p", User: "sam", CreatedAt: now, ExpiresAt: now + 86400_000, Source: store.SourceProvider}, auth.Hash("lw_ptok"+strings.Repeat("3", 30))); err != nil {
+	if _, err := e.eng.StoreEnv().DB.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES(?,?,?,?,?,?,?)`,
+		string(e.sc.ID()), "tok_p", auth.Hash("lw_ptok"+strings.Repeat("3", 30)), "sam", "p", now, now+86400_000); err != nil {
 		t.Fatal(err)
 	}
 	k := newKey(t)
-	if _, err := e.h.Keys.Add(store.WithScope(t.Context(), e.sc), sshkeys.NewKey{Kind: sshkeys.User, Owner: "sam", Name: "pk", PublicKey: string(ssh.MarshalAuthorizedKey(k)),
-		Groups: []string{"staff"}, Source: store.SourceProvider, CreatedBy: "sam", ExpiresAt: time.Now().Add(time.Hour), Now: time.Now()}); err != nil {
+	if _, err := e.eng.StoreEnv().DB.Exec(`INSERT INTO ssh_keys(base_id, id, kind, owner, name, key_type, public, fingerprint, groups, created_at, expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		string(e.sc.ID()), "key_p", "user", "sam", "pk", "ssh-ed25519", string(ssh.MarshalAuthorizedKey(k)), ssh.FingerprintSHA256(k), `["staff"]`, now, now+3600_000); err != nil {
 		t.Fatal(err)
 	}
 	if e.call(t, "Cookie", sessionCookie+"=pcookie") == http.StatusOK {
-		t.Error("a provider session under a built-in account's name has its role")
+		t.Error("an unsorted session under a built-in account's name has its role")
 	}
 	if e.call(t, "Authorization", "Bearer lw_ptok"+strings.Repeat("3", 30)) == http.StatusOK {
-		t.Error("a provider token under a built-in account's name has its role")
+		t.Error("an unsorted token under a built-in account's name has its role")
 	}
 	if _, err := (sshHandler{e.api}).Authenticate(gitssh.WithUser(t.Context(), "git"), k, ""); err == nil {
-		t.Error("a provider SSH key under a built-in account's name is accepted")
+		t.Error("an unsorted SSH key under a built-in account's name is accepted")
 	}
 	// The account's own credentials are untouched.
 	e.wantAll(t, "sam", "the account's own", true)
+	// The administrator is told, and can delete what is refused (and only that).
+	refused, err := e.eng.RefusedCredentials(e.sc, "sam")
+	if err != nil || len(refused) != 3 {
+		t.Fatalf("refused credentials: %v %v", refused, err)
+	}
+	gone, err := e.eng.DeleteRefusedCredentials("sam")
+	if err != nil || len(gone.Tokens) != 1 || len(gone.Keys) != 1 || gone.Sessions != 1 {
+		t.Errorf("deleting them: %+v %v", gone, err)
+	}
+	e.wantAll(t, "sam", "after the refused ones were deleted", true)
 }
 
 // The administrator's own screens: disabling and deleting a person through the API ends their API tokens at once, says
@@ -563,7 +576,7 @@ func TestDisabledAccountsLinksAreDeadAndTheAuditSaysSo(t *testing.T) {
 		t.Fatalf("invite: %d %v", st, inv)
 	}
 	link := strings.TrimPrefix(inv["path"].(string), "/accept?token=")
-	if err := e.eng.Audit(engine.AuditEntry{At: time.Now().UnixMilli(), User: "vic", Action: "token.create", Target: "deploy-bot", Detail: "for svc-ci", Outcome: "ok"}); err != nil {
+	if err := e.eng.Identity().CreateToken(e.eng.LiveScope(), store.APIToken{ID: "tok_dep", Name: "deploy-bot", User: "service:ci", CreatedAt: 1, ExpiresAt: 1 << 40, Source: store.SourceProvider, MintedBy: "vic"}, "h-dep"); err != nil {
 		t.Fatal(err)
 	}
 	owner := work.Caller{Actor: work.Actor{Name: "vic", Kind: work.KindPerson, Via: "api"}, Maintain: func(work.Scope) bool { return true }}

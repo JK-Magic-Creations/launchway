@@ -35,7 +35,10 @@ type wallGit struct {
 	h *hosting.Hosting
 }
 
-func newWallGit(t *testing.T) *wallGit {
+func newWallGit(t *testing.T) *wallGit { return newWallGitWith(t, nil) }
+
+// newWallGitWith is newWallGit with a change to the hosting options (a test that mirrors from a directory allows files).
+func newWallGitWith(t *testing.T, tune func(*hosting.Options)) *wallGit {
 	t.Helper()
 	e := newWallEnv(t)
 	blobs, err := blobstore.NewFilesystem(t.TempDir())
@@ -46,6 +49,10 @@ func newWallGit(t *testing.T) *wallGit {
 	ho.Hooks.OnDisabled = e.api.WebhookDisabled
 	ho.Hooks.Client = &http.Client{Timeout: 5 * time.Second} // the receivers of the tests are on loopback, which the egress guard refuses
 	e.api.Secrets = ho.Secrets
+	ho.CloneHost = e.api.Router.CloneHost // each Organization's repositories show clone addresses on its own host
+	if tune != nil {
+		tune(&ho)
+	}
 	h, err := hosting.New(t.Context(), ho)
 	if err != nil {
 		t.Fatal(err)

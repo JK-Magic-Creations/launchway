@@ -25,7 +25,7 @@ export function standing(r: RepoRow): Standing {
   if (h.length === 0) {
     if (r.needs > 0) return { state: "wait", word: terms().say("Waiting for a {Clearance}") };
     if (r.running > 0) return { state: "run", word: "First Flight running" };
-    return { state: "idle", word: r.name && r.pipelines === 0 ? "No pipeline yet" : r.name ? "No Flights yet" : "Not connected" };
+    return { state: "idle", word: r.name && r.pipelines === 0 ? "No pipeline yet" : r.name ? "No Flights yet" : r.path ? "No pipeline yet" : "Not connected" };
   }
   const bad = (x: string) => x === "failed";
   let streak = 0;

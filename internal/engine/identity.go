@@ -108,6 +108,26 @@ func (e *Engine) LiveGroupsIn(sc store.Scope, user string, stored []string, sour
 	return e.ident().LiveGroups(sc, user, stored, source)
 }
 
+// RecordProviderPerson writes what a sign-in would have for a person who came with the provider's access token.
+func (e *Engine) RecordProviderPerson(sc store.Scope, user string, groups []string, haveGroups bool, profile Profile) error {
+	return e.ident().RecordProviderPerson(sc, user, groups, haveGroups, profile, e.now().UnixMilli())
+}
+
+// RefusedCredentials lists the credentials refused for their name (see store.Identity.RefusedCredentials).
+func (e *Engine) RefusedCredentials(sc store.Scope, user string) ([]store.Refused, error) {
+	return e.ident().RefusedCredentials(sc, user)
+}
+
+// DeleteRefusedCredentials deletes them for one built-in account of the default Organization.
+func (e *Engine) DeleteRefusedCredentials(user string) (store.Revoked, error) {
+	return e.ident().DeleteRefusedCredentials(e.scope0(), user)
+}
+
+// UnknownMinter lists the tokens of service accounts that do not say who made them.
+func (e *Engine) UnknownMinter(sc store.Scope) ([]APIToken, error) {
+	return e.ident().UnknownMinter(sc)
+}
+
 // CheckProviderPerson refuses, as a sign-in does, a person of the identity provider whose name a built-in account holds
 // or that is reserved for service accounts and agents.
 func (e *Engine) CheckProviderPerson(sc store.Scope, user string) error {

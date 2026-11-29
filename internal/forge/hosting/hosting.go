@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
@@ -49,6 +51,10 @@ type Options struct {
 	Server string
 	// BaseURL is the address clients reach this server at.
 	BaseURL string
+	// CloneHost, when set, says where an Organization other than the server's own is reached, so that its repositories
+	// show clone addresses on its own host and not the default Organization's (the router's CloneHost does). Nil: every
+	// repository shows the address it was stored with.
+	CloneHost func(ctx context.Context, sc istore.Scope, server string) (istore.CloneHost, bool)
 	// Storage limits; zero is the storage package's default.
 	MaxRepoBytes, MaxPackBytes int64
 	Limits                     gitexec.Limits
@@ -134,6 +140,20 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 		return nil, err
 	}
 	fs := store.New(o.Engine.Database())
+	if o.CloneHost != nil {
+		fs.CloneFor = func(ctx context.Context, sc istore.Scope, path string) (forge.CloneAddresses, bool) {
+			h, ok := o.CloneHost(ctx, sc, o.BaseURL)
+			if !ok {
+				return forge.CloneAddresses{}, false
+			}
+			var c forge.CloneAddresses
+			if o.BaseURL != "" {
+				c.HTTPS = h.HTTPSBase + "/git/" + path + ".git"
+			}
+			c.SSH = sshCloneAddress(o.Provider.SSHPrefix, h.SSHUser, path)
+			return c, true
+		}
+	}
 	conn, err := fs.ConnectionByName(ctx, ConnectionName)
 	if errors.Is(err, store.ErrNotFound) {
 		conn, err = fs.CreateConnection(ctx, forge.Connection{Name: ConnectionName, Kind: forge.KindLaunchway, Events: forge.EventsInProcess, Enabled: true}, "system")
@@ -150,6 +170,9 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 			return nil, err
 		}
 	}
+	sec.SetBases(func(ctx context.Context, fn func(base string) error) error {
+		return o.Engine.Bases().ForEachBase(ctx, func(sc istore.Scope) error { return fn(string(sc.ID())) })
+	})
 	key, err := sec.SharedValueContext(ctx, "git_run_token_key", auth.NewKey())
 	if err != nil {
 		return nil, fmt.Errorf("the key for run tokens: %w", err)
@@ -168,6 +191,11 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 	}
 	mo := o.Mirror
 	mo.Guard, mo.Server, mo.Limits, mo.Log = guard, o.Server, o.Limits, o.Log
+	if mo.EachBase == nil {
+		mo.EachBase = func(ctx context.Context, fn func(context.Context) error) error {
+			return o.Engine.Bases().ForEachBase(ctx, func(sc istore.Scope) error { return fn(istore.WithScope(ctx, sc)) })
+		}
+	}
 	ms := mirror.New(o.Engine.Database(), fs, sto, conn, mo)
 	pullSvc := pulls.NewService(pulls.NewStore(o.Engine.Database()), sto, o.Log)
 	pullSvc.EachBase = func(ctx context.Context, fn func(context.Context) error) error {
@@ -207,8 +235,9 @@ func (h *Hosting) Resolve(ctx context.Context, path string) (forge.Repository, e
 // retired or abandoned, verify a sample, and evict old caches. Each server
 // does its own; the storage's leases keep two from repacking one repository.
 func (h *Hosting) Start(ctx context.Context) {
-	// The server's own jobs (mirror syncs, outside hooks, pull request sweeps) act for the Organization the server runs
-	// on until they move to scopes of their own; the storage maintenance below goes through every Organization.
+	// The server's own jobs (outside hooks) act for the Organization the server runs on until they move to scopes of their
+	// own; the mirror sync, the pull request sweeps, webhook delivery and the storage maintenance go through every
+	// Organization.
 	live := h.o.Engine.LiveContext(ctx)
 	h.Mirrors.Start(live)
 	ctx = live
@@ -316,4 +345,26 @@ func (h *Hosting) sweepPulls(ctx context.Context) {
 			h.Pulls.Sweep(ctx)
 		}
 	}
+}
+
+// sshCloneAddress is a repository's SSH clone address for an Organization, built from the parts of the server's prefix
+// ("git@host:" or "ssh://git@host:2222/") with the Organization's user name in place of the user. A prefix with no user part
+// gives no address: it is not one an Organization's user name can be put in.
+func sshCloneAddress(prefix, user, path string) string {
+	if prefix == "" || user == "" {
+		return ""
+	}
+	if strings.HasPrefix(prefix, "ssh://") {
+		u, err := url.Parse(prefix)
+		if err != nil || u.User == nil || u.User.Username() == "" || u.Host == "" {
+			return ""
+		}
+		u.User = url.User(user)
+		return strings.TrimSuffix(u.String(), "/") + "/" + path + ".git"
+	}
+	at := strings.Index(prefix, "@")
+	if at <= 0 || strings.ContainsAny(prefix[:at], "/:") || at == len(prefix)-1 {
+		return ""
+	}
+	return user + prefix[at:] + path + ".git"
 }

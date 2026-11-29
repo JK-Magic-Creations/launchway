@@ -130,6 +130,9 @@ func (s *Service) plan(ctx context.Context, req SourceRequest) ([]planned, error
 			return nil, fmt.Errorf("%w: the connection %s is turned off", forge.ErrInvalid, conn.Name)
 		}
 		cred = conn.Credential
+		if err := s.credentialAllowed(ctx, cred); err != nil {
+			return nil, err
+		}
 		switch conn.Kind {
 		case forge.KindGitea, forge.KindForgejo:
 			api, err := NewGiteaAPI(conn, s.o.Guard)
@@ -310,7 +313,7 @@ func (s *Service) lsRemote(ctx context.Context, url string, cred forge.SecretRef
 	if err := s.o.Guard.Check(ctx, url); err != nil {
 		return nil, nil, err
 	}
-	r, err := s.remoteFor(Mirror{Credential: cred, Username: user})
+	r, err := s.remoteFor(ctx, Mirror{Credential: cred, Username: user})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -384,6 +387,9 @@ func (s *Service) AddConnection(ctx context.Context, name string, kind forge.Kin
 	if !ok {
 		return ConnectionView{}, fmt.Errorf("%w: a connection to import from is of kind gitea, forgejo or plain, not %q", forge.ErrInvalid, kind)
 	}
+	if err := s.credentialAllowed(ctx, cred); err != nil {
+		return ConnectionView{}, err
+	}
 	if baseURL != "" {
 		if err := s.o.Guard.Check(ctx, baseURL); err != nil {
 			return ConnectionView{}, fmt.Errorf("%w: connection: %v", forge.ErrInvalid, err)
@@ -419,7 +425,7 @@ func (s *Service) RemoveConnection(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if c.ID == s.conn.ID {
+	if c.ID == s.conn.ID || c.Name == s.conn.Name {
 		return fmt.Errorf("%w: %s is Launchway's own hosting connection", forge.ErrInvalid, name)
 	}
 	return s.st.DeleteConnection(ctx, c.ID)
