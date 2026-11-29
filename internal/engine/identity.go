@@ -22,6 +22,9 @@ import (
 // ErrAccountOff: the person's account is switched off; nothing acting as them works.
 var ErrAccountOff = store.ErrAccountOff
 
+// ErrNameTaken: the name belongs to a built-in account, so a person of the identity provider may not have it.
+var ErrNameTaken = store.ErrNameTaken
+
 // Session is a signed-in browser.
 type Session = store.Session
 

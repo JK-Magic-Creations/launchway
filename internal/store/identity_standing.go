@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -12,6 +13,49 @@ import (
 // ErrAccountOff is returned for a person whose account is switched off (disabled or suspended) in the Base: nothing
 // that acts as them works, whatever credential it holds.
 var ErrAccountOff = errors.New("the account is switched off")
+
+// ErrNameTaken is returned when a name would belong to a built-in account and to a person signed in through the
+// identity provider at once: the provider's person is refused (or the account not made), so that nobody can take an
+// account's role by choosing its name.
+var ErrNameTaken = fmt.Errorf("%w: that name belongs to a built-in account and to a person of the identity provider", ErrConflict)
+
+func hasLocalGroup(groups []string) bool {
+	for _, g := range groups {
+		if strings.HasPrefix(g, localGroupPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkSignInName refuses a sign-in that says it is a built-in account's but has no account, and a provider's sign-in
+// for a name that a built-in account has.
+func checkSignInName(q *Q, user string, groups []string) error {
+	var n int
+	if err := q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND username = ?`, q.Base(), user).Scan(&n); err != nil {
+		return err
+	}
+	if hasLocalGroup(groups) != (n > 0) {
+		return ErrNameTaken
+	}
+	return nil
+}
+
+// checkAccountName refuses a built-in account for a name a provider's person already has.
+func checkAccountName(q *Q, name string) error {
+	var g sql.NullString
+	err := q.QueryRow(`SELECT group_list FROM users WHERE base_id = ? AND username = ?`, q.Base(), name).Scan(&g)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !hasLocalGroup(decodeGroups(g)) {
+		return ErrNameTaken
+	}
+	return nil
+}
 
 // localGroupPrefix starts the names of the groups that carry a built-in account's role (auth.LocalGroupPrefix; a test
 // keeps the two equal). Only the account itself gives them: a person without an account never has one.
@@ -42,7 +86,16 @@ func liveGroups(q *Q, user string, stored []string, provider bool) ([]string, er
 		return nil, err
 	}
 	if local && !provider {
-		return []string{localGroupPrefix + role}, nil
+		// The role is the account's own only while the name's latest sign-in is the account's: a row that a provider's
+		// sign-in wrote (a clash from before such sign-ins were refused) is not the account, and has no built-in role.
+		var g sql.NullString
+		err := q.QueryRow(`SELECT group_list FROM users WHERE base_id = ? AND username = ?`, q.Base(), user).Scan(&g)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err != nil || hasLocalGroup(decodeGroups(g)) {
+			return []string{localGroupPrefix + role}, nil
+		}
 	}
 	out := make([]string, 0, len(stored))
 	for _, g := range stored {

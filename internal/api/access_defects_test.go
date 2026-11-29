@@ -262,23 +262,51 @@ func TestAProviderTokenOfALocalNameIsNotTheLocalAccount(t *testing.T) {
 	}
 }
 
-// A provider's person can never carry a built-in role, even if a row says so (a deleted account's leftover groups).
+// A person of the identity provider can never carry a built-in role: not by a sign-in that claims one, and not by
+// choosing a built-in account's name.
 func TestAProviderPersonNeverHoldsABuiltInRole(t *testing.T) {
 	e := newAccessEnv(t)
 	now := time.Now().UnixMilli()
-	if err := e.eng.Identity().SignIn(e.sc, "ghost", []string{auth.LocalGroup(auth.Admin)}, store.Profile{}, "h", now, now+1000, 0); err != nil {
+	err := e.eng.Identity().SignIn(e.sc, "ghost", []string{auth.LocalGroup(auth.Admin)}, store.Profile{}, "h", now, now+1000, 0)
+	if !errors.Is(err, engine.ErrNameTaken) {
+		t.Errorf("a sign-in claiming a built-in role with no account: %v", err)
+	}
+	e.person(t, "sam", "local", "admin")
+	err = e.eng.Identity().SignIn(e.sc, "sam", []string{"staff"}, store.Profile{}, "h2", now, now+1000, 0)
+	if !errors.Is(err, engine.ErrNameTaken) {
+		t.Errorf("the provider signed in a person named like a built-in account: %v", err)
+	}
+	// Nothing was written for them: the account's own sessions and groups are as they were.
+	e.wantAll(t, "sam", "after the refused sign-in", true)
+	// The other way round: a built-in account cannot take a provider person's name.
+	if err := e.eng.Identity().SignIn(e.sc, "pia", []string{"staff"}, store.Profile{}, "h3", now, now+1000, 0); err != nil {
 		t.Fatal(err)
 	}
-	id, err := e.api.oauthPerson(&auth.Claims{Username: "ghost"}, "c")
-	if id != nil {
-		id.base = e.sc
-	}
-	if err != nil || id == nil || e.api.authorize(id, auth.Administer, "") {
-		t.Errorf("a person with no built-in account has a built-in role: %+v %v", id, err)
+	err = e.eng.Identity().CreateLocalAccount(e.sc, &store.LocalAccount{Username: "pia", Role: "admin", PasswordHash: "x", CreatedAt: now}, nil)
+	if !errors.Is(err, engine.ErrNameTaken) {
+		t.Errorf("a built-in account took a provider person's name: %v", err)
 	}
 }
 
-var _ = engine.ErrNotFound
+// A clash that exists already (a provider person recorded under a built-in account's name, from before such sign-ins
+// were refused) does not give the provider person the account's role through a session, a token or an SSH key.
+func TestAnExistingClashGivesTheProviderPersonNoBuiltInRole(t *testing.T) {
+	e := newAccessEnv(t)
+	c := e.person(t, "sam", "local", "admin")
+	e.wantAll(t, "sam", "before the clash", true)
+	// The provider's sign-in as it was recorded then: the groups of the last sign-in are the provider's.
+	if _, err := e.eng.StoreEnv().DB.Exec(`UPDATE users SET group_list = '["staff"]' WHERE username = ?`, "sam"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range probes {
+		if p.providerOnly {
+			continue
+		}
+		if p.run(t, e, c, "sam") {
+			t.Errorf("%s of a provider person named like a built-in account has its role", p.name)
+		}
+	}
+}
 
 // The administrator's own screens: disabling and deleting a person through the API ends their API tokens at once, says
 // so in the audit trail, and enabling again brings nothing back.

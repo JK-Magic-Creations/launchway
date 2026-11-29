@@ -55,6 +55,11 @@ func (i *Identity) SignIn(sc Scope, user string, groups []string, profile Profil
 		return err
 	}
 	return i.env.Do(sc, true, func(q *Q) error {
+		// A name belongs to a built-in account or to a person the identity provider vouches for, never to both: the
+		// built-in sign-in is the only one that may carry a built-in role, and it needs the account.
+		if err := checkSignInName(q, user, groups); err != nil {
+			return err
+		}
 		if _, err := q.Exec(`INSERT INTO users(base_id, username, group_list, last_login, display_name, email) VALUES(?,?,?,?,?,?)
 			ON CONFLICT(base_id, username) DO UPDATE SET group_list = excluded.group_list, last_login = excluded.last_login,
 				display_name = excluded.display_name, email = excluded.email`,
@@ -335,6 +340,9 @@ func scanLocalAccount(row Row) (*LocalAccount, error) {
 }
 
 func insertLocalAccount(q *Q, a *LocalAccount, sealed string) error {
+	if err := checkAccountName(q, a.Username); err != nil {
+		return err
+	}
 	if _, err := q.Exec(`INSERT INTO local_accounts(base_id, username, display_name, email, role, password_hash, password_set_at, totp_secret, totp_confirmed,
 	totp_last_step, failed_count, locked_until, disabled, break_glass, created_at, created_by, last_login_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		q.Base(), a.Username, a.DisplayName, a.Email, a.Role, a.PasswordHash, a.PasswordSetAt, sealed, b2i(a.TOTPConfirmed),
@@ -461,7 +469,7 @@ func (i *Identity) SetRole(sc Scope, name, role string) error {
 		}
 		// What the person last signed in with says the same as the account now (every credential asks the account).
 		g, _ := json.Marshal([]string{localGroupPrefix + role})
-		_, err = q.Exec(`UPDATE users SET group_list = ? WHERE base_id = ? AND username = ?`, string(g), q.Base(), name)
+		_, err = q.Exec(`UPDATE users SET group_list = ? WHERE base_id = ? AND username = ? AND group_list LIKE '%launchway:local:%'`, string(g), q.Base(), name)
 		return err
 	})
 }
