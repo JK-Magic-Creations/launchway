@@ -17,8 +17,7 @@ import (
 	_ "modernc.org/sqlite" // pure Go SQLite, for a single server
 )
 
-// dbx wraps a database so that queries can be written once with ? and run
-// on either SQLite or PostgreSQL.
+// dbx wraps a database so that queries are written once with ? and run on SQLite or PostgreSQL.
 type dbx struct {
 	*sql.DB
 	pg        bool
@@ -26,17 +25,10 @@ type dbx struct {
 	retryConf // the stall budget (dbretry.go)
 }
 
-// rosterReader is what the reads that join the roster run on: the database, or a transaction bound to an Organization (roster_read.go).
-type rosterReader interface {
-	Query(q string, args ...any) (*sql.Rows, error)
-	QueryRow(q string, args ...any) *rowx
-}
-
 type txx struct {
 	*sql.Tx
-	pg bool
-	// bound is the Organization the transaction acts for, once something has needed one (see bindTx).
-	bound *store.ScopedTx
+	pg    bool
+	bound *store.ScopedTx // the Organization it acts for, once the store needed one (bindTx)
 }
 
 func rebind(pg bool, q string) string { return store.Rebind(pg, q) }
