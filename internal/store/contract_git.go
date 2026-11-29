@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -172,7 +173,7 @@ var rebuildHook func(table string)
 // rebuild copies the table aside, drops it, makes it again with base_id first in its keys and no default, copies the rows
 // back and drops the copy. Nothing is dropped unless the copy holds as many rows as the table. On PostgreSQL forced
 // row-level security is lifted from the table first: with it on and no Organization named, the owner would see no rows,
-// copy none and then drop them all. (The policy and the force come back with EnsureRLS, which runs after the contraction.)
+// copy none and then drop them all. (They come back before the transaction ends, for a table that had them.)
 // Everything runs in the caller's transaction, so a failure leaves every table as it was.
 func (t rebuild) rebuild(q Querier, pg bool) error {
 	run := func(stmt string) error {
@@ -185,7 +186,13 @@ func (t rebuild) rebuild(q Querier, pg bool) error {
 		err = q.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
 		return n, err
 	}
+	// Row-level security that was on for the table (policy, enabled and forced) goes back inside this transaction, so that no
+	// other server serves the rebuilt table without the second lock; it is not switched on where it was off.
+	wasOn := false
 	if pg {
+		if err := q.QueryRow(`SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = '` + t.name + `'::regclass`).Scan(&wasOn); err != nil {
+			return err
+		}
 		if err := run(`ALTER TABLE ` + t.name + ` NO FORCE ROW LEVEL SECURITY`); err != nil {
 			return err
 		}
@@ -235,6 +242,13 @@ func (t rebuild) rebuild(q Querier, pg bool) error {
 		}
 	}
 	if pg {
+		if wasOn && slices.Contains(Names(Scoped), t.name) {
+			for _, stmt := range RLSStatements(t.name) {
+				if err := run(stmt); err != nil {
+					return err
+				}
+			}
+		}
 		return run(`ANALYZE ` + t.name)
 	}
 	return nil

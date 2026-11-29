@@ -109,3 +109,44 @@ func writeDuringContraction(t *testing.T, table string) {
 	}
 	t.Logf("the write during the contraction: %v", werr)
 }
+
+// Row-level security that was on for a table is back, policy and force, the moment its contraction commits: another server must
+// not serve the rebuilt table without it while the first waits to put it back. Where it was off, the contraction leaves it off.
+func TestContractionPutsRowSecurityBackInTheSameTransactionButOnlyWhereItWasOn(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
+	}
+	for _, on := range []bool{true, false} {
+		name := "off before"
+		if on {
+			name = "on before"
+		}
+		t.Run(name, func(t *testing.T) {
+			e, err := engine.Open(engine.Options{Database: testdb.New(t)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer e.Close()
+			env := e.StoreEnv()
+			ctx := context.Background()
+			if on {
+				if err := env.EnsureRLS(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Only the contraction runs: no EnsureRLS after it.
+			if err := env.ContractWorkKeys(ctx, 93); err != nil {
+				t.Fatal(err)
+			}
+			state, err := env.RLSState(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range []string{"work_scopes", "work_items", "work_labels", "work_comments", "work_time_entries"} {
+				if state[table] != on {
+					t.Errorf("%s: row-level security (forced, with the policy) is %v after the contraction, want %v", table, state[table], on)
+				}
+			}
+		})
+	}
+}
