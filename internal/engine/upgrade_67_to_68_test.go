@@ -65,59 +65,69 @@ func TestUpgradeFromSchema67KeepsEverythingAndAddsTheWorkTables(t *testing.T) {
 	if _, err := cur.db.Exec(`UPDATE deployments SET address = ? WHERE id = 'dep_1'`, "https://preview.example.com/x"); err != nil {
 		t.Fatal(err)
 	}
-	// The new statements work on the old rows: the repository condition finds the item, reactions count.
+	cur.Close()
+
+	// This build's statements (they say base_id, which schema 93 brought) work on the rows the older builds left.
+	now93 := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	count = func(q string) (n int) {
+		t.Helper()
+		if err := now93.db.QueryRow(q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
 	if n := count(`SELECT count(*) FROM work_items i WHERE ` + strings.NewReplacer("?", "'acme/shop'").Replace(store.WorkInRepositorySQL)); n != 1 {
 		t.Errorf("the repository condition found %d items", n)
 	}
-	db := cur.Database()
+	w := now93.StoreEnv().WorkOf(now93.LiveScope())
 	for _, who := range []string{"ada", "bob"} {
-		if added, err := store.ReactionSet(ctx, db, "comment", "wcm_1", who, "heart", 5); err != nil || !added {
+		if added, err := w.ReactionSet("comment", "wcm_1", who, "heart", 5); err != nil || !added {
 			t.Fatalf("%v %v", added, err)
 		}
 	}
-	if added, _ := store.ReactionSet(ctx, db, "comment", "wcm_1", "ada", "heart", 6); added {
+	if added, _ := w.ReactionSet("comment", "wcm_1", "ada", "heart", 6); added {
 		t.Fatal("the same reaction twice counted twice")
 	}
-	rows, err := store.ReactionCounts(ctx, db, "comment", []string{"wcm_1"}, "ada")
+	rows, err := w.ReactionCounts("comment", []string{"wcm_1"}, "ada")
 	if err != nil || len(rows) != 1 || rows[0].Count != 2 || !rows[0].Mine {
 		t.Fatalf("%+v %v", rows, err)
 	}
 	// Time entries: a person has one running timer, and the item's old rows are the ones the new table points at.
 	now := store.TimeRow{ID: "wt_1", Item: "wi_1", Who: "ada", Kind: "timer", Day: "2026-03-01", StartedAt: 5}
-	if err := store.TimeInsert(ctx, db, now); err != nil {
+	if err := w.TimeInsert(now); err != nil {
 		t.Fatal(err)
 	}
 	now.ID = "wt_2"
-	if err := store.TimeInsert(ctx, db, now); err == nil {
+	if err := w.TimeInsert(now); err == nil {
 		t.Fatal("a second running timer for one person was stored")
 	}
-	if ok, err := store.TimeFinish(ctx, db, "wt_1", 65000, 1, "x"); err != nil || !ok {
+	if ok, err := w.TimeFinish("wt_1", 65000, 1, "x"); err != nil || !ok {
 		t.Fatalf("%v %v", ok, err)
 	}
-	if err := store.TimeInsert(ctx, db, now); err != nil {
+	if err := w.TimeInsert(now); err != nil {
 		t.Fatalf("a new timer after the first was stopped: %v", err)
 	}
 	// Decision records: no row is a proposal; the old item can be answered once and then replaced.
-	if _, ok, err := store.DecisionGet(ctx, db, "wi_1"); err != nil || ok {
+	if _, ok, err := w.DecisionGet("wi_1"); err != nil || ok {
 		t.Fatalf("an old item has a decision row: %v %v", ok, err)
 	}
-	if added, err := store.DecisionAccept(ctx, db, "wi_1", "Yes.", "ada", 10); err != nil || !added {
+	if added, err := w.DecisionAccept("wi_1", "Yes.", "ada", 10); err != nil || !added {
 		t.Fatalf("%v %v", added, err)
 	}
-	if again, _ := store.DecisionAccept(ctx, db, "wi_1", "No.", "bob", 11); again {
+	if again, _ := w.DecisionAccept("wi_1", "No.", "bob", 11); again {
 		t.Fatal("a decision was answered twice")
 	}
-	if ok, err := store.DecisionSupersede(ctx, db, "wi_1", "wi_2", 12); err != nil || !ok {
+	if ok, err := w.DecisionSupersede("wi_1", "wi_2", 12); err != nil || !ok {
 		t.Fatalf("%v %v", ok, err)
 	}
-	if row, _, _ := store.DecisionGet(ctx, db, "wi_1"); row.Status != "superseded" || row.SupersededBy != "wi_2" || row.Answer != "Yes." {
+	if row, _, _ := w.DecisionGet("wi_1"); row.Status != "superseded" || row.SupersededBy != "wi_2" || row.Answer != "Yes." {
 		t.Fatalf("%+v", row)
 	}
-	cur.Close()
+	now93.Close()
 
 	older := mustOpenAs(t, addr, clk, schemaOverview, &syncBuffer{})
 	defer older.Close()
-	if oi, err := older.Schema(ctx); err != nil || oi.Database != 68 || oi.Code != 67 || !oi.Compatible() {
-		t.Fatalf("the build of schema 67 against schema 68: %+v %v", oi, err)
+	if oi, err := older.Schema(ctx); err != nil || oi.Database != schemaLast || oi.Code != 67 || !oi.Compatible() {
+		t.Fatalf("the build of schema 67 against the last schema: %+v %v", oi, err)
 	}
 }
