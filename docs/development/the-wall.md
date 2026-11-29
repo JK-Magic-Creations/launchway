@@ -186,7 +186,7 @@ installation, plan a short maintenance window for the upgrade.
 ### Follow-ups before a second Organization is allowed
 
 - Row-level security binds a table owner that is not a superuser (`FORCE ROW LEVEL SECURITY`; only a superuser or a role with
-  BYPASSRLS is exempt). Any migration or contraction run as such an owner with no `app.base_id` set sees no rows: an UPDATE
+  `BYPASSRLS` is exempt). Any migration or contraction run as such an owner with no `app.base_id` set sees no rows: an UPDATE
   changes nothing, and a copy-and-drop contraction (`CREATE TABLE x_old AS SELECT * FROM x`, `DROP TABLE x`, copy back) would
   copy no rows and lose the table's data. The credential source migration turns row security off for its own transaction
   (`{{RLSOFF}}`, which is `SET LOCAL row_security = off` on PostgreSQL) so that it fails with an error for such a role; the
