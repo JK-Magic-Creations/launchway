@@ -296,3 +296,4 @@ mistaken start-up migration fails.
 - [Database engines](../reference/database-engines.md): the verbs, flags, the result and the error kinds.
 - [Runner configuration](../reference/runner-config.md#tools): `tools`, and the stores limited by branch and event.
 - [Secret stores](secrets.md) and [Add a Runner](add-runner.md).
+- [Running a database image under the restricted profile](../reference/pipeline.md#service-restricted): the settings for a PostgreSQL service in a test step of your own.

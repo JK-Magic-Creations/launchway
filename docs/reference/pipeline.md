@@ -521,6 +521,38 @@ steps:
     run: mvn -B verify
 ```
 
+### Running a database image under the restricted profile {#service-restricted}
+
+A Kubernetes Runner runs every container of a step's pod, services included, as a numeric non-root user with no added
+capabilities, and only the home and `/tmp` volumes are writable by it. An image that expects to be root, or to own
+directories of its own, stops at start. The official PostgreSQL image is one: its data directory `/var/lib/postgresql/data`
+and socket directory `/run/postgresql` belong to root, `initdb` cannot change their permissions, and the service stops
+with `chmod: ... Operation not permitted`. `launchway validate` does not know what an image does, so it cannot warn about
+this; the step fails when the pod starts, with the service's output. The settings that work, for `postgres:17-alpine`
+(the image makes up a user entry for the unknown user by itself):
+
+```yaml
+containers:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    service: true
+    env:
+      POSTGRES_PASSWORD: test
+      PGDATA: /tmp/pgdata              # a place the step's user can write
+      PGSERVICEFILE: /tmp/pg_service.conf
+      PGSERVICE: local                 # the image's setup client talks to its temporary server on the default socket path
+    command:
+      - sh
+      - -c
+      - printf '[local]\nhost=/tmp\n' > /tmp/pg_service.conf && exec docker-entrypoint.sh postgres -c unix_socket_directories=/tmp
+    ready:
+      run: PGPASSWORD=test psql -h 127.0.0.1 -U postgres -tAc 'select 1' | grep -qx 1
+```
+
+The `run` check logs in over TCP, so it passes only when the server accepts logins; `tcp: 5432` passes as soon as the
+port is open. Run it in Podman with `--user 1000:1000 --cap-drop=all --security-opt=no-new-privileges --read-only` and
+`/tmp` and the home directory as the only writable volumes to see the same behavior before a Flight does.
+
 ## Steps
 
 `steps` is a mapping of step names to steps. Names match `^[a-z0-9][a-z0-9_-]{0,62}$`. A step's
