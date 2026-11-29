@@ -35,14 +35,24 @@ func Checksum(content []byte) string {
 // relative to dir with forward slashes, which is what goes into a result so
 // that no machine path does.
 func ResolveFile(dir, path string) (rel, checksum string, err error) {
+	rel, b, err := ReadFile(dir, path)
+	if err != nil {
+		return "", "", err
+	}
+	return rel, Checksum(b), nil
+}
+
+// ReadFile is ResolveFile that returns the file's bytes instead of their
+// checksum, under the same rules: inside dir, regular, size-capped.
+func ReadFile(dir, path string) (rel string, content []byte, err error) {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
-		return "", "", errors.New("the project directory cannot be made absolute")
+		return "", nil, errors.New("the project directory cannot be made absolute")
 	}
 	dir = absDir
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", "", fmt.Errorf("project directory: %w", reason(err))
+		return "", nil, fmt.Errorf("project directory: %w", reason(err))
 	}
 	p := path
 	if !filepath.IsAbs(p) {
@@ -50,39 +60,39 @@ func ResolveFile(dir, path string) (rel, checksum string, err error) {
 	}
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return "", "", fmt.Errorf("revision file %q: %w", filepath.Base(path), reason(err))
+		return "", nil, fmt.Errorf("revision file %q: %w", filepath.Base(path), reason(err))
 	}
 	rel, err = filepath.Rel(root, real)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", "", fmt.Errorf("revision file %q is outside the project directory", filepath.Base(path))
+		return "", nil, fmt.Errorf("revision file %q is outside the project directory", filepath.Base(path))
 	}
 	// Look before opening: opening a FIFO blocks until someone writes to it.
 	if st, lerr := os.Lstat(real); lerr != nil || !st.Mode().IsRegular() {
-		return "", "", fmt.Errorf("revision file %q is not a regular file", filepath.Base(path))
+		return "", nil, fmt.Errorf("revision file %q is not a regular file", filepath.Base(path))
 	}
 	f, err := os.Open(real)
 	if err != nil {
-		return "", "", fmt.Errorf("revision file %q: %w", filepath.Base(path), reason(err))
+		return "", nil, fmt.Errorf("revision file %q: %w", filepath.Base(path), reason(err))
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return "", "", reason(err)
+		return "", nil, reason(err)
 	}
 	if !st.Mode().IsRegular() {
-		return "", "", fmt.Errorf("revision file %q is not a regular file", filepath.Base(path))
+		return "", nil, fmt.Errorf("revision file %q is not a regular file", filepath.Base(path))
 	}
 	if st.Size() > MaxRevisionFileBytes {
-		return "", "", fmt.Errorf("revision file %q is %d bytes, at most %d", filepath.Base(path), st.Size(), MaxRevisionFileBytes)
+		return "", nil, fmt.Errorf("revision file %q is %d bytes, at most %d", filepath.Base(path), st.Size(), MaxRevisionFileBytes)
 	}
 	b, err := io.ReadAll(io.LimitReader(f, MaxRevisionFileBytes+1))
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
 	if len(b) > MaxRevisionFileBytes {
-		return "", "", errors.New("revision file grew while it was read")
+		return "", nil, errors.New("revision file grew while it was read")
 	}
-	return filepath.ToSlash(rel), Checksum(b), nil
+	return filepath.ToSlash(rel), b, nil
 }
 
 // Changes turns revisions into contract changes, in the order given. A

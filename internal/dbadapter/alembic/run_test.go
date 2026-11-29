@@ -822,3 +822,60 @@ func TestChildEnvironmentIsAnAllowlist(t *testing.T) {
 		}
 	}
 }
+
+func TestNoRetryWhenAlembicSaidNothingAboutTransactionalDDL(t *testing.T) {
+	f := newFake(t, "linear")
+	for i := 1; i <= 3; i++ { // neither "Will assume transactional DDL." nor its opposite
+		f.put(fmt.Sprintf("upgrade.err.%d", i), runLine+lockText)
+		f.put(fmt.Sprintf("upgrade.exit.%d", i), "1")
+	}
+	var slept []time.Duration
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true, Retries: 5, Sleep: noSleep(&slept)})
+	if res.OK || res.Error.Kind != dbadapter.ErrLockTimeout || f.called("upgrade heads") != 1 || len(slept) != 0 {
+		t.Fatalf("upgrades %d: %+v", f.called("upgrade heads"), res)
+	}
+}
+
+func TestNoRetryWhenTheFilesCouldCommitByThemselves(t *testing.T) {
+	cases := map[string]func(f *fake){
+		"autocommit_block": func(f *fake) {
+			appendTo(f, "migrations/versions/2b3c4d5e6f70_x.py", "\nwith op.get_context().autocommit_block():\n    pass\n")
+		},
+		"COMMIT": func(f *fake) { appendTo(f, "migrations/versions/3c4d5e6f7081_x.py", "\nop.execute('COMMIT')\n") },
+		"concurrently": func(f *fake) {
+			appendTo(f, "migrations/versions/1a2b3c4d5e6f_x.py", "\nop.execute('create index concurrently i on t(a)')\n")
+		},
+		"per migration": func(f *fake) {
+			appendTo(f, "migrations/env.py", "\ncontext.configure(transaction_per_migration=True)\n")
+		},
+		"no begin_transaction": func(f *fake) {
+			b, _ := os.ReadFile(filepath.Join(f.proj, "migrations/env.py"))
+			_ = os.WriteFile(filepath.Join(f.proj, "migrations/env.py"), []byte(strings.ReplaceAll(string(b), "begin_transaction", "begin_work")), 0o644)
+		},
+		"no env.py": func(f *fake) { _ = os.Remove(filepath.Join(f.proj, "migrations/env.py")) },
+	}
+	for name, mutate := range cases {
+		f := newFake(t, "linear")
+		mutate(f)
+		lockFailures(f, 3)
+		var slept []time.Duration
+		res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true, Retries: 5, Sleep: noSleep(&slept)})
+		if res.OK || res.Error.Kind != dbadapter.ErrLockTimeout || f.called("upgrade heads") != 1 || len(slept) != 0 {
+			t.Errorf("%s: upgrades %d: %+v", name, f.called("upgrade heads"), res)
+		}
+		if !strings.Contains(res.Error.Message, "not retried") {
+			t.Errorf("%s: the message does not say why: %q", name, res.Error.Message)
+		}
+	}
+}
+
+func appendTo(f *fake, rel, text string) {
+	p := filepath.Join(f.proj, rel)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, append(b, text...), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}

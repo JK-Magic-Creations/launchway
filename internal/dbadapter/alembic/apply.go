@@ -202,7 +202,11 @@ func finalErrorLine(s string) string {
 // timeout (named by the final error line, not by anything the migration
 // printed), Alembic itself said it assumed transactional DDL, and no change
 // ran to its end (at most one "Running upgrade" line, the change that was in
-// progress). Anything else may have left committed work behind.
+// progress). Anything else may have left committed work behind. This is
+// stricter than needed: under Alembic's default single transaction a lock
+// timeout on the third of three changes rolled everything back, and is still
+// not retried, because the log cannot tell that case from one that committed
+// along the way.
 func safeToRetry(out Output) bool {
 	if !lockTimeout.MatchString(finalErrorLine(out.Stderr)) && !lockTimeout.MatchString(finalLineOf(out.Stdout)) {
 		return false
@@ -214,6 +218,49 @@ func safeToRetry(out Output) bool {
 }
 
 func finalLineOf(s string) string { return lastLine(s) }
+
+var riskyInChange = regexp.MustCompile(`(?i)autocommit_block|\bcommit\b|\bconcurrently\b|transaction_per_migration`)
+
+// retrySafeFiles reads the files of the pending changes and the project's
+// env.py, and says whether a retry could run work twice. It is deliberately
+// stricter than needed: the word "commit" in a comment, or CONCURRENTLY in a
+// string, stops retries too. Work that commits by itself (autocommit_block,
+// COMMIT, CREATE INDEX CONCURRENTLY, one transaction per migration, or an
+// env.py that never calls begin_transaction and so relies on autocommit) can
+// leave committed changes behind while "current" has not moved, and a retry
+// would run them again. env.py is looked for next to the directory the change
+// files are in (migrations/versions/x.py -> migrations/env.py); when it
+// cannot be found there, no retry is allowed. The reason is returned for the
+// message.
+func (r *Runner) retrySafeFiles(changes []dbadapter.Change) (bool, string) {
+	envs := map[string]bool{}
+	for _, ch := range changes {
+		_, b, err := ReadFile(r.Dir, ch.File)
+		if err != nil {
+			return false, "a change file could not be read again"
+		}
+		if m := riskyInChange.Find(b); m != nil {
+			return false, fmt.Sprintf("change %s contains %q", ch.ID, m)
+		}
+		envs[filepath.ToSlash(filepath.Join(filepath.Dir(filepath.Dir(ch.File)), "env.py"))] = true
+	}
+	if len(envs) == 0 {
+		return false, "there are no change files to look at"
+	}
+	for env := range envs {
+		_, b, err := ReadFile(r.Dir, env)
+		if err != nil {
+			return false, "env.py was not found next to the change files"
+		}
+		if !strings.Contains(string(b), "begin_transaction") {
+			return false, "env.py does not call begin_transaction"
+		}
+		if riskyInChange.Match(b) {
+			return false, "env.py contains work that commits by itself"
+		}
+	}
+	return true, ""
+}
 
 func fail(res dbadapter.Result, k dbadapter.ErrorKind, msg string) dbadapter.Result {
 	res.OK = false
@@ -353,6 +400,7 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 		budget = DefaultRetryBudget
 	}
 	var firstFailure time.Time
+	filesOK, filesWhy := r.retrySafeFiles(res.Changes)
 	for try := 0; ; try++ {
 		if opts.BeforeUpgrade != nil {
 			if berr := opts.BeforeUpgrade(ctx); berr != nil {
@@ -389,8 +437,11 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 		}
 		// A lock timeout. Retry only if nothing was changed: the DDL is
 		// transactional, so the try rolled back, and the database is where it was.
-		if !opts.Transactional || !safeToRetry(out) || cerr != nil || !equalSets(res.RevisionAfter, res.RevisionBefore) || try >= opts.Retries || now().Sub(firstFailure) >= budget {
+		if !opts.Transactional || !safeToRetry(out) || !filesOK || cerr != nil || !equalSets(res.RevisionAfter, res.RevisionBefore) || try >= opts.Retries || now().Sub(firstFailure) >= budget {
 			msg := "alembic upgrade hit a lock timeout"
+			if opts.Transactional && !filesOK {
+				msg += " and is not retried: " + filesWhy
+			}
 			if try > 0 {
 				msg += fmt.Sprintf(" and gave up after %d retries", try)
 			}
