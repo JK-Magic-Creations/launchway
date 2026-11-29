@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -544,8 +545,12 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := f.Context.Viewing
-	key := id.User + "\x00" + r.URL.RawQuery
-	if v, ok := s.hc().get(key, s.Now(), 3*time.Second); ok {
+	// An answer is shared only between a person's own browser sessions (and sign-in off): a token or an OAuth grant, which may be
+	// limited to some Repositories, is never served another caller's answer. The key is the user (so that drop(user) finds it), the
+	// Organization and the parsed context, never the raw query string, so one caller cycling spellings fills no more than its own.
+	cacheable := id.Via == viaSession || id.Via == viaNone
+	key := id.User + "\x00" + string(id.base.ID()) + "\x00" + id.Via + "\x00" + contextKey(f.Context, r.URL.Query().Get("branch"))
+	if v, ok := s.hc().get(key, s.Now(), 3*time.Second); ok && cacheable {
 		writeJSON(w, http.StatusOK, v)
 		return
 	}
@@ -638,7 +643,9 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 		out.Recent = slices.DeleteFunc(out.Recent, func(x homeRecent) bool { return x.Branch != b })
 	}
 	out.Counts = map[string]int{"needs": len(out.Needs), "running": len(out.Running), "retrying": len(res.Retrying), "projects": shownRepos(in), "dismissed": len(out.Dismissed)}
-	s.hc().put(key, s.Now(), out)
+	if cacheable {
+		s.hc().put(key, s.Now(), out)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -720,4 +727,9 @@ func (s *Server) briefs() []source.Brief {
 		return nil
 	}
 	return s.Projects.Briefs()
+}
+
+// contextKey is the parsed context as a key: the same context spelled differently is one entry.
+func contextKey(c dashContext, branch string) string {
+	return strings.Join([]string{c.Viewing, c.Unit, c.Repository, c.Application, c.Environment, c.Pipeline, strconv.Itoa(c.Days), branch}, "\x01")
 }

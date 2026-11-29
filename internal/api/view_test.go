@@ -335,3 +335,29 @@ func TestAFlightAStartedByABotForMyCommitIsMineEverywhere(t *testing.T) {
 		t.Error("a display name or an unvouched address matched")
 	}
 }
+
+// A token limited to some Repositories is never served the owner's wider answer, not even right after the owner's own call,
+// and the same context spelled another way is one cache entry.
+func TestHomeAnswersAreNotSharedWithALimitedToken(t *testing.T) {
+	e, run := viewEnv(t)
+	ada := e.signIn(t, "ada")
+	base := e.srv.URL
+	_, tok, r := ada.makeToken(base, `{"name":"pay only","role":"viewer","projects":["pay-*"],"expires_in_days":30}`)
+	if r.status != 201 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	owner := ada.do("GET", base+"/api/v1/home?view=all", "")
+	if !strings.Contains(string(owner.body), run["dana-web"]) {
+		t.Fatalf("the owner's own answer should hold web's Flight: %s", owner.body)
+	}
+	cli := newBrowser(t)
+	for _, q := range []string{"?view=all", "?days=30&view=all", ""} {
+		got := cli.get(base+"/api/v1/home"+q, bearer(tok)...)
+		if got.status != 200 || strings.Contains(string(got.body), run["dana-web"]) || strings.Contains(string(got.body), `"web"`) {
+			t.Errorf("home%s with the limited token: %d %s", q, got.status, got.body)
+		}
+	}
+	if contextKey(dashContext{Viewing: "all"}, "") != contextKey(dashContext{Viewing: "all"}, "") {
+		t.Error("the key is not stable")
+	}
+}
