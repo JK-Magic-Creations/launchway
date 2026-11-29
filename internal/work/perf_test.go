@@ -48,7 +48,13 @@ func seedMany(t *testing.T, s *work.Store, n int) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	_ = db
+	// A table loaded in bulk has no statistics until the database's own analyze has run (a minute or so on a busy server);
+	// without them a plan may take two index scans and join them row by row. Do what the database would soon do.
+	for _, table := range []string{"work_items", "work_labels", "work_assignees"} {
+		if _, err := db.Exec(ctx, `ANALYZE `+table); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // 50,000 items: a page of the list, a search, a filtered query, the board,

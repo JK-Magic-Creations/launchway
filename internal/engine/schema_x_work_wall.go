@@ -57,13 +57,15 @@ CREATE UNIQUE INDEX work_items_base_number ON work_items(base_id, scope_kind, sc
 CREATE INDEX work_items_base_rank ON work_items(base_id, scope_kind, scope_id, rank);
 CREATE INDEX work_items_base_state ON work_items(base_id, scope_kind, scope_id, state);
 CREATE INDEX work_items_base_parent ON work_items(base_id, parent_id);
+CREATE INDEX work_items_base_sprint ON work_items(base_id, sprint_id);
+CREATE INDEX work_items_base_milestone ON work_items(base_id, milestone_id);
 CREATE INDEX work_items_base_source ON work_items(base_id, scope_kind, scope_id, source_key);
 CREATE INDEX work_items_base_updated ON work_items(base_id, updated_at);
 
 CREATE UNIQUE INDEX work_labels_base_item ON work_labels(base_id, item_id, label);
-CREATE INDEX work_labels_base_label ON work_labels(base_id, label);
+CREATE INDEX work_labels_base_label ON work_labels(base_id, label, item_id);
 CREATE UNIQUE INDEX work_assignees_base_item ON work_assignees(base_id, item_id, who);
-CREATE INDEX work_assignees_base_who ON work_assignees(base_id, who, kind);
+CREATE INDEX work_assignees_base_who ON work_assignees(base_id, who, item_id);
 CREATE UNIQUE INDEX work_watchers_base_item ON work_watchers(base_id, item_id, who);
 CREATE UNIQUE INDEX work_criteria_base_id ON work_criteria(base_id, id);
 CREATE INDEX work_criteria_base_item ON work_criteria(base_id, item_id, pos);

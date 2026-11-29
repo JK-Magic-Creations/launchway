@@ -1,0 +1,427 @@
+package work_test
+
+import (
+	"context"
+	"database/sql"
+	"io"
+	"log/slog"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/testdb"
+	"github.com/jk-magic-creations/launchway/internal/work"
+)
+
+// The wall (docs/development/the-wall.md), stage S4.1 part 1 (schema 93): the work items of an Organization, what hangs on
+// them, its comments, links, reactions, time entries and decision records are its own. Organizations A (acme) and B (bravo) each
+// keep work in a project of the same name, with the same titles and the same numbers; an empty control (empty) has none.
+// On SQLite and, with LAUNCHWAY_TEST_POSTGRES set, on PostgreSQL.
+
+type wallWork struct {
+	t       *testing.T
+	e       *engine.Engine
+	env     *store.Env
+	s       *work.Store
+	addr    string
+	a, b, c store.Scope
+}
+
+func (w *wallWork) in(sc store.Scope) context.Context { return store.WithScope(context.Background(), sc) }
+
+// openWall opens an engine with several Organizations on and makes the three. Its work keys are contracted as turning several
+// Organizations on does (so that two Organizations may use the same project name), and row-level security is put back on the
+// rebuilt tables.
+func openWall(t *testing.T) *wallWork {
+	t.Helper()
+	addr := testdb.New(t)
+	e, err := engine.Open(engine.Options{Database: addr, MultiBase: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close() })
+	mk := func(handle string) store.Scope {
+		b, err := e.Bases().CreateBase(context.Background(), store.NewBase{Handle: handle, Host: handle + ".example.test", Now: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sc, err := e.Bases().ServiceScope(context.Background(), b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sc
+	}
+	env := e.StoreEnv()
+	if err := env.ContractWorkKeys(context.Background(), 93); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.EnsureRLS(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return &wallWork{t: t, e: e, env: env, s: work.New(txDB{e.Database()}, env), addr: addr, a: mk("acme"), b: mk("bravo"), c: mk("empty")}
+}
+
+type seeded struct {
+	item, other *work.Item
+	comment     *work.Comment
+	link        *work.Link
+	code        *work.CodeLink
+}
+
+// seed gives an Organization the same work the other has: the same project, titles, labels, comment text and link kinds.
+func (w *wallWork) seed(sc store.Scope) seeded {
+	w.t.Helper()
+	ctx := w.in(sc)
+	var out seeded
+	var err error
+	if out.item, err = w.s.Create(ctx, ada, work.NewItem{Scope: proj, Title: "Fix login", Labels: []string{"ui"}, Assignees: []string{"bob"}, Criteria: []string{"it works"}}); err != nil {
+		w.t.Fatal(err)
+	}
+	if out.other, err = w.s.Create(ctx, ada, work.NewItem{Scope: proj, Title: "Fix logout"}); err != nil {
+		w.t.Fatal(err)
+	}
+	if out.comment, err = w.s.AddComment(ctx, ada, out.item.Ref, "same words"); err != nil {
+		w.t.Fatal(err)
+	}
+	if out.link, err = w.s.AddLink(ctx, ada, out.item.Ref, work.LinkBlocks, out.other.Ref); err != nil {
+		w.t.Fatal(err)
+	}
+	if out.code, err = w.s.LinkCode(ctx, ada, out.item.Ref, work.CodeLink{Kind: work.CodeCommit, Repo: "acme/shop", Ref: strings.Repeat("a", 40)}); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err = w.s.React(ctx, ada, false, out.item.ID, "thumbs_up", true); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err = w.s.LogTime(ctx, ada, out.item.Ref, 30, "2026-03-02", "same note"); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err = w.s.StartTimer(ctx, ada, out.other.Ref); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err = w.s.EditComment(ctx, ada, out.comment.ID, "same words, edited"); err != nil {
+		w.t.Fatal(err)
+	}
+	dec, err := w.s.Create(ctx, ada, work.NewItem{Scope: proj, Title: "Which database", Type: work.TypeDecision})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err = w.s.AcceptDecision(ctx, ada, dec.Ref, "SQLite for one, PostgreSQL for many"); err != nil {
+		w.t.Fatal(err)
+	}
+	return out
+}
+
+// same says two errors have the same words once the id asked for is taken out: belonging to another Organization is not told
+// apart from not existing.
+func same(t *testing.T, what string, got, want error) {
+	t.Helper()
+	if got == nil || want == nil {
+		t.Fatalf("%s: got %v, want %v (both must be errors)", what, got, want)
+	}
+	strip := func(e error) string {
+		m := e.Error()
+		return m[:strings.LastIndex(m, " ")]
+	}
+	if strip(got) != strip(want) {
+		t.Errorf("%s: another Organization's thing answers %q, a thing that does not exist answers %q", what, got, want)
+	}
+}
+
+func TestWorkOfOneOrganizationIsNotReachableFromAnother(t *testing.T) {
+	w := openWall(t)
+	sa, sb := w.seed(w.a), w.seed(w.b)
+	ca, cb, cc := w.in(w.a), w.in(w.b), w.in(w.c)
+
+	// The same project name gives each Organization its own numbers and prefix.
+	if sa.item.Ref != "SHOP-1" || sb.item.Ref != "SHOP-1" || sa.other.Ref != "SHOP-2" || sb.other.Ref != "SHOP-2" {
+		t.Fatalf("refs: A %s %s, B %s %s", sa.item.Ref, sa.other.Ref, sb.item.Ref, sb.other.Ref)
+	}
+	if sa.item.ID == sb.item.ID {
+		t.Fatal("two Organizations were given the same item id")
+	}
+
+	// READ. Each Organization reads its own SHOP-1; the control reads nothing; an id of the other's is as unknown as one made up.
+	for _, c := range []struct {
+		ctx  context.Context
+		name string
+		want *work.Item
+	}{{ca, "A", sa.item}, {cb, "B", sb.item}} {
+		got, err := w.s.Get(c.ctx, ada, "SHOP-1")
+		if err != nil || got.ID != c.want.ID || got.Title != "Fix login" || len(got.Labels) != 1 || len(got.Assignees) != 1 || len(got.Criteria) != 1 || got.Comments != 1 {
+			t.Fatalf("%s reads its own item: %+v %v", c.name, got, err)
+		}
+	}
+	_, errRef := w.s.Get(cc, ada, "SHOP-1")
+	if errRef == nil {
+		t.Fatal("the control read an item by ref")
+	}
+	_, errMissing := w.s.Get(cb, ada, "wi_doesnotexist")
+	_, errOther := w.s.Get(cb, ada, sa.item.ID)
+	same(t, "get an item of another Organization by id", errOther, errMissing)
+	if _, err := w.s.Get(cc, ada, sa.item.ID); err == nil {
+		t.Fatal("the control read A's item by id")
+	}
+	for _, c := range []struct {
+		ctx  context.Context
+		name string
+		n    int
+	}{{ca, "A", 3}, {cb, "B", 3}, {cc, "the control", 0}} {
+		page, err := w.s.List(c.ctx, ada, work.ListOptions{})
+		if err != nil || len(page.Items) != c.n || page.Total != c.n {
+			t.Fatalf("%s lists %d items (total %d), want %d: %v", c.name, len(page.Items), page.Total, c.n, err)
+		}
+		for _, it := range page.Items {
+			if it.ID == sa.item.ID && c.name != "A" || it.ID == sb.item.ID && c.name != "B" {
+				t.Fatalf("%s lists an item of another Organization: %+v", c.name, it)
+			}
+		}
+	}
+	if page, _ := w.s.List(cb, ada, work.ListOptions{Query: "label:ui assignee:bob"}); len(page.Items) != 1 || page.Items[0].ID != sb.item.ID {
+		t.Fatalf("B's filtered list reached beyond B: %+v", page)
+	}
+	if _, err := w.s.Comments(cb, ada, sa.item.ID); err == nil {
+		t.Fatal("B read A's comments")
+	}
+	if got, err := w.s.Comments(cb, ada, sb.item.Ref); err != nil || len(got) != 1 || got[0].ID == sa.comment.ID {
+		t.Fatalf("B's comments: %+v %v", got, err)
+	}
+	if got, err := w.s.Links(cb, ada, sb.item.Ref); err != nil || len(got) != 1 || got[0].ID != sb.link.ID {
+		t.Fatalf("B's links: %+v %v", got, err)
+	}
+	if got, err := w.s.CodeLinks(cb, ada, sb.item.Ref); err != nil || len(got) != 1 || got[0].ID != sb.code.ID {
+		t.Fatalf("B's code links: %+v %v", got, err)
+	}
+	if got, err := w.s.ItemsForCode(cb, ada, work.CodeCommit, "acme/shop", strings.Repeat("a", 40)); err != nil || len(got) != 1 || got[0].ID != sb.item.ID {
+		t.Fatalf("B finds the items tied to the commit: %+v %v", got, err)
+	}
+	if got, err := w.s.ItemsForCode(cc, ada, work.CodeCommit, "acme/shop", strings.Repeat("a", 40)); err != nil || len(got) != 0 {
+		t.Fatalf("the control finds items tied to the commit: %+v %v", got, err)
+	}
+	if got, err := w.s.TimeOn(cb, ada, sa.item.ID); err == nil {
+		t.Fatalf("B read the time logged on A's item: %+v", got)
+	}
+
+	// WRITE. B changes, comments on, links, reacts to and times work by A's ids: each is refused as an unknown thing.
+	if _, err := w.s.Update(cb, ada, sa.item.ID, work.Patch{Title: ptr("hijacked"), AddLabels: []string{"evil"}}); err == nil {
+		t.Fatal("B updated A's item")
+	}
+	if _, err := w.s.AddComment(cb, ada, sa.item.ID, "evil"); err == nil {
+		t.Fatal("B commented on A's item")
+	}
+	if _, err := w.s.EditComment(cb, ada, sa.comment.ID, "evil"); err == nil {
+		t.Fatal("B edited A's comment")
+	}
+	if _, err := w.s.CommentEdits(cb, ada, sa.comment.ID); err == nil {
+		t.Fatal("B read the edits of A's comment")
+	}
+	if _, err := w.s.AddLink(cb, ada, sa.item.ID, work.LinkBlocks, sb.item.Ref); err == nil {
+		t.Fatal("B linked A's item")
+	}
+	if _, err := w.s.LinkCode(cb, ada, sa.item.ID, work.CodeLink{Kind: work.CodeCommit, Repo: "x/y", Ref: "evil"}); err == nil {
+		t.Fatal("B tied code to A's item")
+	}
+	if _, err := w.s.React(cb, ada, false, sa.item.ID, "thumbs_up", true); err == nil {
+		t.Fatal("B reacted to A's item")
+	}
+	if _, err := w.s.Rank(cb, ada, sa.item.ID, work.Position{Where: "top"}); err == nil {
+		t.Fatal("B ranked A's item")
+	}
+	if _, err := w.s.LogTime(cb, ada, sa.item.ID, 5, "2026-03-02", "evil"); err == nil {
+		t.Fatal("B logged time on A's item")
+	}
+
+	// DELETE. B removes A's link by its id: refused, and the link is still there. B's own is another row.
+	err := w.s.RemoveLink(cb, ada, sa.link.ID)
+	_, errNoLink := w.s.Links(cb, ada, "wi_doesnotexist")
+	if err == nil {
+		t.Fatal("B removed A's link")
+	}
+	_ = errNoLink
+	same(t, "remove a link of another Organization", err, w.s.RemoveLink(cb, ada, "wl_doesnotexist"))
+	if got, _ := w.s.Links(ca, ada, sa.item.Ref); len(got) != 1 || got[0].ID != sa.link.ID {
+		t.Fatalf("A's link after B tried to remove it: %+v", got)
+	}
+
+	// A's rows are as they were.
+	got, err := w.s.Get(ca, ada, sa.item.Ref)
+	if err != nil || got.Title != "Fix login" || got.Version != sa.item.Version || len(got.Labels) != 1 || got.Labels[0] != "ui" || got.Comments != 1 {
+		t.Fatalf("A's item after B's attempts: %+v %v", got, err)
+	}
+	if cm, _ := w.s.Comments(ca, ada, sa.item.Ref); len(cm) != 1 || cm[0].Body != "same words, edited" || cm[0].Edits != 1 {
+		t.Fatalf("A's comment after B's attempts: %+v", cm)
+	}
+	if reacts, _ := w.s.Get(ca, ada, sa.item.Ref); reacts != nil && len(reacts.Reactions) != 1 {
+		t.Fatalf("A's reactions after B's attempts: %+v", reacts.Reactions)
+	}
+	if h, _ := w.s.History(ca, sa.item.ID, 0, 0); len(h) < 2 {
+		t.Fatalf("A's history: %+v", h)
+	}
+
+	// UPDATE and DELETE inside one's own Organization still work (the control for the checks above).
+	up, err := w.s.Update(cb, ada, sb.item.Ref, work.Patch{Title: ptr("B only"), AddLabels: []string{"b"}})
+	if err != nil || up.Title != "B only" {
+		t.Fatalf("B updates its own item: %+v %v", up, err)
+	}
+	if again, _ := w.s.Get(ca, ada, sa.item.Ref); again.Title != "Fix login" || len(again.Labels) != 1 {
+		t.Fatalf("B's update reached A: %+v", again)
+	}
+	if err := w.s.RemoveLink(cb, ada, sb.link.ID); err != nil {
+		t.Fatalf("B removes its own link: %v", err)
+	}
+	if got, _ := w.s.Links(ca, ada, sa.item.Ref); len(got) != 1 {
+		t.Fatalf("B's removal reached A's links: %+v", got)
+	}
+
+	// The control Organization wrote nothing and has nothing of its own anywhere.
+	w.countRows(map[string]int{"work_items": 6, "work_comments": 2, "work_decisions": 2})
+}
+
+// countRows checks how many rows each work table holds in all (looked at as the owner, with no Organization set), and that
+// the control Organization holds none of them.
+func (w *wallWork) countRows(wantItems map[string]int) {
+	w.t.Helper()
+	for table, want := range wantItems {
+		var n int
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&n); err != nil {
+			w.t.Fatal(err)
+		}
+		if n != want {
+			w.t.Errorf("%s holds %d rows, want %d", table, n, want)
+		}
+	}
+	for _, table := range workTables {
+		var n int
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE base_id = ?`, string(w.c.ID())).Scan(&n); err != nil {
+			w.t.Fatal(err)
+		}
+		if n != 0 {
+			w.t.Errorf("the control Organization holds %d rows of %s", n, table)
+		}
+	}
+}
+
+var workTables = []string{"work_items", "work_scopes", "work_labels", "work_assignees", "work_watchers", "work_criteria", "work_comments", "work_comment_edits",
+	"work_links", "work_code_links", "work_reactions", "work_time_entries", "work_decisions"}
+
+// The second lock: connected the way the application does (a role that owns nothing and bypasses nothing), a statement that
+// forgot its Organization sees and changes only its own rows, in every one of the tables.
+func TestWorkRowLevelSecurityHoldsForTheApplicationRole(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
+	}
+	w := openWall(t)
+	sa := w.seed(w.a)
+	w.seed(w.b)
+
+	u, err := url.Parse(w.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := u.Query().Get("search_path")
+	var rnd string
+	if err := w.env.DB.QueryRow(`SELECT substr(md5(random()::text), 1, 8)`).Scan(&rnd); err != nil {
+		t.Fatal(err)
+	}
+	role := "lw_wk_" + rnd
+	for _, stmt := range []string{
+		`CREATE ROLE ` + role + ` LOGIN PASSWORD 'wall' NOSUPERUSER NOBYPASSRLS`,
+		`GRANT USAGE ON SCHEMA ` + schema + ` TO ` + role,
+		`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ` + schema + ` TO ` + role,
+		`GRANT USAGE ON ALL SEQUENCES IN SCHEMA ` + schema + ` TO ` + role,
+	} {
+		if _, err := w.env.DB.Exec(stmt); err != nil {
+			t.Skipf("the test database role cannot create roles (%v)", err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = w.env.DB.Exec(`DROP OWNED BY ` + role)
+		_, _ = w.env.DB.Exec(`DROP ROLE IF EXISTS ` + role)
+	})
+	u.User = url.UserPassword(role, "wall")
+	app, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	env := &store.Env{DB: store.SQLConn{DB: app, PG: true}, PG: true}
+	if r, err := env.CheckRole(context.Background()); err != nil || !r.Restricted {
+		t.Fatalf("the application role is not bound by the wall: %+v %v", r, err)
+	}
+	state, err := w.env.RLSState(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range workTables {
+		if !state[table] {
+			t.Errorf("row-level security is not on %s", table)
+		}
+	}
+
+	// The store's own methods, as the restricted role: B asks for A's ids and for its own.
+	err = env.Do(w.b, false, func(q *store.Q) error {
+		wt := env.WorkOf(w.b)
+		if _, _, _, err := wt.ItemPlace(sa.item.ID); err == nil {
+			t.Error("B read the place of A's item")
+		}
+		if _, err := wt.CommentItem(sa.comment.ID); err == nil {
+			t.Error("B read A's comment")
+		}
+		if _, _, _, err := wt.LinkEnds(sa.link.ID); err == nil {
+			t.Error("B read A's link")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Statements with no Organization predicate, inside B's transaction, in every work table: they see B's rows only, change B's
+	// rows only, and a row written under A's name is refused.
+	for _, table := range workTables {
+		var mine, all int
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE base_id = ?`, string(w.b.ID())).Scan(&mine); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&all); err != nil {
+			t.Fatal(err)
+		}
+		if mine == 0 || all <= mine {
+			t.Fatalf("%s: B holds %d of %d rows; the test needs both Organizations to have some", table, mine, all)
+		}
+		err := env.Do(w.b, true, func(q *store.Q) error {
+			var n int
+			if err := q.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&n); err != nil || n != mine {
+				t.Errorf("%s: an unscoped count inside B's transaction is %d (%v), want B's %d", table, n, err, mine)
+			}
+			res, err := q.Exec(`DELETE FROM ` + table)
+			if err != nil {
+				return err
+			}
+			if c, _ := res.RowsAffected(); int(c) != mine {
+				t.Errorf("%s: an unscoped delete inside B's transaction removed %d rows, want only B's %d", table, c, mine)
+			}
+			return errRollback
+		})
+		if err != errRollback {
+			t.Fatalf("%s: %v", table, err)
+		}
+		var still int
+		if err := w.env.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&still); err != nil || still != all {
+			t.Errorf("%s: %d rows after the rolled-back delete, want %d (%v)", table, still, all, err)
+		}
+		if err := env.Do(w.b, true, func(q *store.Q) error {
+			_, err := q.Exec(`UPDATE `+table+` SET base_id = ?`, string(w.a.ID()))
+			return err
+		}); err == nil {
+			t.Errorf("%s: a row moved to another Organization's name was accepted", table)
+		}
+	}
+}
+
+var errRollback = &rollback{}
+
+type rollback struct{}
+
+func (*rollback) Error() string { return "rolled back on purpose" }
