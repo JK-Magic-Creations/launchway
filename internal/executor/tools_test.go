@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
 )
 
 // toolsDir makes a directory with a launchway-db that prints what the check expects, and returns it.
@@ -228,5 +230,71 @@ func TestContainerWithoutToolsMountsAndSetsNothing(t *testing.T) {
 	env, _ := os.ReadFile(envFile)
 	if strings.Contains(string(args), "/launchway/bin") || strings.Contains(string(env), "LAUNCHWAY_TOOLS") || exists(filepath.Join(meta, "bin")) {
 		t.Errorf("a Station without tools placed something:\n%s\n%s", args, env)
+	}
+}
+
+// The tools are on a volume of their own: the step's container mounts it read-only, the workspace helper (which
+// places the files) mounts it read-write, and a service container, which runs a third party's image and starts
+// before the tools are placed, does not mount it at all.
+func TestKubernetesToolsVolumeIsReadOnlyInTheStepAndAbsentFromServices(t *testing.T) {
+	c := newStepCluster(t, KubernetesOptions{})
+	tools, _ := NewTools([]string{"launchway-db"}, toolsDir(t, okTool))
+	if err := c.k.SetTools(tools); err != nil {
+		t.Fatal(err)
+	}
+	ws := checkout(t, map[string]string{"a": "1"})
+	s := stepSpec(t, ws, "run_9", "migrate", "1Gi", "true", ContainerSpec{Name: "db", Image: "docker.io/library/postgres:17", Service: true})
+	if code, text, err := c.run(s); err != nil || code != 0 {
+		t.Fatalf("%d %v\n%s", code, err, text)
+	}
+	if len(c.created) != 1 {
+		t.Fatalf("%d pods", len(c.created))
+	}
+	pod := c.created[0]
+	hasVolume := false
+	for _, v := range pod.Spec.Volumes {
+		if v.Name == toolsVolume && v.EmptyDir != nil {
+			hasVolume = true
+		}
+	}
+	if !hasVolume {
+		t.Fatalf("the pod has no %s volume", toolsVolume)
+	}
+	seen := map[string]bool{}
+	for _, ct := range pod.Spec.Containers {
+		var m *corev1.VolumeMount
+		for i := range ct.VolumeMounts {
+			if ct.VolumeMounts[i].Name == toolsVolume {
+				m = &ct.VolumeMounts[i]
+			}
+		}
+		seen[ct.Name] = m != nil
+		switch ct.Name {
+		case "toolbox":
+			if m == nil || !m.ReadOnly || m.MountPath != ToolsMount {
+				t.Errorf("the step container's mount: %+v", m)
+			}
+		case helperName:
+			if m == nil || m.ReadOnly || m.MountPath != ToolsMount {
+				t.Errorf("the helper's mount: %+v", m)
+			}
+		case "db":
+			if m != nil {
+				t.Errorf("a service container mounts the tools volume: %+v", m)
+			}
+		}
+	}
+	if len(seen) != 3 {
+		t.Errorf("containers seen: %v", seen)
+	}
+	// without tools there is no such volume
+	c2 := newStepCluster(t, KubernetesOptions{})
+	if code, text, err := c2.run(stepSpec(t, ws, "run_10", "plain", "1Gi", "true")); err != nil || code != 0 {
+		t.Fatalf("%d %v\n%s", code, err, text)
+	}
+	for _, v := range c2.created[0].Spec.Volumes {
+		if v.Name == toolsVolume {
+			t.Error("a Station without tools has the volume")
+		}
 	}
 }

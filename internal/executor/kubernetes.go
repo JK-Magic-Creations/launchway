@@ -588,6 +588,9 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 			corev1.Volume{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 			corev1.Volume{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
 	}
+	if k.tools != nil {
+		volumes = append(volumes, toolsVolumeSource())
+	}
 	userEntry := k.o.userEntry()
 	var inits []corev1.Container
 	if userEntry {
@@ -597,6 +600,9 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 	images := map[string]string{}
 	cs := []corev1.Container{{Name: helperName, Image: k.o.HelperImage, Command: keepAlive, WorkingDir: "/workspace",
 		VolumeMounts: mounts, Resources: k.resources(ContainerSpec{})}}
+	if k.tools != nil {
+		cs[0].VolumeMounts = append(append([]corev1.VolumeMount{}, mounts...), toolsMount(false))
+	}
 	for _, sp := range specs {
 		images[sp.Name] = sp.Image
 		c := corev1.Container{Name: sp.Name, Image: sp.Image, WorkingDir: "/workspace", VolumeMounts: mounts,
@@ -620,6 +626,9 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 		} else {
 			c.Command = keepAlive
 			containers[sp.Name] = sp.Name
+			if k.tools != nil {
+				c.VolumeMounts = append(append([]corev1.VolumeMount{}, c.VolumeMounts...), toolsMount(true))
+			}
 		}
 		cs = append(cs, c)
 	}
@@ -647,7 +656,7 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 					cs[i].Env = append(cs[i].Env, e)
 				}
 			}
-			if userEntry && len(cs[i].VolumeMounts) > len(mounts) {
+			if userEntry && containers[cs[i].Name] != "" {
 				for _, e := range userEnv {
 					if !hasEnv(cs[i].Env, e.Name) {
 						cs[i].Env = append(cs[i].Env, e)

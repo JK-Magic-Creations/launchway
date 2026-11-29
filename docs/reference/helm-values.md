@@ -365,7 +365,7 @@ Kubernetes API.
 | `runner.join.existingSecretKey` | string | `token` | The key of that Secret |
 | `runner.labels` | list or null | unset | Labels the runners have, for pipelines that ask for them (`runner: { labels }`). Written only when set |
 | `runner.accept` | map or null | unset | The runners' own limits on the work they take, as [`accept`](runner-config.md#what-the-runner-accepts), checked on the runner before anything runs. Written only when set |
-| `runner.tools` | list or null | unset | Tools the Station places in each step's container, at `/launchway/bin` (read-only), with `LAUNCHWAY_TOOLS` set: `launchway-db`. Needs `runner.kubernetes.pod: per-step`, the default. Written only when set; see [Tools](runner-config.md#tools) |
+| `runner.tools` | list or null | unset | Tools the Station places in each step's container, at `/launchway/bin` (mode 0555; on Kubernetes a volume of its own, read-only in the step's container and absent from service containers), with `LAUNCHWAY_TOOLS` set: `launchway-db`. Needs `runner.kubernetes.pod: per-step`, the default. Written only when set; see [Tools](runner-config.md#tools) |
 | `runner.ai` | boolean or null | unset (`false`) | Let runners take `ai` steps, calling the models in `ai.models`. A model's key is read from `runner.secretStores`. Needs `ai.models` |
 | `runner.kubernetes.namespace` | string | the release namespace | Where step pods run. Runners are granted access to pods there only. It must exist unless `createNamespace` is true |
 | `runner.kubernetes.createNamespace` | boolean | `false` | Create the step namespace with the chart (deleted on uninstall, with any step pods in it) |

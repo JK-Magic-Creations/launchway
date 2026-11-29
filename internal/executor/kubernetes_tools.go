@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"errors"
+	corev1 "k8s.io/api/core/v1"
 	"sort"
 	"strings"
 )
@@ -33,4 +34,17 @@ func (k *Kubernetes) placeTools(ctx context.Context, pod string) error {
 	}
 	sort.Strings(chmod)
 	return k.uploadMode(ctx, pod, ToolsMount, files, toolMode, "chmod 0555 "+strings.Join(chmod, " "))
+}
+
+// The tools have a volume of their own, over /launchway/bin: the workspace helper writes it, the step's
+// container only reads it, and a service container (a third party's image, running before the tools are
+// placed) does not have it.
+const toolsVolume = "tools"
+
+func toolsVolumeSource() corev1.Volume {
+	return corev1.Volume{Name: toolsVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory}}}
+}
+
+func toolsMount(readOnly bool) corev1.VolumeMount {
+	return corev1.VolumeMount{Name: toolsVolume, MountPath: ToolsMount, ReadOnly: readOnly}
 }

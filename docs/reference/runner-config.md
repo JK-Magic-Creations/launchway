@@ -359,13 +359,13 @@ as `10m`; the pod then holds quota for that long, and `max_pod_age` is still the
 ## Tools {#tools}
 
 `tools: [launchway-db]` makes the Station place the helper in the container of every step it runs, at
-`/launchway/bin/launchway-db`, mode `0555`, and set `LAUNCHWAY_TOOLS=/launchway/bin` for the step. A
+`/launchway/bin/launchway-db`, mode `0555` (and read-only: see the table), and set `LAUNCHWAY_TOOLS=/launchway/bin` for the step. A
 step cannot set `LAUNCHWAY_TOOLS` itself; the Station's value is applied after the step's. The files come
 from `/usr/libexec/launchway` in the Launchway image, so the Station must run from it.
 
 | Executor | How the tool gets there |
 |---|---|
-| `kubernetes` | One upload for each step pod, through the same path as the step's script, into the pod's in-memory `/launchway` volume. Needs `kubernetes.pod: per-step`, the default; `per-run` is refused |
+| `kubernetes` | One upload for each step pod, through the same path as the step's script, onto a volume of its own (in memory), mounted at `/launchway/bin` read-write in the Station's workspace helper container, **read-only** in the step's container, and not at all in service containers. Needs `kubernetes.pod: per-step`, the default; `per-run` is refused. The file belongs to the pod's step user, so the mount, not the file mode, keeps the step from replacing it |
 | `podman`, `docker` | Written to the step's own directory on the Station's machine and mounted read-only at `/launchway/bin`, so the step cannot change it, whatever user it runs as |
 | `host` | Refused when the Station starts: there is no container to put it in |
 
