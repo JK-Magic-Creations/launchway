@@ -45,6 +45,7 @@ func newFake(t *testing.T, project string) *fake {
 	f.r = &Runner{
 		Command: script, Dir: proj, URL: secretURL, Unset: []string{"DB_URL"},
 		Env:            append(os.Environ(), "FAKE_DIR="+f.dir),
+		PassEnv:        []string{"FAKE_DIR"},
 		CommandTimeout: 20 * time.Second, Grace: 500 * time.Millisecond,
 	}
 	f.recorded("heads.out", "linear-heads.stdout")
@@ -527,6 +528,36 @@ func TestRunScrubsWhatTheChildPrints(t *testing.T) {
 	for _, lt := range out.LineTimes {
 		if strings.Contains(lt.Line, secretPW) {
 			t.Errorf("secret in a timed line: %q", lt.Line)
+		}
+	}
+}
+
+func TestChildEnvironmentIsAnAllowlist(t *testing.T) {
+	f := newFake(t, "linear")
+	t.Setenv("SENTINEL_STORE_SECRET", "sentinel-value")
+	t.Setenv("LAUNCHWAY_TOKEN", "lw-token")
+	t.Setenv("LAUNCHWAY_BRANCH", "main")
+	t.Setenv("ANOTHER_STORE_KEY", "other")
+	t.Setenv("PYTHONPATH", "/opt/app")
+	t.Setenv("LC_ALL", "C.UTF-8")
+	t.Setenv("PGSSLMODE", "require")
+	t.Setenv("PGPASSWORD", "pgpw-sentinel")
+	t.Setenv("LISTED_BY_CALLER", "yes")
+	f.r.Env = os.Environ()
+	f.r.Env = append(f.r.Env, "FAKE_DIR="+f.dir)
+	f.r.PassEnv = []string{"FAKE_DIR", "LISTED_BY_CALLER", "LAUNCHWAY_BRANCH", "DB_URL"}
+	if _, err := f.r.Run(context.Background(), "heads"); err != nil {
+		t.Fatal(err)
+	}
+	env := f.env("heads", 1)
+	for _, bad := range []string{"SENTINEL_STORE_SECRET", "LAUNCHWAY_TOKEN", "ANOTHER_STORE_KEY", "PGPASSWORD", "pgpw-sentinel", "DB_URL=", "LAUNCHWAY_BRANCH"} {
+		if strings.Contains(env, bad) {
+			t.Errorf("%q reached the child:\n%s", bad, env)
+		}
+	}
+	for _, want := range []string{"PATH=", "PYTHONPATH=/opt/app", "LC_ALL=C.UTF-8", "PGSSLMODE=require", "LISTED_BY_CALLER=yes", "DATABASE_URL=" + secretURL} {
+		if !strings.Contains(env, want) {
+			t.Errorf("%q missing:\n%s", want, env)
 		}
 	}
 }

@@ -34,7 +34,12 @@ type Runner struct {
 	Config  string   // alembic.ini, passed as -c; the child's own default when empty
 	URL     string   // the database address
 	URLVar  string   // the variable the child reads it from; DATABASE_URL when empty
-	Env     []string // the child's environment, "NAME=value"; the parent's when nil
+	Env     []string // where the child's environment is taken from, "NAME=value"; the parent's when nil
+	// PassEnv lists the variables, besides the built-in allowlist (see
+	// DefaultPassEnv), that the child may inherit. Nothing else is passed: the
+	// helper's environment holds credentials of other things (the store's
+	// values, LAUNCHWAY_* settings) that migration code must not see.
+	PassEnv []string
 	// Unset names variables removed from the child's environment, for example
 	// the variable the address was read from, so a second copy of the secret
 	// does not travel into the migration code.
@@ -153,8 +158,17 @@ func orDuration(v, d time.Duration) time.Duration {
 	return v
 }
 
-// childEnv is the child's environment: the parent's (or Env), without the
-// Unset variables and without a stale URLVar, plus the address.
+// DefaultPassEnv names the variables every child inherits, and the prefixes
+// of names (LC_ locale settings) it inherits. They are settings, not secrets.
+var DefaultPassEnv = []string{
+	"PATH", "HOME", "LANG", "TZ", "TMPDIR", "VIRTUAL_ENV", "PYTHONPATH",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "PGSSLMODE", "PGSSLROOTCERT", "PGAPPNAME",
+}
+
+// childEnv is the child's environment, built from nothing: the names in
+// DefaultPassEnv, LC_*, and PassEnv, with their values from Env (or the
+// parent's environment), and then the address. Never passed, even when listed:
+// LAUNCHWAY_*, the URL variable and the Unset names.
 func (r *Runner) childEnv() []string {
 	base := r.Env
 	if base == nil {
@@ -164,14 +178,24 @@ func (r *Runner) childEnv() []string {
 	if name == "" {
 		name = DefaultURLVar
 	}
-	drop := map[string]bool{name: true}
+	never := map[string]bool{name: true}
 	for _, u := range r.Unset {
-		drop[u] = true
+		never[u] = true
 	}
-	env := make([]string, 0, len(base)+1)
+	allow := map[string]bool{}
+	for _, n := range DefaultPassEnv {
+		allow[n] = true
+	}
+	for _, n := range r.PassEnv {
+		allow[n] = true
+	}
+	env := make([]string, 0, 16)
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
-		if !drop[k] {
+		if never[k] || strings.HasPrefix(k, "LAUNCHWAY_") {
+			continue
+		}
+		if allow[k] || strings.HasPrefix(k, "LC_") {
 			env = append(env, kv)
 		}
 	}
