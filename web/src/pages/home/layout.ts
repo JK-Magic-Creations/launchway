@@ -2,7 +2,10 @@
 // add). Plain functions, tested without a browser. The server checks every layout again before it keeps it.
 
 import type { Me } from "../../api";
-import type { DashboardItem, DashboardLayout, WidgetDef, WidgetSize } from "../../api/dashboard";
+import type { DashboardItem, DashboardLayout, WidgetSize } from "../../api/dashboard";
+
+/** What a layout needs to know of a widget to add it: the registry's definition, or a custom one. */
+export interface Addable { id: string; sizes: WidgetSize[]; multiple?: boolean; controls?: { viewing?: boolean } }
 
 export const ROLES = ["developer", "team-lead", "approver", "administrator"] as const;
 export type RoleId = (typeof ROLES)[number];
@@ -50,15 +53,15 @@ export function remove(l: DashboardLayout, id: string): DashboardLayout {
 }
 
 /** A widget added at the end, in its first size and, where it has a scope switch, the first scope it supports. */
-export function add(l: DashboardLayout, d: WidgetDef, max: number): DashboardLayout {
+export function add(l: DashboardLayout, d: Addable, max: number): DashboardLayout {
   if ((l.widgets.some((w) => w.id === d.id) && !d.multiple) || l.widgets.length >= max) return l;
   let id = d.id;
   for (let n = 2; l.widgets.some((w) => w.id === id); n++) id = `${d.id}-${n}`;
-  return { widgets: [...l.widgets, { id, size: d.sizes[d.sizes.length > 1 ? 1 : 0], ...((d.scopes ?? []).length ? { scope: d.scopes[0] } : {}) }] };
+  return { widgets: [...l.widgets, { id, size: d.sizes[0], ...(d.controls?.viewing ? { scope: "mine" as const } : {}) }] };
 }
 
 /** The widgets of the catalog that are not on the layout yet. */
-export function notOnLayout(l: DashboardLayout, catalog: WidgetDef[]): WidgetDef[] {
+export function notOnLayout<T extends Addable>(l: DashboardLayout, catalog: T[]): T[] {
   const on = new Set(l.widgets.map((w) => w.id));
   return catalog.filter((d) => d.multiple || !on.has(d.id));
 }
@@ -67,6 +70,3 @@ export function notOnLayout(l: DashboardLayout, catalog: WidgetDef[]): WidgetDef
 export function setSettings(l: DashboardLayout, id: string, settings: Record<string, unknown>): DashboardLayout {
   return { widgets: l.widgets.map((w) => (w.id === id ? { ...w, settings } : w)) };
 }
-
-/** The columns a widget takes on a grid of four. */
-export const SPAN: Record<WidgetSize, number> = { s: 1, m: 2, l: 4 };

@@ -13,7 +13,7 @@ const dashboardUsage = `usage: launchway dashboard <command>
 
   show     [--role R] [--scope L --id X]
                                       your Home widgets, and the default of your role; with --scope project|application|environment|repository|pipeline and --id, the layout at that level (set, reset and widgets take the same flags)
-  widgets                             the catalog: each widget's sizes, scopes and data source
+  widgets                             the catalog: each widget's question, sizes, scopes and levels
   set      FILE [--role R]            replace your arrangement with a JSON document: {"widgets":[{"id":"needs","size":"m","scope":"mine"}]}
   reset    [--role R]                 go back to your role's default
   role     show|set|reset R [FILE]    the default of a role (developer, team-lead, approver, administrator); an administrator changes it

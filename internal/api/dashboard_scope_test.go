@@ -27,7 +27,7 @@ func TestLayoutsAreKeptForEachLevel(t *testing.T) {
 	// A level's own default, and nothing for what a person cannot see.
 	var a dashAnswer
 	vic.do("GET", base+"/api/v1/me/dashboard?scope=project&id=pay-api", "").json(t, &a)
-	if a.Customized || widgetIDs(a.Layout) != "metrics,changes,running,failed,launches" {
+	if a.Customized || widgetIDs(a.Layout) != "metrics,needs,running,launches" {
 		t.Errorf("project default: %+v", a)
 	}
 	if r := nobody.do("GET", base+"/api/v1/me/dashboard?scope=project&id=pay-api", ""); r.status != 404 {
@@ -61,14 +61,14 @@ func TestLayoutsAreKeptForEachLevel(t *testing.T) {
 	}
 
 	// Each role has a default for each level, set by an administrator.
-	if r := vic.do("PUT", base+"/api/v1/dashboards/roles/developer?scope=project", `{"widgets":[{"id":"failed","size":"m"}]}`); r.status != 403 {
+	if r := vic.do("PUT", base+"/api/v1/dashboards/roles/developer?scope=project", `{"widgets":[{"id":"finished","size":"m"}]}`); r.status != 403 {
 		t.Errorf("a non-administrator: %d", r.status)
 	}
-	if r := ada.do("PUT", base+"/api/v1/dashboards/roles/developer?scope=project", `{"widgets":[{"id":"failed","size":"m"}]}`); r.status != 200 {
+	if r := ada.do("PUT", base+"/api/v1/dashboards/roles/developer?scope=project", `{"widgets":[{"id":"finished","size":"m"}]}`); r.status != 200 {
 		t.Fatalf("a role's default at a level: %d %s", r.status, r.body)
 	}
 	vic.do("GET", base+"/api/v1/me/dashboard?scope=project&id=pay-api&role=developer", "").json(t, &a)
-	if widgetIDs(a.Layout) != "failed" || a.Customized {
+	if widgetIDs(a.Layout) != "finished" || a.Customized {
 		t.Errorf("the role's default at the level: %+v", a)
 	}
 }

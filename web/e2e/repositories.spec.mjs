@@ -25,7 +25,11 @@ async function open(path, { width = 1440, height = 900 } = {}) {
   await page.waitForSelector("main");
   return { page, ctx };
 }
-const names = (page) => page.$$eval('[role="table"][aria-label="Repositories"] .rl-name a', (a) => a.map((x) => x.textContent));
+const names = (page) => page.$$eval('[role="table"][aria-label="Repositories"] .lk-text > a:first-child', (a) => a.map((x) => x.textContent));
+// The views are links in a labelled nav; a name then its count reads "All, 4": the names only.
+const VIEWS = 'nav[aria-label^="Which"]';
+const tabNames = (page) => page.$$eval(`${VIEWS} a`, (t) => t.map((x) => x.firstChild.textContent));
+const view = (page, name) => page.locator(`${VIEWS} a`).filter({ hasText: new RegExp(`^${name}`) });
 
 describe("the Repositories list from the sidebar", () => {
   it("lists every repository with its Project and status, with the tabs of this way in", async () => {
@@ -35,28 +39,58 @@ describe("the Repositories list from the sidebar", () => {
     await page.waitForSelector('[role="table"][aria-label="Repositories"]');
     const got = await names(page);
     for (const n of ["shop-api", "shop-web", "shop-docs", HOSTED]) assert.ok(got.includes(n), `${n} is listed: ${got}`);
-    assert.deepEqual(await page.$$eval('[role="tab"]', (t) => t.map((x) => x.textContent)), ["All", "Mine", "Starred", "Last visited", "Unassigned"]);
-    assert.ok(await page.locator('.rl-row:has-text("shop-api") .rl-tag.home:has-text("shop")').count(), "shop-api is in the Project shop");
-    assert.ok(await page.locator('.rl-row:has-text("shop-api") .vchip').first().textContent(), "a status in words");
-    for (const b of ["Connect a Git host", "Import", "New repository"]) assert.ok(await page.getByText(b, { exact: true }).count(), `${b} is offered`);
+    assert.deepEqual(await tabNames(page), ["All", "Mine", "Starred", "Last visited", "Unassigned"]);
+    assert.ok(await page.locator('.lk-row:has-text("shop-api") .rl-tag.home:has-text("shop")').count(), "shop-api is in the Project shop");
+    assert.ok(await page.locator('.lk-row:has-text("shop-api") .vchip').first().textContent(), "a status in words");
+    assert.ok(await page.getByRole("button", { name: "New repository", exact: true }).count(), "the one primary action is offered");
+    await page.getByRole("button", { name: "More actions" }).click();
+    for (const b of ["Import", "Connect a Git host"]) assert.ok(await page.getByRole("menuitem", { name: b, exact: true }).count(), `${b} is in the More menu`);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("menuitem").count(), 0, "Escape closes the menu");
+    for (const h of ["Last Flight", "Pull requests", "Status"]) assert.ok(await page.getByRole("columnheader", { name: h }).count(), `${h} is a column`);
+    assert.ok(await page.locator(".lk-row:has-text(\"shop-api\")").getByRole("button", { name: "More for shop-api" }).count(), "the row has its more menu");
+    assert.match(await page.locator(".lk-showing").textContent(), /^Showing 1 to \d+ of \d+ repositories$/);
     await ctx.close();
   });
   it("filters by tab and sorts the failing ones first, and keeps the choices in the address", async () => {
     const { page, ctx } = await open("/repositories");
     await page.waitForSelector('[role="table"]');
-    await page.getByRole("tab", { name: "Unassigned" }).click();
+    await view(page, "Unassigned").click();
     await page.waitForFunction(() => location.search.includes("tab=unassigned"));
     const un = await names(page);
     assert.ok(!un.includes("shop-api"), "a repository in a Project is not unassigned");
     assert.ok(un.includes("shop-web"));
-    await page.getByRole("tab", { name: "All" }).click();
+    await view(page, "All").click();
     await page.selectOption('select[aria-label="Sort"]', "failing");
     await page.waitForFunction(() => location.search.includes("sort=failing"));
-    await page.waitForFunction(() => document.querySelector('.rl-row .rl-name a')?.textContent === "shop-api");
+    await page.waitForFunction(() => document.querySelector('.lk-row .lk-text a')?.textContent === "shop-api");
     await page.fill('input[aria-label="Filter repositories"]', "docs");
-    await page.waitForFunction(() => document.querySelectorAll(".rl-row").length === 1);
+    await page.waitForFunction(() => document.querySelectorAll(".lk-row").length === 1);
     await page.reload(); await page.waitForSelector('[role="table"]');
     assert.equal(await page.inputValue('input[aria-label="Filter repositories"]'), "docs", "the filter is in the address");
+    await ctx.close();
+  });
+  it("keeps the view in the address, pages with numbers and works on a phone", async () => {
+    const { page, ctx } = await open("/repositories?sort=name&host=Hosted%20here&page=1", { width: 390, height: 800 });
+    await page.waitForSelector('[role="table"]');
+    assert.equal(await page.inputValue('select[aria-label="Sort"]'), "name", "the sort comes from the address");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 390 px");
+    assert.ok(await page.evaluate(() => document.querySelector(".lk-head").getBoundingClientRect().width <= 1), "the header row is visually hidden but still there for screen readers");
+    assert.ok(await page.evaluate(() => document.querySelector(".lk-head th")?.textContent), "the column names stay in the table");
+    await page.keyboard.press("/");
+    assert.notEqual(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Filter repositories", "/ is the do bar's, not the list's");
+    await ctx.close();
+  });
+  it("keeps the do bar's / working on the list, and a search waits for a pause before it changes the address", async () => {
+    const { page, ctx } = await open("/repositories");
+    await page.waitForSelector('[role="table"]');
+    await page.keyboard.press("/");
+    await page.waitForFunction(() => !!document.querySelector('[role="dialog"], .dobar input, [data-layer="do"]') || document.activeElement?.tagName === "INPUT");
+    assert.notEqual(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Filter repositories");
+    await page.keyboard.press("Escape");
+    await page.locator('input[aria-label="Filter repositories"]').pressSequentially("shop-d", { delay: 20 });
+    assert.ok(!(await page.evaluate(() => location.search)).includes("q="), "not yet in the address while typing");
+    await page.waitForFunction(() => location.search.includes("q=shop-d"));
     await ctx.close();
   });
   it("opens a repository from its row", async () => {
@@ -69,15 +103,17 @@ describe("the Repositories list from the sidebar", () => {
 });
 
 describe("the Repositories list from a Project", () => {
-  it("has the trail, only that Project's repositories and the tabs of this way in", async () => {
+  it("has the shell trail, only that Project's repositories and the tabs of this way in", async () => {
     const { page, ctx } = await open("/units/shop/repositories");
     await page.waitForSelector('[role="table"][aria-label="Repositories"]');
     assert.deepEqual(await names(page), ["shop-api"]);
-    assert.match(await page.locator('nav[aria-label="Trail"]').first().textContent(), /shop.*Repositories/);
-    assert.deepEqual(await page.$$eval('[role="tab"]', (t) => t.map((x) => x.textContent)), ["All", "Failing"]);
-    assert.ok(await page.getByText("In this project", { exact: true }).count());
-    assert.ok(await page.getByRole("link", { name: "Assign repositories" }).count());
-    await page.getByRole("tab", { name: "Failing" }).click();
+    assert.match(await page.locator('nav[aria-label="You are here"]').textContent(), /Projects\s*shop\s*Repositories/, "the shell's trail names the Project");
+    assert.equal(await page.locator('nav[aria-label="Trail"]').count(), 0, "one trail, not two");
+    assert.ok(!/\bCode\b/.test(await page.locator('nav[aria-label="You are here"]').textContent()), "no retired section name in the trail");
+    assert.deepEqual(await tabNames(page), ["All", "Failing"]);
+    assert.ok(await page.getByText("In this Project", { exact: true }).count());
+    assert.ok(await page.getByRole("link", { name: "Add a repository" }).count());
+    await view(page, "Failing").click();
     await page.waitForFunction(() => location.search.includes("tab=failing"));
     assert.deepEqual(await names(page), ["shop-api"], "shop-api failed in the demo");
     await ctx.close();
@@ -131,6 +167,7 @@ describe("one repository", () => {
     const { page, ctx } = await open(`/repositories/${HOSTED}/settings`);
     const nav = page.locator('nav[aria-label="Settings sections"]');
     await nav.waitFor();
+    await nav.getByRole("link", { name: "Branch rules", exact: true }).waitFor(); // the sections that need a permission arrive after the first draw
     const labels = await nav.locator("a").allTextContents();
     for (const l of ["General", "Branch rules", "Pull requests and merging", "Code owners and reviewers", "Pipelines and triggers", "Environments allowed", "Secrets and variables", "Webhooks", "Deploy keys and access tokens", "Security scanning", "Mirroring", "Danger zone"])
       assert.ok(labels.includes(l), `${l} is a section: ${labels}`);

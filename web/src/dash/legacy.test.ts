@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Approval, Me } from "../../api";
-import { evidenceOf, tapsFor } from "./oneTap";
+import type { Approval, Me } from "../api";
+import { evidenceOf, tapsFor } from "./legacy";
 
 const me = { user: "ann", groups: ["devs"], roles: { web: "operator" }, admin: false } as unknown as Me;
 const ap = (o: Partial<Approval> = {}): Approval => ({ run_id: "r1", project: "web", run_number: 4, step_id: "ok", message: "", started_by: "bob", commit_subject: "", short_sha: "", branch: "main", waiting_since: 1, deadline: 0, ...o });

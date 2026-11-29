@@ -352,7 +352,7 @@ func customDef(w *CustomWidget) WidgetDef {
 	if sum == "" {
 		sum = "A custom widget."
 	}
-	return WidgetDef{ID: w.ID, Title: w.Title, Summary: sum, View: w.View, Sizes: w.Sizes, Scopes: []string{}, Source: "GET /api/v1/dashboard/custom-widgets/" + w.ID + "/data",
+	return WidgetDef{ID: w.ID, Title: w.Title, Summary: sum, View: w.View, Sizes: w.Sizes, Scopes: []string{},
 		Settings: map[string]any{"type": "object", "properties": map[string]any{}}, Custom: w}
 }
 

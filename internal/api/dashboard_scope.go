@@ -64,11 +64,11 @@ func supportsLevel(d *WidgetDef, level string) bool {
 // defaultAtLevel is the built-in layout of a level: the widgets that say most about one thing.
 func defaultAtLevel(level string) DashboardLayout {
 	ids := map[string][]string{
-		"project":     {"metrics", "changes", "running", "failed", "launches"},
-		"application": {"metrics", "launches", "changes"},
+		"project":     {"metrics", "needs", "running", "launches"},
+		"application": {"metrics", "launches"},
 		"environment": {"metrics", "launches"},
-		"repository":  {"changes", "running", "failed", "activity"},
-		"pipeline":    {"changes", "running", "failed", "activity"},
+		"repository":  {"running", "finished"},
+		"pipeline":    {"running", "finished"},
 	}[level]
 	l := DashboardLayout{Widgets: []DashboardItem{}}
 	for _, id := range ids {
@@ -77,7 +77,7 @@ func defaultAtLevel(level string) DashboardLayout {
 			continue
 		}
 		it := DashboardItem{ID: id, Size: "m"}
-		if id == "metrics" || id == "changes" {
+		if id == "metrics" {
 			it.Size = "l"
 		}
 		if len(d.Scopes) > 0 {

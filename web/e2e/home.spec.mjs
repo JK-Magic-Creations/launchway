@@ -121,7 +121,11 @@ describe("Home", () => {
       // Widgets that have nothing to show for this person are left out until they are being arranged.
       const got = await ids(page);
       assert.deepEqual(got, want.filter((id) => got.includes(id)), "the order of the default");
-      assert.ok(got.length >= want.length - 3, `most of the default is drawn: ${got} of ${want}`);
+      // Drift guard: a widget the server's default names that the page cannot draw would be missing here. Only the two that hide
+      // themselves for a person (Finish setting up once setup is done or for a non-administrator, Queue and Runners without Runners) may be.
+      const hides = ["setup", "queue"];
+      assert.deepEqual(want.filter((id) => !hides.includes(id) && !got.includes(id)), [], `every widget of the default is drawn: ${got} of ${want}`);
+      assert.equal(await page.locator("main").getByText(/This widget is not in this version/).count(), 0);
       const first = want[0];
       assert.equal(got[0], first);
       await ctx.close();

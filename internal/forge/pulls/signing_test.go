@@ -2,6 +2,7 @@ package pulls
 
 import (
 	"context"
+	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -12,10 +13,10 @@ import (
 type testSealer struct{}
 
 func (testSealer) Seal(_ context.Context, _ string, plain []byte) (string, error) {
-	return "sealed:" + string(plain), nil
+	return "sealed:" + base64.RawURLEncoding.EncodeToString(plain), nil // text, as the keyring's values are (PostgreSQL refuses raw bytes in TEXT)
 }
 func (testSealer) Open(_ context.Context, _, stored string) ([]byte, error) {
-	return []byte(strings.TrimPrefix(stored, "sealed:")), nil
+	return base64.RawURLEncoding.DecodeString(strings.TrimPrefix(stored, "sealed:"))
 }
 
 func (w *world) signingOn(rule Rule) *signing.Service {

@@ -4,25 +4,25 @@ Home answers one question: what should I look at? It is a grid of **widgets**, a
 
 ## The widgets
 
-Each widget is one shared definition: a title, the sizes it takes, whether it has a scope switch, and the call it reads. The server serves the list (`GET /api/v1/dashboard/widgets`, the CLI `launchway dashboard widgets`, the MCP tool `dashboard`), so the page, a script and an agent read the same catalog.
+Each widget is one small file in the web source: a title, the one question it answers, the sizes it takes, the levels it is for, whether it has a scope switch, and how it reads and draws its rows. The page draws every widget from those files alone. The server's catalog is written from them (`internal/api/widgets.json`, kept equal by a test on each side) and served by `GET /api/v1/dashboard/widgets`, the CLI `launchway dashboard widgets` and the MCP tool `dashboard`, so the page, a script and an agent read the same catalog.
 
 | Widget | What it shows |
 | --- | --- |
-| **Needs you** | What waits on a decision or has failed, one action each (the rule below). |
-| **Clearances waiting on me** | How many Clearances wait on you, the oldest, and the first ones with the evidence and two buttons: **Clear** and **Hold** (see [One tap](#one-tap)). |
-| **Flights in the air** | Flights running or waiting for a Runner, with their progress and **Cancel**. |
-| **Failed Flights** | Failures that nothing newer is retrying, each with **Re-run failed steps**. |
-| **Latest Launches** | The latest Launches with their environment and version, and **Roll back** where the server offers one. Not in any role's default: add it from the catalog. |
-| **Changes on their way** | Always the three most relevant: those that wait on you, then the failed ones, then the furthest along. The header says "3 of N", and **View all** opens the Flights list. |
+| **Needs you** | What has failed or is stuck, one action each: **Re-run failed steps** on a failed Flight you may operate, otherwise **See why**. Clearances are not repeated here: they are in **Clearances waiting**. |
+| **Clearances waiting** | The Clearances that wait for a decision, each with the evidence and **Clear** as its one button; **Hold** is in the row's menu (see [One tap](#one-tap)). |
+| **Flights in the air** | Flights running or waiting for a Runner, with their progress and **Cancel** in the row's menu. |
+| **Latest Launches** | The latest Launches with their environment and version, and **Roll back** in the row's menu where the server offers one. Not in any role's default: add it from the catalog. |
 | **Delivery metrics** | The four DORA measures from [Insights](measuring-delivery.md): Launch frequency, lead time for changes, change failure rate and time to restore. Each is a big number with its measure, a rating (Elite, High, Medium or Low by the DORA bands), an arrow against the period before, and a note (the **i** button) on how it is measured. Choose 7, 30 or 90 days. Where there is nothing to measure it says **Not enough data yet**; time to restore says what it needs (change and incident records) when Launches failed but no restore is recorded. On Team lead and Administrator Homes by default, and on a Project's page. |
-| **My Projects** | Your Repositories with their health, by Project. |
+| **My Projects** | Your Projects (folders) with their health: how many Repositories, what needs a look, what runs, the latest result. Repositories in no Project are one line of their own. |
 | **Security findings** | The findings of the latest Flight of each pipeline, by severity. |
 | **Queue and Runners** | Flights waiting, and how many Runners answer. Hidden from people who may not see Runners. |
 | **Open pull requests** | The pull requests that wait on you. |
-| **Recent activity** | Flights that finished lately. |
+| **Finished Flights** | Flights that finished lately and how each ended (succeeded, failed, canceled). |
 | **Finish setting up** | The next setup step, for an administrator, until setup is done. |
 | **My work items** | Your open work items, your work inbox and what agents did for you. Not in any role's default: add it from the catalog. |
-| **Note**, **Pinned**, **One Repository** | What you kept on the earlier Home: a note in Markdown, a link to a filtered list, the status of one Repository. They are not in any default; add as many as you like and choose **Edit** on one to write its text, address or Flight. They were moved into your own Home the first time you opened it. |
+| **Note**, **Pinned** | A note in Markdown, and a link to a filtered list. They are not in any default; add as many as you like and choose **Edit** on one to write its title, text or address. |
+
+There used to be widgets for **Changes on their way** (the same thing as Flights in the air), **Failed Flights** (a filtered copy of Needs you, whose **Re-run failed steps** moved into it) and **One Repository** (use My Projects, or the Repository's own page). They are gone; a saved layout that still names one loses only that widget.
 
 On **Needs you**, **Snooze a day** and **Set aside** are personal: they change nothing for anyone else, an entry returns by itself if something newer replaces it, and **Show set aside** brings it back. Setting an entry aside is written to the Audit log as a personal preference.
 
@@ -36,10 +36,10 @@ The default depends on your role:
 
 | Role | Default widgets | Starts on |
 | --- | --- | --- |
-| Developer | Needs you, Flights in the air, Failed Flights, Clearances waiting on me, Changes on their way, Open pull requests, Recent activity, Finish setting up | Mine |
-| Team lead | Needs you, Delivery metrics, My Projects, Changes on their way, Failed Flights, Security findings, Queue and Runners | My Projects |
-| Approver | Clearances waiting on me, Needs you, Changes on their way, Recent activity | Mine |
-| Administrator | Needs you, Queue and Runners, Security findings, Finish setting up, Delivery metrics, My Projects, Recent activity | Everything I can see |
+| Developer | Needs you, Flights in the air, Clearances waiting, Open pull requests, Finished Flights, Finish setting up | Mine |
+| Team lead | Needs you, Delivery metrics, My Projects, Security findings, Queue and Runners | My Projects |
+| Approver | Clearances waiting, Needs you, Finished Flights | Mine |
+| Administrator | Needs you, Queue and Runners, Security findings, Finish setting up, Delivery metrics, My Projects, Finished Flights | Everything I can see |
 
 Your role is read from what Launchway already knows (never from what happens to be in a queue): an administrator is an Administrator, a person in a group whose name says lead or manager is a Team lead, a person who may not run anything and is in a group whose name says approver is an Approver, and everyone else is a Developer.
 
@@ -53,7 +53,7 @@ Each person may hold six of these connections (tabs) and a server 2,000; one bey
 
 ## One tap
 
-On **Clearances waiting on me** each Clearance shows who started it, when it expires, how many approvals it needs and how many it has, what the Flight's tests and findings say and where the change is. **Clear** and **Hold** answer it in one tap; both are large on a phone. They are the same calls as the Flight's page, so the same rules hold: only the people the Clearance names (or anyone with the operator role if it names none), not the person who started the Flight where the installation does not allow that, not twice, and not after the deadline. A button the server would refuse is off, and the reason is written beside it. A Clearance that needs two approvals records yours and waits for the second.
+On **Clearances waiting** each Clearance shows who started it, when it expires, how many approvals it needs and how many it has, and what the Flight's tests and findings say. **Clear** answers it in one tap and is the row's one button; **Hold** is in the row's menu and asks first. On a protected environment **Clear** asks as well, because a tap on a phone is easy to make by mistake. They are the same calls as the Flight's page, so the same rules hold: only the people the Clearance names (or anyone with the operator role if it names none), not the person who started the Flight where the installation does not allow that, not twice, and not after the deadline. A button the server would refuse is off, and the reason is written under the row. A Clearance that needs two approvals records yours and waits for the second.
 
 ## Actions on cards
 
@@ -72,7 +72,7 @@ A widget is data. Choose **Add widget**, then **Make a widget…**, or use `laun
 - **An Insights measure**: one of the measures of [Insights](measuring-delivery.md) over 1 to 90 days, for everything you may see or one Project.
 - **A step that runs code**: a lookup step of a Repository's pipeline, the same kind of step a form uses to make an option list. It runs on a Runner as a Flight of its own, writes a JSON list of rows (`value`, `label`, `description`), gets no secrets, and is held to the caps of form lookups (a few at once for a Repository, two for a person, one a second). Making the widget and refreshing it need the operator role on the Repository; people who only read see the last list made. No code runs in the browser or in the server.
 
-Shipped widgets are customized, not copied: **Edit** on **Needs you**, **Flights in the air**, **Failed Flights**, **Recent activity** and **Latest Launches** lets you show them as a number and narrow them to one Project or branch.
+Shipped widgets are customized, not copied: **Edit** on **Needs you**, **Flights in the air**, **Finished Flights** and **Latest Launches** lets you show them as a number and narrow them to one Project or branch.
 
 ## The same widgets at every level
 

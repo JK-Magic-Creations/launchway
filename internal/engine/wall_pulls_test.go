@@ -420,3 +420,68 @@ func TestUpgradeFromSchema87KeepsPullRequestsInTheDefaultOrganization(t *testing
 		t.Errorf("a statement of the build of schema 87 against schema 88: %v", err)
 	}
 }
+
+// An older build inserts a queue entry without a seq: before the keys are rebuilt that must keep working beside the new
+// build's entries (no duplicate key, no jumping the queue), and after the rebuild the numbers go on from the highest.
+func TestQueueEntriesOfMixedBuildsAreNumberedOnce(t *testing.T) {
+	e := mustOpenAs(t, testdb.New(t), newClock(), 0, &syncBuffer{})
+	sc, p := e.LiveScope(), e.PullRows()
+	fillPulls(t, e, sc, "AAA")
+	if _, _, err := p.CreatePull(sc, store.PullNew{ID: "pul_2", RepoID: "rep_AAA", Author: "a", Title: "t2", SourceBranch: "b2", TargetBranch: "main", Labels: "[]"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.CreatePull(sc, store.PullNew{ID: "pul_3", RepoID: "rep_AAA", Author: "a", Title: "t3", SourceBranch: "b3", TargetBranch: "main", Labels: "[]"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	// fillPulls queued pul_AAA with the new build; an older build queues pul_2; the new build queues pul_3.
+	if _, err := e.db.Exec(`INSERT INTO pull_queue(pull_id, repo_id, branch) VALUES('pul_2','rep_AAA','main')`); err != nil {
+		t.Fatalf("an older build's insert after the new build's: %v", err)
+	}
+	if err := p.EnqueuePull(sc, "pul_3", "rep_AAA", "main", "merge", "a", 0, "h", "waiting", 5); err != nil {
+		t.Fatalf("the new build's insert after an older build's: %v", err)
+	}
+	if _, err := e.db.Exec(`INSERT INTO pull_queue(pull_id, repo_id, branch) VALUES('pul_x','rep_AAA','other')`); err != nil {
+		t.Fatalf("an older build's insert again: %v", err)
+	}
+	q, _ := p.PullQueue(sc, "rep_AAA", "main")
+	if len(q) != 2 { // pul_2 has no pull request row to join with in this test's older insert only if it was not created; it was
+		t.Logf("queue: %+v", q)
+	}
+	var order []string
+	for _, x := range q {
+		order = append(order, x.PullID)
+	}
+	if strings.Join(order, ",") != "pul_AAA,pul_2,pul_3" {
+		t.Errorf("queue order %v, want entries in the order they were made", order)
+	}
+	if err := e.StoreEnv().ContractPullsKeys(context.Background(), schemaWallPulls); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.EnqueuePull(sc, "pul_AAA", "rep_AAA", "main", "merge", "a", 0, "h", "waiting", 6); err != nil {
+		t.Fatal(err)
+	}
+	q, _ = p.PullQueue(sc, "rep_AAA", "main")
+	if last := q[len(q)-1]; last.PullID != "pul_AAA" || last.Seq <= q[len(q)-2].Seq {
+		t.Errorf("after the rebuild: %+v", q)
+	}
+}
+
+// Pruning a Flight removes the pull requests' links to it in every Organization, each under its own scope.
+func TestPruningAFlightUnlinksItFromEveryOrganizationsPullRequests(t *testing.T) {
+	e := openMulti(t, testdb.New(t), newClock())
+	tb := newTwoBases(t, e)
+	fillPulls(t, e, tb.a, "AAA")
+	fillPulls(t, e, tb.b, "BBB")
+	p := e.PullRows()
+	if err := p.LinkPullRun(tb.b, "pul_BBB", "run_AAA", "h", 1); err != nil { // the same run id, linked in the other Organization
+		t.Fatal(err)
+	}
+	e.unlinkPullRuns("run_AAA")
+	if row, _ := p.PullByID(tb.a, "pul_AAA"); len(row.Runs) != 0 {
+		t.Errorf("A still links the pruned Flight: %v", row.Runs)
+	}
+	row, _ := p.PullByID(tb.b, "pul_BBB")
+	if len(row.Runs) != 1 || row.Runs[0] != "run_BBB" {
+		t.Errorf("B's links after A's Flight was pruned: %v", row.Runs)
+	}
+}

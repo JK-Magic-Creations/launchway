@@ -306,7 +306,7 @@ func (p *Pulls) SetPullQueueRuns(sc Scope, pullID, runs string, now int64) error
 }
 
 // EnqueuePull puts a pull request of the Organization at the end of its branch's queue (replacing an earlier entry of
-// its own). The entries of an Organization are numbered from 1 by this statement alone.
+// its own). The entries of an Organization are numbered here once the keys are rebuilt, and by the database before.
 func (p *Pulls) EnqueuePull(sc Scope, pullID, repoID, branch, method, by string, priority int, head, state string, now int64) error {
 	var err error
 	for try := 0; try < 4; try++ {
@@ -315,6 +315,18 @@ func (p *Pulls) EnqueuePull(sc Scope, pullID, repoID, branch, method, by string,
 				return err
 			}
 			if _, err := q.Exec(`DELETE FROM pull_queue WHERE base_id = ? AND pull_id = ?`, q.Base(), pullID); err != nil {
+				return err
+			}
+			// Until the keys are rebuilt the database numbers the entries itself (an older build inserts without a seq, and a
+			// number taken here would collide with, or jump ahead of, what its identity hands out); after, the keys
+			// begin with base_id, nothing generates seq, and the Organization's entries are numbered here.
+			var v string
+			if err := q.QueryRow(`SELECT value FROM meta WHERE key = 'wall_keys_s3_pulls'`).Scan(&v); err != nil && !isNoRows(err) {
+				return err
+			}
+			if v != "composite" {
+				_, err := q.Exec(`INSERT INTO pull_queue(base_id, pull_id, repo_id, branch, method, queued_by, queued_at, priority, state, head_sha, tested_sha, run_ids, reason, updated_at)
+					VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', ?)`, q.Base(), pullID, repoID, branch, method, by, now, priority, state, head, now)
 				return err
 			}
 			_, err := q.Exec(`INSERT INTO pull_queue(base_id, seq, pull_id, repo_id, branch, method, queued_by, queued_at, priority, state, head_sha, tested_sha, run_ids, reason, updated_at)

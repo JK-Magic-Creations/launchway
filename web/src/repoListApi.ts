@@ -9,6 +9,8 @@ export interface RepoRow {
   name?: string; path?: string; url?: string; host: string; default_branch?: string; visibility?: string; archived?: boolean;
   language?: string; project?: string; project_name?: string; cmdb_id?: string; home_project?: string; projects?: string[]; last?: RepoRowLast; history: string[]; running: number; needs: number;
   open_pulls: number; updated_at: number; mine: boolean; starred: boolean; error?: string;
+  /** What the Git host says it is for, when it says; how many pipelines have run for it; the step that failed first in the last Flight when that failed. */
+  description?: string; pipelines: number; failed_step?: string;
 }
 
 /** The word a row is known by: its Repository name, or its hosted path when no Flight runs for it yet. */
