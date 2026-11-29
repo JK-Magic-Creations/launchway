@@ -6,6 +6,8 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"net/url"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,9 +18,27 @@ import (
 // A counting driver: every statement the engine sends (through database/sql, so every pool and transaction of it), and each
 // BEGIN and each COMMIT or ROLLBACK that reaches the database.
 
-type pollCounts struct{ stmts, begins, ends atomic.Int64 }
+type pollCounts struct {
+	stmts, begins, ends atomic.Int64
+	mu                  sync.Mutex
+	seen                []string
+}
 
-func (c *pollCounts) reset()       { c.stmts.Store(0); c.begins.Store(0); c.ends.Store(0) }
+func (c *pollCounts) note(q string) {
+	c.stmts.Add(1)
+	c.mu.Lock()
+	c.seen = append(c.seen, strings.Join(strings.Fields(q), " "))
+	c.mu.Unlock()
+}
+
+func (c *pollCounts) reset() {
+	c.stmts.Store(0)
+	c.begins.Store(0)
+	c.ends.Store(0)
+	c.mu.Lock()
+	c.seen = nil
+	c.mu.Unlock()
+}
 func (c *pollCounts) trips() int64 { return c.stmts.Load() + c.begins.Load() + c.ends.Load() }
 
 type cDriver struct {
@@ -44,7 +64,7 @@ func (c *cConn) Prepare(q string) (driver.Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &cStmt{s, c.n}, nil
+	return &cStmt{s, c.n, q}, nil
 }
 func (c *cConn) Begin() (driver.Tx, error) {
 	return c.BeginTx(context.Background(), driver.TxOptions{})
@@ -68,7 +88,7 @@ func (c *cConn) ExecContext(ctx context.Context, q string, a []driver.NamedValue
 	if !ok {
 		return nil, driver.ErrSkip
 	}
-	c.n.stmts.Add(1)
+	c.n.note(q)
 	return e.ExecContext(ctx, q, a)
 }
 func (c *cConn) QueryContext(ctx context.Context, q string, a []driver.NamedValue) (driver.Rows, error) {
@@ -76,7 +96,7 @@ func (c *cConn) QueryContext(ctx context.Context, q string, a []driver.NamedValu
 	if !ok {
 		return nil, driver.ErrSkip
 	}
-	c.n.stmts.Add(1)
+	c.n.note(q)
 	return e.QueryContext(ctx, q, a)
 }
 func (c *cConn) Ping(ctx context.Context) error {
@@ -89,6 +109,7 @@ func (c *cConn) Ping(ctx context.Context) error {
 type cStmt struct {
 	driver.Stmt
 	n *pollCounts
+	q string
 }
 
 func (s *cStmt) Exec(a []driver.Value) (driver.Result, error) {
@@ -154,6 +175,13 @@ func TestWhatAPollCostsTheDatabase(t *testing.T) {
 		n.reset()
 		f()
 		t.Logf("%-52s %2d statements %2d round trips  (PostgreSQL=%v)", what, n.stmts.Load(), n.trips(), e.db.pg)
+		if n.stmts.Load() <= 6 {
+			n.mu.Lock()
+			for _, q := range n.seen {
+				t.Logf("      %.150s", q)
+			}
+			n.mu.Unlock()
+		}
 	}
 	shared := RunnerInfo{ID: "rnr-shared", Name: "shared", Pool: DefaultPool}
 	// A shared-token runner, idle.
