@@ -240,3 +240,20 @@ func (w *WorkTx) ItemRankShift(kind, scopeID, except string, from, gap int64) er
 		return err
 	})
 }
+
+// AnalyzeItems refreshes the planner's statistics of the tables an import fills (PostgreSQL only; SQLite keeps its own).
+// A table loaded in bulk has none until autovacuum gets to it, and until then a filtered list may take minutes. A role that
+// does not own the tables is skipped by the database with a warning, so this is best effort and its error is the caller's to log.
+func (w *WorkTx) AnalyzeItems() error {
+	return w.run(true, func(q *Q) error {
+		if !q.pg {
+			return nil
+		}
+		for _, t := range []string{"work_items", "work_labels", "work_assignees", "work_comments", "work_links"} {
+			if _, err := q.Exec(`ANALYZE ` + t); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

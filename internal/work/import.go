@@ -42,6 +42,20 @@ type ImportReport struct {
 	Warnings  []string `json:"warnings,omitempty"`
 }
 
+// bulkImport is how many created items make an import large enough to need the planner's statistics refreshed at once.
+const bulkImport = 1000
+
+// analyzeAfterBulk refreshes the statistics of the work tables after a large import: until autovacuum gets to them a
+// filtered list over the new rows may take minutes (the plan joins two index scans row by row). It is best effort.
+func (s *Store) analyzeAfterBulk(ctx context.Context, rep *ImportReport) {
+	if rep.Preview || rep.Created < bulkImport {
+		return
+	}
+	if err := s.env.WorkOf(s.baseOf(ctx)).AnalyzeItems(); err != nil {
+		rep.Warnings = append(rep.Warnings, "the planner's statistics were not refreshed after the import: "+err.Error())
+	}
+}
+
 func archiveKey(repoID string, n int) string { return fmt.Sprintf("archive:%s#%d", repoID, n) }
 
 // PromoteArchive turns the read-only archive of a repository's imported issues
@@ -80,6 +94,7 @@ func (s *Store) PromoteArchive(ctx context.Context, c Caller, sc Scope, repoID, 
 	if !preview {
 		rep.Links += s.linkArchiveCommits(ctx, sc, repoID, repoPath)
 	}
+	s.analyzeAfterBulk(ctx, rep)
 	return rep, nil
 }
 
@@ -342,6 +357,7 @@ func (s *Store) ImportStories(ctx context.Context, c Caller, sc Scope, docs []St
 	for _, d := range docs {
 		im.linkDependencies(d)
 	}
+	s.analyzeAfterBulk(ctx, rep)
 	return rep, nil
 }
 
