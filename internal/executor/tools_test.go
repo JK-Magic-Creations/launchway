@@ -342,6 +342,7 @@ func TestOnlyTheStepAndTheHelperMountTheStepsOwnVolume(t *testing.T) {
 		}
 	}
 }
+
 // USER and LOGNAME belong to the step's containers, which have the account entry. The workspace helper has a
 // mount more than a service when a Station has tools, which is not a reason to give it them.
 func TestUserVariablesAreOnlyForStepContainers(t *testing.T) {

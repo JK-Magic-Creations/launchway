@@ -217,7 +217,7 @@ func (r *Runner) childEnv() []string {
 	env := make([]string, 0, 16)
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
-		if never[k] || strings.HasPrefix(k, "LAUNCHWAY_") {
+		if never[k] || strings.HasPrefix(k, "LAUNCHWAY_") || droppedPG(k) {
 			continue
 		}
 		if allow[k] || strings.HasPrefix(k, "LC_") {
@@ -228,6 +228,18 @@ func (r *Runner) childEnv() []string {
 		env = append(env, name+"="+r.URL)
 	}
 	return env
+}
+
+// droppedPG says whether k is a PG* variable the child must not get, whatever the caller listed: the driver
+// reads them (PGOPTIONS, PGSERVICE, PGHOST, ...) and they could change the timeouts or the role the helper's
+// own session checks saw (for the read verbs there is no session, so nothing else checks). Only the three
+// the driver may read for the helper are passed.
+func droppedPG(k string) bool {
+	switch k {
+	case "PGSSLMODE", "PGSSLROOTCERT", "PGAPPNAME":
+		return false
+	}
+	return strings.HasPrefix(k, "PG")
 }
 
 // secrets is everything to hide: longest first.

@@ -604,6 +604,37 @@ func TestPassEnvCannotLetSecretsThrough(t *testing.T) {
 	}
 }
 
+// The read verbs never open a session, so nothing checks the helper's own environment for them: a PG* variable
+// that --pass-env names must not reach the engine either (PGOPTIONS, PGSERVICE and the like change what the
+// engine's driver sends), except the three the driver may read.
+func TestPassEnvCannotBringBackPGVariablesOnAReadVerb(t *testing.T) {
+	w := newWorld(t, "linear")
+	for _, kv := range [][2]string{{"PGOPTIONS", "-c lock_timeout=0"}, {"PGSERVICE", "svc-sentinel"}, {"PGHOST", "host-sentinel"},
+		{"PGSSLROOTCERT", "/ca.pem"}, {"PGAPPNAME", "app"}, {"PGSSLMODE", "require"}} {
+		t.Setenv(kv[0], kv[1])
+	}
+	w.recorded("current.out", "linear-current-head.stdout")
+	o := w.run("current", "--pass-env", "PGOPTIONS", "--pass-env", "PGSERVICE", "--pass-env", "PGHOST", "--pass-env", "PGSSLROOTCERT", "--pass-env", "PGAPPNAME")
+	if o.code != 0 {
+		t.Fatalf("%+v", o)
+	}
+	b, err := os.ReadFile(filepath.Join(w.fakeDir, "env.current.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := string(b)
+	for _, bad := range []string{"PGOPTIONS", "PGSERVICE", "PGHOST", "svc-sentinel", "host-sentinel", "lock_timeout"} {
+		if strings.Contains(env, bad) {
+			t.Errorf("%q reached the engine:\n%s", bad, env)
+		}
+	}
+	for _, want := range []string{"PGSSLROOTCERT=/ca.pem", "PGAPPNAME=app", "PGSSLMODE=require"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("%q is missing:\n%s", want, env)
+		}
+	}
+}
+
 func TestExitCodeAlwaysMatchesTheKindInTheResult(t *testing.T) {
 	w := newWorld(t, "linear")
 	for name, extra := range map[string][]string{
