@@ -200,24 +200,3 @@ func (e *Engine) scope0() store.Scope    { return e.wall.registry.DefaultScope()
 // run engine moves (stage S2); a request for another Organization reads and writes its stored configuration through
 // its own scope and never touches the running one.
 func (e *Engine) LiveScope() store.Scope { return e.scope0() }
-
-// hasNoBaseColumn says that a table has no base_id in the database this engine runs at: the build is limited to an older
-// schema (tests that run an older release against a newer database), so the roster (schema 82) and the caches (schema 90)
-// are as they were.
-func (e *Engine) hasNoBaseColumn(table string) bool {
-	switch table {
-	case "runners":
-		return e.schema < schemaWallGit
-	case "caches":
-		return e.schema < schemaWallRunnersCaches
-	}
-	return false
-}
-
-// rosterQ is the engine's database for the metric queries that read the roster beside the leases.
-func (e *Engine) rosterQ() store.Queryer {
-	if e.hasNoBaseColumn("runners") {
-		return store.WithoutBase(e.db)
-	}
-	return e.db
-}

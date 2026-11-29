@@ -148,7 +148,7 @@ type Engine struct {
 	cfgMu       sync.Mutex
 	cfgWatchers []func()
 	caches      cacheState // build caches (schema 25): see cache.go
-	rosterSeen  sync.Map   // runner id -> rosterNote: what the roster was last told about it (see touchRunner)
+	roster      rosterGate // what the roster was last told about each runner (see roster_gate.go)
 
 	// deployKick wakes the reaper to hand free locks to waiting deploy steps
 	// at once (see kickDeploys).
@@ -858,9 +858,9 @@ func (e *Engine) resume(runID, actor string, draftSecrets *bool) error {
 // other servers alone; a missed notification costs at most this long.
 const recheckEvery = 2 * time.Second
 
-func (e *Engine) tryLease(r RunnerInfo) (*Job, error) {
+func (e *Engine) tryLease(r RunnerInfo, identityChecked bool) (*Job, error) {
 	now := e.now()
-	if r.Auth == AuthIdentity && e.knows(schemaIdentity) {
+	if r.Auth == AuthIdentity && e.knows(schemaIdentity) && !identityChecked {
 		// Read from the database, not from what authenticated the request:
 		// a runner revoked a moment ago gets nothing more.
 		if err := e.identityUsable(r.ID); err != nil {
@@ -957,7 +957,9 @@ func (e *Engine) leaveNewRunsToIdle(r RunnerInfo, now time.Time) (bool, error) {
 	// Deploy runners (of a pool) never take ordinary steps, so they are not
 	// idle runners to leave work to; nor are runners of other build pools,
 	// which may not take this runner's runs.
-	notPool, args := "", []any{r.ID, now.Add(-e.ttl).UnixMilli()}
+	baseCond, args := e.rosterJoin("o")
+	notPool := ""
+	args = append(args, r.ID, now.Add(-e.ttl).UnixMilli())
 	switch {
 	case e.knows(schemaIdentity):
 		notPool = ` AND o.pool = ? AND o.kind <> 'deploy'`
@@ -966,17 +968,19 @@ func (e *Engine) leaveNewRunsToIdle(r RunnerInfo, now time.Time) (bool, error) {
 		notPool = ` AND o.pool = ''`
 	}
 	var n int
-	err := e.db.QueryRow(`SELECT COUNT(*) FROM runners o
-		WHERE o.id <> ? AND o.last_seen >= ?`+notPool+`
+	err := e.rosterRead(func(rd rosterReader) error {
+		return rd.QueryRow(`SELECT COUNT(*) FROM runners o
+		WHERE `+baseCond+`o.id <> ? AND o.last_seen >= ?`+notPool+`
 		AND NOT EXISTS (SELECT 1 FROM leases WHERE leases.runner = o.id)
 		AND EXISTS (SELECT 1 FROM leases WHERE leases.runner = ?)`,
-		append(args, r.ID)...).Scan(&n)
+			append(args, r.ID)...).Scan(&n)
+	})
 	return n > 0, err
 }
 
 // runnerAlive reports whether a runner has been seen within RunnerTimeout.
 func (c *cmd) runnerAlive(id string) (bool, error) {
-	t, err := c.e.wall.roster.In(txConn{c.tx}, c.e.scope0())
+	t, err := c.e.rosterIn(c.tx, c.e.scope0())
 	if err != nil {
 		return false, err
 	}
@@ -1047,7 +1051,7 @@ func (e *Engine) Heartbeat(leaseID string) (cancel bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if err := e.sawRunner(dbxConn{e.db}, runnerID, now); err != nil {
+	if err := e.sawRunnerOwn(runnerID, now); err != nil {
 		return false, err
 	}
 	var flag int
@@ -1888,21 +1892,7 @@ const (
 	// forgetRunnerAfter is how long a runner may go unseen before its row is
 	// removed. Several servers may remove the same rows; that is harmless.
 	forgetRunnerAfter = 24 * time.Hour
-	// seenEvery bounds how often heartbeats and log uploads write that their
-	// runner was seen: log batches arrive several times a second.
-	seenEvery = 5 * time.Second
 )
-
-// sawRunner records that a runner was seen at now, unless that was recorded
-// less than seenEvery ago. A runner that has no row is not added: rows are
-// made by Lease, which knows the runner's name.
-func (e *Engine) sawRunner(q store.Querier, id string, now time.Time) error {
-	t, err := e.wall.roster.In(q, e.scope0())
-	if err != nil {
-		return err
-	}
-	return t.Seen(id, now.UnixMilli(), now.Add(-seenEvery).UnixMilli())
-}
 
 // RunnerLeft forgets a runner that is shutting down and holds no more steps,
 // so that other runners may take over its runs at once instead of after
@@ -1915,11 +1905,11 @@ func (e *Engine) RunnerLeft(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	t, err := e.wall.roster.In(txConn{tx}, e.scope0())
+	t, err := e.rosterIn(tx, e.scope0())
 	if err != nil {
 		return err
 	}
-	e.rosterSeen.Delete(id)
+	e.roster.forget(e.rosterKey(e.scope0(), id))
 	if err := t.Forget(id); err != nil {
 		return err
 	}

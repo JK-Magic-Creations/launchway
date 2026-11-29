@@ -48,25 +48,11 @@ type CacheTx struct{ q *Q }
 
 // Caches runs fn on the Organization's caches in a transaction of its own (a write holds the write lock on SQLite).
 func (e *Env) Caches(sc Scope, write bool, fn func(*CacheTx) error) error {
-	return e.Do(sc, write, func(q *Q) error { return fn(&CacheTx{e.fitCaches(q)}) })
+	return e.Do(sc, write, func(q *Q) error { return fn(&CacheTx{q}) })
 }
 
-// fitCaches makes the statements of the caches fit the database (see legacy.go).
-func (e *Env) fitCaches(q *Q) *Q {
-	if e.legacy("caches") {
-		q.Querier = legacyQuerier{q.Querier}
-	}
-	return q
-}
-
-// CachesIn is the Organization's caches on a transaction the caller holds (see Env.In).
-func (e *Env) CachesIn(tx Querier, sc Scope) (*CacheTx, error) {
-	q, err := e.In(tx, sc)
-	if err != nil {
-		return nil, err
-	}
-	return &CacheTx{e.fitCaches(q)}, nil
-}
+// CachesIn is the caches of the Organization a transaction is bound to (see Env.Bind).
+func (e *Env) CachesIn(tx *ScopedTx) *CacheTx { return &CacheTx{e.In(tx)} }
 
 // Row reads an entry, or ErrNotFound.
 func (c *CacheTx) Row(id string) (CacheRow, error) {

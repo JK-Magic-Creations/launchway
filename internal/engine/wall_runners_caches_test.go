@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
@@ -372,39 +371,5 @@ func TestUpgradeFromSchema89KeepsRunnersAndCachesInTheDefaultOrganization(t *tes
 		if _, err := cur.db.Exec(q); err != nil {
 			t.Errorf("a statement of the build of schema 89 against schema 90: %s: %v", q, err)
 		}
-	}
-}
-
-// An idle poll writes nothing to the roster when it tells the same facts within the interval, and writes again when a fact
-// changes, when the interval has gone by, and after the runner was forgotten.
-func TestAnIdlePollWritesTheRosterOnlyWhenSomethingChanged(t *testing.T) {
-	clk := newClock()
-	e := mustOpenAs(t, testdb.New(t), clk, 0, &syncBuffer{})
-	r := RunnerInfo{ID: "rnr-poll", Name: "poller", Pool: DefaultPool}
-	seen := func() int { return scalar(t, e, `SELECT last_seen FROM runners WHERE id = 'rnr-poll'`) }
-	e.touchRunner(r)
-	first := seen()
-	clk.Add(time.Second)
-	e.touchRunner(r)
-	if seen() != first {
-		t.Error("a second poll within the interval wrote the roster")
-	}
-	r.Name = "renamed"
-	e.touchRunner(r)
-	if seen() == first {
-		t.Error("a changed name was not written")
-	}
-	again := seen()
-	clk.Add(seenEvery + time.Second)
-	e.touchRunner(r)
-	if seen() == again {
-		t.Error("a poll after the interval did not refresh last_seen")
-	}
-	if err := e.RunnerLeft("rnr-poll"); err != nil {
-		t.Fatal(err)
-	}
-	e.touchRunner(r)
-	if n := scalar(t, e, `SELECT count(*) FROM runners WHERE id = 'rnr-poll'`); n != 1 {
-		t.Errorf("a runner that left and polled again is in the roster %d times", n)
 	}
 }

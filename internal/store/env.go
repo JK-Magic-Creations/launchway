@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
@@ -49,10 +48,6 @@ type Env struct {
 	// WriteLockCtx is WriteLock that gives up when the context ends (SQLite): the wait for the process's one writer
 	// honours the bound of a caller that has one. Nil: DoCtx falls back to WriteLock.
 	WriteLockCtx func(ctx context.Context) (func(), error)
-
-	// Legacy and rlsOn: see legacy.go and env_join.go (removed by the commits that follow the merge).
-	Legacy func(table string) bool
-	rlsOn  atomic.Bool
 }
 
 // CtxConn is a Conn that can begin a transaction bound to a context: when the context ends the transaction is rolled

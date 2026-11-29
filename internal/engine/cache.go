@@ -144,7 +144,30 @@ func cacheRow(ct *store.CacheTx, id string) (*cacheRowT, error) {
 // cachesIn is the caches of an Organization on a transaction of the engine's (the same transaction as the lease that is
 // checked beside it, until the Flight engine moves).
 func (e *Engine) cachesIn(tx *txx, sc store.Scope) (*store.CacheTx, error) {
-	return e.wall.env.CachesIn(txConn{tx}, sc)
+	b, err := e.bindTx(tx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return e.wall.env.CachesIn(b), nil
+}
+
+// bindTx binds an engine transaction to an Organization the first time the store is used on it. One transaction acts for one
+// Organization: asking for another is store.ErrScopeConflict.
+func (e *Engine) bindTx(tx *txx, sc store.Scope) (*store.ScopedTx, error) {
+	b, err := e.wall.env.Bind(txConn{tx}, sc, tx.bound)
+	if err == nil {
+		tx.bound = b
+	}
+	return b, err
+}
+
+// rosterIn is the roster of an Organization on an engine transaction.
+func (e *Engine) rosterIn(tx *txx, sc store.Scope) (*store.RosterTx, error) {
+	b, err := e.bindTx(tx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return e.wall.roster.In(b), nil
 }
 
 // cacheDo runs fn on the Organization's caches in a transaction of the store's own.

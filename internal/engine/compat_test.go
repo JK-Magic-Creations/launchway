@@ -32,6 +32,36 @@ func openAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) 
 	return Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Logger: log, schema: schema})
 }
 
+// retrofitWallColumns (called by the tests that lease with an older build and never upgrade the database afterwards) gives a database that a test limits to an old schema the columns and keys the wall brought to the
+// roster (schema 82) and the caches (schema 90), so that the build under test, which is the current code with an older
+// schema number, can lease and cache. The roster and the caches are the current build's, as the engine's own statements
+// are: what these tests prove (an older build leaves what it does not understand alone, history is kept) is about the runs.
+func retrofitWallColumns(t *testing.T, e *Engine) {
+	t.Helper()
+	for _, c := range []struct{ table, index string }{
+		{"runners", "CREATE UNIQUE INDEX IF NOT EXISTS runners_base_id ON runners(base_id, id)"},
+		{"runner_identities", ""},
+		{"caches", "CREATE UNIQUE INDEX IF NOT EXISTS caches_base_id ON caches(base_id, id)"},
+		{"cache_usage", "CREATE UNIQUE INDEX IF NOT EXISTS cache_usage_base_project ON cache_usage(base_id, project)"},
+		{"cache_policy", "CREATE UNIQUE INDEX IF NOT EXISTS cache_policy_base_project ON cache_policy(base_id, project)"},
+	} {
+		if _, err := e.db.Exec(`SELECT 1 FROM ` + c.table + ` LIMIT 0`); err != nil {
+			continue // the table does not exist at this schema
+		}
+		if _, err := e.db.Exec(`SELECT base_id FROM ` + c.table + ` LIMIT 0`); err == nil {
+			continue
+		}
+		if _, err := e.db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN base_id TEXT NOT NULL DEFAULT 'bs_default'`); err != nil {
+			t.Fatal(err)
+		}
+		if c.index != "" {
+			if _, err := e.db.Exec(c.index); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func mustOpenAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) *Engine {
 	t.Helper()
 	e, err := openAs(t, addr, clk, schema, buf)
@@ -83,6 +113,7 @@ func TestOlderBuildRunsAgainstNewerAdditiveSchema(t *testing.T) {
 	// results, and starts a run whose pipeline declares test reports.
 	var newLog syncBuffer
 	cur := mustOpenAs(t, addr, clk, n, &newLog)
+	retrofitWallColumns(t, cur)
 	orig := create(t, cur, reportsLinear, Trigger{Event: "manual"})
 	for range 3 {
 		finishTests(t, cur, take(t, cur), "succeeded", junitFile("reports/unit.xml", "pass", "fail"))
@@ -502,5 +533,26 @@ func rewriteCreated(t *testing.T, e *Engine, runID, old, new string) {
 	}
 	if _, err := e.db.Exec(`UPDATE events SET data = ? WHERE run_id = ? AND run_seq = 1`, strings.Replace(data, old, new, 1), runID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// removeWallColumns undoes retrofitWallColumns, so that the database can be upgraded through the migrations that bring them.
+func removeWallColumns(t *testing.T, e *Engine) {
+	t.Helper()
+	for _, c := range []struct{ table, index string }{
+		{"runners", "runners_base_id"}, {"runner_identities", ""}, {"caches", "caches_base_id"},
+		{"cache_usage", "cache_usage_base_project"}, {"cache_policy", "cache_policy_base_project"},
+	} {
+		if _, err := e.db.Exec(`SELECT base_id FROM ` + c.table + ` LIMIT 0`); err != nil {
+			continue
+		}
+		if c.index != "" {
+			if _, err := e.db.Exec(`DROP INDEX IF EXISTS ` + c.index); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := e.db.Exec(`ALTER TABLE ` + c.table + ` DROP COLUMN base_id`); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

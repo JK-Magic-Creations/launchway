@@ -195,6 +195,14 @@ installation, plan a short maintenance window for the upgrade.
   Organization's ID.
 - On PostgreSQL, send BEGIN, `set_config`, the statement and COMMIT as one batch, to bring a scoped read from 4 round trips
   to 1. The transaction is not to be skipped: it is what makes the Organization setting local to the call.
+- Caches: an Organization's administrator can raise its own cache quota (`PUT /api/v1/cache-policy`) with no installation-wide
+  ceiling; `base_limits` needs a cap that the policy is checked against.
+- Caches: `ForEachBase` skips suspended Organizations, so their caches are not expired or trimmed while suspended. Open decision:
+  whether a suspended Organization's caches should still age out (and its bytes be freed), or be kept as they are for the day it
+  is resumed.
+- The Runners' engine stage must make the Organization part of the roster map's key (done in `rosterGate`), of the
+  `leaseAllowed` check, and of `RevokeRunner` and `RunnerLeft`, which act for the default Organization now; the remaining
+  engine joins on `runners` (configstore, control, observe) are unscoped reads of the default Organization's roster.
 
 ## Runners {#runners}
 
@@ -223,9 +231,11 @@ charge, eviction, expiry, trim and removal names its Organization, so an entry o
 answer is the one a missing entry gets), is not charged to the same-named project, and is never ended by this Organization's
 pruner. The pruner walks every Organization; the bytes of an Organization other than the default one are under
 `bases/<id>/caches/` in the blob store (the default Organization's stay under `caches/`, where they always were, so nothing
-is copied). A cache entry is saved and charged in the same transaction that checks the lease of its step, so until the Flight
-engine moves the cache statements run on that transaction through `store.Env.In`; the Scope they run under is the one the
-caller was given. The quota is per Organization by construction (each has its own usage rows and policy) and the Organization's
+is copied; a cache entry's object key is built from that prefix when it is begun, and the stray sweep of an Organization lists its
+own prefix only, so it never deletes another's). A cache entry is saved and charged in the same transaction that checks the
+lease of its step, so until the Flight engine moves the cache statements run on that transaction: it is bound to the Scope of
+its Organization when the store first uses it (`store.Env.Bind`, which takes a transaction, never a pool, and always sets
+`app.base_id` on PostgreSQL), and a second Organization on the same transaction is refused (`store.ErrScopeConflict`). The quota is per Organization by construction (each has its own usage rows and policy) and the Organization's
 `base_limits` still say how many steps it may run.
 
 ## Keys {#keys}

@@ -34,26 +34,12 @@ func NewRoster(env *Env) *Roster { return &Roster{env: env} }
 // RosterTx is the roster of one Organization on one transaction.
 type RosterTx struct{ q *Q }
 
-// In is the Organization's roster on a transaction the caller holds (see Env.In).
-func (r *Roster) In(tx Querier, sc Scope) (*RosterTx, error) {
-	q, err := r.env.In(tx, sc)
-	if err != nil {
-		return nil, err
-	}
-	return &RosterTx{r.fit(q)}, nil
-}
-
-// fit makes the statements of the roster fit the database (see legacy.go).
-func (r *Roster) fit(q *Q) *Q {
-	if r.env.legacy("runners") {
-		q.Querier = legacyQuerier{q.Querier}
-	}
-	return q
-}
+// In is the roster of the Organization a transaction is bound to (see Env.Bind).
+func (r *Roster) In(tx *ScopedTx) *RosterTx { return &RosterTx{r.env.In(tx)} }
 
 // Do runs fn on the Organization's roster in a transaction of its own.
 func (r *Roster) Do(sc Scope, write bool, fn func(*RosterTx) error) error {
-	return r.env.Do(sc, write, func(q *Q) error { return fn(&RosterTx{r.fit(q)}) })
+	return r.env.Do(sc, write, func(q *Q) error { return fn(&RosterTx{q}) })
 }
 
 // Touch records that a runner is alive and what it says it is, adding it to the roster if it is new. When identity is
@@ -61,6 +47,19 @@ func (r *Roster) Do(sc Scope, write bool, fn func(*RosterTx) error) error {
 // two statements, as before, and one transaction instead of two.
 func (r *Roster) Touch(sc Scope, level int, row RosterRow, identity bool) error {
 	return r.Do(sc, true, func(t *RosterTx) error {
+		if identity && level == RosterIdentity && r.env.PG {
+			// One statement for both, so that a write costs one statement on PostgreSQL (a data-modifying CTE always runs).
+			_, err := t.q.Exec(`WITH up AS (INSERT INTO runners(base_id, id, name, executor, version, last_seen, targets, pool, features, kind, auth, labels, accept, os, arch)
+				VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+				ON CONFLICT(base_id, id) DO UPDATE SET name = excluded.name, executor = excluded.executor, version = excluded.version,
+					last_seen = excluded.last_seen, targets = excluded.targets, pool = excluded.pool, features = excluded.features,
+					kind = excluded.kind, auth = excluded.auth, labels = excluded.labels, accept = excluded.accept, os = excluded.os, arch = excluded.arch
+				RETURNING 1)
+				UPDATE runner_identities SET last_seen = ?, version = ?, executor = ? WHERE base_id = ? AND id = ?`,
+				t.q.Base(), row.ID, row.Name, row.Executor, row.Version, row.LastSeen, row.Targets, row.Pool, row.Features, row.Kind, row.Auth, row.Labels,
+				row.Accept, row.OS, row.Arch, row.LastSeen, row.Version, row.Executor, t.q.Base(), row.ID)
+			return err
+		}
 		if err := t.touch(level, row); err != nil {
 			return err
 		}
@@ -143,7 +142,6 @@ func (t *RosterTx) Revive(now, from int64) error {
 func (r *Roster) List(sc Scope, identity bool) ([]RosterRow, error) {
 	var out []RosterRow
 	err := r.env.Do(sc, false, func(q *Q) error {
-		q = r.fit(q)
 		stmt := `SELECT id, name, executor, version, last_seen, pool, targets, features, '', '', '', '', '', '' FROM runners WHERE base_id = ? ORDER BY last_seen DESC`
 		if identity {
 			stmt = `SELECT id, name, executor, version, last_seen, pool, targets, features, kind, auth, labels, accept, os, arch FROM runners WHERE base_id = ? ORDER BY last_seen DESC`
@@ -169,7 +167,6 @@ func (r *Roster) List(sc Scope, identity bool) ([]RosterRow, error) {
 func (r *Roster) Live(sc Scope, since int64) ([]RosterRow, error) {
 	var out []RosterRow
 	err := r.env.Do(sc, false, func(q *Q) error {
-		q = r.fit(q)
 		rows, err := q.Query(`SELECT id, name, pool, kind, auth, labels, accept FROM runners WHERE base_id = ? AND last_seen >= ?`, q.Base(), since)
 		if err != nil {
 			return err
@@ -192,7 +189,6 @@ func (r *Roster) Live(sc Scope, since int64) ([]RosterRow, error) {
 func (r *Roster) CountWithFeature(sc Scope, since int64, feature, prefixPattern, middlePattern string) (int, error) {
 	var n int
 	err := r.env.Do(sc, false, func(q *Q) error {
-		q = r.fit(q)
 		return q.QueryRow(`SELECT COUNT(*) FROM runners WHERE base_id = ? AND last_seen >= ? AND (features = ? OR features LIKE ? OR features LIKE ?)`,
 			q.Base(), since, feature, prefixPattern, middlePattern).Scan(&n)
 	})
@@ -203,7 +199,6 @@ func (r *Roster) CountWithFeature(sc Scope, since int64, feature, prefixPattern,
 func (r *Roster) PoolCounts(sc Scope, since int64) (map[string]int64, error) {
 	out := map[string]int64{}
 	err := r.env.Do(sc, false, func(q *Q) error {
-		q = r.fit(q)
 		rows, err := q.Query(`SELECT COALESCE(NULLIF(pool, ''), 'default'), COUNT(*) FROM runners WHERE base_id = ? AND last_seen >= ? GROUP BY 1`, q.Base(), since)
 		if err != nil {
 			return err

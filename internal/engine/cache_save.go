@@ -111,7 +111,7 @@ func (e *Engine) BeginCache(ctx context.Context, leaseID string, in BeginCache) 
 		return answer, nil
 	}
 	id := ids.New("cch")
-	blobKey := "caches/" + strings.ReplaceAll(id, "_", "-")
+	blobKey := e.cacheKeyPrefix(sc) + strings.ReplaceAll(id, "_", "-")
 	uploadID, err := store.CreateUpload(ctx, blobKey)
 	if err != nil {
 		return nil, fmt.Errorf("starting the upload of the cache: %w", err)

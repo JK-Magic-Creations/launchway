@@ -96,27 +96,26 @@ func (e *Engine) markAliveTx() error {
 			return err
 		}
 	}
+	now := e.now()
+	// One transaction for each Organization (a transaction acts for one), each idempotent.
+	for _, sc := range bases {
+		if err := e.wall.roster.Do(sc, true, func(t *store.RosterTx) error {
+			return t.Revive(now.UnixMilli(), now.Add(-3*e.runnerTimeout).UnixMilli())
+		}); err != nil {
+			return err
+		}
+	}
 	tx, err := e.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	now := e.now()
 	clk := e.db.clk
 	if revive {
 		until := now.Add(e.ttl).UnixMilli()
 		res, err := tx.Exec(`UPDATE leases SET expires_at = ? WHERE expires_at < ?`, until, until)
 		if err != nil {
 			return err
-		}
-		for _, sc := range bases {
-			t, err := e.wall.roster.In(txConn{tx}, sc)
-			if err != nil {
-				return err
-			}
-			if err := t.Revive(now.UnixMilli(), now.Add(-3*e.runnerTimeout).UnixMilli()); err != nil {
-				return err
-			}
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			e.log.Warn("the database was not available to this server; running steps keep their leases for a fresh TTL", "leases", n)

@@ -69,6 +69,7 @@ func TestOlderServerLeavesCacheRunsAlone(t *testing.T) {
 	clk, addr := newClock(), testdb.New(t)
 	var oldLog syncBuffer
 	cur := mustOpenAs(t, addr, clk, n, &syncBuffer{})
+	retrofitWallColumns(t, cur)
 	cached := create(t, cur, cachedStep, Trigger{Event: "manual"})
 	plain := create(t, cur, linear, Trigger{Event: "manual"})
 	if sum, _ := cur.Summary(cached); sum.MinSchema != n {

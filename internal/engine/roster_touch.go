@@ -1,15 +1,19 @@
 package engine
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // touchRunner records that a runner is alive and what it says it is (the roster of the Organization the server runs on,
-// and for an enrolled runner its identity's own last-seen, in the same transaction).
-func (e *Engine) touchRunner(r RunnerInfo) {
+// and for an enrolled runner its identity's own last-seen). It writes only when a fact changed or the interval has gone by
+// (roster_gate.go); an idle poll of an unchanged runner reads nothing and writes nothing here.
+func (e *Engine) touchRunner(r RunnerInfo) { e.touchRunnerChecked(r, false) }
+
+// touchRunnerChecked is touchRunner for a caller that has just checked that the runner's identity is usable (Lease does, once
+// per poll), so that the check is not read a second time.
+func (e *Engine) touchRunnerChecked(r RunnerInfo, identityChecked bool) {
 	if r.ID == "" {
 		return
 	}
@@ -19,7 +23,7 @@ func (e *Engine) touchRunner(r RunnerInfo) {
 	level, identity := store.RosterBasic, false
 	switch {
 	case e.knows(schemaIdentity):
-		if r.Auth == AuthIdentity && e.identityUsable(r.ID) != nil {
+		if r.Auth == AuthIdentity && !identityChecked && e.identityUsable(r.ID) != nil {
 			return // revoked a moment ago: it must not look alive again
 		}
 		level, identity = store.RosterIdentity, r.Auth == AuthIdentity
@@ -31,24 +35,15 @@ func (e *Engine) touchRunner(r RunnerInfo) {
 	case e.knows(schemaDeploy):
 		level = store.RosterDeploy
 	}
-	// An idle poll writes nothing when the roster was told the same facts less than seenEvery ago: liveness is judged in
-	// minutes (RunnerOffline, RunnerTimeout), so a runner that polls every second need not rewrite its row every second.
-	// A change of any fact, or an interval gone by, writes as before.
-	note := rosterNote{facts: fmt.Sprint(row.Name, row.Executor, row.Version, row.Targets, row.Pool, row.Features, row.Kind, row.Auth, row.Labels, row.Accept, row.OS, row.Arch, level, identity), at: row.LastSeen}
-	if v, ok := e.rosterSeen.Load(r.ID); ok {
-		if p := v.(rosterNote); p.facts == note.facts && note.at-p.at < seenEvery.Milliseconds() && note.at >= p.at {
-			return
-		}
+	facts := rosterFacts{row: row, level: level, identity: identity}
+	facts.row.LastSeen = 0
+	k, iv := e.rosterKey(e.scope0(), r.ID), e.rosterInterval()
+	if !e.roster.due(k, &facts, row.LastSeen, iv) {
+		return
 	}
 	if err := e.wall.roster.Touch(e.scope0(), level, row, identity); err != nil {
 		e.log.Error("recording runner", "err", err)
 		return
 	}
-	e.rosterSeen.Store(r.ID, note)
-}
-
-// rosterNote is what the roster was last told about a runner.
-type rosterNote struct {
-	facts string
-	at    int64
+	e.roster.record(k, &facts, row.LastSeen, iv)
 }

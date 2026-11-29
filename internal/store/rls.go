@@ -55,9 +55,6 @@ func (e *Env) EnsureRLS(_ context.Context) error {
 		}
 		return nil
 	})
-	if err == nil {
-		e.rlsOn.Store(true)
-	}
 	return err
 }
 

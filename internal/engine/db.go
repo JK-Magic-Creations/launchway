@@ -26,9 +26,17 @@ type dbx struct {
 	retryConf // the stall budget (dbretry.go)
 }
 
+// rosterReader is what the reads that join the roster run on: the database, or a transaction bound to an Organization (roster_read.go).
+type rosterReader interface {
+	Query(q string, args ...any) (*sql.Rows, error)
+	QueryRow(q string, args ...any) *rowx
+}
+
 type txx struct {
 	*sql.Tx
 	pg bool
+	// bound is the Organization the transaction acts for, once something has needed one (see bindTx).
+	bound *store.ScopedTx
 }
 
 func rebind(pg bool, q string) string { return store.Rebind(pg, q) }
