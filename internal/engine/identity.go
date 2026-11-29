@@ -52,6 +52,17 @@ func (e *Engine) SignIn(user string, groups []string, profile Profile, sessionHa
 	return nil
 }
 
+// SignInBuiltIn is SignIn for a built-in account that proved who it is: the session is the account's own (source local).
+func (e *Engine) SignInBuiltIn(user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
+	if err := e.ident().SignInBuiltIn(e.scope0(), user, groups, profile, sessionHash, now, expiresAt, staleBefore); err != nil {
+		return err
+	}
+	if e.knows(schemaChangeClearance) { // whether the provider vouched for the address, for the checks on who wrote a change
+		return e.Changes().SetEmailVerified(e.scope0(), user, profile.Verified && profile.Email != "")
+	}
+	return nil
+}
+
 // SessionByHash looks a session up. It returns ErrNotFound if there is none.
 func (e *Engine) SessionByHash(hash string) (*Session, error) {
 	return e.SessionByHashIn(e.scope0(), hash)
@@ -118,9 +129,9 @@ func (e *Engine) RefusedCredentials(sc store.Scope, user string) ([]store.Refuse
 	return e.ident().RefusedCredentials(sc, user)
 }
 
-// DeleteRefusedCredentials deletes them for one built-in account of the default Organization.
-func (e *Engine) DeleteRefusedCredentials(user string) (store.Revoked, error) {
-	return e.ident().DeleteRefusedCredentials(e.scope0(), user)
+// DeleteRefusedCredentials deletes them for one built-in account of the Organization sc.
+func (e *Engine) DeleteRefusedCredentials(sc store.Scope, user string) (store.Revoked, error) {
+	return e.ident().DeleteRefusedCredentials(sc, user)
 }
 
 // UnknownMinter lists the tokens of service accounts that do not say who made them.

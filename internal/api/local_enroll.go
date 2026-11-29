@@ -249,7 +249,7 @@ func recoveryCodes(has bool) ([]string, []string, error) {
 func (s *Server) signInAfterEnroll(w http.ResponseWriter, r *http.Request, acct *engine.LocalAccount, codes []string) {
 	now := s.Now()
 	raw := auth.RandomString(32)
-	if err := s.Engine.SignIn(acct.Username, []string{auth.LocalGroup(roleOf(acct.Role))}, engine.Profile{Name: acct.DisplayName, Email: acct.Email},
+	if err := s.Engine.SignInBuiltIn(acct.Username, []string{auth.LocalGroup(roleOf(acct.Role))}, engine.Profile{Name: acct.DisplayName, Email: acct.Email},
 		auth.Hash(raw), now.UnixMilli(), now.Add(s.Auth.Lifetime).UnixMilli(), now.Add(-s.Auth.IdleTimeout).UnixMilli()); err != nil {
 		s.fail(w, err)
 		return

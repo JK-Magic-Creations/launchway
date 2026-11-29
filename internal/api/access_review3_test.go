@@ -185,3 +185,24 @@ func TestReview3ServiceAccountTokenSessionFollowsTheAccount(t *testing.T) {
 func httptestRequest(e *localEnv) *http.Request {
 	return httptest.NewRequest("GET", "/", nil)
 }
+
+// The provider's callback: a claim group that is a built-in role group is dropped, the session is the provider's whatever
+// its groups say, and it grants nothing.
+func TestReview4CallbackWithABuiltInGroupClaimIsNeverBuiltIn(t *testing.T) {
+	e := setupAuth(t, envOpts{})
+	e.idp.SignInAs("zoe", "launchway:local:admin", "staff")
+	b := newBrowser(t)
+	if r := b.login(e.srv.URL, "/"); r.status != http.StatusFound || strings.Contains(r.location(), "error=") {
+		t.Fatalf("the callback for zoe: %d %s", r.status, r.location())
+	}
+	var source, groups string
+	if err := e.eng.Database().QueryRow(t.Context(), `SELECT s.source, u.group_list FROM sessions s JOIN users u ON u.base_id = s.base_id AND u.username = s.username WHERE s.username = 'zoe'`).Scan(&source, &groups); err != nil {
+		t.Fatal(err)
+	}
+	if source != store.SourceProvider || strings.Contains(groups, "launchway:local:") {
+		t.Errorf("zoe's session has source %q and groups %s", source, groups)
+	}
+	if r := b.get(e.srv.URL + "/api/v1/admin/tokens"); r.status == http.StatusOK {
+		t.Errorf("a provider session whose claim named the built-in administrator group reached an administrator's route")
+	}
+}

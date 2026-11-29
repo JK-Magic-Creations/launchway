@@ -175,7 +175,7 @@ func TestUpgradeCredentialSourceWalkThreeMixedWithClashes(t *testing.T) {
 	if n := scalar(t, cur, `SELECT count(*) FROM api_tokens`); n != 8 {
 		t.Errorf("%d tokens, want 8 (nothing deleted)", n)
 	}
-	gone, err := cur.DeleteRefusedCredentials("cy")
+	gone, err := cur.DeleteRefusedCredentials(cur.LiveScope(), "cy")
 	if err != nil || len(gone.Tokens) != 1 || len(gone.Keys) != 1 || gone.Sessions != 1 {
 		t.Errorf("deleting cy's refused credentials: %+v %v", gone, err)
 	}

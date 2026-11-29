@@ -15,9 +15,12 @@ import (
 // The policy is restrictive, so no other policy can widen it; a permissive
 // policy that admits everything sits beside it because row security with only
 // restrictive policies would admit nothing at all. The application must
-// connect as a role that does not own the tables and has no BYPASSRLS: the
-// owner (the migration role) is exempt by design, and FORCE covers the case
-// where the application's role does own them (but never a superuser).
+// connect as a role that does not own the tables and has no BYPASSRLS. FORCE
+// binds the owner too: only a superuser or a role with BYPASSRLS is exempt. So a
+// statement that must see every Organization's rows (a migration has no
+// app.base_id) has to run as such a role, or turn row security off for its own
+// transaction with SET LOCAL row_security = off ({{RLSOFF}} in a migration),
+// which fails loudly for a role that may not, instead of changing no rows.
 
 const (
 	policyOpen = "base_open"
@@ -40,7 +43,7 @@ func RLSStatements(table string) []string {
 
 // EnsureRLS puts the wall on every Scoped table. It is a no-op on SQLite. It
 // is safe to repeat, and it must be run as the table owner (the migration
-// path), never as the application's role.
+// path), never as the application's role. (The owner is bound by FORCE like anyone but a superuser.)
 func (e *Env) EnsureRLS(_ context.Context) error {
 	if !e.PG {
 		return nil

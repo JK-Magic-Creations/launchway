@@ -73,7 +73,11 @@ func (e *accessEnv) person(t *testing.T, name, kind, role string) *credentials {
 		}
 	}
 	c := &credentials{local: kind == "local", token: "lw_" + name + strings.Repeat("1", 30), cookie: "cookie-" + name}
-	if err := e.eng.Identity().SignIn(e.sc, name, groups, store.Profile{}, auth.Hash(c.cookie), now, now+3600_000, 0); err != nil {
+	signIn := e.eng.Identity().SignIn
+	if kind == "local" {
+		signIn = e.eng.Identity().SignInBuiltIn
+	}
+	if err := signIn(e.sc, name, groups, store.Profile{}, auth.Hash(c.cookie), now, now+3600_000, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.eng.Identity().CreateToken(e.sc, store.APIToken{ID: "tok_" + name, Name: "t", User: name, CreatedAt: now, ExpiresAt: now + 86400_000, Source: sourceOf(kind)}, auth.Hash(c.token)); err != nil {
@@ -269,7 +273,7 @@ func TestAProviderTokenOfALocalNameIsNotTheLocalAccount(t *testing.T) {
 func TestAProviderPersonNeverHoldsABuiltInRole(t *testing.T) {
 	e := newAccessEnv(t)
 	now := time.Now().UnixMilli()
-	err := e.eng.Identity().SignIn(e.sc, "ghost", []string{auth.LocalGroup(auth.Admin)}, store.Profile{}, "h", now, now+1000, 0)
+	err := e.eng.Identity().SignInBuiltIn(e.sc, "ghost", []string{auth.LocalGroup(auth.Admin)}, store.Profile{}, "h", now, now+1000, 0)
 	if !errors.Is(err, engine.ErrNameTaken) {
 		t.Errorf("a sign-in claiming a built-in role with no account: %v", err)
 	}
@@ -327,7 +331,7 @@ func TestAnExistingClashGivesTheProviderPersonNoBuiltInRole(t *testing.T) {
 	if err != nil || len(refused) != 3 {
 		t.Fatalf("refused credentials: %v %v", refused, err)
 	}
-	gone, err := e.eng.DeleteRefusedCredentials("sam")
+	gone, err := e.eng.DeleteRefusedCredentials(e.sc, "sam")
 	if err != nil || len(gone.Tokens) != 1 || len(gone.Keys) != 1 || gone.Sessions != 1 {
 		t.Errorf("deleting them: %+v %v", gone, err)
 	}

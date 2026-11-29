@@ -86,7 +86,7 @@ func TestReview2ProviderCredentialsOfAClashingNameStayRefused(t *testing.T) {
 		if e.call(t, "Authorization", "Bearer "+tok) == http.StatusOK {
 			t.Fatalf("a token with source %q is admin before the account signs in", src)
 		}
-		if err := e.eng.Identity().SignIn(e.sc, "sam", []string{auth.LocalGroup(auth.Admin)}, store.Profile{}, auth.Hash("again"+src), 1, 1<<50, 0); err != nil {
+		if err := e.eng.Identity().SignInBuiltIn(e.sc, "sam", []string{auth.LocalGroup(auth.Admin)}, store.Profile{}, auth.Hash("again"+src), 1, 1<<50, 0); err != nil {
 			t.Fatal(err)
 		}
 		if e.call(t, "Authorization", "Bearer "+tok) == http.StatusOK {

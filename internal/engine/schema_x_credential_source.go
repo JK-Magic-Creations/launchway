@@ -28,13 +28,16 @@ func init() {
 // 91: four columns with a constant default, then one pass of three set-based statements over the small tables (no loop,
 // no rewrite beyond the new columns). From here on "" means "not made by a built-in sign-in" for good: what an older
 // server writes while a newer one runs (a rolling deploy) is simply not built-in, and its built-in person signs in again
-// on a new server. Nothing is deleted. The migration runs once, as the owner of the tables, whatever the application's
-// own database role is allowed to see. The tables are Scoped already: base_id leads their keys and indexes, and the
+// on a new server. Nothing is deleted. The migration runs once and must see the rows of every Organization: it turns row
+// security off for its own transaction ({{RLSOFF}}; PostgreSQL's SET LOCAL row_security = off), which a superuser or a
+// BYPASSRLS role may do and any other role (including a table owner, whom FORCE binds) is refused with an error. It
+// therefore fails loudly where it could otherwise sort zero rows and leave every built-in credential refused. The tables are Scoped already: base_id leads their keys and indexes, and the
 // contract steps that rebuild them (store/contract*.go) carry the new columns.
 //
 //	Compatibility: additive: new columns with defaults.
 //	Downgrade: nothing to undo; the older server ignores the columns.
 var credentialSourceMigration = migration{additive, `
+{{RLSOFF}};
 ALTER TABLE sessions ADD COLUMN source TEXT NOT NULL DEFAULT '';
 ALTER TABLE api_tokens ADD COLUMN source TEXT NOT NULL DEFAULT '';
 ALTER TABLE api_tokens ADD COLUMN minted_by TEXT NOT NULL DEFAULT '';

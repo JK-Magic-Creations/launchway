@@ -110,9 +110,6 @@ func (e *Engine) openWall(multi bool) error {
 	keys := store.NewKeys(env, reg)
 	keys.Schema = func() int { return e.schema }
 	e.wall = wallState{env: env, registry: reg, identity: store.NewIdentity(env), inventory: store.NewInventory(env), config: store.NewConfig(env), variables: store.NewVariables(env), keys: keys, forge: store.NewForge(env), pulls: store.NewPulls(env), runners: store.NewRunnerAuth(env), roster: store.NewRoster(env), appconfig: store.NewAppConfig(env)}
-	if err := e.reportRefusedCredentials(); err != nil {
-		return err
-	}
 	if !multi {
 		return nil
 	}

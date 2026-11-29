@@ -203,7 +203,7 @@ func fill(t *testing.T, tb twoBases, sc store.Scope, canary, role string) {
 		if err := tb.id.ReplaceRecoveryCodes(sc, name, []string{"rc-" + canary + "-" + name}); err != nil {
 			t.Fatal(err)
 		}
-		if err := tb.id.SignIn(sc, name, []string{"launchway:local:" + role, "g-" + canary}, store.Profile{Name: name + " " + canary, Email: canary + "@x.test"}, "sess-"+canary+"-"+name, 10, 1<<40, 0); err != nil {
+		if err := tb.id.SignInBuiltIn(sc, name, []string{"launchway:local:" + role, "g-" + canary}, store.Profile{Name: name + " " + canary, Email: canary + "@x.test"}, "sess-"+canary+"-"+name, 10, 1<<40, 0); err != nil {
 			t.Fatal(err)
 		}
 		tok := store.APIToken{ID: "tok-" + canary + "-" + name, Name: "ci", User: name, CreatedAt: 1, ExpiresAt: 1 << 40, Source: store.SourceLocal}

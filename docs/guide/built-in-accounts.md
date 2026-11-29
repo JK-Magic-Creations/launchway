@@ -73,6 +73,17 @@ Follow-up, tracked: a role binding or approver list that names a person as `user
 person. Deleting a built-in account frees its name, and such a binding would then apply to a provider's person who takes
 the name (and the reverse). Remove the bindings that name a person when the person is deleted.
 
+## Before upgrading: which credentials will be refused
+
+Run `scripts/refused-before-upgrade.sql` against the database of the server you are about to upgrade (any schema from 62
+up; SQLite or PostgreSQL; read-only). Its sections list the sessions, API tokens and personal SSH keys under a built-in
+account's name that the upgrade will refuse, the names that a built-in account and an identity provider person both
+hold, and whether the audit log was pruned past your oldest built-in account (when it was, nothing can show that no
+provider sign-in happened, so that account's credentials are refused). Nothing is deleted by the upgrade. After it,
+People shows the number refused for each person, and the administrator can delete them or the person signs in again and
+makes new ones. An installation that only has built-in accounts and has never signed anyone in through a provider
+refuses nothing; one that only has provider people has nothing to refuse.
+
 ## What is not built yet
 
 Passkeys (WebAuthn), outgoing mail for invitations, and sealing of the authenticator secrets with the installation's

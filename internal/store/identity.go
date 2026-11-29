@@ -46,19 +46,31 @@ func notFound(what string) error { return fmt.Errorf("%w: %s", ErrNotFound, what
 
 // ---- people, sessions ----
 
-// SignIn records a person's groups and profile as their provider gave them
-// now, their place in the Base, and a new session for them. Sessions that
-// ended before staleBefore (idle) or now (absolute) are forgotten in passing.
+// SignIn records a person's groups and profile as their identity provider gave them now, their place in the Base, and a
+// new session for them, which is a provider's session (source "provider") whatever the groups say: the name must not be a
+// built-in account's, a service account's or an agent's, and a group with the reserved text anywhere in it is dropped.
+// Sessions that ended before staleBefore (idle) or now (absolute) are forgotten in passing.
 func (i *Identity) SignIn(sc Scope, user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
+	return i.signIn(sc, false, user, groups, profile, sessionHash, now, expiresAt, staleBefore)
+}
+
+// SignInBuiltIn is SignIn for a built-in account that has just proved who it is (password, second factor, or an accepted
+// invitation or reset link): the session has source "local", the only source that can carry the account's role, and the
+// account must exist.
+func (i *Identity) SignInBuiltIn(sc Scope, user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
+	return i.signIn(sc, true, user, groups, profile, sessionHash, now, expiresAt, staleBefore)
+}
+
+func (i *Identity) signIn(sc Scope, builtIn bool, user string, groups []string, profile Profile, sessionHash string, now, expiresAt, staleBefore int64) error {
 	return i.env.Do(sc, true, func(q *Q) error {
-		// A name belongs to a built-in account or to a person the identity provider vouches for, never to both: the
-		// built-in sign-in is the only one that may carry a built-in role, and it needs the account.
-		source, err := checkSignIn(q, user, groups)
+		// A name belongs to a built-in account or to a person the identity provider vouches for, never to both. Who is
+		// signing in is said by the caller, never worked out from the groups.
+		source, err := checkSignIn(q, user, builtIn)
 		if err != nil {
 			return err
 		}
 		if source == SourceProvider {
-			groups = StripReserved(groups) // a provider's group with the reserved text anywhere in it is dropped
+			groups = StripReserved(groups)
 		}
 		g, err := json.Marshal(groups)
 		if err != nil {
@@ -176,11 +188,12 @@ func (i *Identity) LastSignIn(sc Scope, user string) ([]string, Profile, error) 
 }
 
 // ProviderSignInSeen says whether anyone who is not a built-in account has
-// signed in (through an identity provider) to this Base.
+// signed in (through an identity provider) to this Base. A person only recorded from the provider's access token (no
+// sign-in, last_login 0) does not count.
 func (i *Identity) ProviderSignInSeen(sc Scope) (bool, error) {
 	var n int
 	err := i.env.Do(sc, false, func(q *Q) error {
-		return q.QueryRow(`SELECT count(*) FROM users WHERE base_id = ? AND username NOT IN (SELECT username FROM local_accounts WHERE base_id = ?)`,
+		return q.QueryRow(`SELECT count(*) FROM users WHERE base_id = ? AND last_login > 0 AND username NOT IN (SELECT username FROM local_accounts WHERE base_id = ?)`,
 			q.Base(), q.Base()).Scan(&n)
 	})
 	return n > 0, err
@@ -415,11 +428,11 @@ func (i *Identity) ListLocalAccounts(sc Scope) ([]*LocalAccount, error) {
 	return out, err
 }
 
-// CountLocalAdmins counts the enabled administrators among the Base's accounts.
+// CountLocalAdmins counts the enabled administrators (with a password chosen, as the last-administrator rule counts them) among the Base's accounts.
 func (i *Identity) CountLocalAdmins(sc Scope) (int, error) {
 	var n int
 	err := i.env.Do(sc, false, func(q *Q) error {
-		return q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND role = 'admin' AND disabled = 0`, q.Base()).Scan(&n)
+		return q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND role = 'admin' AND disabled = 0 AND password_hash <> ''`, q.Base()).Scan(&n)
 	})
 	return n, err
 }

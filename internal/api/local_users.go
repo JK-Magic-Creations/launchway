@@ -75,6 +75,13 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	resp := map[string]any{"users": out, "enabled": true, "second_factor_rule": s.Auth.Local.SecondFactor}
+	if clashes, err := s.Engine.Identity().NameClashes(s.baseScope(r)); err == nil && len(clashes) > 0 {
+		names := make([]string, len(clashes))
+		for i, c := range clashes {
+			names[i] = c.Name
+		}
+		resp["name_clashes"] = names // a built-in account and a person of the identity provider both have the name: the provider's person is refused
+	}
 	if len(refused) > 0 {
 		resp["refused_note"] = "Some credentials were made before the upgrade under the name of a built-in account, and nothing shows the account made them, so they are refused: delete them (POST /api/v1/users/{name} with delete_refused_credentials) or have the person sign in again and make new ones."
 	}
@@ -239,7 +246,7 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if rq.DeleteRefusedCredentials {
-		gone, err := s.Engine.DeleteRefusedCredentials(name)
+		gone, err := s.Engine.DeleteRefusedCredentials(s.baseScope(r), name)
 		if err != nil {
 			s.fail(w, err)
 			return

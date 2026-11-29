@@ -7,14 +7,14 @@ import (
 	"strings"
 )
 
-// BuiltInGroupSQL is a condition on a column holding a JSON list of groups: the list has one of the built-in role groups
-// as an element, exactly. It compares the quoted element as text with replace, which is case-sensitive in SQLite and
-// PostgreSQL alike; LIKE would be satisfied by "x-launchway:local:admin" or by another case.
+// BuiltInGroupSQL is a condition on a column holding a JSON list of groups: the whole list is exactly one built-in role
+// group. Every writer of a built-in account's groups (its sign-in, a role change) wrote exactly that one element, so the
+// whole stored text is compared, never a part of it: a provider group such as x"launchway:local:admin is stored as
+// "x\"launchway:local:admin", which contains the quoted text of the built-in group, and a list ["staff","launchway:local:admin"]
+// has it as an element, and neither is a built-in account's. Compared as text with IN, which is case-sensitive in SQLite
+// and PostgreSQL alike.
 func BuiltInGroupSQL(col string) string {
-	one := func(role string) string {
-		return "length(" + col + ") > length(replace(" + col + ", '\"launchway:local:" + role + "\"', ''))"
-	}
-	return "(" + one("admin") + " OR " + one("operator") + " OR " + one("viewer") + ")"
+	return "(" + col + " IN ('[\"launchway:local:admin\"]', '[\"launchway:local:operator\"]', '[\"launchway:local:viewer\"]'))"
 }
 
 // reservedGroup says whether a group name contains the reserved text anywhere, which only a built-in account's role
@@ -188,8 +188,9 @@ func (i *Identity) RecordProviderPerson(sc Scope, user string, groups []string, 
 		err := q.QueryRow(`SELECT group_list FROM users WHERE base_id = ? AND username = ?`, q.Base(), user).Scan(&g)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
+			// last_login stays 0: this person has not signed in, and ProviderSignInSeen counts sign-ins only.
 			if _, err := q.Exec(`INSERT INTO users(base_id, username, group_list, last_login, display_name, email) VALUES(?,?,?,?,?,?)`,
-				q.Base(), user, string(want), now, profile.Name, profile.Email); err != nil {
+				q.Base(), user, string(want), 0, profile.Name, profile.Email); err != nil {
 				return err
 			}
 		case err != nil:
@@ -215,6 +216,8 @@ func (i *Identity) RecordProviderPerson(sc Scope, user string, groups []string, 
 //
 //   - the name has a built-in account in the row's Organization, and the row is not older than that account (a row made
 //     before the account existed was made by somebody else);
+//   - the audit trail reaches back to the account (if audit entries were ever pruned, the account is not older than the
+//     oldest entry left), because otherwise "no provider sign-in on record" proves nothing;
 //   - no sign-in through the identity provider is on record under the name: no users row for it whose groups lack a
 //     built-in role group (the latest sign-in under a name is what a users row says), and no audit entry of a provider
 //     callback sign-in (action auth.sign_in; a built-in sign-in is auth.local.sign_in) by that name, whenever it was;
@@ -226,7 +229,8 @@ func (i *Identity) RecordProviderPerson(sc Scope, user string, groups []string, 
 // show; and a token made for a service account is under that account's name, which no built-in account has.
 func SortSourceSQL(table, who string, extra string) string {
 	return `UPDATE ` + table + ` SET source = CASE WHEN
-  EXISTS (SELECT 1 FROM local_accounts a WHERE a.base_id = ` + table + `.base_id AND a.username = ` + table + `.` + who + ` AND ` + table + `.created_at >= a.created_at)
+  EXISTS (SELECT 1 FROM local_accounts a WHERE a.base_id = ` + table + `.base_id AND a.username = ` + table + `.` + who + ` AND ` + table + `.created_at >= a.created_at
+    AND (NOT EXISTS (SELECT 1 FROM meta WHERE key = 'audit_anchor') OR a.created_at >= (SELECT min(at) FROM audit)))
   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.base_id = ` + table + `.base_id AND u.username = ` + table + `.` + who + ` AND NOT ` + BuiltInGroupSQL("u.group_list") + `)
   AND NOT EXISTS (SELECT 1 FROM audit x WHERE x.username = ` + table + `.` + who + ` AND x.action = 'auth.sign_in')` + extra + `
   THEN 'local' ELSE 'provider' END`

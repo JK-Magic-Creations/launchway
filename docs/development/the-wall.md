@@ -185,6 +185,14 @@ installation, plan a short maintenance window for the upgrade.
 
 ### Follow-ups before a second Organization is allowed
 
+- Row-level security binds a table owner that is not a superuser (`FORCE ROW LEVEL SECURITY`; only a superuser or a role with
+  BYPASSRLS is exempt). Any migration or contraction run as such an owner with no `app.base_id` set sees no rows: an UPDATE
+  changes nothing, and a copy-and-drop contraction (`CREATE TABLE x_old AS SELECT * FROM x`, `DROP TABLE x`, copy back) would
+  copy no rows and lose the table's data. The credential source migration turns row security off for its own transaction
+  (`{{RLSOFF}}`, which is `SET LOCAL row_security = off` on PostgreSQL) so that it fails with an error for such a role; the
+  Contract* steps do not, and need the same treatment (or a documented requirement to run them as a superuser) before
+  they are run by a non-superuser owner.
+
 - Outside hosts: `Service.Add` in `internal/forge/hosts/hosts.go` (lines 123 to 157, `POST /api/v1/outside-hosts`) accepts
   environment variable, file and sealed credential references and webhook-secret references from any Organization, and
   resolves them. It must get the same rule as import connections (only the default Organization may name one). It is used by

@@ -33,16 +33,6 @@ const (
 // agent's, which are made by Launchway and never by a sign-in.
 var ErrReservedName = errors.New("that name is reserved for service accounts and agents")
 
-// hasLocalGroup says whether a group list holds a built-in role group, exactly (never as part of a longer name).
-func hasLocalGroup(groups []string) bool {
-	for _, g := range groups {
-		if g == localGroupPrefix+"admin" || g == localGroupPrefix+"operator" || g == localGroupPrefix+"viewer" {
-			return true
-		}
-	}
-	return false
-}
-
 // IsRefused says whether err is a refusal of a credential for who it says it is: the account is off, or the name is a
 // built-in account's and the credential is not.
 func IsRefused(err error) bool { return errors.Is(err, ErrAccountOff) || errors.Is(err, ErrNameTaken) }
@@ -68,20 +58,20 @@ func (i *Identity) CheckProviderPerson(sc Scope, user string) error {
 	return i.env.Do(sc, false, func(q *Q) error { return checkProviderName(q, user) })
 }
 
-// checkSignIn refuses a sign-in that says it is a built-in account's but has no account, and a provider's sign-in for
-// a name the rule above refuses. It returns the source of the session that follows.
-func checkSignIn(q *Q, user string, groups []string) (string, error) {
-	if hasLocalGroup(groups) {
-		var n int
-		if err := q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND username = ?`, q.Base(), user).Scan(&n); err != nil {
-			return "", err
-		}
-		if n == 0 {
-			return "", ErrNameTaken
-		}
-		return SourceLocal, nil
+// checkSignIn is the rule for a sign-in, by who the caller says is signing in: a built-in account must exist (source
+// local); a provider's person must have a name that checkProviderName allows (source provider).
+func checkSignIn(q *Q, user string, builtIn bool) (string, error) {
+	if !builtIn {
+		return SourceProvider, checkProviderName(q, user)
 	}
-	return SourceProvider, checkProviderName(q, user)
+	var n int
+	if err := q.QueryRow(`SELECT count(*) FROM local_accounts WHERE base_id = ? AND username = ?`, q.Base(), user).Scan(&n); err != nil {
+		return "", err
+	}
+	if n == 0 {
+		return "", ErrNameTaken
+	}
+	return SourceLocal, nil
 }
 
 // checkAccountName refuses a built-in account for a name that anything of a provider's person already holds: a session,
@@ -403,13 +393,4 @@ func (i *Identity) MintedBy(sc Scope, user string) ([]APIToken, error) {
 		return rows.Err()
 	})
 	return out, err
-}
-
-// SetMintedBy records who made a token that was made before that was recorded (the audit trail says so); a token that
-// already says is left alone.
-func (i *Identity) SetMintedBy(sc Scope, owner, name, by string) error {
-	return i.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`UPDATE api_tokens SET minted_by = ? WHERE base_id = ? AND username = ? AND name = ? AND minted_by = ''`, by, q.Base(), owner, name)
-		return err
-	})
 }
