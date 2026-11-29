@@ -218,10 +218,10 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 				row.MayApprove, row.MayReject = row.ApproveWhy == "", row.RejectWhy == ""
 				row.WaitsOnMe = row.MayApprove
 			} else {
+				unchecked++ // counted, with an environment filter too: its environment was not read, so it is neither shown nor lost silently
 				if f.Context.Environment != "" {
 					continue
 				}
-				unchecked++
 				row = approvalRow{Approval: a}
 				row.ApproveWhy = "Not checked: more Clearances wait than a list checks one by one. Open it to decide."
 				row.RejectWhy = row.ApproveWhy
@@ -233,7 +233,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if unchecked > 0 {
-		w.Header().Set("X-Launchway-Unchecked", strconv.Itoa(unchecked)) // under Mine these are left out, as they cannot be said to wait on the person
+		w.Header().Set("X-Launchway-Unchecked", strconv.Itoa(unchecked)) // under Mine, and with an environment filter, these are left out: they cannot be said to wait on the person or to be for that environment
 	}
 	writeJSON(w, http.StatusOK, out)
 }
