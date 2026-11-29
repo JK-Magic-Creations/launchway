@@ -41,6 +41,58 @@ func (c countConn) Begin() (store.Tx, error) {
 	return countTx{t, c}, nil
 }
 
+// Bound and BeginBound make countConn a store.BoundConn when the connection it wraps is one, and count what it sends: a bound
+// read is one statement and one round trip (BEGIN, the setting and COMMIT travel with it); a bound transaction counts its
+// statements and its end, its begin travels with its first statement.
+func (c countConn) Bound(ctx context.Context, b store.Binding) store.Querier {
+	bc, ok := c.Conn.(store.BoundConn)
+	if !ok {
+		return nil
+	}
+	return countQ{bc.Bound(ctx, b), c}
+}
+
+func (c countConn) BeginBound(ctx context.Context, b store.Binding) (store.BoundTx, error) {
+	bc, ok := c.Conn.(store.BoundConn)
+	if !ok {
+		return nil, store.ErrNotBound
+	}
+	t, err := bc.BeginBound(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	return countBoundTx{t, countTx{t, c}}, nil
+}
+
+type countQ struct {
+	store.Querier
+	c countConn
+}
+
+func (q countQ) Exec(s string, a ...any) (sql.Result, error) {
+	q.c.stmts.Add(1)
+	return q.Querier.Exec(s, a...)
+}
+func (q countQ) Query(s string, a ...any) (*sql.Rows, error) {
+	q.c.stmts.Add(1)
+	return q.Querier.Query(s, a...)
+}
+func (q countQ) QueryRow(s string, a ...any) store.Row {
+	q.c.stmts.Add(1)
+	return q.Querier.QueryRow(s, a...)
+}
+
+type countBoundTx struct {
+	store.BoundTx
+	countTx
+}
+
+func (t countBoundTx) Exec(q string, a ...any) (sql.Result, error) { return t.countTx.Exec(q, a...) }
+func (t countBoundTx) Query(q string, a ...any) (*sql.Rows, error) { return t.countTx.Query(q, a...) }
+func (t countBoundTx) QueryRow(q string, a ...any) store.Row       { return t.countTx.QueryRow(q, a...) }
+func (t countBoundTx) Commit() error                               { return t.countTx.Commit() }
+func (t countBoundTx) Rollback() error                             { return t.countTx.Rollback() }
+
 type countTx struct {
 	store.Tx
 	c countConn

@@ -26,6 +26,7 @@ type pollCounts struct {
 	seen                []string
 	// wire is the number of network round trips (PostgreSQL), counted at the socket: a write that follows a read starts one.
 	wire   atomic.Int64
+	dials  atomic.Int64 // connections opened since reset: each costs the wire a handshake
 	wireRd atomic.Bool
 }
 
@@ -54,6 +55,7 @@ func (c *pollCounts) note(q string) {
 
 func (c *pollCounts) reset() {
 	c.wire.Store(0)
+	c.dials.Store(0)
 	c.wireRd.Store(true)
 	c.stmts.Store(0)
 	c.begins.Store(0)
@@ -64,7 +66,7 @@ func (c *pollCounts) reset() {
 }
 
 // trips is the round trips the database was sent: on PostgreSQL what the socket saw (BEGIN, the setting and the statement
-// travel together), on SQLite what database/sql handed the driver (statements, begins and ends: there is no network).
+// travel together; a statement the connection has not run before also costs a Parse, so a first call reads high), on SQLite what database/sql handed the driver (statements, begins and ends: there is no network).
 func (c *pollCounts) trips(pg bool) int64 {
 	if pg {
 		return c.wire.Load()
@@ -88,6 +90,7 @@ func (c cConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.n.dials.Add(1)
 	return &cConn{cn, c.n}, nil
 }
 func (c cConnector) Driver() driver.Driver { return cDriver{c.inner.Driver(), c.n} }
@@ -223,7 +226,8 @@ func TestWhatAPollCostsTheDatabase(t *testing.T) {
 	row := func(what string, f func()) {
 		n.reset()
 		f()
-		t.Logf("%-52s %2d statements %2d round trips  (PostgreSQL=%v)", what, n.stmts.Load(), n.trips(e.db.pg), e.db.pg)
+		t.Logf("%-52s %2d statements %2d round trips  (PostgreSQL=%v; %d if every BEGIN, setting and COMMIT were a call of its own, %d dials included)", what, n.stmts.Load(), n.trips(e.db.pg), e.db.pg,
+			n.stmts.Load()+n.begins.Load()+n.ends.Load(), n.dials.Load())
 		if n.stmts.Load() <= 6 {
 			n.mu.Lock()
 			for _, q := range n.seen {
