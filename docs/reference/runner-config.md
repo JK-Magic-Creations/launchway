@@ -113,7 +113,7 @@ reports:
 | `allow_unsandboxed_steps` | boolean | `false` | Whether the host executor may run [custom steps](step-manifest.md), although it runs them as plain processes and cannot enforce their sandbox (no network, a read-only workspace). Off, a runner with the host executor refuses them and says why; only for a machine that runs code its owner trusts. The container and Kubernetes executors always sandbox them |
 | `ai` | boolean | `false` | Whether this runner may call the AI models the server lists, for `ai` steps (and, on a launch runner, to explain verifications). Keys come from the runner's own secret stores and never enter a step's container. See [AI models](../guide/ai.md) |
 | `executor` | text | `auto` | Where steps run: `auto` (Podman or Docker if found, else the host), `container` (Podman or Docker), `podman`, `docker`, `host` (directly on the machine: only for trusted pipelines) or `kubernetes` (one pod for each step) |
-| `tools` | list of names | none | Programs of Launchway's own that this Station puts into each step container it runs. Only `launchway-db` (the database change helper) exists. Unset, the Station changes nothing and sends nothing. See [Tools](#tools) |
+| `tools` | list of names | none | Programs of Launchway's own that this Runner puts into each step container it runs. Only `launchway-db` (the database change helper) exists. Unset, the Runner changes nothing and sends nothing. See [Tools](#tools) |
 | `spool.max_mib` | whole number | `256` | While the server cannot be reached (no answer, or `503`), the runner keeps executing the step and keeps its log lines and its result on its own disk, under `<data>/spool`, and delivers them in order when the server answers. This is how many MiB of log lines it keeps per step; when it is full the oldest lines are dropped and one line in the log says how many. The result is never dropped. Nothing is written to disk until the first failure |
 | `spool.max_age` | duration | `15m` | How old a kept log line may be before it is dropped, with the same marker. A runner that restarts during an outage delivers what it finds. The step's log shows a line such as "The server could not be reached from 14:02:10 to 14:03:40; nothing was lost." |
 | `warm.images` | `true` or `false` | `false` | Keeps the images that waiting steps need, and the ones this runner's pool uses most, on the runner's machine, so that a step does not wait for a pull. The runner asks the server for the list every `warm.interval`. Only images its `accept:` section allows are kept. See [Fast start](/guide/fast-start) |
@@ -358,22 +358,22 @@ as `10m`; the pod then holds quota for that long, and `max_pod_age` is still the
 
 ## Tools {#tools}
 
-`tools: [launchway-db]` makes the Station place the helper in the container of every step it runs, at
+`tools: [launchway-db]` makes the Runner place the helper in the container of every step it runs, at
 `/launchway/bin/launchway-db`, mode `0555` (and read-only: see the table), and set `LAUNCHWAY_TOOLS=/launchway/bin` for the step. A
-step cannot set `LAUNCHWAY_TOOLS` itself; the Station's value is applied after the step's. The files come
-from `/usr/libexec/launchway` in the Launchway image, so the Station must run from it.
+step cannot set `LAUNCHWAY_TOOLS` itself; the Runner's value is applied after the step's. The files come
+from `/usr/libexec/launchway` in the Launchway image, so the Runner must run from it.
 
 | Executor | How the tool gets there |
 |---|---|
-| `kubernetes` | One upload for each step pod, through the same path as the step's script, onto a volume of its own (in memory), mounted at `/launchway/bin` read-write in the Station's workspace helper container, **read-only** in the step's container, and not at all in service containers. Needs `kubernetes.pod: per-step`, the default; `per-run` is refused. The file belongs to the pod's step user, so the mount, not the file mode, keeps the step from replacing it |
-| `podman`, `docker` | Written to the step's own directory on the Station's machine and mounted read-only at `/launchway/bin`, so the step cannot change it, whatever user it runs as |
-| `host` | Refused when the Station starts: there is no container to put it in |
+| `kubernetes` | One upload for each step pod, through the same path as the step's script, onto a volume of its own (in memory), mounted at `/launchway/bin` read-write in the Runner's workspace helper container, **read-only** in the step's container, and not at all in service containers. Needs `kubernetes.pod: per-step`, the default; `per-run` is refused. The file belongs to the pod's step user, so the mount, not the file mode, keeps the step from replacing it |
+| `podman`, `docker` | Written to the step's own directory on the Runner's machine and mounted read-only at `/launchway/bin`, so the step cannot change it, whatever user it runs as |
+| `host` | Refused when the Runner starts: there is no container to put it in |
 
-When the Station starts it checks that every tool is there and runs the tool's own `self-check`; a
-Station that cannot place its tools does not start. A Station with no `tools` does none of this.
+When the Runner starts it checks that every tool is there and runs the tool's own `self-check`; a
+Runner that cannot place its tools does not start. A Runner with no `tools` does none of this.
 
 On Kubernetes the step's own files (its script, its environment, which holds its secrets, and its outputs) are on
-a volume that only the step's container and the Station's workspace helper mount. A service container, which
+a volume that only the step's container and the Runner's workspace helper mount. A service container, which
 runs a third party's image and command, does not mount it, so it can neither read the step's secrets nor
 change what the step runs or the helper it runs. A service still has the workspace and its own home and
 temporary directories. It also shares the workspace, **read-write**, and the pod's network namespace. So a
@@ -382,7 +382,7 @@ them: when the migration files live in the workspace, a service image you do not
 migration runs. And when the database address is `localhost`, a service can listen on that address in the
 step's own network; use the database's real host name.
 
-Use a Station of its own for steps that need the helper (a pool that serves one database), not a general
+Use a Runner of its own for steps that need the helper (a pool that serves one database), not a general
 one.
 
 ### What a step's process tree does when the step ends
@@ -390,11 +390,11 @@ one.
 A tool may start a program of its own (the helper starts the migration engine). What happens to it
 when the step ends, is cancelled or times out depends on the executor:
 
-- **Kubernetes** with `pod: per-step`: the step has a pod of its own, and the Station deletes the pod
+- **Kubernetes** with `pod: per-step`: the step has a pod of its own, and the Runner deletes the pod
   when the step ends, which ends every process in it. This is why `tools` refuses `pod: per-run`:
-  there the run's pod outlives the step, and only the step's own shell is signalled.
+  there the Flight's pod outlives the step, and only the step's own shell is signalled.
 - **Podman and Docker**: the step is a container of its own with its own process namespace and an init
-  process. When the step ends or is cancelled the Station stops the container (`stop`, then `rm -f`
+  process. When the step ends or is cancelled the Runner stops the container (`stop`, then `rm -f`
   after a grace period), which ends every process in it. A step container that joins a service pod
   does not share the pod's process namespace unless the engine is set up to.
 - **Host**: not available with tools.
@@ -405,7 +405,7 @@ A secret store's value reaches the step as an environment variable of the whole 
 the step's `run` can read it, not only the helper. So a step that migrates a database should have the
 helper as its whole `run`: one command, no other program before or after it.
 
-A Station with `tools` enforces this for the stores that are [limited by branch and
+A Runner with `tools` enforces this for the stores that are [limited by branch and
 event](#limit-a-store-by-branch-and-event). It refuses a step that reads one unless:
 
 - the step's `run` is exactly one call of `$LAUNCHWAY_TOOLS/launchway-db` or `/launchway/bin/launchway-db`,
@@ -422,8 +422,8 @@ event](#limit-a-store-by-branch-and-event). It refuses a step that reads one unl
   step's whole environment, secrets included; and
 - the step is not an image, `ai` or custom step.
 
-The step fails with a message that says which. For such a step the Station also sets `LAUNCHWAY_STORE_LIMITED=1`
-(a name only the Station can set: a pipeline cannot name `LAUNCHWAY_` variables), and the helper then refuses the
+The step fails with a message that says which. For such a step the Runner also sets `LAUNCHWAY_STORE_LIMITED=1`
+(a name only the Runner can set: a pipeline cannot name `LAUNCHWAY_` variables), and the helper then refuses the
 same `--command`, and `..` in `--dir` and `--config`, itself.
 
 A service with a command of its own is not refused. On Kubernetes it does not mount the volume that holds the
@@ -432,7 +432,7 @@ step's environment and script, and it has its own process namespace, so it canno
 What this is: a boundary for what the step's text may ask the helper to do. The `--command`, `PATH` and similar refusals stop the pipeline's text from asking the helper for something else; they do not constrain the reviewed commit or the step image, whose `env.py`, programs and modules run as the migration, with the address. It is **not a sandbox against a hostile step image**:
 the step's own image provides the shell that runs the script and the program the helper starts (Alembic, and
 whatever its configuration imports), so an image that is not trusted can do anything with the credential. Use an
-image you built, and keep the Station for those steps alone. A step that reads a store with no limits is not held to any of this, and neither is a step on a Station without `tools`, even when it reads a limited store: that Station applies none of these checks, and then anything else in the `run` sees the value.
+image you built, and keep the Runner for those steps alone. A step that reads a store with no limits is not held to any of this, and neither is a step on a Runner without `tools`, even when it reads a limited store: that Runner applies none of these checks, and then anything else in the `run` sees the value.
 
 ## Secrets
 
@@ -448,7 +448,7 @@ up just before the step runs. A runner has only the stores you configure. See
 | `secrets.<name>.projects` | list of patterns | every Repository | The Repositories whose steps may read the store. `*` does not cross `/` |
 | `secrets.<name>.keys` | list of patterns | every key | The keys that may be read |
 | `secrets.<name>.branches` | list of patterns | no limit | The branches whose runs may read the store: a lookup is allowed only when the lease's `LAUNCHWAY_BRANCH` matches one. `*` does not cross `/`, so `release/*` matches `release/1.2` and not `release/1.2/x`. See [Limit a store by branch and event](#limit-a-store-by-branch-and-event) |
-| `secrets.<name>.events` | list of names | no limit | The events whose runs may read the store. The only value allowed is `push`, and a store with `branches` or `events` must set `events`, `branches` and `projects`: the Station refuses to start otherwise. A lookup is allowed only when the lease's `LAUNCHWAY_EVENT` is `push` |
+| `secrets.<name>.events` | list of names | no limit | The events whose runs may read the store. The only value allowed is `push`, and a store with `branches` or `events` must set `events`, `branches` and `projects`: the Runner refuses to start otherwise. A lookup is allowed only when the lease's `LAUNCHWAY_EVENT` is `push` |
 | `secrets.<name>.dir` | directory | required for `file` | The directory; nothing outside it can be read |
 | `secrets.<name>.address` | URL | required for `vault` | Such as `https://vault.example.com:8200` |
 | `secrets.<name>.mount` | text | `secret` | `vault`: the KV version 2 mount |
@@ -483,7 +483,7 @@ secrets:
     events: [push]
 ```
 
-The Station decides from two values that the **server** wrote into the lease: `LAUNCHWAY_BRANCH` and
+The Runner decides from two values that the **server** wrote into the lease: `LAUNCHWAY_BRANCH` and
 `LAUNCHWAY_EVENT`. A limited store must list `projects`, `branches` and `events: [push]` (see below). They are written after the pipeline's own and the container's environment, and a
 pipeline cannot name a variable that starts with `LAUNCHWAY_` (in `env`, in a container's `env` or as the
 variable of a secret): the pipeline is refused. A step cannot choose where it appears to come from.
@@ -492,10 +492,10 @@ variable of a secret): the pipeline is refused. A step cannot choose where it ap
   empty, and each list that is set must match. A run with no branch (a pull request or a tag) is refused by a limited store.
 - A `pull_request` run is always refused, including one from a fork whose branch is called `main`: the
   event is checked, not only the branch.
-- Callers that have no run behind them (a notification channel, a model key read by the server, a mail
+- Callers that have no Flight behind them (a notification channel, a model key read by the server, a mail
   account) have no branch and no event, so a limited store refuses them. Give those their own store.
 - Nothing is remembered between leases. A refusal and an answer are decided again for each lookup, and
-  the Station keeps no value.
+  the Runner keeps no value.
 - The refusal names the store and what did not match, never a value. The step fails, and is not tried
   again.
 
@@ -507,20 +507,20 @@ on the branch while `LAUNCHWAY_BRANCH` still names it:
 - A `manual` run (started by an operator, a token, an agent, a [result trigger](../guide/result-triggers.md) or
   a replay) can override the version of a library at the start, which runs template steps that nobody
   reviewed, and takes inputs. A result trigger turns the outputs of another Repository's run, a pull
-  request too, into the inputs of a manual run.
+  request too, into the inputs of a manual Flight.
 - A `webhook` and a `schedule` run choose their own ref and inputs in the same way.
 - A `pull_request` run is the head commit of a change from someone who may not be able to push, and a `draft`
   run is text nobody committed.
 
-So a Station refuses to start when a limited store lists any of them, or leaves `events` out. Allowing
+So a Runner refuses to start when a limited store lists any of them, or leaves `events` out. Allowing
 `manual` safely needs the server to mark runs with overrides, replays and result triggers, which it does
 not yet do. Until then, a credential for a branch is read only by the run a push to that branch started.
 
 The limits also mean nothing where a step can reach what backs the store another way. They do not hold on a
-Station with the host executor, where a step is a process of the Station; when a step can read the token
-the Station uses for the store (a shared Vault token in the environment or a file the step can read); or
+Runner with the host executor, where a step is a process of the Runner; when a step can read the token
+the Runner uses for the store (a shared Vault token in the environment or a file the step can read); or
 when the same value is also in a store that has no limit. Keep the value in one limited store, give the
-Station its own token for it, and use Podman, Docker or Kubernetes.
+Runner its own token for it, and use Podman, Docker or Kubernetes.
 
 A limited store must list `branches`: with only `events: [push]` and `projects`, a push to any branch of those Repositories, an unreviewed feature branch included, would read it. And it must list `projects`: without it, a push to `main` of any Repository on the server, a
 new one or a fork included, would read the store.

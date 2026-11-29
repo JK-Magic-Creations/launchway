@@ -13,12 +13,12 @@ import (
 	"time"
 )
 
-// Tools are programs of Launchway's own that a Station puts into the
-// containers of the steps it runs (the Station setting tools). A Station with
+// Tools are programs of Launchway's own that a Runner puts into the
+// containers of the steps it runs (the Runner setting tools). A Runner with
 // none changes nothing: no file is read, no byte is sent.
 //
 // A tool is placed at ToolsMount/<name> with mode 0555 and the step gets
-// LAUNCHWAY_TOOLS=ToolsMount. The Station reads the file from ToolsSource
+// LAUNCHWAY_TOOLS=ToolsMount. The Runner reads the file from ToolsSource
 // (the directory the Launchway image keeps them in) when it starts, to check
 // it, and again for each step that is given it.
 const (
@@ -28,11 +28,11 @@ const (
 	ToolsSource = "/usr/libexec/launchway"
 	// toolMode is the mode of a placed tool: read and run, never written.
 	toolMode = 0o555
-	// maxToolSize bounds what a Station reads and sends for one tool.
+	// maxToolSize bounds what a Runner reads and sends for one tool.
 	maxToolSize = 64 << 20
 )
 
-// KnownTools are the names a Station may list in tools.
+// KnownTools are the names a Runner may list in tools.
 var KnownTools = []string{"launchway-db"}
 
 // CheckToolNames says whether every name is a tool this version has, and none
@@ -51,14 +51,14 @@ func CheckToolNames(names []string) error {
 	return nil
 }
 
-// Tools is the set of tools one Station places. The zero value and nil place
+// Tools is the set of tools one Runner places. The zero value and nil place
 // nothing.
 type Tools struct {
 	names []string
 	dir   string
 }
 
-// NewTools returns the tools of a Station, or nil when it has none. dir is
+// NewTools returns the tools of a Runner, or nil when it has none. dir is
 // where the files are (ToolsSource when empty).
 func NewTools(names []string, dir string) (*Tools, error) {
 	if len(names) == 0 {
@@ -122,8 +122,8 @@ func (t *Tools) files() (map[string][]byte, error) {
 	return out, nil
 }
 
-// Check is what the Station does when it starts: every tool must be there and
-// must answer its own self-check, so that a Station that cannot place a tool
+// Check is what the Runner does when it starts: every tool must be there and
+// must answer its own self-check, so that a Runner that cannot place a tool
 // does not take work.
 func (t *Tools) Check(ctx context.Context) error {
 	if t == nil {
@@ -136,7 +136,7 @@ func (t *Tools) Check(ctx context.Context) error {
 		p := filepath.Join(t.dir, n)
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		cmd := exec.CommandContext(cctx, p, "self-check")
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // nothing of the Station's environment
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // nothing of the Runner's environment
 		var out strings.Builder
 		cmd.Stdout, cmd.Stderr = limitWriter{&out, 4096}, limitWriter{&out, 4096}
 		err := cmd.Run()
@@ -190,4 +190,4 @@ func (t *Tools) placeInDir(dir string) error {
 	return nil
 }
 
-var errHostTools = errors.New("the host executor cannot place tools (the Station setting tools): it runs steps as processes of the Station, with no container to put them in; use the podman, docker or kubernetes executor")
+var errHostTools = errors.New("the host executor cannot place tools (the Runner setting tools): it runs steps as processes of the Runner, with no container to put them in; use the podman, docker or kubernetes executor")

@@ -724,7 +724,7 @@ sent to any model unless one is listed here. See [AI models](../guide/ai.md).
 | `ai.secrets.<name>.type` | text | required | The server's own secret stores, for the keys of models the server calls itself (only to explain a failed step); runners read keys from their own. Same types and settings as [`secrets`](runner-config.md#secrets): `env`, `file` or `vault`. Without them the server explains only with models that need no key |
 | `ai.secrets.<name>.projects` | list of patterns | every Repository | As for runner secret stores |
 | `ai.secrets.<name>.keys` | list of patterns | every key | |
-| `ai.secrets.<name>.branches` | list of patterns | no limit | Do not set on a server store: the server reads these without a run, which has no branch, so a store limited by branch or event refuses it. See [Limit a store by branch and event](runner-config.md#limit-a-store-by-branch-and-event) |
+| `ai.secrets.<name>.branches` | list of patterns | no limit | Do not set on a server store: the server reads these without a Flight, which has no branch, so a store limited by branch or event refuses it. See [Limit a store by branch and event](runner-config.md#limit-a-store-by-branch-and-event) |
 | `ai.secrets.<name>.events` | list of names | no limit | As `branches` |
 | `ai.secrets.<name>.dir` | directory | required for `file` | |
 | `ai.secrets.<name>.address` | URL | required for `vault` | |

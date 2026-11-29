@@ -122,9 +122,9 @@ runner:
   # limits. For example:
   #   accept: { projects: [shop], images: ["registry.example.com/*"], pull_requests: false }
   accept:
-  # -- Tools the Station places in each step's container, at /launchway/bin (mode 0555; on Kubernetes a volume of its own, read-only in the step's container and absent from service containers),
+  # -- Tools the Runner places in each step's container, at /launchway/bin (mode 0555; on Kubernetes a volume of its own, read-only in the step's container and absent from service containers),
   # with LAUNCHWAY_TOOLS=/launchway/bin set for the step. Only "launchway-db" exists. Written only when
-  # set; unset, the Station changes nothing. Use it on a Station of its own that serves one database's
+  # set; unset, the Runner changes nothing. Use it on a Runner of its own that serves one database's
   # migration steps (see the runner reference). Needs kubernetes.pod: per-step, the default.
   #   tools: [launchway-db]
   tools:

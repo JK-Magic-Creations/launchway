@@ -81,7 +81,7 @@ func (s RunnerSettings) CheckTools() error {
 	case s.Executor == "host":
 		return errors.New("tools cannot be placed by the host executor: it runs steps as processes of the runner, with no container")
 	case (s.Executor == "kubernetes" || s.Executor == "k8s") && s.Kubernetes.Pod == executor.PodPerRun:
-		return errors.New("tools need kubernetes.pod: per-step (with per-run, a step's processes outlive the step in the run's pod)")
+		return errors.New("tools need kubernetes.pod: per-step (with per-run, a step's processes outlive the step in the Flight's pod)")
 	}
 	return nil
 }
