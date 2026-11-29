@@ -276,7 +276,7 @@ func TestPromotionUsesTheExactDigestAndTheChecklist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := engine.RunnerInfo{ID: "r1", Name: "builder", Features: engine.FeatureArtifacts + " " + engine.FeatureImages}
+	runner := engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "r1", Name: "builder", Features: engine.FeatureArtifacts + " " + engine.FeatureImages}
 	job, err := e.eng.Lease(context.Background(), runner, 0)
 	if err != nil || job == nil {
 		t.Fatalf("lease: %v %v", job, err)
@@ -518,7 +518,7 @@ func TestFormationPromotesInOrderAndReportsAPartialFailure(t *testing.T) {
 // runLaunch runs a run to success with a runner.
 func runLaunch(t *testing.T, e *shipEnv, runID string) {
 	t.Helper()
-	runner := engine.RunnerInfo{ID: "r-" + runID, Name: "r"}
+	runner := engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "r-" + runID, Name: "r"}
 	for range 10 {
 		job, err := e.eng.Lease(context.Background(), runner, 0)
 		if err != nil {

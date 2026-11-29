@@ -225,7 +225,7 @@ func TestTestResultsFollowAccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		j, err := e.eng.Lease(context.Background(), engine.RunnerInfo{ID: "r"}, 0)
+		j, err := e.eng.Lease(context.Background(), engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "r"}, 0)
 		if err != nil || j == nil {
 			t.Fatalf("lease: %v", err)
 		}

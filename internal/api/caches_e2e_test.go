@@ -408,7 +408,7 @@ func plant(t *testing.T, e *env, p *pipeline.Pipeline, key, platform string, dat
 	}
 	_ = run
 	// The step is leased by hand, so that no runner runs it.
-	j, err := e.eng.Lease(context.Background(), engine.RunnerInfo{ID: "planter", Name: "planter", Features: engine.FeatureArtifacts + " " + engine.FeatureCache}, 0)
+	j, err := e.eng.Lease(context.Background(), engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "planter", Name: "planter", Features: engine.FeatureArtifacts + " " + engine.FeatureCache}, 0)
 	if err != nil || j == nil {
 		return err
 	}

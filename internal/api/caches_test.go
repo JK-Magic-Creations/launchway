@@ -33,7 +33,7 @@ func TestCacheRoutes(t *testing.T) {
 		if _, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p, Trigger: trig, Source: engine.Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 			t.Fatal(err)
 		}
-		j, err := e.eng.Lease(t.Context(), engine.RunnerInfo{ID: "r1", Name: "r1", Features: engine.FeatureArtifacts + " " + engine.FeatureCache}, 0)
+		j, err := e.eng.Lease(t.Context(), engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "r1", Name: "r1", Features: engine.FeatureArtifacts + " " + engine.FeatureCache}, 0)
 		if err != nil || j == nil {
 			t.Fatalf("%+v %v", j, err)
 		}

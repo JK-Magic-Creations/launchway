@@ -146,14 +146,14 @@ func rollbackSetup(t *testing.T) *authEnv {
 		environments: []engine.Environment{{Name: "prod", Target: "kind", Projects: []string{"pay-*"}, Protected: true}},
 		projects:     []source.Project{{Name: "pay-shop", URL: gitRepo(t, filepath.Join(dir, "shop"), rollbackPipeline), Poll: time.Hour}}})
 	ctx := context.Background()
-	dr := engine.RunnerInfo{ID: "d", Name: "deployer", Targets: []string{"kind"}}
+	dr := engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "d", Name: "deployer", Targets: []string{"kind"}}
 	yes := true
 	for i, tag := range []string{"1.0", "2.0"} {
 		run, err := e.api.Projects.StartRun(ctx, "pay-shop", "main", "otto", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		j, err := e.eng.Lease(ctx, engine.RunnerInfo{ID: "b", Name: "b"}, 0)
+		j, err := e.eng.Lease(ctx, engine.RunnerInfo{Scope: e.eng.LiveScope(), ID: "b", Name: "b"}, 0)
 		if err != nil || j == nil || j.RunID != run.ID {
 			t.Fatalf("lease: %+v %v", j, err)
 		}

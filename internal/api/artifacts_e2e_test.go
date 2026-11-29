@@ -308,7 +308,7 @@ func keepOne(t *testing.T, eng *engine.Engine, project string) (string, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := eng.Lease(context.Background(), engine.RunnerInfo{ID: "r", Features: engine.FeatureArtifacts}, 0)
+	j, err := eng.Lease(context.Background(), engine.RunnerInfo{Scope: eng.LiveScope(), ID: "r", Features: engine.FeatureArtifacts}, 0)
 	if err != nil || j == nil {
 		t.Fatalf("lease: %v", err)
 	}
