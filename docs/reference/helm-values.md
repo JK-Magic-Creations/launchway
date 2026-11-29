@@ -681,7 +681,7 @@ Metrics are served on a port of their own on every pod, never through the Ingres
 | `runner.autoscaling.targetMemoryUtilizationPercentage` | integer | none | Target memory use of the requests |
 | `runner.autoscaling.extraMetrics` | list | `[]` | More HPA v2 metric specs; the queue depth is the best signal for Stations |
 | `runner.autoscaling.behavior` | map | `{}` | The HPA behavior |
-| `runner.queueScaling.keda.enabled` | boolean | `false` | Create a ScaledObject (`keda.sh/v1alpha1`) that scales the Stations on the work waiting for them, read from your Prometheus. The event-driven autoscaler that serves it is yours to run. Turn `runner.autoscaling` and `runner.stationScaling` off first: only one thing may set the replica count. See [Scaling Stations](../guide/scaling-stations.md) |
+| `runner.queueScaling.keda.enabled` | boolean | `false` | Create a ScaledObject (`keda.sh/v1alpha1`) that scales the Stations on the work waiting for them, read from your Prometheus. The event-driven autoscaler that serves it is yours to run. Turn `runner.autoscaling` and `runner.stationScaling` off first: only one thing may set the replica count. See [Scaling Stations](../guide/scaling-runners.md) |
 | `runner.queueScaling.keda.pool` | string | `default` | The Station pool whose steps are counted (`launchway_queue_depth{pool}`) |
 | `runner.queueScaling.keda.minReplicas` | integer | `2` | Fewest Stations; 0 lets the pool scale to zero |
 | `runner.queueScaling.keda.maxReplicas` | integer | `20` | Most Stations |
@@ -693,7 +693,7 @@ Metrics are served on a port of their own on every pod, never through the Ingres
 | `runner.queueScaling.keda.prometheus.authenticationRef` | map | `{}` | A TriggerAuthentication for that Prometheus: `{ name: prometheus-auth, kind: TriggerAuthentication }` |
 | `runner.queueScaling.keda.behavior.scaleUp.stabilizationWindowSeconds` | integer | `0` | Up at once |
 | `runner.queueScaling.keda.behavior.scaleDown.stabilizationWindowSeconds` | integer | `300` | Down only after the metric has stayed lower this long |
-| `runner.stationScaling.enabled` | boolean | `false` | The server's own Station pool autoscaler: it sets the Stations' replica count through the scale subresource, from the engine's own count of waiting and busy Stations. Needs no Prometheus. Writes `station_scaling` into the server's file, gives the server pods the service account token, and adds a Role limited to get and update on `deployments/scale` (or `statefulsets/scale`) of the named workloads. With `networkPolicy.enabled` the servers may reach the Kubernetes API on `networkPolicy.runner.kubernetesAPI`. See [Scaling Stations](../guide/scaling-stations.md) |
+| `runner.stationScaling.enabled` | boolean | `false` | The server's own Station pool autoscaler: it sets the Stations' replica count through the scale subresource, from the engine's own count of waiting and busy Stations. Needs no Prometheus. Writes `station_scaling` into the server's file, gives the server pods the service account token, and adds a Role limited to get and update on `deployments/scale` (or `statefulsets/scale`) of the named workloads. With `networkPolicy.enabled` the servers may reach the Kubernetes API on `networkPolicy.runner.kubernetesAPI`. See [Scaling Stations](../guide/scaling-runners.md) |
 | `runner.stationScaling.minReplicas` | integer | `2` | Fewest Stations |
 | `runner.stationScaling.maxReplicas` | integer | `20` | Most Stations |
 | `runner.stationScaling.interval` | duration | `15s` | How often every pool is looked at |

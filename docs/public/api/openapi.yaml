@@ -18279,7 +18279,7 @@ paths:
             x-launchway-audit: runner.join_token.revoke
     /api/v1/runner-pools:
         get:
-            description: 'The runner pools (runner_pools in the configuration, and the default pool): name, kind, Repositories, events and whether the pool requires identity. When the [built-in runner pool autoscaler](../guide/scaling-stations.md) looks after a pool, a scaling object holds its target, replicas now and wanted, waiting steps, busy runners, the reason and whether this server is the one that changes the count.'
+            description: 'The runner pools (runner_pools in the configuration, and the default pool): name, kind, Repositories, events and whether the pool requires identity. When the [built-in runner pool autoscaler](../guide/scaling-runners.md) looks after a pool, a scaling object holds its target, replicas now and wanted, waiting steps, busy runners, the reason and whether this server is the one that changes the count.'
             operationId: get_api_v1_runner_pools
             responses:
                 "200":

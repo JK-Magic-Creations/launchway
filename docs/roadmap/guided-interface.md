@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Guided interface · <a href="../roadmap-list.html">as a list</a></p>
 
-An interface a complete beginner can use, that also keeps every detail an engineer needs. **Status:** guided setup wizards and a guided interface are available today in part (see the [demo](../demo.md)); the delivery path and the rest below are in progress or planned in [Milestone 1](milestone-1.md#g-a-guided-interface-a-complete-beginner-can-use).
+An interface a complete beginner can use, that also keeps every detail an engineer needs. <!-- roadmap-status --> **Status.** As of 28 November 2026. Of the 26 milestone items on this page: 10 available, 3 in progress, 13 planned. <!-- /roadmap-status --> **In short:** guided setup wizards, Home, the delivery path and decision cards that read on a phone are available today (see the [demo](../demo.md)); the rest below is in progress or planned in [Milestone 1](milestone-1.md#g-a-guided-interface-a-complete-beginner-can-use).
 
 ## Follow a change on its delivery path {#follow-a-change-on-its-launch-line}
 
@@ -30,13 +30,13 @@ flowchart TD
 
 Every topic uses the same three levels, and each page answers one question. Pages link to each other where the question lives: a toggle links to its application and its change, an alert to the timeline, an image to where it runs.
 
+## Home
+
+Home is a page of widgets: what needs you, Flights in the air, Clearances waiting, delivery measures and more, with a shared layout and your own on top (see [the Home guide](../guide/home-page.md)). It is built and available today; a Project's page shows the delivery measures card, and the widget grid on the other pages is planned.
+
 ## Design previews
 
 These are static pictures of the design with sample data. They show the direction, not a released product.
-
-![Design preview: Home says what needs you and shows changes on their way](../images/roadmap/design-preview-home.png)
-
-*Design preview: Home.*
 
 ![Design preview: one change on its delivery path, with everything connected to it](../images/roadmap/design-preview-journey.png)
 
@@ -51,6 +51,6 @@ These are static pictures of the design with sample data. They show the directio
 - Six plainly named sections. Anything switched off is not shown.
 - Every task is a wizard of a few short screens that says what each is for.
 - No page tells you to edit a file.
-- Nothing the current interface shows is lost.
+- No capability is lost when a screen is redesigned: screens and widgets may change, and what you could do stays possible.
 
 Go back to the [Roadmap](../public/roadmap.html).

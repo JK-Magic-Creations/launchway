@@ -15,8 +15,7 @@ const labels = captionLabels(vocab)
 const allow = loadList(root, 'quality/vocabulary-allow.json')?.allow ?? []
 const baseline = loadList(root, 'quality/vocabulary-baseline.json') ?? { counts: {} }
 
-// A roadmap name or title is also the address of its anchor, and addresses are stable identifiers.
-const allowed = (f, line) => (f.kind === 'json' && /^\s*"(name|title|short)"\s*:/.test(line)) || allow.some((a) => (f.path === a.path || (a.path.endsWith('/') && f.path.startsWith(a.path))) && (!a.rule || a.rule === f.rule) && (!f.retired || a.retired) && (!a.contains || line.includes(a.contains)))
+const allowed = (f, line) => allow.some((a) => (f.path === a.path || (a.path.endsWith('/') && f.path.startsWith(a.path))) && (!a.rule || a.rule === f.rule) && (!f.retired || a.retired) && (!a.contains || line.includes(a.contains)))
 
 // The table itself: every word has a plain meaning, no word of the table is a retired word, and every theme word
 // has a guard entry (so its plain word is watched).

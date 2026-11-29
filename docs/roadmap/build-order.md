@@ -2,14 +2,14 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Build order · <a href="../roadmap-list.html">as a list</a></p>
 
-The order follows what has to be true before what, and then what is most valuable. It is not a schedule: there are no dates, and plans change. An item moves to Available only when it is merged, tested and documented.
+The order follows what has to be true before what, and then what is most valuable. It is not a schedule: there are no dates, and plans change. An item moves to Available only when it is merged, tested and documented. <!-- roadmap-status --> **Status.** As of 28 November 2026. This page describes an order, not a schedule. <!-- /roadmap-status -->
 
 ## The phases at a glance
 
 ```mermaid
 flowchart TD
-  Now["Built now<br/>hosting, pull requests and review,<br/>interface, failures say why, scans,<br/>rollback after success"]
-  Building["Built, in final integration<br/>installer and built-in accounts,<br/>encryption at rest, cache correctness,<br/>waiting for room, dependency updates"]
+  Now["Built now<br/>hosting, pull requests and review,<br/>interface, failures say why, scans,<br/>installer, built-in accounts, change records,<br/>audit chain, rollback after success"]
+  Building["In progress<br/>isolation between Organizations,<br/>encryption of stored files,<br/>the interface walk, hardening"]
   First["First<br/>zero-downtime on Kubernetes,<br/>Argo CD views, network path,<br/>database failover"]
   Second["Second<br/>toggles and settings as rollouts,<br/>DNS and Istio, database changes,<br/>clusters and workloads"]
   Third["Third<br/>hosts, serverless, chaos and<br/>performance, autoscaling, built-in vault"]
@@ -21,15 +21,14 @@ Each phase uses the one before it. Delivery comes before the network and cluster
 
 ## The order we are building in
 
-After what is already in progress (the release with encryption at rest, built-in sign-in and the cache fixes, the guided installer, queueing and limits, the delivery gaps and dependency updates), the order is:
+The order is the same one the [roadmap](../public/roadmap.html) lists:
 
-1. One combined, tested build, and moving the repositories onto Launchway itself.
-2. Standards for every repository, on by default.
-3. Polished test reports as web pages and PDF.
-4. Adapters for the tools teams already use.
-5. The model gateway.
-6. Runner placement: load-aware runners on personal machines first, then a build’s parallel steps spread across machines, size hints and fairness.
-7. The track towards the first outside user: the files-on-your-machines mode and the wall between Organizations, then the opening stages.
+1. Finishing isolation between Organizations, so several can share one installation without seeing each other.
+2. Walking every page of the interface, so each is consistent, plain and complete.
+3. Hardening what is built: checks in the pipeline, availability, backups and access control.
+4. Then the planned themes: connections, secrets and identity; sites and the ways to run; publishing, promotion and Artifacts; Launches, Projects and dashboards; and a cleaner pipeline syntax.
+
+Some work is parked for later and marked Later where it appears: preview environments for pull requests, progressive rollouts without a GitOps controller, a built-in Helm step and release groups beyond what is built.
 
 ## Why this order
 

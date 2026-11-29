@@ -184,9 +184,9 @@ Optional summaries and review comments on pull requests, labelled as AI. It neve
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Explain why a deploy failed as well as a step, with the evidence used. Explaining a failed step already works. Always shows the facts first.
+Explain why a Launch failed as well as a step, with the evidence used. Explaining a failed step already works. Always shows the facts first.
 
-**Depends on:** Why did it fail to deploy.
+**Depends on:** Why did a Launch fail.
 
 [Area page](ai.md)
 
@@ -200,13 +200,13 @@ Ready-made instructions so agents know how to use Launchway, and a list of agent
 
 [Area page](ai.md)
 
-#### The Wingman drafts a Standing order, tried on the record first {#the-wingman-drafts-a-standing-order-tried-on-the-record-first}
+#### The Assistant drafts a policy, tried on the record first {#the-assistant-drafts-a-policy-tried-on-the-record-first}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 Describe a rule in a sentence; the assistant fills the wizard, replays it on last month and explains it, and an owner saves it. Catalog rules first; a custom condition only if custom rules are chosen; every draft starts in report mode; an agent can never save a policy; the record keeps the sentence, the draft and who saved it. Every rule gains a plain-words explanation.
 
-**Depends on:** Try a rule against the record
+**Depends on:** Try a rule against the record.
 
 [Area page](ai.md)
 
@@ -216,11 +216,11 @@ Describe a rule in a sentence; the assistant fills the wizard, replays it on las
 
 Plain-language instructions every assistant purpose and agent at a level reads, edited only by a role and lockable from above. Kept at the Organization, Group, Project or Repository; add up downward; each change is a recorded difference; each AI answer records the instruction versions it was given; instructions never grant a right and a conflict with a policy is shown.
 
-**Depends on:** One inheritance rule for every setting
+**Depends on:** One inheritance rule for every setting.
 
 [Area page](ai.md)
 
-#### The Wingman in every screen {#the-wingman-in-every-screen}
+#### The Assistant in every screen {#the-assistant-in-every-screen}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
@@ -230,7 +230,7 @@ The helper column on every page explains the page without AI and, where its purp
 
 [Area page](ai.md)
 
-#### The Wingman fills a form, a person submits it {#the-wingman-fills-a-form-a-person-submits-it}
+#### The Assistant fills a form, a person submits it {#the-assistant-fills-a-form-a-person-submits-it}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 

@@ -79,7 +79,7 @@ Your systems connect; the product stays general.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Site-specific systems connect through documented, versioned extension points that run outside the product, so one company's special cases never live in it. A check in the build keeps company-specific names out of the product. There are five Hardpoints: events out, the API and agent endpoint in, workers that claim work, providers Launchway calls for a capability, and panels in pages. Each has its own scoped credential, an audit log entry for every use, a rate limit and an off switch, and nothing third-party ever runs inside the server.
+Site-specific systems connect through documented, versioned extension points that run outside the product, so one company's special cases never live in it. A check in the build keeps company-specific names out of the product. There are five extension points: events out, the API and agent endpoint in, workers that claim work, providers Launchway calls for a capability, and panels in pages. Each has its own scoped credential, an audit log entry for every use, a rate limit and an off switch, and nothing third-party ever runs inside the server.
 
 [Area page](developer-experience.md)
 
@@ -123,7 +123,7 @@ A capability can be served by an outside program that speaks a small published p
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A help desk, a form or a monitoring tool posts a signed event, and it becomes a proposal a person accepts, edits or declines. Uses the events-in Hardpoint and the proposals already used by scans, so nothing files tickets by itself and duplicates are grouped.
+A help desk, a form or a monitoring tool posts a signed event, and it becomes a proposal a person accepts, edits or declines. Uses the events-in extension point and the proposals already used by scans, so nothing files tickets by itself and duplicates are grouped.
 
 **Depends on:** Cards and events in, notifications out.
 
