@@ -393,8 +393,15 @@ when the step ends, is cancelled or times out depends on the executor:
 
 A secret store's value reaches the step as an environment variable of the whole step. Every command in
 the step's `run` can read it, not only the helper. So a step that migrates a database should have the
-helper as its whole `run`: one command, no other program before or after it. Anything else in the same
-`run` (a shell loop, a second tool, a script that is checked out with the code) sees the credential.
+helper as its whole `run`: one command, no other program before or after it.
+
+A Station with `tools` enforces this for the stores that are [limited by branch and
+event](#limit-a-store-by-branch-and-event). It refuses a step that reads one unless the step's `run` is
+exactly one call of `$LAUNCHWAY_TOOLS/launchway-db` or `/launchway/bin/launchway-db`, whose arguments are
+plain words (letters, digits and `_ . / : = , @ % + -`, separated by single spaces): no second command, pipe,
+redirect, quote, variable, substitution, glob or comment. An image, `ai` or custom step that reads such a
+store is refused too. The step fails with a message that says so. A step that reads a store with no limits,
+or a Station without `tools`, is not held to this, and then anything else in the `run` sees the value.
 
 ## Secrets
 

@@ -131,3 +131,93 @@ func TestImageAndAIStepsAskWithTheSameOrigin(t *testing.T) {
 		t.Errorf("main's lookup: %v", err)
 	}
 }
+
+// A step that reads a store limited by branch and event, on a Station that places tools, must be the helper
+// alone: the whole step's environment holds the value, so any other command in the same run would read it.
+func TestAStepThatReadsALimitedStoreMustRunTheHelperAlone(t *testing.T) {
+	r, st := storeRunner([]string{"main"}, []string{"push"})
+	r.Tools = []string{"launchway-db"}
+	env := map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push"}
+	const helper = "/launchway/bin/launchway-db apply --engine alembic --dir /app --url-from DB_URL --url-to DATABASE_URL --result db-result.json --lock-wait 10m --outputs"
+	for name, script := range map[string]string{
+		"absolute path":      helper,
+		"through the env":    "$LAUNCHWAY_TOOLS/launchway-db apply --engine alembic --url-from DB_URL",
+		"trailing newline":   helper + "\n",
+		"with a version arg": "/launchway/bin/launchway-db describe --engine alembic --dir /app",
+	} {
+		job := migrationJob(env)
+		job.Script = script
+		if values, failed := resolve(r, job); failed != nil || values["DB_URL"] == "" {
+			t.Errorf("%s: refused: %+v", name, failed)
+		}
+	}
+	for name, script := range map[string]string{
+		"another program":         "psql $DB_URL",
+		"two commands":            helper + "; env",
+		"and":                     helper + " && env",
+		"or":                      helper + " || env",
+		"pipe":                    helper + " | tee out",
+		"background":              helper + " & env",
+		"newline":                 helper + "\nenv",
+		"before":                  "env\n" + helper,
+		"backtick":                helper + " `env`",
+		"command substitution":    helper + " $(env)",
+		"parameter expansion":     helper + " ${DB_URL}",
+		"redirect":                helper + " > /tmp/x",
+		"quotes":                  helper + " 'a'",
+		"glob":                    helper + " *",
+		"a variable first":        "X=1 " + helper,
+		"another tool path":       "/launchway/bin/other apply",
+		"a prefix of the helper":  "/launchway/bin/launchway-dbx apply",
+		"the helper in a subdir":  "/tmp/launchway/bin/launchway-db apply",
+		"empty":                   "",
+		"a bare name":             "launchway-db apply --engine alembic",
+		"a relative path":         "./launchway-db apply",
+		"a path from the path":    "bin/launchway-db apply",
+		"tools variable is other": "$LAUNCHWAY_TOOLSX/launchway-db apply",
+	} {
+		before := st.gets
+		job := migrationJob(env)
+		job.Script = script
+		values, failed := resolve(r, job)
+		if failed == nil || failed.Outcome != "failed" || values != nil || st.gets != before {
+			t.Errorf("%s: accepted, or the store was asked: %+v", name, failed)
+			continue
+		}
+		if !strings.Contains(failed.Error, "launchway-db") || strings.Contains(failed.Error, "a-long-password") {
+			t.Errorf("%s: the message: %q", name, failed.Error)
+		}
+	}
+	// the kinds of step that carry their own commands are refused too
+	for name, mod := range map[string]func(*engine.Job){
+		"image step":  func(j *engine.Job) { j.ImageBuild = &engine.ImageJob{} },
+		"ai step":     func(j *engine.Job) { j.AI = &engine.AIJob{} },
+		"custom step": func(j *engine.Job) { j.Custom = &pipeline.CustomStep{} },
+	} {
+		job := migrationJob(env)
+		job.Script = helper
+		mod(job)
+		if _, failed := resolve(r, job); failed == nil {
+			t.Errorf("%s: read a limited store", name)
+		}
+	}
+}
+
+// Only a step that reads a limited store on a Station with tools is held to it.
+func TestOtherStepsAreNotHeldToTheHelperAlone(t *testing.T) {
+	env := map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push"}
+	// a limited store, no tools on the Station
+	r, _ := storeRunner([]string{"main"}, []string{"push"})
+	job := migrationJob(env)
+	job.Script = "env; psql $DB_URL"
+	if _, failed := resolve(r, job); failed != nil {
+		t.Errorf("no tools: %+v", failed)
+	}
+	// tools, and a store with no limits
+	res := secrets.NewResolver()
+	res.Add("shop-db", &countingStore{}, nil, nil)
+	r2 := &Runner{Secrets: res, Tools: []string{"launchway-db"}}
+	if _, failed := resolve(r2, job); failed != nil {
+		t.Errorf("an unlimited store: %+v", failed)
+	}
+}

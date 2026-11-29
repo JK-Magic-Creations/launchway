@@ -201,3 +201,15 @@ func TestALimitedStoreMayListOnlyPushAndNeedsProjects(t *testing.T) {
 		t.Errorf("an unlimited store with no projects: %v", err)
 	}
 }
+
+func TestLimitedSaysWhichStoresAreLimited(t *testing.T) {
+	r := NewResolver()
+	r.AddLimited("by-branch", &countingStore{}, nil, nil, []string{"main"}, nil)
+	r.AddLimited("by-event", &countingStore{}, nil, nil, nil, []string{"push"})
+	r.Add("open", &countingStore{}, nil, nil)
+	for name, want := range map[string]bool{"by-branch": true, "by-event": true, "open": false, "absent": false} {
+		if got := r.Limited(name); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

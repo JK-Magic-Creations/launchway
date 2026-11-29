@@ -51,6 +51,9 @@ type Runner struct {
 	// AI, if set, lets the runner take ai steps: it calls the models the
 	// server's registry names, with keys from its own secret stores.
 	AI *ai.Client
+	// Tools are the tools this Station places in its steps' containers (its tools: setting). A step that
+	// reads a store limited by branch or event must then be the helper alone (see limited_run.go).
+	Tools []string
 	// Accept is the runner's own limits on the work it takes (its accept:
 	// section). Every job is checked against it before anything runs.
 	Accept *accept.Config
@@ -772,6 +775,10 @@ func (t *outputTail) excerpt() string {
 // not exist or may not be read, lost (run it again) when the store is
 // unavailable. Messages name the store and key, never a value.
 func (r *Runner) resolveSecrets(ctx context.Context, job *engine.Job, sys func(string, ...any)) (map[string]string, *engine.Result) {
+	if why := r.checkLimitedRun(job); why != "" {
+		sys("%s", why)
+		return nil, &engine.Result{Outcome: "failed", Error: why}
+	}
 	values := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(job.Secrets)) {
 		ref := job.Secrets[name]

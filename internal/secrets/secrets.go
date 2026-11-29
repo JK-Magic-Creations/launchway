@@ -104,6 +104,13 @@ func (r *Resolver) AddLimited(name string, s Store, projects, keys, branches, ev
 	r.stores[name] = entry{store: s, projects: projects, keys: keys, branches: branches, events: events}
 }
 
+// Limited says whether the store is limited by branch or event (and so is read only by one kind of run).
+// A store this resolver does not have is not limited.
+func (r *Resolver) Limited(name string) bool {
+	e, ok := r.stores[name]
+	return ok && (len(e.branches) > 0 || len(e.events) > 0)
+}
+
 // Lookup returns the value a reference points to, for a job of the given
 // project. The store's allow-lists are checked before the store is asked.
 //
