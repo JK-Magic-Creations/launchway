@@ -401,9 +401,12 @@ func TestTestlibHidesConfigurationOnlyWithSafeDirectory(t *testing.T) {
 		}
 		seen++
 		body := string(src[fd.Body.Pos()-1 : fd.Body.End()-1])
-		if strings.Contains(body, "GIT_CONFIG_GLOBAL") && !strings.Contains(body, "safe.directory") {
-			t.Errorf("testlib.%s hides the global Git configuration without supplying safe.directory", fd.Name.Name)
+		if strings.Contains(body, "GIT_CONFIG_GLOBAL") && !strings.Contains(body, "safeConfigFile()") {
+			t.Errorf("testlib.%s hides the global Git configuration without the file that supplies safe.directory", fd.Name.Name)
 		}
+	}
+	if !strings.Contains(string(src), "[safe]\\n\\tdirectory = *") {
+		t.Error("testlib's replacement Git configuration does not hold safe.directory = *")
 	}
 	if seen != 2 {
 		t.Errorf("found %d of NoPrompt and GitEnv in testlib/gitenv.go, want 2", seen)
