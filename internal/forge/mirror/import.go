@@ -130,6 +130,9 @@ func (s *Service) plan(ctx context.Context, req SourceRequest) ([]planned, error
 			return nil, fmt.Errorf("%w: the connection %s is turned off", forge.ErrInvalid, conn.Name)
 		}
 		cred = conn.Credential
+		if err := s.credentialAllowed(ctx, cred); err != nil {
+			return nil, err
+		}
 		switch conn.Kind {
 		case forge.KindGitea, forge.KindForgejo:
 			api, err := NewGiteaAPI(conn, s.o.Guard)
@@ -383,6 +386,9 @@ func (s *Service) AddConnection(ctx context.Context, name string, kind forge.Kin
 	}
 	if !ok {
 		return ConnectionView{}, fmt.Errorf("%w: a connection to import from is of kind gitea, forgejo or plain, not %q", forge.ErrInvalid, kind)
+	}
+	if err := s.credentialAllowed(ctx, cred); err != nil {
+		return ConnectionView{}, err
 	}
 	if baseURL != "" {
 		if err := s.o.Guard.Check(ctx, baseURL); err != nil {

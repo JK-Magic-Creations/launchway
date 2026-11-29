@@ -70,9 +70,11 @@ func (e *Engine) collectMetrics() {
 	// The longest lag of any Organization's mirror: the operator's gauge, which names no Organization.
 	var lag int64
 	if err := e.wall.registry.ForEachBase(context.Background(), func(sc store.Scope) error {
-		l, err := e.wall.forge.MirrorLagMS(sc, now)
-		lag = max(lag, l)
-		return err
+		// One Organization that cannot be read does not hide the others' lag.
+		if l, err := e.wall.forge.MirrorLagMS(sc, now); err == nil {
+			lag = max(lag, l)
+		}
+		return nil
 	}); err == nil {
 		metrics.MirrorLag.Set(float64(lag) / 1000)
 	}

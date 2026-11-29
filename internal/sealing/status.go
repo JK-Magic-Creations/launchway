@@ -220,24 +220,41 @@ func (s *Service) advise(r *Report) {
 // before, so they can be edited.
 func (s *Service) countCredentialAddresses(ctx context.Context) (int, error) {
 	n := 0
-	for _, c := range []struct{ table, col string }{{"repo_mirrors", "url"}, {"repo_webhooks", "url"}, {"forge_connections", "base_url"}} {
-		err := eachRow(ctx, s.db, fmt.Sprintf(`SELECT %s FROM %s WHERE %s LIKE '%%://%%@%%'`, c.col, c.table, c.col), nil, func(rs *sql.Rows) error {
-			var a string
-			if err := rs.Scan(&a); err != nil {
+	count := func(base string) error {
+		for _, c := range []struct{ table, col string }{{"repo_mirrors", "url"}, {"repo_webhooks", "url"}, {"forge_connections", "base_url"}} {
+			// With Organizations walked, each is counted by its own rows (every statement names base_id).
+			where, args := fmt.Sprintf(`%s LIKE '%%://%%@%%'`, c.col), []any(nil)
+			if base != "" {
+				where, args = `base_id = ? AND `+where, []any{base}
+			}
+			err := eachRow(ctx, s.db, fmt.Sprintf(`SELECT %s FROM %s WHERE %s`, c.col, c.table, where), args, func(rs *sql.Rows) error {
+				var a string
+				if err := rs.Scan(&a); err != nil {
+					return err
+				}
+				if u, err := url.Parse(a); err == nil && u.User != nil {
+					if _, hasPass := u.User.Password(); hasPass || u.Scheme == "http" || u.Scheme == "https" {
+						n++
+					}
+				}
+				return nil
+			})
+			if err != nil && !isMissingTable(err) {
 				return err
 			}
-			if u, err := url.Parse(a); err == nil && u.User != nil {
-				if _, hasPass := u.User.Password(); hasPass || u.Scheme == "http" || u.Scheme == "https" {
-					n++
-				}
-			}
-			return nil
-		})
-		if err != nil && !isMissingTable(err) {
-			return n, err
 		}
+		return nil
 	}
-	return n, nil
+	if s.walkBases != nil {
+		return n, s.walkBases(ctx, count)
+	}
+	return n, count("")
+}
+
+// SetBases says how to walk the Organizations (the server's wiring does, with the registry's ForEachBase), so that a count
+// over tables that belong to an Organization is made Organization by Organization.
+func (s *Service) SetBases(each func(ctx context.Context, fn func(base string) error) error) {
+	s.walkBases = each
 }
 
 // IsFresh says whether the database has never held a secret this package

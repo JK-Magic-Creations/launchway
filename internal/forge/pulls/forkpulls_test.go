@@ -50,14 +50,14 @@ func (w *world) commitIn(repo, branch string, files map[string]string, msg strin
 
 func (w *world) makeFork() {
 	w.t.Helper()
+	// The fork is a repository of the Organization too: a pull request is only opened from one the Organization has.
+	if err := w.eng.ForgeRows().CreateRepository(w.eng.LiveScope(), istore.RepositoryRow{ID: forkID, ConnectionID: "con1", Home: "bob", Name: "demo", Path: "bob/demo", DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		w.t.Fatal(err)
+	}
 	if err := w.st.Create(w.ctx, forkID); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.st.Fork(w.ctx, repoID, forkID); err != nil {
-		w.t.Fatal(err)
-	}
-	// The fork is a repository of the Organization too: a pull request is only opened from one the Organization has.
-	if err := w.eng.ForgeRows().CreateRepository(w.eng.LiveScope(), istore.RepositoryRow{ID: forkID, ConnectionID: "con1", Home: "bob", Name: "demo", Path: "bob/demo", DefaultBranch: "main", Visibility: "private", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 		w.t.Fatal(err)
 	}
 	w.svc.SameNetwork = func(_ context.Context, a, b string) (bool, error) {

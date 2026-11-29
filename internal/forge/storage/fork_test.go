@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ func (f *failAt) Drop(string) error { return nil }
 
 func (w *world) newRepo(t *testing.T, id string) {
 	t.Helper()
+	forgetest.SeedRepository(t, w.eng, id)
 	if err := w.st.Create(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}

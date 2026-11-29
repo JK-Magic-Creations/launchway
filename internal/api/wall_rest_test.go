@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,9 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/forge"
 	"github.com/jk-magic-creations/launchway/internal/forge/egress"
 	"github.com/jk-magic-creations/launchway/internal/forge/hosting"
+	"github.com/jk-magic-creations/launchway/internal/forge/mirror"
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // The wall, stage S3 (schema 89): the issues imported from outside, the mirrors, the Git storage ledger, the languages
@@ -335,5 +339,52 @@ func TestStorageMaintenanceActsForEachOrganizationOnItsOwnRepositories(t *testin
 	var n int
 	if err := g.eng.Database().QueryRow(t.Context(), `SELECT count(*) FROM repo_generation WHERE base_id = ?`, string(g.scope["empty"].ID())).Scan(&n); err != nil || n != 0 {
 		t.Errorf("the empty Organization has %d ledger rows (%v)", n, err)
+	}
+}
+
+// An import connection names a credential as a reference to the server's own variables and files; another Organization
+// than the server's own may not name one, when it is made or when it is used.
+func TestAnImportConnectionOfAnotherOrganizationNamesNoServerSecret(t *testing.T) {
+	g := newWallGit(t)
+	ctx := g.scoped("acme")
+	for _, ref := range []forge.SecretRef{{Env: "PATH"}, {File: "/etc/hostname"}, forge.Sealed("someone-elses-token")} {
+		if _, err := g.h.Mirrors.AddConnection(ctx, "src", forge.KindGitea, "https://git.example.com", ref, "ada"); !errors.Is(err, forge.ErrInvalid) || !strings.Contains(err.Error(), "server itself") {
+			t.Errorf("a connection naming %v: %v", ref, err)
+		}
+	}
+	// One that is already stored (made before this check, or by another path) is refused when it is used.
+	if err := g.eng.ForgeRows().CreateConnection(g.scope["acme"], store.ConnectionRow{ID: "con_src", Name: "old", Kind: "gitea", BaseURL: "https://git.example.com", CredEnv: "PATH", Enabled: true, CreatedAt: 1, UpdatedAt: 1, AuthKind: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.h.Mirrors.Import(ctx, mirror.ImportRequest{SourceRequest: mirror.SourceRequest{Connection: "old"}}, "ada"); !errors.Is(err, forge.ErrInvalid) || !strings.Contains(err.Error(), "server itself") {
+		t.Errorf("an import through a stored connection that names a server variable: %v", err)
+	}
+	// No credential is no trouble: a connection without one is made.
+	if _, err := g.h.Mirrors.AddConnection(ctx, "open", forge.KindPlain, "", forge.SecretRef{}, "ada"); err != nil {
+		t.Errorf("a connection with no credential: %v", err)
+	}
+}
+
+// A repository shows the clone addresses of the Organization that is asking, on its own host, whatever address was stored
+// when it was made: the same path in two Organizations never gives the other's address.
+func TestCloneAddressesAreOnTheOrganizationsOwnHost(t *testing.T) {
+	g := newWallGit(t)
+	for _, base := range []string{"acme", "bravo"} {
+		g.mustAs(t, base, "POST", "/api/v1/repositories", `{"owner":"ops","name":"web"}`)
+	}
+	port := g.srv.URL[strings.LastIndex(g.srv.URL, ":"):]
+	for _, base := range []string{"acme", "bravo"} {
+		var r struct {
+			Clone struct{ HTTPS string } `json:"clone"`
+		}
+		if err := json.Unmarshal([]byte(g.mustAs(t, base, "GET", "/api/v1/repositories/ops/web", "")), &r); err != nil {
+			t.Fatal(err)
+		}
+		if want := "http://" + base + "." + wallDomain + port + "/git/ops/web.git"; r.Clone.HTTPS != want {
+			t.Errorf("%s shows the clone address %q, want %q", base, r.Clone.HTTPS, want)
+		}
+		if list := g.mustAs(t, base, "GET", "/api/v1/repositories", ""); !strings.Contains(list, base+"."+wallDomain) || strings.Contains(list, map[string]string{"acme": "bravo", "bravo": "acme"}[base]+"."+wallDomain) {
+			t.Errorf("%s lists %s", base, list)
+		}
 	}
 }

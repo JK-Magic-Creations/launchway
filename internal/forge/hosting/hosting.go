@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/auth"
@@ -49,6 +50,10 @@ type Options struct {
 	Server string
 	// BaseURL is the address clients reach this server at.
 	BaseURL string
+	// CloneHost, when set, says where an Organization other than the server's own is reached, so that its repositories
+	// show clone addresses on its own host and not the default Organization's (the router's CloneHost does). Nil: every
+	// repository shows the address it was stored with.
+	CloneHost func(ctx context.Context, sc istore.Scope, server string) (istore.CloneHost, bool)
 	// Storage limits; zero is the storage package's default.
 	MaxRepoBytes, MaxPackBytes int64
 	Limits                     gitexec.Limits
@@ -134,6 +139,22 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 		return nil, err
 	}
 	fs := store.New(o.Engine.Database())
+	if o.CloneHost != nil {
+		fs.CloneFor = func(ctx context.Context, sc istore.Scope, path string) (forge.CloneAddresses, bool) {
+			h, ok := o.CloneHost(ctx, sc, o.BaseURL)
+			if !ok {
+				return forge.CloneAddresses{}, false
+			}
+			var c forge.CloneAddresses
+			if o.BaseURL != "" {
+				c.HTTPS = h.HTTPSBase + "/git/" + path + ".git"
+			}
+			if p := o.Provider.SSHPrefix; p != "" {
+				c.SSH = strings.Replace(p, "git@", h.SSHUser+"@", 1) + path + ".git"
+			}
+			return c, true
+		}
+	}
 	conn, err := fs.ConnectionByName(ctx, ConnectionName)
 	if errors.Is(err, store.ErrNotFound) {
 		conn, err = fs.CreateConnection(ctx, forge.Connection{Name: ConnectionName, Kind: forge.KindLaunchway, Events: forge.EventsInProcess, Enabled: true}, "system")
@@ -150,6 +171,9 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 			return nil, err
 		}
 	}
+	sec.SetBases(func(ctx context.Context, fn func(base string) error) error {
+		return o.Engine.Bases().ForEachBase(ctx, func(sc istore.Scope) error { return fn(string(sc.ID())) })
+	})
 	key, err := sec.SharedValueContext(ctx, "git_run_token_key", auth.NewKey())
 	if err != nil {
 		return nil, fmt.Errorf("the key for run tokens: %w", err)

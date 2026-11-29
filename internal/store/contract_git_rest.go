@@ -28,7 +28,6 @@ func (e *Env) GitRestKeysAreComposite() (bool, error) {
 }
 
 // contractGitRestTables are the tables ContractGitRestKeys rebuilds.
-// contractGitRestTables are the tables ContractGitRestKeys rebuilds.
 var contractGitRestTables = []rebuild{
 	{name: "repo_mirrors", key: "id", columns: []string{
 		"id            TEXT    NOT NULL", "repo_id       TEXT    NOT NULL", "direction     TEXT    NOT NULL", "url           TEXT    NOT NULL",
