@@ -108,19 +108,22 @@ type AttentionRunRow struct {
 	Number                 int
 	Status, Event, Ref     string
 	Branch, Actor, Message string
-	Author                 string
+	Author, PipelineFile   string
 	CreatedAt, StartedAt   int64
 	FinishedAt             int64
 	RerunOf                string
 }
 
 // AttentionRuns reads the newest runs created since a time, at most limit of them (the rule's window), with the commit's
-// author so that "mine" means the same here as in every other list. withRerun says the database knows the re-run column.
+// author so that "mine" means the same here as in every other list. withRerun and withFile say the database knows the re-run and pipeline-file columns.
 // It runs on the engine's connection until the Flight tables move into the store.
-func AttentionRuns(q Queryer, since int64, limit int, withRerun bool) ([]AttentionRunRow, error) {
+func AttentionRuns(q Queryer, since int64, limit int, withRerun, withFile bool) ([]AttentionRunRow, error) {
 	cols := `id, project, number, status, event, ref, branch, actor, message, author, created_at, started_at, finished_at`
 	if withRerun {
 		cols += `, rerun_of`
+	}
+	if withFile {
+		cols += `, pipeline_file`
 	}
 	rows, err := q.Query(`SELECT `+cols+` FROM runs WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT ?`, since, limit)
 	if err != nil {
@@ -133,6 +136,9 @@ func AttentionRuns(q Queryer, since int64, limit int, withRerun bool) ([]Attenti
 		dst := []any{&r.ID, &r.Project, &r.Number, &r.Status, &r.Event, &r.Ref, &r.Branch, &r.Actor, &r.Message, &r.Author, &r.CreatedAt, &r.StartedAt, &r.FinishedAt}
 		if withRerun {
 			dst = append(dst, &r.RerunOf)
+		}
+		if withFile {
+			dst = append(dst, &r.PipelineFile)
 		}
 		if err := rows.Scan(dst...); err != nil {
 			return nil, err

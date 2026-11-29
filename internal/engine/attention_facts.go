@@ -35,7 +35,7 @@ func (e *Engine) AttentionFacts(only []string) ([]AttentionRun, []AttentionDeplo
 }
 
 func (e *Engine) attentionRuns(since int64, filter bool, allowed map[string]bool) ([]AttentionRun, error) {
-	rows, err := store.AttentionRuns(e.db, since, AttentionRunCap, e.knows(schemaReruns))
+	rows, err := store.AttentionRuns(e.db, since, AttentionRunCap, e.knows(schemaReruns), e.knows(schemaPipelineFiles))
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (e *Engine) attentionRuns(since int64, filter bool, allowed map[string]bool
 	for _, r := range rows {
 		if !filter || allowed[r.Project] {
 			runs = append(runs, AttentionRun{ID: r.ID, Project: r.Project, Number: r.Number, Status: RunStatus(r.Status), Event: r.Event, Ref: r.Ref, Branch: r.Branch,
-				Actor: r.Actor, Author: r.Author, Message: r.Message, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, RerunOf: r.RerunOf})
+				Actor: r.Actor, Author: r.Author, PipelineFile: r.PipelineFile, Message: r.Message, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, RerunOf: r.RerunOf})
 		}
 	}
 	return runs, nil

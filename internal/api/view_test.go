@@ -380,7 +380,8 @@ func TestRefusedParametersAreRefused(t *testing.T) {
 		{"GET", "/api/v1/me/dashboard?scope=project&id=pay-api", "", otto, 400},
 		{"GET", "/api/v1/dashboard/widgets?scope=project", "", otto, 400},
 		{"GET", "/api/v1/dashboards/roles/developer?scope=project", "", ada, 400},
-		{"GET", "/api/v1/home?project=pay-api&pipeline=ci", "", otto, 400},
+		{"GET", "/api/v1/home?project=pay-api&pipeline=ci", "", otto, 200},
+		{"GET", "/api/v1/home?pipeline=ci", "", otto, 400},
 		{"GET", "/api/v1/approvals?project=pay-api&pipeline=ci", "", otto, 400},
 		{"GET", "/api/v1/deployments?project=pay-api&pipeline=ci", "", otto, 400},
 		{"GET", "/api/v1/insights?project=pay-api&pipeline=ci", "", otto, 400},
@@ -464,5 +465,29 @@ func TestAnAddressTwoPeopleVouchForNamesNobody(t *testing.T) {
 	// A non-ASCII address names nobody.
 	if got := e.api.verifiedAddresses(&identity{User: "zoe", Profile: store.Profile{Email: "ZÖE@example.com"}}); len(got) != 0 {
 		t.Errorf("a non-ASCII address matched: %v", got)
+	}
+}
+
+// Home narrows to one pipeline of a Repository: its Flights in the air, finished and the things they make need.
+func TestHomeNarrowsToOnePipeline(t *testing.T) {
+	e, run := viewEnv(t)
+	otto := e.signIn(t, "otto")
+	count := func(q string) int {
+		var h struct {
+			Running []struct{ ID string } `json:"running"`
+			Needs   []struct{}            `json:"needs"`
+		}
+		r := otto.do("GET", e.srv.URL+"/api/v1/home"+q, "")
+		if r.status != 200 {
+			t.Fatalf("%s: %d %s", q, r.status, r.body)
+		}
+		r.json(t, &h)
+		return len(h.Running)
+	}
+	if n := count("?project=pay-api&pipeline=default"); n != 2 {
+		t.Errorf("the default pipeline's Flights: %d, want 2 (%s, %s)", n, run["otto-pay"], run["else-pay"])
+	}
+	if n := count("?project=pay-api&pipeline=no-such-pipeline"); n != 0 {
+		t.Errorf("another pipeline: %d", n)
 	}
 }

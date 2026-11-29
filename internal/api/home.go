@@ -543,7 +543,7 @@ func recentFinished(runs []engine.AttentionRun, in homeInputs) []homeRecent {
 func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	lay := s.layoutOf(id, "home", "base")
-	f, ok := s.viewFilterOf(w, r)
+	f, ok := s.viewFilterPipeline(w, r, false)
 	if !ok {
 		return
 	}
@@ -641,6 +641,19 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Recent = recentFinished(runs, in)
+	if file := f.Context.Pipeline; file != "" { // one pipeline of a Repository: only its Flights, and what they make need
+		inFile := map[string]bool{}
+		for _, r := range runs {
+			if f2 := nzs(r.PipelineFile, "default"); f2 == file {
+				inFile[r.ID] = true
+			}
+		}
+		out.Running = slices.DeleteFunc(out.Running, func(x homeRunning) bool { return !inFile[x.ID] })
+		out.Recent = slices.DeleteFunc(out.Recent, func(x homeRecent) bool { return !inFile[x.ID] })
+		out.Needs = slices.DeleteFunc(out.Needs, func(n engine.AttentionItem) bool { return !inFile[n.RunID] })
+		out.Dismissed = slices.DeleteFunc(out.Dismissed, func(n engine.AttentionItem) bool { return !inFile[n.RunID] })
+		out.Setup = []homeSetup{}
+	}
 	if b := r.URL.Query().Get("branch"); b != "" { // an item narrowed to one branch
 		out.Running = slices.DeleteFunc(out.Running, func(x homeRunning) bool { return x.Branch != b })
 		out.Recent = slices.DeleteFunc(out.Recent, func(x homeRecent) bool { return x.Branch != b })

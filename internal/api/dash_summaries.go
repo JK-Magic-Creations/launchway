@@ -20,6 +20,9 @@ func (s *Server) summaryRoutes() []route {
 }
 
 // findingsAnswer counts the findings of the newest Flight of each pipeline the filter lets through.
+// findingsCap is the most pipelines one summary counts (the newest ones, by when their latest Flight began).
+const findingsCap = 500
+
 type findingsAnswer struct {
 	Critical int `json:"critical"`
 	High     int `json:"high"`
@@ -27,6 +30,8 @@ type findingsAnswer struct {
 	Low      int `json:"low"`
 	Total    int `json:"total"`
 	Flights  int `json:"flights"` // how many Flights were counted
+	// Truncated says the list of pipelines was cut at findingsCap: the counts are of the newest ones only.
+	Truncated bool `json:"truncated"`
 }
 
 func (s *Server) findingsSummary(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +42,7 @@ func (s *Server) findingsSummary(w http.ResponseWriter, r *http.Request) {
 	out := findingsAnswer{}
 	if !f.None() {
 		cond, args := f.RunCond("project", "actor", "author")
-		rf := engine.RunFilter{Cond: store.WhereLatestPerPipeline(), Limit: 500}
+		rf := engine.RunFilter{Cond: store.WhereLatestPerPipeline(), Limit: findingsCap}
 		if cond != "" {
 			rf.Cond, rf.CondArgs = rf.Cond+" AND "+cond, args
 		}
@@ -49,6 +54,7 @@ func (s *Server) findingsSummary(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
+		out.Truncated = len(runs) >= findingsCap
 		for _, r := range runs {
 			if r.Findings == nil {
 				continue
