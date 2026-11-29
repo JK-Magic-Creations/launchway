@@ -272,11 +272,17 @@ func TestAPreviewThatFailsIsRecordedAndTheApplyGoesOn(t *testing.T) {
 	}
 }
 
-const lockText = "sqlalchemy.exc.OperationalError: (psycopg.errors.LockNotAvailable) canceling statement due to lock timeout\n"
+const (
+	lockText = "sqlalchemy.exc.OperationalError: (psycopg.errors.LockNotAvailable) canceling statement due to lock timeout\n" +
+		"[SQL: ALTER TABLE orders ADD COLUMN note text]\n(Background on this error at: https://sqlalche.me/e/20/e3q8)\n"
+	// what Alembic logs before it runs anything, when its connection can do transactional DDL
+	txLog   = "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\n"
+	runLine = "INFO  [alembic.runtime.migration] Running upgrade  -> 1a2b3c4d5e6f, create shop tables\n"
+)
 
 func lockFailures(f *fake, n int) {
 	for i := 1; i <= n; i++ {
-		f.put(fmt.Sprintf("upgrade.err.%d", i), lockText)
+		f.put(fmt.Sprintf("upgrade.err.%d", i), txLog+runLine+"Traceback (most recent call last):\n  File \"x.py\", line 1\n"+lockText)
 		f.put(fmt.Sprintf("upgrade.exit.%d", i), "1")
 	}
 }
@@ -570,5 +576,51 @@ func TestHostAndUserAreHiddenInMessages(t *testing.T) {
 	}
 	if !strings.Contains(out, "application") {
 		t.Errorf("a word that contains the user name was damaged:\n%s", out)
+	}
+}
+
+func TestNoRetryWhenAlembicDidNotAssumeTransactionalDDL(t *testing.T) {
+	f := newFake(t, "linear")
+	for i := 1; i <= 3; i++ { // the family says transactional, but this project's connection is not
+		f.put(fmt.Sprintf("upgrade.err.%d", i), "INFO  [alembic.runtime.migration] Will assume non-transactional DDL.\n"+runLine+lockText)
+		f.put(fmt.Sprintf("upgrade.exit.%d", i), "1")
+	}
+	var slept []time.Duration
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true, Retries: 5, Sleep: noSleep(&slept)})
+	if res.OK || res.Error.Kind != dbadapter.ErrLockTimeout || f.called("upgrade heads") != 1 || len(slept) != 0 {
+		t.Fatalf("upgrades %d: %+v", f.called("upgrade heads"), res)
+	}
+}
+
+func TestNoRetryWhenAMigrationAlreadyFinished(t *testing.T) {
+	f := newFake(t, "linear")
+	for i := 1; i <= 3; i++ { // two "Running upgrade" lines: the first change ran to its end
+		f.put(fmt.Sprintf("upgrade.err.%d", i), txLog+runLine+"INFO  [alembic.runtime.migration] Running upgrade 1a2b3c4d5e6f -> 2b3c4d5e6f70, add orders\n"+lockText)
+		f.put(fmt.Sprintf("upgrade.exit.%d", i), "1")
+	}
+	var slept []time.Duration
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true, Retries: 5, Sleep: noSleep(&slept)})
+	if res.OK || res.Error.Kind != dbadapter.ErrLockTimeout || f.called("upgrade heads") != 1 {
+		t.Fatalf("upgrades %d: %+v", f.called("upgrade heads"), res)
+	}
+}
+
+func TestLockTextInTheMigrationsOwnLogIsNotALockTimeout(t *testing.T) {
+	f := newFake(t, "linear")
+	f.put("upgrade.err", txLog+runLine+"my migration: waiting, a lock timeout is possible here\nTraceback (most recent call last):\nValueError: bad data\n")
+	f.put("upgrade.exit", "1")
+	var slept []time.Duration
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true, Retries: 5, Sleep: noSleep(&slept)})
+	if res.OK || res.Error.Kind != dbadapter.ErrFailed || f.called("upgrade heads") != 1 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestFinalErrorLineIgnoresSQLAlchemyTrailers(t *testing.T) {
+	if got := finalErrorLine("x\nValueError: boom\n[SQL: select 1]\n[parameters: ()]\n(Background on this error at: https://x)\n\n"); got != "ValueError: boom" {
+		t.Errorf("%q", got)
+	}
+	if finalErrorLine("") != "" {
+		t.Error("empty")
 	}
 }

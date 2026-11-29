@@ -145,6 +145,38 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 var lockTimeout = regexp.MustCompile(`(?i)lock timeout|55P03|LockNotAvailable|could not obtain lock`)
 
+// finalErrorLine returns the last line of s that is the error itself:
+// SQLAlchemy prints "[SQL: ...]", "[parameters: ...]" and a "(Background on
+// this error ...)" line after its message, and those are skipped.
+func finalErrorLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l == "" || strings.HasPrefix(l, "[SQL") || strings.HasPrefix(l, "[parameters") || strings.HasPrefix(l, "(Background on this error") {
+			continue
+		}
+		return l
+	}
+	return ""
+}
+
+// safeToRetry says whether the failed attempt can be run again: it was a lock
+// timeout (named by the final error line, not by anything the migration
+// printed), Alembic itself said it assumed transactional DDL, and no change
+// ran to its end (at most one "Running upgrade" line, the change that was in
+// progress). Anything else may have left committed work behind.
+func safeToRetry(out Output) bool {
+	if !lockTimeout.MatchString(finalErrorLine(out.Stderr)) && !lockTimeout.MatchString(finalLineOf(out.Stdout)) {
+		return false
+	}
+	if !strings.Contains(out.Stderr, "Will assume transactional DDL.") || strings.Contains(out.Stderr, "Will assume non-transactional DDL.") {
+		return false
+	}
+	return strings.Count(out.Stderr, "Running upgrade ") <= 1
+}
+
+func finalLineOf(s string) string { return lastLine(s) }
+
 func fail(res dbadapter.Result, k dbadapter.ErrorKind, msg string) dbadapter.Result {
 	res.OK = false
 	res.Error = &dbadapter.Error{Kind: k, Message: cut(msg, maxFailureText)}
@@ -246,19 +278,18 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 		if cerr == nil {
 			res.RevisionAfter = IDs(after)
 		}
-		text := out.Stdout + "\n" + out.Stderr
 		if rerr != nil {
 			return finish(fail(res, dbadapter.ErrFailed, rerr.Error()))
 		}
 		if f := FindFailure(out.Stdout); f != nil && f.UnknownRevision != "" {
 			return finish(fail(res, dbadapter.ErrUnknownRevision, fmt.Sprintf("alembic does not know the revision %q", f.UnknownRevision)))
 		}
-		if !lockTimeout.MatchString(text) {
+		if !lockTimeout.MatchString(finalErrorLine(out.Stderr)) && !lockTimeout.MatchString(finalLineOf(out.Stdout)) {
 			return finish(fail(res, dbadapter.ErrFailed, "alembic upgrade failed: "+r.failureLine(out)))
 		}
 		// A lock timeout. Retry only if nothing was changed: the DDL is
 		// transactional, so the try rolled back, and the database is where it was.
-		if !opts.Transactional || cerr != nil || !equalSets(res.RevisionAfter, res.RevisionBefore) || try >= opts.Retries {
+		if !opts.Transactional || !safeToRetry(out) || cerr != nil || !equalSets(res.RevisionAfter, res.RevisionBefore) || try >= opts.Retries {
 			msg := "alembic upgrade hit a lock timeout"
 			if try > 0 {
 				msg += fmt.Sprintf(" and gave up after %d retries", try)
