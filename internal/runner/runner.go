@@ -592,6 +592,7 @@ func (r *Runner) runStep(ctx context.Context, job *engine.Job, sys func(string, 
 	env["PYTHONUNBUFFERED"] = "1"
 	maps.Copy(env, job.Env)
 	maps.Copy(env, values)
+	r.markLimited(env, job)
 
 	ws, err := r.workspace(ctx, job, sys)
 	if err != nil {

@@ -402,12 +402,29 @@ the step's `run` can read it, not only the helper. So a step that migrates a dat
 helper as its whole `run`: one command, no other program before or after it.
 
 A Station with `tools` enforces this for the stores that are [limited by branch and
-event](#limit-a-store-by-branch-and-event). It refuses a step that reads one unless the step's `run` is
-exactly one call of `$LAUNCHWAY_TOOLS/launchway-db` or `/launchway/bin/launchway-db`, whose arguments are
-plain words (letters, digits and `_ . / : = , @ % + -`, separated by single spaces): no second command, pipe,
-redirect, quote, variable, substitution, glob or comment. An image, `ai` or custom step that reads such a
-store is refused too. The step fails with a message that says so. A step that reads a store with no limits,
-or a Station without `tools`, is not held to this, and then anything else in the `run` sees the value.
+event](#limit-a-store-by-branch-and-event). It refuses a step that reads one unless:
+
+- the step's `run` is exactly one call of `$LAUNCHWAY_TOOLS/launchway-db` or `/launchway/bin/launchway-db`,
+  whose arguments are plain words (letters, digits and `_ . / : = , @ % + -`, separated by single spaces): no
+  second command, pipe, redirect, quote, variable, substitution, glob or comment;
+- the arguments do not include `--command` (which names the program the helper starts), and `--dir` and
+  `--config` are relative paths without a `..` part, so they point inside the workspace;
+- the step has no `cache` with `key.versions`, because those commands run in the step's image with the
+  step's whole environment, secrets included; and
+- the step is not an image, `ai` or custom step.
+
+The step fails with a message that says which. For such a step the Station also sets `LAUNCHWAY_STORE_LIMITED=1`
+(a name only the Station can set: a pipeline cannot name `LAUNCHWAY_` variables), and the helper then refuses the
+same `--command`, `--dir` and `--config` itself, and a `--dir` or `--config` that leaves the workspace through a link.
+
+A service with a command of its own is not refused. On Kubernetes it does not mount the volume that holds the
+step's environment and script, and it has its own process namespace, so it cannot read the secret.
+
+What this is: a boundary for the run text and these fields. It is **not a sandbox against a hostile step image**:
+the step's own image provides the shell that runs the script and the program the helper starts (Alembic, and
+whatever its configuration imports), so an image that is not trusted can do anything with the credential. Use an
+image you built, and keep the Station for those steps alone. A step that reads a store with no limits, or a
+Station without `tools`, is not held to any of this, and then anything else in the `run` sees the value.
 
 ## Secrets
 

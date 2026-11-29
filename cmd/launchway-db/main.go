@@ -38,6 +38,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -66,6 +67,7 @@ type options struct {
 	resultPath, sqlPath          string
 	outputs                      bool
 	passEnv                      listFlag
+	set                          map[string]bool // the flags given on the command line
 }
 
 // beforeExecute is called once the input is checked, before anything runs; tests
@@ -243,6 +245,8 @@ func parseFlags(args []string, stderr io.Writer) (options, bool) {
 	if err := fs.Parse(args); err != nil {
 		return o, false
 	}
+	o.set = map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { o.set[f.Name] = true })
 	if fs.NArg() != 0 {
 		fmt.Fprintln(stderr, "launchway-db: unexpected arguments")
 		return o, false
@@ -275,11 +279,50 @@ func checkOutputPaths(cwd string, o *options, wantResult string) error {
 	return problem
 }
 
+// StoreLimitedMarker is set (to 1) by the runner in the environment of a step that reads a secret store
+// limited by branch and event. A pipeline cannot name LAUNCHWAY_* variables, so only the runner sets it.
+const StoreLimitedMarker = "LAUNCHWAY_STORE_LIMITED"
+
+// checkLimitedStep holds a step that reads a limited store to the flags that cannot start another program or
+// leave the workspace: no --command, and --dir and --config only as paths inside the working directory.
+func checkLimitedStep(o options) error {
+	why := " (the step reads a secret store limited by branch and event: " + StoreLimitedMarker + " is set)"
+	if o.set["command"] {
+		return errors.New("--command is not allowed" + why)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return errors.New("cannot read the working directory")
+	}
+	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		cwd = real
+	}
+	for _, p := range []struct{ flag, val string }{{"--dir", o.dir}, {"--config", o.config}} {
+		if p.val == "" {
+			continue
+		}
+		if filepath.IsAbs(p.val) || slices.Contains(strings.Split(filepath.ToSlash(p.val), "/"), "..") {
+			return errors.New(p.flag + " must be a relative path inside the workspace" + why)
+		}
+		if real, err := filepath.EvalSymlinks(filepath.Join(cwd, p.val)); err == nil {
+			if rel, err := filepath.Rel(cwd, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return errors.New(p.flag + " leaves the workspace through a link" + why)
+			}
+		}
+	}
+	return nil
+}
+
 // checkInput validates the flags that name the project and the variables, and
 // returns the project directory as an absolute path.
 func checkInput(o options) (string, error) {
 	if o.dir == "" {
 		return "", errors.New("--dir is required")
+	}
+	if os.Getenv(StoreLimitedMarker) != "" {
+		if err := checkLimitedStep(o); err != nil {
+			return "", err
+		}
 	}
 	dir, err := filepath.Abs(o.dir)
 	if err != nil {

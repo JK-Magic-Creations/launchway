@@ -4,8 +4,10 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/executor"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/secrets"
 )
@@ -138,12 +140,14 @@ func TestAStepThatReadsALimitedStoreMustRunTheHelperAlone(t *testing.T) {
 	r, st := storeRunner([]string{"main"}, []string{"push"})
 	r.Tools = []string{"launchway-db"}
 	env := map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push"}
-	const helper = "/launchway/bin/launchway-db apply --engine alembic --dir /app --url-from DB_URL --url-to DATABASE_URL --result db-result.json --lock-wait 10m --outputs"
+	const helper = "/launchway/bin/launchway-db apply --engine alembic --dir app --url-from DB_URL --url-to DATABASE_URL --result db-result.json --lock-wait 10m --outputs"
 	for name, script := range map[string]string{
-		"absolute path":      helper,
-		"through the env":    "$LAUNCHWAY_TOOLS/launchway-db apply --engine alembic --url-from DB_URL",
-		"trailing newline":   helper + "\n",
-		"with a version arg": "/launchway/bin/launchway-db describe --engine alembic --dir /app",
+		"absolute path":                   helper,
+		"through the env":                 "$LAUNCHWAY_TOOLS/launchway-db apply --engine alembic --url-from DB_URL",
+		"trailing newline":                helper + "\n",
+		"dir and config in the workspace": helper + " --dir app/db --config app/db/alembic.ini",
+		"dir equals":                      "/launchway/bin/launchway-db current --dir=app --config=alembic.ini",
+		"with a version arg":              "/launchway/bin/launchway-db describe --engine alembic --dir app",
 	} {
 		job := migrationJob(env)
 		job.Script = script
@@ -171,6 +175,15 @@ func TestAStepThatReadsALimitedStoreMustRunTheHelperAlone(t *testing.T) {
 		"a prefix of the helper":  "/launchway/bin/launchway-dbx apply",
 		"the helper in a subdir":  "/tmp/launchway/bin/launchway-db apply",
 		"empty":                   "",
+		"a program to run":        helper + " --command /workspace/x",
+		"a program, one dash":     helper + " -command /workspace/x",
+		"a program with equals":   helper + " --command=/workspace/x",
+		"an absolute dir":         helper + " --dir /app",
+		"an absolute dir equals":  helper + " --dir=/etc",
+		"a dir that leaves":       helper + " --dir ../x",
+		"a dir that leaves 2":     helper + " --dir a/../../x",
+		"an absolute config":      helper + " --config /etc/x.ini",
+		"a config that leaves":    helper + " --config=../x.ini",
 		"a bare name":             "launchway-db apply --engine alembic",
 		"a relative path":         "./launchway-db apply",
 		"a path from the path":    "bin/launchway-db apply",
@@ -220,4 +233,72 @@ func TestOtherStepsAreNotHeldToTheHelperAlone(t *testing.T) {
 	if _, failed := resolve(r2, job); failed != nil {
 		t.Errorf("an unlimited store: %+v", failed)
 	}
+}
+
+// A cache's key.versions commands run in the step's image with the step's whole environment, secrets
+// included, so a step that reads a limited store may not have one.
+func TestAStepThatReadsALimitedStoreMayNotHaveCacheVersionCommands(t *testing.T) {
+	r, st := storeRunner([]string{"main"}, []string{"push"})
+	r.Tools = []string{"launchway-db"}
+	env := map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push"}
+	job := migrationJob(env)
+	job.Script = "/launchway/bin/launchway-db current --dir app"
+	job.Cache = &engine.JobCache{Caches: []engine.JobCacheEntry{{Name: "pip", Paths: []string{".cache"}, KeyFiles: []string{"requirements.txt"}}}}
+	if _, failed := resolve(r, job); failed != nil {
+		t.Fatalf("a cache with no commands: %+v", failed)
+	}
+	job.Cache.Caches[0].KeyVersions = []pipeline.CacheVersion{{Run: "python --version"}}
+	before := st.gets
+	if _, failed := resolve(r, job); failed == nil || !strings.Contains(failed.Error, "cache") || st.gets != before {
+		t.Errorf("version commands were accepted: %+v", failed)
+	}
+}
+
+// The helper is told, by a variable only the runner sets (a pipeline cannot name LAUNCHWAY_* variables), that
+// its step reads a limited store, so it refuses flags that name a program or a place outside the workspace.
+func TestTheStepOfALimitedStoreGetsTheMarkerAndOthersDoNot(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		limited bool
+		tools   bool
+	}{{"limited, tools", true, true}, {"limited, no tools", true, false}, {"unlimited, tools", false, true}} {
+		ws := t.TempDir()
+		res := secrets.NewResolver()
+		if c.limited {
+			res.AddLimited("shop-db", &countingStore{}, nil, nil, []string{"main"}, []string{"push"})
+		} else {
+			res.Add("shop-db", &countingStore{}, nil, nil)
+		}
+		rec := &recordingExec{}
+		r := &Runner{Secrets: res, Exec: rec, DataDir: t.TempDir()}
+		if c.tools {
+			r.Tools = []string{"launchway-db"}
+		}
+		job := migrationJob(map[string]string{"LAUNCHWAY_BRANCH": "main", "LAUNCHWAY_EVENT": "push", "OTHER": "1"})
+		job.Script = "/launchway/bin/launchway-db current --dir app"
+		job.Source = engine.Source{Kind: "dir", Path: ws}
+		job.Timeout = pipeline.Duration(time.Minute)
+		job.LeaseID = "lease-1"
+		r.runStep(context.Background(), job, func(string, ...any) {}, func(string, string) {})
+		got, ok := rec.env["LAUNCHWAY_STORE_LIMITED"]
+		if want := c.limited && c.tools; ok != want || (ok && got != "1") {
+			t.Errorf("%s: marker %q present=%v, want present=%v (spec ran: %v)", c.name, got, ok, want, rec.ran)
+		}
+	}
+	// the marker cannot come from the pipeline
+	if _, err := pipeline.Parse([]byte("pipeline: a\nsteps:\n  a: {image: x, run: y, env: {LAUNCHWAY_STORE_LIMITED: \"\"}}\n")); err == nil {
+		t.Error("a pipeline set the marker")
+	}
+}
+
+type recordingExec struct {
+	env map[string]string
+	ran bool
+}
+
+func (e *recordingExec) Name() string                    { return "recording" }
+func (e *recordingExec) WorkspacePath(dir string) string { return dir }
+func (e *recordingExec) Run(_ context.Context, s executor.Spec, _ executor.Sink) (int, error) {
+	e.env, e.ran = s.Env, true
+	return 0, nil
 }

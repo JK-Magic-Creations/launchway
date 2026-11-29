@@ -2,7 +2,9 @@ package runner
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
@@ -19,18 +21,56 @@ import (
 // script (an image, ai or custom step) brings commands of its own and is refused.
 var helperOnly = regexp.MustCompile(`^(\$LAUNCHWAY_TOOLS|/launchway/bin)/launchway-db( [A-Za-z0-9_./:=,@%+-]+)*$`)
 
-// checkLimitedRun returns why the job may not read the limited store it asks for, or "" when it may.
-func (r *Runner) checkLimitedRun(job *engine.Job) string {
+// LimitedMarker is the variable the runner sets, to 1, in the environment of a step that reads a limited store
+// on a Station with tools. The helper reads it and then refuses flags that name a program to run or a place
+// outside the workspace. A pipeline cannot name LAUNCHWAY_* variables, so only the runner sets it.
+const LimitedMarker = "LAUNCHWAY_STORE_LIMITED"
+
+// limitedStore is the first limited store the job reads, or "" when it reads none or the Station has no tools.
+func (r *Runner) limitedStore(job *engine.Job) string {
 	if len(r.Tools) == 0 || r.Secrets == nil {
 		return ""
 	}
-	store := ""
-	for _, ref := range job.Secrets {
-		if r.Secrets.Limited(ref.Store) {
-			store = ref.Store
-			break
+	for _, name := range slices.Sorted(maps.Keys(job.Secrets)) {
+		if ref := job.Secrets[name]; r.Secrets.Limited(ref.Store) {
+			return ref.Store
 		}
 	}
+	return ""
+}
+
+// helperArgsInWorkspace refuses the helper's flags that name a program (--command), and --dir and --config
+// that are not paths inside the workspace (absolute, or with a .. part). The arguments are plain words, so
+// they are split at spaces. The helper checks the same when LimitedMarker is set.
+func helperArgsInWorkspace(script string) bool {
+	words := strings.Fields(script)[1:]
+	for i := 0; i < len(words); i++ {
+		w := words[i]
+		if !strings.HasPrefix(w, "-") {
+			continue
+		}
+		name, val, hasVal := strings.Cut(strings.TrimLeft(w, "-"), "=")
+		switch name {
+		case "command":
+			return false
+		case "dir", "config":
+			if !hasVal {
+				if i+1 >= len(words) {
+					return false
+				}
+				val, i = words[i+1], i+1
+			}
+			if strings.HasPrefix(val, "/") || slices.Contains(strings.Split(val, "/"), "..") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// checkLimitedRun returns why the job may not read the limited store it asks for, or "" when it may.
+func (r *Runner) checkLimitedRun(job *engine.Job) string {
+	store := r.limitedStore(job)
 	if store == "" {
 		return ""
 	}
@@ -38,8 +78,26 @@ func (r *Runner) checkLimitedRun(job *engine.Job) string {
 	if job.ImageBuild != nil || job.AI != nil || job.Custom != nil {
 		return why + " (an image, ai or custom step is not that)"
 	}
-	if !helperOnly.MatchString(strings.TrimRight(job.Script, " \t\r\n")) {
+	script := strings.TrimRight(job.Script, " \t\r\n")
+	if !helperOnly.MatchString(script) {
 		return why + " (no second command, pipe, redirect, quote, expansion or substitution)"
 	}
+	if !helperArgsInWorkspace(script) {
+		return why + " (no --command, and --dir and --config only as relative paths inside the workspace)"
+	}
+	if job.Cache != nil {
+		for _, c := range job.Cache.Caches {
+			if len(c.KeyVersions) > 0 {
+				return why + " (a cache with key.versions commands runs them in the step's image with the step's whole environment, so the step may not have one)"
+			}
+		}
+	}
 	return ""
+}
+
+// markLimited sets LimitedMarker in the environment a step is given, when it reads a limited store.
+func (r *Runner) markLimited(env map[string]string, job *engine.Job) {
+	if r.limitedStore(job) != "" {
+		env[LimitedMarker] = "1"
+	}
 }

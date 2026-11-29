@@ -635,6 +635,57 @@ func TestPassEnvCannotBringBackPGVariablesOnAReadVerb(t *testing.T) {
 	}
 }
 
+// When the runner says that the step reads a limited store (LAUNCHWAY_STORE_LIMITED), the helper refuses the
+// flags that name a program to run, and --dir and --config that are not paths inside the workspace.
+func TestALimitedStoresStepMayNotNameAProgramOrALocationOutsideTheWorkspace(t *testing.T) {
+	w := newWorld(t, "linear")
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(w.work, "link")); err != nil {
+		t.Fatal(err)
+	}
+	// the engine is found on the path, as a step that is not allowed --command would find it
+	t.Setenv("PATH", filepath.Dir(mustAbs(t, filepath.Join(alembicTestdata, "fake", "alembic")))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	call := func(extra ...string) (int, dbadapter.Result) {
+		t.Setenv("DB_URL", w.url) // the helper unsets it once it has read it
+		args := append([]string{"current", "--engine", "alembic", "--url-from", "DB_URL", "--lock-wait", "1s", "--pass-env", "FAKE_DIR", "--result", "db-result.json"}, extra...)
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, w.result()
+	}
+	t.Setenv("LAUNCHWAY_STORE_LIMITED", "1")
+	for name, extra := range map[string][]string{
+		"--command":            {"--dir", "app", "--command", "alembic"},
+		"--dir absolute":       {"--dir", w.proj},
+		"--dir leaves":         {"--dir", "../" + filepath.Base(w.work) + "/app"},
+		"--dir through a link": {"--dir", "link"},
+		"--config absolute":    {"--dir", "app", "--config", "/etc/hosts"},
+		"--config leaves":      {"--dir", "app", "--config", "../x.ini"},
+	} {
+		code, r := call(extra...)
+		if code != 2 || r.OK || r.Error == nil || r.Error.Kind != dbadapter.ErrInvalidInput || !strings.Contains(r.Error.Message, "LAUNCHWAY_STORE_LIMITED") {
+			t.Errorf("%s: %d %+v", name, code, r)
+		}
+	}
+	// inside the workspace, and without --command, it runs
+	if code, r := call("--dir", "app"); code != 0 || !r.OK {
+		t.Errorf("a plain call was refused: %d %+v", code, r)
+	}
+	// not set: the same flags are accepted
+	t.Setenv("LAUNCHWAY_STORE_LIMITED", "")
+	if code, r := call("--dir", w.proj, "--command", "alembic"); code != 0 || !r.OK {
+		t.Errorf("unset marker: %d %+v %+v", code, r, r.Error)
+	}
+}
+
+func mustAbs(t *testing.T, p string) string {
+	t.Helper()
+	a, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
 func TestExitCodeAlwaysMatchesTheKindInTheResult(t *testing.T) {
 	w := newWorld(t, "linear")
 	for name, extra := range map[string][]string{
