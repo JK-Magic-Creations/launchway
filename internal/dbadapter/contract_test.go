@@ -75,3 +75,42 @@ func TestScrubHidesSecretsInEveryTextField(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestPreviewErrorIsValidatedAndScrubbed(t *testing.T) {
+	r := sampleResult()
+	r.PreviewError = &Error{Kind: ErrNotSupported, Message: "offline mode needs s3cret"}
+	if _, err := Marshal(r); err != nil {
+		t.Fatal(err)
+	}
+	if got := ScrubResult(r, "s3cret").PreviewError.Message; strings.Contains(got, "s3cret") {
+		t.Fatalf("preview message not scrubbed: %q", got)
+	}
+	r.PreviewError.Kind = "bogus"
+	if _, err := Marshal(r); err == nil {
+		t.Fatal("a preview error of an unknown kind was written")
+	}
+}
+
+func TestURLSecretsAndFamily(t *testing.T) {
+	got := URLSecrets("postgresql+asyncpg://app:s3cret@db.example:5432/shop?sslpassword=k3y&sslmode=require")
+	for _, want := range []string{"s3cret", "app:s3cret", "k3y", "postgresql://app:s3cret@db.example:5432/shop?sslpassword=k3y&sslmode=require"} {
+		found := false
+		for _, g := range got {
+			found = found || g == want
+		}
+		if !found {
+			t.Errorf("%q missing from %q", want, got)
+		}
+	}
+	if URLSecrets("") != nil {
+		t.Error("empty address has secrets")
+	}
+	for in, want := range map[string]string{
+		"postgresql+asyncpg://h/d": "postgresql", "postgres://h/d": "postgresql", "mysql+pymysql://h/d": "mysql",
+		"sqlite:///x.db": "sqlite", "weird://h": "unknown", "no scheme": "",
+	} {
+		if got := Family(in); got != want {
+			t.Errorf("Family(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

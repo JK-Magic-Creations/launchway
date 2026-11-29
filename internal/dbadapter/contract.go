@@ -129,6 +129,9 @@ type Result struct {
 	SQLSHA256      string    `json:"sql_sha256,omitempty"`
 	EngineMessages []string  `json:"engine_messages"`
 	Error          *Error    `json:"error,omitempty"`
+	// PreviewError says why no preview SQL was produced, when the apply went on
+	// without one. Its kind is usually not_supported.
+	PreviewError *Error `json:"preview_error,omitempty"`
 }
 
 // ExitCode is the exit code that goes with r: 0 when it is ok, otherwise the
@@ -182,6 +185,11 @@ func ScrubResult(r Result, secrets ...string) Result {
 	}
 	out.Target = Scrub(r.Target, secrets...)
 	out.SQLFile = Scrub(r.SQLFile, secrets...)
+	if r.PreviewError != nil {
+		e := *r.PreviewError
+		e.Message = Scrub(e.Message, secrets...)
+		out.PreviewError = &e
+	}
 	out.Changes = make([]Change, len(r.Changes))
 	for i, c := range r.Changes {
 		c.File = Scrub(c.File, secrets...)

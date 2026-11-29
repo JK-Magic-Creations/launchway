@@ -46,6 +46,14 @@ func (r Result) Validate() error {
 			return err
 		}
 	}
+	if pe := r.PreviewError; pe != nil {
+		if !pe.Kind.Valid() {
+			return fmt.Errorf("unknown preview error kind %q", pe.Kind)
+		}
+		if err := checkText("preview error message", pe.Message, MaxMessageBytes); err != nil {
+			return err
+		}
+	}
 	if err := checkRevisions("revision_before", r.RevisionBefore); err != nil {
 		return err
 	}

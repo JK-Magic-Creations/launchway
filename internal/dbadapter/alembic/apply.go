@@ -1,0 +1,423 @@
+package alembic
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/dbadapter"
+)
+
+// Failure messages are cut to this many bytes before they enter a result.
+const maxFailureText = 1000
+
+var versionLine = regexp.MustCompile(`(?i)\balembic\s+(\d[0-9A-Za-z.+-]{0,40})`)
+
+// Describe asks Alembic for its version. The family comes from the address.
+func (r *Runner) Describe(ctx context.Context) (dbadapter.Describe, error) {
+	out, err := r.Run(ctx, "--version")
+	if err != nil {
+		return dbadapter.Describe{}, err
+	}
+	m := versionLine.FindStringSubmatch(out.Stdout + "\n" + out.Stderr)
+	if out.ExitCode != 0 || m == nil {
+		return dbadapter.Describe{}, errors.New("could not read the Alembic version")
+	}
+	fam := dbadapter.Family(r.URL)
+	return dbadapter.Describe{
+		Engine:           "alembic",
+		EngineVersion:    m[1],
+		Family:           fam,
+		Verbs:            []dbadapter.Verb{dbadapter.VerbDescribe, dbadapter.VerbCurrent, dbadapter.VerbPending, dbadapter.VerbPreview, dbadapter.VerbApply, dbadapter.VerbVerify},
+		TransactionalDDL: fam == "postgresql",
+	}, nil
+}
+
+// stateError is a failure of a read command, already shaped as a result error.
+type stateError struct{ e dbadapter.Error }
+
+func (s *stateError) Error() string { return s.e.Message }
+
+func failureOf(out Output, what string) *stateError {
+	if f := FindFailure(out.Stdout); f != nil || out.ExitCode != 0 {
+		if f != nil && f.UnknownRevision != "" {
+			return &stateError{dbadapter.Error{Kind: dbadapter.ErrUnknownRevision,
+				Message: fmt.Sprintf("the database is at revision %q, which these change files do not have", f.UnknownRevision)}}
+		}
+		msg := what + " failed"
+		if f != nil {
+			msg += ": " + f.Message
+		} else if t := lastLine(out.Stderr); t != "" {
+			msg += ": " + t
+		}
+		return &stateError{dbadapter.Error{Kind: dbadapter.ErrFailed, Message: cut(msg, maxFailureText)}}
+	}
+	return nil
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func (r *Runner) read(ctx context.Context, what string, args ...string) ([]Revision, error) {
+	out, err := r.Run(ctx, args...)
+	if err != nil {
+		return nil, &stateError{dbadapter.Error{Kind: dbadapter.ErrFailed, Message: cut(err.Error(), maxFailureText)}}
+	}
+	if se := failureOf(out, what); se != nil {
+		return nil, se
+	}
+	if out.StdoutTruncated {
+		return nil, &stateError{dbadapter.Error{Kind: dbadapter.ErrFailed, Message: what + " printed more than the helper reads"}}
+	}
+	revs, perr := ParseRevisions(out.Stdout)
+	if perr != nil {
+		return nil, &stateError{dbadapter.Error{Kind: dbadapter.ErrFailed, Message: cut(what+": "+perr.Error(), maxFailureText)}}
+	}
+	return revs, nil
+}
+
+// Heads returns the heads of the change files ("alembic heads -v").
+func (r *Runner) Heads(ctx context.Context) ([]Revision, error) {
+	return r.read(ctx, "alembic heads", "heads", "-v")
+}
+
+// Current returns the revisions the database is at ("alembic current -v"). An
+// empty database gives none. A revision the files do not know is an error of
+// kind unknown_revision.
+func (r *Runner) Current(ctx context.Context) ([]Revision, error) {
+	return r.read(ctx, "alembic current", "current", "-v")
+}
+
+// History returns every revision of the files ("alembic history -v -r
+// base:heads"), newest first.
+func (r *Runner) History(ctx context.Context) ([]Revision, error) {
+	return r.read(ctx, "alembic history", "history", "-v", "-r", "base:heads")
+}
+
+func asError(err error) dbadapter.Error {
+	var se *stateError
+	if errors.As(err, &se) {
+		return se.e
+	}
+	return dbadapter.Error{Kind: dbadapter.ErrFailed, Message: cut(err.Error(), maxFailureText)}
+}
+
+// ApplyOptions controls Apply.
+type ApplyOptions struct {
+	Target        string // "heads" when empty
+	Transactional bool   // the family's DDL is transactional: a failed try left nothing behind, so it may be retried
+	Retries       int    // tries after the first, on a lock timeout only; 0 means none
+	SQLPath       string // where to write the preview SQL; no preview when empty
+	// Backoff is the wait before retry n (1-based). DefaultBackoff when nil.
+	Backoff func(n int) time.Duration
+	// Sleep waits for d or until ctx ends. It is a field so tests need not wait.
+	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+// DefaultBackoff doubles from 5 seconds up to 2 minutes, with up to a quarter
+// of jitter. Ten retries take about 13 minutes.
+func DefaultBackoff(n int) time.Duration {
+	d := 5 * time.Second << min(n-1, 5)
+	if d > 2*time.Minute {
+		d = 2 * time.Minute
+	}
+	return d + time.Duration(rand.Int64N(int64(d/4)+1))
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+var lockTimeout = regexp.MustCompile(`(?i)lock timeout|55P03|LockNotAvailable|could not obtain lock`)
+
+func fail(res dbadapter.Result, k dbadapter.ErrorKind, msg string) dbadapter.Result {
+	res.OK = false
+	res.Error = &dbadapter.Error{Kind: k, Message: cut(msg, maxFailureText)}
+	return res
+}
+
+// Apply brings the database to the target, in this order, and always returns
+// a result (ok or not); its ExitCode is the helper's exit code.
+//
+//  1. read the revisions the database is at ("current"); one the files do not
+//     know refuses with unknown_revision
+//  2. read the heads; more than one refuses with multiple_heads
+//  3. work out the pending changes from the whole history, and hash their files
+//  4. nothing pending: done, nothing run
+//  5. write a preview (offline SQL); when Alembic cannot, record why and go on
+//  6. run "alembic upgrade", retrying on a lock timeout only when the DDL is
+//     transactional and the database is still where it was
+//  7. read "current" again and require it to be the target
+//
+// Steps 1 to 5 change nothing. Alembic's own progress lines give the time each
+// change took.
+func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result {
+	res := dbadapter.Result{Format: dbadapter.Format, Verb: dbadapter.VerbApply, Target: opts.Target}
+	if res.Target == "" {
+		res.Target = "heads"
+	}
+	secrets := r.secrets()
+	finish := func(res dbadapter.Result) dbadapter.Result { return dbadapter.ScrubResult(res, secrets...) }
+
+	cur, err := r.Current(ctx)
+	if err != nil {
+		e := asError(err)
+		return finish(fail(res, e.Kind, e.Message))
+	}
+	res.RevisionBefore = IDs(cur)
+	res.RevisionAfter = res.RevisionBefore
+
+	heads, err := r.Heads(ctx)
+	if err != nil {
+		e := asError(err)
+		return finish(fail(res, e.Kind, e.Message))
+	}
+	headIDs := HeadIDs(heads)
+	switch {
+	case len(headIDs) == 0:
+		return finish(fail(res, dbadapter.ErrFailed, "the change files have no head"))
+	case len(headIDs) > 1:
+		sort.Strings(headIDs)
+		return finish(fail(res, dbadapter.ErrMultipleHeads, "the change files have more than one head: "+strings.Join(headIDs, ", ")))
+	}
+	want := headIDs
+	if res.Target != "heads" && res.Target != "head" {
+		want = []string{res.Target}
+	}
+
+	hist, err := r.History(ctx)
+	if err != nil {
+		e := asError(err)
+		return finish(fail(res, e.Kind, e.Message))
+	}
+	pending := pendingChanges(hist, IDs(cur))
+	if equalSets(res.RevisionBefore, want) {
+		res.OK = true
+		res.EngineMessages = []string{"no change: the database is at the target"}
+		return finish(res)
+	}
+	if len(pending) == 0 {
+		return finish(fail(res, dbadapter.ErrFailed, "the database is not at the target but no change is pending"))
+	}
+	changes, err := Changes(r.Dir, OldestFirst(pending))
+	if err != nil {
+		return finish(fail(res, dbadapter.ErrFailed, err.Error()))
+	}
+	for i := range changes {
+		changes[i].Transactional = opts.Transactional
+	}
+	res.Changes = changes
+
+	if opts.SQLPath != "" {
+		r.preview(ctx, &res, cur, res.Target, opts.SQLPath)
+	}
+
+	backoff, wait := opts.Backoff, opts.Sleep
+	if backoff == nil {
+		backoff = DefaultBackoff
+	}
+	if wait == nil {
+		wait = sleep
+	}
+	for try := 0; ; try++ {
+		out, rerr := r.Run(ctx, "upgrade", res.Target)
+		if rerr == nil && out.ExitCode == 0 {
+			r.recordTimings(&res, out)
+			break
+		}
+		res.EngineMessages = tail(out.Stderr, dbadapter.MaxEngineMessages)
+		after, cerr := r.Current(context.WithoutCancel(ctx))
+		if cerr == nil {
+			res.RevisionAfter = IDs(after)
+		}
+		text := out.Stdout + "\n" + out.Stderr
+		if rerr != nil {
+			return finish(fail(res, dbadapter.ErrFailed, rerr.Error()))
+		}
+		if f := FindFailure(out.Stdout); f != nil && f.UnknownRevision != "" {
+			return finish(fail(res, dbadapter.ErrUnknownRevision, fmt.Sprintf("alembic does not know the revision %q", f.UnknownRevision)))
+		}
+		if !lockTimeout.MatchString(text) {
+			return finish(fail(res, dbadapter.ErrFailed, "alembic upgrade failed: "+failureLine(out)))
+		}
+		// A lock timeout. Retry only if nothing was changed: the DDL is
+		// transactional, so the try rolled back, and the database is where it was.
+		if !opts.Transactional || cerr != nil || !equalSets(res.RevisionAfter, res.RevisionBefore) || try >= opts.Retries {
+			msg := "alembic upgrade hit a lock timeout"
+			if try > 0 {
+				msg += fmt.Sprintf(" and gave up after %d retries", try)
+			}
+			return finish(fail(res, dbadapter.ErrLockTimeout, msg))
+		}
+		if werr := wait(ctx, backoff(try+1)); werr != nil {
+			return finish(fail(res, dbadapter.ErrFailed, "stopped while waiting to retry: "+werr.Error()))
+		}
+		res.EngineMessages = nil
+	}
+
+	after, err := r.Current(ctx)
+	if err != nil {
+		e := asError(err)
+		return finish(fail(res, e.Kind, "alembic upgrade finished but the check failed: "+e.Message))
+	}
+	res.RevisionAfter = IDs(after)
+	if !equalSets(res.RevisionAfter, want) {
+		return finish(fail(res, dbadapter.ErrFailed,
+			fmt.Sprintf("alembic upgrade finished but the database is at %s, not at %s",
+				strings.Join(res.RevisionAfter, ", "), strings.Join(want, ", "))))
+	}
+	res.OK = true
+	return finish(res)
+}
+
+func failureLine(out Output) string {
+	if f := FindFailure(out.Stdout); f != nil {
+		return f.Message
+	}
+	if t := lastLine(out.Stderr); t != "" {
+		return cut(t, 300)
+	}
+	return fmt.Sprintf("exit %d", out.ExitCode)
+}
+
+// recordTimings fills the engine messages and each change's duration from
+// the arrival times of Alembic's "Running upgrade" lines.
+func (r *Runner) recordTimings(res *dbadapter.Result, out Output) {
+	res.EngineMessages = tail(out.Stderr, dbadapter.MaxEngineMessages)
+	type stamp struct {
+		to string
+		at time.Time
+	}
+	var stamps []stamp
+	for _, lt := range out.LineTimes {
+		steps, err := ParseUpgradeLog(lt.Line)
+		if err != nil || len(steps) != 1 {
+			continue
+		}
+		stamps = append(stamps, stamp{steps[0].To, lt.At})
+	}
+	finished := time.Now()
+	dur := map[string]int64{}
+	for i, s := range stamps {
+		next := finished
+		if i+1 < len(stamps) {
+			next = stamps[i+1].at
+		}
+		dur[s.to] = next.Sub(s.at).Milliseconds()
+	}
+	for i := range res.Changes {
+		res.Changes[i].DurationMS = dur[res.Changes[i].ID]
+	}
+}
+
+// preview writes the SQL "alembic upgrade <from>:<target> --sql" prints, or
+// records why it could not.
+func (r *Runner) preview(ctx context.Context, res *dbadapter.Result, cur []Revision, target, path string) {
+	note := func(msg string) {
+		res.PreviewError = &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: cut(msg, maxFailureText)}
+	}
+	from := "base"
+	switch len(cur) {
+	case 0:
+	case 1:
+		from = cur[0].ID
+	default:
+		note("a preview needs one starting revision and the database is at " + fmt.Sprint(len(cur)))
+		return
+	}
+	out, err := r.Run(ctx, "upgrade", from+":"+target, "--sql")
+	if err != nil {
+		note("alembic could not produce the SQL: " + err.Error())
+		return
+	}
+	if out.ExitCode != 0 {
+		note("alembic could not produce the SQL: " + failureLine(out))
+		return
+	}
+	if out.StdoutTruncated {
+		note(fmt.Sprintf("the SQL is longer than %d bytes", len(out.Stdout)))
+		return
+	}
+	sum, werr := dbadapter.WriteSQL(path, []byte(out.Stdout))
+	if werr != nil {
+		note(werr.Error())
+		return
+	}
+	res.SQLFile = filepath.Base(path)
+	res.SQLSHA256 = sum
+}
+
+// pendingChanges returns the revisions that are not the current ones or
+// anything they come after, in the order of hist.
+func pendingChanges(hist []Revision, current []string) []Revision {
+	parents := map[string][]string{}
+	for _, r := range hist {
+		parents[r.ID] = append(append([]string{}, r.Parents...), r.Dependencies...)
+	}
+	applied := map[string]bool{}
+	stack := append([]string{}, current...)
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if applied[id] {
+			continue
+		}
+		applied[id] = true
+		stack = append(stack, parents[id]...)
+	}
+	var out []Revision
+	for _, r := range hist {
+		if !applied[r.ID] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func equalSets(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	x, y := sorted(a), sorted(b)
+	for i := range x {
+		if x[i] != y[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func sorted(s []string) []string {
+	out := append([]string(nil), s...)
+	sort.Strings(out)
+	return out
+}
+
+// tail returns the last n non-empty lines of s, each cut to the message limit.
+func tail(s string, n int) []string {
+	var lines []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimRight(l, "\r "); l != "" {
+			lines = append(lines, cut(l, dbadapter.MaxMessageBytes))
+		}
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return lines
+}

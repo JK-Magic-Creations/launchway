@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -36,12 +35,6 @@ func parse(t *testing.T, release, name string) []Revision {
 		t.Fatalf("%s/%s: %v", release, name, err)
 	}
 	return revs
-}
-
-func sorted(s []string) []string {
-	out := append([]string(nil), s...)
-	sort.Strings(out)
-	return out
 }
 
 func byID(t *testing.T, revs []Revision, id string) Revision {

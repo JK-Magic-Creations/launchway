@@ -1,0 +1,31 @@
+#!/bin/sh
+# A stand-in for the alembic command line, for tests. It answers from files in
+# $FAKE_DIR and records what it was given.
+#
+#   calls               one line per call: the arguments
+#   env.<key>.<n>       the environment of call n of <key>, one NAME=value per line
+#   <key>.out[.N]       standard output of the Nth call of <key> (or of every call)
+#   <key>.err[.N]       standard error
+#   <key>.exit[.N]      exit code (0 when missing)
+#   <key>.sh[.N]        a script to run instead (sourced)
+#
+# <key> is the first word of the call, or "preview" when --sql is given, or
+# "version" for --version.
+: "${FAKE_DIR:?}"
+while [ "$1" = "-c" ]; do shift 2; done
+key=$1
+case "$*" in *--sql*) key=preview ;; esac
+[ "$1" = "--version" ] && key=version
+echo "$*" >> "$FAKE_DIR/calls"
+n=$(cat "$FAKE_DIR/count.$key" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "$FAKE_DIR/count.$key"
+env > "$FAKE_DIR/env.$key.$n"
+pick() { # pick <name>: the Nth file, else the plain one
+  if [ -f "$FAKE_DIR/$1.$n" ]; then echo "$FAKE_DIR/$1.$n"; elif [ -f "$FAKE_DIR/$1" ]; then echo "$FAKE_DIR/$1"; fi
+}
+f=$(pick "$key.sh"); if [ -n "$f" ]; then . "$f"; exit $?; fi
+f=$(pick "$key.out"); [ -n "$f" ] && cat "$f"
+f=$(pick "$key.err"); [ -n "$f" ] && cat "$f" >&2
+f=$(pick "$key.exit"); [ -n "$f" ] && exit "$(cat "$f")"
+exit 0
