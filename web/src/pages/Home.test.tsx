@@ -2,11 +2,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Catalog, DashboardLayout } from "../api/dashboard";
-import { scan } from "../test/axe";
 import { me } from "../test/fixtures";
 import { homeFixture } from "../test/mockApi";
 import { Home } from "./Home";
 import { forget as forgetHome } from "../dash/api";
+import { scan } from "../test/axe";
 import { registry } from "../dash/registry";
 import { defineWidget } from "../dash/contract";
 
@@ -69,6 +69,14 @@ describe("Home as a grid of widgets", () => {
     await waitFor(() => expect(calls.some((c) => c.path.startsWith("/api/v1/approvals?view=all"))).toBe(true)); // the Clearances card follows it too
     await waitFor(() => expect(saved().at(-1)?.body).toEqual({ viewing: "all" })); // only the choice: the arrangement is not touched
     expect(within(group).getByRole("button", { name: "Everything I can see" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("has no accessibility violations with the page's choice, the period and the notice for a person in no Project", async () => {
+    mine = { layout: { widgets: [{ id: "needs", size: "m" }, { id: "metrics", size: "l" }], viewing: "mine", period: 30 }, customized: true };
+    const { container } = render(<Home me={me({ admin: false })} />);
+    await screen.findByRole("group", { name: "Whose things Home shows" });
+    await screen.findByText(/#7 of shop-api failed on main/);
+    expect(await scan(container)).toEqual([]);
   });
 
   it("keeps the period for the page, and draws its control only when a widget uses it", async () => {

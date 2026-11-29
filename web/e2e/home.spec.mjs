@@ -202,18 +202,24 @@ describe("Home", () => {
     assert.equal(dev.layout.widgets.length, dev.default.widgets.length);
     await ctx.close();
   });
-  it("changes what a widget lists with its scope switch", async () => {
+  it("changes what every widget lists with the page's one viewing choice, and keeps it", async () => {
     const { page, ctx } = await open("/");
     await settled(page);
-    const select = page.locator('[data-widget="needs"] select.wscope');
+    // No card has a select of its own; the title row has one group of three.
+    assert.equal(await page.locator("select.wscope").count(), 0);
+    const group = page.getByRole("group", { name: "Whose things Home shows" });
+    assert.equal(await group.getByRole("button", { pressed: true }).count(), 1);
     const asked = [];
-    page.on("request", (r) => { if (r.url().includes("/api/v1/home?view=")) asked.push(r.url()); });
-    const current = await select.inputValue();
-    const other = current === "mine" ? "all" : "mine";
-    await select.selectOption(other);
-    await page.waitForFunction(() => document.querySelector('[data-widget="needs"] .wskel') === null);
-    assert.ok(asked.some((u) => u.endsWith("view=" + other)), `the ${other} list was asked for: ${asked}`);
-    await until("/api/v1/me/dashboard", (d) => d.layout.widgets.find((w) => w.id === "needs").scope === other, "the scope");
+    page.on("request", (r) => { if (r.url().includes("/api/v1/")) asked.push(r.url()); });
+    const current = await group.getByRole("button", { pressed: true }).innerText();
+    const other = current === "Mine" ? "Everything I can see" : "Mine";
+    const view = other === "Mine" ? "mine" : "all";
+    await group.getByRole("button", { name: other }).click();
+    await page.waitForFunction(() => document.querySelector(".wskel") === null);
+    for (const path of ["/api/v1/home?view=", "/api/v1/units?view="]) assert.ok(asked.some((u) => u.includes(path + view)), `${path}${view} was asked for: ${asked}`);
+    await until("/api/v1/me/dashboard", (d) => d.layout.viewing === view, "the viewing");
+    await page.reload(); await settled(page);
+    assert.equal(await group.getByRole("button", { pressed: true }).innerText(), other, "the choice survives a reload");
     await ctx.close();
   });
   it("has no accessibility violations, drawing or arranging, in light and dark", async () => {

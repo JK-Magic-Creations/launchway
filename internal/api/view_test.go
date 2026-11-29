@@ -205,3 +205,44 @@ func TestClearancesWaitingOnMeAgreeWithTheDecision(t *testing.T) {
 		}
 	}
 }
+
+// Home's lists of Flights follow the viewing's own rule: Mine is the Flights the person started, in any Repository they may
+// read, while the list of Projects under Mine is My Projects.
+func TestHomeFlightsFollowTheViewing(t *testing.T) {
+	e, run := viewEnv(t)
+	ids := func(b *browser, q string) []string {
+		var h struct {
+			Running []struct {
+				ID string `json:"id"`
+			} `json:"running"`
+		}
+		r := b.do("GET", e.srv.URL+"/api/v1/home"+q, "")
+		if r.status != 200 {
+			t.Fatalf("%s: %d %s", q, r.status, r.body)
+		}
+		r.json(t, &h)
+		var out []string
+		for _, x := range h.Running {
+			out = append(out, x.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+	otto, dana, ada := e.signIn(t, "otto"), e.signIn(t, "dana"), e.signIn(t, "ada")
+	for _, c := range []struct {
+		who  *browser
+		q    string
+		want []string
+	}{
+		{otto, "?view=mine", sortedIDs(run["otto-pay"])},
+		{dana, "?view=mine", sortedIDs(run["dana-web"])},
+		{ada, "?view=mine", nil}, // an administrator who started none
+		{ada, "?view=team", nil}, // and is named on no Repository
+		{ada, "?view=all", sortedIDs(run["otto-pay"], run["else-pay"], run["dana-web"])},
+		{otto, "?view=team&project=pay-api", sortedIDs(run["otto-pay"], run["else-pay"])},
+	} {
+		if got := ids(c.who, c.q); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.q, got, c.want)
+		}
+	}
+}

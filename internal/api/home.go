@@ -391,8 +391,10 @@ type homeInputs struct {
 	// keep says which Repositories the lists of Projects and Flights draw from (the viewing's, see viewFilter; Mine
 	// lists the person's Projects as My Projects does), and mine that the Flights listed are only the person's own.
 	keep func(string) bool
-	mine bool
-	user string
+	// flights says which Repositories the lists of Flights draw from: the viewing's own (Mine does not narrow by Repository).
+	flights func(string) bool
+	mine    bool
+	user    string
 }
 
 func (in homeInputs) shown(p string) bool { return in.keep(p) }
@@ -455,7 +457,7 @@ func (in homeInputs) categories() ([]homeCategory, []homeProject) {
 func (s *Server) runningCards(id *identity, runs []engine.AttentionRun, in homeInputs, retryOf map[string]int) ([]homeRunning, error) {
 	var progress []string
 	for _, r := range runs {
-		if (r.Status == engine.RunQueued || r.Status == engine.RunRunning) && in.shown(r.Project) {
+		if (r.Status == engine.RunQueued || r.Status == engine.RunRunning) && in.flights(r.Project) {
 			progress = append(progress, r.ID)
 			if len(progress) >= 60 {
 				break
@@ -524,7 +526,7 @@ func recentFinished(runs []engine.AttentionRun, in homeInputs) []homeRecent {
 		if len(out) >= 8 {
 			break
 		}
-		if (r.Status == engine.RunSucceeded || r.Status == engine.RunFailed || r.Status == engine.RunCanceled) && r.FinishedAt > 0 && in.shown(r.Project) && (!in.mine || r.Actor == in.user) {
+		if (r.Status == engine.RunSucceeded || r.Status == engine.RunFailed || r.Status == engine.RunCanceled) && r.FinishedAt > 0 && in.flights(r.Project) && (!in.mine || r.Actor == in.user) {
 			out = append(out, homeRecent{ID: r.ID, Project: r.Project, Number: r.Number, Branch: r.Branch, Status: string(r.Status), FinishedAt: r.FinishedAt})
 		}
 	}
@@ -566,7 +568,7 @@ func (s *Server) homeView(w http.ResponseWriter, r *http.Request) {
 	prefs := s.prefsOf(id.User)
 	now := s.Now().UnixMilli()
 	open, set := dismissedSplit(res.Needs, prefs, now)
-	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: pf.Keeps, mine: f.Mine, user: id.User}
+	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: pf.Keeps, flights: f.Keeps, mine: f.Mine, user: id.User}
 	for _, f := range prefs.Favorites {
 		if n, ok := strings.CutPrefix(f, "project:"); ok {
 			in.fav[n] = true

@@ -9,7 +9,8 @@ interface UnitRow { name: string; display_name: string; flights: number; needs: 
 interface Data { units: UnitRow[]; unfiled: unknown[] }
 
 const health = (u: UnitRow): { state: State; word: string } =>
-  u.needs > 0 || u.failing > 0 ? { state: "bad", word: u.needs > 0 ? needLook(u.needs) : `${u.failing} failing` }
+  u.flights === 0 ? { state: "idle", word: "no Repositories yet" }
+    : u.needs > 0 || u.failing > 0 ? { state: "bad", word: u.needs > 0 ? needLook(u.needs) : `${u.failing} failing` }
     : u.running > 0 ? { state: "run", word: `${u.running} running` }
     : { state: "ok", word: "healthy" };
 

@@ -803,10 +803,8 @@ export interface Approval {
   branch: string;
   tag?: string;
   pull_request?: number;
-  waiting_since: number;
-  deadline: number;
-  /** From the server, for the person asking: whether they may approve or reject (and why not), and whether it waits on them. */
-  may_approve?: boolean; may_reject?: boolean; approve_why?: string; reject_why?: string; waits_on_me?: boolean;
+  waiting_since: number; deadline: number;
+  may_approve?: boolean; may_reject?: boolean; approve_why?: string; reject_why?: string; waits_on_me?: boolean; // from the server, for the person asking
 }
 
 // online: seen within the last two minutes. Runners not seen for a day are no longer listed.

@@ -80,7 +80,7 @@ func (s *Server) squadronData(r *http.Request) (map[string][]flightRow, *setting
 	}
 	prefs := s.prefsOf(id.User)
 	open, _ := dismissedSplit(res.Needs, prefs, s.Now().UnixMilli())
-	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: func(string) bool { return true }}
+	in := homeInputs{defaults: map[string]string{}, needsBy: map[string]int{}, fav: map[string]bool{}, keep: func(string) bool { return true }, flights: func(string) bool { return true }}
 	allowed := map[string]bool{}
 	for _, n := range only {
 		allowed[n] = true
