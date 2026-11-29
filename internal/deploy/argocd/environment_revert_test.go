@@ -2,9 +2,13 @@ package argocd
 
 import (
 	"context"
+	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 )
@@ -119,5 +123,71 @@ func TestSyncParentIsBoundToTheEnvironment(t *testing.T) {
 		if got != refused {
 			t.Errorf("environment %q: refused = %v, want %v (%v)", env, got, refused, lines)
 		}
+	}
+}
+
+// A rollback whose pin commit is refused pushes nothing, not even the revert
+// of the main commit.
+func TestRollbackRefusedForItsPinPushesNothing(t *testing.T) {
+	a, bare := envAgent(t)
+	rc := a.Config.Repos["gitops"]
+	rc.Paths = append(rc.Paths, PathRule{Projects: []string{"shop"}, Files: []string{"p.yaml"}, Environments: []string{"shop-ops"}})
+	a.Config.Repos["gitops"] = rc
+	work := t.TempDir()
+	for _, args := range [][]string{{"clone", "-q", bare, work}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s", out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "p.yaml"), []byte("image: team/shop:1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=h", "-c", "user.email=h@h", "commit", "-qm", "pin file"}, {"push", "-q", "origin", "HEAD:main"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = work
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s", out)
+		}
+	}
+	ctx, log := context.Background(), func(string, ...any) {}
+	applyProd(t, a, "dep_1")
+	pj := inEnv(applyJob("dep_1-pin", "2"), "shop-ops")
+	pj.Deploy.Changes = []engine.DeployChange{{File: "p.yaml", Image: "team/shop", Tag: "2"}}
+	if _, err := a.Apply(ctx, pj, log); err != nil {
+		t.Fatal(err)
+	}
+	before := commitCount(t, bare)
+	_, err := a.Revert(ctx, inEnv(revertOf("dep_1"), "shop-prod"), log)
+	if err == nil || !strings.Contains(err.Error(), refusal) {
+		t.Fatalf("got %v", err)
+	}
+	if commitCount(t, bare) != before || bareFile(t, bare) != "image: team/shop:2" {
+		t.Fatalf("a refused rollback pushed: %s commits (was %s), a.yaml %q", commitCount(t, bare), before, bareFile(t, bare))
+	}
+}
+
+// The retry count of an action goes when the action's context ends.
+func TestGitRetryCountGoesWhenTheActionEnds(t *testing.T) {
+	bare, _ := bareRepo(t)
+	a, f := flakyAgent(t, bare)
+	f.set(func(f *flakyGit) { f.failPushes = 1000 })
+	size := func() int {
+		n := 0
+		a.gitFails.Range(func(any, any) bool { n++; return true })
+		return n
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if _, err := a.Apply(ctx, applyJob("dep_1", "2"), func(string, ...any) {}); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if size() != 1 {
+		t.Fatalf("%d counts after a failure, want 1", size())
+	}
+	cancel()
+	for i := 0; i < 200 && size() != 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if size() != 0 {
+		t.Fatalf("%d counts after the action ended, want 0", size())
 	}
 }

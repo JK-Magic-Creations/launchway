@@ -16,7 +16,7 @@ import (
 // GitRetries failures in a row for the same action it is a plain failure, so
 // a server that never answers is not waited for until the step's deadline.
 // Any other error is returned as it is.
-func (a *Agent) gitUnavailable(job *engine.Job, err error) error {
+func (a *Agent) gitUnavailable(ctx context.Context, job *engine.Job, err error) error {
 	key := job.Deploy.Action + "\x00" + job.Deploy.Deployment
 	if err == nil || !errors.Is(err, gitops.ErrTransport) {
 		a.gitFails.Delete(key)
@@ -32,6 +32,11 @@ func (a *Agent) gitUnavailable(job *engine.Job, err error) error {
 	n := 1
 	if v, ok := a.gitFails.Load(key); ok {
 		n = v.(int) + 1
+	} else {
+		// The count lives as long as the action's context: when the action
+		// ends (done, failed, canceled, its lease lost) the entry goes, so
+		// the map cannot grow in a long-lived runner.
+		context.AfterFunc(ctx, func() { a.gitFails.Delete(key) })
 	}
 	if n >= limit {
 		a.gitFails.Delete(key)
@@ -63,4 +68,20 @@ func (a *Agent) checkRevertable(ctx context.Context, repo *gitops.Repo, job *eng
 		}
 	}
 	return nil
+}
+
+// checkPinRevertable checks, before the first revert is pushed, the pin
+// commit that revertPin will revert after it, so that a refusal never leaves
+// half of a rollback in Git. Nothing to check when the deployment made no pin
+// commit or writes back by pull request.
+func (a *Agent) checkPinRevertable(ctx context.Context, repo *gitops.Repo, job *engine.Job) error {
+	d := job.Deploy
+	if d.WriteBack != nil && d.WriteBack.Mode == engine.WriteBackPullRequest {
+		return nil
+	}
+	pin, err := repo.Find(ctx, d.Deployment+"-pin")
+	if err != nil || pin == "" {
+		return err
+	}
+	return a.checkRevertable(ctx, repo, job, pin)
 }

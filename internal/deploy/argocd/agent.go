@@ -53,11 +53,7 @@ type Agent struct {
 	// commit is not noticed (default 10s; it doubles up to three minutes). See refresh.go.
 	RefreshEvery time.Duration
 	refresh      refresher
-	// GitRetries is how many failures in a row to reach the Git server one
-	// action may have before it stops being tried again and fails; default
-	// 30 (about 13 minutes with the runner's growing pauses). Without it, a
-	// server that answers 5xx every time would be retried until the step's
-	// deadline.
+	// GitRetries is how many failures in a row to reach Git one action may have before it fails; default 30 (see gitguards.go).
 	GitRetries int
 	gitFails   sync.Map // action key -> consecutive transport failures
 
@@ -230,7 +226,7 @@ func (a *Agent) check(project string, d *engine.DeployJob) (Target, error) {
 // Argo CD to sync if it must.
 func (a *Agent) Apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	facts, err := a.apply(ctx, job, log)
-	return facts, a.gitUnavailable(job, err)
+	return facts, a.gitUnavailable(ctx, job, err)
 }
 
 func (a *Agent) apply(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
@@ -340,7 +336,7 @@ func fileEdit(d *engine.DeployJob, c engine.DeployChange, log func(string, ...an
 // (d.Reverts): they are reverted together, newest first, or not at all.
 func (a *Agent) Revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
 	facts, err := a.revert(ctx, job, log)
-	return facts, a.gitUnavailable(job, err)
+	return facts, a.gitUnavailable(ctx, job, err)
 }
 
 func (a *Agent) revert(ctx context.Context, job *engine.Job, log func(string, ...any)) (*engine.DeployFacts, error) {
@@ -382,6 +378,10 @@ func (a *Agent) revert(ctx context.Context, job *engine.Job, log func(string, ..
 		return facts, nil
 	}
 	if err := a.checkRevertable(ctx, repo, job, commit); err != nil {
+		unlock()
+		return facts, err
+	}
+	if err := a.checkPinRevertable(ctx, repo, job); err != nil {
 		unlock()
 		return facts, err
 	}
