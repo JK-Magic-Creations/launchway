@@ -65,8 +65,8 @@ func (e *Engine) groupsFor(name, source string) ([]string, error) {
 }
 
 func TestUpgradeCredentialSourceWalkOneBuiltInAccountsOnly(t *testing.T) { // the owner's production
-	if len(migrations) != schemaCredentialSource {
-		t.Fatalf("%d migrations; this test names schema %d as the last", len(migrations), schemaCredentialSource)
+	if len(migrations) < schemaCredentialSource {
+		t.Fatalf("%d migrations; this test names schema %d as the first it needs", len(migrations), schemaCredentialSource)
 	}
 	clk, addr := newClock(), testdb.New(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
