@@ -32,6 +32,10 @@ type StoreConfig struct {
 	Type     string   `yaml:"type"`     // env, file or vault
 	Projects []string `yaml:"projects"` // projects that may read it; empty: all
 	Keys     []string `yaml:"keys"`     // keys that may be read; empty: all
+	// Branches and Events limit the store to runs of those branches (patterns) and events (names); a run
+	// with no branch or no event is refused when either is set. Empty: no limit.
+	Branches []string `yaml:"branches"`
+	Events   []string `yaml:"events"`
 
 	Dir string `yaml:"dir"` // file
 
@@ -88,7 +92,7 @@ func Open(c Config) (*Resolver, error) {
 		if err != nil {
 			return nil, fmt.Errorf("secret store %q: %w", name, err)
 		}
-		r.Add(name, st, s.Projects, s.Keys)
+		r.AddLimited(name, st, s.Projects, s.Keys, s.Branches, s.Events)
 	}
 	return r, nil
 }
@@ -100,6 +104,35 @@ func newStore(name string, s StoreConfig) (Store, error) {
 	for _, p := range append(append([]string{}, s.Projects...), s.Keys...) {
 		if _, err := path.Match(p, ""); err != nil {
 			return nil, fmt.Errorf("%q is not a valid pattern", p)
+		}
+	}
+	for _, p := range s.Branches {
+		if p == "" {
+			return nil, errors.New("branches: an empty pattern would match nothing")
+		}
+		if _, err := path.Match(p, ""); err != nil {
+			return nil, fmt.Errorf("branches: %q is not a valid pattern", p)
+		}
+	}
+	if len(s.Branches) > 0 || len(s.Events) > 0 {
+		// A limited store is for one kind of run only. Every other event can run code, or take inputs, that
+		// were never on the branch while LAUNCHWAY_BRANCH still names it: a manual run can override a
+		// library's version and take inputs, a result trigger feeds a manual run from another project's
+		// run (a pull request too), a webhook or a schedule chooses its ref and inputs, a pull request
+		// and a draft run text no one reviewed. Until the server marks such runs, only push is allowed.
+		if len(s.Events) == 0 {
+			return nil, errors.New("events: a store limited by branch must also say events, and the only one allowed is [push]")
+		}
+		for _, ev := range s.Events {
+			if ev != pipeline.EventPush {
+				return nil, fmt.Errorf("events: %q is not allowed on a limited store: a run with that event can run code or take inputs that were never on the branch, while LAUNCHWAY_BRANCH still names it; only push is allowed", ev)
+			}
+		}
+		if len(s.Branches) == 0 {
+			return nil, errors.New("branches: a limited store must say which branches may read it; with only events, a push to any branch of the listed Repositories, an unreviewed feature branch included, would read it")
+		}
+		if len(s.Projects) == 0 {
+			return nil, errors.New("projects: a store limited by branch or event must list the Repositories that may read it; without that, a push to the branch of any Repository would read it")
 		}
 	}
 	// Settings that belong to other types are mistakes; say so.

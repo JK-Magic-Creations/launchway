@@ -1,0 +1,10 @@
+Current revision(s) for sqlite:/app/shop.db:
+Rev: 5e6f70819203 (head) (mergepoint)
+Merges: 2b3c4d5e6f70, 4d5e6f708192
+Path: /app/migrations/versions/5e6f70819203_x.py
+
+    merge left and right
+    
+    Revision ID: 5e6f70819203
+    Revises: 2b3c4d5e6f70, 4d5e6f708192
+

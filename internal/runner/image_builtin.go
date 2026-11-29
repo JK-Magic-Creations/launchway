@@ -31,7 +31,7 @@ func (r *Runner) imageLookup(job *engine.Job, mask *imageMasker, sys func(string
 		if ref.Store == imagebuild.BuiltinStore && builtinToken != "" {
 			return builtinToken, nil
 		}
-		v, err := r.lookup(ctx, job.Project, ref, sys)
+		v, err := r.lookup(ctx, job, ref, sys)
 		if err == nil {
 			mask.add("credential "+ref.String(), v)
 		}

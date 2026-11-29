@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/executor"
 	"time"
 )
 
@@ -64,5 +65,23 @@ func (s RunnerSettings) CheckLimits() error {
 	if err != nil {
 		err = fmt.Errorf("runner.%w", err)
 	}
-	return errors.Join(err, s.Spool.Check())
+	return errors.Join(err, s.Spool.Check(), s.CheckTools())
+}
+
+// CheckTools checks the tools a runner is configured to place: known names, listed once, and not on the host
+// executor or with one pod for a whole run, which cannot end a step's processes with the step.
+func (s RunnerSettings) CheckTools() error {
+	if len(s.Tools) == 0 {
+		return nil
+	}
+	if err := executor.CheckToolNames(s.Tools); err != nil {
+		return err
+	}
+	switch {
+	case s.Executor == "host":
+		return errors.New("tools cannot be placed by the host executor: it runs steps as processes of the runner, with no container")
+	case (s.Executor == "kubernetes" || s.Executor == "k8s") && s.Kubernetes.Pod == executor.PodPerRun:
+		return errors.New("tools need kubernetes.pod: per-step (with per-run, a step's processes outlive the step in the Flight's pod)")
+	}
+	return nil
 }

@@ -51,6 +51,9 @@ type Runner struct {
 	// AI, if set, lets the runner take ai steps: it calls the models the
 	// server's registry names, with keys from its own secret stores.
 	AI *ai.Client
+	// Tools are the tools this Station places in its steps' containers (its tools: setting). A step that
+	// reads a store limited by branch or event must then be the helper alone (see limited_run.go).
+	Tools []string
 	// Accept is the runner's own limits on the work it takes (its accept:
 	// section). Every job is checked against it before anything runs.
 	Accept *accept.Config
@@ -589,6 +592,7 @@ func (r *Runner) runStep(ctx context.Context, job *engine.Job, sys func(string, 
 	env["PYTHONUNBUFFERED"] = "1"
 	maps.Copy(env, job.Env)
 	maps.Copy(env, values)
+	r.markLimited(env, job)
 
 	ws, err := r.workspace(ctx, job, sys)
 	if err != nil {
@@ -772,6 +776,10 @@ func (t *outputTail) excerpt() string {
 // not exist or may not be read, lost (run it again) when the store is
 // unavailable. Messages name the store and key, never a value.
 func (r *Runner) resolveSecrets(ctx context.Context, job *engine.Job, sys func(string, ...any)) (map[string]string, *engine.Result) {
+	if why := r.checkLimitedRun(job); why != "" {
+		sys("%s", why)
+		return nil, &engine.Result{Outcome: "failed", Error: why}
+	}
 	values := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(job.Secrets)) {
 		ref := job.Secrets[name]
@@ -781,7 +789,7 @@ func (r *Runner) resolveSecrets(ctx context.Context, job *engine.Job, sys func(s
 		if ref.Store == stateStore {
 			v, err = r.stateCredential(ctx, job, ref)
 		} else {
-			v, err = r.lookup(ctx, job.Project, ref, sys)
+			v, err = r.lookup(ctx, job, ref, sys)
 		}
 		if err == nil {
 			values[name] = v
@@ -802,14 +810,22 @@ func (r *Runner) resolveSecrets(ctx context.Context, job *engine.Job, sys func(s
 	return values, nil
 }
 
+// originOf is where the job's run came from, for the stores that limit by branch and event. Both values are
+// the ones the server wrote into the lease's environment after the pipeline's and the container's own (which
+// cannot name LAUNCHWAY_* at all; the parser refuses it), read from the job as it arrived. They are not read
+// from the environment the step is given, which a secret of the step may change after the lookups are done.
+func originOf(job *engine.Job) secrets.Origin {
+	return secrets.Origin{Branch: job.Env["LAUNCHWAY_BRANCH"], Event: job.Env["LAUNCHWAY_EVENT"]}
+}
+
 // lookup asks for one secret, trying again with growing pauses for up to
 // SecretWait while the store is unavailable, so that a short outage does not
 // use up the step's tries.
-func (r *Runner) lookup(ctx context.Context, project string, ref pipeline.SecretRef, sys func(string, ...any)) (string, error) {
+func (r *Runner) lookup(ctx context.Context, job *engine.Job, ref pipeline.SecretRef, sys func(string, ...any)) (string, error) {
 	deadline := time.Now().Add(r.SecretWait)
 	pause := time.Second
 	for {
-		v, err := r.Secrets.Lookup(ctx, project, ref)
+		v, err := r.Secrets.LookupFrom(ctx, job.Project, originOf(job), ref)
 		left := time.Until(deadline)
 		if !secrets.IsUnavailable(err) || left <= 0 || ctx.Err() != nil {
 			return v, err

@@ -1,0 +1,6 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 1a2b3c4d5e6f, base
+INFO  [alembic.runtime.migration] Running upgrade 1a2b3c4d5e6f -> 4d5e6f708192, right
+INFO  [alembic.runtime.migration] Running upgrade 1a2b3c4d5e6f -> 2b3c4d5e6f70, left
+INFO  [alembic.runtime.migration] Running upgrade 2b3c4d5e6f70, 4d5e6f708192 -> 5e6f70819203, merge left and right

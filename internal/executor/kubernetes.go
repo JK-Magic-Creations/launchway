@@ -144,6 +144,7 @@ type Kubernetes struct {
 	acct                        accounts
 	maxWorkspace, maxWorkspaces int64
 	warm                        *kubeWarm // fast start; nil unless warm.images or warm.pods is on (warm_kube.go)
+	tools                       *Tools    // placed in each step's container (tools.go); nil: none
 }
 
 type runPod struct {
@@ -316,6 +317,9 @@ func (k *Kubernetes) Check(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("kubernetes: cannot list pods in namespace %q: %w", k.o.Namespace, err)
 	}
+	if err := k.tools.Check(ctx); err != nil {
+		return err
+	}
 	if k.perStep() {
 		if err := os.MkdirAll(k.workRoot(), 0o750); err != nil {
 			return fmt.Errorf("kubernetes: cannot make the directory for the run workspaces (kubernetes.work_dir): %w", err)
@@ -366,6 +370,13 @@ func (k *Kubernetes) execStep(ctx context.Context, s Spec, rp *runPod, out Sink)
 		fmt.Fprintf(&env, "export %s=%s\n", name, shellQuote(s.Env[name]))
 	}
 	fmt.Fprintf(&env, "export LAUNCHWAY_OUTPUTS=%s/outputs\n", dir)
+	if k.tools != nil {
+		// After the step's own variables: they cannot choose it.
+		fmt.Fprintf(&env, "export LAUNCHWAY_TOOLS=%s\n", shellQuote(k.tools.envValue()))
+		if err := k.placeTools(ctx, rp.name); err != nil {
+			return -1, k.podGone(ctx, s.RunID, rp, err)
+		}
+	}
 	files := map[string][]byte{"script.sh": []byte(s.Script + "\n"), "env": []byte(env.String()), "outputs": nil}
 	if err := k.upload(ctx, rp.name, dir, files); err != nil {
 		return -1, k.podGone(ctx, s.RunID, rp, err)
@@ -577,6 +588,9 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 			corev1.Volume{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 			corev1.Volume{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
 	}
+	if k.tools != nil {
+		volumes = append(volumes, toolsVolumeSource())
+	}
 	userEntry := k.o.userEntry()
 	var inits []corev1.Container
 	if userEntry {
@@ -586,6 +600,9 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 	images := map[string]string{}
 	cs := []corev1.Container{{Name: helperName, Image: k.o.HelperImage, Command: keepAlive, WorkingDir: "/workspace",
 		VolumeMounts: mounts, Resources: k.resources(ContainerSpec{})}}
+	if k.tools != nil {
+		cs[0].VolumeMounts = append(append([]corev1.VolumeMount{}, mounts...), toolsMount(false))
+	}
 	for _, sp := range specs {
 		images[sp.Name] = sp.Image
 		c := corev1.Container{Name: sp.Name, Image: sp.Image, WorkingDir: "/workspace", VolumeMounts: mounts,
@@ -595,7 +612,8 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 			inits = append(inits, k.userInit(sp))
 		}
 		if sp.Service {
-			c.Command = sp.Command // nil: the image's own entrypoint
+			c.VolumeMounts = serviceMounts(mounts) // not the step's own volume (script, environment)
+			c.Command = sp.Command                 // nil: the image's own entrypoint
 			c.WorkingDir = ""
 			c.ReadinessProbe = readinessProbe(sp.Ready)
 			keys := make([]string, 0, len(sp.Env))
@@ -609,6 +627,9 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 		} else {
 			c.Command = keepAlive
 			containers[sp.Name] = sp.Name
+			if k.tools != nil {
+				c.VolumeMounts = append(append([]corev1.VolumeMount{}, c.VolumeMounts...), toolsMount(true))
+			}
 		}
 		cs = append(cs, c)
 	}
@@ -636,7 +657,7 @@ func (k *Kubernetes) podSpec(name, runID string, specs []ContainerSpec) (*corev1
 					cs[i].Env = append(cs[i].Env, e)
 				}
 			}
-			if userEntry && len(cs[i].VolumeMounts) > len(mounts) {
+			if userEntry && containers[cs[i].Name] != "" {
 				for _, e := range userEnv {
 					if !hasEnv(cs[i].Env, e.Name) {
 						cs[i].Env = append(cs[i].Env, e)
@@ -820,6 +841,12 @@ func (k *Kubernetes) exec(ctx context.Context, pod, container string, cmd []stri
 
 // upload writes small files into dir in the pod.
 func (k *Kubernetes) upload(ctx context.Context, pod, dir string, files map[string][]byte) error {
+	return k.uploadMode(ctx, pod, dir, files, 0o666, "chmod -R a+rw "+dir)
+}
+
+// uploadMode is upload with the mode the files are made with and the command
+// that sets what the files and directory end up as.
+func (k *Kubernetes) uploadMode(ctx context.Context, pod, dir string, files map[string][]byte, mode int64, fix string) error {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	names := make([]string, 0, len(files))
@@ -828,7 +855,7 @@ func (k *Kubernetes) upload(ctx context.Context, pod, dir string, files map[stri
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o666, Size: int64(len(files[n])), ModTime: time.Now()}); err != nil {
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: mode, Size: int64(len(files[n])), ModTime: time.Now()}); err != nil {
 			return err
 		}
 		if _, err := tw.Write(files[n]); err != nil {
@@ -839,7 +866,7 @@ func (k *Kubernetes) upload(ctx context.Context, pod, dir string, files map[stri
 		return err
 	}
 	var stderr bytes.Buffer
-	cmd := fmt.Sprintf("mkdir -p %s && tar xf - -C %s && chmod -R a+rw %s", dir, dir, dir)
+	cmd := fmt.Sprintf("mkdir -p %s && tar xf - -C %s && %s", dir, dir, fix)
 	if err := k.exec(ctx, pod, helperName, []string{"sh", "-c", cmd}, &buf, io.Discard, &stderr); err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr.String()))
 	}

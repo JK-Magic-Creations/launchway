@@ -210,20 +210,43 @@ type Options struct {
 	AllowUnsandboxed bool
 	// Warm is the fast-start settings (see warm.go); the zero value turns everything off.
 	Warm WarmOptions
+	// Tools are the programs the Station places in its steps' containers (tools.go); none: nothing changes.
+	// ToolsDir is where their files are (ToolsSource when empty).
+	Tools    []string
+	ToolsDir string
 }
 
 // ByName returns the executor with the given name: auto, container, podman,
 // docker, host or kubernetes.
 func ByName(name string, o Options) (Executor, error) {
+	tools, err := NewTools(o.Tools, o.ToolsDir)
+	if err != nil {
+		return nil, err
+	}
 	switch name {
 	case "kubernetes", "k8s":
 		if o.Kubernetes.WorkDir == "" && o.DataDir != "" {
 			o.Kubernetes.WorkDir = filepath.Join(o.DataDir, "kubernetes")
 		}
 		o.Kubernetes.Warm = o.Warm
-		return NewKubernetes(o.Kubernetes, o.RunnerID)
+		k, err := NewKubernetes(o.Kubernetes, o.RunnerID)
+		if err != nil {
+			return nil, err
+		}
+		if err := k.SetTools(tools); err != nil {
+			return nil, err
+		}
+		return k, nil
 	}
 	ex, err := byNameLocal(name)
+	if tools != nil && err == nil {
+		switch e := ex.(type) {
+		case *Host:
+			return nil, errHostTools
+		case *Container:
+			e.Tools = tools
+		}
+	}
 	if c, ok := ex.(*Container); ok {
 		c.Owner = ownerID(o.RunnerID)
 		if werr := c.ConfigureWarm(o.Warm); werr != nil {

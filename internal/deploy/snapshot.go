@@ -74,6 +74,10 @@ type App struct {
 	// includes the deployment's commit (nil when that could not be checked).
 	Revision string `json:"revision,omitempty"`
 	Contains *bool  `json:"contains,omitempty"`
+	// ComparedOffPin lists the sources the application's spec pins (an exact chart version or a commit) that its
+	// last comparison (not its last applied sync) ran at some other revision: a Synced and Healthy application
+	// there is not at what the deployment intended, so it is not a pass.
+	ComparedOffPin []string `json:"compared_off_pin,omitempty"`
 	// Source is which of a multi-source application's sources that is (0
 	// for a single source).
 	Source    int        `json:"source"`

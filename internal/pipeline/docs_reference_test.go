@@ -794,30 +794,41 @@ func docExamples(t *testing.T, file string) []docExample {
 	return out
 }
 
+// docExampleFiles are the pages whose <!-- validate --> examples are parsed: the reference and the guides that show
+// a pipeline.
+var docExampleFiles = []string{pipelineReference, "../../docs/howto/database-changes-from-a-step.md"}
+
 func TestReferencePipelineExamples(t *testing.T) {
-	examples := docExamples(t, pipelineReference)
+	for _, file := range docExampleFiles {
+		checkPipelineExamples(t, file)
+	}
+}
+
+func checkPipelineExamples(t *testing.T, file string) {
+	t.Helper()
+	examples := docExamples(t, file)
 	if len(examples) == 0 {
-		t.Fatalf("%s has no examples marked <!-- validate -->", pipelineReference)
+		t.Fatalf("%s has no examples marked <!-- validate -->", file)
 	}
 	for _, ex := range examples {
 		switch ex.kind {
 		case "validate":
 			if _, err := Parse([]byte(ex.text)); err != nil {
-				t.Errorf("%s: the example that starts on line %d has problems (lines are the example's own):\n%v", pipelineReference, ex.line, err)
+				t.Errorf("%s: the example that starts on line %d has problems (lines are the example's own):\n%v", file, ex.line, err)
 			}
 		case "validate-template":
 			var head struct {
 				Template string `yaml:"template"`
 			}
 			if err := yaml.Unmarshal([]byte(ex.text), &head); err != nil || head.Template == "" {
-				t.Errorf("%s: the template example on line %d has no template: name", pipelineReference, ex.line)
+				t.Errorf("%s: the template example on line %d has no template: name", file, ex.line)
 				continue
 			}
 			_, ps := readTemplate([]byte(ex.text), head.Template, nil, nil, 1, func(_, _ int, path, msg string) {
-				t.Errorf("%s: the template example on line %d, used without values: %s: %s", pipelineReference, ex.line, path, msg)
+				t.Errorf("%s: the template example on line %d, used without values: %s: %s", file, ex.line, path, msg)
 			}, DefaultMaxLoopMembers, "ci/", nil)
 			if len(ps) > 0 {
-				t.Errorf("%s: the template example that starts on line %d has problems (lines are the example's own):\n%v", pipelineReference, ex.line, ps)
+				t.Errorf("%s: the template example that starts on line %d has problems (lines are the example's own):\n%v", file, ex.line, ps)
 			}
 		}
 	}

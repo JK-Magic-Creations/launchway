@@ -1,0 +1,29 @@
+{
+  "format": "launchway-db/1",
+  "verb": "apply",
+  "ok": true,
+  "revision_before": [
+    "a1b2c3"
+  ],
+  "revision_after": [
+    "d4e5f6"
+  ],
+  "target": "heads",
+  "changes": [
+    {
+      "id": "d4e5f6",
+      "parents": [
+        "a1b2c3"
+      ],
+      "checksum": "abababababababababababababababababababababababababababababababab",
+      "file": "versions/d4e5f6_add_orders.py",
+      "duration_ms": 120,
+      "transactional": true
+    }
+  ],
+  "sql_file": "db-preview.sql",
+  "sql_sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+  "engine_messages": [
+    "Running upgrade a1b2c3 -> d4e5f6, add orders"
+  ]
+}

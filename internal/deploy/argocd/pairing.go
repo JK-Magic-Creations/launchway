@@ -2,7 +2,6 @@ package argocd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -414,51 +413,6 @@ func (a *Agent) syncParent(ctx context.Context, cl *Cluster, t Target, job *engi
 		return
 	}
 	log("Asked Argo CD to sync the parent application %s (it does not sync by itself)", parent)
-}
-
-// verifyPair checks, after the sync, that every source was rendered at what the
-// deployment intended. A sync that ran with a mixed set is reported plainly and
-// followed by a corrective sync.
-func (a *Agent) verifyPair(ctx context.Context, job *engine.Job, pins []pinned, commit string, log func(string, ...any)) (string, error) {
-	d := job.Deploy
-	cl, _, err := a.cluster(d.Target)
-	if err != nil {
-		return "", nil
-	}
-	app, err := cl.Application(ctx, d.Application)
-	if err != nil || app == nil {
-		return "", nil
-	}
-	if mm := mismatch(app, pins); len(mm) > 0 {
-		return "", fmt.Errorf("the application's spec no longer shows the new chart pin (%s): something changed it back. Not syncing a mixed set", strings.Join(mm, "; "))
-	}
-	revs, _ := mapOf(mapOf(app, "status"), "sync")["revisions"].([]any)
-	var wrong []string
-	revisions := make([]any, len(liveSources(app)))
-	for i := range revisions {
-		revisions[i] = ""
-	}
-	for _, p := range pins {
-		// Only a pinned source can be compared with what was synced: a chart
-		// version, or a commit. A branch name resolves to a commit by itself.
-		if p.Revision == "" || p.Index >= len(revs) || (p.Chart == "" && !isSHA(p.Revision)) {
-			continue
-		}
-		if got, _ := revs[p.Index].(string); got != "" && got != p.Revision && !strings.HasPrefix(p.Revision, got) {
-			wrong = append(wrong, fmt.Sprintf("source %d was synced at %s, the deployment wants %s", p.Index, got, p.Revision))
-			revisions[p.Index] = p.Revision
-		}
-	}
-	if len(wrong) == 0 {
-		return "", nil
-	}
-	log("MIXED RENDER: a sync of %s ran with a set of sources that is not the one this deployment intended (%s). Asking for a corrective sync", d.Application, strings.Join(wrong, "; "))
-	meta, _ := app["metadata"].(map[string]any)
-	rv, _ := meta["resourceVersion"].(string)
-	if err := cl.Sync(ctx, d.Application, rv, map[string]any{"prune": d.Sync.Prune, "revisions": revisions}, "Launchway deployment "+d.Deployment+": corrective sync after a mixed render"); err != nil && !errors.Is(err, errConflict) {
-		return "", fmt.Errorf("a mixed render happened (%s) and the corrective sync could not be requested: %v", strings.Join(wrong, "; "), err)
-	}
-	return "; a mixed render was found (" + strings.Join(wrong, "; ") + ") and a corrective sync was requested", nil
 }
 
 func isSHA(s string) bool {

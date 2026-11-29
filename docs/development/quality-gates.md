@@ -359,6 +359,7 @@ stop being limited to `main`).
 | `check-charts` | both Helm charts render, schema and lint checks, Pod Security "restricted", upgrade from the previous release | `make iac chart-pss test-upgrade-fast` |
 | `scan-charts`, `scan-dockerfile` | Trivy on the rendered charts and the Dockerfile, hadolint | `make iac` |
 | `test` | every Go test, in 13 shards (below) | `make test-like-ci` |
+| `build-db-contract`, `test-db-contract` | the database helper against real Alembic (1.14.1 and the newest) and a real PostgreSQL server: the program and the test are built in the Go image and run in a Python image beside the server; with `LAUNCHWAY_TEST_ALEMBIC=1` a missing piece fails instead of skipping | the header of `cmd/launchway-db/contract_alembic_test.go` |
 | `security-go` | reachable Go vulnerabilities, locked dependencies (OSV), module licenses, a short fuzz run | `make vulncheck license-check`, `scripts/security/osv.sh lockfiles`, `make fuzz` |
 | `security-web` | `npm audit` of the web UI and the documentation tools | `scripts/security/osv.sh npm` |
 | `scan-secrets` | gitleaks over this commit's history against `quality/gitleaks-baseline.json`; runs on every push, documentation included | `make secrets-head` |

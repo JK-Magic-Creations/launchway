@@ -737,6 +737,9 @@ type RunnerSettings struct {
 	// workspace). Off: such steps are refused. Only for a machine that runs
 	// code its owner trusts.
 	AllowUnsandboxedSteps bool `yaml:"allow_unsandboxed_steps"`
+	// Tools are programs of Launchway's own that this runner places in each step's container
+	// (docs/reference/runner-config.md): "launchway-db". Unset: none, and nothing changes.
+	Tools []string `yaml:"tools"`
 }
 
 // AIEnabled reports whether the runner calls models.

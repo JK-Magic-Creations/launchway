@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
@@ -57,6 +58,18 @@ type entry struct {
 	store    Store
 	projects []string // glob patterns; empty allows every project
 	keys     []string // glob patterns; empty allows every key
+	// branches and events limit a store to runs of certain branches and events. When either is set, a
+	// lookup needs both the run's branch and its event, and each set list must match (see Origin).
+	branches []string // glob patterns; empty: no limit on the branch
+	events   []string // exact event names; empty: no limit on the event
+}
+
+// Origin is what started the run a lookup is for: the branch and the event, as the server set them
+// (LAUNCHWAY_BRANCH and LAUNCHWAY_EVENT in the job). A lookup with none, for a store that is limited by
+// branch or event, is refused: the store is only for runs that can say where they come from.
+type Origin struct {
+	Branch string
+	Event  string
 }
 
 // NewResolver returns a resolver with only the default store, env, which
@@ -84,9 +97,32 @@ func (r *Resolver) Add(name string, s Store, projects, keys []string) {
 	r.stores[name] = entry{store: s, projects: projects, keys: keys}
 }
 
+// AddLimited is Add for a store that is also limited by the branch and the event of the run: a lookup is
+// allowed only when the run's Origin has a branch matching one of branches (path.Match globs) and an event
+// that is one of events, for each list that is set, and both values are present whenever either list is set.
+func (r *Resolver) AddLimited(name string, s Store, projects, keys, branches, events []string) {
+	r.stores[name] = entry{store: s, projects: projects, keys: keys, branches: branches, events: events}
+}
+
+// Limited says whether the store is limited by branch or event (and so is read only by one kind of run).
+// A store this resolver does not have is not limited.
+func (r *Resolver) Limited(name string) bool {
+	e, ok := r.stores[name]
+	return ok && (len(e.branches) > 0 || len(e.events) > 0)
+}
+
 // Lookup returns the value a reference points to, for a job of the given
 // project. The store's allow-lists are checked before the store is asked.
+//
+// A caller that has no run behind it (a notification, a model key, a mail account) has no origin, so a store
+// limited by branch or event refuses it; use LookupFrom for a step of a run.
 func (r *Resolver) Lookup(ctx context.Context, project string, ref pipeline.SecretRef) (string, error) {
+	return r.LookupFrom(ctx, project, Origin{}, ref)
+}
+
+// LookupFrom is Lookup for a step of a run that came from the given origin. Nothing about a refused lookup is
+// kept: every call decides again from its own arguments, and a value is never held by the resolver.
+func (r *Resolver) LookupFrom(ctx context.Context, project string, o Origin, ref pipeline.SecretRef) (string, error) {
 	e, ok := r.stores[ref.Store]
 	if !ok {
 		return "", notFound("this runner has no secret store called %q", ref.Store)
@@ -97,7 +133,27 @@ func (r *Resolver) Lookup(ctx context.Context, project string, ref pipeline.Secr
 	if !matchAny(e.keys, ref.Key) {
 		return "", notFound("store %q does not allow key %q (keys: %s)", ref.Store, ref.Key, strings.Join(e.keys, ", "))
 	}
+	if err := e.allowsOrigin(ref.Store, o); err != nil {
+		return "", err
+	}
 	return e.store.Get(ctx, ref.Key, ref.Field)
+}
+
+// allowsOrigin checks the branch and event limits. It fails closed: a limited store needs both values.
+func (e entry) allowsOrigin(name string, o Origin) error {
+	if len(e.branches) == 0 && len(e.events) == 0 {
+		return nil
+	}
+	if o.Branch == "" || o.Event == "" {
+		return notFound("store %q is limited by branch and event, and this run has no branch or no event (for example a pull request, a tag or a draft)", name)
+	}
+	if !matchAny(e.branches, o.Branch) {
+		return notFound("store %q does not allow branch %q (branches: %s)", name, o.Branch, strings.Join(e.branches, ", "))
+	}
+	if len(e.events) > 0 && !slices.Contains(e.events, o.Event) {
+		return notFound("store %q does not allow event %q (events: %s)", name, o.Event, strings.Join(e.events, ", "))
+	}
+	return nil
 }
 
 func matchAny(patterns []string, value string) bool {

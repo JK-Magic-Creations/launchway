@@ -261,7 +261,7 @@ func startBuiltinRunner(runnerCtx, ctx context.Context, cfg *config.Config, ln n
 	// Unique per server: two servers on one machine must not share an identity.
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	runnerID := "builtin-" + host + "-" + port
-	ex, err := executor.ByName(cfg.Runner.Executor, executor.Options{Kubernetes: cfg.Runner.Kubernetes, RunnerID: runnerID, DataDir: filepath.Join(cfg.Data, "runner"), AllowUnsandboxed: cfg.Runner.AllowUnsandboxedSteps, Warm: cfg.Runner.Warm})
+	ex, err := executor.ByName(cfg.Runner.Executor, executor.Options{Kubernetes: cfg.Runner.Kubernetes, RunnerID: runnerID, DataDir: filepath.Join(cfg.Data, "runner"), AllowUnsandboxed: cfg.Runner.AllowUnsandboxedSteps, Warm: cfg.Runner.Warm, Tools: cfg.Runner.Tools})
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +272,7 @@ func startBuiltinRunner(runnerCtx, ctx context.Context, cfg *config.Config, ln n
 		Client: runner.NewClient(url, token), Exec: ex,
 		Info:    engine.RunnerInfo{ID: runnerID, Name: host + " (built in)", Executor: ex.Name(), Version: version},
 		DataDir: filepath.Join(cfg.Data, "runner"), Concurrency: cfg.Runner.Concurrency, Log: log,
-		Secrets: secretStores, Reports: reportLimits, Images: cfg.Runner.Images,
+		Secrets: secretStores, Reports: reportLimits, Images: cfg.Runner.Images, Tools: cfg.Runner.Tools,
 		SpoolMaxBytes: cfg.Runner.Spool.Bytes(), SpoolMaxAge: cfg.Runner.Spool.Age(),
 	}
 	if cfg.Runner.AIEnabled() {

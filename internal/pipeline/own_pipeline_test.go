@@ -3,6 +3,7 @@ package pipeline
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -134,6 +135,95 @@ func TestOwnPipelineApprovalsStillGateTheDeploys(t *testing.T) {
 		s := byID[id]
 		if s.When == nil || !slices.Equal(s.When.Branch, []string{"main"}) {
 			t.Errorf("%s must run on the branch main and no other", id)
+		}
+	}
+}
+
+// The database helper's contract test runs against real Alembic and a real PostgreSQL server, on every change, and
+// gates the image like every other test. It is two steps: the program and the test are built in the Go image, and
+// run in a Python image beside a PostgreSQL service.
+func TestOwnPipelineRunsTheDatabaseContractForReal(t *testing.T) {
+	_, byID := loadOwnPipeline(t)
+	build, test, goTest := byID["build-db-contract"], byID["test-db-contract"], byID["test"]
+	if build == nil || test == nil || goTest == nil {
+		t.Fatal("the pipeline has no build-db-contract and test-db-contract steps (or lost its test step)")
+	}
+	if !slices.Contains(test.Needs, "build-db-contract") {
+		t.Error("test-db-contract does not need the build that makes the program and the test binary it runs")
+	}
+	if build.Image != goTest.Image {
+		t.Errorf("build-db-contract runs in %q, the Go tests in %q: the program and the test are built in the Go image", build.Image, goTest.Image)
+	}
+	if test.Image == "" || test.Image == build.Image || !strings.Contains(test.Image, "python") {
+		t.Errorf("test-db-contract runs in %q, which must be a Python image (Alembic is Python)", test.Image)
+	}
+	// An unset switch would make the test skip, and a skip passes.
+	if !slices.Contains(strings.Split(test.Run, "\n"), "export LAUNCHWAY_TEST_ALEMBIC=1") {
+		t.Error("test-db-contract does not set LAUNCHWAY_TEST_ALEMBIC=1: the contract test would skip and the step would pass")
+	}
+	if !strings.Contains(test.Run, "LAUNCHWAY_TEST_POSTGRES=") || !strings.Contains(test.Run, "--- SKIP") {
+		t.Error("test-db-contract does not point the test at the PostgreSQL service, or does not fail on a skipped test")
+	}
+	if !strings.Contains(test.Run, "cmd/launchway-db/testdata/contract-tests.txt") {
+		t.Error("test-db-contract does not check the tests that passed against the list of contract tests")
+	}
+	if strings.Contains(test.Run, ".cache/db-contract-venv") || !strings.Contains(test.Run, "$HOME/db-contract-venv") {
+		t.Error("test-db-contract builds its Python environment in the workspace, which later steps then carry")
+	}
+	if !strings.Contains(test.Run, "--require-hashes") {
+		t.Error("test-db-contract installs Alembic without --require-hashes: a new upstream release could change the check")
+	}
+	// It tests the oldest Alembic the contract names and a newer one.
+	if test.ForEach == nil || len(test.ForEach.Keys) != 1 || test.ForEach.Keys[0] != "alembic" || len(test.ForEach.Lists) != 1 ||
+		len(test.ForEach.Lists[0].Values) < 2 || test.ForEach.Lists[0].Values[0] != "1.14.1" {
+		t.Errorf("test-db-contract is not a loop over Alembic releases starting at 1.14.1: %+v", test.ForEach)
+	}
+	if test.ForEach != nil && len(test.ForEach.Lists) == 1 {
+		for _, v := range test.ForEach.Lists[0].Values {
+			if _, err := os.Stat("../../scripts/ci/db-contract/alembic-" + v + ".txt"); err != nil {
+				t.Errorf("no pinned requirements for Alembic %s: %v", v, err)
+			}
+		}
+	}
+	if !slices.Equal(test.Services, []string{"contract-postgres"}) || !test.ServicesSet {
+		t.Errorf("test-db-contract's services are %v: it needs exactly the PostgreSQL service", test.Services)
+	}
+	// The same rules as the Go tests: a red step stops the image, and it runs when they do.
+	for _, s := range []*Step{build, test} {
+		if s.OnFailure == "continue" {
+			t.Errorf("%s may fail without stopping the deploy", s.ID)
+		}
+		if !ancestors(byID, "image")[s.ID] {
+			t.Errorf("the image does not wait for %s", s.ID)
+		}
+		if !slices.Equal(s.When.Changed, goTest.When.Changed) {
+			t.Errorf("%s runs on %v, the Go tests on %v", s.ID, s.When.Changed, goTest.When.Changed)
+		}
+	}
+	if !slices.Contains(byID["image-context"].Needs, "test-db-contract") || !slices.Contains(byID["image-context"].Needs, "build-db-contract") {
+		t.Error("image-context does not list the contract steps among what must pass before an image exists")
+	}
+}
+
+// A service starts with the pod of every step that does not name its services, so the PostgreSQL server of the
+// contract test would start beside every script step of the pipeline.
+func TestOwnPipelineOnlyTheContractStepStartsTheDatabase(t *testing.T) {
+	p, byID := loadOwnPipeline(t)
+	var services []string
+	for _, c := range p.Containers {
+		if c.Service {
+			services = append(services, c.Name)
+		}
+	}
+	if !slices.Equal(services, []string{"contract-postgres"}) {
+		t.Fatalf("the pipeline's services are %v, want only contract-postgres", services)
+	}
+	for id, s := range byID {
+		if id == "test-db-contract" || p.ContainerFor(s) == "" {
+			continue
+		}
+		if !s.ServicesSet || len(s.Services) != 0 {
+			t.Errorf("step %q starts the pipeline's services (add services: []): a database would start beside it", id)
 		}
 	}
 }

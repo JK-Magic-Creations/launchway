@@ -20,7 +20,7 @@ cd "$ROOT"
 part="${1:-all}"
 if [ "$part" = all ] || [ "$part" = lockfiles ]; then
 echo "== osv-scanner"
-go run "$OSV_SCANNER" scan source --config osv-scanner.toml --lockfile go.mod --lockfile web/package-lock.json --lockfile docs/package-lock.json
+go run "$OSV_SCANNER" scan source --config osv-scanner.toml --lockfile go.mod --lockfile web/package-lock.json --lockfile docs/package-lock.json --lockfile requirements.txt:scripts/ci/db-contract/alembic-1.14.1.txt --lockfile requirements.txt:scripts/ci/db-contract/alembic-1.20.1.txt
 fi
 if [ "$part" = all ] || [ "$part" = npm ]; then
 echo "== npm audit, web UI (fails on high and above; the UI ships to browsers)"

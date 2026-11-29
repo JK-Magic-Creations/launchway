@@ -1,0 +1,20 @@
+Rev: 2b3c4d5e6f70 (head)
+Parent: 1a2b3c4d5e6f
+Path: /app/migrations/versions/2b3c4d5e6f70_x.py
+
+    core change
+    
+    Revision ID: 2b3c4d5e6f70
+    Revises: 1a2b3c4d5e6f
+
+Rev: 6f7081920314 (head)
+Parent: <base>
+Also depends on: 2b3c4d5e6f70
+Branch names: feature
+Path: /app/migrations/versions/6f7081920314_x.py
+
+    feature depends on core
+    
+    Revision ID: 6f7081920314
+    Revises:
+

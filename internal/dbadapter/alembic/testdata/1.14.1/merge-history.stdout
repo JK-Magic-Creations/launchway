@@ -1,0 +1,37 @@
+Rev: 5e6f70819203 (head) (mergepoint)
+Merges: 2b3c4d5e6f70, 4d5e6f708192
+Path: /app/migrations/versions/5e6f70819203_x.py
+
+    merge left and right
+    
+    Revision ID: 5e6f70819203
+    Revises: 2b3c4d5e6f70, 4d5e6f708192
+
+Rev: 2b3c4d5e6f70
+Parent: 1a2b3c4d5e6f
+Path: /app/migrations/versions/2b3c4d5e6f70_x.py
+
+    left
+    
+    Revision ID: 2b3c4d5e6f70
+    Revises: 1a2b3c4d5e6f
+
+Rev: 4d5e6f708192
+Parent: 1a2b3c4d5e6f
+Path: /app/migrations/versions/4d5e6f708192_x.py
+
+    right
+    
+    Revision ID: 4d5e6f708192
+    Revises: 1a2b3c4d5e6f
+
+Rev: 1a2b3c4d5e6f (branchpoint)
+Parent: <base>
+Branches into: 2b3c4d5e6f70, 4d5e6f708192
+Path: /app/migrations/versions/1a2b3c4d5e6f_x.py
+
+    base
+    
+    Revision ID: 1a2b3c4d5e6f
+    Revises: None
+
