@@ -63,11 +63,26 @@ func (s *Server) EnableSigning() {
 	}
 	s.Signing = svc
 	p := s.Forge.Pulls
-	p.Sign = svc.SignPayload
+	// The signing keys and the installation's key are the installation's own until stage S2 moves them, so nothing is
+	// signed for, or judged against them in, another Organization: its commits stay unsigned, and a branch that
+	// requires verified commits takes none (the check fails closed).
+	p.Sign = func(ctx context.Context, payload []byte) ([]byte, error) {
+		if !s.liveContext(ctx) {
+			return nil, signing.ErrNotInOrganization
+		}
+		return svc.SignPayload(ctx, payload)
+	}
 	if s.Forge.Forks != nil {
-		s.Forge.Forks.Sign = svc.SignPayload
+		s.Forge.Forks.Sign = p.Sign
 	}
 	p.Verify = func(ctx context.Context, objs []storage.PushObject) []signing.Result {
+		if !s.liveContext(ctx) {
+			out := make([]signing.Result, len(objs))
+			for i, o := range objs {
+				out[i] = signing.Result{Object: o.SHA, Kind: o.Kind, State: signing.UnknownKey, Explanation: "signing keys are not available in this Organization yet"}
+			}
+			return out
+		}
 		return svc.VerifyRaw(ctx, objs, "")
 	}
 }

@@ -7,32 +7,35 @@ import { ago } from "../../format";
 import { useInstallation } from "../../guided/facts";
 import { Chip, Status, stateOf } from "../../kit/Status";
 import { EmptyState } from "../../kit/layout";
-import { pullsApi, type Pull } from "../../pullsApi";
 import { releasesApi, type Release } from "../../releasesApi";
 import { repoOverviewApi, type ActivityItem, type ContributorsAnswer, type Language } from "../../repoOverviewApi";
 import { terms } from "../../terms";
+import { canChange, useMe } from "../../auth";
+import { useSquadronAccess, WhyNot } from "../squadrons/shared";
 import { findReadme, Readme } from "./Readme";
-import { RepoFrame, useRepo, when } from "./common";
-import { useLinked, useProjectRuns } from "./linked";
+import { CopyButton, RepoFrame, useRepo, when } from "./common";
+import { useLinked, useOpenPulls, useProjectRuns } from "./linked";
 import { flightStats, span } from "./stats";
+import "../../dash/dash.css";
 import "./overview.css";
 
 /** One card of the repository's front page: a titled section, with a View all link where there is a tab to go to. */
 const Base = createContext("");
 
-function W({ id, title, size, count, href, children }: { id: string; title: string; size?: "m" | "l" | "readme"; count?: number | string; href?: string; children: ReactNode }) {
+function W({ id, title, size, count, href, more, children }: { id: string; title: string; size?: "wide" | "readme"; count?: number | string; href?: string; more?: ReactNode; children: ReactNode }) {
   const base = useContext(Base);
   return (
-    <section className={`card ov-card${size ? " " + size : ""}`} data-widget={id} aria-labelledby={"w-" + id}>
-      <div className="ov-h">
-        <h2 id={"w-" + id}>{title}{count !== undefined && <span className="ov-n">{count}</span>}</h2>
-        {href && <Link href={href.startsWith("/") ? href : `${base}/${href}`} className="ov-more">View all</Link>}
+    <section className={`w${size ? " ov-" + size : ""}`} data-widget={id} aria-labelledby={"w-" + id}>
+      <div className="wh">
+        <h2 id={"w-" + id}>{title}{count !== undefined && <span className="wn">{count}</span>}</h2>
+        {href && <Link href={href.startsWith("/") ? href : `${base}/${href}`} className="wmore">View all</Link>}
+        {more}
       </div>
-      <div className="ov-b">{children}</div>
+      <div className="wb">{children}</div>
     </section>
   );
 }
-const Empty = ({ children }: { children: ReactNode }) => <p className="faint">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) => <p className="wempty">{children}</p>;
 
 /** The front page of a repository, as cards: what it is, how it is doing, and what needs a person. The README is wide on
  * the left beside About, the latest Flight, Security and Tests; then pull requests, Launches and Releases; then Activity,
@@ -50,25 +53,22 @@ export function OverviewPage({ path }: { path: string }) {
     return () => { live = false; };
   }, [path]);
   const readme = Array.isArray(root?.entries) ? findReadme(root.entries) : undefined;
+  const me = useMe();
+  const mayEdit = canChange(me, path) && !repo?.mirror && !repo?.archived;
   const bare = linked.loaded && !linked.project;
   const piped = linked.loaded && !!linked.project;
   return (
     <RepoFrame path={path} tab="overview" title="Overview" error={error} actions={<CutReleaseForRepository cloneUrl={repo?.clone.https} />}>
       <Base.Provider value={`/repositories/${path}`}>
-      {bare && (
-        <div className="ov-cta" data-widget="no-pipeline">
-          <p><b>This repository has no pipeline yet.</b> A pipeline builds, tests and scans every push, and launches what passes.</p>
-          <Link href="/projects/new" className="btn btn-primary">Add a pipeline</Link>
-        </div>
-      )}
+      {bare && <AddPipeline path={path} unit={linked.row?.project} />}
       <div className="ov-grid">
-        <W id="readme" title="README" size="readme">
-          {readme && root ? <Readme repo={path} commit={root.commit} entry={readme} dir="" refName={branch} />
+        <W id="readme" title={readme?.name ?? "README"} size="readme" more={readme && mayEdit ? <Link href={codeHref(path, branch, readme.path, { edit: "1" })} className="wmore">Edit</Link> : undefined}>
+          {readme && root ? <Readme bare repo={path} commit={root.commit} entry={readme} dir="" refName={branch} />
             : root ? <EmptyState title="No README">Add a file called README.md at the top of the repository and it is shown here. <a href={codeHref(path)}>Browse the files</a>.</EmptyState>
             : empty ? <EmptyState title="This repository is empty">Push a first commit to it, then a README.md is shown here.</EmptyState>
-            : <p className="faint">Loading…</p>}
+            : <p className="wempty">Loading…</p>}
         </W>
-        <About path={path} branch={branch} />
+        <About path={path} branch={branch} clone={repo?.clone.https} licence={Array.isArray(root?.entries) ? root.entries.find((e) => e.type === "file" && LICENCE.test(e.name))?.path : undefined} />
         {piped && <LatestFlight project={linked.project} branch={branch} />}
         {piped && <Security project={linked.project} />}
         {piped && <Tests project={linked.project} />}
@@ -85,7 +85,23 @@ export function OverviewPage({ path }: { path: string }) {
   );
 }
 
-function About({ path, branch }: { path: string; branch: string }) {
+/** The one call to action of a repository no pipeline reads from: to the page that adds one, with this repository already
+ * chosen when it is in a Project; for a person who may not, the reason in its place. */
+function AddPipeline({ path, unit }: { path: string; unit?: string }) {
+  const { may, why } = useSquadronAccess();
+  const href = unit ? `/units/${encodeURIComponent(unit)}/projects/new?pick=${encodeURIComponent(path)}&from=hosted` : "/projects/new";
+  return (
+    <div className="ov-cta" data-widget="no-pipeline">
+      <p><b>This repository has no pipeline yet.</b> A pipeline builds, tests and scans every push, and launches what passes.</p>
+      {may === true && <Link href={href} className="btn btn-primary">Add a pipeline</Link>}
+      {may === false && <WhyNot why={why} />}
+    </div>
+  );
+}
+
+const LICENCE = /^(licen[cs]e|copying)(\.(md|txt|markdown))?$/i;
+
+function About({ path, branch, clone, licence }: { path: string; branch: string; clone?: string; licence?: string }) {
   const [langs, setLangs] = useState<Language[] | null>(null);
   const [last, setLast] = useState<CommitEntry | null>(null);
   const [counts, setCounts] = useState<{ branches: number; tags: number } | null>(null);
@@ -100,9 +116,11 @@ function About({ path, branch }: { path: string; branch: string }) {
     <W id="about" title="About">
       <dl className="ov-facts">
         <div><dt>Default branch</dt><dd><Mono>{branch}</Mono></dd></div>
-        {last && <div><dt>Last commit</dt><dd><a href={commitHref(path, last.sha)}>{last.subject}</a><span className="faint small"> {last.author}, {when(last.committed_at)}</span></dd></div>}
+        {clone && <div><dt>Clone</dt><dd className="ov-clone"><Mono>{clone}</Mono><CopyButton text={clone} what="the clone address" icon="copy" /></dd></div>}
+        {last && <div><dt>Last commit</dt><dd><a href={commitHref(path, last.sha)}>{last.subject}</a><span className="wmuted"> {last.author}, {when(last.committed_at)}</span></dd></div>}
         {counts && <div><dt>Refs</dt><dd><a href={`/repositories/${path}/branches`}>{counts.branches} {counts.branches === 1 ? "branch" : "branches"}</a>, <a href={`/repositories/${path}/branches?kind=tags`}>{counts.tags} {counts.tags === 1 ? "tag" : "tags"}</a></dd></div>}
-        {langs && langs.length > 0 && <div><dt>Languages</dt><dd className="ov-langs">{langs.slice(0, 4).map((l) => <span key={l.name}>{l.name} {l.share.toFixed(0)}%</span>)}</dd></div>}
+        {licence && <div><dt>Licence</dt><dd><a href={codeHref(path, branch, licence)}>{licence}</a></dd></div>}
+        {langs && langs.length > 0 && <div><dt>Languages</dt><dd className="wchips">{langs.slice(0, 4).map((l) => <span key={l.name}>{l.name} {l.share.toFixed(0)}%</span>)}</dd></div>}
       </dl>
     </W>
   );
@@ -113,7 +131,7 @@ function PipelineNote() {
   return (
     <W id="pipeline-note" title="Comes with a pipeline">
       <ul>
-        <li>Latest Flight and its success rate</li><li>Security findings</li><li>Tests and coverage</li><li>Launches</li><li>Releases</li>
+        <li>{terms().say("Latest {run} and its success rate")}</li><li>Security findings</li><li>Tests and coverage</li><li>Launches</li><li>Releases</li>
       </ul>
     </W>
   );
@@ -127,10 +145,10 @@ function LatestFlight({ project, branch }: { project: string; branch: string }) 
     <W id="flight" title={terms().say("Latest {run}")} href="flights">
       {!s ? <Empty>Loading…</Empty> : !r ? <Empty>{terms().say("No {run} has run on")} {branch} yet.</Empty> : (
         <>
-          <div className="ov-row"><Status state={stateOf(r.status)} /><div className="ov-tx"><Link href={`/runs/${r.id}`}>#{r.number} {r.pipeline}</Link><div className="faint small">{r.status}, {r.actor || "someone"}, {ago(r.created_at)}</div></div></div>
-          <div className="ov-metrics">
-            <div><div className="ov-big">{s.rate === null ? "—" : `${Math.round(s.rate * 100)}%`}</div><div className="faint small">success rate ({s.finished})</div></div>
-            <div><div className="ov-big">{s.medianSeconds ? span(s.medianSeconds) : "—"}</div><div className="faint small">median time</div></div>
+          <div className="wrow"><Status state={stateOf(r.status)} /><div className="wtx"><Link href={`/runs/${r.id}`}>#{r.number} {r.pipeline}</Link><div className="wmuted">{r.status}, {r.actor || "someone"}, {ago(r.created_at)}</div></div></div>
+          <div className="wmetrics">
+            <div><div className="wbig">{s.rate === null ? "—" : `${Math.round(s.rate * 100)}%`}</div><div className="wmuted">success rate ({s.finished})</div></div>
+            <div><div className="wbig">{s.medianSeconds ? span(s.medianSeconds) : "—"}</div><div className="wmuted">median time</div></div>
           </div>
         </>
       )}
@@ -145,7 +163,7 @@ function Security({ project }: { project: string }) {
   return (
     <W id="security" title="Security" href="security">
       {!runs.data ? <Empty>Loading…</Empty> : !c ? <Empty>No scan has reported findings yet.</Empty> : (
-        <div className="ov-sev">
+        <div className="wchips">
           <Chip tone={c.critical ? "bad" : "ok"}>Critical {c.critical}</Chip><Chip tone={c.high ? "bad" : "ok"}>High {c.high}</Chip>
           <Chip tone={c.medium ? "warn" : "ok"}>Medium {c.medium}</Chip><Chip>Low {c.low}</Chip>
         </div>
@@ -170,19 +188,18 @@ function Tests({ project }: { project: string }) {
   return (
     <W id="tests" title="Tests and coverage" href="tests">
       {!o ? <Empty>Loading…</Empty> : o.runs === 0 ? <Empty>No test report yet.</Empty> : (
-        <div className="ov-metrics"><div><div className="ov-big">{o.pass}</div><div className="faint small">tests pass</div></div><div><div className="ov-big">{o.cov}</div><div className="faint small">line coverage</div></div></div>
+        <div className="wmetrics"><div><div className="wbig">{o.pass}</div><div className="wmuted">tests pass</div></div><div><div className="wbig">{o.cov}</div><div className="wmuted">line coverage</div></div></div>
       )}
     </W>
   );
 }
 
 function OpenPulls({ path }: { path: string }) {
-  const [list, setList] = useState<Pull[] | null>(null);
-  useEffect(() => { let live = true; pullsApi.list(path, { state: "open" }).then((r) => live && setList(r.items)).catch(() => live && setList([])); return () => { live = false; }; }, [path]);
+  const list = useOpenPulls(path);
   return (
     <W id="pulls" title="Open pull requests" count={list?.length} href="pulls">
       {!list ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>No pull request is open.</Empty> : (
-        <ul className="ov-list">{list.slice(0, 5).map((p) => <li key={p.id} className="ov-row"><div className="ov-tx"><Link href={`/repositories/${path}/pulls/${p.number}`}>{p.title}</Link><div className="faint small">#{p.number} by {p.author}, {ago(Date.parse(p.updated_at))}</div></div></li>)}</ul>
+        <ul className="wlist">{list.slice(0, 5).map((p) => <li key={p.id} className="wrow"><div className="wtx"><Link href={`/repositories/${path}/pulls/${p.number}`}>{p.title}</Link><div className="wmuted">#{p.number} by {p.author}, {ago(Date.parse(p.updated_at))}</div></div></li>)}</ul>
       )}
     </W>
   );
@@ -194,7 +211,7 @@ function Launches({ project }: { project: string }) {
   return (
     <W id="launches" title={terms().say("{Deploys}")} href="/deployments/environments">
       {envs.length === 0 ? <Empty>Not launched to any environment yet.</Empty> : (
-        <ul className="ov-list">{envs.map((e) => <li key={e.name}><Link href={`/deployments/environments/${encodeURIComponent(e.name)}`}>{e.name}</Link></li>)}</ul>
+        <ul className="wlist">{envs.map((e) => <li key={e.name}><Link href={`/deployments/environments/${encodeURIComponent(e.name)}`}>{e.name}</Link></li>)}</ul>
       )}
     </W>
   );
@@ -206,7 +223,7 @@ function Releases({ project }: { project: string }) {
   return (
     <W id="releases" title="Releases" href="releases">
       {!list ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>No release published yet.</Empty> : (
-        <ul className="ov-list">{list.slice(0, 3).map((r) => <li key={r.id}><Link href={releasesApi.pageUrl(r.project, r.version)}>{r.version}</Link> <span className="faint small">{r.published_at ? ago(r.published_at) : ""}</span></li>)}</ul>
+        <ul className="wlist">{list.slice(0, 3).map((r) => <li key={r.id}><Link href={releasesApi.pageUrl(r.project, r.version)}>{r.version}</Link> <span className="wmuted">{r.published_at ? ago(r.published_at) : ""}</span></li>)}</ul>
       )}
     </W>
   );
@@ -218,9 +235,9 @@ function Activity({ path }: { path: string }) {
   const [list, setList] = useState<ActivityItem[] | null>(null);
   useEffect(() => { let live = true; repoOverviewApi.activity(path).then((r) => live && setList(r)).catch(() => live && setList([])); return () => { live = false; }; }, [path]);
   return (
-    <W id="activity" title="Activity" size="m">
+    <W id="activity" title="Activity" size="wide">
       {!list ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>Nothing has happened yet.</Empty> : (
-        <ul className="ov-list">{list.map((a) => <li key={a.id} className="ov-row"><div className="ov-tx">{a.actor || "Someone"} {WORD[a.kind] ?? a.kind} {a.title || a.ref || ""}<div className="faint small">{ago(a.at)}</div></div></li>)}</ul>
+        <ul className="wlist">{list.map((a) => <li key={a.id} className="wrow"><div className="wtx">{a.actor || "Someone"} {WORD[a.kind] ?? a.kind} {a.title || a.ref || ""}<div className="wmuted">{ago(a.at)}</div></div></li>)}</ul>
       )}
     </W>
   );
@@ -259,10 +276,10 @@ function Contributors({ path }: { path: string }) {
   return (
     <W id="contributors" title="Contributors" count={c?.state === "done" ? list.length : undefined}>
       {gaveUp ? <><Empty>Not counted yet: the count is taking longer than usual.</Empty>{retry}</>
-        : waiting ? <Empty><span role="status">Counting the last 90 days{tries > 1 ? `, still working (${tries})` : ""}…</span></Empty>
+        : waiting ? <Empty>Counting the last 90 days{tries > 1 ? `, still working (${tries})` : ""}…</Empty>
         : c?.state === "failed" ? <><Empty>The contributors could not be counted.</Empty>{retry}</>
         : list.length === 0 ? <Empty>No commits in the last 90 days.</Empty> : (
-        <ul className="ov-list">{list.slice(0, 5).map((p) => <li key={p.email || p.name} className="ov-row">{p.name} <span className="faint small">{p.commits}</span></li>)}</ul>
+        <ul className="wlist">{list.slice(0, 5).map((p) => <li key={p.email || p.name} className="wrow">{p.name} <span className="wmuted">{p.commits}</span></li>)}</ul>
       )}
     </W>
   );

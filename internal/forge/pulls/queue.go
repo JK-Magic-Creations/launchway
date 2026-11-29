@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/forge/storage"
+	istore "github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // The merge queue. A protected branch whose rule asks for it takes pull
@@ -53,112 +54,59 @@ type QueueEntry struct {
 	seq       int64
 }
 
-const queueCols = `q.seq, q.pull_id, pr.number, pr.title, q.branch, q.state, q.method, q.queued_by, q.priority, q.head_sha, q.tested_sha, q.run_ids, q.reason, q.queued_at, q.updated_at`
-
-func scanQueue(sc interface{ Scan(...any) error }) (QueueEntry, error) {
-	var e QueueEntry
-	var runs string
-	var qa, ua int64
-	if err := sc.Scan(&e.seq, &e.PullID, &e.PullNumber, &e.Title, &e.Branch, &e.State, &e.Method, &e.QueuedBy, &e.Priority, &e.HeadSHA, &e.TestedSHA, &runs, &e.Reason, &qa, &ua); err != nil {
-		return e, err
-	}
-	_ = json.Unmarshal([]byte(runs), &e.Runs)
+func queueEntry(r istore.PullQueueRow) QueueEntry {
+	e := QueueEntry{PullNumber: r.Number, PullID: r.PullID, Title: r.Title, Branch: r.Branch, Position: r.Position, State: r.State, Method: r.Method, QueuedBy: r.QueuedBy,
+		Priority: r.Priority, HeadSHA: r.HeadSHA, TestedSHA: r.TestedSHA, Reason: r.Reason, QueuedAt: fromMS(r.QueuedAt), UpdatedAt: fromMS(r.UpdatedAt), seq: r.Seq}
+	_ = json.Unmarshal([]byte(r.RunIDs), &e.Runs)
 	if e.Runs == nil {
 		e.Runs = []string{}
 	}
-	e.QueuedAt, e.UpdatedAt = fromMS(qa), fromMS(ua)
-	return e, nil
+	return e
 }
 
 // Queue lists a branch's queue: those waiting and being tested, in the order
 // they will be taken (priority first, then who queued first), with positions.
 func (s *Store) Queue(ctx context.Context, repoID, branch string) ([]QueueEntry, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+queueCols+` FROM pull_queue q JOIN pull_requests pr ON pr.id = q.pull_id
-		WHERE q.repo_id = ? AND q.branch = ? AND q.state <> 'removed' ORDER BY q.priority DESC, q.seq`, repoID, branch)
+	rows, err := s.pulls.PullQueue(s.sc(ctx), repoID, branch)
 	if err != nil {
-		return nil, err
+		return nil, nf(err)
 	}
-	defer rows.Close()
 	out := []QueueEntry{}
-	for rows.Next() {
-		e, err := scanQueue(rows)
-		if err != nil {
-			return nil, err
-		}
-		e.Position = len(out) + 1
-		out = append(out, e)
+	for _, r := range rows {
+		out = append(out, queueEntry(r))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // QueueEntryOf finds a pull request's entry (a removed one too, with its
 // reason); nil when it was never queued.
 func (s *Store) QueueEntryOf(ctx context.Context, pullID string) (*QueueEntry, error) {
-	e, err := scanQueue(s.db.QueryRow(ctx, `SELECT `+queueCols+` FROM pull_queue q JOIN pull_requests pr ON pr.id = q.pull_id WHERE q.pull_id = ?`, pullID))
-	if err != nil {
-		return nil, nil //nolint:nilerr // no row: not queued
+	r, err := s.pulls.PullQueueEntry(s.sc(ctx), pullID)
+	if err != nil || r == nil {
+		return nil, nil //nolint:nilerr // no row, or not the Organization's: not queued
 	}
-	if e.State != QueueRemoved {
-		e.Position, _ = s.queueOf(ctx, pullID)
-	}
+	e := queueEntry(*r)
 	return &e, nil
 }
 
-// queueOf is a pull request's place in its branch's queue (0: not in it).
-func (s *Store) queueOf(ctx context.Context, pullID string) (int, error) {
-	var repoID, branch string
-	if err := s.db.QueryRow(ctx, `SELECT repo_id, branch FROM pull_queue WHERE pull_id = ? AND state <> 'removed'`, pullID).Scan(&repoID, &branch); err != nil {
-		return 0, err
-	}
-	q, err := s.Queue(ctx, repoID, branch)
-	if err != nil {
-		return 0, err
-	}
-	for _, e := range q {
-		if e.PullID == pullID {
-			return e.Position, nil
-		}
-	}
-	return 0, nil
-}
-
-// QueuedBranches lists every repository and branch that has entries to handle.
+// QueuedBranches lists every repository and branch of the Organization that has entries to handle.
 func (s *Store) QueuedBranches(ctx context.Context) ([][2]string, error) {
-	rows, err := s.db.Query(ctx, `SELECT DISTINCT repo_id, branch FROM pull_queue WHERE state <> 'removed'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out [][2]string
-	for rows.Next() {
-		var r [2]string
-		if err := rows.Scan(&r[0], &r[1]); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	out, err := s.pulls.QueuedPullBranches(s.sc(ctx))
+	return out, nf(err)
 }
 
 func (s *Store) setQueue(ctx context.Context, pullID, state, tested, reason string) error {
-	_, err := s.db.Exec(ctx, `UPDATE pull_queue SET state = ?, tested_sha = ?, reason = ?, updated_at = ? WHERE pull_id = ?`, state, tested, reason, ms(s.now()), pullID)
-	return err
+	return nf(s.pulls.SetPullQueue(s.sc(ctx), pullID, state, tested, reason, ms(s.now())))
 }
 
 // queueRuns records the runs that tested a queued head.
 func (s *Store) queueRuns(ctx context.Context, pullID string, runs []string) error {
 	b, _ := json.Marshal(runs)
-	_, err := s.db.Exec(ctx, `UPDATE pull_queue SET run_ids = ?, updated_at = ? WHERE pull_id = ?`, string(b), ms(s.now()), pullID)
-	return err
+	return nf(s.pulls.SetPullQueueRuns(s.sc(ctx), pullID, string(b), ms(s.now())))
 }
 
 func (s *Store) enqueue(ctx context.Context, repoID, branch string, p PullRequest, method, by string, priority int) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM pull_queue WHERE pull_id = ?`, p.ID); err != nil {
-		return err
-	}
-	_, err := s.db.Exec(ctx, `INSERT INTO pull_queue(pull_id, repo_id, branch, method, queued_by, queued_at, priority, state, head_sha, tested_sha, run_ids, reason, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.ID, repoID, branch, method, by, ms(s.now()), priority, QueueWaiting, p.HeadSHA, "", "[]", "", ms(s.now()))
-	return err
+	return nf(s.pulls.EnqueuePull(s.sc(ctx), p.ID, repoID, branch, method, by, priority, p.HeadSHA, QueueWaiting, ms(s.now())))
 }
 
 // hardBlockers are the reasons a pull request may not enter the queue or stay
@@ -288,7 +236,7 @@ func (s *Service) SweepQueue(ctx context.Context) {
 // run: an entry whose checks are still running is looked at again by the next
 // sweep or by whatever changes it (a run's end, a push, a review).
 func (s *Service) AdvanceQueue(ctx context.Context, repoID, branch string) {
-	defer s.queueLock(repoID + "\x00" + branch)()
+	defer s.queueLock(string(s.Store.sc(ctx).ID()) + "\x00" + repoID + "\x00" + branch)()
 	path := ""
 	if s.Paths != nil {
 		path, _ = s.Paths(ctx, repoID)
@@ -379,7 +327,7 @@ func (s *Service) advanceFront(ctx context.Context, repoID, path, branch string,
 	if _, err := s.Merge(mctx, repoID, p, MergeInput{Method: e.Method, ExpectHead: p.HeadSHA, Actor: e.QueuedBy, RepoPath: path, Queue: true}); err != nil {
 		return fail("the merge failed: " + trimErr(err))
 	}
-	_, _ = s.Store.db.Exec(ctx, `DELETE FROM pull_queue WHERE pull_id = ?`, p.ID)
+	_ = s.Store.pulls.DeletePullQueueEntry(s.Store.sc(ctx), p.ID)
 	if s.AfterMerge != nil {
 		np, _ := s.Store.ByID(mctx, p.ID)
 		s.AfterMerge(mctx, repoID, np)

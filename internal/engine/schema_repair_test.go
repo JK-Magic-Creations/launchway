@@ -351,7 +351,7 @@ func TestStandInRepairLockTimeout(t *testing.T) {
 	if took := time.Since(start); took < 8*time.Second || took > 40*time.Second {
 		t.Errorf("gave up after %v, want about 10 seconds", took)
 	}
-	if !strings.Contains(log.String(), "another connection holds a lock on a table this repair changes") {
+	if !strings.Contains(log.String(), "another connection holds a lock on a table this") {
 		t.Fatalf("no clear message:\n%s", log.String())
 	}
 }

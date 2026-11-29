@@ -24,3 +24,6 @@ export function whenForgotten(f: () => void): () => void { told.add(f); return (
 
 /** The server's Home answer for a view: "mine" is the person's own work; "team" and "all" everything they can see. */
 export const home = (view: "mine" | "all", background: boolean): Promise<HomeAnswer> => once("home:" + view, () => organizeApi.home(view, background), background ? 500 : 3000);
+
+/** A read several widgets may share: asked again for a live notice it shares only a call made a moment ago. */
+export const shared = <T,>(key: string, ask: () => Promise<T>, background: boolean): Promise<T> => once(key, ask, background ? 500 : 3000);

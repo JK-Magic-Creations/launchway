@@ -274,10 +274,10 @@ func PruneChunk(ctx context.Context, x CtxExecer, table, runID string, limit int
 
 // smallRunTables are the tables a run's removal clears in one statement each: they hold a few rows for a run.
 var smallRunTables = []string{"ai_explanations", "cac_reports", "coverage_files", "coverage_reports", "custom_step_uses",
-	"finding_reports", "findings", "policy_evaluations", "pull_runs", "standing_verdicts", "run_variables", "sbom_components", "sbom_reports", "step_inputs",
+	"finding_reports", "findings", "policy_evaluations", "standing_verdicts", "run_variables", "sbom_components", "sbom_reports", "step_inputs",
 	"step_usage", "step_waits", "test_reports", "verifications", "steps"}
 
-// PruneRunRows removes the small tables' rows of a run and then the run itself, in the caller's transaction.
+// PruneRunRows removes the small tables (the links from pull requests to a Flight are removed per Organization, by Pulls.UnlinkPullRun)' rows of a run and then the run itself, in the caller's transaction.
 func PruneRunRows(ctx context.Context, x CtxExecer, runID string) error {
 	for _, t := range smallRunTables {
 		if _, err := x.Exec(ctx, `DELETE FROM `+t+` WHERE run_id = ?`, runID); err != nil {

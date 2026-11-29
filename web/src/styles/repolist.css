@@ -26,13 +26,7 @@
 .rs-body { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 @media (max-width: 800px) { .rs-layout { grid-template-columns: 1fr; } .rs-nav ul { display: flex; flex-wrap: wrap; gap: 4px; position: static; } }
 .repo-head .rl-assign { font-size: 12.5px; margin-right: 6px; }
-.tab-n { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: .92em; }
-.repo-sub:not(:has(> :not(.acts:empty))) { display: none; }
 .rl-others { display: inline-block; }
 .rl-others summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
 .rl-others .rl-tag { margin-top: 4px; }
 .rl-refused { color: var(--ink-2); margin: 0 0 12px; }
-.rl-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; }
-.rl-toolbar .rl-find { flex: 1 1 220px; max-width: 320px; min-height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--control-line); background: var(--sheet); color: var(--ink); font: inherit; }
-.rl-toolbar select { min-height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--control-line); background: var(--sheet); color: var(--ink); font: inherit; }
-.rl-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }

@@ -786,15 +786,14 @@ func (f *Forge) PurgingRepositories(sc Scope) ([]string, error) {
 
 // repoOwnedScoped are the Organization tables whose rows belong to one repository and go with it; their statements
 // name base_id.
-var repoOwnedScoped = []string{"branch_rules", "branch_writers", "tag_rules", "repo_webhooks"}
+var repoOwnedScoped = []string{"branch_rules", "branch_writers", "tag_rules", "repo_webhooks", "repo_pull_settings", "pull_counters", "pull_queue"}
 
 // repoOwnedTables are the tables, not yet Organization tables, whose rows belong to one repository and go with it,
 // named by the column that holds the repository's ID. The pull request tables are removed through their pull requests.
 // The repository ID is one the Organization's own lookup gave, so these statements cannot reach another's rows.
 var repoOwnedTables = []struct{ table, column string }{
 	{"repo_mirrors", "repo_id"},
-	{"repo_pull_settings", "repo_id"}, {"pull_counters", "repo_id"},
-	{"pull_queue", "repo_id"}, {"imported_comments", "repo_id"}, {"imported_issues", "repo_id"}, {"repo_languages", "repo_id"}, {"repo_contributors", "repo_id"},
+	{"imported_comments", "repo_id"}, {"imported_issues", "repo_id"}, {"repo_languages", "repo_id"}, {"repo_contributors", "repo_id"},
 }
 
 // pullChildTables hold a pull request's ID in pull_id.
@@ -832,11 +831,11 @@ func (f *Forge) DeleteRepoRows(sc Scope, repoID string) (bool, error) {
 			return nil
 		}
 		for _, c := range pullChildTables {
-			if _, err := q.Exec(`DELETE FROM `+c+` WHERE pull_id IN (SELECT id FROM pull_requests WHERE repo_id = ?)`, repoID); err != nil {
+			if _, err := q.Exec(`DELETE FROM `+c+` WHERE base_id = ? AND pull_id IN (SELECT id FROM pull_requests WHERE base_id = ? AND repo_id = ?)`, q.Base(), q.Base(), repoID); err != nil {
 				return err
 			}
 		}
-		if _, err := q.Exec(`DELETE FROM pull_requests WHERE repo_id = ?`, repoID); err != nil {
+		if _, err := q.Exec(`DELETE FROM pull_requests WHERE base_id = ? AND repo_id = ?`, q.Base(), repoID); err != nil {
 			return err
 		}
 		if _, err := q.Exec(`DELETE FROM repo_hook_deliveries WHERE base_id = ? AND hook_id IN (SELECT id FROM repo_webhooks WHERE base_id = ? AND repo_id = ?)`, q.Base(), q.Base(), repoID); err != nil {

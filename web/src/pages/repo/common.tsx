@@ -8,16 +8,16 @@ import { ErrorBox, Link } from "../../components/ui";
 import { codeHref, type RefInfo, browseApi } from "../../browseApi";
 import { onLink } from "../../router";
 import { RepoTabs, TAB_LABEL, PARENT_TAB, type RepoTabId, type TabCounts } from "../../components/RepoTabs";
-import { projectsApi } from "../../projectsApi";
+import { useSquadronAccess } from "../squadrons/shared";
 import { ActionPicture, type ActionIcon } from "./icons";
-import { useMe, canOperate } from "../../auth";
+import { useMe, canChange } from "../../auth";
 import { StartDialog } from "../../components/StartRun";
 import { Dialog } from "../../kit/Dialog";
 import { StateChip } from "../../kit/Status";
 import { repoListApi, rowFavorite } from "../../repoListApi";
 import { recordVisit, standing } from "../../repoListLogic";
 import { CloneBox } from "../Repositories";
-import { useLinked, useProject, useProjectRuns } from "./linked";
+import { useLinked, useOpenPulls, useProject, useProjectRuns } from "./linked";
 import "../../styles/code.css";
 import "../../styles/repolist.css";
 import { BtnSm, SpanFaintSmall, SpanMono } from "../../kit/bits";
@@ -107,18 +107,10 @@ export function RepoHeader({ path }: { path: string }) {
   const project = useProject(linked.project);
   const [starting, setStarting] = useState(false);
   const [cloning, setCloning] = useState(false);
-  const [mayAssign, setMayAssign] = useState(false);
+  const mayAssign = useSquadronAccess().may === true;
   const { repo } = useRepo(path);
   useEffect(() => { recordVisit(linked.project || path); }, [linked.project, path]);
   const row = linked.row;
-  // Only a person who may manage Projects is offered the move, and only for a repository no Project holds.
-  const unfiled = linked.loaded && !!row && !row.project;
-  useEffect(() => {
-    if (!unfiled) return;
-    let live = true;
-    projectsApi.list().then((l) => { if (live) setMayAssign(!!l.may_manage); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [unfiled]);
   const st = row ? standing(row) : null;
   const star = async () => {
     if (!row) return;
@@ -141,7 +133,7 @@ export function RepoHeader({ path }: { path: string }) {
       </div>
       <div className="acts">
         {row && <button type="button" className="btn" aria-pressed={row.starred} onClick={star}>{row.starred ? "★ Starred" : "☆ Star"}</button>}
-        {project && canOperate(me, project.name) && <button type="button" className="btn" onClick={() => setStarting(true)}>Run pipeline</button>}
+        {project && canChange(me, project.name) && <button type="button" className="btn" onClick={() => setStarting(true)}>Run pipeline</button>}
         {repo && <button type="button" className="btn btn-primary" aria-haspopup="dialog" onClick={() => setCloning(true)}>Clone <span aria-hidden="true">▾</span></button>}
       </div>
       {starting && project && <StartDialog project={project} onClose={() => setStarting(false)} />}
@@ -177,9 +169,10 @@ export function RepoFrame({ path, tab, title, sentence, actions, error, children
 /** The numbers beside the tabs: open pull requests, and the findings of the newest scan. Nothing shows until it is known. */
 function useTabCounts(path: string): TabCounts {
   const linked = useLinked(path);
+  const pulls = useOpenPulls(path);
   const runs = useProjectRuns(linked.project, 60000);
   const c = runs.data?.find((r) => r.findings)?.findings;
-  return { pulls: linked.row?.open_pulls || undefined, security: c ? c.critical + c.high + c.medium + c.low || undefined : undefined };
+  return { pulls: pulls?.length || undefined, security: c ? c.critical + c.high + c.medium + c.low || undefined : undefined };
 }
 
 /** A path as links: the repository, then each folder. */

@@ -8,6 +8,7 @@ import { navigate } from "../../router";
 import { Link } from "../../components/ui";
 import { Breadcrumb, CopyButton, IconAction, MsgLink, RefSwitcher, RepoFrame, useQuery, useRepo } from "./common";
 import { useLinked, useProjectRuns } from "./linked";
+import "../../kit/list/list.css";
 import { BtnSm, DivLoading, SpanMono } from "../../kit/bits";
 
 /** The day a commit belongs to, in the reader's own time: "Today", "Yesterday" or the date. */
@@ -72,18 +73,22 @@ export function CommitsPage({ path }: { path: string }) {
   return (
     <RepoFrame path={path} tab="commits" title={p ? `History of ${p.split("/").pop()}` : "Commits"} error={error}
       sentence={p ? <>The commits that changed <SpanMono>{p}</SpanMono>{" "}on <SpanMono>{current}</SpanMono>.</> : <>The newest commits on <SpanMono>{current}</SpanMono>.</>}>
-      <div className="rl-toolbar" role="group" aria-label="Filter the commits">
+      <div className="lk-toolbar" role="group" aria-label="Filter the commits"><div className="lk-controls">
         <RefSwitcher repo={path} current={current} onPick={(r) => navigate(commitsHref(path, r, p || undefined))} />
-        <select id="cm-author" aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)}>
-          <option value="">Author: anyone</option>
-          {authors.map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
-        <select id="cm-when" aria-label="Time" value={window_} onChange={(e) => setWindow(e.target.value)}>
-          {WINDOWS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <input id="cm-path" aria-label="Path" className="rl-find" type="search" placeholder="Only commits that changed a path" defaultValue={p} key={p}
-          onKeyDown={(e) => { if (e.key === "Enter") setPath(e.currentTarget.value); }} onBlur={(e) => { if (e.currentTarget.value !== p) setPath(e.currentTarget.value); }} />
-      </div>
+        <div className="lk-selects">
+          <select id="cm-author" aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)}>
+            <option value="">Author: anyone</option>
+            {authors.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+          <select id="cm-when" aria-label="Time" value={window_} onChange={(e) => setWindow(e.target.value)}>
+            {WINDOWS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </div>
+        <div className="lk-find">
+          <input id="cm-path" aria-label="Path" type="search" placeholder="Only commits that changed a path" defaultValue={p} key={p}
+            onKeyDown={(e) => { if (e.key === "Enter") setPath(e.currentTarget.value); }} onBlur={(e) => { if (e.currentTarget.value !== p) setPath(e.currentTarget.value); }} />
+        </div>
+      </div></div>
       {p && <div className="code-bar"><Breadcrumb repo={path} refName={current} path={p} /></div>}
       {items && shown.length === 0 && <EmptyState title="No commits here">{items.length === 0 ? (p ? `Nothing named ${p} has been changed on ${current}.` : "This branch has no commits yet.") : "No loaded commit matches the author and time chosen."}</EmptyState>}
       {groups.map((g) => (

@@ -443,17 +443,17 @@ func (s *Service) reanchorComments(ctx context.Context, repoID string, p PullReq
 				diffs[key] = parseHunks(out)
 			}
 			if bad[key] {
-				_ = s.Store.Reanchor(ctx, c.ID, c.Line, c.StartLine, c.CommitSHA, true)
+				_ = s.Store.Reanchor(ctx, p.ID, c.ID, c.Line, c.StartLine, c.CommitSHA, true)
 				continue
 			}
 			hs := diffs[key]
 			line, ok1 := mapLine(hs, c.Line)
 			start, ok2 := mapLine(hs, c.StartLine)
 			if !ok1 || !ok2 {
-				_ = s.Store.Reanchor(ctx, c.ID, c.Line, c.StartLine, c.CommitSHA, true)
+				_ = s.Store.Reanchor(ctx, p.ID, c.ID, c.Line, c.StartLine, c.CommitSHA, true)
 				continue
 			}
-			_ = s.Store.Reanchor(ctx, c.ID, line, start, head, false)
+			_ = s.Store.Reanchor(ctx, p.ID, c.ID, line, start, head, false)
 		}
 		return nil
 	})

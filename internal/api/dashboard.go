@@ -35,83 +35,35 @@ const (
 )
 
 // WidgetDef is one widget of the catalog. The title and description may hold the installation's own words as tokens
-// ({runs}, {Clearances}): the page fills them in, so a renamed word arrives on its own.
+// ({runs}, {Clearances}): the page fills them in, so a renamed word arrives on its own. A shipped widget is written in
+// web/src/dash/widgets and reaches this file as widgets.json (see dashboard_catalog.go); a custom one is built from its
+// definition by customDef.
 type WidgetDef struct {
 	ID      string   `json:"id"`
 	Title   string   `json:"title"`
-	Summary string   `json:"description"`
-	View    string   `json:"view"`   // how the page draws it: list, number, chart, table or line-of-changes
-	Sizes   []string `json:"sizes"`  // s (one column), m (two) or l (the whole row)
-	Scopes  []string `json:"scopes"` // empty: the widget has no scope switch
-	Source  string   `json:"source"` // the API call the widget reads (a data source reference)
-	// Settings is a JSON-schema-like description of the widget's own settings (filters and the like). Only scope is
-	// used so far; the slot is kept so custom widgets can add more without a new layout format.
+	Summary string   `json:"description"` // the one question the widget answers
+	Sizes   []string `json:"sizes"`       // s (one column), m (two) or l (the whole row); the first is the default
+	Scopes  []string `json:"scopes"`      // empty: the widget has no scope switch
+	// View is how a custom widget is drawn: list, number, chart, table or line-of-changes. A shipped widget draws itself.
+	View string `json:"view,omitempty"`
+	// Settings is a JSON-schema-like description of the widget's own settings (a note's text, a pinned address).
 	Settings map[string]any `json:"settings"`
-	Tall     bool           `json:"tall,omitempty"`
 	// Multiple lets a layout hold several of the widget, each with its own settings: the second is "note-2".
 	Multiple bool `json:"multiple,omitempty"`
 	// Views are the views the widget may be drawn in besides its own, and Filters the filters a layout item may set
 	// (settings view, filter_project, filter_branch): a shipped widget is customized, not forked.
 	Views []string `json:"views,omitempty"`
 	// Levels are the levels the widget supports: home, project, application, environment, repository, pipeline (see
-	// dashboard_scope.go). A widget with none is for Home only. At a narrower level it shows more detail.
+	// dashboard_scope.go). At a narrower level it shows more detail.
 	Levels  []string `json:"levels,omitempty"`
 	Filters []string `json:"filters,omitempty"`
+	// Who says who may have the widget at all: anyone (empty), administrator, or runners (a person who may see the Runners).
+	Who string `json:"who,omitempty"`
+	// HideWhenEmpty: the page leaves the widget out (while not arranging) when it has nothing to show, as Finish setting up
+	// does once setup is done.
+	HideWhenEmpty bool `json:"hide_when_empty,omitempty"`
 	// Custom is the definition of a custom widget (see dashboard_custom.go); nil for a shipped one.
 	Custom *CustomWidget `json:"custom,omitempty"`
-}
-
-var allScopes = []string{scopeMine, scopeProjects, scopeAll}
-
-// DashboardCatalog lists the widgets, in the order the catalog panel shows them.
-var DashboardCatalog = withSettings([]WidgetDef{
-	{ID: "needs", View: "list", Title: "Needs you", Summary: "What waits on a decision or has failed, one action each.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project"}, Levels: []string{"home", "project"}},
-	{ID: "clearances", View: "number", Title: "{Clearances} waiting on me", Summary: "{Clearances} that wait on this person.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/approvals"},
-	{ID: "running", View: "list", Title: "{Runs} in the air", Summary: "{Runs} that are running or waiting, with their progress.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
-	{ID: "failed", View: "list", Title: "Failed {runs}", Summary: "{Runs} that failed and are not being retried.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/runs", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
-	{ID: "changes", View: "line-of-changes", Title: "Changes on their way", Summary: "The three most relevant changes: waiting on me, then failed, then furthest along.", Sizes: []string{"l"}, Scopes: allScopes, Source: "GET /api/v1/launch-lines", Levels: []string{"home", "project", "application", "repository", "pipeline"}},
-	{ID: "launches", View: "list", Title: "Latest {Deploys}", Summary: "The latest {Deploys}, each with its {environment} and version, and a way back where one is offered.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/deployments", Views: []string{"list", "number"}, Filters: []string{"project"}, Levels: []string{"home", "project", "application", "environment"}},
-	{ID: "metrics", View: "chart", Title: "Delivery metrics", Summary: "The four DORA measures: {deploys} frequency, lead time for changes, change failure rate and time to restore, each with its rating and its trend against the period before.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/insights", Filters: []string{"project"}, Levels: []string{"home", "project", "application", "environment"}},
-	{ID: "projects", View: "table", Title: "My {units}", Summary: "The {units} of {projects} with their health.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Tall: true},
-	{ID: "security", View: "number", Title: "Security findings", Summary: "Findings of the latest run of each pipeline, by severity.", Sizes: []string{"s", "m"}, Scopes: allScopes, Source: "GET /api/v1/projects"},
-	{ID: "queue", View: "number", Title: "{Queue} and {runners}", Summary: "{Runs} waiting for a {runner}, and how busy the {runners} are.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/runners"},
-	{ID: "prs", View: "list", Title: "Open pull requests", Summary: "Pull requests that wait on this person.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/pulls/inbox"},
-	{ID: "activity", View: "list", Title: "Recent activity", Summary: "{Runs} that finished lately.", Sizes: []string{"m", "l"}, Scopes: allScopes, Source: "GET /api/v1/home", Views: []string{"list", "number"}, Filters: []string{"project", "branch"}, Levels: []string{"home", "project", "repository", "pipeline"}},
-	{ID: "work", View: "list", Title: "My work items", Summary: "Your open work items, the unread entries of your work inbox, and what agents did for you.", Sizes: []string{"m", "l"}, Source: "GET /api/v1/work/home"},
-	{ID: "note", View: "text", Title: "Note", Summary: "Text with links, for example a team's runbook. Written in Markdown; only safe formatting is shown.", Sizes: []string{"s", "m", "l"}, Source: "its own settings", Multiple: true, Levels: []string{"home", "project", "application", "environment", "repository", "pipeline"},
-		Settings: textSettings("title", "Title", "line", 80, "text", "Text", "textarea", 4000)},
-	{ID: "pinned", View: "link", Title: "Pinned", Summary: "A link to a filtered list or any view of a page, kept on Home.", Sizes: []string{"s", "m"}, Source: "its own settings", Multiple: true, Levels: []string{"home", "project", "application", "environment", "repository", "pipeline"},
-		Settings: textSettings("title", "Title", "line", 80, "href", "Address on this server, such as /pipelines?result=bad", "address", 300)},
-	{ID: "project", View: "list", Title: "One {project}", Summary: "The status of a single {project}: its latest result, what runs, what needs a look.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/home", Multiple: true,
-		Settings: textSettings("project", "{Project}", "project", 100)},
-	{ID: "setup", View: "list", Title: "Finish setting up", Summary: "The next setup step, until setup is done.", Sizes: []string{"s", "m"}, Source: "GET /api/v1/projects"},
-})
-
-// textSettings describes the settings of a widget as text fields: key, label, format and longest length, in turn. The
-// page draws an editor from it, so a widget made later needs no page code to be set up.
-func textSettings(f ...any) map[string]any {
-	props := map[string]any{}
-	for i := 0; i+3 < len(f); i += 4 {
-		props[f[i].(string)] = map[string]any{"type": "string", "title": f[i+1], "format": f[i+2], "maxLength": f[i+3]}
-	}
-	return map[string]any{"type": "object", "properties": props}
-}
-
-// withSettings gives every shipped widget the one setting it has (its scope, where it has a scope switch) and a scope list that is never null.
-func withSettings(defs []WidgetDef) []WidgetDef {
-	for i := range defs {
-		if defs[i].Scopes == nil {
-			defs[i].Scopes = []string{} // a list, never null, for the page
-		}
-		if defs[i].Settings != nil {
-			continue
-		}
-		defs[i].Settings = map[string]any{"type": "object", "properties": map[string]any{}}
-		if len(defs[i].Scopes) > 0 {
-			defs[i].Settings["properties"] = map[string]any{"scope": map[string]any{"enum": defs[i].Scopes}}
-		}
-	}
-	return defs
 }
 
 // DashboardItem is one widget of a layout.
@@ -173,10 +125,23 @@ func defOfItem(id string) *WidgetDef {
 // newer or older server never makes the rest of a person's Home unreadable.
 func dropUnknown(l DashboardLayout) DashboardLayout { return dropUnknownWith(l, nil) }
 
+// renamedWidgets maps the id a widget had to the one it has now: Recent activity became Finished Flights.
+var renamedWidgets = map[string]string{"activity": "finished"}
+
 // dropUnknownWith is dropUnknown for a person who may also use custom widgets (res says which).
 func dropUnknownWith(l DashboardLayout, res resolver) DashboardLayout {
 	out := DashboardLayout{Widgets: make([]DashboardItem, 0, len(l.Widgets))}
+	has := func(id string) bool {
+		return slices.ContainsFunc(l.Widgets, func(w DashboardItem) bool { return w.ID == id })
+	}
 	for _, it := range l.Widgets {
+		// A widget that was renamed keeps its place, size and settings (the others that were removed are simply dropped).
+		if to, ok := renamedWidgets[it.ID]; ok && !has(to) {
+			it.ID = to
+			if d := widgetDef(to); d != nil && !slices.Contains(d.Sizes, it.Size) {
+				it.Size = d.Sizes[0]
+			}
+		}
 		if defFor(it.ID, res) != nil {
 			out.Widgets = append(out.Widgets, it)
 		}
@@ -211,7 +176,13 @@ func cleanSettings(d *WidgetDef, id string, in map[string]any) (map[string]any, 
 			continue // not a setting of this widget: left out
 		}
 		t, isText := v.(string)
-		max, _ := p["maxLength"].(int)
+		max := 0
+		switch m := p["maxLength"].(type) { // an int in code, a float64 once read from JSON
+		case int:
+			max = m
+		case float64:
+			max = int(m)
+		}
 		if !isText || (max > 0 && len([]rune(t)) > max) {
 			return nil, "the setting " + quote(k) + " of the widget " + quote(id) + " is a text of at most " + strconv.Itoa(max) + " characters"
 		}
@@ -234,10 +205,10 @@ func dashRole(id string) bool {
 // their projects, administrators on everything.
 func defaultDashboard(role string) DashboardLayout {
 	ids := map[string][]string{
-		"developer":     {"needs", "running", "failed", "clearances", "changes", "prs", "activity", "setup"},
-		"team-lead":     {"needs", "metrics", "projects", "changes", "failed", "security", "queue"},
-		"approver":      {"clearances", "needs", "changes", "activity"},
-		"administrator": {"needs", "queue", "security", "setup", "metrics", "projects", "activity"},
+		"developer":     {"needs", "running", "clearances", "prs", "finished", "setup"},
+		"team-lead":     {"needs", "metrics", "projects", "security", "queue"},
+		"approver":      {"clearances", "needs", "finished"},
+		"administrator": {"needs", "queue", "security", "setup", "metrics", "projects", "finished"},
 	}[role]
 	scope := map[string]string{"developer": scopeMine, "team-lead": scopeProjects, "approver": scopeMine, "administrator": scopeAll}[role]
 	l := DashboardLayout{Widgets: []DashboardItem{}}
@@ -252,9 +223,9 @@ func defaultDashboard(role string) DashboardLayout {
 		}
 		// The widths of the approved design.
 		switch id {
-		case "changes", "metrics":
+		case "metrics":
 			it.Size = "l"
-		case "projects", "prs", "activity", "running":
+		case "projects", "prs", "finished", "running":
 			it.Size = "m"
 		}
 		l.Widgets = append(l.Widgets, it)

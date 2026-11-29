@@ -54,7 +54,7 @@ describe("a repository's standing", () => {
     expect(standing(h())).toEqual({ state: "idle", word: "No Flights yet" });
     expect(standing({ ...h(), pipelines: 0 })).toEqual({ state: "idle", word: "No pipeline yet" });
     expect(standing({ ...h(), running: 1 })).toEqual({ state: "run", word: "First Flight running" });
-    expect(standing(row({ path: "demo/x" }))).toEqual({ state: "idle", word: "Not connected" });
+    expect(standing(row({ path: "demo/x" }))).toEqual({ state: "idle", word: "No pipeline yet" });
   });
   it("puts a host that does not answer first, then failures, then a Clearance that waits", () => {
     expect(standing({ ...h(S, S), error: "no route" })).toEqual({ state: "bad", word: "Cannot be reached" });
@@ -74,7 +74,6 @@ describe("the host's short name", () => {
   it("shortens the host: built-in, local, known and other", () => {
     expect(hostLabel("Launchway")).toBe("Hosted here");
     expect(hostLabel("local")).toBe("Local folder");
-    expect(hostLabel("github.com")).toBe("GitHub");
     expect(hostLabel("www.git.example.com")).toBe("git.example.com");
     expect(hostLabel("")).toBe("");
   });

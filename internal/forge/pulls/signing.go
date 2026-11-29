@@ -2,6 +2,7 @@ package pulls
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,9 @@ import (
 const maxVerifiedCommits = 500
 
 func (s *Service) noteSignError(err error) {
+	if errors.Is(err, signing.ErrNotInOrganization) {
+		return // a refusal for one Organization is nothing to remember for the others (signErr is the service's)
+	}
 	if err == nil {
 		s.signErr.Store("")
 		return

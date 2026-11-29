@@ -9,16 +9,12 @@ const KIND_WORD: Record<AttentionItem["kind"], () => string> = {
   failed: () => "Failed", decision: () => terms().say("{Clearance}"), deployment: () => "Needs a look", stuck: () => "Stuck",
 };
 
-/** The title of an entry as the person reads it: the server prefixes a Clearance with "Waiting for a decision: ", but the row's own
- * line already says it is a Clearance, so the title is the thing itself. */
-export const needTitle = (n: Pick<AttentionItem, "title" | "kind">): string => (n.kind === "decision" ? n.title.replace(/^Waiting for a decision: /, "") : n.title);
-
 interface Data { list: AttentionItem[]; setAside: AttentionItem[] }
 
 const extra = (ctx: Context) => (ctx.local ? extraNeeds(ctx.local.installation, ctx.local.lines, ctx.viewing, ctx.viewer, ctx.now) : []);
 
 const row = (n: AttentionItem): RowView => ({
-  key: n.key, status: n.tone === "bad" ? "bad" : "wait", title: needTitle(n), href: n.href,
+  key: n.key, status: n.tone === "bad" ? "bad" : "wait", title: n.title, href: n.href,
   detail: `${KIND_WORD[n.kind]()} · ${n.why}`, time: { at: n.since, word: "ago" },
 });
 
@@ -27,7 +23,7 @@ export default defineWidget<Data>({
   title: "Needs you",
   question: "What has failed or is stuck, and what do I do about it?",
   sizes: ["l", "m"],
-  levels: ["home"],
+  levels: ["home", "project"],
   controls: { viewing: true, filters: ["repository"], asNumber: (n) => (n === 1 ? "thing needs you" : "things need you") },
   live: ["run", "clearance", "launch"],
   every: 10000,
@@ -41,7 +37,7 @@ export default defineWidget<Data>({
       ...extra(ctx).map((n): RowView => ({ key: n.key, status: n.tone === "bad" ? "bad" : "warn", title: n.title, detail: n.detail, primary: { label: n.button, href: n.href } })),
       ...d.list.map((n): RowView => {
         const re = n.kind === "failed" && n.run_id && mayOperate(ctx, n.project) ? rerunFailed({ id: n.run_id, project: n.project, number: n.run_number ?? 0 }) : null;
-        return { ...row(n), primary: re ?? { label: n.kind === "decision" ? "Review" : "See why", href: n.href }, more: [...(re ? [seeWhy(n.href)] : []), snooze(n.key), setAside(n.key)] };
+        return { ...row(n), primary: re ?? { label: "See why", href: n.href }, more: [...(re ? [seeWhy(n.href)] : []), snooze(n.key), setAside(n.key)] };
       }),
     ],
     // Set aside and snooze are personal: nothing changes for anyone else, and a newer failure brings the entry back by itself.
