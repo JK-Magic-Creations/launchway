@@ -402,7 +402,7 @@ lint-baseline-update: $(GOLANGCI_LINT)
 
 # Allowed imports between internal packages, and the size ratchet.
 arch:
-	go test -count=1 -run 'TestImportsAreInTheTable|TestTableHasNoStaleEdges|TestForbiddenEdges|TestKnownExceptionsAreStillNeeded|TestNoNewSQLOutsideTheStore|TestScopeDoorsAreCalledOnlyFromTheirFiles|TestEveryPackageThatCanRunGitCallsNoPrompt|TestNoPromptTablesHaveNoStaleEntries|TestNoPromptRuleCannotBeBypassed|TestShellScriptsThatReachGitNeverPrompt' ./internal/archtest/
+	go test -count=1 -run 'TestImportsAreInTheTable|TestTableHasNoStaleEdges|TestForbiddenEdges|TestKnownExceptionsAreStillNeeded|TestNoNewSQLOutsideTheStore|TestScopeDoorsAreCalledOnlyFromTheirFiles|TestEveryPackageThatCanRunGitCallsNoPrompt|TestNoPromptTablesHaveNoStaleEntries|TestNoPromptRuleCannotBeBypassed|TestShellScriptsThatReachGitNeverPrompt|TestTestlibHidesConfigurationOnlyWithSafeDirectory' ./internal/archtest/
 
 originality:
 	go test -count=1 -run TestNoOtherProductsAreNamed ./internal/archtest/

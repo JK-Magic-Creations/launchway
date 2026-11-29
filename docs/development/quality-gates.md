@@ -87,7 +87,10 @@ tests can start a Git or ssh client, directly or through code that does, therefo
 `func TestMain(m *testing.M) { testlib.NoPrompt(); os.Exit(m.Run()) }`. `NoPrompt` removes
 `SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY` and `SSH_AUTH_SOCK`, sets `SSH_ASKPASS_REQUIRE=never`,
 `GIT_ASKPASS=/bin/false`, `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND="ssh -oBatchMode=yes"`, and
-hides the user's and the system's Git configuration. A test that needs an agent or its own ssh
+hides the user's and the system's Git configuration, and gives `safe.directory=*` back through the environment
+(`GIT_CONFIG_COUNT`): a Runner step's workspace belongs to another user and is safe only through the
+step home's own `.gitconfig`, which would otherwise be hidden too. The scripts that hide it do the same.
+`internal/testlib` proves it with a checkout Git thinks is owned by someone else. A test that needs an agent or its own ssh
 command sets it on the command it starts, and uses `testlib.GitEnv(t)` for a command's own
 environment. `internal/archtest` fails for any package that can start such a client and does not
 call it first in `TestMain` (it reads the source, so a new package is caught without a list), and for

@@ -303,6 +303,15 @@ func TestShellScriptsThatReachGitNeverPrompt(t *testing.T) {
 		if strict && !(strings.Contains(src, "GIT_CONFIG_GLOBAL=/dev/null") && strings.Contains(src, "GIT_CONFIG_NOSYSTEM=1")) {
 			bad = append(bad, rel+": GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1")
 		}
+		// Hiding the global configuration also hides the .gitconfig that marks a
+		// workspace owned by another user (a Runner step's) as safe, and Git
+		// then refuses it, go build cannot stamp version control information,
+		// and archives of it fail. So whoever hides it supplies safe.directory
+		// through the environment.
+		if strings.Contains(src, "GIT_CONFIG_GLOBAL=/dev/null") &&
+			!(strings.Contains(src, "GIT_CONFIG_COUNT=") && strings.Contains(src, "=safe.directory")) {
+			bad = append(bad, rel+": hides the global Git configuration without supplying safe.directory (GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0=safe.directory)")
+		}
 		return nil
 	})
 	if err != nil {
@@ -367,5 +376,36 @@ var _ = exec.Command`)
 		if got != c.flag {
 			t.Errorf("%s: flagged = %v, want %v", c.name, got, c.flag)
 		}
+	}
+}
+
+// NoPrompt and GitEnv hide the user's Git configuration for the same reason
+// the scripts do, and must give safe.directory back the same way, or a checkout
+// owned by another user (a Runner step's workspace) stops working in every
+// package that calls them. testlib's own test makes the real condition; this
+// one stops the call being removed from either function.
+func TestTestlibHidesConfigurationOnlyWithSafeDirectory(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", "testlib", "gitenv.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "gitenv.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || (fd.Name.Name != "NoPrompt" && fd.Name.Name != "GitEnv") {
+			continue
+		}
+		seen++
+		body := string(src[fd.Body.Pos()-1 : fd.Body.End()-1])
+		if strings.Contains(body, "GIT_CONFIG_GLOBAL") && !strings.Contains(body, "safe.directory") {
+			t.Errorf("testlib.%s hides the global Git configuration without supplying safe.directory", fd.Name.Name)
+		}
+	}
+	if seen != 2 {
+		t.Errorf("found %d of NoPrompt and GitEnv in testlib/gitenv.go, want 2", seen)
 	}
 }
