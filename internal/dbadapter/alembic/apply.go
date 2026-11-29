@@ -126,6 +126,10 @@ type ApplyOptions struct {
 	RetryBudget time.Duration
 	// Now is the clock; time.Now when nil. A field so tests need not wait.
 	Now func() time.Time
+	// BeforeUpgrade is called before every try of "alembic upgrade", the first
+	// and each retry. An error stops the apply with kind failed: it is how the
+	// caller says "the lock is gone". Nothing has run when it is called.
+	BeforeUpgrade func(ctx context.Context) error
 }
 
 // DefaultRetryBudget is the longest retrying on a lock timeout goes on.
@@ -207,6 +211,74 @@ func fail(res dbadapter.Result, k dbadapter.ErrorKind, msg string) dbadapter.Res
 	return res
 }
 
+// Plan is what Apply works out before it changes anything.
+type Plan struct {
+	Current []Revision
+	Before  []string           // the ids of Current
+	Want    []string           // the revisions the database must be at afterwards
+	Done    bool               // the database is already at the target
+	Changes []dbadapter.Change // the pending changes up to the target, oldest first, with their checksums
+}
+
+// Plan reads the state and works out what is pending, running only the
+// commands that read: "current", "heads" and "history". It checks that the
+// target is valid and that there is one head. Its error carries the kind a
+// result gets: unknown_revision, multiple_heads or failed.
+func (r *Runner) Plan(ctx context.Context, target string) (Plan, *dbadapter.Error) {
+	var p Plan
+	if target == "" {
+		target = "heads"
+	}
+	if !ValidTarget(target) {
+		return p, &dbadapter.Error{Kind: dbadapter.ErrUnknownRevision, Message: "the target is not heads or a revision id"}
+	}
+	cur, err := r.Current(ctx)
+	if err != nil {
+		e := asError(err)
+		return p, &e
+	}
+	p.Current, p.Before = cur, IDs(cur)
+	heads, err := r.Heads(ctx)
+	if err != nil {
+		e := asError(err)
+		return p, &e
+	}
+	headIDs := HeadIDs(heads)
+	switch {
+	case len(headIDs) == 0:
+		return p, &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: "the change files have no head"}
+	case len(headIDs) > 1:
+		sort.Strings(headIDs)
+		return p, &dbadapter.Error{Kind: dbadapter.ErrMultipleHeads, Message: "the change files have more than one head: " + strings.Join(headIDs, ", ")}
+	}
+	p.Want = headIDs
+	if target != "heads" && target != "head" {
+		p.Want = []string{target}
+	}
+	hist, err := r.History(ctx)
+	if err != nil {
+		e := asError(err)
+		return p, &e
+	}
+	if p.Want[0] == target && !contains(IDs(hist), target) {
+		return p, &dbadapter.Error{Kind: dbadapter.ErrUnknownRevision, Message: fmt.Sprintf("the target %q is not a revision of these change files (a full revision id is needed)", target)}
+	}
+	if equalSets(p.Before, p.Want) {
+		p.Done = true
+		return p, nil
+	}
+	pending := pendingChanges(hist, p.Before, target)
+	if len(pending) == 0 {
+		return p, &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: "the database is not at the target but no change is pending"}
+	}
+	changes, err := Changes(r.Dir, OldestFirst(pending))
+	if err != nil {
+		return p, &dbadapter.Error{Kind: dbadapter.ErrFailed, Message: cut(err.Error(), maxFailureText)}
+	}
+	p.Changes = changes
+	return p, nil
+}
+
 // Apply brings the database to the target, in this order, and always returns
 // a result (ok or not); its ExitCode is the helper's exit code.
 //
@@ -234,61 +306,25 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 		res.Target = ""
 		return finish(fail(res, dbadapter.ErrUnknownRevision, "the target is not heads or a revision id"))
 	}
-
-	cur, err := r.Current(ctx)
-	if err != nil {
-		e := asError(err)
-		return finish(fail(res, e.Kind, e.Message))
+	plan, perr := r.Plan(ctx, res.Target)
+	res.RevisionBefore = plan.Before
+	res.RevisionAfter = plan.Before
+	if perr != nil {
+		return finish(fail(res, perr.Kind, perr.Message))
 	}
-	res.RevisionBefore = IDs(cur)
-	res.RevisionAfter = res.RevisionBefore
-
-	heads, err := r.Heads(ctx)
-	if err != nil {
-		e := asError(err)
-		return finish(fail(res, e.Kind, e.Message))
-	}
-	headIDs := HeadIDs(heads)
-	switch {
-	case len(headIDs) == 0:
-		return finish(fail(res, dbadapter.ErrFailed, "the change files have no head"))
-	case len(headIDs) > 1:
-		sort.Strings(headIDs)
-		return finish(fail(res, dbadapter.ErrMultipleHeads, "the change files have more than one head: "+strings.Join(headIDs, ", ")))
-	}
-	want := headIDs
-	if res.Target != "heads" && res.Target != "head" {
-		want = []string{res.Target}
-	}
-
-	hist, err := r.History(ctx)
-	if err != nil {
-		e := asError(err)
-		return finish(fail(res, e.Kind, e.Message))
-	}
-	if want[0] == res.Target && !contains(IDs(hist), res.Target) {
-		return finish(fail(res, dbadapter.ErrUnknownRevision, fmt.Sprintf("the target %q is not a revision of these change files (a full revision id is needed)", res.Target)))
-	}
-	pending := pendingChanges(hist, IDs(cur), res.Target)
-	if equalSets(res.RevisionBefore, want) {
+	cur, want := plan.Current, plan.Want
+	if plan.Done {
 		res.OK = true
 		res.EngineMessages = []string{"no change: the database is at the target"}
 		return finish(res)
 	}
-	if len(pending) == 0 {
-		return finish(fail(res, dbadapter.ErrFailed, "the database is not at the target but no change is pending"))
+	for i := range plan.Changes {
+		plan.Changes[i].Transactional = opts.Transactional
 	}
-	changes, err := Changes(r.Dir, OldestFirst(pending))
-	if err != nil {
-		return finish(fail(res, dbadapter.ErrFailed, err.Error()))
-	}
-	for i := range changes {
-		changes[i].Transactional = opts.Transactional
-	}
-	res.Changes = changes
+	res.Changes = plan.Changes
 
 	if opts.SQLPath != "" {
-		r.preview(ctx, &res, cur, res.Target, opts.SQLPath)
+		r.Preview(ctx, &res, cur, res.Target, opts.SQLPath)
 	}
 
 	backoff, wait := opts.Backoff, opts.Sleep
@@ -308,6 +344,11 @@ func (r *Runner) Apply(ctx context.Context, opts ApplyOptions) dbadapter.Result 
 	}
 	var firstFailure time.Time
 	for try := 0; ; try++ {
+		if opts.BeforeUpgrade != nil {
+			if berr := opts.BeforeUpgrade(ctx); berr != nil {
+				return finish(fail(res, dbadapter.ErrFailed, "not running the upgrade: "+berr.Error()))
+			}
+		}
 		out, rerr := r.Run(ctx, "upgrade", res.Target)
 		if rerr == nil && out.ExitCode == 0 {
 			r.recordTimings(&res, out)
@@ -407,9 +448,9 @@ func (r *Runner) recordTimings(res *dbadapter.Result, out Output) {
 	}
 }
 
-// preview writes the SQL "alembic upgrade <from>:<target> --sql" prints, or
+// Preview writes the SQL "alembic upgrade <from>:<target> --sql" prints, or
 // records why it could not.
-func (r *Runner) preview(ctx context.Context, res *dbadapter.Result, cur []Revision, target, path string) {
+func (r *Runner) Preview(ctx context.Context, res *dbadapter.Result, cur []Revision, target, path string) {
 	note := func(msg string) {
 		res.PreviewError = &dbadapter.Error{Kind: dbadapter.ErrNotSupported, Message: cut(msg, maxFailureText)}
 	}

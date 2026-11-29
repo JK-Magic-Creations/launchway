@@ -3,6 +3,7 @@ package alembic
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -752,6 +753,38 @@ echo 'noise that is not an upgrade line' >&2
 	for _, lt := range out.LineTimes {
 		if len(lt.Line) > maxLineKept+3 || !strings.Contains(lt.Line, "Running upgrade") {
 			t.Fatalf("a kept line: %d bytes %q", len(lt.Line), lt.Line[:40])
+		}
+	}
+}
+
+func TestBeforeUpgradeRunsBeforeEveryTryAndCanStopTheApply(t *testing.T) {
+	f := newFake(t, "linear")
+	lockFailures(f, 2)
+	f.recorded("current.out.4", "linear-current-head.stdout")
+	var slept []time.Duration
+	calls := 0
+	res := f.r.Apply(context.Background(), ApplyOptions{Transactional: true, Retries: 5, Sleep: noSleep(&slept),
+		BeforeUpgrade: func(context.Context) error { calls++; return nil }})
+	if !res.OK || calls != 3 {
+		t.Fatalf("calls %d: %+v", calls, res)
+	}
+	g := newFake(t, "linear")
+	res = g.r.Apply(context.Background(), ApplyOptions{Transactional: true,
+		BeforeUpgrade: func(context.Context) error { return errors.New("the lock is gone") }})
+	if res.OK || res.Error.Kind != dbadapter.ErrFailed || !strings.Contains(res.Error.Message, "lock is gone") || g.called("upgrade") != 0 {
+		t.Fatalf("%+v %q", res, g.calls())
+	}
+}
+
+func TestPlanOnlyReads(t *testing.T) {
+	f := newFake(t, "linear")
+	p, perr := f.r.Plan(context.Background(), "")
+	if perr != nil || p.Done || len(p.Changes) != 3 || p.Want[0] != c {
+		t.Fatalf("%+v %v", p, perr)
+	}
+	for _, call := range f.calls() {
+		if strings.HasPrefix(call, "upgrade") {
+			t.Errorf("Plan ran %q", call)
 		}
 	}
 }
