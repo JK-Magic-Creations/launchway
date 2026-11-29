@@ -15,7 +15,15 @@ type SSHKeyRow struct {
 	Source                                                      string // how it was made: SourceLocal or SourceProvider (user keys; "" if not sorted yet)
 }
 
-const sshKeyCols = `id, kind, owner, repo_id, name, key_type, public, fingerprint, can_write, groups, created_at, created_by, expires_at, last_used_at, last_used_from, source`
+const sshKeyColsBase = `id, kind, owner, repo_id, name, key_type, public, fingerprint, can_write, groups, created_at, created_by, expires_at, last_used_at, last_used_from`
+
+// sshKeyCols are the columns of a key, with its source as the database has it (empty, before schema 89).
+func (q *Q) sshKeyCols() string {
+	if q.src {
+		return sshKeyColsBase + `, source`
+	}
+	return sshKeyColsBase + `, ''`
+}
 
 func scanSSHKey(sc interface{ Scan(...any) error }) (SSHKeyRow, error) {
 	var k SSHKeyRow
@@ -29,8 +37,14 @@ func scanSSHKey(sc interface{ Scan(...any) error }) (SSHKeyRow, error) {
 // AddSSHKey registers a key. A fingerprint already registered in the Organization is ErrConflict.
 func (f *Forge) AddSSHKey(sc Scope, k SSHKeyRow) error {
 	return f.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO ssh_keys(base_id, `+sshKeyCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'',?)`,
-			q.Base(), k.ID, k.Kind, k.Owner, k.RepoID, k.Name, k.KeyType, k.Public, k.Fingerprint, b2i(k.CanWrite), k.Groups, k.CreatedAt, k.CreatedBy, k.ExpiresAt, k.Source)
+		var err error
+		if q.src {
+			_, err = q.Exec(`INSERT INTO ssh_keys(base_id, `+sshKeyColsBase+`, source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'',?)`,
+				q.Base(), k.ID, k.Kind, k.Owner, k.RepoID, k.Name, k.KeyType, k.Public, k.Fingerprint, b2i(k.CanWrite), k.Groups, k.CreatedAt, k.CreatedBy, k.ExpiresAt, k.Source)
+		} else {
+			_, err = q.Exec(`INSERT INTO ssh_keys(base_id, `+sshKeyColsBase+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'')`,
+				q.Base(), k.ID, k.Kind, k.Owner, k.RepoID, k.Name, k.KeyType, k.Public, k.Fingerprint, b2i(k.CanWrite), k.Groups, k.CreatedAt, k.CreatedBy, k.ExpiresAt)
+		}
 		if IsConflict(err) {
 			return ErrConflict
 		}
@@ -47,7 +61,7 @@ func (f *Forge) SSHKeysOf(sc Scope, kind, owner string) ([]SSHKeyRow, error) {
 	}
 	out := []SSHKeyRow{}
 	err := f.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+sshKeyCols+` FROM ssh_keys WHERE base_id = ? AND kind = ? AND `+col+` = ? ORDER BY created_at, id`, q.Base(), kind, owner)
+		rows, err := q.Query(`SELECT `+q.sshKeyCols()+` FROM ssh_keys WHERE base_id = ? AND kind = ? AND `+col+` = ? ORDER BY created_at, id`, q.Base(), kind, owner)
 		if err != nil {
 			return err
 		}
@@ -68,7 +82,7 @@ func (f *Forge) SSHKeysOf(sc Scope, kind, owner string) ([]SSHKeyRow, error) {
 func (f *Forge) SSHKey(sc Scope, id string) (SSHKeyRow, error) {
 	var out SSHKeyRow
 	err := f.env.Do(sc, false, func(q *Q) error {
-		k, err := scanSSHKey(q.QueryRow(`SELECT `+sshKeyCols+` FROM ssh_keys WHERE base_id = ? AND id = ?`, q.Base(), id))
+		k, err := scanSSHKey(q.QueryRow(`SELECT `+q.sshKeyCols()+` FROM ssh_keys WHERE base_id = ? AND id = ?`, q.Base(), id))
 		out = k
 		return noRowsToNotFound(err)
 	})
@@ -79,7 +93,7 @@ func (f *Forge) SSHKey(sc Scope, id string) (SSHKeyRow, error) {
 func (f *Forge) SSHKeyByFingerprint(sc Scope, fp string) (SSHKeyRow, error) {
 	var out SSHKeyRow
 	err := f.env.Do(sc, false, func(q *Q) error {
-		k, err := scanSSHKey(q.QueryRow(`SELECT `+sshKeyCols+` FROM ssh_keys WHERE base_id = ? AND fingerprint = ?`, q.Base(), fp))
+		k, err := scanSSHKey(q.QueryRow(`SELECT `+q.sshKeyCols()+` FROM ssh_keys WHERE base_id = ? AND fingerprint = ?`, q.Base(), fp))
 		out = k
 		return noRowsToNotFound(err)
 	})

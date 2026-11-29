@@ -70,8 +70,14 @@ func (i *Identity) SignIn(sc Scope, user string, groups []string, profile Profil
 		if err := ensureMember(q, user, "", "active", now); err != nil {
 			return err
 		}
-		if _, err := q.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at, source) VALUES(?,?,?,?,?,?,?)`,
-			q.Base(), sessionHash, user, now, now, expiresAt, source); err != nil {
+		if q.src {
+			_, err = q.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at, source) VALUES(?,?,?,?,?,?,?)`,
+				q.Base(), sessionHash, user, now, now, expiresAt, source)
+		} else {
+			_, err = q.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at) VALUES(?,?,?,?,?,?)`,
+				q.Base(), sessionHash, user, now, now, expiresAt)
+		}
+		if err != nil {
 			return err
 		}
 		_, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND (expires_at <= ? OR last_seen < ?)`, q.Base(), now, staleBefore)
@@ -84,7 +90,11 @@ func (i *Identity) SessionByHash(sc Scope, hash string) (*Session, error) {
 	s := &Session{}
 	var groups, name, email sql.NullString
 	err := i.env.Do(sc, false, func(q *Q) error {
-		if err := q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at, s.source
+		sourceCol := `''`
+		if q.src {
+			sourceCol = `s.source`
+		}
+		if err := q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at, `+sourceCol+`
 			FROM sessions s LEFT JOIN users u ON u.base_id = s.base_id AND u.username = s.username
 			WHERE s.base_id = ? AND s.id_hash = ?`, q.Base(), hash).
 			Scan(&s.User, &groups, &name, &email, &s.CreatedAt, &s.LastSeen, &s.ExpiresAt, &s.Source); err != nil {
@@ -195,6 +205,11 @@ func (i *Identity) CreateToken(sc Scope, t APIToken, storedHash string) error {
 	}
 	repos, ranges := encodeList(t.Repositories), encodeList(t.SourceRanges)
 	err := i.env.Do(sc, true, func(q *Q) error {
+		if !q.src {
+			_, err := q.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, role, projects, repos, repo_access, source_ranges) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+				q.Base(), t.ID, storedHash, t.User, t.Name, t.CreatedAt, t.ExpiresAt, t.Role, string(projects), repos, t.RepoAccess, ranges)
+			return err
+		}
 		_, err := q.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, role, projects, repos, repo_access, source_ranges, source, minted_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			q.Base(), t.ID, storedHash, t.User, t.Name, t.CreatedAt, t.ExpiresAt, t.Role, string(projects), repos, t.RepoAccess, ranges, t.Source, t.MintedBy)
 		return err
@@ -205,7 +220,15 @@ func (i *Identity) CreateToken(sc Scope, t APIToken, storedHash string) error {
 	return err
 }
 
-const tokenColumns = `t.id, t.name, t.username, t.created_at, t.expires_at, t.last_used, t.role, t.projects, t.last_used_from, t.repos, t.repo_access, t.source_ranges, t.source, t.minted_by` //nolint:gosec // column names, not a credential
+const tokenColumnsBase = `t.id, t.name, t.username, t.created_at, t.expires_at, t.last_used, t.role, t.projects, t.last_used_from, t.repos, t.repo_access, t.source_ranges` //nolint:gosec // column names, not a credential
+
+// tokenColumns are the columns of a token, with its source and minter as the database has them (empty, before schema 89).
+func (q *Q) tokenColumns() string {
+	if q.src {
+		return tokenColumnsBase + `, t.source, t.minted_by`
+	}
+	return tokenColumnsBase + `, '', ''`
+}
 
 func scanToken(sc Row, extra ...any) (*APIToken, error) {
 	t := &APIToken{}
@@ -234,7 +257,7 @@ func (i *Identity) TokenByHash(sc Scope, hash string, limitedHashes ...string) (
 	var live []string
 	err := i.env.Do(sc, false, func(q *Q) error {
 		var err error
-		t, err = scanToken(q.QueryRow(`SELECT `+tokenColumns+`, u.group_list, u.display_name, u.email
+		t, err = scanToken(q.QueryRow(`SELECT `+q.tokenColumns()+`, u.group_list, u.display_name, u.email
 			FROM api_tokens t LEFT JOIN users u ON u.base_id = t.base_id AND u.username = t.username
 			WHERE t.base_id = ? AND t.hash IN (`+strings.TrimSuffix(strings.Repeat("?,", 1+len(limitedHashes)), ",")+`)`,
 			append([]any{q.Base(), hash}, anys(limitedHashes)...)...), &groups, &name, &email)
@@ -272,7 +295,7 @@ func (i *Identity) TouchToken(sc Scope, id string, now, notBefore int64, addr st
 func (i *Identity) Tokens(sc Scope, user string) ([]APIToken, error) {
 	out := []APIToken{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		query, args := `SELECT `+tokenColumns+` FROM api_tokens t WHERE t.base_id = ?`, []any{q.Base()}
+		query, args := `SELECT `+q.tokenColumns()+` FROM api_tokens t WHERE t.base_id = ?`, []any{q.Base()}
 		if user != "" {
 			query += ` AND t.username = ?`
 			args = append(args, user)

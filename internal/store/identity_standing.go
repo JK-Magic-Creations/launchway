@@ -392,7 +392,7 @@ func revokeCredentials(q *Q, user string, now int64) (Revoked, error) {
 func (i *Identity) MintedBy(sc Scope, user string) ([]APIToken, error) {
 	out := []APIToken{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+tokenColumns+` FROM api_tokens t WHERE t.base_id = ? AND t.minted_by = ? ORDER BY t.created_at DESC, t.id DESC`, q.Base(), user)
+		rows, err := q.Query(`SELECT `+q.tokenColumns()+` FROM api_tokens t WHERE t.base_id = ? AND t.minted_by = ? ORDER BY t.created_at DESC, t.id DESC`, q.Base(), user)
 		if err != nil {
 			return err
 		}

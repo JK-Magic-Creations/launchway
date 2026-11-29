@@ -41,7 +41,15 @@ type Env struct {
 	// WriteLock takes the SQLite write lock and returns its release; nil or a
 	// no-op on PostgreSQL.
 	WriteLock func() func()
+	// Schema is the schema the server runs at (nil: the newest), for the few statements that name a column a database of
+	// an older schema does not have yet (a build limited to an older schema, as the upgrade tests run one).
+	Schema func() int
 }
+
+// CredentialSourceSchema is the schema that brought the source of a credential (migration 89, engine).
+const CredentialSourceSchema = 89
+
+func (e *Env) hasSource() bool { return e.Schema == nil || e.Schema() >= CredentialSourceSchema }
 
 func (e *Env) lock() func() {
 	if e.PG || e.WriteLock == nil {
@@ -62,6 +70,7 @@ type Q struct {
 	Querier
 	scope Scope
 	pg    bool
+	src   bool // the credential source columns exist (see Env.Schema)
 }
 
 // Base is the argument for a statement's base_id.
@@ -77,7 +86,7 @@ func (e *Env) Do(sc Scope, write bool, fn func(q *Q) error) error {
 		return ErrNotFound
 	}
 	if !write && !e.PG {
-		return fn(&Q{Querier: e.DB, scope: sc})
+		return fn(&Q{Querier: e.DB, scope: sc, src: e.hasSource()})
 	}
 	if write {
 		defer e.lock()()
@@ -92,7 +101,7 @@ func (e *Env) Do(sc Scope, write bool, fn func(q *Q) error) error {
 			return err
 		}
 	}
-	if err := fn(&Q{Querier: tx, scope: sc, pg: e.PG}); err != nil {
+	if err := fn(&Q{Querier: tx, scope: sc, pg: e.PG, src: e.hasSource()}); err != nil {
 		return err
 	}
 	return tx.Commit()

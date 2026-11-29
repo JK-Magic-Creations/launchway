@@ -206,7 +206,7 @@ func fill(t *testing.T, tb twoBases, sc store.Scope, canary, role string) {
 		if err := tb.id.SignIn(sc, name, []string{"launchway:local:" + role, "g-" + canary}, store.Profile{Name: name + " " + canary, Email: canary + "@x.test"}, "sess-"+canary+"-"+name, 10, 1<<40, 0); err != nil {
 			t.Fatal(err)
 		}
-		tok := store.APIToken{ID: "tok-" + canary + "-" + name, Name: "ci", User: name, CreatedAt: 1, ExpiresAt: 1 << 40}
+		tok := store.APIToken{ID: "tok-" + canary + "-" + name, Name: "ci", User: name, CreatedAt: 1, ExpiresAt: 1 << 40, Source: store.SourceLocal}
 		if err := tb.id.CreateToken(sc, tok, "th-"+canary+"-"+name); err != nil {
 			t.Fatal(err)
 		}
@@ -502,7 +502,7 @@ func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
 	exec(`INSERT INTO local_accounts(username, role, password_hash, created_at, disabled) VALUES('ops','operator','h2',2,1)`)
 	exec(`INSERT INTO local_recovery_codes(username, code_hash) VALUES('root','rc1')`)
 	exec(`INSERT INTO local_links(token_hash, username, kind, created_at, expires_at) VALUES('lh','ops','invite',1,99999999999999)`)
-	exec(`INSERT INTO users(username, group_list, last_login, display_name, email) VALUES('root','[]',5,'Root','r@x.test')`)
+	exec(`INSERT INTO users(username, group_list, last_login, display_name, email) VALUES('root','["launchway:local:admin"]',5,'Root','r@x.test')`)
 	exec(`INSERT INTO users(username, group_list, last_login, display_name, email) VALUES('oidc-ann','["eng"]',6,'Ann','a@x.test')`)
 	exec(`INSERT INTO sessions(id_hash, username, created_at, last_seen, expires_at) VALUES('sh','root',1,1,99999999999999)`)
 	exec(`INSERT INTO api_tokens(id, hash, username, name, created_at, expires_at) VALUES('tk1','th','root','ci',1,99999999999999)`)
@@ -534,7 +534,7 @@ func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
 		if s, err := e.SessionByHash("sh"); err != nil || s.User != "root" || s.Profile.Name != "Root" {
 			t.Errorf("%s: session: %+v %v", when, s, err)
 		}
-		if tk, groups, err := e.LookupToken("th"); err != nil || tk.User != "root" || len(groups) != 0 {
+		if tk, groups, err := e.LookupToken("th"); err != nil || tk.User != "root" || len(groups) != 1 || groups[0] != "launchway:local:admin" { // the sorted source of a built-in account's token is its own
 			t.Errorf("%s: token: %+v %v %v", when, tk, groups, err)
 		}
 		if tk, _, err := e.LookupToken("th2"); err != nil || tk.Role != "viewer" || len(tk.Projects) != 1 || tk.Projects[0] != "shop" {

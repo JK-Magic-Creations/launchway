@@ -214,3 +214,31 @@ func TestReview2OwnCredentialsAreOfOwnSource(t *testing.T) {
 		}
 	}
 }
+
+// The provider's callback refuses a person whose name is a built-in account's, says so in words that name the remedy, and
+// audits the refusal.
+func TestReview2ProviderCallbackRefusesABuiltInName(t *testing.T) {
+	e := setupAuth(t, envOpts{})
+	if err := e.eng.Identity().CreateLocalAccount(e.eng.LiveScope(), &store.LocalAccount{Username: "ada", Role: "admin", PasswordHash: "x", CreatedAt: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.idp.SignInAs("ada", testPeople["ada"]...)
+	b := newBrowser(t)
+	r := b.login(e.srv.URL, "/")
+	if r.status != http.StatusFound || !strings.Contains(r.location(), "error=name_taken") {
+		t.Fatalf("the callback for a built-in account's name: %d %s", r.status, r.location())
+	}
+	if r := b.get(e.srv.URL + "/api/v1/me"); r.status != http.StatusUnauthorized {
+		t.Errorf("a session was made: %d", r.status)
+	}
+	es, _ := e.eng.AuditLog(engine.AuditFilter{User: "ada"})
+	found := false
+	for _, x := range es {
+		if x.Outcome == "failed" && strings.Contains(x.Detail, "no rename") && strings.Contains(x.Detail, "another username") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the refusal is not in the audit trail with its remedy: %+v", es)
+	}
+}

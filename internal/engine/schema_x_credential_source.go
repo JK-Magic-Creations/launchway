@@ -7,7 +7,7 @@ package engine
 //
 // The migration file sorts after every schema_wall_*.go file because init functions run in file-name order.
 // To renumber (this file was written when the last schema was 88, and is to become 91 when 89 and 90 are merged):
-// change schemaCredentialSource here and its panic text, the lists and literals named in schema_wall_pulls.go
+// change schemaCredentialSource here and its panic text, store.CredentialSourceSchema (internal/store/env.go), the lists and literals named in schema_wall_pulls.go
 // (migrations_order_test.go, upgrade_33_final_test.go, compat_releases_test.go, wall_test.go), the literal of
 // upgrade_credential_source_test.go, and the "previous schema" its test opens.
 
