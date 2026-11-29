@@ -534,7 +534,7 @@ func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
 		if s, err := e.SessionByHash("sh"); err != nil || s.User != "root" || s.Profile.Name != "Root" {
 			t.Errorf("%s: session: %+v %v", when, s, err)
 		}
-		if tk, groups, err := e.LookupToken("th"); err != nil || tk.User != "root" || len(groups) != 0 {
+		if tk, groups, err := e.LookupToken("th"); err != nil || tk.User != "root" || len(groups) != 1 || groups[0] != "launchway:local:admin" { // a built-in account's token acts with its account's current role
 			t.Errorf("%s: token: %+v %v %v", when, tk, groups, err)
 		}
 		if tk, _, err := e.LookupToken("th2"); err != nil || tk.Role != "viewer" || len(tk.Projects) != 1 || tk.Projects[0] != "shop" {
