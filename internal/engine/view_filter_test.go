@@ -18,6 +18,11 @@ func TestViewingIsAppliedInsideTheQuery(t *testing.T) {
 	if e.db.pg {
 		t.Skip("the query counter wraps SQLite")
 	}
+	// The counter below counts every statement the database sees in a window, so the engine's own periodic reads (the reaper's
+	// ticks and its per-minute sweeps) must not be running: they would be counted as the cost of the call under test, and more
+	// of them fit in a window when the machine is slow. The loops are stopped; the call under test is made directly.
+	e.cancelBg()
+	e.bg.Wait()
 	const repos, per = 50, 40
 	wantMine, wantTeam := 0, 0
 	for r := 0; r < repos; r++ {
