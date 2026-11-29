@@ -101,6 +101,9 @@ var Tables = []Table{
 	{Name: "cache_usage", Class: Scoped},
 	{Name: "cache_policy", Class: Scoped},
 
+	// Base: the commit each step is known good at (schema 92).
+	{Name: "path_bases", Class: Scoped},
+
 	// Base, Stage S5: an Organization's ceilings and its weight in the share of the Runners (schema 82).
 	{Name: "base_limits", Class: Scoped},
 
