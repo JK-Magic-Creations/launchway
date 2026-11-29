@@ -307,12 +307,12 @@ func (f *Forge) LedgerLease(sc Scope, repo, holder string, until, now int64) (bo
 	err := f.env.Do(sc, true, func(q *Q) error {
 		// A lease is taken on a repository the ledger knows (its generation, or what is left of its packs and refs while a
 		// removal finishes); a repository id the Organization does not hold gets no row.
-		var known int
-		if err := q.QueryRow(`SELECT (SELECT count(*) FROM repo_generation WHERE base_id = ? AND repo_id = ?) + (SELECT count(*) FROM repo_packs WHERE base_id = ? AND repo_id = ?)
-			+ (SELECT count(*) FROM repo_refs WHERE base_id = ? AND repo_id = ?)`, q.Base(), repo, q.Base(), repo, q.Base(), repo).Scan(&known); err != nil {
+		var hit int
+		if err := q.QueryRow(`SELECT CASE WHEN EXISTS(SELECT 1 FROM repo_generation WHERE base_id = ? AND repo_id = ?) OR EXISTS(SELECT 1 FROM repo_packs WHERE base_id = ? AND repo_id = ?)
+			OR EXISTS(SELECT 1 FROM repo_refs WHERE base_id = ? AND repo_id = ?) THEN 1 ELSE 0 END`, q.Base(), repo, q.Base(), repo, q.Base(), repo).Scan(&hit); err != nil {
 			return err
 		}
-		if known == 0 {
+		if hit == 0 {
 			return ErrNotFound
 		}
 		res, err := q.Exec(`INSERT INTO repo_maintenance(base_id, repo_id, holder, until_at) VALUES(?, ?, ?, ?)

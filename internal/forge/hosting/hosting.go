@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -149,9 +150,7 @@ func New(ctx context.Context, o Options) (*Hosting, error) {
 			if o.BaseURL != "" {
 				c.HTTPS = h.HTTPSBase + "/git/" + path + ".git"
 			}
-			if p := o.Provider.SSHPrefix; p != "" {
-				c.SSH = strings.Replace(p, "git@", h.SSHUser+"@", 1) + path + ".git"
-			}
+			c.SSH = sshCloneAddress(o.Provider.SSHPrefix, h.SSHUser, path)
 			return c, true
 		}
 	}
@@ -346,4 +345,26 @@ func (h *Hosting) sweepPulls(ctx context.Context) {
 			h.Pulls.Sweep(ctx)
 		}
 	}
+}
+
+// sshCloneAddress is a repository's SSH clone address for an Organization, built from the parts of the server's prefix
+// ("git@host:" or "ssh://git@host:2222/") with the Organization's user name in place of the user. A prefix with no user part
+// gives no address: it is not one an Organization's user name can be put in.
+func sshCloneAddress(prefix, user, path string) string {
+	if prefix == "" || user == "" {
+		return ""
+	}
+	if strings.HasPrefix(prefix, "ssh://") {
+		u, err := url.Parse(prefix)
+		if err != nil || u.User == nil || u.User.Username() == "" || u.Host == "" {
+			return ""
+		}
+		u.User = url.User(user)
+		return strings.TrimSuffix(u.String(), "/") + "/" + path + ".git"
+	}
+	at := strings.Index(prefix, "@")
+	if at <= 0 || strings.ContainsAny(prefix[:at], "/:") || at == len(prefix)-1 {
+		return ""
+	}
+	return user + prefix[at:] + path + ".git"
 }

@@ -78,7 +78,7 @@ func (s *Store) Purge(ctx context.Context, repo string) (PurgeResult, error) {
 	// again, and one that follows this server's own maintenance of the repository does not wait for it to lapse
 	// (the removal flags the repository first, and maintenance refuses a flagged one).
 	ok, err := s.l.Lease(ctx, repo, s.o.Server, 10*time.Minute)
-	if errors.Is(err, istore.ErrNotFound) {
+	if errors.Is(err, istore.ErrNotFound) && s.l.sc(ctx).Valid() { // not for a context that names no Organization
 		ok, err = true, nil // the ledger knows nothing of it in this Organization (already removed): only this server's cache is left
 	}
 	if err != nil {
