@@ -82,7 +82,7 @@ var contractIdentityTables = []rebuild{
 		"totp_secret TEXT NOT NULL DEFAULT ''",
 		"totp_confirmed INTEGER NOT NULL DEFAULT 0",
 		"totp_last_step {{BIG}} NOT NULL DEFAULT 0",
-		"failed_count INTEGER NOT NULL DEFAULT 0",
+		"failed_count {{BIG}} NOT NULL DEFAULT 0",
 		"locked_until {{BIG}} NOT NULL DEFAULT 0",
 		"disabled INTEGER NOT NULL DEFAULT 0",
 		"break_glass INTEGER NOT NULL DEFAULT 0",

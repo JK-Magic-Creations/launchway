@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -61,4 +62,49 @@ func HoldRebuildAfterCopy(t *testing.T, reached chan<- struct{}, release <-chan 
 		}
 	}
 	t.Cleanup(func() { rebuildHook = nil })
+}
+
+// ContractionGroup is one contraction: its meta key, the tables it rebuilds and the function that runs it.
+type ContractionGroup struct {
+	Name   string
+	Tables []string
+	Run    func(*Env) error
+}
+
+// ContractionGroups are all of them, for the test that the contracted schema is the migrated one.
+func ContractionGroups() []ContractionGroup {
+	names := func(ts []rebuild) []string {
+		var out []string
+		for _, t := range ts {
+			out = append(out, t.name)
+		}
+		return out
+	}
+	ctx := context.Background()
+	return []ContractionGroup{
+		{"identity", names(contractIdentityTables), func(e *Env) error { return e.ContractKeys(ctx, 1) }},
+		{"settings", names(contractSettingsTables), func(e *Env) error { return e.ContractSettingsKeys(ctx, 1) }},
+		{"git", names(contractGitTables), func(e *Env) error { return e.ContractGitKeys(ctx, 1) }},
+		{"git rules", names(contractGitRulesTables), func(e *Env) error { return e.ContractGitRulesKeys(ctx, 1) }},
+		{"pulls", names(contractPullsTables), func(e *Env) error { return e.ContractPullsKeys(ctx, 1) }},
+		{"rest of git", names(contractGitRestTables), func(e *Env) error { return e.ContractGitRestKeys(ctx, 1) }},
+		{"runners and caches", names(contractRunnersCachesTables), func(e *Env) error { return e.ContractRunnersCachesKeys(ctx, 1) }},
+		{"work", names(contractWorkTables), func(e *Env) error { return e.ContractWorkKeys(ctx, 1) }},
+	}
+}
+
+// DropConstraintsOf removes the constraints from a table's description, to show that the schema test notices.
+func DropConstraintsOf(t *testing.T, table string) {
+	t.Helper()
+	for _, g := range [][]rebuild{contractIdentityTables, contractSettingsTables, contractGitTables, contractGitRulesTables, contractPullsTables, contractGitRestTables, contractRunnersCachesTables, contractWorkTables} {
+		for i := range g {
+			if g[i].name == table {
+				old := g[i].constraints
+				g[i].constraints = nil
+				t.Cleanup(func() { g[i].constraints = old })
+				return
+			}
+		}
+	}
+	t.Fatalf("no description of %s", table)
 }
