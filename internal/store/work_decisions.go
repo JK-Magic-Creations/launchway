@@ -89,7 +89,7 @@ type DecisionListed struct {
 func (w *WorkTx) DecisionsList(vis string, visArgs []any, repo, status string, limit int) ([]DecisionListed, error) {
 	var out []DecisionListed
 	err := w.run(false, func(q *Q) error {
-		where, args := []string{`i.type = 'decision'`, vis}, append([]any{q.Base()}, visArgs...)
+		where, args := []string{`i.type = 'decision'`, `(` + vis + `)`}, append([]any{q.Base()}, visArgs...)
 		if repo != "" {
 			where, args = append(where, WorkInRepositorySQL), append(args, repo, repo)
 		}
@@ -98,7 +98,7 @@ func (w *WorkTx) DecisionsList(vis string, visArgs []any, repo, status string, l
 		}
 		return rowsScan(q, `SELECT i.id, i.scope_kind, i.scope_id, i.number, i.title, i.state, `+DecisionStatusSQL+`,
 			COALESCE(d.answer,''), COALESCE(d.decided_by,''), COALESCE(d.decided_at,0), COALESCE(d.superseded_by,''), COALESCE(d.superseded_at,0)
-			FROM work_items i LEFT JOIN work_decisions d ON d.base_id = i.base_id AND d.item_id = i.id WHERE i.base_id = ? AND `+strings.Join(where, " AND ")+
+			FROM work_items i LEFT JOIN work_decisions d ON d.base_id = i.base_id AND d.item_id = i.id WHERE i.base_id = ? AND (`+strings.Join(where, " AND ")+`)`+
 			` ORDER BY i.number, i.id LIMIT ?`, append(args, limit), func(r Row) error {
 			var d DecisionListed
 			if err := r.Scan(&d.Item, &d.ScopeKind, &d.ScopeID, &d.Number, &d.Title, &d.ItemState, &d.Status, &d.Answer, &d.DecidedBy, &d.DecidedAt, &d.SupersededBy, &d.SupersededAt); err != nil {

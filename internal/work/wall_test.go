@@ -669,3 +669,27 @@ func TestReadsAcrossItemsAreOneOrganizationsOwn(t *testing.T) {
 		}
 	})
 }
+
+// A condition a caller appends to a store read is one term: a top-level OR in it must not reach past the Organization.
+func TestACallersConditionWithAnOrDoesNotReachAnotherOrganization(t *testing.T) {
+	w := openWall(t)
+	w.seed(w.a)
+	w.seed(w.b)
+	b := w.env.WorkOf(w.b)
+	or := "i.title = 'Fix login' OR i.title = 'Fix logout'"
+	if n, err := b.ItemCount(or, nil); err != nil || n != 2 {
+		t.Errorf("ItemCount with an OR counts %d, want B's 2: %v", n, err)
+	}
+	listed := 0
+	if err := b.ItemList(or, nil, "i.id", 50, 0, func(store.Row) error { listed++; return nil }); err != nil || listed != 2 {
+		t.Errorf("ItemList with an OR returns %d rows, want B's 2: %v", listed, err)
+	}
+	rows, err := b.TimeEntries(store.TimeFilter{Visible: "1 = 0 OR 1 = 1"}, 100)
+	if err != nil || len(rows) != 1 {
+		t.Errorf("TimeEntries with an OR returns %d rows, want B's 1: %v", len(rows), err)
+	}
+	dec, err := b.DecisionsList("1 = 0 OR 1 = 1", nil, "", "", 100)
+	if err != nil || len(dec) != 1 {
+		t.Errorf("DecisionsList with an OR returns %d rows, want B's 1: %v", len(dec), err)
+	}
+}

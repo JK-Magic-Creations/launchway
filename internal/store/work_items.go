@@ -178,7 +178,7 @@ func (w *WorkTx) ItemsBySourcePrefix(kind, scopeID, pattern string, limit int, s
 func (w *WorkTx) ItemCount(cond string, args []any) (int, error) {
 	var n int
 	err := w.run(false, func(q *Q) error {
-		return q.QueryRow(`SELECT COUNT(*) FROM work_items i WHERE i.base_id = ? AND `+cond, append([]any{q.Base()}, args...)...).Scan(&n)
+		return q.QueryRow(`SELECT COUNT(*) FROM work_items i WHERE i.base_id = ? AND (`+cond+`)`, append([]any{q.Base()}, args...)...).Scan(&n)
 	})
 	return n, err
 }
@@ -187,7 +187,7 @@ func (w *WorkTx) ItemCount(cond string, args []any) (int, error) {
 // built, one page. cond and order are the caller's own text, never a request's.
 func (w *WorkTx) ItemList(cond string, args []any, order string, limit, offset int, scan func(Row) error) error {
 	return w.run(false, func(q *Q) error {
-		return rowsScan(q, `SELECT `+workItemColsI+` FROM work_items i WHERE i.base_id = ? AND `+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`,
+		return rowsScan(q, `SELECT `+workItemColsI+` FROM work_items i WHERE i.base_id = ? AND (`+cond+`) ORDER BY `+order+` LIMIT ? OFFSET ?`,
 			append(append([]any{q.Base()}, args...), limit, offset), scan)
 	})
 }

@@ -163,7 +163,7 @@ type TimeAcross struct {
 func (w *WorkTx) TimeEntries(f TimeFilter, limit int) ([]TimeAcross, error) {
 	var out []TimeAcross
 	err := w.run(false, func(q *Q) error {
-		where, args := []string{f.Visible, `NOT (t.kind = 'timer' AND t.ended_at = 0)`}, append([]any{q.Base()}, f.VisibleArgs...)
+		where, args := []string{`(` + f.Visible + `)`, `NOT (t.kind = 'timer' AND t.ended_at = 0)`}, append([]any{q.Base()}, f.VisibleArgs...)
 		if f.Who != "" {
 			where, args = append(where, `t.who = ?`), append(args, f.Who)
 		}
@@ -174,7 +174,7 @@ func (w *WorkTx) TimeEntries(f TimeFilter, limit int) ([]TimeAcross, error) {
 			where, args = append(where, `t.day <= ?`), append(args, f.ToDay)
 		}
 		return rowsScan(q, `SELECT t.id, t.item_id, t.who, t.kind, t.day, t.started_at, t.ended_at, t.minutes, t.note, t.created_at, t.updated_at, i.scope_kind, i.scope_id, i.number, i.title
-			FROM work_time_entries t JOIN work_items i ON i.base_id = t.base_id AND i.id = t.item_id WHERE t.base_id = ? AND `+strings.Join(where, " AND ")+
+			FROM work_time_entries t JOIN work_items i ON i.base_id = t.base_id AND i.id = t.item_id WHERE t.base_id = ? AND (`+strings.Join(where, " AND ")+`)`+
 			` ORDER BY t.day DESC, t.created_at DESC, t.id LIMIT ?`, append(args, limit), func(r Row) error {
 			var a TimeAcross
 			t := &a.TimeRow
