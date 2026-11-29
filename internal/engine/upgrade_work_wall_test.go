@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"database/sql"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -110,5 +112,116 @@ func TestUpgradeToTheWorkWallKeepsEveryRowAndTheOlderBuildStillWorks(t *testing.
 	}
 	if _, err := multi.db.Exec(`INSERT INTO work_items(id, scope_kind, scope_id, number, title, created_at, updated_at) VALUES('wi_x','project','acme/shop',9,'no base',1,1)`); err == nil || !strings.Contains(strings.ToLower(err.Error()), "base_id") {
 		t.Errorf("a statement that forgets base_id was accepted after the contraction: %v", err)
+	}
+}
+
+// The contraction as the documented production role runs it: a table owner that is no superuser and has no BYPASSRLS, so that
+// forced row-level security binds it. With row-level security already forced and no Organization named, a plain copy sees no
+// rows; the contraction must lift the force first, keep every row and leave the policy and the force back in place.
+func TestWorkContractionAsANonSuperuserOwnerLosesNoRowEvenWithRowSecurityAlreadyOn(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
+	}
+	for _, rlsFirst := range []bool{false, true} {
+		name := "contraction then row-level security"
+		if rlsFirst {
+			name = "row-level security already on, then contraction"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			clk, addr := newClock(), testdb.New(t)
+			cur := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+			for _, q := range []string{
+				`INSERT INTO work_scopes(scope_kind, scope_id, prefix, next_number, settings, created_at) VALUES('project','acme/shop','SHOP',3,'{}',1)`,
+				`INSERT INTO work_items(id, scope_kind, scope_id, number, title, created_at, updated_at) VALUES('wi_1','project','acme/shop',1,'one',1,1)`,
+				`INSERT INTO work_items(id, scope_kind, scope_id, number, title, created_at, updated_at) VALUES('wi_2','project','acme/shop',2,'two',1,1)`,
+				`INSERT INTO work_labels(item_id, label) VALUES('wi_1','ui')`,
+				`INSERT INTO work_comments(id, item_id, author, body, created_at) VALUES('wcm_1','wi_1','ada','hello',1)`,
+			} {
+				if _, err := cur.db.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cur.Close()
+
+			u, err := url.Parse(addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schema := u.Query().Get("search_path")
+			admin, err := sql.Open("pgx", addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer admin.Close()
+			var rnd string
+			if err := admin.QueryRow(`SELECT substr(md5(random()::text), 1, 8)`).Scan(&rnd); err != nil {
+				t.Fatal(err)
+			}
+			role := "lw_own_" + rnd
+			if _, err := admin.Exec(`CREATE ROLE ` + role + ` LOGIN PASSWORD 'wall' NOSUPERUSER NOBYPASSRLS`); err != nil {
+				t.Skipf("the test database role cannot create roles (%v)", err)
+			}
+			t.Cleanup(func() {
+				_, _ = admin.Exec(`DROP OWNED BY ` + role)
+				_, _ = admin.Exec(`DROP ROLE IF EXISTS ` + role)
+			})
+			for _, q := range []string{
+				`GRANT USAGE, CREATE ON SCHEMA ` + schema + ` TO ` + role,
+				`DO $$ DECLARE r record; BEGIN
+				   FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = '` + schema + `' LOOP
+				     EXECUTE format('ALTER TABLE %I.%I OWNER TO ` + role + `', '` + schema + `', r.tablename);
+				   END LOOP;
+				   FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = '` + schema + `' LOOP
+				     EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO ` + role + `', '` + schema + `', r.sequencename);
+				   END LOOP;
+				 END $$`,
+			} {
+				if _, err := admin.Exec(q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			u.User = url.UserPassword(role, "wall")
+			asOwner := u.String()
+			var super, bypass bool
+			if err := admin.QueryRow(`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1`, role).Scan(&super, &bypass); err != nil || super || bypass {
+				t.Fatalf("the owner role must be neither superuser nor BYPASSRLS: %v %v %v", super, bypass, err)
+			}
+
+			if rlsFirst {
+				e, err := Open(Options{Database: asOwner, LeaseTTL: ttl, Now: clk.Now})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := e.StoreEnv().EnsureRLS(ctx); err != nil {
+					t.Fatal(err)
+				}
+				e.Close()
+			}
+			multi, err := Open(Options{Database: asOwner, LeaseTTL: ttl, Now: clk.Now, MultiBase: true})
+			if err != nil {
+				t.Fatalf("the contraction as a non-superuser owner: %v", err)
+			}
+			defer multi.Close()
+			if ok, err := multi.StoreEnv().WorkKeysAreComposite(); err != nil || !ok {
+				t.Fatalf("the contraction did not run: %v %v", ok, err)
+			}
+			// Counted as the superuser, who sees every row whatever the policy says.
+			for table, want := range map[string]int{"work_scopes": 1, "work_items": 2, "work_labels": 1, "work_comments": 1} {
+				var n int
+				if err := admin.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil || n != want {
+					t.Errorf("%s: %d rows after the contraction, want %d (%v)", table, n, want, err)
+				}
+			}
+			state, err := multi.StoreEnv().RLSState(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range workWallTables {
+				if !state[table] {
+					t.Errorf("row-level security (forced, with the policy) is not back on %s", table)
+				}
+			}
+		})
 	}
 }

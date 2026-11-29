@@ -51,10 +51,8 @@ func (e *Env) contractTables(metaKey string, lock int, tables []rebuild, minSche
 			if err := t.checkColumns(q, e.PG); err != nil {
 				return err
 			}
-			for _, stmt := range t.statements() {
-				if _, err := q.Exec(Render(e.PG, stmt)); err != nil {
-					return fmt.Errorf("making the keys of %s begin with base_id: %w\n%s", t.name, err, stmt)
-				}
+			if err := t.rebuild(q, e.PG); err != nil {
+				return err
 			}
 		}
 		if err := regrant(q, grants); err != nil {
@@ -149,17 +147,72 @@ func (t rebuild) columnNames() string {
 	return strings.Join(out, ", ")
 }
 
-// statements copy the table aside, drop it, make it again with base_id first in its keys and no default, copy the rows
-// back and drop the copy.
-func (t rebuild) statements() []string {
-	out := []string{
-		`CREATE TABLE ` + t.name + `_old AS SELECT * FROM ` + t.name,
+// rebuild copies the table aside, drops it, makes it again with base_id first in its keys and no default, copies the rows
+// back and drops the copy. Nothing is dropped unless the copy holds as many rows as the table. On PostgreSQL forced
+// row-level security is lifted from the table first: with it on and no Organization named, the owner would see no rows,
+// copy none and then drop them all. (The policy and the force come back with EnsureRLS, which runs after the contraction.)
+// Everything runs in the caller's transaction, so a failure leaves every table as it was.
+func (t rebuild) rebuild(q Querier, pg bool) error {
+	run := func(stmt string) error {
+		if _, err := q.Exec(Render(pg, stmt)); err != nil {
+			return fmt.Errorf("making the keys of %s begin with base_id: %w\n%s", t.name, err, stmt)
+		}
+		return nil
+	}
+	count := func(table string) (n int64, err error) {
+		err = q.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
+		return n, err
+	}
+	if pg {
+		if err := run(`ALTER TABLE ` + t.name + ` NO FORCE ROW LEVEL SECURITY`); err != nil {
+			return err
+		}
+		var forced bool
+		if err := q.QueryRow(`SELECT relforcerowsecurity FROM pg_class WHERE oid = '` + t.name + `'::regclass`).Scan(&forced); err != nil {
+			return err
+		}
+		if forced {
+			return fmt.Errorf("making the keys of %s begin with base_id: forced row-level security could not be lifted; nothing was changed", t.name)
+		}
+	}
+	if err := run(`CREATE TABLE ` + t.name + `_old AS SELECT * FROM ` + t.name); err != nil {
+		return err
+	}
+	src, err := count(t.name)
+	if err != nil {
+		return err
+	}
+	if cp, err := count(t.name + "_old"); err != nil {
+		return err
+	} else if cp != src {
+		return fmt.Errorf("making the keys of %s begin with base_id: the copy holds %d rows and the table %d; nothing was changed", t.name, cp, src)
+	}
+	for _, stmt := range []string{
 		`DROP TABLE ` + t.name,
 		`CREATE TABLE ` + t.name + " (\n  base_id TEXT NOT NULL,\n  " + strings.Join(t.columns, ",\n  ") + ",\n  PRIMARY KEY (base_id, " + t.key + ")\n)",
 		`INSERT INTO ` + t.name + `(base_id, ` + t.columnNames() + `) SELECT base_id, ` + t.columnNames() + ` FROM ` + t.name + `_old`,
-		`DROP TABLE ` + t.name + `_old`,
+	} {
+		if err := run(stmt); err != nil {
+			return err
+		}
 	}
-	return append(out, t.indexes...)
+	if n, err := count(t.name); err != nil {
+		return err
+	} else if n != src {
+		return fmt.Errorf("making the keys of %s begin with base_id: %d rows were kept of %d; nothing was changed", t.name, n, src)
+	}
+	if err := run(`DROP TABLE ` + t.name + `_old`); err != nil {
+		return err
+	}
+	for _, stmt := range t.indexes {
+		if err := run(stmt); err != nil {
+			return err
+		}
+	}
+	if pg {
+		return run(`ANALYZE ` + t.name)
+	}
+	return nil
 }
 
 // contractGitTables are the tables ContractGitKeys rebuilds.

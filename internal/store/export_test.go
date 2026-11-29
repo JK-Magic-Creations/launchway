@@ -1,6 +1,10 @@
 package store
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 // LowerPathBaseCeilings lets a test of the path bases reach the ceilings without seeding thousands of rows.
 func LowerPathBaseCeilings(t *testing.T, read, sweep int) {
@@ -8,4 +12,30 @@ func LowerPathBaseCeilings(t *testing.T, read, sweep int) {
 	r, s := pathBasesReadCeiling, pathBasesSweepCeiling
 	pathBasesReadCeiling, pathBasesSweepCeiling = read, sweep
 	t.Cleanup(func() { pathBasesReadCeiling, pathBasesSweepCeiling = r, s })
+}
+
+type shortCopy struct{ Querier }
+
+type fixedRow int64
+
+func (r fixedRow) Scan(dest ...any) error { *(dest[0].(*int64)) = int64(r); return nil }
+
+// QueryRow reports one row too few for the copy of a table, as a copy that lost a row would.
+func (s shortCopy) QueryRow(q string, a ...any) Row {
+	if strings.HasPrefix(q, "SELECT COUNT(*) FROM ") && strings.HasSuffix(q, "_old") {
+		var n int64
+		_ = s.Querier.QueryRow(q, a...).Scan(&n)
+		return fixedRow(n - 1)
+	}
+	return s.Querier.QueryRow(q, a...)
+}
+
+// RebuildWithShortCopy rebuilds one work table the way the contraction does, with a copy that reports a row too few.
+func RebuildWithShortCopy(env *Env, table string) error {
+	for _, t := range contractWorkTables {
+		if t.name == table {
+			return env.doGlobal(true, func(q Querier) error { return t.rebuild(shortCopy{q}, env.PG) })
+		}
+	}
+	return errors.New("no such table " + table)
 }
