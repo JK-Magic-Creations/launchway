@@ -101,7 +101,7 @@ Runner has the one its identity was found in, and the shared and the pools' toke
 `Lease` refuses a Runner with none.
 
 On PostgreSQL the binding (`app.base_id`, for the transaction only) travels with the transaction's first statement, so
-`BEGIN`, the setting and the statement are one exchange with the database (`internal/pgpipe`, a driver that wraps the
+`BEGIN`, the setting and the statement are one exchange with the database (`internal/store/pgpipe`, a driver that wraps the
 PostgreSQL one); a read that is one statement is one complete transaction in one exchange (`store.BoundConn.Bound`). A
 connection that was not opened through `pgpipe` cannot carry a binding and the call is refused (`store.ErrNotBound`), never
 run without its Organization.

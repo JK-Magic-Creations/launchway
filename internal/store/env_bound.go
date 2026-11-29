@@ -6,16 +6,16 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/jk-magic-creations/launchway/internal/pgpipe"
+	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 )
 
 // ErrNotBound says a PostgreSQL connection cannot carry an Organization to the database with the statement. A call on such a
 // connection is refused, never run without its scope: with row-level security on it would see no rows, and with it off, all.
-var ErrNotBound = errors.New("this PostgreSQL connection cannot bind a transaction to an Organization (it was not opened with internal/pgpipe)")
+var ErrNotBound = errors.New("this PostgreSQL connection cannot bind a transaction to an Organization (it was not opened with internal/store/pgpipe)")
 
 // Binding is what makes a PostgreSQL transaction act for one Organization: the statement that sets app.base_id for that
 // transaction only (and, for a call with a bound, the statement and lock timeouts), and the Organization it is for. It always
-// travels WITH the transaction's first statement (internal/pgpipe), never as a call of its own and never for the session.
+// travels WITH the transaction's first statement (internal/store/pgpipe), never as a call of its own and never for the session.
 type Binding struct {
 	Scope Scope
 	Query string // the statement, with ? placeholders
@@ -54,7 +54,7 @@ type BoundConn interface {
 // ErrReadWrites says a statement that writes was given to a bound read.
 var ErrReadWrites = errors.New("a read-only call tried to write")
 
-// pipeQuerier is the one-statement transactions of a pool opened with internal/pgpipe.
+// pipeQuerier is the one-statement transactions of a pool opened with internal/store/pgpipe.
 type pipeQuerier struct {
 	db  *sql.DB
 	ctx context.Context
@@ -107,3 +107,11 @@ func (refusing) QueryRow(string, ...any) Row             { return errRow{ErrNotB
 type errRow struct{ err error }
 
 func (r errRow) Scan(...any) error { return r.err }
+
+// The database/sql types a Querier speaks, named here so a caller that implements or wraps one need not import database/sql
+// (only the store does, docs/development/the-wall.md).
+type (
+	SQLRows   = sql.Rows
+	SQLRow    = sql.Row
+	SQLResult = sql.Result
+)

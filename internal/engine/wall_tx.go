@@ -2,18 +2,17 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
-	"github.com/jk-magic-creations/launchway/internal/pgpipe"
 	"github.com/jk-magic-creations/launchway/internal/store"
+	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 )
 
 // Every transaction of the engine is begun for one Organization and stays bound to it (docs/development/the-wall.md,
 // "One binding per transaction"). The Organization is a parameter of begin, so a transaction that acts for none cannot be
 // made by accident; the few that act on tables no Organization owns say so by name (beginGlobal) and are listed in
 // internal/archtest. On PostgreSQL the binding (app.base_id, for the transaction only) is sent with the transaction's first
-// statement, in the same network exchange (internal/pgpipe), and a second Organization on the same transaction is
+// statement, in the same network exchange (internal/store/pgpipe), and a second Organization on the same transaction is
 // store.ErrScopeConflict.
 
 // beginFor begins a transaction bound to sc.
@@ -97,7 +96,7 @@ func (r boundReader) with() context.Context {
 	return pgpipe.WithSetup(r.ctx, pgpipe.Setup{Query: rebind(true, r.b.Query), Args: r.b.Args})
 }
 
-func (r boundReader) Query(q string, a ...any) (*sql.Rows, error) {
+func (r boundReader) Query(q string, a ...any) (*store.SQLRows, error) {
 	q = rebind(true, q)
 	defer timeStatement(q, time.Now())
 	rt := r.d.retrier(0, true)
@@ -117,15 +116,18 @@ func (r boundReader) Query(q string, a ...any) (*sql.Rows, error) {
 
 func (r boundReader) QueryRow(q string, a ...any) *rowx {
 	q = rebind(true, q)
-	run := func() *sql.Row { defer timeStatement(q, time.Now()); return r.d.DB.QueryRowContext(r.with(), q, a...) }
+	run := func() *store.SQLRow {
+		defer timeStatement(q, time.Now())
+		return r.d.DB.QueryRowContext(r.with(), q, a...)
+	}
 	return &rowx{row: run(), run: run, d: r.d}
 }
 
 // boundQuerier is boundReader as the store's Querier: a read never writes.
 type boundQuerier struct{ boundReader }
 
-func (boundQuerier) Exec(string, ...any) (sql.Result, error) { return nil, store.ErrReadWrites }
-func (q boundQuerier) QueryRow(s string, a ...any) store.Row { return q.boundReader.QueryRow(s, a...) }
+func (boundQuerier) Exec(string, ...any) (store.SQLResult, error) { return nil, store.ErrReadWrites }
+func (q boundQuerier) QueryRow(s string, a ...any) store.Row      { return q.boundReader.QueryRow(s, a...) }
 
 // readerFor is the reader for the reads of a call that joins the roster to the Flight engine's tables, for sc.
 func (e *Engine) readerFor(sc store.Scope) rosterReader {

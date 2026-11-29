@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway/internal/pgpipe"
+	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 

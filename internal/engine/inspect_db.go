@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"github.com/jk-magic-creations/launchway/internal/pgpipe"
+	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 	"io"
 	"log/slog"
 	"net/url"

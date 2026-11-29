@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/jk-magic-creations/launchway/internal/pgpipe"
+	"github.com/jk-magic-creations/launchway/internal/store/pgpipe"
 	"log/slog"
 	"net/url"
 	"strconv"
