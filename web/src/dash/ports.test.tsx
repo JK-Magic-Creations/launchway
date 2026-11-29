@@ -138,29 +138,29 @@ describe("Clearances waiting", () => {
   const holdItem = async () => { await userEvent.click(screen.getByRole("button", { name: "More for shop-web #118" })); return screen.getByRole("menuitem", { name: /^Hold/ }); };
 
   it("turns Clear off but leaves Hold on for a person who already gave their approval", async () => {
-    give({ approvals_needed: 2, approvals: [{ actor: "sam", at: 1 }] });
+    give({ approvals_needed: 2, approvals: [{ actor: "sam", at: 1 }], may_approve: false, approve_why: "sam has already approved gate; another person must approve it", may_reject: true });
     draw(clearances, ctxFor({ viewer: me({ user: "sam", admin: false, roles: { "shop-web": "operator" } }) }), "m");
     const clear = await clearBtn();
     expect(clear).toBeDisabled();
-    expect(clear).toHaveAccessibleDescription(/already gave your approval/);
+    expect(clear).toHaveAccessibleDescription(/already approved/);
     expect(await holdItem()).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("turns both off once it expired", async () => {
-    give({ deadline: 5 });
+    give({ deadline: 5, may_approve: false, may_reject: false, approve_why: "gate is no longer waiting: nobody decided in time", reject_why: "gate is no longer waiting: nobody decided in time" });
     draw(clearances, ctxFor({ viewer: operator() }), "m");
     const clear = await clearBtn();
     expect(clear).toBeDisabled();
-    expect(clear).toHaveAccessibleDescription(/expired/);
-    expect((await holdItem()).textContent).toMatch(/expired/);
+    expect(clear).toHaveAccessibleDescription(/no longer waiting/);
+    expect((await holdItem()).textContent).toMatch(/no longer waiting/);
   });
 
-  it("turns both off for a person who is not among the named approvers", async () => {
-    give({ approvers: { users: ["cy"], count: 1 } });
+  it("turns both off for a person who is not among the named approvers, with the server's reason", async () => {
+    give({ approvers: { users: ["cy"], count: 1 }, may_approve: false, may_reject: false, approve_why: "only user cy may decide gate", reject_why: "only user cy may decide gate" });
     draw(clearances, ctxFor({ viewer: operator() }), "m");
     const clear = await clearBtn();
     expect(clear).toBeDisabled();
-    expect(clear).toHaveAccessibleDescription(/not among the people named/);
+    expect(clear).toHaveAccessibleDescription(/only user cy/);
   });
 
   it("sends one call for a double tap, and shows a refusal on the row as well as in the message", async () => {
