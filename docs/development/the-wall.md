@@ -178,7 +178,7 @@ token of the server. The server's outbound proxy settings (the egress policy) ar
 webhook traffic; an Organization cannot set its own. The repository cache directory and its lock are keyed by the repository
 ID only, which is safe while IDs are random and globally unique; they should move under the Organization's ID (follow-up).
 
-Upgrade note: migration 89 runs as one transaction. It adds a column and builds indexes on the repository ledger tables
+Upgrade note: migration 89 is one transaction. It adds a column and builds indexes on the repository ledger tables
 (`repo_refs`, `repo_packs`, `repo_generation`, `repo_maintenance`) and on the mirror and import tables, and on PostgreSQL the
 exclusive locks it takes on them are held until the last index is built. Fetches wait behind them as well as pushes. On a large
 installation, plan a short maintenance window for the upgrade.
