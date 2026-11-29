@@ -143,7 +143,7 @@ func ValidTarget(target string) bool {
 	if target == "heads" || target == "head" {
 		return true
 	}
-	return validID(target)
+	return validID(target) && target[0] != '-' && target[0] != '.'
 }
 
 // DefaultBackoff doubles from 5 seconds up to 2 minutes, with up to a quarter

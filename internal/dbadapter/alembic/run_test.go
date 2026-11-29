@@ -626,7 +626,7 @@ func TestFinalErrorLineIgnoresSQLAlchemyTrailers(t *testing.T) {
 }
 
 func TestTargetIsValidatedBeforeAnythingRuns(t *testing.T) {
-	for _, target := range []string{"--sql", "-x", "+1", "heads@head", "2b3c", "base", "a b", "3c4d5e6f7081; rm", "head:heads"} {
+	for _, target := range []string{"--sql", "-x", "+1", "heads@head", "a b", "3c4d5e6f7081; rm", "head:heads", ".", "x/y"} {
 		f := newFake(t, "linear")
 		res := f.r.Apply(context.Background(), ApplyOptions{Target: target, Transactional: true})
 		if res.OK || res.Error == nil || res.ExitCode() != dbadapter.ExitRefused {
@@ -636,11 +636,13 @@ func TestTargetIsValidatedBeforeAnythingRuns(t *testing.T) {
 			t.Errorf("target %q: alembic was run: %q", target, got)
 		}
 	}
-	// a well-formed id the files do not have: refused after the history is read, still before any upgrade
-	f := newFake(t, "linear")
-	res := f.r.Apply(context.Background(), ApplyOptions{Target: "abcdef012345", Transactional: true})
-	if res.OK || res.Error.Kind != dbadapter.ErrUnknownRevision || f.called("upgrade") != 0 {
-		t.Errorf("%+v %q", res, f.calls())
+	// well-formed but not a full id of these files (a prefix, "base", a made-up id): refused after the history is read, before any upgrade
+	for _, target := range []string{"abcdef012345", "2b3c", "base"} {
+		f := newFake(t, "linear")
+		res := f.r.Apply(context.Background(), ApplyOptions{Target: target, Transactional: true})
+		if res.OK || res.Error.Kind != dbadapter.ErrUnknownRevision || f.called("upgrade") != 0 {
+			t.Errorf("%q: %+v %q", target, res, f.calls())
+		}
 	}
 }
 
