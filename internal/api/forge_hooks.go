@@ -246,7 +246,7 @@ func (s *Server) testHook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	repo := webhooks.Repo{Owner: sc.owner}
+	repo := webhooks.Repo{Owner: webhooks.OwnerOf(sc.owner)}
 	if !sc.isOwn {
 		repo = s.hookRepo(sc.repo)
 	}

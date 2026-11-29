@@ -892,7 +892,8 @@
                 "required": ["projects", "names"],
                 "properties": {
                   "projects": { "type": "array", "items": { "type": "string" } },
-                  "names": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" } }
+                  "names": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" } },
+                  "environments": { "type": "array", "items": { "type": "string", "minLength": 1 } }
                 }
               }
             },

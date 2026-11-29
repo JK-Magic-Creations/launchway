@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -389,7 +390,7 @@ func (r *Repo) refresh(ctx context.Context) (string, error) {
 		return "", err
 	}
 	tip, err := do()
-	if err != nil && reused && ctx.Err() == nil {
+	if err != nil && reused && ctx.Err() == nil && !errors.Is(err, ErrTransport) {
 		r.logf("Could not use the existing clone (%v); cloning again", err)
 		if err := r.recreate(ctx); err != nil {
 			return "", err
@@ -407,7 +408,7 @@ func (r *Repo) fetch(ctx context.Context) error {
 		return err
 	}
 	err = r.fetchOnce(ctx)
-	if err != nil && reused && ctx.Err() == nil {
+	if err != nil && reused && ctx.Err() == nil && !errors.Is(err, ErrTransport) {
 		r.logf("Could not fetch into the existing clone (%v); cloning again", err)
 		if err := r.recreate(ctx); err != nil {
 			return err
@@ -651,7 +652,7 @@ func (r *Repo) push(ctx context.Context) error {
 			return errMoved
 		}
 	}
-	return fmt.Errorf("git push: %s", r.clean(out))
+	return r.gitFailure("git push", out)
 }
 
 // buildMessage builds a commit message: msg, an extra line for its body if any,
@@ -714,6 +715,25 @@ func (r *Repo) revParse(ctx context.Context, rev string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+// CommitTime is when commit was made (its committer time), if the clone has it.
+func (r *Repo) CommitTime(ctx context.Context, commit string) (time.Time, error) {
+	if err := r.check(); err != nil {
+		return time.Time{}, err
+	}
+	if err := checkRevision(commit); err != nil {
+		return time.Time{}, err
+	}
+	out, err := r.git(ctx, nil, "log", "-1", "--format=%ct", commit, "--")
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reading the time of %s: %w", commit, err)
+	}
+	sec, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reading the time of %s: %w", commit, err)
+	}
+	return time.Unix(sec, 0), nil
+}
+
 // resolve returns the commit rev names, and false if the clone has no such
 // commit.
 func (r *Repo) resolve(ctx context.Context, rev string) (string, bool, error) {
@@ -750,7 +770,7 @@ func (r *Repo) git(ctx context.Context, stdin []byte, args ...string) (string, e
 		return "", err
 	}
 	if code != 0 {
-		return "", fmt.Errorf("git %s: %s", args[0], r.clean(out))
+		return "", r.gitFailure("git "+args[0], out)
 	}
 	return out, nil
 }

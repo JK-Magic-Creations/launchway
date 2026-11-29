@@ -75,11 +75,15 @@ A push:
   "delivery": "5b1f0c1e-3f55-8d6c-2a41-0e9c7f66b1d2",
   "at": "2026-11-21T10:15:30Z",
   "repository": {
-    "path": "acme/shop", "owner": "acme", "name": "shop", "default_branch": "main", "visibility": "private",
+    "path": "acme/shop", "owner": { "login": "acme", "name": "acme" }, "name": "shop", "default_branch": "main", "visibility": "private",
     "clone_https": "https://launchway.example.com/git/acme/shop.git",
-    "clone_ssh": "ssh://git@launchway.example.com:2222/acme/shop.git"
+    "clone_ssh": "ssh://git@launchway.example.com:2222/acme/shop.git",
+    "full_name": "acme/shop",
+    "html_url": "https://launchway.example.com/git/acme/shop",
+    "clone_url": "https://launchway.example.com/git/acme/shop.git",
+    "ssh_url": "ssh://git@launchway.example.com:2222/acme/shop.git"
   },
-  "sender": { "name": "ada" },
+  "sender": { "login": "ada", "name": "ada" },
   "ref": "refs/heads/main",
   "before": "9c2d0f6d0b1a5d8f4e3c7a6b5d4c3b2a19087766",
   "after": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4"
@@ -92,14 +96,15 @@ A new branch adds `"created": true` (and a `create` event with `"ref_type": "bra
 ```json
 {
   "event": "repository", "delivery": "…", "at": "2026-11-21T10:20:00Z",
-  "repository": { "path": "acme/store", "owner": "acme", "name": "store" },
-  "sender": { "name": "ada" },
+  "repository": { "path": "acme/store", "owner": { "login": "acme", "name": "acme" }, "name": "store" },
+  "sender": { "login": "ada", "name": "ada" },
   "action": "renamed",
   "changes": { "old_path": "acme/shop" }
 }
 ```
 
-`action` is `created`, `renamed` or `deleted`. The ping carries a short `zen` line.
+`repository.owner` and `sender` are objects, as in GitHub's payloads (`login` and `name` carry the same name), so a receiver
+written for GitHub's format reads them; `repository.path` is the Launchway name (`acme/shop`). `action` is `created`, `renamed` or `deleted`. The ping carries a short `zen` line.
 
 ## Retries, the log and turning off
 
@@ -165,7 +170,9 @@ which address) and `webhook.disable` (by `system`) are in the audit log. The sec
 
 ## Telling Argo CD about a commit at once
 
-Argo CD polls Git every three minutes unless it is told. A deploy step that writes to the GitOps
+Argo CD re-reads Git on its reconciliation timer (`timeout.reconciliation`, 180 seconds by default, plus jitter and the repository
+server's revision cache of about three minutes). Some releases did not poll at all (v3.3.7), and the timer can be turned off, so treat
+the poll as a slow fallback: a push webhook, or the deploy step's refresh, is what makes Argo CD notice a commit promptly. A deploy step that writes to the GitOps
 repository already asks Argo CD to refresh the application it launched (deployed) (the refresh annotation, on by
 default; it needs the right to patch that Application). For changes made by anyone else (a person
 pushing to the GitOps repository), add a webhook to the repository that sends **push** events to
@@ -173,6 +180,6 @@ pushing to the GitOps repository), add a webhook to the repository that sends **
 Argo CD's receiver accepts the formats of several Git hosts, GitHub's among them; Launchway's push
 payload carries GitHub's names (`ref`, `before`, `after`, `repository.html_url`, `clone_url`, `ssh_url`) and
 headers (`X-GitHub-Event: push`, `X-Hub-Signature-256`, and `X-Hub-Signature`, the same signature as HMAC-SHA1, for receivers built on an older version of the library that read only that one), so it is read as GitHub's. Argo CD matches the
-repository's address (`repository.html_url`) with the applications' `repoURL`: it must be the same address, and it is the one `launchway repos get` shows as the clone address, with the `/git/` before the owner (`https://<launchway>/git/acme/gitops.git`; the `.git` and a trailing slash do not matter). An application whose `repoURL` is the short form without `/git/` still clones, but is not refreshed by the webhook. Argo CD
-refreshes the applications of that repository and branch within seconds. If the receiver does not accept it,
+repository's address (`repository.html_url`) with the applications' `repoURL`: it must be the same address, and it is the one `launchway repos get` shows as the clone address, with the `/git/` before the owner (`https://<launchway>/git/acme/gitops.git`; the `.git` does not matter, but a `repoURL` that ends in a slash does not match). An application whose `repoURL` is the short form without `/git/` still clones, but is not refreshed by the webhook. The same is true of the SSH address (it has no `/git/`), and the host must be Launchway's external address, the one in `clone_https`, not an in-cluster service name. Argo CD
+refreshes the applications of that repository and branch within seconds. Subscribe the hook to `push` only: Argo CD answers 400 to the other event kinds (`create`, `delete`, `repository` and so on), and Launchway counts five failures in a row against the hook. Deliveries already in the log keep the shape they were sent in (deliveries sent by earlier versions carry the owner as a plain string), so redelivering one of them to Argo CD still fails with 400. If the receiver does not accept it,
 polling and the deploy step's refresh remain the supported path.

@@ -3,6 +3,7 @@ package deploy
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Outcome is what a snapshot means for a deployment being watched.
@@ -91,7 +92,7 @@ func Evaluate(spec Spec, s Snapshot) Verdict {
 		return cont(PhaseBlocked, "%s; waiting until a window allows it", blocked)
 	}
 	if app.Contains == nil {
-		return cont(PhaseSyncing, "waiting for Argo CD to see commit %s%s%s", short(spec.Commit), refreshWords(app), controllerWords(app))
+		return cont(PhaseSyncing, "waiting for Argo CD to see commit %s%s%s", short(spec.Commit), refreshWords(app)+notPollingWords(app), controllerWords(app))
 	}
 	if !*app.Contains {
 		what := "waiting for Argo CD to sync commit " + short(spec.Commit)
@@ -101,7 +102,7 @@ func Evaluate(spec Spec, s Snapshot) Verdict {
 		if op := app.Operation; op != nil && op.Phase == "Running" {
 			what += "; a sync is running"
 		}
-		return cont(PhaseSyncing, "%s%s%s", what, refreshWords(app), controllerWords(app))
+		return cont(PhaseSyncing, "%s%s%s", what, refreshWords(app)+notPollingWords(app), controllerWords(app))
 	}
 
 	// The revision is ours. A rollback that aborted the rollout first waits
@@ -456,6 +457,29 @@ func refreshWords(app *App) string {
 		return ". " + app.RefreshAsked
 	}
 	return ""
+}
+
+// ExpectedPoll is how often Argo CD re-reads a repository by itself (its default, timeout.reconciliation).
+const ExpectedPoll = 3 * time.Minute
+
+// StalePoll reports whether Argo CD has not compared an application since before the commit was made (commitAt),
+// for longer than twice the expected poll as of now. The runner calls it, so that the snapshot carries a
+// boolean that flips once and not a time that changes at every look.
+func StalePoll(reconciledAt, commitAt int64, now time.Time) bool {
+	if reconciledAt <= 0 || commitAt <= 0 || reconciledAt >= commitAt {
+		return false
+	}
+	return now.Sub(time.UnixMilli(reconciledAt)) > 2*ExpectedPoll
+}
+
+// notPollingWords says why an application that does not yet hold the commit may never get it: the runner found
+// that Argo CD does not appear to be polling (see StalePoll). Words only; it decides nothing.
+func notPollingWords(app *App) string {
+	if isTrue(app.Contains) || !app.NotPolling || app.ReconciledAt <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(". Argo CD has not compared the application since %s, before the commit was made, so it does not appear to be polling the repository: ask it for a hard refresh (the annotation argocd.argoproj.io/refresh=hard, or argocd app get NAME --hard-refresh), tell it by a webhook, or check that its application controller is running",
+		time.UnixMilli(app.ReconciledAt).UTC().Format("15:04 UTC"))
 }
 
 // controllerWords is what the controller reports, for a step that waits: a

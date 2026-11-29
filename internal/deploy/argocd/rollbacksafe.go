@@ -247,6 +247,10 @@ func (a *Agent) restorePin(ctx context.Context, job *engine.Job, revertCommit st
 	if err != nil {
 		return "", err
 	}
+	if err := a.checkRevertable(ctx, repo, job, revertCommit); err != nil {
+		unlock()
+		return "", err
+	}
 	res, err := repo.Revert(ctx, job.Deploy.Deployment+"-pin-restore", revertCommit,
 		"Restore the chart pin: rolling back "+job.Deploy.Service+" could not render\n\n(Launchway put Git back to what is running)")
 	unlock()

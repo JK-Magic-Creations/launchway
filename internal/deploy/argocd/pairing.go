@@ -352,7 +352,7 @@ func (a *Agent) waitForPin(ctx context.Context, job *engine.Job, pins []pinned, 
 			log("The cluster shows the new pin in %s's spec: %s", d.Application, pinWords(pins))
 			return nil
 		}
-		if parent != "" && d.Sync.Refresh != "never" {
+		if parent != "" && t.asksRefresh(d.Sync) {
 			// Not a sync: the controller re-reads the repository (it caches what a branch points at for minutes).
 			n, denied, rerr := a.refresh.try(ctx, cl, "parent:"+d.Deployment+":"+parent, parent, a.refreshFirst())
 			switch {
@@ -404,7 +404,7 @@ func (a *Agent) syncParent(ctx context.Context, cl *Cluster, t Target, job *engi
 		log("The parent %s syncs by itself; waiting", parent)
 		return
 	}
-	if !t.AppAllowed(job.Project, parent) {
+	if !t.AppAllowedIn(job.Project, job.Deploy.Environment, parent) {
 		log("The parent %s does not sync by itself, and this runner may not sync it for project %s (deploy.targets.%s.applications): sync it yourself", parent, job.Project, job.Deploy.Target)
 		return
 	}
