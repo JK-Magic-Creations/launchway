@@ -162,7 +162,7 @@ func (s *Store) Inbox(ctx context.Context, who string, unreadOnly bool, limit in
 	if unreadOnly {
 		q += ` AND n.read_at = 0`
 	}
-	rows, err := s.db.Query(ctx, q+` ORDER BY n.id DESC LIMIT ?`, who, limit)
+	rows, err := s.rd(ctx).Query(ctx, q+` ORDER BY n.id DESC LIMIT ?`, who, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -186,25 +186,25 @@ func (s *Store) Inbox(ctx context.Context, who string, unreadOnly bool, limit in
 		}
 		var n int
 		var k, id string
-		if s.db.QueryRow(ctx, `SELECT number, scope_kind, scope_id FROM work_items WHERE id = ?`, out[i].ItemID).Scan(&n, &k, &id) == nil {
+		if s.rd(ctx).QueryRow(ctx, `SELECT number, scope_kind, scope_id FROM work_items WHERE id = ?`, out[i].ItemID).Scan(&n, &k, &id) == nil {
 			p, _ := s.Prefix(ctx, Scope{Kind: k, ID: id})
 			out[i].Ref = p + "-" + itoa(n)
-			_ = s.db.QueryRow(ctx, `SELECT title FROM work_items WHERE id = ?`, out[i].ItemID).Scan(&out[i].Title)
+			_ = s.rd(ctx).QueryRow(ctx, `SELECT title FROM work_items WHERE id = ?`, out[i].ItemID).Scan(&out[i].Title)
 		}
 	}
 	var unread int
-	err = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_inbox WHERE who = ? AND read_at = 0`, who).Scan(&unread)
+	err = s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_inbox WHERE who = ? AND read_at = 0`, who).Scan(&unread)
 	return out, unread, err
 }
 
 // MarkRead marks entries read (all of them when ids is empty).
 func (s *Store) MarkRead(ctx context.Context, who string, ids []int64) error {
 	if len(ids) == 0 {
-		_, err := s.db.Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND read_at = 0`, ms(s.now()), who)
+		_, err := s.rd(ctx).Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND read_at = 0`, ms(s.now()), who)
 		return err
 	}
 	for _, id := range ids {
-		if _, err := s.db.Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND id = ? AND read_at = 0`, ms(s.now()), who, id); err != nil {
+		if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_inbox SET read_at = ? WHERE who = ? AND id = ? AND read_at = 0`, ms(s.now()), who, id); err != nil {
 			return err
 		}
 	}

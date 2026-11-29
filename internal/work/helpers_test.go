@@ -24,7 +24,7 @@ func newStore(t *testing.T) *work.Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { e.Close() })
-	return work.New(txDB{e.Database()})
+	return work.New(txDB{e.Database()}, e.StoreEnv())
 }
 
 var proj = work.Scope{Kind: work.ScopeProject, ID: "acme/shop"}

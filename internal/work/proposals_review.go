@@ -89,7 +89,7 @@ func (s *Store) Proposals(ctx context.Context, c Caller, sc Scope, state string)
 	if !c.canRead(sc) {
 		return nil, notFound("no such project")
 	}
-	gs, reports, err := s.allGroups(ctx, s.db, sc, true)
+	gs, reports, err := s.allGroups(ctx, s.rd(ctx), sc, true)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func (s *Store) Proposals(ctx context.Context, c Caller, sc Scope, state string)
 		}
 		pg := ProposalGroup{Source: g.members[0].source, Group: g.key, Title: g.title(), State: st, Severity: g.maxSeverity(), Count: len(g.members), Unresolved: g.unresolved(), ReportURL: reports[g]}
 		if g.itemID != "" {
-			pg.Item = s.refOf(ctx, s.db, g.itemID)
+			pg.Item = s.refOf(ctx, s.rd(ctx), g.itemID)
 		}
 		for _, p := range g.members {
 			pg.Items = append(pg.Items, Proposal{DedupeKey: p.dedupe, GroupKey: p.group, Title: p.title, Body: p.body, Type: p.typ, Labels: p.labels, Priority: p.priority, Severity: p.severity, Evidence: p.evidence})

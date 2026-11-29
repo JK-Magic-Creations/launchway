@@ -112,7 +112,7 @@ func (s *Store) UpdateMilestone(ctx context.Context, c Caller, id string, in Mil
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE work_milestones SET title = ?, description = ?, due_at = ?, state = ? WHERE id = ?`, title, desc, d, state, id); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_milestones SET title = ?, description = ?, due_at = ?, state = ? WHERE id = ?`, title, desc, d, state, id); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 			return nil, conflict("there is already a milestone called %s", title)
 		}
@@ -125,7 +125,7 @@ func (s *Store) UpdateMilestone(ctx context.Context, c Caller, id string, in Mil
 func (s *Store) GetMilestone(ctx context.Context, c Caller, id string) (*Milestone, error) {
 	m := &Milestone{}
 	var due int64
-	err := s.db.QueryRow(ctx, `SELECT id, scope_kind, scope_id, title, description, due_at, state FROM work_milestones WHERE id = ?`, id).
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id, scope_kind, scope_id, title, description, due_at, state FROM work_milestones WHERE id = ?`, id).
 		Scan(&m.ID, &m.Scope.Kind, &m.Scope.ID, &m.Title, &m.Description, &due, &m.State)
 	if isNoRows(err) {
 		return nil, notFound("no milestone " + id)
@@ -145,7 +145,7 @@ func (s *Store) milestoneProgress(ctx context.Context, c Caller, m *Milestone) e
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.Query(ctx, `SELECT state, estimate_milli, confidential, reporter, id FROM work_items WHERE milestone_id = ?`, m.ID)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT state, estimate_milli, confidential, reporter, id FROM work_items WHERE milestone_id = ?`, m.ID)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func (s *Store) Milestones(ctx context.Context, c Caller, sc Scope) ([]*Mileston
 	if !c.canRead(sc) {
 		return nil, notFound("no such project")
 	}
-	idList, err := queryAll(ctx, s.db, scanString, `SELECT id FROM work_milestones WHERE scope_kind = ? AND scope_id = ? ORDER BY CASE WHEN due_at = 0 THEN 1 ELSE 0 END, due_at, title`, sc.Kind, sc.ID)
+	idList, err := queryAll(ctx, s.rd(ctx), scanString, `SELECT id FROM work_milestones WHERE scope_kind = ? AND scope_id = ? ORDER BY CASE WHEN due_at = 0 THEN 1 ELSE 0 END, due_at, title`, sc.Kind, sc.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func (s *Store) UpdateSprint(ctx context.Context, c Caller, id string, in Sprint
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE work_sprints SET name = ?, goal = ?, start_at = ?, end_at = ?, capacity = ? WHERE id = ?`, name, goal, start, end, capJSON, id); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_sprints SET name = ?, goal = ?, start_at = ?, end_at = ?, capacity = ? WHERE id = ?`, name, goal, start, end, capJSON, id); err != nil {
 		return nil, conflict("there is already a sprint called %s", name)
 	}
 	return s.GetSprint(ctx, c, id)
@@ -491,7 +491,7 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 	sp := &Sprint{}
 	var start, end int64
 	var capJSON string
-	err := s.db.QueryRow(ctx, `SELECT id, scope_kind, scope_id, name, goal, start_at, end_at, state, capacity FROM work_sprints WHERE id = ?`, id).
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id, scope_kind, scope_id, name, goal, start_at, end_at, state, capacity FROM work_sprints WHERE id = ?`, id).
 		Scan(&sp.ID, &sp.Scope.Kind, &sp.Scope.ID, &sp.Name, &sp.Goal, &start, &end, &sp.State, &capJSON)
 	if isNoRows(err) {
 		return nil, notFound("no sprint " + id)
@@ -511,7 +511,7 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 		return nil, err
 	}
 	sp.Unit = eff.Unit
-	rows, err := s.db.Query(ctx, `SELECT si.estimate_milli, si.committed, si.completed, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.id = si.item_id WHERE si.sprint_id = ?`, id)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT si.estimate_milli, si.committed, si.completed, i.state, i.estimate_milli FROM work_sprint_items si JOIN work_items i ON i.id = si.item_id WHERE si.sprint_id = ?`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -549,7 +549,7 @@ func (s *Store) GetSprint(ctx context.Context, c Caller, id string) (*Sprint, er
 		sp.Warning = "The sprint holds more work than the team's capacity. Taking something out, or raising a capacity, are both fine; nothing is changed for you."
 	}
 	if sp.State == "completed" {
-		_ = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_events e WHERE e.kind = 'carried_over' AND e.data LIKE ?`, `%"from":"`+sp.Name+`"%`).Scan(&sp.CarriedOver)
+		_ = s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_events e WHERE e.kind = 'carried_over' AND e.data LIKE ?`, `%"from":"`+sp.Name+`"%`).Scan(&sp.CarriedOver)
 	}
 	return sp, rows.Err()
 }
@@ -559,7 +559,7 @@ func (s *Store) Sprints(ctx context.Context, c Caller, sc Scope) ([]*Sprint, err
 	if !c.canRead(sc) {
 		return nil, notFound("no such project")
 	}
-	idList, err := queryAll(ctx, s.db, scanString, `SELECT id FROM work_sprints WHERE scope_kind = ? AND scope_id = ? ORDER BY start_at DESC`, sc.Kind, sc.ID)
+	idList, err := queryAll(ctx, s.rd(ctx), scanString, `SELECT id FROM work_sprints WHERE scope_kind = ? AND scope_id = ? ORDER BY start_at DESC`, sc.Kind, sc.ID)
 	if err != nil {
 		return nil, err
 	}

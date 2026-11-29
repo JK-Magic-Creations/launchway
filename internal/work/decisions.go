@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // Decision records: a work item of type decision is a question, the options, a recommendation and what it blocks (its
@@ -80,22 +79,22 @@ func (s *Store) Decision(ctx context.Context, c Caller, ref string) (*DecisionVi
 		return nil, err
 	}
 	v := &DecisionView{Item: it.Ref, Title: it.Title, Status: DecisionProposed, Supersedes: []string{}, Decides: []DecidedItem{}, Pulls: []DecidedPull{}, Blocks: []DecidedItem{}}
-	row, ok, err := store.DecisionGet(ctx, s.db, it.ID)
+	row, ok, err := s.rd(ctx).W().DecisionGet(it.ID)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
 		v.Status, v.Answer, v.DecidedBy, v.DecidedAt = row.Status, row.Answer, row.DecidedBy, iso(row.DecidedAt)
 		if row.SupersededBy != "" {
-			v.SupersededBy = s.refOf(ctx, s.db, row.SupersededBy)
+			v.SupersededBy = s.refOf(ctx, s.rd(ctx), row.SupersededBy)
 		}
 	}
-	older, err := store.DecisionsSuperseded(ctx, s.db, it.ID)
+	older, err := s.rd(ctx).W().DecisionsSuperseded(it.ID)
 	if err != nil {
 		return nil, err
 	}
 	for _, id := range older {
-		if o, err := s.load(ctx, s.db, id); err == nil && c.canSee(o) {
+		if o, err := s.load(ctx, s.rd(ctx), id); err == nil && c.canSee(o) {
 			v.Supersedes = append(v.Supersedes, o.Ref)
 		}
 	}
@@ -145,14 +144,14 @@ func (s *Store) AcceptDecision(ctx context.Context, c Caller, ref, answer string
 	}
 	err = s.tx(ctx, func(tx DB) error {
 		now := ms(s.now())
-		added, err := store.DecisionAccept(ctx, tx, it.ID, answer, c.Name, now)
+		added, err := tx.W().DecisionAccept(it.ID, answer, c.Name, now)
 		if err != nil {
 			return err
 		}
 		if !added {
 			return conflict("%s is already decided", it.Ref)
 		}
-		if err := store.WorkItemFinish(ctx, tx, it.ID, now); err != nil {
+		if err := tx.W().ItemFinish(it.ID, now); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, it.ID, c.Actor, "decision_accepted", 0, map[string]any{"answer": clip(answer, 200)})
@@ -185,7 +184,7 @@ func (s *Store) SupersedeDecision(ctx context.Context, c Caller, ref, byRef stri
 		return nil, invalid("a decision cannot replace itself")
 	}
 	// The replacement must stand: accepted, and not itself replaced (which would also close a loop).
-	row, ok, err := store.DecisionGet(ctx, s.db, by.ID)
+	row, ok, err := s.rd(ctx).W().DecisionGet(by.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +192,7 @@ func (s *Store) SupersedeDecision(ctx context.Context, c Caller, ref, byRef stri
 		return nil, invalid("%s must be accepted before it can replace %s", by.Ref, it.Ref)
 	}
 	err = s.tx(ctx, func(tx DB) error {
-		changed, err := store.DecisionSupersede(ctx, tx, it.ID, by.ID, ms(s.now()))
+		changed, err := tx.W().DecisionSupersede(it.ID, by.ID, ms(s.now()))
 		if err != nil {
 			return err
 		}
@@ -242,7 +241,7 @@ func (s *Store) ListDecisions(ctx context.Context, c Caller, scope *Scope, repos
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.DecisionsList(ctx, s.db, vis, args, repository, status, 1000)
+	rows, err := s.rd(ctx).W().DecisionsList(vis, args, repository, status, 1000)
 	if err != nil {
 		return nil, err
 	}
@@ -252,14 +251,14 @@ func (s *Store) ListDecisions(ctx context.Context, c Caller, scope *Scope, repos
 		sc := Scope{Kind: r.ScopeKind, ID: r.ScopeID}
 		p, ok := prefixes[sc]
 		if !ok {
-			if p, err = s.prefixIn(ctx, s.db, sc); err != nil {
+			if p, err = s.prefixIn(ctx, s.rd(ctx), sc); err != nil {
 				return nil, err
 			}
 			prefixes[sc] = p
 		}
 		d := DecisionRow{Item: fmt.Sprintf("%s-%d", p, r.Number), Title: r.Title, Status: r.Status, Answer: r.Answer, DecidedBy: r.DecidedBy, DecidedAt: iso(r.DecidedAt)}
 		if r.SupersededBy != "" {
-			d.SupersededBy = s.refOf(ctx, s.db, r.SupersededBy)
+			d.SupersededBy = s.refOf(ctx, s.rd(ctx), r.SupersededBy)
 		}
 		out = append(out, d)
 	}

@@ -557,7 +557,7 @@ func (s Settings) merge(over Settings) Settings {
 
 // GetSettings reads the settings stored at one scope (empty if none).
 func (s *Store) GetSettings(ctx context.Context, sc Scope) (Settings, error) {
-	return s.getSettingsIn(ctx, s.db, sc)
+	return s.getSettingsIn(ctx, s.rd(ctx), sc)
 }
 
 func (s *Store) getSettingsIn(ctx context.Context, db DB, sc Scope) (Settings, error) {
@@ -614,7 +614,7 @@ func (s *Store) PutSettings(ctx context.Context, sc Scope, st Settings, actor Ac
 // (project, unit, organization, installation: nearest first), with the
 // defaults underneath.
 func (s *Store) Resolve(ctx context.Context, chain []Scope) (*Effective, error) {
-	return s.resolveIn(ctx, s.db, chain)
+	return s.resolveIn(ctx, s.rd(ctx), chain)
 }
 
 func (s *Store) resolveIn(ctx context.Context, db DB, chain []Scope) (*Effective, error) {

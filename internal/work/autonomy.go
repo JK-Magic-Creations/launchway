@@ -94,13 +94,13 @@ func (s *Store) Paused(ctx context.Context, sc Scope, au *Autonomy) (bool, int, 
 		}
 	}
 	var cleared int64
-	_ = s.db.QueryRow(ctx, `SELECT cleared_at FROM work_autonomy_state WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&cleared)
+	_ = s.rd(ctx).QueryRow(ctx, `SELECT cleared_at FROM work_autonomy_state WHERE scope_kind = ? AND scope_id = ?`, sc.Kind, sc.ID).Scan(&cleared)
 	since := ms(s.now()) - int64(days)*86400000
 	if cleared > since {
 		since = cleared
 	}
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_changes WHERE scope_kind = ? AND scope_id = ? AND outcome IN ('reverted','delivery_failed') AND at > ?`, sc.Kind, sc.ID, since).Scan(&n)
+	err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_changes WHERE scope_kind = ? AND scope_id = ? AND outcome IN ('reverted','delivery_failed') AND at > ?`, sc.Kind, sc.ID, since).Scan(&n)
 	return n >= after, n, err
 }
 
@@ -110,7 +110,7 @@ func (s *Store) RecordAgentChange(ctx context.Context, sc Scope, agent, repo, pu
 	if outcome != "merged" && outcome != "reverted" && outcome != "delivery_failed" {
 		return invalid("an outcome is merged, reverted or delivery_failed")
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO work_agent_changes(scope_kind, scope_id, agent, repo, pull, outcome, at) VALUES(?,?,?,?,?,?,?)`, sc.Kind, sc.ID, agent, repo, pull, outcome, ms(s.now()))
+	_, err := s.rd(ctx).Exec(ctx, `INSERT INTO work_agent_changes(scope_kind, scope_id, agent, repo, pull, outcome, at) VALUES(?,?,?,?,?,?,?)`, sc.Kind, sc.ID, agent, repo, pull, outcome, ms(s.now()))
 	return err
 }
 
@@ -342,7 +342,7 @@ func (s *Store) ReportUsage(ctx context.Context, agent *Agent, ref string, u Usa
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(ctx, `INSERT INTO work_usage(agent, item_id, at, tokens, cents, seconds, note) VALUES(?,?,?,?,?,?,?)`, agent.Name, it.ID, ms(s.now()), u.Tokens, u.Cents, u.Seconds, cleanTitle(u.Note)); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `INSERT INTO work_usage(agent, item_id, at, tokens, cents, seconds, note) VALUES(?,?,?,?,?,?,?)`, agent.Name, it.ID, ms(s.now()), u.Tokens, u.Cents, u.Seconds, cleanTitle(u.Note)); err != nil {
 		return nil, err
 	}
 	return s.ItemUsage(ctx, it.ID, agent.Name)
@@ -351,7 +351,7 @@ func (s *Store) ReportUsage(ctx context.Context, agent *Agent, ref string, u Usa
 // ItemUsage totals the usage on an item (every agent's).
 func (s *Store) ItemUsage(ctx context.Context, itemID, agentName string) (*UsageTotal, error) {
 	t := &UsageTotal{}
-	if err := s.db.QueryRow(ctx, `SELECT COALESCE(SUM(tokens),0), COALESCE(SUM(cents),0), COALESCE(SUM(seconds),0) FROM work_usage WHERE item_id = ?`, itemID).Scan(&t.Tokens, &t.Cents, &t.Seconds); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(tokens),0), COALESCE(SUM(cents),0), COALESCE(SUM(seconds),0) FROM work_usage WHERE item_id = ?`, itemID).Scan(&t.Tokens, &t.Cents, &t.Seconds); err != nil {
 		return nil, err
 	}
 	if agentName != "" {

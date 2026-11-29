@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // ---- claims ----
@@ -20,7 +22,7 @@ const (
 func (s *Store) SweepLeases(ctx context.Context) (int, error) {
 	now := ms(s.now())
 	type cl struct{ item, agent string }
-	list, err := queryAll(ctx, s.db, func(r scanner) (cl, error) {
+	list, err := queryAll(ctx, s.rd(ctx), func(r scanner) (cl, error) {
 		var x cl
 		err := r.Scan(&x.item, &x.agent)
 		return x, err
@@ -65,7 +67,7 @@ func (s *Store) returnItem(ctx context.Context, tx DB, by Actor, itemID, agent, 
 		if _, ok := eff.StateByKey(ready); !ok {
 			ready = eff.FirstOf(CatTodo)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE work_items SET state = ?, version = version + 1, updated_at = ? WHERE id = ?`, ready, now, itemID); err != nil {
+		if err := tx.W().ItemSetState(itemID, ready, now); err != nil {
 			return err
 		}
 	}
@@ -126,25 +128,32 @@ func (s *Store) Queue(ctx context.Context, agent *Agent, limit int) ([]*Item, er
 	cin, cargs := inList(closed)
 	var conds []string
 	var args []any
-	assigned := `EXISTS (SELECT 1 FROM work_assignees x WHERE x.item_id = i.id AND x.who = ? AND x.kind = 'agent')`
+	assigned := `EXISTS (SELECT 1 FROM work_assignees x WHERE x.base_id = i.base_id AND x.item_id = i.id AND x.who = ? AND x.kind = 'agent')`
 	args = append(args, agent.Name)
 	pool := ""
 	if len(agent.Labels) > 0 {
 		in, a := inList(lowerAll(agent.Labels))
-		pool = ` OR (NOT EXISTS (SELECT 1 FROM work_assignees y WHERE y.item_id = i.id) AND EXISTS (SELECT 1 FROM work_labels l WHERE l.item_id = i.id AND l.label IN (` + in + `)))`
+		pool = ` OR (NOT EXISTS (SELECT 1 FROM work_assignees y WHERE y.base_id = i.base_id AND y.item_id = i.id) AND EXISTS (SELECT 1 FROM work_labels l WHERE l.base_id = i.base_id AND l.item_id = i.id AND l.label IN (` + in + `)))`
 		args = append(args, a...)
 	}
 	conds = append(conds, `(`+assigned+pool+`)`, `i.confidential = 0`, `i.state NOT IN (`+cin+`)`,
 		`NOT EXISTS (SELECT 1 FROM work_claims k WHERE k.item_id = i.id AND k.lease_until >= ?)`,
-		`NOT EXISTS (SELECT 1 FROM work_links bl JOIN work_items bi ON bi.id = bl.from_id WHERE bl.kind = 'blocks' AND bl.to_id = i.id AND bi.state NOT IN (`+cin+`))`)
+		`NOT EXISTS (SELECT 1 FROM work_links bl JOIN work_items bi ON bi.base_id = bl.base_id AND bi.id = bl.from_id WHERE bl.base_id = i.base_id AND bl.kind = 'blocks' AND bl.to_id = i.id AND bi.state NOT IN (`+cin+`))`)
 	args = append(args, cargs...)
 	args = append(args, ms(s.now()))
 	args = append(args, cargs...)
-	items, err := queryAll(ctx, s.db, scanItem, `SELECT `+itemColsI+` FROM work_items i WHERE `+strings.Join(conds, " AND ")+` ORDER BY CASE i.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, i.rank LIMIT ?`, append(args, limit*5)...)
+	var items []*Item
+	err = s.rd(ctx).W().ItemList(strings.Join(conds, " AND "), args, `CASE i.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, i.rank`, limit*5, 0, func(r store.Row) error {
+		it, err := scanItem(r)
+		if err == nil {
+			items = append(items, it)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	if err := s.hydrate(ctx, s.db, items, false); err != nil {
+	if err := s.hydrate(ctx, s.rd(ctx), items, false); err != nil {
 		return nil, err
 	}
 	_ = c
@@ -230,7 +239,7 @@ func (s *Store) Claim(ctx context.Context, agent *Agent, o ClaimOptions) (*Item,
 		return nil, err
 	}
 	s.invalidate()
-	return s.load(ctx, s.db, target.ID)
+	return s.load(ctx, s.rd(ctx), target.ID)
 }
 
 // checkAgentLimits refuses an agent that is off or past a limit.
@@ -262,11 +271,11 @@ func (s *Store) claimTarget(ctx context.Context, a *Agent, item string) (*Item, 
 		}
 		return q[0], nil
 	}
-	id, err := s.idOf(ctx, s.db, item)
+	id, err := s.idOf(ctx, s.rd(ctx), item)
 	if err != nil {
 		return nil, err
 	}
-	target, err := s.load(ctx, s.db, id)
+	target, err := s.load(ctx, s.rd(ctx), id)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +322,7 @@ func (s *Store) claimTx(ctx context.Context, tx DB, a *Agent, itemID string, lea
 		return conflict("agent %s already holds its limit", a.Name)
 	}
 	if !slices.ContainsFunc(cur.Assignees, func(x Assignee) bool { return x.Name == a.Name }) {
-		if _, err := tx.Exec(ctx, `INSERT INTO work_assignees(item_id, who, kind) VALUES(?,?,?)`, cur.ID, a.Name, KindAgent); err != nil {
+		if err := tx.W().AssigneeAdd(cur.ID, a.Name, KindAgent); err != nil {
 			return err
 		}
 	}
@@ -324,7 +333,7 @@ func (s *Store) claimTx(ctx context.Context, tx DB, a *Agent, itemID string, lea
 			to = firstDoing(eff, cur.State)
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE work_items SET state = ?, version = version + 1, updated_at = ? WHERE id = ?`, to, now, cur.ID); err != nil {
+	if err := tx.W().ItemSetState(cur.ID, to, now); err != nil {
 		return err
 	}
 	if err := s.event(ctx, tx, cur.ID, actor, "claimed", 0, map[string]any{"agent": a.Name, "lease_until": iso(now + lease.Milliseconds()), "from": cur.State, "to": to}); err != nil {
@@ -342,11 +351,11 @@ func firstDoing(eff *Effective, fallback string) string {
 
 // holds loads an item and checks that the agent holds it with a live lease.
 func (s *Store) holds(ctx context.Context, agent *Agent, ref string) (*Item, error) {
-	id, err := s.idOf(ctx, s.db, ref)
+	id, err := s.idOf(ctx, s.rd(ctx), ref)
 	if err != nil {
 		return nil, err
 	}
-	it, err := s.load(ctx, s.db, id)
+	it, err := s.load(ctx, s.rd(ctx), id)
 	if err != nil {
 		return nil, err
 	}
@@ -375,15 +384,15 @@ func (s *Store) Heartbeat(ctx context.Context, agent *Agent, ref, note string, l
 		lease = DefaultLease
 	}
 	lease = min(lease, MaxLease)
-	id, _ := s.idOf(ctx, s.db, ref)
+	id, _ := s.idOf(ctx, s.rd(ctx), ref)
 	if u, err := s.ItemUsage(ctx, id, agent.Name); err == nil && u.Exceeded {
 		return nil, conflict("%s: hand it back or ask a person to raise the budget", u.Message)
 	}
 	now := ms(s.now())
-	if _, err := s.db.Exec(ctx, `UPDATE work_claims SET heartbeat_at = ?, lease_until = ?, note = CASE WHEN ? <> '' THEN ? ELSE note END WHERE item_id = ? AND agent = ?`, now, now+lease.Milliseconds(), cleanTitle(note), cleanTitle(note), id, agent.Name); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_claims SET heartbeat_at = ?, lease_until = ?, note = CASE WHEN ? <> '' THEN ? ELSE note END WHERE item_id = ? AND agent = ?`, now, now+lease.Milliseconds(), cleanTitle(note), cleanTitle(note), id, agent.Name); err != nil {
 		return nil, err
 	}
-	it, err := s.load(ctx, s.db, id)
+	it, err := s.load(ctx, s.rd(ctx), id)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +413,7 @@ func (s *Store) HandBack(ctx context.Context, agent *Agent, ref, reason string) 
 		if _, err := tx.Exec(ctx, `DELETE FROM work_claims WHERE item_id = ?`, it.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM work_assignees WHERE item_id = ? AND who = ? AND kind = 'agent'`, it.ID, agent.Name); err != nil {
+		if err := tx.W().AssigneeRemoveAgent(it.ID, agent.Name); err != nil {
 			return err
 		}
 		return s.returnItem(ctx, tx, Actor{Name: agent.Name, Kind: KindAgent, Via: "api"}, it.ID, agent.Name, reason, "agent_handed_back")
@@ -413,7 +422,7 @@ func (s *Store) HandBack(ctx context.Context, agent *Agent, ref, reason string) 
 		return nil, err
 	}
 	s.fire(ctx, Event{ItemID: it.ID, Kind: "agent.handed_back", Data: map[string]any{"agent": agent.Name, "ref": it.Ref, "reason": reason}})
-	return s.load(ctx, s.db, it.ID)
+	return s.load(ctx, s.rd(ctx), it.ID)
 }
 
 // RequestReview is how an agent says it has finished: the item moves to In
@@ -438,7 +447,7 @@ func (s *Store) RequestReview(ctx context.Context, agent *Agent, ref, summary st
 		if _, err := tx.Exec(ctx, `DELETE FROM work_claims WHERE item_id = ?`, it.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE work_items SET state = ?, version = version + 1, updated_at = ? WHERE id = ?`, review, now, it.ID); err != nil {
+		if err := tx.W().ItemSetState(it.ID, review, now); err != nil {
 			return err
 		}
 		if err := s.event(ctx, tx, it.ID, actor, "review_requested", 0, map[string]any{"agent": agent.Name, "summary": cleanTitle(summary), "from": it.State, "to": review}); err != nil {
@@ -467,7 +476,7 @@ func (s *Store) RequestReview(ctx context.Context, agent *Agent, ref, summary st
 		return nil, err
 	}
 	s.fire(ctx, Event{ItemID: it.ID, Kind: "agent.review_requested", Data: map[string]any{"agent": agent.Name, "ref": it.Ref}})
-	return s.load(ctx, s.db, it.ID)
+	return s.load(ctx, s.rd(ctx), it.ID)
 }
 
 // AgentLog is an agent's recent actions.
@@ -483,7 +492,7 @@ func (s *Store) AgentActions(ctx context.Context, name string, limit int) ([]Age
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.db.Query(ctx, `SELECT at, item_id, action, detail FROM work_agent_log WHERE agent = ? ORDER BY seq DESC LIMIT ?`, name, limit)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT at, item_id, action, detail FROM work_agent_log WHERE agent = ? ORDER BY seq DESC LIMIT ?`, name, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +507,7 @@ func (s *Store) AgentActions(ctx context.Context, name string, limit int) ([]Age
 		}
 		e.At = iso(at)
 		if id != "" {
-			e.Item = s.refOf(ctx, s.db, id)
+			e.Item = s.refOf(ctx, s.rd(ctx), id)
 		}
 		out = append(out, e)
 	}
@@ -527,7 +536,7 @@ func (s *Store) AgentWorkFor(ctx context.Context, c Caller) (*AgentWork, error) 
 			out.Review = append(out.Review, it)
 		}
 	}
-	rows, err := s.db.Query(ctx, `SELECT l.agent, l.at, l.item_id, l.action, l.detail FROM work_agent_log l JOIN work_agents a ON a.name = l.agent
+	rows, err := s.rd(ctx).Query(ctx, `SELECT l.agent, l.at, l.item_id, l.action, l.detail FROM work_agent_log l JOIN work_agents a ON a.name = l.agent
 		WHERE a.owner = ? AND l.action IN ('claim','review','agent_handed_back','lease_expired') ORDER BY l.seq DESC LIMIT 20`, c.Name)
 	if err != nil {
 		return nil, err
@@ -543,7 +552,7 @@ func (s *Store) AgentWorkFor(ctx context.Context, c Caller) (*AgentWork, error) 
 		e.At = iso(at)
 		e.Detail = agent + ": " + e.Detail
 		if id != "" {
-			e.Item = s.refOf(ctx, s.db, id)
+			e.Item = s.refOf(ctx, s.rd(ctx), id)
 		}
 		out.Recent = append(out.Recent, e)
 	}

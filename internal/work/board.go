@@ -70,7 +70,7 @@ func (s *Store) Board(ctx context.Context, c Caller, o BoardOptions) (*Board, er
 	query := o.Query
 	if o.Sprint == "active" {
 		var name string
-		if err := s.db.QueryRow(ctx, `SELECT name FROM work_sprints WHERE scope_kind = ? AND scope_id = ? AND state = 'active'`, o.Scope.Kind, o.Scope.ID).Scan(&name); err == nil {
+		if err := s.rd(ctx).QueryRow(ctx, `SELECT name FROM work_sprints WHERE scope_kind = ? AND scope_id = ? AND state = 'active'`, o.Scope.Kind, o.Scope.ID).Scan(&name); err == nil {
 			query += ` sprint:"` + name + `"`
 		} else {
 			query += ` sprint:"` + "\x00none" + `"`
@@ -195,7 +195,7 @@ func (s *Store) Burndown(ctx context.Context, c Caller, sprintID string) (*Burnd
 		committed          bool
 		done               bool
 	}
-	items, err := queryAll(ctx, s.db, func(r scanner) (it, error) {
+	items, err := queryAll(ctx, s.rd(ctx), func(r scanner) (it, error) {
 		var x it
 		var com int
 		var state string
@@ -316,7 +316,7 @@ type transition struct {
 // stateTimelines reconstructs when each item of a scope entered each state,
 // from the history alone.
 func (s *Store) stateTimelines(ctx context.Context, sc Scope) (map[string][]transition, error) {
-	rows, err := s.db.Query(ctx, `SELECT e.item_id, e.at, e.kind, e.data FROM work_events e JOIN work_items i ON i.id = e.item_id
+	rows, err := s.rd(ctx).Query(ctx, `SELECT e.item_id, e.at, e.kind, e.data FROM work_events e JOIN work_items i ON i.id = e.item_id
 		WHERE i.scope_kind = ? AND i.scope_id = ? AND e.kind IN ('created','state','claimed','review_requested','agent_released','agent_handed_back','lease_expired') ORDER BY e.item_id, e.seq`, sc.Kind, sc.ID)
 	if err != nil {
 		return nil, err
@@ -367,7 +367,7 @@ func (s *Store) CFD(ctx context.Context, c Caller, sc Scope, days int) (*CFD, er
 	// Confidential items count in the total only for those who may see them;
 	// a chart of counts must not give them away, so they are left out.
 	conf := map[string]bool{}
-	confIDs, err := queryAll(ctx, s.db, scanString, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND confidential = 1`, sc.Kind, sc.ID)
+	confIDs, err := queryAll(ctx, s.rd(ctx), scanString, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND confidential = 1`, sc.Kind, sc.ID)
 	if err != nil {
 		return nil, err
 	}

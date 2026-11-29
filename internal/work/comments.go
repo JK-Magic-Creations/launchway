@@ -116,14 +116,14 @@ func slicesHasAssignee(it *Item, n string) bool {
 // EditComment changes a comment its author wrote; the earlier text is kept.
 func (s *Store) EditComment(ctx context.Context, c Caller, id, body string) (*Comment, error) {
 	var itemID, author, old string
-	err := s.db.QueryRow(ctx, `SELECT item_id, author, body FROM work_comments WHERE id = ?`, id).Scan(&itemID, &author, &old)
+	err := s.rd(ctx).QueryRow(ctx, `SELECT item_id, author, body FROM work_comments WHERE id = ?`, id).Scan(&itemID, &author, &old)
 	if isNoRows(err) {
 		return nil, notFound("no comment " + id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	it, err := s.load(ctx, s.db, itemID)
+	it, err := s.load(ctx, s.rd(ctx), itemID)
 	if err != nil || !c.canSee(it) {
 		return nil, notFound("no comment " + id)
 	}
@@ -160,7 +160,7 @@ func (s *Store) EditComment(ctx context.Context, c Caller, id, body string) (*Co
 func (s *Store) commentByID(ctx context.Context, id string) (*Comment, error) {
 	cm := &Comment{}
 	var cr, ed int64
-	err := s.db.QueryRow(ctx, `SELECT id, author, author_kind, body, created_at, edited_at, (SELECT COUNT(*) FROM work_comment_edits e WHERE e.comment_id = work_comments.id) FROM work_comments WHERE id = ?`, id).
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id, author, author_kind, body, created_at, edited_at, (SELECT COUNT(*) FROM work_comment_edits e WHERE e.comment_id = work_comments.id) FROM work_comments WHERE id = ?`, id).
 		Scan(&cm.ID, &cm.Author, &cm.AuthorKind, &cm.Body, &cr, &ed, &cm.Edits)
 	cm.CreatedAt, cm.EditedAt = iso(cr), iso(ed)
 	return cm, err
@@ -172,7 +172,7 @@ func (s *Store) Comments(ctx context.Context, c Caller, ref string) ([]Comment, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(ctx, `SELECT id, author, author_kind, body, created_at, edited_at, (SELECT COUNT(*) FROM work_comment_edits e WHERE e.comment_id = work_comments.id)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT id, author, author_kind, body, created_at, edited_at, (SELECT COUNT(*) FROM work_comment_edits e WHERE e.comment_id = work_comments.id)
 		FROM work_comments WHERE item_id = ? ORDER BY created_at, id`, it.ID)
 	if err != nil {
 		return nil, err
@@ -198,13 +198,13 @@ func (s *Store) Comments(ctx context.Context, c Caller, ref string) ([]Comment, 
 // CommentEdits lists the earlier texts of a comment, oldest first.
 func (s *Store) CommentEdits(ctx context.Context, c Caller, id string) ([]Comment, error) {
 	var itemID string
-	if err := s.db.QueryRow(ctx, `SELECT item_id FROM work_comments WHERE id = ?`, id).Scan(&itemID); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT item_id FROM work_comments WHERE id = ?`, id).Scan(&itemID); err != nil {
 		return nil, notFound("no comment " + id)
 	}
 	if _, err := s.Get(ctx, c, itemID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(ctx, `SELECT rev, body, edited_by, at FROM work_comment_edits WHERE comment_id = ? ORDER BY rev`, id)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT rev, body, edited_by, at FROM work_comment_edits WHERE comment_id = ? ORDER BY rev`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +300,7 @@ func (s *Store) Attachments(ctx context.Context, c Caller, ref string) ([]Attach
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(ctx, `SELECT id, name, content_type, size, sha256, kind, added_by, at FROM work_attachments WHERE item_id = ? ORDER BY at`, it.ID)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT id, name, content_type, size, sha256, kind, added_by, at FROM work_attachments WHERE item_id = ? ORDER BY at`, it.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +324,7 @@ func (s *Store) AttachmentData(ctx context.Context, c Caller, id string) (*Attac
 	var itemID string
 	var at int64
 	var data []byte
-	err := s.db.QueryRow(ctx, `SELECT id, item_id, name, content_type, size, sha256, kind, added_by, at, data FROM work_attachments WHERE id = ?`, id).
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id, item_id, name, content_type, size, sha256, kind, added_by, at, data FROM work_attachments WHERE id = ?`, id).
 		Scan(&a.ID, &itemID, &a.Name, &a.ContentType, &a.Size, &a.SHA256, &a.Kind, &a.By, &at, &data)
 	if isNoRows(err) {
 		return nil, nil, notFound("no file " + id)

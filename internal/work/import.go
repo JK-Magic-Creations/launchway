@@ -90,7 +90,7 @@ func (s *Store) promoteIssue(ctx context.Context, sc Scope, repoID string, x arc
 		return nil // pull requests become links below
 	}
 	var existing string
-	err := s.db.QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key = ?`, sc.Kind, sc.ID, key).Scan(&existing)
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key = ?`, sc.Kind, sc.ID, key).Scan(&existing)
 	if err == nil {
 		rep.Existing++
 		if !preview {
@@ -106,7 +106,7 @@ func (s *Store) promoteIssue(ctx context.Context, sc Scope, repoID string, x arc
 		return err
 	}
 	var taken int
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_items WHERE scope_kind = ? AND scope_id = ? AND number = ?`, sc.Kind, sc.ID, x.n).Scan(&taken); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_items WHERE scope_kind = ? AND scope_id = ? AND number = ?`, sc.Kind, sc.ID, x.n).Scan(&taken); err != nil {
 		return err
 	}
 	if taken > 0 {
@@ -159,10 +159,10 @@ func (s *Store) promoteIssue(ctx context.Context, sc Scope, repoID string, x arc
 	}
 	if len(assignees) > 0 {
 		for _, a := range assignees {
-			_, _ = s.db.Exec(ctx, `INSERT INTO work_assignees(item_id, who, kind) SELECT ?,?,'person' WHERE NOT EXISTS (SELECT 1 FROM work_assignees WHERE item_id = ? AND who = ?)`, it.ID, a, it.ID, a)
+			_, _ = s.rd(ctx).Exec(ctx, `INSERT INTO work_assignees(item_id, who, kind) SELECT ?,?,'person' WHERE NOT EXISTS (SELECT 1 FROM work_assignees WHERE item_id = ? AND who = ?)`, it.ID, a, it.ID, a)
 		}
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE work_items SET updated_at = ? WHERE id = ?`, x.updated, it.ID); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_items SET updated_at = ? WHERE id = ?`, x.updated, it.ID); err != nil {
 		return err
 	}
 	n, err := s.topUpComments(ctx, repoID, x.n, it.ID)
@@ -189,7 +189,7 @@ func (s *Store) linkArchiveCommits(ctx context.Context, sc Scope, repoID, repoPa
 	for _, is := range issues {
 		bodies[archiveKey(repoID, is.Number)] = is.Body
 	}
-	items, err := queryAll(ctx, s.db, func(r scanner) (pair, error) {
+	items, err := queryAll(ctx, s.rd(ctx), func(r scanner) (pair, error) {
 		var p pair
 		err := r.Scan(&p.id, &p.body)
 		return p, err
@@ -207,7 +207,7 @@ func (s *Store) linkArchiveCommits(ctx context.Context, sc Scope, repoID, repoPa
 	for _, p := range ps {
 		for _, sha := range shaPattern.FindAllString(p.body, 5) {
 			var had int
-			_ = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_code_links WHERE item_id = ? AND kind = 'commit' AND repo = ? AND ref = ?`, p.id, repoPath, sha).Scan(&had)
+			_ = s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_code_links WHERE item_id = ? AND kind = 'commit' AND repo = ? AND ref = ?`, p.id, repoPath, sha).Scan(&had)
 			if had == 0 {
 				if _, err := s.LinkCode(ctx, System("import"), p.id, CodeLink{Kind: CodeCommit, Repo: repoPath, Ref: sha, Source: "archive"}); err == nil {
 					n++
@@ -220,7 +220,7 @@ func (s *Store) linkArchiveCommits(ctx context.Context, sc Scope, repoID, repoPa
 
 func (s *Store) ensureMilestone(ctx context.Context, sc Scope, title string) (string, error) {
 	var id string
-	err := s.db.QueryRow(ctx, `SELECT id FROM work_milestones WHERE scope_kind = ? AND scope_id = ? AND title = ?`, sc.Kind, sc.ID, title).Scan(&id)
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id FROM work_milestones WHERE scope_kind = ? AND scope_id = ? AND title = ?`, sc.Kind, sc.ID, title).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
@@ -254,7 +254,7 @@ func (s *Store) topUpComments(ctx context.Context, repoID string, number int, it
 	n := 0
 	for _, x := range cs {
 		id := fmt.Sprintf("wcm_a%s_%d_%d", shortHash(repoID), number, x.pos)
-		res, err := s.db.Exec(ctx, `INSERT INTO work_comments(id, item_id, author, author_kind, body, created_at, edited_at)
+		res, err := s.rd(ctx).Exec(ctx, `INSERT INTO work_comments(id, item_id, author, author_kind, body, created_at, edited_at)
 			SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM work_comments WHERE id = ?)`, id, itemID, x.author, KindPerson, x.body, x.created, 0, id)
 		if err != nil {
 			return n, err
@@ -358,7 +358,7 @@ func (im *storyImport) find(key string) string {
 		return id
 	}
 	var id string
-	if im.s.db.QueryRow(im.ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key = ?`, im.sc.Kind, im.sc.ID, key).Scan(&id) == nil {
+	if im.s.rd(im.ctx).QueryRow(im.ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key = ?`, im.sc.Kind, im.sc.ID, key).Scan(&id) == nil {
 		im.ids[key] = id
 	}
 	return id
@@ -419,7 +419,7 @@ func (im *storyImport) linkDependencies(d StoryDoc) {
 			continue
 		}
 		var had int
-		_ = im.s.db.QueryRow(im.ctx, `SELECT COUNT(*) FROM work_links WHERE from_id = ? AND to_id = ? AND kind = 'blocks'`, from, to).Scan(&had)
+		_ = im.s.rd(im.ctx).QueryRow(im.ctx, `SELECT COUNT(*) FROM work_links WHERE from_id = ? AND to_id = ? AND kind = 'blocks'`, from, to).Scan(&had)
 		if had > 0 {
 			continue
 		}
@@ -488,11 +488,11 @@ func (s *Store) promotePullLinks(ctx context.Context, sc Scope, repoID, repoPath
 				continue
 			}
 			var id string
-			if err := s.db.QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key = ?`, sc.Kind, sc.ID, archiveKey(repoID, r.Number)).Scan(&id); err != nil {
+			if err := s.rd(ctx).QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND source_key = ?`, sc.Kind, sc.ID, archiveKey(repoID, r.Number)).Scan(&id); err != nil {
 				continue
 			}
 			var had int
-			_ = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_code_links WHERE item_id = ? AND kind = 'pull' AND repo = ? AND ref = ?`, id, repoPath, fmt.Sprint(x.n)).Scan(&had)
+			_ = s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_code_links WHERE item_id = ? AND kind = 'pull' AND repo = ? AND ref = ?`, id, repoPath, fmt.Sprint(x.n)).Scan(&had)
 			if had > 0 {
 				continue
 			}

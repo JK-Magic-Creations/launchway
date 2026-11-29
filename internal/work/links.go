@@ -138,7 +138,7 @@ func (s *Store) refOf(ctx context.Context, db DB, id string) string {
 // RemoveLink removes a link.
 func (s *Store) RemoveLink(ctx context.Context, c Caller, id string) error {
 	var from, to, kind string
-	err := s.db.QueryRow(ctx, `SELECT from_id, to_id, kind FROM work_links WHERE id = ?`, id).Scan(&from, &to, &kind)
+	err := s.rd(ctx).QueryRow(ctx, `SELECT from_id, to_id, kind FROM work_links WHERE id = ?`, id).Scan(&from, &to, &kind)
 	if isNoRows(err) {
 		return notFound("no link " + id)
 	}
@@ -172,7 +172,7 @@ func (s *Store) Links(ctx context.Context, c Caller, ref string) ([]Link, error)
 		from, to string
 		at       int64
 	}
-	rs, err := queryAll(ctx, s.db, func(sc scanner) (raw, error) {
+	rs, err := queryAll(ctx, s.rd(ctx), func(sc scanner) (raw, error) {
 		var r raw
 		err := sc.Scan(&r.l.ID, &r.from, &r.to, &r.l.Kind, &r.l.CreatedBy, &r.at)
 		return r, err
@@ -182,11 +182,11 @@ func (s *Store) Links(ctx context.Context, c Caller, ref string) ([]Link, error)
 	}
 	out := []Link{}
 	for _, r := range rs {
-		a, err := s.load(ctx, s.db, r.from)
+		a, err := s.load(ctx, s.rd(ctx), r.from)
 		if err != nil {
 			continue
 		}
-		b, err := s.load(ctx, s.db, r.to)
+		b, err := s.load(ctx, s.rd(ctx), r.to)
 		if err != nil {
 			continue
 		}
@@ -291,7 +291,7 @@ func (s *Store) CodeLinks(ctx context.Context, c Caller, ref string) ([]CodeLink
 }
 
 func (s *Store) codeLinksOf(ctx context.Context, id string) ([]CodeLink, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, kind, repo, ref, title, state, closes, source, created_at, updated_at FROM work_code_links WHERE item_id = ? ORDER BY kind, created_at`, id)
+	rows, err := s.rd(ctx).Query(ctx, `SELECT id, kind, repo, ref, title, state, closes, source, created_at, updated_at FROM work_code_links WHERE item_id = ? ORDER BY kind, created_at`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -313,13 +313,13 @@ func (s *Store) codeLinksOf(ctx context.Context, id string) ([]CodeLink, error) 
 // ItemsForCode finds the items tied to a piece of code (a commit, a pull
 // request), as the caller may see them.
 func (s *Store) ItemsForCode(ctx context.Context, c Caller, kind, repo, ref string) ([]*Item, error) {
-	idList, err := queryAll(ctx, s.db, scanString, `SELECT item_id FROM work_code_links WHERE kind = ? AND repo = ? AND ref = ?`, kind, repo, ref)
+	idList, err := queryAll(ctx, s.rd(ctx), scanString, `SELECT item_id FROM work_code_links WHERE kind = ? AND repo = ? AND ref = ?`, kind, repo, ref)
 	if err != nil {
 		return nil, err
 	}
 	out := []*Item{}
 	for _, id := range idList {
-		it, err := s.load(ctx, s.db, id)
+		it, err := s.load(ctx, s.rd(ctx), id)
 		if err == nil && c.canSee(it) {
 			out = append(out, it)
 		}
@@ -424,14 +424,14 @@ func (s *Store) ResolveRef(ctx context.Context, home Scope, r Reference) (*Item,
 		sc = home
 	}
 	var id string
-	err := s.db.QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND number = ?`, sc.Kind, sc.ID, r.Number).Scan(&id)
+	err := s.rd(ctx).QueryRow(ctx, `SELECT id FROM work_items WHERE scope_kind = ? AND scope_id = ? AND number = ?`, sc.Kind, sc.ID, r.Number).Scan(&id)
 	if isNoRows(err) {
 		return nil, notFound("no item " + r.Ref)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.load(ctx, s.db, id)
+	return s.load(ctx, s.rd(ctx), id)
 }
 
 func isWordByte(b byte) bool {

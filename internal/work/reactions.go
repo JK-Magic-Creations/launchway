@@ -51,7 +51,7 @@ func (s *Store) fillItemReactions(ctx context.Context, c Caller, items []*Item) 
 	}
 	var all []store.ReactionRow
 	for _, chunk := range chunks(ids, 400) {
-		rows, err := store.ReactionCounts(ctx, s.db, targetItem, chunk, c.Name)
+		rows, err := s.rd(ctx).W().ReactionCounts(targetItem, chunk, c.Name)
 		if err != nil {
 			return err
 		}
@@ -72,7 +72,7 @@ func (s *Store) fillCommentReactions(ctx context.Context, c Caller, cms []Commen
 	for i, cm := range cms {
 		ids[i] = cm.ID
 	}
-	rows, err := store.ReactionCounts(ctx, s.db, targetComment, ids, c.Name)
+	rows, err := s.rd(ctx).W().ReactionCounts(targetComment, ids, c.Name)
 	if err != nil {
 		return err
 	}
@@ -96,12 +96,12 @@ func (s *Store) React(ctx context.Context, c Caller, comment bool, target, react
 	var itemRef string
 	if comment {
 		kind = targetComment
-		itemID, ok, err := store.WorkCommentItem(ctx, s.db, target)
+		itemID, err := s.rd(ctx).W().CommentItem(target)
+		if isNoRows(err) {
+			return nil, notFound("no comment " + target)
+		}
 		if err != nil {
 			return nil, err
-		}
-		if !ok {
-			return nil, notFound("no comment " + target)
 		}
 		itemRef, id = itemID, target
 	} else {
@@ -118,14 +118,14 @@ func (s *Store) React(ctx context.Context, c Caller, comment bool, target, react
 		id = it.ID
 	}
 	if on {
-		_, err = store.ReactionSet(ctx, s.db, kind, id, c.Name, reaction, ms(s.now()))
+		_, err = s.rd(ctx).W().ReactionSet(kind, id, c.Name, reaction, ms(s.now()))
 	} else {
-		_, err = store.ReactionClear(ctx, s.db, kind, id, c.Name, reaction)
+		_, err = s.rd(ctx).W().ReactionClear(kind, id, c.Name, reaction)
 	}
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.ReactionCounts(ctx, s.db, kind, []string{id}, c.Name)
+	rows, err := s.rd(ctx).W().ReactionCounts(kind, []string{id}, c.Name)
 	if err != nil {
 		return nil, err
 	}

@@ -228,10 +228,10 @@ func (s *Store) RotateAgentToken(ctx context.Context, c Caller, name string) (*A
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE work_agents SET token_hash = ?, token_hint = ?, token_at = ? WHERE id = ?`, hashToken(tok), tok[len(tok)-4:], ms(s.now()), a.ID); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `UPDATE work_agents SET token_hash = ?, token_hint = ?, token_at = ? WHERE id = ?`, hashToken(tok), tok[len(tok)-4:], ms(s.now()), a.ID); err != nil {
 		return nil, "", err
 	}
-	_ = s.logAgent(ctx, s.db, a.Name, "", "token_rotated", c.Name)
+	_ = s.logAgent(ctx, s.rd(ctx), a.Name, "", "token_rotated", c.Name)
 	a, err = s.AgentByName(ctx, name)
 	return a, tok, err
 }
@@ -338,7 +338,7 @@ func (s *Store) UpdateAgent(ctx context.Context, c Caller, name string, p AgentP
 		if *p.Disabled {
 			act = "disabled"
 		}
-		_ = s.logAgent(ctx, s.db, a.Name, "", act, c.Name)
+		_ = s.logAgent(ctx, s.rd(ctx), a.Name, "", act, c.Name)
 	}
 	return s.AgentByName(ctx, name)
 }
@@ -384,7 +384,7 @@ func scanAgent(sc scanner) (*Agent, error) {
 
 // AgentByName reads an agent with its counts.
 func (s *Store) AgentByName(ctx context.Context, name string) (*Agent, error) {
-	a, err := scanAgent(s.db.QueryRow(ctx, `SELECT `+agentCols+` FROM work_agents WHERE name = ?`, name))
+	a, err := scanAgent(s.rd(ctx).QueryRow(ctx, `SELECT `+agentCols+` FROM work_agents WHERE name = ?`, name))
 	if isNoRows(err) {
 		return nil, notFound("no agent " + name)
 	}
@@ -396,13 +396,13 @@ func (s *Store) AgentByName(ctx context.Context, name string) (*Agent, error) {
 
 func (s *Store) agentCounts(ctx context.Context, a *Agent) error {
 	now := ms(s.now())
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_claims WHERE agent = ? AND lease_until >= ?`, a.Name, now).Scan(&a.Active); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_claims WHERE agent = ? AND lease_until >= ?`, a.Name, now).Scan(&a.Active); err != nil {
 		return err
 	}
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_log WHERE agent = ? AND action = 'claim' AND at > ?`, a.Name, now-24*3600*1000).Scan(&a.Today); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_agent_log WHERE agent = ? AND action = 'claim' AND at > ?`, a.Name, now-24*3600*1000).Scan(&a.Today); err != nil {
 		return err
 	}
-	if err := s.db.QueryRow(ctx, `SELECT COALESCE(SUM(tokens),0), COALESCE(SUM(cents),0) FROM work_usage WHERE agent = ? AND at > ?`, a.Name, now-24*3600*1000).Scan(&a.UsedTokensDay, &a.UsedCentsDay); err != nil {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COALESCE(SUM(tokens),0), COALESCE(SUM(cents),0) FROM work_usage WHERE agent = ? AND at > ?`, a.Name, now-24*3600*1000).Scan(&a.UsedTokensDay, &a.UsedCentsDay); err != nil {
 		return err
 	}
 	closed, err := s.closedStates(ctx)
@@ -410,16 +410,16 @@ func (s *Store) agentCounts(ctx context.Context, a *Agent) error {
 		return err
 	}
 	in, args := inList(closed)
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_assignees x JOIN work_items i ON i.id = x.item_id WHERE x.who = ? AND x.kind = 'agent' AND i.state NOT IN (`+in+`) AND i.state IN ('backlog','ready')`,
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_assignees x JOIN work_items i ON i.id = x.item_id WHERE x.who = ? AND x.kind = 'agent' AND i.state NOT IN (`+in+`) AND i.state IN ('backlog','ready')`,
 		append([]any{a.Name}, args...)...).Scan(&a.Queued); err != nil {
 		return err
 	}
-	return s.db.QueryRow(ctx, `SELECT COUNT(*) FROM work_assignees x JOIN work_items i ON i.id = x.item_id WHERE x.who = ? AND x.kind = 'agent' AND i.state = 'in_review'`, a.Name).Scan(&a.Review)
+	return s.rd(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM work_assignees x JOIN work_items i ON i.id = x.item_id WHERE x.who = ? AND x.kind = 'agent' AND i.state = 'in_review'`, a.Name).Scan(&a.Review)
 }
 
 // Agents lists the registered agents the caller may see: those of levels they read.
 func (s *Store) Agents(ctx context.Context, c Caller) ([]*Agent, error) {
-	all, err := queryAll(ctx, s.db, scanAgent, `SELECT `+agentCols+` FROM work_agents ORDER BY name`)
+	all, err := queryAll(ctx, s.rd(ctx), scanAgent, `SELECT `+agentCols+` FROM work_agents ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +444,7 @@ func (s *Store) AgentForToken(ctx context.Context, token string) (*Agent, error)
 		return nil, nil
 	}
 	h := hashToken(token)
-	a, err := scanAgent(s.db.QueryRow(ctx, `SELECT `+agentCols+` FROM work_agents WHERE token_hash = ?`, h))
+	a, err := scanAgent(s.rd(ctx).QueryRow(ctx, `SELECT `+agentCols+` FROM work_agents WHERE token_hash = ?`, h))
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -452,12 +452,12 @@ func (s *Store) AgentForToken(ctx context.Context, token string) (*Agent, error)
 		return nil, err
 	}
 	var stored string
-	if err := s.db.QueryRow(ctx, `SELECT token_hash FROM work_agents WHERE id = ?`, a.ID).Scan(&stored); err != nil || subtle.ConstantTimeCompare([]byte(stored), []byte(h)) != 1 {
+	if err := s.rd(ctx).QueryRow(ctx, `SELECT token_hash FROM work_agents WHERE id = ?`, a.ID).Scan(&stored); err != nil || subtle.ConstantTimeCompare([]byte(stored), []byte(h)) != 1 {
 		return nil, nil
 	}
 	now := ms(s.now())
 	if now-parseMs(a.LastSeen) > 60_000 {
-		_, _ = s.db.Exec(ctx, `UPDATE work_agents SET last_seen = ? WHERE id = ?`, now, a.ID)
+		_, _ = s.rd(ctx).Exec(ctx, `UPDATE work_agents SET last_seen = ? WHERE id = ?`, now, a.ID)
 	}
 	return a, nil
 }

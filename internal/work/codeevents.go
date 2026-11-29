@@ -195,7 +195,7 @@ func (s *Store) applyClosingOnly(ctx context.Context, home Scope, ch PullChange)
 		return nil, err
 	}
 	// Remove the placeholder pull link ApplyPull made.
-	if _, err := s.db.Exec(ctx, `DELETE FROM work_code_links WHERE kind = 'pull' AND repo = ? AND ref = '-1'`, ch.Repo); err != nil {
+	if _, err := s.rd(ctx).Exec(ctx, `DELETE FROM work_code_links WHERE kind = 'pull' AND repo = ? AND ref = '-1'`, ch.Repo); err != nil {
 		return nil, err
 	}
 	return res, nil
