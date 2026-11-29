@@ -18,8 +18,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/auth"
 	"github.com/jk-magic-creations/launchway/internal/deploy/inspect"
 	"github.com/jk-magic-creations/launchway/internal/engine"
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // A pod's port in the browser. Opening the port gives the person a one-time
@@ -271,7 +273,7 @@ func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 	}
 	if tokID, ok := strings.CutPrefix(hash, tokenAuth); ok {
 		// Opened with an API token: it holds while the token is there and its owner's account is on and still has the grant.
-		groups, live := s.tokenStands(info.Actor, tokID)
+		id, live := s.tokenStands(s.Engine.LiveScope(), info.Actor, tokID)
 		if !live {
 			return false
 		}
@@ -279,7 +281,7 @@ func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 		if err != nil {
 			return false
 		}
-		return s.workloadCan(&identity{User: info.Actor, Groups: groups, Via: viaToken, tokenID: tokID, base: s.Engine.LiveScope()}, t, sessionPerm[info.Kind]).Allowed
+		return s.workloadCan(id, t, sessionPerm[info.Kind]).Allowed
 	}
 	sess, err := s.Engine.SessionByHash(hash)
 	if err != nil || s.Now().UnixMilli() >= sess.ExpiresAt || sess.User != info.Actor {
@@ -293,14 +295,29 @@ func (s *Server) sessionGrantHolds(info *engine.SessionInfo) bool {
 }
 
 // tokenStands says whether an API token that opened a session is still there and unexpired and its owner's account is
-// on, with the groups the owner has now.
-func (s *Server) tokenStands(user, tokID string) ([]string, bool) {
+// on, and returns the identity it acts with now: the owner's groups as they are now, under the token's own role cap,
+// projects, Repository limits and source.
+func (s *Server) tokenStands(sc store.Scope, user, tokID string) (*identity, bool) {
 	toks, err := s.Engine.TokenList(user)
-	if err != nil || !slices.ContainsFunc(toks, func(x engine.APIToken) bool { return x.ID == tokID && s.Now().UnixMilli() < x.ExpiresAt }) {
+	if err != nil {
 		return nil, false
 	}
-	groups, err := s.Engine.LiveGroupsIn(s.Engine.LiveScope(), user, nil, false)
-	return groups, err == nil
+	i := slices.IndexFunc(toks, func(x engine.APIToken) bool { return x.ID == tokID })
+	if i < 0 || s.Now().UnixMilli() >= toks[i].ExpiresAt {
+		return nil, false
+	}
+	t := toks[i]
+	groups, err := s.Engine.LiveGroupsIn(sc, user, nil, t.Source)
+	if err != nil {
+		return nil, false
+	}
+	id := &identity{User: user, Groups: groups, Via: viaToken, tokenID: t.ID, source: t.Source, scope: t.Projects, tokenTag: t.Name, repos: t.Repositories, repoAccess: t.RepoAccess, base: sc}
+	if t.Role != "" {
+		if id.capRole, err = auth.ParseRole(t.Role); err != nil {
+			return nil, false
+		}
+	}
+	return id, true
 }
 
 var forwardDropRequest = map[string]bool{"cookie": true, "authorization": true, "host": true, "connection": true, "upgrade": true, "content-length": true,

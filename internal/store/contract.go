@@ -98,10 +98,11 @@ var contractSQL = []string{
   created_at {{BIG}} NOT NULL,
   last_seen  {{BIG}} NOT NULL,
   expires_at {{BIG}} NOT NULL,
+  source     TEXT    NOT NULL DEFAULT '',
   PRIMARY KEY (base_id, id_hash)
 )`,
-	`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at)
-  SELECT base_id, id_hash, username, created_at, last_seen, expires_at FROM sessions_old`,
+	`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at, source)
+  SELECT base_id, id_hash, username, created_at, last_seen, expires_at, source FROM sessions_old`,
 	`DROP TABLE sessions_old`,
 	`CREATE INDEX sessions_expires ON sessions(expires_at)`,
 	`CREATE INDEX sessions_base_user ON sessions(base_id, username)`,
@@ -123,12 +124,14 @@ var contractSQL = []string{
   repos          TEXT    NOT NULL DEFAULT '',
   repo_access    TEXT    NOT NULL DEFAULT '',
   source_ranges  TEXT    NOT NULL DEFAULT '',
+  source         TEXT    NOT NULL DEFAULT '',
+  minted_by      TEXT    NOT NULL DEFAULT '',
   PRIMARY KEY (base_id, id),
   UNIQUE (base_id, hash),
   UNIQUE (base_id, username, name)
 )`,
-	`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, last_used, role, projects, last_used_from, repos, repo_access, source_ranges)
-  SELECT base_id, id, hash, username, name, created_at, expires_at, last_used, role, projects, last_used_from, repos, repo_access, source_ranges FROM api_tokens_old`,
+	`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, last_used, role, projects, last_used_from, repos, repo_access, source_ranges, source, minted_by)
+  SELECT base_id, id, hash, username, name, created_at, expires_at, last_used, role, projects, last_used_from, repos, repo_access, source_ranges, source, minted_by FROM api_tokens_old`,
 	`DROP TABLE api_tokens_old`,
 
 	`CREATE TABLE local_accounts_old AS SELECT * FROM local_accounts`,

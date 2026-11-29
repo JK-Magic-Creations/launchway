@@ -12,15 +12,16 @@ type SSHKeyRow struct {
 	CreatedBy                                                   string
 	ExpiresAt, LastUsedAt                                       int64
 	LastUsedFrom                                                string
+	Source                                                      string // how it was made: SourceLocal or SourceProvider (user keys; "" if not sorted yet)
 }
 
-const sshKeyCols = `id, kind, owner, repo_id, name, key_type, public, fingerprint, can_write, groups, created_at, created_by, expires_at, last_used_at, last_used_from`
+const sshKeyCols = `id, kind, owner, repo_id, name, key_type, public, fingerprint, can_write, groups, created_at, created_by, expires_at, last_used_at, last_used_from, source`
 
 func scanSSHKey(sc interface{ Scan(...any) error }) (SSHKeyRow, error) {
 	var k SSHKeyRow
 	var w int
 	err := sc.Scan(&k.ID, &k.Kind, &k.Owner, &k.RepoID, &k.Name, &k.KeyType, &k.Public, &k.Fingerprint, &w, &k.Groups, &k.CreatedAt, &k.CreatedBy,
-		&k.ExpiresAt, &k.LastUsedAt, &k.LastUsedFrom)
+		&k.ExpiresAt, &k.LastUsedAt, &k.LastUsedFrom, &k.Source)
 	k.CanWrite = w != 0
 	return k, err
 }
@@ -28,8 +29,8 @@ func scanSSHKey(sc interface{ Scan(...any) error }) (SSHKeyRow, error) {
 // AddSSHKey registers a key. A fingerprint already registered in the Organization is ErrConflict.
 func (f *Forge) AddSSHKey(sc Scope, k SSHKeyRow) error {
 	return f.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO ssh_keys(base_id, `+sshKeyCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'')`,
-			q.Base(), k.ID, k.Kind, k.Owner, k.RepoID, k.Name, k.KeyType, k.Public, k.Fingerprint, b2i(k.CanWrite), k.Groups, k.CreatedAt, k.CreatedBy, k.ExpiresAt)
+		_, err := q.Exec(`INSERT INTO ssh_keys(base_id, `+sshKeyCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'',?)`,
+			q.Base(), k.ID, k.Kind, k.Owner, k.RepoID, k.Name, k.KeyType, k.Public, k.Fingerprint, b2i(k.CanWrite), k.Groups, k.CreatedAt, k.CreatedBy, k.ExpiresAt, k.Source)
 		if IsConflict(err) {
 			return ErrConflict
 		}

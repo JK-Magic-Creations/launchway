@@ -19,6 +19,7 @@ type Profile struct {
 
 // Session is a signed-in browser.
 type Session struct {
+	Source    string // how it was made: SourceLocal or SourceProvider ("" if not sorted yet)
 	User      string
 	Groups    []string // from the person's latest sign-in
 	Profile   Profile  // likewise
@@ -49,6 +50,11 @@ type APIToken struct {
 	Repositories []TokenRepo `json:"repositories,omitempty"`
 	RepoAccess   string      `json:"repo_access,omitempty"`
 	SourceRanges []string    `json:"source_ranges,omitempty"`
+	// Source is how the token was made (SourceLocal or SourceProvider; "" if not sorted yet): by a built-in account's own
+	// sign-in or through the identity provider. MintedBy is who made it for someone else (a service account's token,
+	// a repository's credential), "" for a person's own.
+	Source   string `json:"-"`
+	MintedBy string `json:"-"`
 	// OwnerName names whose token it is, in lists only admins see.
 	OwnerName string `json:"user,omitempty"`
 }

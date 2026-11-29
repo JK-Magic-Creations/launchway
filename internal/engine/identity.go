@@ -25,6 +25,9 @@ var ErrAccountOff = store.ErrAccountOff
 // ErrNameTaken: the name belongs to a built-in account, so a person of the identity provider may not have it.
 var ErrNameTaken = store.ErrNameTaken
 
+// ErrReservedName: the name is reserved for service accounts and agents.
+var ErrReservedName = store.ErrReservedName
+
 // Session is a signed-in browser.
 type Session = store.Session
 
@@ -98,12 +101,22 @@ func (e *Engine) LastSignIn(user string) ([]string, Profile, error) {
 	return e.ident().LastSignIn(e.scope0(), user)
 }
 
-// LiveGroupsIn is the groups a person acts with now in one Organization (their built-in account's role, or the groups of
-// their latest sign-in), or ErrAccountOff if their account is switched off. With stored nil they are read from the
-// latest sign-in; otherwise stored (a provider's fresher claim) is what a provider person has. With provider the person
-// is one an identity provider vouched for, so a built-in account of the same name does not give them its role.
-func (e *Engine) LiveGroupsIn(sc store.Scope, user string, stored []string, provider bool) ([]string, error) {
-	return e.ident().LiveGroups(sc, user, stored, provider)
+// LiveGroupsIn is the groups a credential made with the given source (store.SourceLocal or store.SourceProvider) acts
+// with now in one Organization, or ErrAccountOff or ErrNameTaken if the credential is refused. With stored nil they are
+// read from the latest sign-in; otherwise stored (a provider's fresher claim) is what a provider person has.
+func (e *Engine) LiveGroupsIn(sc store.Scope, user string, stored []string, source string) ([]string, error) {
+	return e.ident().LiveGroups(sc, user, stored, source)
+}
+
+// CheckProviderPerson refuses, as a sign-in does, a person of the identity provider whose name a built-in account holds
+// or that is reserved for service accounts and agents.
+func (e *Engine) CheckProviderPerson(sc store.Scope, user string) error {
+	return e.ident().CheckProviderPerson(sc, user)
+}
+
+// PersonStanding says whether a person of this name is known in the Organization, and ErrAccountOff if switched off.
+func (e *Engine) PersonStanding(sc store.Scope, user string) (bool, error) {
+	return e.ident().PersonStanding(sc, user)
 }
 
 // TouchToken records that a token was used at now, unless that was already
@@ -124,6 +137,16 @@ func (e *Engine) Tokens(user string) ([]APIToken, error) {
 // reported as not found.
 func (e *Engine) RevokeToken(user, id string) (*APIToken, error) {
 	return e.ident().RevokeToken(e.scope0(), user, id)
+}
+
+// MintedBy lists the tokens a person made for service accounts and repositories that are still there.
+func (e *Engine) MintedBy(sc store.Scope, user string) ([]APIToken, error) {
+	return e.ident().MintedBy(sc, user)
+}
+
+// RevokeTokenFrom deletes a token of a person that was made with that source: see store.Identity.RevokeTokenFrom.
+func (e *Engine) RevokeTokenFrom(user, source, id string) (*APIToken, error) {
+	return e.ident().RevokeTokenFrom(e.scope0(), user, source, id)
 }
 
 // AuditEntry is one line of the audit trail.

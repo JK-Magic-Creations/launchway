@@ -3,8 +3,11 @@ package api
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/deploy/argocd"
+	"github.com/jk-magic-creations/launchway/internal/deploy/inspect"
 	"github.com/jk-magic-creations/launchway/internal/work"
 	"net/http"
 	"net/http/httptest"
@@ -73,7 +76,7 @@ func (e *accessEnv) person(t *testing.T, name, kind, role string) *credentials {
 	if err := e.eng.Identity().SignIn(e.sc, name, groups, store.Profile{}, auth.Hash(c.cookie), now, now+3600_000, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.eng.Identity().CreateToken(e.sc, store.APIToken{ID: "tok_" + name, Name: "t", User: name, CreatedAt: now, ExpiresAt: now + 86400_000}, auth.Hash(c.token)); err != nil {
+	if err := e.eng.Identity().CreateToken(e.sc, store.APIToken{ID: "tok_" + name, Name: "t", User: name, CreatedAt: now, ExpiresAt: now + 86400_000, Source: sourceOf(kind)}, auth.Hash(c.token)); err != nil {
 		t.Fatal(err)
 	}
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
@@ -84,7 +87,7 @@ func (e *accessEnv) person(t *testing.T, name, kind, role string) *credentials {
 		t.Fatal(err)
 	}
 	k, err := e.h.Keys.Add(store.WithScope(t.Context(), e.sc), sshkeys.NewKey{Kind: sshkeys.User, Owner: name, Name: "k", PublicKey: string(ssh.MarshalAuthorizedKey(c.key)),
-		Groups: groups, CreatedBy: name, ExpiresAt: time.Now().Add(time.Hour), Now: time.Now()})
+		Groups: groups, Source: sourceOf(kind), CreatedBy: name, ExpiresAt: time.Now().Add(time.Hour), Now: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,12 +259,8 @@ func TestAProviderTokenOfALocalNameIsNotTheLocalAccount(t *testing.T) {
 	e := newAccessEnv(t)
 	e.person(t, "sam", "local", "admin")
 	id, err := e.api.oauthPerson(&auth.Claims{Username: "sam", Groups: []string{"staff"}}, "c")
-	if err != nil || id == nil {
-		t.Fatal(id, err)
-	}
-	id.base = e.sc
-	if e.api.authorize(id, auth.Administer, "") {
-		t.Error("a provider's person took the role of a built-in account of the same name")
+	if id != nil || !errors.Is(err, engine.ErrNameTaken) {
+		t.Errorf("a provider's person took the name of a built-in account: %+v %v", id, err)
 	}
 }
 
@@ -291,24 +290,35 @@ func TestAProviderPersonNeverHoldsABuiltInRole(t *testing.T) {
 	}
 }
 
-// A clash that exists already (a provider person recorded under a built-in account's name, from before such sign-ins
-// were refused) does not give the provider person the account's role through a session, a token or an SSH key.
+// A clash that exists already (credentials a provider person made under a built-in account's name, from before such
+// sign-ins were refused) gives the provider person nothing: their session, token and key carry the provider's source.
 func TestAnExistingClashGivesTheProviderPersonNoBuiltInRole(t *testing.T) {
 	e := newAccessEnv(t)
-	c := e.person(t, "sam", "local", "admin")
-	e.wantAll(t, "sam", "before the clash", true)
-	// The provider's sign-in as it was recorded then: the groups of the last sign-in are the provider's.
-	if _, err := e.eng.StoreEnv().DB.Exec(`UPDATE users SET group_list = '["staff"]' WHERE username = ?`, "sam"); err != nil {
+	e.person(t, "sam", "local", "admin")
+	now := time.Now().UnixMilli()
+	if _, err := e.eng.StoreEnv().DB.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at, source) VALUES(?,?,?,?,?,?,?)`,
+		string(e.sc.ID()), auth.Hash("pcookie"), "sam", now, now, now+3600_000, store.SourceProvider); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range probes {
-		if p.providerOnly {
-			continue
-		}
-		if p.run(t, e, c, "sam") {
-			t.Errorf("%s of a provider person named like a built-in account has its role", p.name)
-		}
+	if err := e.eng.Identity().CreateToken(e.sc, store.APIToken{ID: "tok_p", Name: "p", User: "sam", CreatedAt: now, ExpiresAt: now + 86400_000, Source: store.SourceProvider}, auth.Hash("lw_ptok"+strings.Repeat("3", 30))); err != nil {
+		t.Fatal(err)
 	}
+	k := newKey(t)
+	if _, err := e.h.Keys.Add(store.WithScope(t.Context(), e.sc), sshkeys.NewKey{Kind: sshkeys.User, Owner: "sam", Name: "pk", PublicKey: string(ssh.MarshalAuthorizedKey(k)),
+		Groups: []string{"staff"}, Source: store.SourceProvider, CreatedBy: "sam", ExpiresAt: time.Now().Add(time.Hour), Now: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if e.call(t, "Cookie", sessionCookie+"=pcookie") == http.StatusOK {
+		t.Error("a provider session under a built-in account's name has its role")
+	}
+	if e.call(t, "Authorization", "Bearer lw_ptok"+strings.Repeat("3", 30)) == http.StatusOK {
+		t.Error("a provider token under a built-in account's name has its role")
+	}
+	if _, err := (sshHandler{e.api}).Authenticate(gitssh.WithUser(t.Context(), "git"), k, ""); err == nil {
+		t.Error("a provider SSH key under a built-in account's name is accepted")
+	}
+	// The account's own credentials are untouched.
+	e.wantAll(t, "sam", "the account's own", true)
 }
 
 // The administrator's own screens: disabling and deleting a person through the API ends their API tokens at once, says
@@ -363,7 +373,7 @@ func TestAccountRoleGroupIsTheLocalGroup(t *testing.T) {
 		if err := e.eng.SetLocalRole("gus", r.String()); err != nil {
 			t.Fatal(err)
 		}
-		g, err := e.eng.LiveGroupsIn(e.sc, "gus", nil, false)
+		g, err := e.eng.LiveGroupsIn(e.sc, "gus", nil, store.SourceLocal)
 		if err != nil || len(g) != 1 || g[0] != auth.LocalGroup(r) {
 			t.Errorf("role %s: groups %v %v; want %s", r, g, err, auth.LocalGroup(r))
 		}
@@ -371,7 +381,7 @@ func TestAccountRoleGroupIsTheLocalGroup(t *testing.T) {
 	if err := e.eng.SetLocalDisabled("gus", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.eng.LiveGroupsIn(e.sc, "gus", nil, false); !errors.Is(err, engine.ErrAccountOff) {
+	if _, err := e.eng.LiveGroupsIn(e.sc, "gus", nil, store.SourceLocal); !errors.Is(err, engine.ErrAccountOff) {
 		t.Errorf("a disabled account has groups: %v", err)
 	}
 }
@@ -387,7 +397,8 @@ func TestAnAgentOfASwitchedOffPersonIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := func() *identity {
-		id, err := e.api.agentIdentity(httptest.NewRequest("GET", "/", nil), tok, false)
+		req := httptest.NewRequest("GET", "/", nil).WithContext(store.WithScope(t.Context(), e.sc))
+		id, err := e.api.agentIdentity(req, tok, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -396,24 +407,38 @@ func TestAnAgentOfASwitchedOffPersonIsRefused(t *testing.T) {
 	if ask() == nil {
 		t.Fatal("the agent is refused before anything changed")
 	}
-	if err := e.eng.SetLocalDisabled("lou", true); err != nil {
+	var r store.Revoked
+	if err := e.eng.SetLocalDisabled("lou", true, store.Reporting(&r)); err != nil {
 		t.Fatal(err)
+	}
+	if len(r.Agents) != 1 || r.Agents[0] != "bot" {
+		t.Errorf("agents switched off with their owner: %v", r.Agents)
 	}
 	if ask() != nil {
 		t.Error("the token of an agent whose owner is switched off works")
+	}
+	// Even an agent somebody switched on again is refused while its owner is off, and when its owner is gone.
+	on := func() {
+		if _, err := e.eng.StoreEnv().DB.Exec(`UPDATE work_agents SET disabled = 0 WHERE name = 'bot'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	on()
+	if ask() != nil {
+		t.Error("the owner is off, but the agent's token works")
 	}
 	if err := e.eng.SetLocalDisabled("lou", false); err != nil {
 		t.Fatal(err)
 	}
 	if ask() == nil {
-		t.Error("an agent is refused once its owner is back (the administrator did not switch it off)")
+		t.Error("an agent switched on by an administrator is refused although its owner is back")
 	}
-	names, err := e.api.work().DisableAgentsOf(t.Context(), "lou")
-	if err != nil || len(names) != 1 || names[0] != "bot" {
-		t.Errorf("agents switched off: %v %v", names, err)
+	if err := e.eng.DeleteLocalAccount("lou"); err != nil {
+		t.Fatal(err)
 	}
+	on()
 	if ask() != nil {
-		t.Error("a switched-off agent's token works")
+		t.Error("the token of an agent whose owner was deleted works")
 	}
 }
 
@@ -507,22 +532,22 @@ func TestTwoAdministratorsCannotDisableEachOther(t *testing.T) {
 func TestATokenSessionEndsWithItsTokenAndItsOwner(t *testing.T) {
 	e := newAccessEnv(t)
 	e.person(t, "lou", "local", "admin")
-	if _, ok := e.api.tokenStands("lou", "tok_lou"); !ok {
+	if _, ok := e.api.tokenStands(e.sc, "lou", "tok_lou"); !ok {
 		t.Fatal("a live token does not stand")
 	}
-	if _, ok := e.api.tokenStands("lou", "tok_other"); ok {
+	if _, ok := e.api.tokenStands(e.sc, "lou", "tok_other"); ok {
 		t.Error("a token that is not there stands")
 	}
 	if err := e.eng.SetLocalRole("lou", "viewer"); err != nil {
 		t.Fatal(err)
 	}
-	if g, ok := e.api.tokenStands("lou", "tok_lou"); !ok || len(g) != 1 || g[0] != auth.LocalGroup(auth.Viewer) {
-		t.Errorf("after a demotion: %v %v", g, ok)
+	if id, ok := e.api.tokenStands(e.sc, "lou", "tok_lou"); !ok || len(id.Groups) != 1 || id.Groups[0] != auth.LocalGroup(auth.Viewer) {
+		t.Errorf("after a demotion: %+v %v", id, ok)
 	}
 	if err := e.eng.SetLocalDisabled("lou", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := e.api.tokenStands("lou", "tok_lou"); ok {
+	if _, ok := e.api.tokenStands(e.sc, "lou", "tok_lou"); ok {
 		t.Error("the token of a disabled account stands")
 	}
 }
@@ -564,3 +589,87 @@ func TestDisabledAccountsLinksAreDeadAndTheAuditSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func sourceOf(kind string) string {
+	if kind == "local" {
+		return store.SourceLocal
+	}
+	return store.SourceProvider
+}
+
+// The re-check of a session opened with an API token, itself: it holds while the token is there, its owner's account is
+// on and the owner still has the grant, and it applies the token's own role cap.
+func TestAnAPITokenSessionIsCheckedAgain(t *testing.T) {
+	ie := setupInspectWith(t, argocd.Inspect{Read: true, Exec: true}, false, &echoPods{})
+	pol, err := auth.NewPolicy([]auth.Binding{{Group: auth.LocalGroup(auth.Admin), Role: auth.Admin}, {Group: auth.LocalGroup(auth.Viewer), Role: auth.Viewer}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt0, err := ie.eng2.InspectTargetOf(ie.runID, ie.dep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wp, err := auth.NewWorkloadPolicy([]auth.WorkloadGrant{{User: "lou", Permissions: []string{auth.AccessShell}, Airfields: []string{tgt0.Target}}}, auth.WorkloadLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ie.api.Auth = &Auth{Policy: pol, IdleTimeout: time.Hour, Lifetime: time.Hour}
+	ie.api.Reconfigure(Live{Policy: pol, Workload: wp})
+	now := time.Now().UnixMilli()
+	if err := ie.eng2.Identity().CreateLocalAccount(ie.eng2.LiveScope(), &store.LocalAccount{Username: "lou", Role: "admin", PasswordHash: "x", CreatedAt: now}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := ie.eng2.Identity().CreateToken(ie.eng2.LiveScope(), store.APIToken{ID: "tok1", Name: "t", User: "lou", CreatedAt: now, ExpiresAt: now + 86400_000, Source: store.SourceLocal}, "h1"); err != nil {
+		t.Fatal(err)
+	}
+	tgt, err := ie.eng2.InspectTargetOf(ie.runID, ie.dep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := json.Marshal(inspect.SessionRequest{Pod: "shop-bbb-1", TTY: true, MaxSeconds: 60, IdleSeconds: 30})
+	sid, err := ie.eng2.EnqueueInspect(engine.InspectRequest{Target: tgt, Kind: engine.InspectExec, Params: req, Actor: "lou", Follow: true, SessionLimit: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ie.eng2.SetSessionAuth(sid, tokenAuth+"tok1")
+	info, err := ie.eng2.SessionOf(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ie.api.sessionGrantHolds(info) {
+		t.Fatal("the grant of a live token's session does not hold")
+	}
+	if err := ie.eng2.SetLocalRole("lou", "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	if ie.api.sessionGrantHolds(info) {
+		t.Error("the session of a demoted owner's token still holds")
+	}
+	if err := ie.eng2.SetLocalRole("lou", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if !ie.api.sessionGrantHolds(info) {
+		t.Fatal("the grant does not hold again after the role is back")
+	}
+	// A token capped at viewer never reaches what its owner (an administrator) can: the re-check applies the cap.
+	if err := ie.eng2.CreateLimitedToken(store.APIToken{ID: "tok2", Name: "capped", User: "lou", CreatedAt: now, ExpiresAt: now + 86400_000, Source: store.SourceLocal, Role: "viewer"}, "h2"); err != nil {
+		t.Fatal(err)
+	}
+	sid2, err := ie.eng2.EnqueueInspect(engine.InspectRequest{Target: tgt, Kind: engine.InspectExec, Params: req, Actor: "lou", Follow: true, SessionLimit: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ie.eng2.SetSessionAuth(sid2, tokenAuth+"tok2")
+	info2, _ := ie.eng2.SessionOf(sid2)
+	if ie.api.sessionGrantHolds(info2) {
+		t.Error("the re-check ignored the token's own role cap")
+	}
+	if err := ie.eng2.SetLocalDisabled("lou", true); err != nil {
+		t.Fatal(err)
+	}
+	if ie.api.sessionGrantHolds(info) {
+		t.Error("the session of a disabled owner's token still holds")
+	}
+}
+
+func errorsIs(err, target error) bool { return errors.Is(err, target) }

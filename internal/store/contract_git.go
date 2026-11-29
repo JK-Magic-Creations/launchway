@@ -209,7 +209,7 @@ var contractGitTables = []rebuild{
 		"name           TEXT    NOT NULL", "key_type       TEXT    NOT NULL", "public         TEXT    NOT NULL", "fingerprint    TEXT    NOT NULL",
 		"can_write      INTEGER NOT NULL DEFAULT 0", "groups         TEXT    NOT NULL DEFAULT '[]'", "created_at     {{BIG}} NOT NULL DEFAULT 0",
 		"created_by     TEXT    NOT NULL DEFAULT ''", "expires_at     {{BIG}} NOT NULL DEFAULT 0", "last_used_at   {{BIG}} NOT NULL DEFAULT 0",
-		"last_used_from TEXT    NOT NULL DEFAULT ''"},
+		"last_used_from TEXT    NOT NULL DEFAULT ''", "source         TEXT    NOT NULL DEFAULT ''"},
 		indexes: []string{
 			`CREATE UNIQUE INDEX ssh_keys_base_fingerprint ON ssh_keys(base_id, fingerprint)`,
 			`CREATE INDEX ssh_keys_base_owner ON ssh_keys(base_id, kind, owner)`,

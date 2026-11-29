@@ -110,7 +110,7 @@ func (s *Server) accountSummary(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		t := accountTokens{Items: list, MaxDays: s.tokenMaxDays(), DefaultDays: min(defaultTokenDays, s.tokenMaxDays())}
+		t := accountTokens{Items: ownTokens(list, id), MaxDays: s.tokenMaxDays(), DefaultDays: min(defaultTokenDays, s.tokenMaxDays())}
 		if have := s.policyOf(id).RoleAnywhere(id.User, id.Groups); have > auth.NoRole {
 			t.YourRole = have.String()
 		}
@@ -122,7 +122,7 @@ func (s *Server) accountSummary(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		out["ssh_keys"] = ks
+		out["ssh_keys"] = ownKeys(ks, id)
 	}
 	sf := secondFactorState{}
 	if f["second_factor"] && id.Via == viaSession {

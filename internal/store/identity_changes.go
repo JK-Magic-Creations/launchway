@@ -1,8 +1,27 @@
 package store
 
-import "encoding/json"
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+)
 
 // Changes to a built-in account that end or alter what its credentials may do.
+
+// RevokeTokenFrom deletes one of a person's tokens that was made with the given source (SourceLocal or SourceProvider), so
+// that a person of the provider never reaches a built-in account's tokens of the same name. Anything else is not found.
+func (i *Identity) RevokeTokenFrom(sc Scope, user, source, id string) (*APIToken, error) {
+	t := &APIToken{}
+	err := i.env.Do(sc, true, func(q *Q) error {
+		return q.QueryRow(`DELETE FROM api_tokens WHERE base_id = ? AND id = ? AND username = ? AND source = ?
+			RETURNING id, name, username, created_at, expires_at, last_used`, q.Base(), id, user, source).
+			Scan(&t.ID, &t.Name, &t.User, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("token " + id)
+	}
+	return t, err
+}
 
 // SetRole changes the role of an account, in the account and in the
 // membership.
@@ -10,6 +29,10 @@ func (i *Identity) SetRole(sc Scope, name, role string, opts ...ChangeOpt) error
 	o := optsOf(opts)
 	return i.env.Do(sc, true, func(q *Q) error {
 		if err := lockAdmins(q); err != nil {
+			return err
+		}
+		before, err := o.admins(q)
+		if err != nil {
 			return err
 		}
 		res, err := q.Exec(`UPDATE local_accounts SET role = ? WHERE base_id = ? AND username = ?`, role, q.Base(), name)
@@ -27,7 +50,7 @@ func (i *Identity) SetRole(sc Scope, name, role string, opts ...ChangeOpt) error
 		if _, err = q.Exec(`UPDATE users SET group_list = ? WHERE base_id = ? AND username = ? AND group_list LIKE '%launchway:local:%'`, string(g), q.Base(), name); err != nil {
 			return err
 		}
-		return o.checkAdmin(q)
+		return o.checkAdmin(q, before)
 	})
 }
 
@@ -46,6 +69,10 @@ func (i *Identity) SetDisabled(sc Scope, name string, disabled bool, opts ...Cha
 		if err := lockAdmins(q); err != nil {
 			return err
 		}
+		before, err := o.admins(q)
+		if err != nil {
+			return err
+		}
 		res, err := q.Exec(`UPDATE local_accounts SET disabled = ? WHERE base_id = ? AND username = ?`, b2i(disabled), q.Base(), name)
 		if err != nil {
 			return err
@@ -60,7 +87,7 @@ func (i *Identity) SetDisabled(sc Scope, name string, disabled bool, opts ...Cha
 			if _, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND username = ?`, q.Base(), name); err != nil {
 				return err
 			}
-			r, err := revokeCredentials(q, name)
+			r, err := revokeCredentials(q, name, o.at())
 			if err != nil {
 				return err
 			}
@@ -68,7 +95,7 @@ func (i *Identity) SetDisabled(sc Scope, name string, disabled bool, opts ...Cha
 				*o.report = r
 			}
 		}
-		return o.checkAdmin(q)
+		return o.checkAdmin(q, before)
 	})
 }
 
@@ -78,6 +105,10 @@ func (i *Identity) DeleteLocalAccount(sc Scope, name string, opts ...ChangeOpt) 
 	o := optsOf(opts)
 	return i.env.Do(sc, true, func(q *Q) error {
 		if err := lockAdmins(q); err != nil {
+			return err
+		}
+		before, err := o.admins(q)
+		if err != nil {
 			return err
 		}
 		res, err := q.Exec(`DELETE FROM local_accounts WHERE base_id = ? AND username = ?`, q.Base(), name)
@@ -97,7 +128,7 @@ func (i *Identity) DeleteLocalAccount(sc Scope, name string, opts ...ChangeOpt) 
 				return err
 			}
 		}
-		r, err := revokeCredentials(q, name)
+		r, err := revokeCredentials(q, name, o.at())
 		if err != nil {
 			return err
 		}
@@ -107,6 +138,6 @@ func (i *Identity) DeleteLocalAccount(sc Scope, name string, opts ...ChangeOpt) 
 		if err := removeMember(q, name); err != nil {
 			return err
 		}
-		return o.checkAdmin(q)
+		return o.checkAdmin(q, before)
 	})
 }

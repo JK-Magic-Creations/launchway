@@ -156,9 +156,9 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	raw := auth.RandomString(32)
 	if err := s.Engine.SignIn(claims.Username, claims.Groups, engine.Profile{Name: claims.Name, Email: claims.Email, Verified: claims.EmailVerified}, auth.Hash(raw), now.UnixMilli(),
 		now.Add(s.Auth.Lifetime).UnixMilli(), now.Add(-s.Auth.IdleTimeout).UnixMilli()); err != nil {
-		if errors.Is(err, engine.ErrNameTaken) {
-			s.Log.Warn("a sign-in through the provider was refused: the name is a built-in account's", "user", claims.Username)
-			fail("name_taken", "the name "+claims.Username+" belongs to a built-in account of this Organization; ask an administrator to rename one of them")
+		if errors.Is(err, engine.ErrNameTaken) || errors.Is(err, engine.ErrReservedName) {
+			s.Log.Warn("a sign-in through the provider was refused: the name is a built-in account's, a service account's or an agent's", "user", claims.Username)
+			fail("name_taken", "the name "+claims.Username+" cannot be used to sign in through the identity provider: it belongs to a built-in account, a service account or an agent of this Organization. There is no rename: an administrator deletes the built-in account (People), or the provider gives the person another username")
 			return
 		}
 		s.Log.Error("recording a sign-in", "err", err)

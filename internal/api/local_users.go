@@ -325,32 +325,57 @@ func (s *Server) auditRevoked(r *http.Request, name, what string, gone store.Rev
 	if len(gone.Runners) > 0 {
 		parts = append(parts, "runners they enrolled stay on, review: "+strings.Join(gone.Runners, ", "))
 	}
-	if agents, err := s.work().DisableAgentsOf(r.Context(), name); err != nil {
-		s.Log.Error("switching off the agents of a person who left", "user", name, "err", err)
-		parts = append(parts, "THEIR AGENTS COULD NOT BE SWITCHED OFF, do it by hand")
-	} else if len(agents) > 0 {
-		parts = append(parts, fmt.Sprintf("%d agents they own switched off: %s", len(agents), strings.Join(agents, ", ")))
+	if len(gone.Agents) > 0 {
+		parts = append(parts, fmt.Sprintf("%d agents they own switched off: %s", len(gone.Agents), strings.Join(gone.Agents, ", ")))
 	}
-	if made := s.mintedBy(name); len(made) > 0 {
-		parts = append(parts, "review and rotate, made by them for service accounts or repositories (not ended with them): "+strings.Join(made, "; "))
+	if made := s.mintedBy(r, name); len(made) > 0 {
+		parts = append(parts, "review and rotate, made by them for service accounts or repositories and not ended with them: "+strings.Join(made, "; "))
 	}
 	if len(parts) > 0 {
-		s.audit(r, who, "user.credentials_revoked", "ok", clip(name+" "+what+": "+strings.Join(parts, ". "), maxDetail))
+		s.auditKept(r, who, "user.credentials_revoked", clip(name+" "+what+": "+strings.Join(parts, ". "), maxDetail))
 	}
 }
 
-// mintedBy lists the tokens a person made for service accounts and repositories, as the audit trail attributes them to
-// them. A token has no record of who minted it, so this is the best the trail gives (the newest 500 entries of theirs).
-func (s *Server) mintedBy(name string) []string {
+// mintedBy lists the tokens a person made for service accounts and repositories that are still there (the token's own
+// record of who minted it), and, for tokens made before that was recorded, the entries of the audit trail that attribute
+// one to them (such a token may be gone already).
+func (s *Server) mintedBy(r *http.Request, name string) []string {
+	var out []string
+	listed := map[string]bool{}
+	if toks, err := s.Engine.MintedBy(s.baseScope(r), name); err == nil {
+		for _, t := range toks {
+			listed[t.Name] = true
+			out = append(out, t.Name+" (for "+t.User+", expires "+time.UnixMilli(t.ExpiresAt).UTC().Format("2006-01-02")+")")
+		}
+	}
 	es, err := s.Engine.AuditLog(engine.AuditFilter{User: name, Action: "token.create", Limit: 500})
 	if err != nil {
-		return nil
+		return out
 	}
-	var out []string
 	for _, e := range es {
-		if e.Outcome == "ok" && strings.HasPrefix(e.Detail, "for ") {
-			out = append(out, e.Target+" "+e.Detail+" ("+time.UnixMilli(e.At).UTC().Format("2006-01-02")+")")
+		if e.Outcome == "ok" && !listed[e.Target] && mintedForOther(e.Detail) {
+			out = append(out, e.Target+" ("+e.Detail+", "+time.UnixMilli(e.At).UTC().Format("2006-01-02")+", from the audit trail)")
 		}
 	}
 	return out
+}
+
+// mintedForOther says whether the detail of a token.create entry is of a token made for someone else ("expires in 90
+// days, for service:ci", possibly led by "via MCP; ", or a repository's "for owner/name").
+func mintedForOther(detail string) bool {
+	return strings.HasPrefix(detail, "for ") || strings.Contains(detail, ", for ") || strings.Contains(detail, "; for ")
+}
+
+// auditKept writes an audit entry and, should the database refuse it, tries again, and failing that logs the whole entry
+// so that it is not lost.
+func (s *Server) auditKept(r *http.Request, user, action, detail string) {
+	e := engine.AuditEntry{At: s.Now().UnixMilli(), User: user, Source: s.clientAddr(r), RequestID: reqID(r), Action: action, Outcome: "ok", Detail: detail}
+	var err error
+	for try := 0; try < 4; try++ {
+		if err = s.Engine.Audit(e); err == nil {
+			return
+		}
+		time.Sleep(time.Duration(try+1) * 50 * time.Millisecond)
+	}
+	s.Log.Error("the audit entry could not be written; this is the record of it", "action", action, "user", user, "detail", detail, "err", err)
 }

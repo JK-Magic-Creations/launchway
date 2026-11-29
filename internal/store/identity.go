@@ -57,7 +57,8 @@ func (i *Identity) SignIn(sc Scope, user string, groups []string, profile Profil
 	return i.env.Do(sc, true, func(q *Q) error {
 		// A name belongs to a built-in account or to a person the identity provider vouches for, never to both: the
 		// built-in sign-in is the only one that may carry a built-in role, and it needs the account.
-		if err := checkSignInName(q, user, groups); err != nil {
+		source, err := checkSignIn(q, user, groups)
+		if err != nil {
 			return err
 		}
 		if _, err := q.Exec(`INSERT INTO users(base_id, username, group_list, last_login, display_name, email) VALUES(?,?,?,?,?,?)
@@ -69,11 +70,11 @@ func (i *Identity) SignIn(sc Scope, user string, groups []string, profile Profil
 		if err := ensureMember(q, user, "", "active", now); err != nil {
 			return err
 		}
-		if _, err := q.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at) VALUES(?,?,?,?,?,?)`,
-			q.Base(), sessionHash, user, now, now, expiresAt); err != nil {
+		if _, err := q.Exec(`INSERT INTO sessions(base_id, id_hash, username, created_at, last_seen, expires_at, source) VALUES(?,?,?,?,?,?,?)`,
+			q.Base(), sessionHash, user, now, now, expiresAt, source); err != nil {
 			return err
 		}
-		_, err := q.Exec(`DELETE FROM sessions WHERE base_id = ? AND (expires_at <= ? OR last_seen < ?)`, q.Base(), now, staleBefore)
+		_, err = q.Exec(`DELETE FROM sessions WHERE base_id = ? AND (expires_at <= ? OR last_seen < ?)`, q.Base(), now, staleBefore)
 		return err
 	})
 }
@@ -83,17 +84,17 @@ func (i *Identity) SessionByHash(sc Scope, hash string) (*Session, error) {
 	s := &Session{}
 	var groups, name, email sql.NullString
 	err := i.env.Do(sc, false, func(q *Q) error {
-		if err := q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at
+		if err := q.QueryRow(`SELECT s.username, u.group_list, u.display_name, u.email, s.created_at, s.last_seen, s.expires_at, s.source
 			FROM sessions s LEFT JOIN users u ON u.base_id = s.base_id AND u.username = s.username
 			WHERE s.base_id = ? AND s.id_hash = ?`, q.Base(), hash).
-			Scan(&s.User, &groups, &name, &email, &s.CreatedAt, &s.LastSeen, &s.ExpiresAt); err != nil {
+			Scan(&s.User, &groups, &name, &email, &s.CreatedAt, &s.LastSeen, &s.ExpiresAt, &s.Source); err != nil {
 			return err
 		}
 		var err error
-		s.Groups, err = liveGroups(q, s.User, decodeGroups(groups), false) // a role change or a switch-off reaches the session on its next request
+		s.Groups, err = liveGroups(q, s.User, decodeGroups(groups), s.Source) // a role change or a switch-off reaches the session on its next request
 		return err
 	})
-	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrAccountOff) {
+	if errors.Is(err, sql.ErrNoRows) || IsRefused(err) {
 		return nil, notFound("session")
 	}
 	if err != nil {
@@ -194,8 +195,8 @@ func (i *Identity) CreateToken(sc Scope, t APIToken, storedHash string) error {
 	}
 	repos, ranges := encodeList(t.Repositories), encodeList(t.SourceRanges)
 	err := i.env.Do(sc, true, func(q *Q) error {
-		_, err := q.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, role, projects, repos, repo_access, source_ranges) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-			q.Base(), t.ID, storedHash, t.User, t.Name, t.CreatedAt, t.ExpiresAt, t.Role, string(projects), repos, t.RepoAccess, ranges)
+		_, err := q.Exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at, role, projects, repos, repo_access, source_ranges, source, minted_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			q.Base(), t.ID, storedHash, t.User, t.Name, t.CreatedAt, t.ExpiresAt, t.Role, string(projects), repos, t.RepoAccess, ranges, t.Source, t.MintedBy)
 		return err
 	})
 	if IsConflict(err) {
@@ -204,12 +205,12 @@ func (i *Identity) CreateToken(sc Scope, t APIToken, storedHash string) error {
 	return err
 }
 
-const tokenColumns = `t.id, t.name, t.username, t.created_at, t.expires_at, t.last_used, t.role, t.projects, t.last_used_from, t.repos, t.repo_access, t.source_ranges` //nolint:gosec // column names, not a credential
+const tokenColumns = `t.id, t.name, t.username, t.created_at, t.expires_at, t.last_used, t.role, t.projects, t.last_used_from, t.repos, t.repo_access, t.source_ranges, t.source, t.minted_by` //nolint:gosec // column names, not a credential
 
 func scanToken(sc Row, extra ...any) (*APIToken, error) {
 	t := &APIToken{}
 	var projects, repos, ranges string
-	if err := sc.Scan(append([]any{&t.ID, &t.Name, &t.User, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.Role, &projects, &t.LastUsedFrom, &repos, &t.RepoAccess, &ranges}, extra...)...); err != nil {
+	if err := sc.Scan(append([]any{&t.ID, &t.Name, &t.User, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.Role, &projects, &t.LastUsedFrom, &repos, &t.RepoAccess, &ranges, &t.Source, &t.MintedBy}, extra...)...); err != nil {
 		return nil, err
 	}
 	if repos != "" {
@@ -240,13 +241,13 @@ func (i *Identity) TokenByHash(sc Scope, hash string, limitedHashes ...string) (
 		if err != nil {
 			return err
 		}
-		live, err = liveGroups(q, t.User, decodeGroups(groups), false) // the owner's rights now, never as of their last sign-in
+		live, err = liveGroups(q, t.User, decodeGroups(groups), t.Source) // the owner's rights now, never as of their last sign-in
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, notFound("token")
 	}
-	if errors.Is(err, ErrAccountOff) {
+	if IsRefused(err) {
 		return t, nil, err // t says whose token it was, for the audit trail
 	}
 	if err != nil {
