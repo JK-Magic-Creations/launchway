@@ -123,7 +123,7 @@
     "internal/work/agents.go": 15,
     "internal/work/autonomy.go": 8,
     "internal/work/board.go": 1,
-    "internal/work/claims.go": 13,
+    "internal/work/claims.go": 12,
     "internal/work/comments.go": 4,
     "internal/work/import.go": 1,
     "internal/work/inbox.go": 6,
@@ -133,7 +133,7 @@
     "internal/work/proposals_items.go": 1,
     "internal/work/proposals_review.go": 3,
     "internal/work/query.go": 5,
-    "internal/work/reviews.go": 12,
+    "internal/work/reviews.go": 11,
     "internal/work/store.go": 2,
     "internal/work/update.go": 3
   },
