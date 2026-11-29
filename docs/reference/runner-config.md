@@ -423,7 +423,7 @@ up just before the step runs. A runner has only the stores you configure. See
 | `secrets.<name>.projects` | list of patterns | every Repository | The Repositories whose steps may read the store. `*` does not cross `/` |
 | `secrets.<name>.keys` | list of patterns | every key | The keys that may be read |
 | `secrets.<name>.branches` | list of patterns | no limit | The branches whose runs may read the store: a lookup is allowed only when the lease's `LAUNCHWAY_BRANCH` matches one. `*` does not cross `/`, so `release/*` matches `release/1.2` and not `release/1.2/x`. See [Limit a store by branch and event](#limit-a-store-by-branch-and-event) |
-| `secrets.<name>.events` | list of names | no limit | The events whose runs may read the store. The only value allowed is `push`, and a store with `branches` or `events` must set `events` and list its `projects`: the Station refuses to start otherwise. A lookup is allowed only when the lease's `LAUNCHWAY_EVENT` is `push` |
+| `secrets.<name>.events` | list of names | no limit | The events whose runs may read the store. The only value allowed is `push`, and a store with `branches` or `events` must set `events`, `branches` and `projects`: the Station refuses to start otherwise. A lookup is allowed only when the lease's `LAUNCHWAY_EVENT` is `push` |
 | `secrets.<name>.dir` | directory | required for `file` | The directory; nothing outside it can be read |
 | `secrets.<name>.address` | URL | required for `vault` | Such as `https://vault.example.com:8200` |
 | `secrets.<name>.mount` | text | `secret` | `vault`: the KV version 2 mount |
@@ -459,7 +459,7 @@ secrets:
 ```
 
 The Station decides from two values that the **server** wrote into the lease: `LAUNCHWAY_BRANCH` and
-`LAUNCHWAY_EVENT`. A limited store must list `projects` and `events: [push]` (see below). They are written after the pipeline's own and the container's environment, and a
+`LAUNCHWAY_EVENT`. A limited store must list `projects`, `branches` and `events: [push]` (see below). They are written after the pipeline's own and the container's environment, and a
 pipeline cannot name a variable that starts with `LAUNCHWAY_` (in `env`, in a container's `env` or as the
 variable of a secret): the pipeline is refused. A step cannot choose where it appears to come from.
 
@@ -497,7 +497,7 @@ the Station uses for the store (a shared Vault token in the environment or a fil
 when the same value is also in a store that has no limit. Keep the value in one limited store, give the
 Station its own token for it, and use Podman, Docker or Kubernetes.
 
-A limited store must list `projects`: without it, a push to `main` of any Repository on the server, a
+A limited store must list `branches`: with only `events: [push]` and `projects`, a push to any branch of those Repositories, an unreviewed feature branch included, would read it. And it must list `projects`: without it, a push to `main` of any Repository on the server, a
 new one or a fork included, would read the store.
 
 ## Reports

@@ -193,8 +193,8 @@ func TestALimitedStoreMayListOnlyPushAndNeedsProjects(t *testing.T) {
 		t.Errorf("limits without projects: %v", err)
 	}
 	onlyEvents := StoreConfig{Type: "env", Projects: []string{"shop"}, Events: []string{"push"}}
-	if _, err := Open(Config{"shop-db": onlyEvents}); err != nil {
-		t.Errorf("events alone: %v", err)
+	if _, err := Open(Config{"shop-db": onlyEvents}); err == nil || !strings.Contains(err.Error(), "branches") {
+		t.Errorf("events without branches: %v", err)
 	}
 	unlimited := StoreConfig{Type: "env"}
 	if _, err := Open(Config{"shop-db": unlimited}); err != nil {

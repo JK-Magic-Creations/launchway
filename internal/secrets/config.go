@@ -128,6 +128,9 @@ func newStore(name string, s StoreConfig) (Store, error) {
 				return nil, fmt.Errorf("events: %q is not allowed on a limited store: a run with that event can run code or take inputs that were never on the branch, while LAUNCHWAY_BRANCH still names it; only push is allowed", ev)
 			}
 		}
+		if len(s.Branches) == 0 {
+			return nil, errors.New("branches: a limited store must say which branches may read it; with only events, a push to any branch of the listed Repositories, an unreviewed feature branch included, would read it")
+		}
 		if len(s.Projects) == 0 {
 			return nil, errors.New("projects: a store limited by branch or event must list the Repositories that may read it; without that, a push to the branch of any Repository would read it")
 		}
