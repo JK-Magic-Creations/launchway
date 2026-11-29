@@ -15,7 +15,7 @@ keys), stage 3 has since moved the rules of a repository (protected branches and
 protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings) and the rest of the Git hosting
 (mirrors, the storage ledger of a repository's refs and packs, imported issues, languages, contributors and an owner's
 fork switch), which completes stage 3, and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions), an
-Organization's limits, the Runners' roster and the build caches (their usage and policy too); the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
+Organization's limits, the Runners' roster and the build caches (their usage and policy too); stage 4 has also moved the first part of work tracking (work items with their labels, assignees, watchers and acceptance criteria, the numbering and settings of each project's work, comments and their edits, links between items and to code, reactions, time entries and decision records); the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
 `/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
 answer not-found for any Organization but the server's own. The server still refuses to start with
 `multi_base: true`, until every route is scoped.
@@ -109,7 +109,7 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks, pull requests, mirrors and storage ledger too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 90 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables, the Runner identity tables, the Runners' roster and the cache tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 90 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables, the Runner identity tables, the Runners' roster and the cache tables, are rebuilt in the same step). The work tables of schema 93 have their own rebuild, `store.ContractWorkKeys`, which the switch will run once the work routes are scoped (the next part of work tracking); until then the work routes answer not-found for an Organization other than the server's own.
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
