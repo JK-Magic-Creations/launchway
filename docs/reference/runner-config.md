@@ -361,7 +361,8 @@ as `10m`; the pod then holds quota for that long, and `max_pod_age` is still the
 `tools: [launchway-db]` makes the Runner place the helper in the container of every step it runs, at
 `/launchway/bin/launchway-db`, mode `0555` (and read-only: see the table), and set `LAUNCHWAY_TOOLS=/launchway/bin` for the step. A
 step cannot set `LAUNCHWAY_TOOLS` itself; the Runner's value is applied after the step's. The files come
-from `/usr/libexec/launchway` in the Launchway image, so the Runner must run from it.
+from `/usr/libexec/launchway` in the Launchway image, so the Runner must run from it. The program's contract is
+[Database engines](database-engines.md), and a walk-through is [Change a database from a step](../howto/database-changes-from-a-step.md).
 
 | Executor | How the tool gets there |
 |---|---|

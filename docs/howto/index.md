@@ -37,6 +37,7 @@ checks your answers, and shows what it will create before it creates anything.
 | [Sign-in with OIDC and roles](oidc-and-roles.md) | turning on sign-in and granting roles |
 | [Secret stores](secrets.md) | Vault, OpenBao, files and environment variables |
 | [Backup, restore, upgrade](backup-restore-upgrade.md) | keeping data safe, and changing versions |
+| [Change a database from a step](database-changes-from-a-step.md) | applying Alembic migrations with `launchway-db`: the role, the limited store, the step, the network, failure and rollback |
 | [Let Launchway deploy itself](self-deploy.md) | building and deploying its own image, break-glass and roll back (rollback) |
 | [Monitor Launchway](monitoring.md) | health checks, logs and what to alert on |
 | [Metrics and traces](metrics-and-traces.md) | scrape metrics, scale runners on the queue, send traces, read the Insights pages |
