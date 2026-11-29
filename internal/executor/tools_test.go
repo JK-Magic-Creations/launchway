@@ -342,3 +342,21 @@ func TestOnlyTheStepAndTheHelperMountTheStepsOwnVolume(t *testing.T) {
 		}
 	}
 }
+// USER and LOGNAME belong to the step's containers, which have the account entry. The workspace helper has a
+// mount more than a service when a Station has tools, which is not a reason to give it them.
+func TestUserVariablesAreOnlyForStepContainers(t *testing.T) {
+	for _, withTools := range []bool{false, true} {
+		k := testKube(t, KubernetesOptions{})
+		if withTools {
+			tools, _ := NewTools([]string{"launchway-db"}, toolsDir(t, okTool))
+			_ = k.SetTools(tools)
+		}
+		pod, _ := k.podSpec("p", "run_1", podTestSpecs)
+		for _, c := range pod.Spec.Containers {
+			_, hasUser := envOf(c)["USER"]
+			if want := c.Name == "python"; hasUser != want {
+				t.Errorf("tools=%v: %s has USER=%v, want %v", withTools, c.Name, hasUser, want)
+			}
+		}
+	}
+}

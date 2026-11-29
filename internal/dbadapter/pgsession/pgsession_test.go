@@ -539,9 +539,9 @@ func TestRuntimeParametersFromAnywhereElseAreRefused(t *testing.T) {
 	}
 }
 
-// pgx must not look in the home directory for a service file or a password file (it finds the home directory
-// from the account, not from HOME, so the test looks at the address the driver is given), and an address
-// cannot name either.
+// pgx must not look in the home directory for a service file or a password file (os.UserHomeDir reads HOME,
+// which a step can set, so ~/.pg_service.conf and ~/.pgpass could be a step's own files). The address the
+// driver is given names empty files for both, which win over the defaults; an address cannot name either.
 func TestTheHomeDirectoryIsNotConsulted(t *testing.T) {
 	got := driverAddress("postgresql://u:pw@h.example/d?sslmode=disable")
 	for _, want := range []string{"passfile=" + os.DevNull, "servicefile=" + os.DevNull} {
