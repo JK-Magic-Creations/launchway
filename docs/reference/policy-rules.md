@@ -280,7 +280,7 @@ policies:
       refs: { branches: [main], tags: ["v*"] }
 ```
 
-This example lets anyone who may push a tag deploy any commit: a tag matching `v*` can point at any commit, including one that is on no protected branch, so the rule checks the name of the tag and not where its commit came from. Limit who may create tags in the Git hosting, or list `branches` only.
+This example lets anyone who may push a tag launch any commit: a tag matching `v*` can point at any commit, including one that is on no protected branch, so the rule checks the name of the tag and not where its commit came from. Limit who may create tags in the Git hosting, or list `branches` only.
 
 #### Only a push to main may launch to an Environment
 
@@ -351,7 +351,7 @@ There may be at most 200 policies in one list, and at most 100 values in any lis
 
 ## Scope
 
-`scope` narrows the runs a policy applies to. Every list that is given must match; an empty or missing list matches everything. **A policy with no `scope` governs every project and every environment**, so a deploy rule written without one also judges deployments to staging and development.
+`scope` narrows the runs a policy applies to. Every list that is given must match; an empty or missing list matches everything. **A policy with no `scope` governs every project and every environment**, so a rule written without one also judges Launches to staging and development.
 
 | Key | Values | Matching |
 |---|---|---|

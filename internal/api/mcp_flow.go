@@ -115,7 +115,7 @@ func (t *stepText) empty() bool {
 // says it can work, otherwise the re-run that does.
 func retryActions(d *engine.RunDetail, id string, failed []string) []string {
 	if d.Resume != nil && !d.Resume.Allowed && d.Resume.RerunFailed {
-		return []string{"retry_run run_id=" + id + " failed_only=true (a new run: same version, new deployment attempt, every failed and canceled step again, earlier steps reused; this Flight cannot be resumed)"}
+		return []string{"retry_run run_id=" + id + " failed_only=true (a new Flight: same version, new deployment attempt, every failed and canceled step again, earlier steps reused; this Flight cannot be resumed)"}
 	}
 	if d.Resume != nil && !d.Resume.Allowed {
 		return []string{fmt.Sprintf("retry_run run_id=%s from_step=%s (a new run: same version, new deployment attempt, earlier steps reused; this Flight cannot be resumed)", id, d.Resume.RerunFrom)}

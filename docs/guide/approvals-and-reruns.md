@@ -87,7 +87,7 @@ the values they would have. Its log stays in the Flight where it ran, which the 
   rule, or a rollback that nothing called for), can be reused. A step skipped because something
   upstream failed, because a newer run took its place or because the run was restricted cannot. If a
   step the chosen one needs did not succeed, re-run from an earlier step, or re-run the failed steps
-  together; a run that never opened a deployment can also be resumed.
+  together; a Flight that never opened a deployment can also be resumed.
 - Approvals after the step wait for a decision again. Approvals before it are reused with the
   decision made in the original, shown with who made it.
 - A draft run's re-run is a draft run of the same text, with the same rules.
