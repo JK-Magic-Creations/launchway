@@ -131,7 +131,7 @@ func TestStoreLimitsAreReadAndCheckedFromTheConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(t.TempDir(), "stores.yaml")
-	body := "shop-db:\n  type: file\n  dir: " + dir + "\n  branches: [main, \"release/*\"]\n  events: [push, manual]\n"
+	body := "shop-db:\n  type: file\n  dir: " + dir + "\n  branches: [main, \"release/*\"]\n  events: [push]\n  projects: [shop]\n"
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestStoreLimitsAreReadAndCheckedFromTheConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for o, ok := range map[Origin]bool{{"main", "push"}: true, {"release/1.2", "manual"}: true, {"feature/x", "push"}: false, {"main", "pull_request"}: false} {
+	for o, ok := range map[Origin]bool{{"main", "push"}: true, {"release/1.2", "push"}: true, {"feature/x", "push"}: false, {"main", "pull_request"}: false} {
 		if _, err := r.LookupFrom(ctx, "shop", o, migrateRef); (err == nil) != ok {
 			t.Errorf("%+v: %v", o, err)
 		}
@@ -152,8 +152,8 @@ func TestStoreLimitsAreReadAndCheckedFromTheConfiguration(t *testing.T) {
 		cfg  StoreConfig
 		want string
 	}{
-		{StoreConfig{Type: "env", Events: []string{"pushes"}}, "not an event"},
-		{StoreConfig{Type: "env", Events: []string{"tag"}}, "not an event"},
+		{StoreConfig{Type: "env", Events: []string{"pushes"}}, "not allowed"},
+		{StoreConfig{Type: "env", Events: []string{"tag"}}, "not allowed"},
 		{StoreConfig{Type: "env", Branches: []string{""}}, "empty pattern"},
 		{StoreConfig{Type: "env", Branches: []string{"[a"}}, "not a valid pattern"},
 	} {
@@ -161,5 +161,43 @@ func TestStoreLimitsAreReadAndCheckedFromTheConfiguration(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%+v: %v, want %q", c.cfg, err, c.want)
 		}
+	}
+}
+
+// Until the server marks runs that carry code or inputs that were never on the branch, a limited store may
+// list only push, must list it, and must say which Repositories may read it.
+func TestALimitedStoreMayListOnlyPushAndNeedsProjects(t *testing.T) {
+	ok := StoreConfig{Type: "env", Projects: []string{"shop"}, Branches: []string{"main"}, Events: []string{"push"}}
+	if _, err := Open(Config{"shop-db": ok}); err != nil {
+		t.Fatalf("the allowed form: %v", err)
+	}
+	for _, ev := range []string{"manual", "webhook", "schedule", "pull_request", "draft", "tag", "pushes", "lookup"} {
+		c := ok
+		c.Events = []string{"push", ev}
+		if _, err := Open(Config{"shop-db": c}); err == nil || !strings.Contains(err.Error(), ev) || !strings.Contains(err.Error(), "never on the branch") {
+			t.Errorf("events with %s: %v", ev, err)
+		}
+		c.Events = []string{ev}
+		if _, err := Open(Config{"shop-db": c}); err == nil {
+			t.Errorf("events [%s] alone was accepted", ev)
+		}
+	}
+	noEvents := ok
+	noEvents.Events = nil
+	if _, err := Open(Config{"shop-db": noEvents}); err == nil || !strings.Contains(err.Error(), "events") {
+		t.Errorf("branches without events: %v", err)
+	}
+	noProjects := ok
+	noProjects.Projects = nil
+	if _, err := Open(Config{"shop-db": noProjects}); err == nil || !strings.Contains(err.Error(), "projects") {
+		t.Errorf("limits without projects: %v", err)
+	}
+	onlyEvents := StoreConfig{Type: "env", Projects: []string{"shop"}, Events: []string{"push"}}
+	if _, err := Open(Config{"shop-db": onlyEvents}); err != nil {
+		t.Errorf("events alone: %v", err)
+	}
+	unlimited := StoreConfig{Type: "env"}
+	if _, err := Open(Config{"shop-db": unlimited}); err != nil {
+		t.Errorf("an unlimited store with no projects: %v", err)
 	}
 }

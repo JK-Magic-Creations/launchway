@@ -114,9 +114,22 @@ func newStore(name string, s StoreConfig) (Store, error) {
 			return nil, fmt.Errorf("branches: %q is not a valid pattern", p)
 		}
 	}
-	for _, ev := range s.Events {
-		if !slices.Contains(pipeline.Events, ev) {
-			return nil, fmt.Errorf("events: %q is not an event (use %s)", ev, strings.Join(pipeline.Events, ", "))
+	if len(s.Branches) > 0 || len(s.Events) > 0 {
+		// A limited store is for one kind of run only. Every other event can run code, or take inputs, that
+		// were never on the branch while LAUNCHWAY_BRANCH still names it: a manual run can override a
+		// library's version and take inputs, a result trigger feeds a manual run from another project's
+		// run (a pull request too), a webhook or a schedule chooses its ref and inputs, a pull request
+		// and a draft run text no one reviewed. Until the server marks such runs, only push is allowed.
+		if len(s.Events) == 0 {
+			return nil, errors.New("events: a store limited by branch must also say events, and the only one allowed is [push]")
+		}
+		for _, ev := range s.Events {
+			if ev != pipeline.EventPush {
+				return nil, fmt.Errorf("events: %q is not allowed on a limited store: a run with that event can run code or take inputs that were never on the branch, while LAUNCHWAY_BRANCH still names it; only push is allowed", ev)
+			}
+		}
+		if len(s.Projects) == 0 {
+			return nil, errors.New("projects: a store limited by branch or event must list the Repositories that may read it; without that, a push to the branch of any Repository would read it")
 		}
 	}
 	// Settings that belong to other types are mistakes; say so.
