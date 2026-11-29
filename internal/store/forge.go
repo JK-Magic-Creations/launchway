@@ -786,15 +786,8 @@ func (f *Forge) PurgingRepositories(sc Scope) ([]string, error) {
 
 // repoOwnedScoped are the Organization tables whose rows belong to one repository and go with it; their statements
 // name base_id.
-var repoOwnedScoped = []string{"branch_rules", "branch_writers", "tag_rules", "repo_webhooks", "repo_pull_settings", "pull_counters", "pull_queue"}
-
-// repoOwnedTables are the tables, not yet Organization tables, whose rows belong to one repository and go with it,
-// named by the column that holds the repository's ID. The pull request tables are removed through their pull requests.
-// The repository ID is one the Organization's own lookup gave, so these statements cannot reach another's rows.
-var repoOwnedTables = []struct{ table, column string }{
-	{"repo_mirrors", "repo_id"},
-	{"imported_comments", "repo_id"}, {"imported_issues", "repo_id"}, {"repo_languages", "repo_id"}, {"repo_contributors", "repo_id"},
-}
+var repoOwnedScoped = []string{"branch_rules", "branch_writers", "tag_rules", "repo_webhooks", "repo_pull_settings", "pull_counters", "pull_queue",
+	"repo_mirrors", "imported_comments", "imported_issues", "repo_languages", "repo_contributors"}
 
 // pullChildTables hold a pull request's ID in pull_id.
 var pullChildTables = []string{"pull_people", "pull_revisions", "pull_runs", "pull_reviews", "pull_comments", "pull_viewed"}
@@ -802,10 +795,7 @@ var pullChildTables = []string{"pull_people", "pull_revisions", "pull_runs", "pu
 // RepoOwnedTables names the tables DeleteRepoRows clears, so a test can check that every table that holds a
 // repository's ID is either here or accounted for.
 func RepoOwnedTables() []string {
-	out := make([]string, 0, len(repoOwnedTables)+len(pullChildTables)+3)
-	for _, t := range repoOwnedTables {
-		out = append(out, t.table)
-	}
+	out := make([]string, 0, len(repoOwnedScoped)+len(pullChildTables)+3)
 	out = append(out, repoOwnedScoped...)
 	out = append(out, "repo_hook_deliveries")
 	return append(append(out, pullChildTables...), "pull_requests", "ssh_keys", "repo_aliases")
@@ -843,11 +833,6 @@ func (f *Forge) DeleteRepoRows(sc Scope, repoID string) (bool, error) {
 		}
 		for _, t := range repoOwnedScoped {
 			if _, err := q.Exec(`DELETE FROM `+t+` WHERE base_id = ? AND repo_id = ?`, q.Base(), repoID); err != nil {
-				return err
-			}
-		}
-		for _, t := range repoOwnedTables {
-			if _, err := q.Exec(`DELETE FROM `+t.table+` WHERE `+t.column+` = ?`, repoID); err != nil {
 				return err
 			}
 		}

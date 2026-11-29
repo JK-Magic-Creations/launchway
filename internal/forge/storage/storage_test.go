@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
 	"net"
 	"os"
 	"path/filepath"
@@ -513,6 +514,7 @@ func TestEvictionLeavesCachesInUse(t *testing.T) {
 	c := newClient(t)
 	a := w.server("a")
 	for _, id := range []string{"rep2", "rep3"} {
+		forgetest.SeedRepository(t, w.eng, id)
 		if err := w.st.Create(ctx, id); err != nil {
 			t.Fatal(err)
 		}

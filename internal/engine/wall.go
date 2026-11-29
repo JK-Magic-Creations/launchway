@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
 )
@@ -41,6 +42,56 @@ func (c dbxConn) Begin() (store.Tx, error) {
 	return txConn{t}, nil
 }
 
+// BeginCtx begins a transaction bound to ctx: its statements run with the context, so the end of the context cuts them
+// off and rolls the transaction back. Like Begin, it is tried again, within the stall budget, while the database is briefly
+// gone, and no longer than the context lasts; a failure of the commit that may have left the change stored is marked so
+// (store.OutcomeUnknown); and each statement is timed.
+func (c dbxConn) BeginCtx(ctx context.Context) (store.Tx, error) {
+	rt := c.d.retrier(0, true)
+	for {
+		t, err := c.d.DB.BeginTx(ctx, nil)
+		if err == nil {
+			return ctxTx{t: t, pg: c.d.pg, ctx: ctx}, nil
+		}
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		if e := rt.next(err); e != nil {
+			return nil, e
+		}
+	}
+}
+
+type ctxTx struct {
+	t   *sql.Tx
+	pg  bool
+	ctx context.Context
+}
+
+func (c ctxTx) Exec(q string, a ...any) (sql.Result, error) {
+	q = rebind(c.pg, q)
+	defer timeStatement(q, time.Now())
+	return c.t.ExecContext(c.ctx, q, a...)
+}
+func (c ctxTx) Query(q string, a ...any) (*sql.Rows, error) {
+	q = rebind(c.pg, q)
+	defer timeStatement(q, time.Now())
+	return c.t.QueryContext(c.ctx, q, a...)
+}
+func (c ctxTx) QueryRow(q string, a ...any) store.Row {
+	q = rebind(c.pg, q)
+	defer timeStatement(q, time.Now())
+	return c.t.QueryRowContext(c.ctx, q, a...)
+}
+func (c ctxTx) Commit() error {
+	err := c.t.Commit()
+	if err != nil && classifyDBError(err) == classMaybeRan {
+		return store.OutcomeUnknown(err)
+	}
+	return err
+}
+func (c ctxTx) Rollback() error { return c.t.Rollback() }
+
 type txConn struct{ t *txx }
 
 func (c txConn) Exec(q string, a ...any) (sql.Result, error) { return c.t.Exec(q, a...) }
@@ -53,7 +104,7 @@ func (c txConn) Rollback() error                             { return c.t.Rollba
 // it first makes the identity keys composite (once, one-way) and, on
 // PostgreSQL, puts row-level security on every Base table.
 func (e *Engine) openWall(multi bool) error {
-	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock}
+	env := &store.Env{DB: dbxConn{e.db}, PG: e.db.pg, WriteLock: e.writeLock, WriteLockCtx: e.writeLockCtx}
 	reg := store.NewRegistry(env, multi)
 	keys := store.NewKeys(env, reg)
 	keys.Schema = func() int { return e.schema }
@@ -75,6 +126,9 @@ func (e *Engine) openWall(multi bool) error {
 		return err
 	}
 	if err := env.ContractPullsKeys(ctx, schemaWallPulls); err != nil {
+		return err
+	}
+	if err := env.ContractGitRestKeys(ctx, schemaWallRestOfGit); err != nil {
 		return err
 	}
 	if err := env.EnsureRLS(ctx); err != nil {

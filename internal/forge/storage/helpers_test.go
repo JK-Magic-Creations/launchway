@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -53,6 +54,7 @@ func newWorld(t testing.TB, blobs string, pg bool) *world {
 	}
 	t.Cleanup(func() { eng.Close() })
 	w.eng, w.st = eng, st
+	forgetest.SeedRepository(t, eng, w.repo)
 	if err := st.Create(context.Background(), w.repo); err != nil {
 		t.Fatal(err)
 	}

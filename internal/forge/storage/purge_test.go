@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
@@ -79,6 +80,7 @@ func blobExists(t testing.TB, w *world, key string) bool {
 // pushed makes a repository with three packs (three pushes, no maintenance).
 func pushed(t testing.TB, w *world, repo string) []string {
 	t.Helper()
+	forgetest.SeedRepository(t, w.eng, repo)
 	if err := w.st.Create(context.Background(), repo); err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +175,7 @@ func TestPurgeKeepsABlobAnotherRepositoryNames(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t, "fs", false)
 	keys := pushed(t, w, "doomed")
+	forgetest.SeedRepository(t, w.eng, "other")
 	if err := w.st.Create(ctx, "other"); err != nil {
 		t.Fatal(err)
 	}

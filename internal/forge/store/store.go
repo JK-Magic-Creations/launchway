@@ -41,6 +41,8 @@ type Store struct {
 	now   func() time.Time
 	// ReplayWindow is how long a delivery is remembered (DefaultReplayWindow when 0), and MaxDeliveries how many a
 	// connection keeps (DefaultMaxDeliveries when 0): the oldest go first.
+	// CloneFor, when set, says the clone addresses of a repository (by path) in the Organization; false: the stored ones.
+	CloneFor      func(ctx context.Context, sc istore.Scope, path string) (forge.CloneAddresses, bool)
 	ReplayWindow  time.Duration
 	MaxDeliveries int
 }
@@ -174,6 +176,19 @@ func (s *Store) DeleteConnection(ctx context.Context, id string) error {
 	return nil
 }
 
+// mapRepo is mapRepo for the Organization of ctx: when CloneFor says where the Organization's own clone addresses are,
+// those are the ones shown, whatever the row stored (a row stores the address the server was reached at when it was made,
+// which is the default Organization's host).
+func (s *Store) mapRepo(ctx context.Context, r istore.RepositoryRow) (forge.Repository, string) {
+	out, project := mapRepo(r)
+	if s.CloneFor != nil {
+		if c, ok := s.CloneFor(ctx, s.scope(ctx), r.Path); ok {
+			out.Clone = c
+		}
+	}
+	return out, project
+}
+
 func mapRepo(r istore.RepositoryRow) (forge.Repository, string) {
 	out := forge.Repository{ID: r.ID, Connection: r.ConnectionID, Home: r.Home, Name: r.Name, Path: r.Path, DefaultBranch: r.DefaultBranch,
 		Visibility: forge.Visibility(r.Visibility), Archived: r.Archived, Mirror: r.Mirror, CreatedAt: fromMS(r.CreatedAt), UpdatedAt: fromMS(r.UpdatedAt)}
@@ -206,7 +221,7 @@ func (s *Store) PutRepository(ctx context.Context, r forge.Repository, project s
 	if err != nil {
 		return r, err
 	}
-	out, _ := mapRepo(got)
+	out, _ := s.mapRepo(ctx, got)
 	return out, nil
 }
 
@@ -216,7 +231,7 @@ func (s *Store) Repository(ctx context.Context, id string) (forge.Repository, er
 	if err != nil {
 		return forge.Repository{}, nf(err, "repository "+id)
 	}
-	out, _ := mapRepo(r)
+	out, _ := s.mapRepo(ctx, r)
 	return out, nil
 }
 
@@ -226,7 +241,7 @@ func (s *Store) RepositoryByPath(ctx context.Context, connection, path string) (
 	if err != nil {
 		return forge.Repository{}, nf(err, "repository "+path)
 	}
-	out, _ := mapRepo(r)
+	out, _ := s.mapRepo(ctx, r)
 	return out, nil
 }
 
@@ -236,7 +251,7 @@ func (s *Store) RepositoryOfProject(ctx context.Context, project string) (forge.
 	if err != nil {
 		return forge.Repository{}, nf(err, "no repository for project "+project)
 	}
-	out, _ := mapRepo(r)
+	out, _ := s.mapRepo(ctx, r)
 	return out, nil
 }
 
@@ -248,7 +263,7 @@ func (s *Store) Repositories(ctx context.Context, connection string) ([]forge.Re
 	}
 	var out []forge.Repository
 	for _, r := range rows {
-		x, _ := mapRepo(r)
+		x, _ := s.mapRepo(ctx, r)
 		out = append(out, x)
 	}
 	return out, nil

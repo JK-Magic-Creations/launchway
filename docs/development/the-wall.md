@@ -12,7 +12,9 @@ moved the configuration (objects, history, imports, revisions), the variables an
 (data keys, and a key-encryption key for each Organization under the root key). Stage 3 has moved the Git hosting
 core (connections, repositories, events, delivery keys, the hooks on outside hosts, old addresses, the trash and SSH
 keys), stage 3 has since moved the rules of a repository (protected branches and their merge rules, pipeline writers,
-protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings), and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
+protected tags) and its webhooks with their deliveries, stage 3 has also moved pull requests (with their comments, reviews, merge queue and settings) and the rest of the Git hosting
+(mirrors, the storage ledger of a repository's refs and packs, imported issues, languages, contributors and an owner's
+fork switch), which completes stage 3, and stage 5 the Runners' identities (join tokens, identities, access tokens, used assertions) and an
 Organization's limits; the rest is registered as pending and moves stage by stage. A request is now resolved to its Organization from its host name (or the
 `/b/<label>/` path form) before anything else is read, and the routes that are not yet Organization-scoped
 answer not-found for any Organization but the server's own. The server still refuses to start with
@@ -104,10 +106,10 @@ called, whether a name is taken, how busy they are, or how long a lookup took be
 
 `multi_base: true` in the bootstrap file (the default is `false`). It does two things at start:
 
-1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks and pull requests too) and Runner identity tables begin with `base_id`, once, in one transaction (the
+1. It makes the keys of the identity tables and of the configuration, variable, key, Git hosting (the rules, webhooks, pull requests, mirrors and storage ledger too) and Runner identity tables begin with `base_id`, once, in one transaction (the
    migration only added the column beside the old keys, so that upgrading never takes away the
    ability to go back to the previous build). This cannot be undone except from a backup, and it
-   raises the lowest schema a build may run against to 88 (the identity tables, then the configuration, variable and key tables, then the Git hosting, Runner identity, rule, webhook and pull request tables, are rebuilt in the same step).
+   raises the lowest schema a build may run against to 89 (the identity tables, then the configuration, variable and key tables, then the Git hosting, rule, webhook, pull request, mirror, storage ledger, imported issue, language, contributor and fork setting tables and the Runner identity tables, are rebuilt in the same step).
 2. On PostgreSQL it puts row-level security on every Organization table. For the second lock to bind, the
    server must connect as a role that owns no tables and has no `BYPASSRLS`; the server logs a
    warning when it does not.
@@ -152,12 +154,47 @@ The rules of a repository (protected branches, their merge rules, the pipeline w
 webhooks (a repository's or an owner's) with their log of deliveries are Organization tables. A rule or a hook is only
 written for a repository the Organization has, a webhook's secret and address are sealed bound to the Organization, and the
 background delivery walks every Organization. A push to, or the creation, renaming or deletion of, a repository of any Organization
-queues deliveries for that Organization's own hooks (the repository's and its owner's) and no other's. The tables keyed by a repository's ID that are not Organization tables yet
-(refs, packs, pull requests, mirrors, the archive of imported work items) are reached only with an ID that the Organization's
-own lookup gave, so they cannot be reached from another; they move in the next change of this stage. What a push sets off
-beyond the repository is done for the default Organization only until those move: watching Projects, closing work items and
-the graph (they read the installation's one set of Projects, work items and graph, stage S2), and the jobs that run without
-a request (mirror syncs, pull request sweeps).
+queues deliveries for that Organization's own hooks (the repository's and its owner's) and no other's.
+
+The storage ledger of a repository (its generation, refs, packs and maintenance lease), its mirrors, the issues imported
+from outside with their comments, its languages and contributors, and an owner's fork switch are Organization tables too
+(schema 89). A push is the same one transaction it was, with `base_id` in each key and predicate; the pack objects live
+under `bases/<id>/`, so a blob is in use by one Organization's rows only. The mirror sync loop, the storage maintenance and
+the webhook and pull request sweeps walk every Organization (`ForEachBase`) and list, lease and run each job under the
+Organization that holds it; a job started by a request (contributors) keeps that request's Organization. A mirror's
+credential is a reference to a variable, a file or a sealed token of the server itself, so only the default Organization
+may name one until credentials are kept per Organization; the mirror of any other Organization has none. What a push sets
+off beyond the repository is done for the default Organization only until the engine moves: watching Projects, closing work
+items and the graph (they read the installation's one set of Projects, work items and graph, stage S2).
+
+A suspended Organization gets no mirror syncs and no storage maintenance (the loops walk the active Organizations only);
+its address answers as an unknown one, so nothing of it is served. The commit point of a push is bound
+by the push's context (`Env.DoCtx`): the transaction begins with it, on PostgreSQL it sets `statement_timeout` and
+`lock_timeout` to what is left of the bound, and on SQLite the wait for the writer honours it, so a commit that waits for a
+row lock or on a dead connection is cut off and keeps nothing. A repository shows the clone addresses of the Organization
+that asks, on that Organization's own host (the router's `CloneHost`), not the address stored when it was made. Import
+connections follow the mirror's rule for credentials: only the default Organization may name a variable, file or sealed
+token of the server. The server's outbound proxy settings (the egress policy) are shared by every Organization's mirror and
+webhook traffic; an Organization cannot set its own. The repository cache directory and its lock are keyed by the repository
+ID only, which is safe while IDs are random and globally unique; they should move under the Organization's ID (follow-up).
+
+Upgrade note: migration 89 is one transaction. It adds a column and builds indexes on the repository ledger tables
+(`repo_refs`, `repo_packs`, `repo_generation`, `repo_maintenance`) and on the mirror and import tables, and on PostgreSQL the
+exclusive locks it takes on them are held until the last index is built. Fetches wait behind them as well as pushes. On a large
+installation, plan a short maintenance window for the upgrade.
+
+### Follow-ups before a second Organization is allowed
+
+- Outside hosts: `Service.Add` in `internal/forge/hosts/hosts.go` (lines 123 to 157, `POST /api/v1/outside-hosts`) accepts
+  environment variable, file and sealed credential references and webhook-secret references from any Organization, and
+  resolves them. It must get the same rule as import connections (only the default Organization may name one). It is used by
+  `internal/release/outside` too.
+- The guided connection flow (`guide_connection.go`, line 76) cannot be used by a non-default Organization until credentials
+  are kept per Organization.
+- The per-server cache directory and the repository lock are keyed by the repository ID only; they should sit under the
+  Organization's ID.
+- On PostgreSQL, send BEGIN, `set_config`, the statement and COMMIT as one batch, to bring a scoped read from 4 round trips
+  to 1. The transaction is not to be skipped: it is what makes the Organization setting local to the call.
 
 ## Runners {#runners}
 

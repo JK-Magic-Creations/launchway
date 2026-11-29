@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Request routing (stage S8): which Organization a request is for, decided from the
@@ -23,6 +26,10 @@ type Router struct {
 	reg        *Registry
 	suffix     string // ".example.com" for the pattern "*.example.com"; empty: no host form
 	pathPrefix bool
+
+	mu     sync.Mutex
+	bases  map[BaseID]baseEntry
+	lookup func(ctx context.Context, id BaseID) (Base, error) // the registry's, unless a test says otherwise
 }
 
 // NewRouter returns the router. hostPattern is a wildcard domain ("*.example.com": the part
@@ -167,4 +174,95 @@ func WithScope(ctx context.Context, sc Scope) context.Context {
 func ScopeFrom(ctx context.Context) (Scope, bool) {
 	sc, ok := ctx.Value(scopeKey{}).(Scope)
 	return sc, ok && sc.Valid()
+}
+
+// CloneHost is where an Organization's own address is, for the clone addresses of its repositories.
+type CloneHost struct {
+	// HTTPSBase is the address clients reach the Organization at (https://acme.example.com, or the server's address
+	// with /b/<label> after it), without a trailing slash.
+	HTTPSBase string
+	// SSHUser is the user name Git over SSH is reached as for the Organization ("git+<label>").
+	SSHUser string
+}
+
+// CloneHost says where an Organization is reached, built from the address the server itself is reached at (its scheme and
+// port are kept): under the wildcard domain by its label, at a host of its own when it has one, or under /b/<label> in the
+// path form. It says false for the default Organization, which is the server's own address, and when several
+// Organizations are not on.
+func (rt *Router) CloneHost(ctx context.Context, sc Scope, server string) (CloneHost, bool) {
+	if !rt.reg.Multi() || !sc.Valid() || sc == rt.reg.DefaultScope() {
+		return CloneHost{}, false
+	}
+	b, ok := rt.baseOf(ctx, sc.id)
+	if !ok {
+		return CloneHost{}, false
+	}
+	scheme, port := "https", ""
+	if u, err := url.Parse(server); err == nil && u.Host != "" {
+		scheme, port = u.Scheme, u.Port()
+	}
+	withPort := func(h string) string {
+		if port != "" {
+			return h + ":" + port
+		}
+		return h
+	}
+	out := CloneHost{SSHUser: "git+" + b.Handle}
+	host := strings.ToLower(b.Host)
+	switch {
+	case host != "" && (rt.suffix == "" || !strings.HasSuffix(host, rt.suffix)):
+		out.HTTPSBase = scheme + "://" + withPort(host)
+	case rt.suffix != "":
+		out.HTTPSBase = scheme + "://" + withPort(b.Handle+rt.suffix)
+	case rt.pathPrefix:
+		out.HTTPSBase = strings.TrimSuffix(server, "/") + PathPrefix + b.Handle
+	default:
+		return CloneHost{}, false
+	}
+	return out, true
+}
+
+// baseTTL and baseMissTTL are how long an Organization's address is remembered, and how long a failed lookup is (so that
+// a database that is down is not asked again by every repository of a list).
+const (
+	baseTTL      = 30 * time.Second
+	baseMissTTL  = 3 * time.Second
+	baseCacheMax = 4096
+)
+
+type baseEntry struct {
+	b  Base
+	ok bool
+	at time.Time
+}
+
+// baseOf finds one Organization's row by its ID. The answer is remembered for a short while (a failure for a shorter one);
+// the database is asked outside the lock, so one slow lookup holds up no other Organization's.
+func (rt *Router) baseOf(ctx context.Context, id BaseID) (Base, bool) {
+	now := time.Now()
+	rt.mu.Lock()
+	if e, ok := rt.bases[id]; ok {
+		ttl := baseTTL
+		if !e.ok {
+			ttl = baseMissTTL
+		}
+		if now.Sub(e.at) < ttl {
+			rt.mu.Unlock()
+			return e.b, e.ok
+		}
+	}
+	rt.mu.Unlock()
+	look := rt.lookup
+	if look == nil {
+		look = rt.reg.base
+	}
+	b, err := look(ctx, id)
+	e := baseEntry{b: b, ok: err == nil, at: time.Now()}
+	rt.mu.Lock()
+	if rt.bases == nil || len(rt.bases) >= baseCacheMax {
+		rt.bases = map[BaseID]baseEntry{}
+	}
+	rt.bases[id] = e
+	rt.mu.Unlock()
+	return e.b, e.ok
 }

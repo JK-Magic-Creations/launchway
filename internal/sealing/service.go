@@ -84,16 +84,17 @@ type Options struct {
 
 // Service seals and opens the server's stored secrets.
 type Service struct {
-	db       DB
-	kdb      keyring.DB
-	kr       *keyring.Keyring
-	keys     keyring.Sealer
-	log      *slog.Logger
-	now      func() time.Time
-	instance string
-	wait     time.Duration
-	auditFn  func(context.Context, keyring.Event)
-	notes    []string
+	db        DB
+	kdb       keyring.DB
+	kr        *keyring.Keyring
+	keys      keyring.Sealer
+	log       *slog.Logger
+	now       func() time.Time
+	instance  string
+	wait      time.Duration
+	auditFn   func(context.Context, keyring.Event)
+	notes     []string
+	walkBases func(ctx context.Context, fn func(base string) error) error
 	// Set by Inspect: a root key is configured but unused, or the database
 	// has not been upgraded to the schema with the key tables.
 	configured  string

@@ -17,7 +17,7 @@ func (e *Engine) LanguagesCached(ctx context.Context, repoID string) (commit, da
 	if !e.knows(schemaOverview) {
 		return "", "", false, nil
 	}
-	return store.LanguagesGet(ctx, e.Database(), repoID)
+	return e.wall.forge.LanguagesGet(e.ScopeOf(ctx), repoID)
 }
 
 // SaveLanguages keeps the answer for a commit.
@@ -25,8 +25,7 @@ func (e *Engine) SaveLanguages(ctx context.Context, repoID, commit, data string)
 	if !e.knows(schemaOverview) {
 		return nil
 	}
-	defer e.writeLock()()
-	return store.LanguagesPut(ctx, e.Database(), repoID, commit, data, e.now().UnixMilli())
+	return e.wall.forge.LanguagesPut(e.ScopeOf(ctx), repoID, commit, data, e.now().UnixMilli())
 }
 
 // ContributorsRow returns the job row of a repository and period.
@@ -34,7 +33,7 @@ func (e *Engine) ContributorsRow(ctx context.Context, repoID, period string) (st
 	if !e.knows(schemaOverview) {
 		return store.ContributorsRow{}, false, nil
 	}
-	return store.ContributorsGet(ctx, e.Database(), repoID, period)
+	return e.wall.forge.ContributorsGet(e.ScopeOf(ctx), repoID, period)
 }
 
 // RequestContributors asks for the answer for a commit; it says whether a job has to be started.
@@ -42,20 +41,17 @@ func (e *Engine) RequestContributors(ctx context.Context, repoID, period, commit
 	if !e.knows(schemaOverview) {
 		return false, ErrConflict
 	}
-	defer e.writeLock()()
-	return store.ContributorsRequest(ctx, e.Database(), repoID, period, commit, e.now().UnixMilli())
+	return e.wall.forge.ContributorsRequest(e.ScopeOf(ctx), repoID, period, commit, e.now().UnixMilli())
 }
 
 // StartContributors takes a pending job; false when it is not pending any more.
 func (e *Engine) StartContributors(ctx context.Context, j ContributorsJob) (bool, error) {
-	defer e.writeLock()()
-	return store.ContributorsStart(ctx, e.Database(), j.RepoID, j.Period, j.Commit)
+	return e.wall.forge.ContributorsStart(e.ScopeOf(ctx), j.RepoID, j.Period, j.Commit)
 }
 
 // FinishContributors keeps the result of a job that was running.
 func (e *Engine) FinishContributors(ctx context.Context, j ContributorsJob, state, data string) error {
-	defer e.writeLock()()
-	return store.ContributorsFinish(ctx, e.Database(), j.RepoID, j.Period, j.Commit, state, data, e.now().UnixMilli())
+	return e.wall.forge.ContributorsFinish(e.ScopeOf(ctx), j.RepoID, j.Period, j.Commit, state, data, e.now().UnixMilli())
 }
 
 // AuditActivity returns the successful audit entries of the actions on the targets, newest first.
@@ -82,5 +78,5 @@ func (e *Engine) LanguagesCachedMany(ctx context.Context, repoIDs []string) (map
 	if !e.knows(schemaOverview) {
 		return map[string]string{}, nil
 	}
-	return store.LanguagesGetMany(ctx, e.Database(), repoIDs)
+	return e.wall.forge.LanguagesGetMany(e.ScopeOf(ctx), repoIDs)
 }
