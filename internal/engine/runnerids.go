@@ -95,6 +95,9 @@ type RunnerIdentity struct {
 	RevokedBy      string   `json:"revoked_by,omitempty"`
 	RevokeReason   string   `json:"revoke_reason,omitempty"`
 	RotateAsked    int64    `json:"rotate_asked,omitempty"`
+	// Scope is the Organization the runner's row was found in, set by the authority that read it. It is never read
+	// from a request body, and it is not sent.
+	Scope store.Scope `json:"-"`
 
 	publicKey string
 }
@@ -311,6 +314,7 @@ func (id *RunnerIdentity) Info(said RunnerInfo) RunnerInfo {
 	r := said
 	r.ID, r.Kind, r.Auth = id.ID, id.Kind, AuthIdentity
 	r.Pool = id.Pool
+	r.Scope = id.Scope
 	if id.Kind == PoolBuild && id.Pool == DefaultPool {
 		r.Pool = "" // as the shared token's runners, which it serves with
 	}
@@ -496,7 +500,9 @@ func (a *RunnerAuthority) RunnerIdentity(runnerID string) (*RunnerIdentity, erro
 	if err != nil {
 		return nil, err
 	}
-	return a.e.identityOf(r), nil
+	id := a.e.identityOf(r)
+	id.Scope = a.sc
+	return id, nil
 }
 
 // RunnerIdentities lists enrolled runners, those revoked in the last 30

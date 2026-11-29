@@ -116,12 +116,16 @@ func (s *Server) deployPool(name string) *RunnerPool {
 
 // callerInfo is what the server makes of what a runner says about itself:
 // an enrolled runner's ID, pool and labels come from its identity, a pool
-// token's pool from the token.
+// token's pool from the token. Its Organization (Scope) is the one its identity was found in, or the installation's
+// own for a shared or pool token, and is never what the runner said.
 func (s *Server) callerInfo(r *http.Request, said engine.RunnerInfo) engine.RunnerInfo {
 	if id := callerIdentity(r); id != nil {
 		return id.Info(said)
 	}
 	said.Pool, said.Kind, said.Auth = "", engine.PoolBuild, engine.AuthShared
+	// The shared and the pool tokens are the installation's, and serve the Organization the server runs on
+	// (runnerAuth refuses them for any other); the Organization is never taken from what the runner said.
+	said.Scope = s.Engine.LiveScope()
 	if p := callerPool(r); p != nil {
 		said.Pool, said.Kind, said.Auth = p.Name, engine.PoolDeploy, engine.AuthPoolToken
 	}
