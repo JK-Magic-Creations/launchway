@@ -80,7 +80,7 @@ var sslModes = map[string]bool{"disable": true, "allow": true, "prefer": true, "
 // driver would ignore or reject).
 var allowedParams = map[string]bool{
 	"sslmode": true, "ssl": true, "sslrootcert": true, "sslcert": true, "sslkey": true, "sslpassword": true,
-	"application_name": true, "connect_timeout": true, "options": true, "target_session_attrs": true,
+	"application_name": true, "connect_timeout": true, "target_session_attrs": true,
 	"channel_binding": true, "gssencmode": true,
 }
 
@@ -120,6 +120,9 @@ func Normalise(raw string) (string, error) {
 			}
 			key, val, _ := strings.Cut(pair, "=")
 			k, err := url.QueryUnescape(key)
+			if err == nil && k == "options" {
+				return "", errors.New("the database address has an options parameter, which is not allowed: the migration engine's driver may ignore it, so a timeout set there would pass the check and not protect the migration; set lock_timeout and statement_timeout on the role (ALTER ROLE … SET lock_timeout = '5s'; ALTER ROLE … SET statement_timeout = '1min') and set the role by logging in as it")
+			}
 			if err != nil || !allowedParams[k] {
 				return "", fmt.Errorf("the database address has a query parameter that is not allowed: %q", dbadapter.Scrub(key))
 			}

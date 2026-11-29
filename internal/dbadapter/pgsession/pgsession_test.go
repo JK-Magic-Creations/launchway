@@ -111,6 +111,16 @@ func kindOf(t *testing.T, err error) dbadapter.ErrorKind {
 	return pe.Kind
 }
 
+func TestARoleThatActsAsAnotherRoleIsRefused(t *testing.T) {
+	e := newEnv(t)
+	plain := e.role("")
+	su := e.role("SUPERUSER", "ALTER ROLE %s SET role = "+plain.name)
+	_, err := open(t, e.url(su), time.Second)
+	if err == nil || kindOf(t, err) != dbadapter.ErrUnsafeRole || !strings.Contains(err.Error(), "different role") {
+		t.Fatalf("a superuser login that acts as a plain role was accepted: %v", err)
+	}
+}
+
 func TestAnOrdinaryRoleOpensWithNoWarningsAndHoldsTheLock(t *testing.T) {
 	e := newEnv(t)
 	r := e.role("")
@@ -328,15 +338,14 @@ func TestNormalise(t *testing.T) {
 		t.Errorf("%q %v", got, err)
 	}
 	for in, want := range map[string]string{
-		"postgres://h.example/d?ssl=false":                            "postgres://h.example/d?sslmode=disable",
-		"postgres://h.example/d?ssl=1":                                "postgres://h.example/d?sslmode=verify-full",
-		"postgres://h.example/d?ssl=on":                               "postgres://h.example/d?sslmode=verify-full",
-		"postgresql://h.example/d?ssl=true&sslmode=require":           "postgresql://h.example/d?sslmode=require",
-		"postgresql://h.example/d?options=-c%20x%3Dy&sslmode=disable": "postgresql://h.example/d?options=-c%20x%3Dy&sslmode=disable",
-		"postgresql://localhost/d":                                    "postgresql://localhost/d",
-		"postgresql://127.0.0.1:5/d":                                  "postgresql://127.0.0.1:5/d",
-		"postgresql://[::1]/d":                                        "postgresql://[::1]/d",
-		"postgresql:///d?host=":                                       "",
+		"postgres://h.example/d?ssl=false":                  "postgres://h.example/d?sslmode=disable",
+		"postgres://h.example/d?ssl=1":                      "postgres://h.example/d?sslmode=verify-full",
+		"postgres://h.example/d?ssl=on":                     "postgres://h.example/d?sslmode=verify-full",
+		"postgresql://h.example/d?ssl=true&sslmode=require": "postgresql://h.example/d?sslmode=require",
+		"postgresql://localhost/d":                          "postgresql://localhost/d",
+		"postgresql://127.0.0.1:5/d":                        "postgresql://127.0.0.1:5/d",
+		"postgresql://[::1]/d":                              "postgresql://[::1]/d",
+		"postgresql:///d?host=":                             "",
 	} {
 		got, err := Normalise(in)
 		if want == "" {
@@ -351,10 +360,12 @@ func TestNormalise(t *testing.T) {
 	}
 	// refused, with a message that has no address in it and says how to fix it
 	for in, fix := range map[string]string{
-		"postgresql://app:longsecretpw@db.example/shop":                        "sslmode=verify-full",
-		"postgresql://app:longsecretpw@db.example/shop?lock_timeout=5s":        "not allowed",
-		"postgresql://app:longsecretpw@db.example/shop?sslmode=sometimes":      "sslmode",
-		"postgresql://app:longsecretpw@db.example/shop?role=x&sslmode=disable": "not allowed",
+		"postgresql://app:longsecretpw@db.example/shop":                                                "sslmode=verify-full",
+		"postgresql://app:longsecretpw@db.example/shop?lock_timeout=5s":                                "not allowed",
+		"postgresql://app:longsecretpw@db.example/shop?sslmode=sometimes":                              "sslmode",
+		"postgresql://app:longsecretpw@db.example/shop?role=x&sslmode=disable":                         "not allowed",
+		"postgresql://app:longsecretpw@db.example/shop?options=-c%20lock_timeout%3D5s&sslmode=disable": "ALTER ROLE",
+		"postgresql://app:longsecretpw@db.example/shop?options=--role%3Dplain&sslmode=disable":         "ALTER ROLE",
 	} {
 		_, err := Normalise(in)
 		if err == nil || !strings.Contains(err.Error(), fix) || strings.Contains(err.Error(), "longsecretpw") || strings.Contains(err.Error(), "db.example") {
