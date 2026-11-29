@@ -31,7 +31,7 @@ func TestReleaseLaneStepsAreGivenFirstInAPoolThatAsks(t *testing.T) {
 	create(t, e, laneBuild, Trigger{})
 	clk.Add(time.Second)
 	id := create(t, e, laneRelease, Trigger{})
-	if err := e.Decide(id, "ok", true, "someone", "go"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "ok", true, "someone", "go"); err != nil {
 		t.Fatal(err)
 	}
 	if j := take(t, e); j.StepID != "ship" || !j.Urgent {
@@ -48,7 +48,7 @@ func TestReleaseLaneIsOffByDefault(t *testing.T) {
 	create(t, e, laneBuild, Trigger{})
 	clk.Add(time.Second)
 	id := create(t, e, laneRelease, Trigger{})
-	if err := e.Decide(id, "ok", true, "someone", "go"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "ok", true, "someone", "go"); err != nil {
 		t.Fatal(err)
 	}
 	if j := take(t, e); j.StepID != "build" {
@@ -63,7 +63,7 @@ func TestBuildsDoNotStarveBehindTheReleaseLane(t *testing.T) {
 	clk.Add(DefaultReleaseFirstMaxWait + time.Second)
 	for i := 0; i < 3; i++ {
 		id := create(t, e, laneRelease, Trigger{})
-		if err := e.Decide(id, "ok", true, "someone", "go"); err != nil {
+		if err := e.Decide(e.LiveScope(), id, "ok", true, "someone", "go"); err != nil {
 			t.Fatal(err)
 		}
 		clk.Add(time.Second)

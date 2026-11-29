@@ -44,7 +44,7 @@ func (s *Server) verifyLease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if job != nil && r.Context().Err() != nil {
-		_ = s.Engine.Release(job.LeaseID)
+		_ = s.Engine.Release(s.baseScope(r), job.LeaseID)
 		return
 	}
 	if job == nil {
@@ -65,7 +65,7 @@ func (s *Server) verifyInterval(w http.ResponseWriter, r *http.Request) {
 	if !s.leaseAllowed(w, r, in.LeaseID) {
 		return
 	}
-	ack, err := s.Engine.VerifyInterval(in.LeaseID, in.Interval)
+	ack, err := s.Engine.VerifyInterval(s.baseScope(r), in.LeaseID, in.Interval)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -152,7 +152,7 @@ func (s *Server) overrideVerify(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.Engine.OverrideVerify(engine.OverrideRequest{Run: runID, Step: step, Actor: identityFrom(r).User,
+	if err := s.Engine.OverrideVerify(s.baseScope(r), engine.OverrideRequest{Run: runID, Step: step, Actor: identityFrom(r).User,
 		Outcome: in.Outcome, Comment: in.Reason}); err != nil {
 		s.fail(w, err)
 		return

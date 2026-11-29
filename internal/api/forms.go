@@ -416,7 +416,7 @@ func (s *Server) answerStep(w http.ResponseWriter, r *http.Request) {
 		writeInputErrors(w, errs)
 		return
 	}
-	got, err := s.Engine.Answer(runID, step, engine.Decider{Actor: id.User, Groups: id.Groups}, given)
+	got, err := s.Engine.Answer(s.baseScope(r), runID, step, engine.Decider{Actor: id.User, Groups: id.Groups}, given)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -426,7 +426,7 @@ func (s *Server) answerStep(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) checkAnswerChoices(ctx context.Context, id *identity, runID, step string, given map[string]string) pipeline.InputErrors {
-	def, err := s.Engine.InputStep(runID, step)
+	def, err := s.Engine.InputStep(s.Engine.ScopeOf(ctx), runID, step)
 	if err != nil {
 		return nil // the answer reports it
 	}
@@ -451,7 +451,7 @@ func (s *Server) resolveAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runID := r.PathValue("id")
-	def, err := s.Engine.InputStep(runID, r.PathValue("step"))
+	def, err := s.Engine.InputStep(s.baseScope(r), runID, r.PathValue("step"))
 	if err != nil {
 		s.fail(w, err)
 		return

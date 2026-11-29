@@ -13,7 +13,7 @@ import (
 // PostgreSQL, as the restricted role (not the owner, no BYPASSRLS), with row-level security on. A transaction a caller begins
 // and hands to the store is bound to its Organization when the store first uses it, whatever this process did about row-level
 // security; a second Organization on the same transaction is refused loudly; and a connection pool cannot be handed over at all
-// (store.Env.Bind takes a Tx, so passing a pool does not compile).
+// (store.Env.Bind takes a BoundTx, so passing a pool, or a transaction begun for no Organization, does not compile).
 func TestABoundTransactionSeesItsOrganizationAndRefusesAnotherAsTheRestrictedRole(t *testing.T) {
 	if !testdb.Postgres() {
 		t.Skip("row-level security is PostgreSQL's: set " + testdb.EnvVar)
@@ -29,7 +29,9 @@ func TestABoundTransactionSeesItsOrganizationAndRefusesAnotherAsTheRestrictedRol
 	if role, err := env.CheckRole(context.Background()); err != nil || !role.Restricted {
 		t.Fatalf("the application role is not bound by the wall: %+v %v", role, err)
 	}
-	tx, err := env.DB.Begin()
+	// The transaction is begun for A: the binding travels with its first statement, and the store's view of it is made without
+	// sending anything.
+	tx, err := env.DB.(store.BoundConn).BeginBound(context.Background(), store.NewBinding(tb.a, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,7 @@ func TestLeasingHeartbeatAndMetricsSeeTheRosterWithRowLevelSecurityOn(t *testing
 	t.Cleanup(func() { e.db.DB = owner })
 	ctx := context.Background()
 
-	r := RunnerInfo{ID: "rnr-rls", Name: "rls", Pool: DefaultPool}
+	r := RunnerInfo{Scope: testScope, ID: "rnr-rls", Name: "rls", Pool: DefaultPool}
 	j, err := e.Lease(ctx, r, 0)
 	if err != nil || j == nil || j.RunID != run {
 		t.Fatalf("leasing as the restricted role: %+v %v", j, err)
@@ -87,8 +89,8 @@ func TestLeasingHeartbeatAndMetricsSeeTheRosterWithRowLevelSecurityOn(t *testing
 	}
 	// The joins that name the roster see the Runner that holds the step.
 	var seen int
-	if err := e.rosterRead(func(rd rosterReader) error {
-		cond, args := e.rosterJoin("o")
+	if err := e.rosterRead(e.LiveScope(), func(rd rosterReader) error {
+		cond, args := e.rosterJoin(e.LiveScope(), "o")
 		return rd.QueryRow(`SELECT COUNT(*) FROM runners o WHERE `+cond+`o.last_seen >= 0`, args...).Scan(&seen)
 	}); err != nil || seen != 1 {
 		t.Errorf("the roster as the lease queries read it: %d %v", seen, err)
@@ -110,7 +112,7 @@ func TestLeasingHeartbeatAndMetricsSeeTheRosterWithRowLevelSecurityOn(t *testing
 	// The heartbeat, after the interval, refreshes the roster's last-seen: a live Runner is not taken for gone.
 	before := e.mustLastSeen(t, "rnr-rls")
 	clk.Add(e.rosterInterval() + time.Second)
-	if _, err := e.Heartbeat(j.LeaseID); err != nil {
+	if _, err := e.Heartbeat(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	if after := e.mustLastSeen(t, "rnr-rls"); after <= before {
@@ -159,12 +161,12 @@ func TestASingleOrganizationServerAsTheRestrictedRoleLeasesCorrectlyOnADatabaseW
 	t.Cleanup(func() { single.db.DB = owner })
 	ctx := context.Background()
 
-	r1, r2 := RunnerInfo{ID: "rnr-1", Name: "one", Pool: DefaultPool}, RunnerInfo{ID: "rnr-2", Name: "two", Pool: DefaultPool}
+	r1, r2 := RunnerInfo{Scope: testScope, ID: "rnr-1", Name: "one", Pool: DefaultPool}, RunnerInfo{Scope: testScope, ID: "rnr-2", Name: "two", Pool: DefaultPool}
 	j, err := single.Lease(ctx, r1, 0)
 	if err != nil || j == nil || j.RunID != run {
 		t.Fatalf("the first runner leases as the restricted role: %+v %v", j, err)
 	}
-	if _, err := single.Start(j.LeaseID); err != nil {
+	if _, err := single.Start(single.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, single, j, nil)

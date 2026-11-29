@@ -49,7 +49,7 @@ func TestPreviousReleaseBuildsRunAgainstSchema91(t *testing.T) {
 				if j.RunID != id || j.StepID != step {
 					t.Fatalf("the build of %s leased %s/%s, want %s/%s", build.commit, j.RunID, j.StepID, id, step)
 				}
-				if err := old.Finish(j.LeaseID, Result{Outcome: "succeeded", Outputs: map[string]string{"out": "from " + step}}); err != nil {
+				if err := old.Finish(old.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Outputs: map[string]string{"out": "from " + step}}); err != nil {
 					t.Fatal(err)
 				}
 			}

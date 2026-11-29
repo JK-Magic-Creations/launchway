@@ -81,7 +81,7 @@ func TestAnIdlePollWritesTheRosterOnlyWhenSomethingChangedAndSaysWhatItCosts(t *
 		t.Logf("%s: %d statements, %d round trips to the roster's store (PostgreSQL=%v)", what, s, trips, e.db.pg)
 		return s, trips
 	}
-	r := RunnerInfo{ID: "rnr-poll", Name: "poller", Pool: DefaultPool}
+	r := RunnerInfo{Scope: testScope, ID: "rnr-poll", Name: "poller", Pool: DefaultPool}
 	seen := func() int { return scalar(t, e, `SELECT last_seen FROM runners WHERE id = 'rnr-poll'`) }
 	poll := func() { _, _ = e.Lease(context.Background(), r, 0) }
 
@@ -129,7 +129,7 @@ func TestARunnerPollingAtTheLongPollCadenceIsNeverReapedAndOneThatStopsIs(t *tes
 				return e
 			}
 			a, b := open(), open()
-			r := RunnerInfo{ID: "rnr-live", Name: "live", Pool: DefaultPool}
+			r := RunnerInfo{Scope: testScope, ID: "rnr-live", Name: "live", Pool: DefaultPool}
 			stale := func(e *Engine) time.Duration {
 				var seen int64
 				if err := e.db.QueryRow(`SELECT last_seen FROM runners WHERE id = 'rnr-live'`).Scan(&seen); err != nil {

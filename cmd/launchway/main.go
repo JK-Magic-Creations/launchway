@@ -819,7 +819,7 @@ func cmdRun(args []string) error {
 
 	trig := engine.Trigger{Event: "manual", Actor: currentUser(), Inputs: inputs}
 	trig.Branch, trig.Ref, trig.SHA = currentGitHead()
-	run, err := eng.CreateRun(engine.NewRun{Project: "local", Pipeline: p, Trigger: trig, Source: engine.Source{Kind: "dir", Path: dir, Libraries: runLibs}})
+	run, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: "local", Pipeline: p, Trigger: trig, Source: engine.Source{Kind: "dir", Path: dir, Libraries: runLibs}})
 	if err != nil {
 		return err
 	}
@@ -862,7 +862,7 @@ func cmdRun(args []string) error {
 			if !canceled {
 				canceled = true
 				fmt.Fprintln(os.Stderr, "\nCanceling… (press Ctrl-C again to quit at once)")
-				_ = eng.Cancel(run.ID, trig.Actor)
+				_ = eng.Cancel(eng.LiveScope(), run.ID, trig.Actor)
 				stop()
 				ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			} else {

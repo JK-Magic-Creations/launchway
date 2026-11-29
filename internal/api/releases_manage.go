@@ -268,7 +268,7 @@ func (s *Server) promoteOne(ctx context.Context, p promotion) (*engine.ReleasePr
 	}
 	if run.SHA != "" && run.SHA != rel.SHA {
 		// Another commit than the release's must never be deployed under its name: the Sortie is stopped.
-		_ = s.Engine.Cancel(run.ID, p.Actor)
+		_ = s.Engine.Cancel(s.Engine.ScopeOf(ctx), run.ID, p.Actor)
 		return nil, nil, http.StatusConflict, fmt.Errorf("the Flight ran at %s, not the release's commit %s; it was canceled", run.SHA[:8], rel.SHA[:8])
 	}
 	rec, err := s.Engine.RecordPromotion(engine.ReleasePromotion{ReleaseID: rel.ID, Project: rel.Project, Version: rel.Version, Airfield: p.Airfield, SHA: rel.SHA, //nolint:contextcheck // a notification outlives the request

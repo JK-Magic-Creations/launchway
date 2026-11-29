@@ -25,7 +25,7 @@ steps:
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: bound, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: bound, Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}

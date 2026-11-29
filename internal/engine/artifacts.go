@@ -789,7 +789,7 @@ func (e *Engine) artifactTx(fn func(tx *txx, now int64) error) error {
 	return e.db.retryTx(maxAttempts, false, func() error {
 		unlock := e.writeLock()
 		defer unlock()
-		tx, err := e.db.Begin()
+		tx, err := e.beginFor(e.scope0())
 		if err != nil {
 			return err
 		}

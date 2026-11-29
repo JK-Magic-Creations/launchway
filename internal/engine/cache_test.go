@@ -67,7 +67,7 @@ func (r *cacheRig) start(project string, trig Trigger) *Job {
 
 func (r *cacheRig) startOn(e *Engine, project string, trig Trigger, draft *Draft) *Job {
 	r.t.Helper()
-	run, err := e.CreateRun(NewRun{Project: project, Pipeline: cachePipeline(r.t), Trigger: trig, Draft: draft,
+	run, err := e.CreateRun(e.LiveScope(), NewRun{Project: project, Pipeline: cachePipeline(r.t), Trigger: trig, Draft: draft,
 		Source: Source{Kind: "dir", Path: "/tmp"}, PullRequestSecrets: false})
 	if err != nil {
 		r.t.Fatal(err)
@@ -76,7 +76,7 @@ func (r *cacheRig) startOn(e *Engine, project string, trig Trigger, draft *Draft
 	if err != nil || j == nil || j.RunID != run.ID {
 		r.t.Fatalf("leased %+v %v for run %s", j, err, run.ID)
 	}
-	if _, err := e.Start(j.LeaseID); err != nil {
+	if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 		r.t.Fatal(err)
 	}
 	return j

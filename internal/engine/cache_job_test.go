@@ -29,7 +29,7 @@ steps:
 func TestCacheStepsGoOnlyToRunnersThatKnowCaches(t *testing.T) {
 	e, _ := newStoreEngine(t, ArtifactOptions{})
 	id := create(t, e, cachedStep, Trigger{Event: "manual"})
-	old := RunnerInfo{ID: "old", Name: "old", Features: FeatureArtifacts + " " + FeatureCoverage}
+	old := RunnerInfo{Scope: testScope, ID: "old", Name: "old", Features: FeatureArtifacts + " " + FeatureCoverage}
 	if j, err := e.Lease(context.Background(), old, 0); err != nil || j != nil {
 		t.Fatalf("a runner without the feature was given %+v %v", j, err)
 	}
@@ -82,10 +82,10 @@ func TestOlderServerLeavesCacheRunsAlone(t *testing.T) {
 	if err != nil || !d.NeedsNewerServer || !strings.Contains(strings.Join(d.NotUnderstood, " "), "schema 25") {
 		t.Fatalf("the older server's view: %+v %v", d, err)
 	}
-	if err := old.Cancel(cached, "x"); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Cancel(old.LiveScope(), cached, "x"); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("an older server cancelled a run it does not understand: %v", err)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, cachedStep), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, cachedStep), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("an older server made a run with a cache: %v", err)
 	}
 	for range 3 {
@@ -113,7 +113,7 @@ func TestCacheResultsAreKeptAndCleaned(t *testing.T) {
 	j := take(t, e)
 	zero := 0
 	key := sum([]byte("k"))
-	err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Caches: []CacheResult{
+	err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Caches: []CacheResult{
 		{Name: "pip", Key: key, Result: CacheSaved, Restored: CacheFallback, Bytes: 1234, Scope: "default", Seconds: 4.5},
 		{Name: "models", Key: "not a key", Result: CacheNotSaved, Reason: "a pull-request run\nwrites only \x01its own scope " + strings.Repeat("x", 1000)},
 		{Name: "elsewhere", Result: CacheHit},               // not a cache of this step
@@ -146,7 +146,7 @@ func TestCacheResultsAreKeptAndCleaned(t *testing.T) {
 	// A step with no cache says nothing about any.
 	id2 := create(t, e, linear, Trigger{Event: "manual"})
 	j2 := take(t, e)
-	if err := e.Finish(j2.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Caches: []CacheResult{{Name: "pip", Result: CacheHit}}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j2.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Caches: []CacheResult{{Name: "pip", Result: CacheHit}}}); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := e.GetRun(id2); len(d.StepList[0].Caches) != 0 {
@@ -156,7 +156,7 @@ func TestCacheResultsAreKeptAndCleaned(t *testing.T) {
 	id3 := create(t, e, strings.Replace(cachedStep, "    run: pytest\n", "    run: pytest\n    retry: 1\n", 1), Trigger{Event: "manual"})
 	j3 := take(t, e)
 	one := 1
-	if err := e.Finish(j3.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit 1", Caches: []CacheResult{{Name: "pip", Result: CacheMiss}}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j3.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit 1", Caches: []CacheResult{{Name: "pip", Result: CacheMiss}}}); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := e.GetRun(id3); len(d.StepList[0].Caches) != 0 || d.StepList[0].Status != StepQueuedS {

@@ -59,14 +59,14 @@ func parse(t *testing.T, src string) *pipeline.Pipeline {
 
 func create(t *testing.T, e *Engine, src string, trig Trigger) string {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r.ID
 }
 
-var runner = RunnerInfo{ID: "runner-1", Name: "test", Features: FeatureArtifacts + " " + FeatureCoverage + " " + FeatureCache}
+var runner = RunnerInfo{Scope: testScope, ID: "runner-1", Name: "test", Features: FeatureArtifacts + " " + FeatureCoverage + " " + FeatureCache}
 
 // take leases one step (without waiting) and fails the test if there is none.
 func take(t *testing.T, e *Engine) *Job {
@@ -78,7 +78,7 @@ func take(t *testing.T, e *Engine) *Job {
 	if j == nil {
 		t.Fatal("expected a queued step, found none")
 	}
-	if _, err := e.Start(j.LeaseID); err != nil {
+	if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	return j
@@ -98,7 +98,7 @@ func none(t *testing.T, e *Engine) {
 func ok(t *testing.T, e *Engine, j *Job, outputs map[string]string) {
 	t.Helper()
 	zero := 0
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Outputs: outputs}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero, Outputs: outputs}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -106,7 +106,7 @@ func ok(t *testing.T, e *Engine, j *Job, outputs map[string]string) {
 func fail(t *testing.T, e *Engine, j *Job) {
 	t.Helper()
 	one := 1
-	if err := e.Finish(j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit status 1"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit status 1"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -266,15 +266,15 @@ func TestLostRunnerIsRequeuedThenGivenUp(t *testing.T) {
 		// A heartbeat inside the lease period keeps it alive.
 		clk.Add(ttl / 2)
 		e.reap()
-		if _, err := e.Heartbeat(j.LeaseID); err != nil {
+		if _, err := e.Heartbeat(e.LiveScope(), j.LeaseID); err != nil {
 			t.Fatalf("heartbeat inside the lease: %v", err)
 		}
 		clk.Add(ttl + time.Second)
 		e.reap()
-		if _, err := e.Heartbeat(j.LeaseID); !errors.Is(err, ErrLeaseLost) {
+		if _, err := e.Heartbeat(e.LiveScope(), j.LeaseID); !errors.Is(err, ErrLeaseLost) {
 			t.Fatalf("heartbeat after expiry: %v", err)
 		}
-		if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrLeaseLost) {
+		if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrLeaseLost) {
 			t.Fatalf("a runner that lost its lease must not be able to finish the step: %v", err)
 		}
 	}
@@ -292,7 +292,7 @@ func TestCrashRecovery(t *testing.T) {
 	id := create(t, e, linear, Trigger{})
 	ok(t, e, take(t, e), map[string]string{"k": "v"}) // a done
 	jb := take(t, e)                                  // b running
-	if err := e.AppendLogs(jb.LeaseID, []LogLine{{Text: "before the crash"}}); err != nil {
+	if err := e.AppendLogs(e.LiveScope(), jb.LeaseID, []LogLine{{Text: "before the crash"}}); err != nil {
 		t.Fatal(err)
 	}
 	e.Close() // the server goes away
@@ -300,10 +300,10 @@ func TestCrashRecovery(t *testing.T) {
 	// Case 1: the runner was elsewhere and is still alive. It carries on with
 	// the same lease, and its logs continue in sequence.
 	e = open(t, path, clk)
-	if _, err := e.Heartbeat(jb.LeaseID); err != nil {
+	if _, err := e.Heartbeat(e.LiveScope(), jb.LeaseID); err != nil {
 		t.Fatalf("a live runner's lease should survive a server restart: %v", err)
 	}
-	if err := e.AppendLogs(jb.LeaseID, []LogLine{{Text: "after the restart"}}); err != nil {
+	if err := e.AppendLogs(e.LiveScope(), jb.LeaseID, []LogLine{{Text: "after the restart"}}); err != nil {
 		t.Fatal(err)
 	}
 	lines, _, _ := e.Logs(id, "b", 0, 0, 0)
@@ -328,7 +328,7 @@ func TestCrashRecovery(t *testing.T) {
 	if j.Env["LAUNCHWAY_NEEDS_A_K"] != "" {
 		t.Fatalf("c does not need a, so a's outputs should not be passed")
 	}
-	if err := e.Finish(jc.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrLeaseLost) {
+	if err := e.Finish(e.LiveScope(), jc.LeaseID, Result{Outcome: "succeeded"}); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("the old lease must be dead: %v", err)
 	}
 	ok(t, e, j, nil)
@@ -384,20 +384,20 @@ steps:
   c: {image: x, run: c, needs: [a, b]}
 `, Trigger{})
 	ja := take(t, e) // a running, b queued
-	if err := e.Cancel(id, "dana"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "dana"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "running", "a", "running", "b", "canceled", "c", "canceled")
 	none(t, e)
-	cancel, err := e.Heartbeat(ja.LeaseID)
+	cancel, err := e.Heartbeat(e.LiveScope(), ja.LeaseID)
 	if err != nil || !cancel {
 		t.Fatalf("the runner should be told to stop: cancel=%v err=%v", cancel, err)
 	}
-	if err := e.Finish(ja.LeaseID, Result{Outcome: "canceled"}); err != nil {
+	if err := e.Finish(e.LiveScope(), ja.LeaseID, Result{Outcome: "canceled"}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "canceled", "a", "canceled")
-	if err := e.Cancel(id, "dana"); !errors.Is(err, ErrConflict) {
+	if err := e.Cancel(e.LiveScope(), id, "dana"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("canceling a finished run: %v", err)
 	}
 
@@ -415,7 +415,7 @@ func TestRunnerStoppingWithoutCancelRequeues(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, "pipeline: demo\nsteps:\n  a: {image: x, run: y}\n", Trigger{})
 	j := take(t, e)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "canceled", Error: "runner shutting down"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "canceled", Error: "runner shutting down"}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "a", "queued")
@@ -462,7 +462,7 @@ steps:
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
-			r := RunnerInfo{ID: fmt.Sprintf("r%d", w)}
+			r := RunnerInfo{Scope: testScope, ID: fmt.Sprintf("r%d", w)}
 			for {
 				j, err := e.Lease(context.Background(), r, 200*time.Millisecond)
 				if err != nil {
@@ -475,15 +475,15 @@ steps:
 				mu.Lock()
 				seen[j.RunID+"/"+j.StepID]++
 				mu.Unlock()
-				if _, err := e.Start(j.LeaseID); err != nil {
+				if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 					t.Error(err)
 					return
 				}
-				if err := e.AppendLogs(j.LeaseID, []LogLine{{Text: "hello"}}); err != nil {
+				if err := e.AppendLogs(e.LiveScope(), j.LeaseID, []LogLine{{Text: "hello"}}); err != nil {
 					t.Error(err)
 					return
 				}
-				if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+				if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 					t.Error(err)
 					return
 				}
@@ -523,7 +523,7 @@ func TestLiveUpdatesArePublished(t *testing.T) {
 	defer stop()
 	create(t, e, "pipeline: demo\nsteps:\n  a: {image: x, run: y}\n", Trigger{})
 	j := take(t, e)
-	_ = e.AppendLogs(j.LeaseID, []LogLine{{Text: "hi"}})
+	_ = e.AppendLogs(e.LiveScope(), j.LeaseID, []LogLine{{Text: "hi"}})
 	ok(t, e, j, nil)
 	types := map[string]int{}
 	timeout := time.After(time.Second)
@@ -541,7 +541,7 @@ func TestReleaseRequeuesSameAttempt(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, "pipeline: demo\nsteps:\n  a: {image: x, run: y}\n", Trigger{})
 	j, _ := e.Lease(context.Background(), runner, 0)
-	if err := e.Release(j.LeaseID); err != nil {
+	if err := e.Release(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	j2 := take(t, e)
@@ -576,7 +576,7 @@ func TestLostOutcomeRequeues(t *testing.T) {
 	if len(j.Containers) != 2 || j.Containers[0].Name != "m" || j.Containers[1].Name != "image-1" || j.Container != "image-1" {
 		t.Fatalf("containers %+v, container %s", j.Containers, j.Container)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "lost", Error: "pod disappeared"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "lost", Error: "pod disappeared"}); err != nil {
 		t.Fatal(err)
 	}
 	j2 := take(t, e)

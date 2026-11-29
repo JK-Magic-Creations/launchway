@@ -54,7 +54,7 @@ func finishCoverage(t *testing.T, e *Engine, j *Job, outcome string, cov ...Repo
 	}
 	res := Result{Outcome: outcome, ExitCode: &code, Tests: &CollectedReports{Files: []ReportFile{junitFile("reports/junit.xml", "pass")}},
 		Coverage: &CollectedReports{Files: cov}}
-	if err := e.Finish(j.LeaseID, res); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, res); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -163,7 +163,7 @@ func TestCoverageAndItsThreshold(t *testing.T) {
 func TestOlderRunnersDoNotGetCoverageSteps(t *testing.T) {
 	e, _ := newStoreEngine(t, ArtifactOptions{})
 	create(t, e, coveragePipeline, Trigger{Event: "manual"})
-	old := RunnerInfo{ID: "old", Name: "old", Features: FeatureArtifacts}
+	old := RunnerInfo{Scope: testScope, ID: "old", Name: "old", Features: FeatureArtifacts}
 	if j, err := e.Lease(context.Background(), old, 0); err != nil || j != nil {
 		t.Fatalf("an older runner got %+v, %v", j, err)
 	}
@@ -195,7 +195,7 @@ func TestOlderBuildLeavesReportRunsAlone(t *testing.T) {
 	if !d.NeedsNewerServer {
 		t.Fatalf("older build's view: %v", d.NotUnderstood)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, coveragePipeline), Trigger: Trigger{Event: "manual"},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, coveragePipeline), Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("older build made a coverage run: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestOlderBuildLeavesReportRunsAlone(t *testing.T) {
 		if j.RunID != plain {
 			t.Fatalf("older build leased %s/%s", j.RunID, j.StepID)
 		}
-		if err := old.Finish(j.LeaseID, Result{Outcome: "succeeded", Tests: &CollectedReports{Files: []ReportFile{junitFile("r.xml", "pass", "fail")}}}); err != nil {
+		if err := old.Finish(old.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Tests: &CollectedReports{Files: []ReportFile{junitFile("r.xml", "pass", "fail")}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -277,7 +277,7 @@ func TestTestAttachments(t *testing.T) {
 		t.Fatal("an empty artifact was accepted")
 	}
 	one := 1
-	err := e.Finish(j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Tests: &CollectedReports{Workspace: "/builds/ws", Files: []ReportFile{
+	err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Tests: &CollectedReports{Workspace: "/builds/ws", Files: []ReportFile{
 		junitWithAttachments(
 			"/builds/ws/test-results/checkout/shot.png", // absolute, in the workspace
 			"test-results/checkout/trace.zip",           // relative to the workspace

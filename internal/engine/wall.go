@@ -64,9 +64,10 @@ func (c dbxConn) BeginCtx(ctx context.Context) (store.Tx, error) {
 }
 
 type ctxTx struct {
-	t   *sql.Tx
-	pg  bool
-	ctx context.Context
+	t     *sql.Tx
+	pg    bool
+	ctx   context.Context
+	scope store.Scope // the Organization it was begun for (BeginBound)
 }
 
 func (c ctxTx) Exec(q string, a ...any) (sql.Result, error) {

@@ -32,7 +32,7 @@ func (e *Engine) PoolLoads() ([]PoolLoad, error) {
 	for pool, q := range queues {
 		get(pool).Queued = q.N
 	}
-	err = e.rosterMetrics(func(q *store.Q) error {
+	err = e.rosterMetrics(e.scope0(), func(q *store.Q) error {
 		rows, err := store.StationsByPool(q, e.now().Add(-RunnerOffline).UnixMilli())
 		if err != nil {
 			return err
@@ -98,7 +98,7 @@ func (e *Engine) queueByPool() (map[string]PoolQueue, error) {
 		f.DueBy = e.now().UnixMilli()
 	}
 	var combos []store.QueuedCombo
-	err := e.rosterMetrics(func(q *store.Q) (err error) {
+	err := e.rosterMetrics(e.scope0(), func(q *store.Q) (err error) {
 		combos, err = store.QueuedCombos(q, f)
 		return err
 	})

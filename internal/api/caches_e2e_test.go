@@ -86,7 +86,7 @@ func (ce *cacheEnv) runWith(t *testing.T, project, text string, trig engine.Trig
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := ce.eng.CreateRun(engine.NewRun{Project: project, Pipeline: p, Trigger: trig, Source: engine.Source{Kind: "git", URL: ce.repo}})
+	r, err := ce.eng.CreateRun(ce.eng.LiveScope(), engine.NewRun{Project: project, Pipeline: p, Trigger: trig, Source: engine.Source{Kind: "git", URL: ce.repo}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestCachePolicyAndDraftsEndToEnd(t *testing.T) {
 	}
 	// A draft run restores the default branch's entry and saves nothing.
 	p, _ := pipeline.Parse([]byte(text))
-	r, err := ce.eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p, Trigger: pushMain(sha), Source: engine.Source{Kind: "git", URL: ce.repo},
+	r, err := ce.eng.CreateRun(ce.eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p, Trigger: pushMain(sha), Source: engine.Source{Kind: "git", URL: ce.repo},
 		Draft: &engine.Draft{Text: text, Hash: "sha256:x"}})
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +402,7 @@ func stagedKey(t *testing.T, ce *cacheEnv, name string) []executor.StagedFile {
 // could write the store would.
 func plant(t *testing.T, e *env, p *pipeline.Pipeline, key, platform string, data []byte) error {
 	t.Helper()
-	run, err := e.eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p, Trigger: pushMain("planted"), Source: engine.Source{Kind: "dir", Path: e.dir}})
+	run, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p, Trigger: pushMain("planted"), Source: engine.Source{Kind: "dir", Path: e.dir}})
 	if err != nil {
 		return err
 	}
@@ -430,7 +430,7 @@ func plant(t *testing.T, e *env, p *pipeline.Pipeline, key, platform string, dat
 		return err
 	}
 	zero := 0
-	return e.eng.Finish(j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero})
+	return e.eng.Finish(e.eng.LiveScope(), j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero})
 }
 
 // A download that does not match its SHA-256 fails the restore, not the

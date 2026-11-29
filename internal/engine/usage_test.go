@@ -9,12 +9,12 @@ func TestStepUsageIsKeptAndShown(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, "pipeline: demo\nsteps:\n  a: {image: x, run: y}\n  b: {image: x, run: y, needs: a}\n", Trigger{})
 	j := take(t, e)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: true, Method: "cgroup2",
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: true, Method: "cgroup2",
 		MemoryPeak: 1181116006, CPUPeakMilli: 1900, CPUMillis: 42000, ReservedMemory: 4 << 30, ReservedCPUMilli: 2000}}); err != nil {
 		t.Fatal(err)
 	}
 	j2 := take(t, e)
-	if err := e.Finish(j2.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: false, Note: "no cgroup", MemoryPeak: 99}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j2.LeaseID, Result{Outcome: "succeeded", Usage: &StepUsage{Measured: false, Note: "no cgroup", MemoryPeak: 99}}); err != nil {
 		t.Fatal(err)
 	}
 	d, err := e.GetRun(id)

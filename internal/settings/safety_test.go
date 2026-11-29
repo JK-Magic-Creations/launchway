@@ -262,7 +262,7 @@ func TestDeletingWhatActiveRunsUseNeedsForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.CreateRun(engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: "https://git.example.com/shop.git"},
+	if _, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: "https://git.example.com/shop.git"},
 		Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("1", 40), Actor: "ann"}}); err != nil {
 		t.Fatal(err)
 	}

@@ -590,7 +590,7 @@ func (a *RunnerAuthority) RevokeRunner(runnerID, actor, reason string) (int, err
 		return 0, nil
 	}
 	unlock := e.writeLock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		unlock()
 		return 0, err
@@ -637,7 +637,7 @@ func (e *Engine) takeLeasesFrom(runnerID, reason string) (int, error) {
 	rows.Close()
 	n := 0
 	for _, h := range list {
-		err := e.withRun(h.run, func(c *cmd) error {
+		err := e.withRun(e.scope0(), h.run, func(c *cmd) error {
 			res, err := c.tx.Exec(`DELETE FROM leases WHERE id = ?`, h.id)
 			if err != nil {
 				return err

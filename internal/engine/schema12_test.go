@@ -54,11 +54,11 @@ func TestOlderBuildLeavesArtifactRunsAlone(t *testing.T) {
 		if !d.NeedsNewerServer || !strings.Contains(strings.Join(d.NotUnderstood, " "), "schema 12") {
 			t.Fatalf("older build's view of %s: %v", id, d.NotUnderstood)
 		}
-		if err := old.Cancel(id, "x"); !errors.Is(err, ErrNeedsNewer) {
+		if err := old.Cancel(old.LiveScope(), id, "x"); !errors.Is(err, ErrNeedsNewer) {
 			t.Fatalf("older build cancelled %s: %v", id, err)
 		}
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, artifactsPipeline), Trigger: Trigger{Event: "manual"},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, artifactsPipeline), Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/x"}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("older build made a run with artifacts: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestOlderBuildLeavesArtifactRunsAlone(t *testing.T) {
 	for range 5 {
 		j := take(t, cur)
 		zero := 0
-		if err := cur.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero,
+		if err := cur.Finish(cur.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero,
 			Findings: &CollectedReports{Files: []ReportFile{sarif("semgrep", "a")}}}); err != nil {
 			t.Fatal(err)
 		}

@@ -61,7 +61,7 @@ func setupVerifyAccept(t *testing.T) *verifyAcceptEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := eng.CreateRun(engine.NewRun{Project: "shop", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
+	r, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: "shop", Pipeline: p, Trigger: engine.Trigger{Event: "manual"},
 		Source: engine.Source{Kind: "git", URL: "https://git.example/shop.git"}})
 	if err != nil {
 		t.Fatal(err)

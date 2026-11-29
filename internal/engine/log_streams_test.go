@@ -6,7 +6,7 @@ func TestServiceLogStream(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, linear, Trigger{Event: "manual"})
 	j := take(t, e)
-	if err := e.AppendLogs(j.LeaseID, []LogLine{
+	if err := e.AppendLogs(e.LiveScope(), j.LeaseID, []LogLine{
 		{Stream: "stdout", Text: "step output"},
 		{Stream: "service", Text: "postgres: database system is ready"},
 		{Stream: "service", Text: "cache: ready to accept connections"},

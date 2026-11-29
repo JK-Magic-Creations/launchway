@@ -182,7 +182,7 @@ func TestGatedCanary(t *testing.T) {
 	if r := observe(t, e, deployer, it, paused()); !r.Accepted {
 		t.Fatalf("open observation: %+v", r)
 	}
-	if err := e.Decide(id, "approve", true, "bob", "looks fine"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "bob", "looks fine"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "promote", "waiting")
@@ -230,32 +230,32 @@ func TestPromoteTwiceAndWithdraw(t *testing.T) {
 		t.Fatalf("observation: %+v", r)
 	}
 	dep := onlyDep(t, e, id).ID
-	c1, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "alice", Comment: "canary fine"})
+	c1, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "alice", Comment: "canary fine"})
 	if err != nil || c1.State != CommandPending || c1.Expect.PodHash != "h2" {
 		t.Fatalf("first click: %+v %v", c1, err)
 	}
-	_, err = e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "bob"})
+	_, err = e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "bob"})
 	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "already asked for by alice") {
 		t.Fatalf("second click: %v", err)
 	}
-	if _, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote-full", Actor: "bob"}); !errors.Is(err, ErrConflict) {
+	if _, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote-full", Actor: "bob"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a full promotion while a promote waits: %v", err)
 	}
-	if err := e.WithdrawCommand(id, c1.ID, "bob"); err != nil {
+	if err := e.WithdrawCommand(e.LiveScope(), id, c1.ID, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	noCommand(t, e)
-	c2, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "bob"})
+	c2, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "bob"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	j := takeCommand(t, e)
-	if err := e.WithdrawCommand(id, c2.ID, "alice"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "can no longer be withdrawn") {
+	if err := e.WithdrawCommand(e.LiveScope(), id, c2.ID, "alice"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "can no longer be withdrawn") {
 		t.Fatalf("withdrawing a taken command: %v", err)
 	}
 	finishCommand(t, e, j, deploy.Applied)
 	// The same gate again, the rollout still shown paused there: done already.
-	if _, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "carol"}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "already done") {
+	if _, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "carol"}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "already done") {
 		t.Fatalf("promoting the same gate again: %v", err)
 	}
 	observe(t, e, deployer, it, healthy(true))
@@ -276,7 +276,7 @@ func TestProtectedEnvironmentSelfPromote(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { e.Close() })
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, waitPipeline), Source: gitSource,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, waitPipeline), Source: gitSource,
 		Trigger: Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("1", 40), Actor: "ann"}})
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestProtectedEnvironmentSelfPromote(t *testing.T) {
 	applied(t, e, leaseDeploy(t, e, deployer), "c2")
 	observe(t, e, deployer, watchOf(t, e, deployer, "deploy-prod"), paused())
 	dep := onlyDep(t, e, id).ID
-	_, err = e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "ann"})
+	_, err = e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "ann"})
 	if !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "protected environment") {
 		t.Fatalf("self-promote: %v", err)
 	}
@@ -294,11 +294,11 @@ func TestProtectedEnvironmentSelfPromote(t *testing.T) {
 	if err != nil || !ctls[0].Forbidden || ctls[0].Action != "promote" {
 		t.Fatalf("controls: %+v %v", ctls, err)
 	}
-	if _, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "abort", Actor: "ann", Comment: "no"}); err != nil {
+	if _, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "abort", Actor: "ann", Comment: "no"}); err != nil {
 		t.Fatalf("self-abort: %v", err)
 	}
 	// Someone else may promote; the abort is first in line, though.
-	if _, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "bob"}); !errors.Is(err, ErrConflict) {
+	if _, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "bob"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("promote behind an abort: %v", err)
 	}
 }
@@ -313,7 +313,7 @@ func TestAbortRejectsLinkedApprovalAndRollsBack(t *testing.T) {
 	ok(t, e, take(t, e), nil) // smoke
 	want(t, statuses(t, e, id), "approve", "waiting")
 	dep := onlyDep(t, e, id).ID
-	if _, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "abort", Actor: "carol", Comment: "error rate"}); err != nil {
+	if _, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "abort", Actor: "carol", Comment: "error rate"}); err != nil {
 		t.Fatal(err)
 	}
 	finishCommand(t, e, takeCommand(t, e), deploy.Applied)
@@ -380,7 +380,7 @@ func TestCommandTakenAgainAndNotApplied(t *testing.T) {
 	id := createShop(t, e, gatedPipeline, 1)
 	toPause(t, e, id)
 	ok(t, e, take(t, e), nil)
-	if err := e.Decide(id, "approve", true, "bob", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "bob", ""); err != nil {
 		t.Fatal(err)
 	}
 	pw := watchOf(t, e, deployer, "promote")
@@ -409,7 +409,7 @@ func TestOnCancelAbort(t *testing.T) {
 	build(t, e, id, "2")
 	applied(t, e, leaseDeploy(t, e, deployer), "c2")
 	observe(t, e, deployer, watchOf(t, e, deployer, "deploy-prod"), paused())
-	if err := e.Cancel(id, "dan"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "dan"); err != nil {
 		t.Fatal(err)
 	}
 	d := onlyDep(t, e, id)
@@ -452,7 +452,7 @@ func TestAbortThenRetrySteps(t *testing.T) {
 	id := createShop(t, e, src, 1)
 	toPause(t, e, id)
 	ok(t, e, take(t, e), nil)
-	if err := e.Decide(id, "approve", true, "bob", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "bob", ""); err != nil {
 		t.Fatal(err)
 	}
 	sw := watchOf(t, e, deployer, "stop")
@@ -526,7 +526,7 @@ func TestPromoteTwiceOnTwoServers(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, errs[i] = e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: []string{"alice", "bob"}[i]})
+				_, errs[i] = e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: []string{"alice", "bob"}[i]})
 			}()
 		}
 		wg.Wait()
@@ -564,12 +564,12 @@ func TestOlderBuildLeavesControlledRunsAlone(t *testing.T) {
 		if err != nil || !d.NeedsNewerServer {
 			t.Fatalf("older build's view of %s: %v %+v", id, err, d)
 		}
-		if err := old.Cancel(id, "ann"); !errors.Is(err, ErrNeedsNewer) {
+		if err := old.Cancel(old.LiveScope(), id, "ann"); !errors.Is(err, ErrNeedsNewer) {
 			t.Fatalf("older build canceled %s: %v", id, err)
 		}
 	}
 	// An older server cannot create such a run.
-	if _, err := old.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, gatedPipeline), Source: gitSource}); err == nil {
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, gatedPipeline), Source: gitSource}); err == nil {
 		t.Fatal("older build created a run with rollout steps")
 	}
 	// A run of deploy steps only, which the older build understands, until a
@@ -608,7 +608,7 @@ func TestCommandRaisesMinSchema(t *testing.T) {
 		t.Fatalf("min_schema before %d", sum.MinSchema)
 	}
 	dep := onlyDep(t, cur, id).ID
-	if _, err := cur.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "alice"}); err != nil {
+	if _, err := cur.RequestCommand(cur.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if sum, _ := cur.Summary(id); sum.MinSchema != schemaControl {
@@ -642,7 +642,7 @@ func TestClosingPublishesTheDeployment(t *testing.T) {
 	applied(t, e, leaseDeploy(t, e, deployer), "c1")
 	ch, stop := e.Hub().Subscribe(func(m hub.Message) bool { return m.Type == "deployment" && m.RunID == id })
 	defer stop()
-	if err := e.Cancel(id, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.After(5 * time.Second)
@@ -666,7 +666,7 @@ func TestCommandHandedBack(t *testing.T) {
 	build(t, e, id, "2")
 	applied(t, e, leaseDeploy(t, e, deployer), "c2")
 	observe(t, e, deployer, watchOf(t, e, deployer, "deploy-prod"), paused())
-	c, err := e.RequestCommand(CommandRequest{Run: id, Deployment: onlyDep(t, e, id).ID, Action: "promote", Actor: "alice"})
+	c, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: onlyDep(t, e, id).ID, Action: "promote", Actor: "alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -680,7 +680,7 @@ func TestCommandHandedBack(t *testing.T) {
 	if len(cs) != 1 || cs[0].State != CommandPending || cs[0].Detail != "connection refused" || cs[0].Tries != 0 {
 		t.Fatalf("commands: %+v", cs)
 	}
-	if err := e.WithdrawCommand(id, c.ID, "bob"); err != nil {
+	if err := e.WithdrawCommand(e.LiveScope(), id, c.ID, "bob"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -697,7 +697,7 @@ func TestSettingsChangedMidRunDoNotUnprotectADeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { e.Close() })
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, waitPipeline), Source: gitSource,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, waitPipeline), Source: gitSource,
 		Trigger: Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("1", 40), Actor: "ann"}})
 	if err != nil {
 		t.Fatal(err)
@@ -708,7 +708,7 @@ func TestSettingsChangedMidRunDoNotUnprotectADeployment(t *testing.T) {
 	observe(t, e, deployer, watchOf(t, e, deployer, "deploy-prod"), paused())
 	dep := onlyDep(t, e, id).ID
 	promote := func() error {
-		_, err := e.RequestCommand(CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "ann"})
+		_, err := e.RequestCommand(e.LiveScope(), CommandRequest{Run: id, Deployment: dep, Action: "promote", Actor: "ann"})
 		return err
 	}
 	// Someone unprotects the environment, allows self-approval and then the

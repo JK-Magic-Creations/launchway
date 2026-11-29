@@ -167,7 +167,7 @@ func TestSelfApprovalRefusedOverHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := eng.CreateRun(engine.NewRun{Project: "demo", Pipeline: p, Trigger: engine.Trigger{Event: "manual", Actor: "dana"}})
+	r, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: "demo", Pipeline: p, Trigger: engine.Trigger{Event: "manual", Actor: "dana"}})
 	if err != nil {
 		t.Fatal(err)
 	}

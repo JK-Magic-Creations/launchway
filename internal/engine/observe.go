@@ -127,7 +127,7 @@ func (e *Engine) tryLeaseDeploy(r RunnerInfo, targets []string) (*Job, error) {
 	}
 	for _, cd := range cands {
 		var job *Job
-		err := e.withRun(cd.run, func(c *cmd) error {
+		err := e.withRun(r.Scope, cd.run, func(c *cmd) error {
 			job = nil
 			s := c.st.Steps[cd.step]
 			def := c.st.Pipeline.Step(cd.step)
@@ -515,7 +515,7 @@ func (e *Engine) observe(r RunnerInfo, held []string, o Observation) (ObserveRes
 	if v.Outcome == deploy.Continue && s.Dep.Phases >= maxPhaseEvents {
 		return res, nil // kept in the row only (storeObservation)
 	}
-	err = e.withRun(runID, func(c *cmd) error {
+	err = e.withRun(r.Scope, runID, func(c *cmd) error {
 		s := c.st.Steps[stepID]
 		if it, ok := watchItemOf(c.st, stepID); !ok || it.Key != o.Key {
 			return nil // it moved on since
@@ -575,7 +575,7 @@ func (e *Engine) observe(r RunnerInfo, held []string, o Observation) (ObserveRes
 func (e *Engine) storeObservation(depID, stepID string, r RunnerInfo, snap []byte, stored, phase, detail string, v deploy.Verdict) error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}
@@ -644,7 +644,10 @@ func (e *Engine) publishDeployment(runID, depID string) {
 // dispatchLocks gives free locks to the deploy steps waiting for them: the
 // newest waiter (queue: newest) or the oldest (queue: all). Every server
 // does this; two taking the same lock conflict, and one of them waits again.
-func (e *Engine) dispatchLocks() {
+func (e *Engine) dispatchLocks() { e.eachFlightScope(e.dispatchLocksIn) }
+
+// dispatchLocksIn is dispatchLocks for the Flights of one Organization.
+func (e *Engine) dispatchLocksIn(sc store.Scope) {
 	if !e.knows(schemaDeploy) {
 		return
 	}
@@ -690,7 +693,7 @@ func (e *Engine) dispatchLocks() {
 	rows.Close()
 	for _, u := range order {
 		w := first[u]
-		err := e.withRun(w.run, func(c *cmd) error {
+		err := e.withRun(sc, w.run, func(c *cmd) error {
 			s := c.st.Steps[w.step]
 			def := c.st.Pipeline.Step(w.step)
 			if s == nil || def == nil || (!def.IsDeploy() && !def.IsRestore()) || s.Status != StepWaitingS || s.WaitKind != WaitLock || c.st.CancelRequested {

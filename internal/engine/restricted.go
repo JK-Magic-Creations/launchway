@@ -10,6 +10,7 @@ package engine
 
 import (
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
 )
@@ -84,11 +85,11 @@ func (st *RunState) restrictedSkip(def *pipeline.Step) string {
 
 // TrustRun is a maintainer's "Run with secrets": the restrictions of the run
 // are lifted for the steps that have not started, and the decision is recorded.
-func (e *Engine) TrustRun(runID, actor, comment string) error {
+func (e *Engine) TrustRun(sc store.Scope, runID, actor, comment string) error {
 	if !e.knows(schemaQueues) {
 		return fmt.Errorf("%w: this server does not know restricted runs (schema %d)", ErrConflict, schemaQueues)
 	}
-	return e.withRun(runID, func(c *cmd) error {
+	return e.withRun(sc, runID, func(c *cmd) error {
 		if !c.st.restricted() || c.st.Status.Terminal() {
 			return fmt.Errorf("%w: the run is not restricted, or it is over", ErrConflict)
 		}

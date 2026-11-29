@@ -8,9 +8,9 @@ import (
 )
 
 var (
-	r1 = RunnerInfo{ID: "r1", Name: "one"}
-	r2 = RunnerInfo{ID: "r2", Name: "two"}
-	r3 = RunnerInfo{ID: "r3", Name: "three"}
+	r1 = RunnerInfo{Scope: testScope, ID: "r1", Name: "one"}
+	r2 = RunnerInfo{Scope: testScope, ID: "r2", Name: "two"}
+	r3 = RunnerInfo{Scope: testScope, ID: "r3", Name: "three"}
 )
 
 // leaseAs asks for a step for r without waiting, and starts it if there is
@@ -22,7 +22,7 @@ func leaseAs(t *testing.T, e *Engine, r RunnerInfo) *Job {
 		t.Fatal(err)
 	}
 	if j != nil {
-		if _, err := e.Start(j.LeaseID); err != nil {
+		if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,9 +135,9 @@ func TestBusyRunnerKeepsItsRuns(t *testing.T) {
 		clk.Add(20 * time.Second)
 		var err error
 		if i%2 == 0 {
-			_, err = e.Heartbeat(a.LeaseID)
+			_, err = e.Heartbeat(e.LiveScope(), a.LeaseID)
 		} else {
-			err = e.AppendLogs(a.LeaseID, []LogLine{{Text: "still going"}})
+			err = e.AppendLogs(e.LiveScope(), a.LeaseID, []LogLine{{Text: "still going"}})
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -177,7 +177,7 @@ func TestAffinityAcrossServers(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		clk.Add(20 * time.Second)
-		if _, err := []*Engine{a, b}[i%2].Heartbeat(held.LeaseID); err != nil {
+		if _, err := []*Engine{a, b}[i%2].Heartbeat([]*Engine{a, b}[i%2].LiveScope(), held.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		for _, srv := range []*Engine{a, b} {
@@ -200,7 +200,7 @@ func TestAffinityAcrossServers(t *testing.T) {
 				t.Error(err)
 			}
 			jobs[i] = j
-		}(i, srv, []RunnerInfo{r2, r3}[i])
+		}(i, srv, []RunnerInfo{Scope: testScope, r2, r3}[i])
 	}
 	wg.Wait()
 	if t.Failed() {
@@ -219,11 +219,11 @@ func TestAffinityAcrossServers(t *testing.T) {
 	if first.TakenOverFrom != r1.ID {
 		t.Fatalf("taken over from %q", first.TakenOverFrom)
 	}
-	if err := b.Finish(first.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+	if err := b.Finish(b.LiveScope(), first.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	// The run's last step goes to the winner, through either server.
-	for _, r := range []RunnerInfo{r1, r2, r3} {
+	for _, r := range []RunnerInfo{Scope: testScope, r1, r2, r3} {
 		if r.ID != winner.ID {
 			noLease(t, a, r)
 			noLease(t, b, r)

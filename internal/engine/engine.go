@@ -200,14 +200,19 @@ type RunnerInfo struct {
 	Accept *accept.Config `json:"accept,omitempty"`
 
 	// Set by the server from how the runner authenticated, never by the
-	// runner. Pool is the runner pool: the deploy pool of a pool token, or
+	// runner. Scope is the Organization the runner belongs to: the one its
+	// identity was issued in (the routed one), the default Organization for
+	// the shared token and the pools' tokens. Every call the runner makes
+	// acts for it. Pool is the runner pool: the deploy pool of a pool token, or
 	// an enrolled runner's pool ("" for the default build pool). Kind is
 	// PoolBuild or PoolDeploy. Auth is AuthIdentity, AuthShared or
 	// AuthPoolToken. For an enrolled runner, ID is the ID the server gave
 	// it, whatever the runner sent.
 	Pool string `json:"-"`
-	Kind string `json:"-"`
-	Auth string `json:"-"`
+	// Scope is set by the server (callerInfo), never by the runner.
+	Scope store.Scope `json:"-"`
+	Kind  string      `json:"-"`
+	Auth  string      `json:"-"`
 }
 
 // OutcomeRefused is the outcome of a step a runner would not run because
@@ -535,7 +540,7 @@ func (e *Engine) writeLock() (unlock func()) {
 func (e *Engine) recoverLeases() error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}
@@ -615,7 +620,7 @@ type NewRun struct {
 }
 
 // CreateRun records a new run and queues the steps that can start.
-func (e *Engine) CreateRun(nr NewRun) (*RunSummary, error) {
+func (e *Engine) CreateRun(sc store.Scope, nr NewRun) (*RunSummary, error) {
 	if nr.Project == "" || nr.Pipeline == nil || len(nr.Pipeline.Steps) == 0 {
 		return nil, fmt.Errorf("%w: a run needs a project and a pipeline with steps", ErrConflict)
 	}
@@ -645,7 +650,7 @@ func (e *Engine) CreateRun(nr NewRun) (*RunSummary, error) {
 	// the older ones of the same ref, in the transaction that creates it.
 	supersede := e.supersedes(&nr, draft) && draft == nil && e.knows(schemaPullRequests) &&
 		(trig.Event == pipeline.EventPush || trig.Event == pipeline.EventPullRequest) && trig.Ref != ""
-	err = e.runTx(runID, true, func(c *cmd) error {
+	err = e.runTx(sc, runID, true, func(c *cmd) error {
 		if nr.Push != nil {
 			claimed, err := claimRef(c.tx, nr.Project, *nr.Push, c.e.knows(schemaPushPipelines))
 			if err != nil {
@@ -787,8 +792,8 @@ func (c *cmd) alsoRun(runID string, fn func(o *cmd) error) error {
 // Cancel asks a run to stop. Steps not yet running are canceled at once;
 // running steps are stopped by their runners, which learn of it from their
 // next heartbeat.
-func (e *Engine) Cancel(runID, actor string) error {
-	return e.withRun(runID, func(c *cmd) error {
+func (e *Engine) Cancel(sc store.Scope, runID, actor string) error {
+	return e.withRun(sc, runID, func(c *cmd) error {
 		if c.st.Status.Terminal() {
 			return fmt.Errorf("%w: the run has already finished", ErrConflict)
 		}
@@ -820,7 +825,7 @@ func (e *Engine) ResumeDraft(runID, actor string, secrets bool) error {
 }
 
 func (e *Engine) resume(runID, actor string, draftSecrets *bool) error {
-	return e.withRun(runID, func(c *cmd) error {
+	return e.withRun(e.scope0(), runID, func(c *cmd) error {
 		if c.st.Status != RunFailed && c.st.Status != RunCanceled {
 			return fmt.Errorf("%w: only a failed or canceled run can be resumed", ErrConflict)
 		}
@@ -878,7 +883,7 @@ func (e *Engine) tryLease(r RunnerInfo, identityChecked bool) (*Job, error) {
 	}
 	for _, cd := range cands {
 		var job *Job
-		err := e.withRun(cd.run, func(c *cmd) error {
+		err := e.withRun(r.Scope, cd.run, func(c *cmd) error {
 			job = nil // the closure may run more than once
 			s := c.st.Steps[cd.step]
 			if s == nil || s.Status != StepQueuedS || s.Attempt != cd.attempt || c.st.CancelRequested {
@@ -953,7 +958,7 @@ func (e *Engine) leaveNewRunsToIdle(rd rosterReader, r RunnerInfo, now time.Time
 	// Deploy runners (of a pool) never take ordinary steps, so they are not
 	// idle runners to leave work to; nor are runners of other build pools,
 	// which may not take this runner's runs.
-	baseCond, args := e.rosterJoin("o")
+	baseCond, args := e.rosterJoin(r.Scope, "o")
 	notPool := ""
 	args = append(args, r.ID, now.Add(-e.ttl).UnixMilli())
 	switch {
@@ -974,7 +979,7 @@ func (e *Engine) leaveNewRunsToIdle(rd rosterReader, r RunnerInfo, now time.Time
 
 // runnerAlive reports whether a runner has been seen within RunnerTimeout.
 func (c *cmd) runnerAlive(id string) (bool, error) {
-	t, err := c.e.rosterIn(c.tx, c.e.scope0())
+	t, err := c.e.rosterIn(c.tx, c.scope)
 	if err != nil {
 		return false, err
 	}
@@ -1004,12 +1009,12 @@ func (e *Engine) findLease(leaseID string) (leaseRef, error) {
 
 // Start records that the runner began executing the step. It reports whether
 // the run has been asked to cancel.
-func (e *Engine) Start(leaseID string) (cancel bool, err error) {
+func (e *Engine) Start(sc store.Scope, leaseID string) (cancel bool, err error) {
 	l, err := e.findLease(leaseID)
 	if err != nil {
 		return false, err
 	}
-	err = e.withRun(l.runID, func(c *cmd) error {
+	err = e.withRun(sc, l.runID, func(c *cmd) error {
 		cancel = false
 		s := c.st.Steps[l.stepID]
 		if s == nil || s.LeaseID != leaseID || !s.Status.Active() {
@@ -1032,7 +1037,7 @@ func (e *Engine) Start(leaseID string) (cancel bool, err error) {
 // until it is reaped, so a heartbeat that arrives late but before the reaper
 // still counts. It also records that the lease's runner was seen, so that a
 // runner busy with long steps keeps hold of its runs.
-func (e *Engine) Heartbeat(leaseID string) (cancel bool, err error) {
+func (e *Engine) Heartbeat(sc store.Scope, leaseID string) (cancel bool, err error) {
 	unlock := e.writeLock()
 	defer unlock()
 	now := e.now()
@@ -1045,7 +1050,7 @@ func (e *Engine) Heartbeat(leaseID string) (cancel bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if err := e.sawRunnerOwn(runnerID, now); err != nil {
+	if err := e.sawRunnerOwn(sc, runnerID, now); err != nil {
 		return false, err
 	}
 	var flag int
@@ -1059,7 +1064,7 @@ func (e *Engine) Heartbeat(leaseID string) (cancel bool, err error) {
 // first, outside the transaction; the summary goes in the event that ends the
 // attempt, the results in test_cases. Only a coverage floor or a quarantine
 // file (quarantineFlip) changes the step's outcome.
-func (e *Engine) Finish(leaseID string, res Result) error {
+func (e *Engine) Finish(sc store.Scope, leaseID string, res Result) error {
 	l, err := e.findLease(leaseID)
 	if err != nil {
 		return e.finishRepeat(leaseID, err)
@@ -1070,7 +1075,7 @@ func (e *Engine) Finish(leaseID string, res Result) error {
 	}
 	prep12 := e.prepare12(l, res)
 	prep18 := e.prepare18(leaseID, l, res, tests)
-	return e.withRun(l.runID, func(c *cmd) error {
+	return e.withRun(sc, l.runID, func(c *cmd) error {
 		s := c.st.Steps[l.stepID]
 		if s == nil || s.LeaseID != leaseID || !s.Status.Active() {
 			return ErrLeaseLost
@@ -1180,12 +1185,12 @@ func (e *Engine) Finish(leaseID string, res Result) error {
 // Release hands back a step that was leased but never started, for example
 // because the runner disconnected before receiving it. It is queued again
 // at once, as the same attempt.
-func (e *Engine) Release(leaseID string) error {
+func (e *Engine) Release(sc store.Scope, leaseID string) error {
 	l, err := e.findLease(leaseID)
 	if err != nil {
 		return err
 	}
-	return e.withRun(l.runID, func(c *cmd) error {
+	return e.withRun(sc, l.runID, func(c *cmd) error {
 		s := c.st.Steps[l.stepID]
 		if s == nil || s.LeaseID != leaseID || s.Status != StepLeasedS {
 			return ErrLeaseLost
@@ -1253,7 +1258,10 @@ func (e *Engine) reaper(ctx context.Context) {
 // reap expires leases that have run out. Several servers may reap at once;
 // each lease is ended by exactly one of them, because the row is deleted in
 // the same transaction that records the step as lost.
-func (e *Engine) reap() {
+func (e *Engine) reap() { e.eachFlightScope(e.reapIn) }
+
+// reapIn is reap for the Flights of one Organization.
+func (e *Engine) reapIn(sc store.Scope) {
 	q, args := `SELECT id, run_id, step_id, runner FROM leases WHERE expires_at < ?`, []any{e.now().UnixMilli()}
 	if e.knows(schemaReruns) {
 		// Runs that need a newer server are left to one.
@@ -1279,7 +1287,7 @@ func (e *Engine) reap() {
 	}
 	rows.Close()
 	for _, l := range found {
-		err := e.withRun(l.runID, func(c *cmd) error {
+		err := e.withRun(sc, l.runID, func(c *cmd) error {
 			// Since the query above, another server may have reaped the
 			// lease or the runner may have renewed it.
 			res, err := c.tx.Exec(`DELETE FROM leases WHERE id = ? AND expires_at < ?`, l.id, c.now)
@@ -1318,6 +1326,7 @@ func (e *Engine) reap() {
 type cmd struct {
 	e       *Engine
 	tx      *txx
+	scope   store.Scope // the Organization the command acts for: its transaction is bound to it (beginFor)
 	runID   string
 	st      *RunState
 	runSeq  int64 // run_seq of the last event already stored
@@ -1417,16 +1426,16 @@ const maxAttempts = 10
 // another) changes the run first, everything is rolled back and fn runs
 // again on the new state. So fn must not have effects outside the
 // transaction, other than through c.after.
-func (e *Engine) withRun(runID string, fn func(c *cmd) error) error {
-	return e.runTx(runID, false, fn)
+func (e *Engine) withRun(sc store.Scope, runID string, fn func(c *cmd) error) error {
+	return e.runTx(sc, runID, false, fn)
 }
 
 // runTx is withRun that, if create is set, also accepts a run that does not
 // exist yet.
-func (e *Engine) runTx(runID string, create bool, fn func(c *cmd) error) error {
+func (e *Engine) runTx(sc store.Scope, runID string, create bool, fn func(c *cmd) error) error {
 	rt := e.db.retrier(maxAttempts, true)
 	for attempt := 1; ; attempt++ {
-		c, err := e.attemptTx(runID, create, fn)
+		c, err := e.attemptTx(sc, runID, create, fn)
 		if err == nil {
 			for _, x := range append([]*cmd{c}, c.others...) {
 				for _, h := range x.hooks {
@@ -1452,10 +1461,10 @@ func (e *Engine) runTx(runID string, create bool, fn func(c *cmd) error) error {
 
 // attemptTx is one try of runTx: one transaction, committed only if fn and
 // storing its events succeed.
-func (e *Engine) attemptTx(runID string, create bool, fn func(c *cmd) error) (*cmd, error) {
+func (e *Engine) attemptTx(sc store.Scope, runID string, create bool, fn func(c *cmd) error) (*cmd, error) {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(sc)
 	if err != nil {
 		return nil, err
 	}
@@ -1464,7 +1473,7 @@ func (e *Engine) attemptTx(runID string, create bool, fn func(c *cmd) error) (*c
 	if err != nil {
 		return nil, err
 	}
-	c := &cmd{e: e, tx: tx, runID: runID, st: e.fold(evs), runSeq: runSeq, now: e.now().UnixMilli(), changed: map[string]bool{}}
+	c := &cmd{e: e, tx: tx, scope: sc, runID: runID, st: e.fold(evs), runSeq: runSeq, now: e.now().UnixMilli(), changed: map[string]bool{}}
 	if c.st == nil {
 		if !create {
 			return nil, fmt.Errorf("%w: run %s", ErrNotFound, runID)
@@ -1894,7 +1903,7 @@ const (
 func (e *Engine) RunnerLeft(id string) error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}

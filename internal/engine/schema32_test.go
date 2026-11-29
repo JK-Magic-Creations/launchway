@@ -80,7 +80,7 @@ func TestUpgradeFromSchema29ToRollbackAndBack(t *testing.T) {
 	if d, err := older.GetRun(sum.ID); err != nil || !d.NeedsNewerServer {
 		t.Fatalf("the older build's view of a rollback run: %+v %v", d, err)
 	}
-	if err := older.Cancel(sum.ID, "ann"); err == nil {
+	if err := older.Cancel(older.LiveScope(), sum.ID, "ann"); err == nil {
 		t.Fatal("the older build changed a rollback run it cannot read")
 	}
 }

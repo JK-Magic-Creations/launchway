@@ -92,7 +92,7 @@ steps:
 	ok(t, e, take(t, e), map[string]string{"changed": "false"})
 	fail(t, e, take(t, e)) // last
 	want(t, statuses(t, e, id), "fix", "skipped", "last", "failed")
-	r, err := e.Rerun(RerunRequest{Run: id, From: "last", Actor: "ann"})
+	r, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "last", Actor: "ann"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ steps:
 	if err != nil || len(plan.Reuse) != 1 || plan.Reuse[0] != "lint" {
 		t.Fatalf("%+v %v", plan, err)
 	}
-	re, err := e.Rerun(RerunRequest{Run: id, From: "test", Actor: "ann"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "test", Actor: "ann"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,10 +241,10 @@ func TestOlderServerLeavesFlowControlRunsAlone(t *testing.T) {
 	if d, err := old.GetRun(id); err != nil || !d.NeedsNewerServer {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if err := old.Cancel(id, "ann"); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Cancel(old.LiveScope(), id, "ann"); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("an older server changed the run: %v", err)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, tolerant), Trigger: Trigger{Event: "manual"},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, tolerant), Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/tmp"}}); err == nil || !strings.Contains(err.Error(), "flow control") {
 		t.Fatalf("%v", err)
 	}
@@ -333,7 +333,7 @@ func TestCancelDuringARetryWait(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, retryWait, Trigger{Event: "manual"})
 	fail(t, e, take(t, e))
-	if err := e.Cancel(id, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "canceled", "flaky", "canceled")
@@ -342,7 +342,7 @@ func TestCancelDuringARetryWait(t *testing.T) {
 func finishWith(t *testing.T, e *Engine, res Result) {
 	t.Helper()
 	j := take(t, e)
-	if err := e.Finish(j.LeaseID, res); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, res); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -444,7 +444,7 @@ func TestRunTimeoutCancelsTheRun(t *testing.T) {
 	}
 	// The running step is stopped by its runner, like for any cancel; b never starts.
 	want(t, statuses(t, e, id), "b", "canceled")
-	if cancel, err := e.Heartbeat(take2(t, e, id)); err != nil || !cancel {
+	if cancel, err := e.Heartbeat(e.LiveScope(), take2(t, e, id)); err != nil || !cancel {
 		t.Fatalf("the runner should be told to stop: %v %v", cancel, err)
 	}
 }
@@ -501,7 +501,7 @@ steps:
 	e.expireRunTimeouts()
 	want(t, statuses(t, e, id), "run", "running", "gate", "waiting")
 	// A person decides at hour 30 and 10 minutes; the run has used 10 minutes.
-	if err := e.Decide(id, "gate", true, "ann", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "gate", true, "ann", ""); err != nil {
 		t.Fatal(err)
 	}
 	sum, _ := e.Summary(id)
@@ -541,7 +541,7 @@ func TestResumeAfterRunTimeoutGetsAFreshBudget(t *testing.T) {
 	j := take(t, e)
 	clk.Add(2 * time.Hour)
 	e.expireRunTimeouts()
-	if err := e.Finish(j.LeaseID, Result{Outcome: "canceled"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "canceled"}); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := e.GetRun(id); d.Status != RunCanceled {
@@ -573,7 +573,7 @@ func TestMaxRunTimeoutRefusesALongerTimeout(t *testing.T) {
 	if l, err := e.RunLimits(); err != nil || l.MaxRunTimeout != "" {
 		t.Fatalf("%+v %v", l, err)
 	}
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\ntimeout: 5h\nsteps:\n  a: {image: x, run: a}\n"),
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\ntimeout: 5h\nsteps:\n  a: {image: x, run: a}\n"),
 		Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 		t.Fatalf("no limit set: %v", err)
 	}
@@ -581,13 +581,13 @@ func TestMaxRunTimeoutRefusesALongerTimeout(t *testing.T) {
 	if err != nil || before.MaxRunTimeout != "" || after.MaxRunTimeout != "4h" || after.UpdatedBy != "ann" {
 		t.Fatalf("%+v %+v %v", before, after, err)
 	}
-	_, err = e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\ntimeout: 5h\nsteps:\n  a: {image: x, run: a}\n"),
+	_, err = e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\ntimeout: 5h\nsteps:\n  a: {image: x, run: a}\n"),
 		Source: Source{Kind: "dir", Path: "/tmp"}})
 	var ps pipeline.Problems
 	if !errors.As(err, &ps) || !strings.Contains(err.Error(), "max_run_timeout 4h") || ps[0].Line != 2 {
 		t.Fatalf("%v", err)
 	}
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\ntimeout: 4h\nsteps:\n  a: {image: x, run: a}\n"),
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, "pipeline: p\ntimeout: 4h\nsteps:\n  a: {image: x, run: a}\n"),
 		Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +624,7 @@ func TestOlderServerLeavesRetryAndTimeoutRunsAlone(t *testing.T) {
 	}
 	none(t, old)
 	for _, id := range []string{waits, timeout} {
-		if err := old.Cancel(id, "ann"); !errors.Is(err, ErrNeedsNewer) {
+		if err := old.Cancel(old.LiveScope(), id, "ann"); !errors.Is(err, ErrNeedsNewer) {
 			t.Fatalf("%v", err)
 		}
 	}
@@ -799,7 +799,7 @@ func TestMaxRunTimeoutHoldsForRerunsAndResumes(t *testing.T) {
 	if want(t, statuses(t, e, id), "run", "failed"); countEvents(t, e, id, RunResumed) != 0 {
 		t.Fatal("a refused resume left an event")
 	}
-	if _, err := e.Rerun(RerunRequest{Run: id, From: "a", Actor: "ann"}); !errors.As(err, &ps) || !strings.Contains(err.Error(), "max_run_timeout 4h") {
+	if _, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "a", Actor: "ann"}); !errors.As(err, &ps) || !strings.Contains(err.Error(), "max_run_timeout 4h") {
 		t.Fatalf("rerun: %v", err)
 	}
 	if _, _, err := e.SetRunLimits(RunLimits{MaxRunTimeout: "6h"}, "ann"); err != nil {

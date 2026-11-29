@@ -48,7 +48,7 @@ func finishTests(t *testing.T, e *Engine, j *Job, outcome string, files ...Repor
 	if outcome == "failed" {
 		code = 1
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: outcome, ExitCode: &code, Tests: &CollectedReports{Files: files}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: outcome, ExitCode: &code, Tests: &CollectedReports{Files: files}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -194,7 +194,7 @@ func TestReportsNeverChangeTheOutcome(t *testing.T) {
 	// The runner gave up on the next step (it is shutting down): the step
 	// runs again, and nothing it sent is kept.
 	j = take(t, e)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "canceled", Tests: &CollectedReports{Files: []ReportFile{junitFile("r.xml", "pass")}}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "canceled", Tests: &CollectedReports{Files: []ReportFile{junitFile("r.xml", "pass")}}}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "b", "queued")
@@ -225,7 +225,7 @@ func TestCanceledStepKeepsItsReports(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, reportsLinear, Trigger{Event: "manual"})
 	j := take(t, e)
-	if err := e.Cancel(id, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	finishTests(t, e, j, "canceled", junitFile("reports/partial.xml", "pass", "fail"))
@@ -415,7 +415,7 @@ func TestPruningOldestRunsFirstWithTwoServers(t *testing.T) {
 		ids = append(ids, id)
 	}
 	// Another project, under its limit, is left alone.
-	other, err := a.CreateRun(NewRun{Project: "other", Pipeline: parse(t, one), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+	other, err := a.CreateRun(a.LiveScope(), NewRun{Project: "other", Pipeline: parse(t, one), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}

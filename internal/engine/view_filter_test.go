@@ -28,7 +28,7 @@ func TestViewingIsAppliedInsideTheQuery(t *testing.T) {
 	for r := 0; r < repos; r++ {
 		for i := 0; i < per; i++ {
 			actor := fmt.Sprintf("person%d", i%4)
-			if _, err := e.CreateRun(NewRun{Project: fmt.Sprintf("repo%02d", r), Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: actor},
+			if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: fmt.Sprintf("repo%02d", r), Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: actor},
 				Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 				t.Fatal(err)
 			}
@@ -79,7 +79,7 @@ func TestViewingIsAppliedInsideTheQuery(t *testing.T) {
 func TestLatestFlightOfEachPipeline(t *testing.T) {
 	e, clk := newEngine(t)
 	mk := func(file string) string {
-		r, err := e.CreateRun(NewRun{Project: "shop", PipelineFile: file, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}})
+		r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", PipelineFile: file, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func TestLatestFlightOfEachPipeline(t *testing.T) {
 func TestWhereInAtEveryLength(t *testing.T) {
 	e, _ := newEngine(t)
 	for _, p := range []string{"repo-a", "repo-b", "repo-c"} {
-		if _, err := e.CreateRun(NewRun{Project: p, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+		if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: p, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

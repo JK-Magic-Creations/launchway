@@ -30,7 +30,7 @@ var draftOnMain = Trigger{Ref: "refs/heads/main", Branch: "main", SHA: "01234567
 
 func createDraft(t *testing.T, e *Engine, text string, secrets bool) string {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, text), Trigger: draftOnMain,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, text), Trigger: draftOnMain,
 		Source: Source{Kind: "git", URL: "/srv/repo"}, Draft: &Draft{Text: text, Hash: "sha256:made-up", Secrets: secrets}})
 	if err != nil {
 		t.Fatal(err)
@@ -78,10 +78,10 @@ func TestDraftRunKeepsItsText(t *testing.T) {
 	}
 
 	// A run can only be a draft with its text, and a push never makes one.
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: Trigger{Event: "draft"}}); err == nil {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: Trigger{Event: "draft"}}); err == nil {
 		t.Fatal("a draft run without text was created")
 	}
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: Trigger{Event: "push"},
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, linear), Trigger: Trigger{Event: "push"},
 		Draft: &Draft{Text: linear}, Push: &RefChange{Ref: "refs/heads/main", New: "abc"}}); err == nil {
 		t.Fatal("a push created a draft run")
 	}
@@ -170,7 +170,7 @@ func TestFailureExcerpt(t *testing.T) {
 	raw := "\x1b[31merror:\x1b[0m connection refused\r\n\n\t\x07" + strings.Join(lines, "\n") + "\npassword was *** \x1b]0;title\x07\n"
 	j := take(t, e)
 	one := 1
-	if err := e.Finish(j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit code 1", Excerpt: raw}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit code 1", Excerpt: raw}); err != nil {
 		t.Fatal(err)
 	}
 	// It is retried, so the step is queued again; the excerpt went with the
@@ -179,7 +179,7 @@ func TestFailureExcerpt(t *testing.T) {
 		t.Fatalf("after the retry was queued: %+v", s)
 	}
 	j = take(t, e)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit code 1", Excerpt: raw}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", ExitCode: &one, Error: "exit code 1", Excerpt: raw}); err != nil {
 		t.Fatal(err)
 	}
 	s := stepOf(t, e, id, "a")

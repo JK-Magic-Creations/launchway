@@ -34,7 +34,7 @@ steps:
 
 func restrictedRun(t *testing.T, e *Engine, secretsOn bool) *RunSummary {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, restrictedPipeline), Source: Source{Kind: "dir", Path: "/tmp"}, PullRequestSecrets: secretsOn,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, restrictedPipeline), Source: Source{Kind: "dir", Path: "/tmp"}, PullRequestSecrets: secretsOn,
 		Restricted: &RestrictedEvent{Code: RestrictAutomation, Reason: "pull request from an automation account (dependabot[bot])"},
 		Trigger:    Trigger{Event: "pull_request", Ref: "refs/pull/3/head", PullRequest: 3, Author: "dependabot[bot]"}})
 	if err != nil {
@@ -84,10 +84,10 @@ func TestRestrictedRunHasNoSecretsAndNoDeploys(t *testing.T) {
 func TestApprovedRestrictedRunMayReadSecrets(t *testing.T) {
 	e, _ := newDeployEngine(t, prodEnv)
 	r := restrictedRun(t, e, false)
-	if err := e.TrustRun(r.ID, "grace", "read the diff"); err != nil {
+	if err := e.TrustRun(e.LiveScope(), r.ID, "grace", "read the diff"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.TrustRun(r.ID, "grace", ""); err == nil {
+	if err := e.TrustRun(e.LiveScope(), r.ID, "grace", ""); err == nil {
 		t.Fatal("approving twice should be refused")
 	}
 	d, _ := e.GetRun(r.ID)
@@ -103,7 +103,7 @@ func TestApprovedRestrictedRunMayReadSecrets(t *testing.T) {
 func TestUnrestrictedRunCannotBeApproved(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, "pipeline: demo\nsteps:\n  a: {image: x, run: y}\n", Trigger{})
-	if err := e.TrustRun(id, "grace", ""); err == nil {
+	if err := e.TrustRun(e.LiveScope(), id, "grace", ""); err == nil {
 		t.Fatal("a run that is not restricted cannot be approved")
 	}
 }

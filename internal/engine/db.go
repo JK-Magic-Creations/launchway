@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/pgpipe"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -28,7 +29,8 @@ type dbx struct {
 type txx struct {
 	*sql.Tx
 	pg    bool
-	bound *store.ScopedTx // the Organization it acts for, once the store needed one (bindTx)
+	scope store.Scope     // the Organization it was begun for (begin); the zero Scope for a global one (beginGlobal)
+	bound *store.ScopedTx // the store's view of it, once the store needed one (bindTx)
 }
 
 func rebind(pg bool, q string) string { return store.Rebind(pg, q) }
@@ -45,7 +47,7 @@ func isPostgres(addr string) bool {
 func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx, SchemaInfo, error) {
 	var d *dbx
 	if isPostgres(addr) {
-		db, err := sql.Open("pgx", withApplicationName(addr))
+		db, err := pgpipe.Open(withApplicationName(addr))
 		if err != nil {
 			return nil, SchemaInfo{}, err
 		}

@@ -234,7 +234,7 @@ func (de *deployEnv) startShop(t *testing.T, tag, smoke string) string {
 		t.Fatal(err)
 	}
 	sha := gitIn(t, de.proj, "rev-parse", "main")
-	r, err := de.eng.CreateRun(engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: de.proj},
+	r, err := de.eng.CreateRun(de.eng.LiveScope(), engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: de.proj},
 		Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: sha}})
 	if err != nil {
 		t.Fatal(err)

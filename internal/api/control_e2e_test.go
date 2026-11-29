@@ -67,9 +67,9 @@ func controlSetup(t *testing.T) (*authEnv, string) {
 	if err != nil || j == nil {
 		t.Fatalf("lease: %v", err)
 	}
-	e.eng.Start(j.LeaseID)
+	e.eng.Start(e.eng.LiveScope(), j.LeaseID)
 	zero := 0
-	if err := e.eng.Finish(j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": "2"}}); err != nil {
+	if err := e.eng.Finish(e.eng.LiveScope(), j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": "2"}}); err != nil {
 		t.Fatal(err)
 	}
 	dr := engine.RunnerInfo{ID: "d", Name: "deployer", Targets: []string{"kind"}}
@@ -77,8 +77,8 @@ func controlSetup(t *testing.T) (*authEnv, string) {
 	if err != nil || dj == nil {
 		t.Fatalf("deploy lease: %v", err)
 	}
-	e.eng.Start(dj.LeaseID)
-	if err := e.eng.Finish(dj.LeaseID, engine.Result{Outcome: "succeeded", Deploy: &engine.DeployFacts{Commit: "c2", Changed: true}}); err != nil {
+	e.eng.Start(e.eng.LiveScope(), dj.LeaseID)
+	if err := e.eng.Finish(e.eng.LiveScope(), dj.LeaseID, engine.Result{Outcome: "succeeded", Deploy: &engine.DeployFacts{Commit: "c2", Changed: true}}); err != nil {
 		t.Fatal(err)
 	}
 	items, _, err := e.eng.Watch(ctx, dr, dr.Targets, "-", 0)

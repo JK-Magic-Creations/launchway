@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/pgpipe"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -22,7 +24,26 @@ type pollCounts struct {
 	stmts, begins, ends atomic.Int64
 	mu                  sync.Mutex
 	seen                []string
+	// wire is the number of network round trips (PostgreSQL), counted at the socket: a write that follows a read starts one.
+	wire   atomic.Int64
+	wireRd atomic.Bool
 }
+
+// wrapWire counts the exchanges a connection makes with the server.
+func (c *pollCounts) wrapWire(nc net.Conn) net.Conn { return &wireConn{Conn: nc, n: c} }
+
+type wireConn struct {
+	net.Conn
+	n *pollCounts
+}
+
+func (w *wireConn) Write(b []byte) (int, error) {
+	if w.n.wireRd.Swap(false) {
+		w.n.wire.Add(1)
+	}
+	return w.Conn.Write(b)
+}
+func (w *wireConn) Read(b []byte) (int, error) { w.n.wireRd.Store(true); return w.Conn.Read(b) }
 
 func (c *pollCounts) note(q string) {
 	c.stmts.Add(1)
@@ -32,6 +53,8 @@ func (c *pollCounts) note(q string) {
 }
 
 func (c *pollCounts) reset() {
+	c.wire.Store(0)
+	c.wireRd.Store(true)
 	c.stmts.Store(0)
 	c.begins.Store(0)
 	c.ends.Store(0)
@@ -39,12 +62,35 @@ func (c *pollCounts) reset() {
 	c.seen = nil
 	c.mu.Unlock()
 }
-func (c *pollCounts) trips() int64 { return c.stmts.Load() + c.begins.Load() + c.ends.Load() }
+
+// trips is the round trips the database was sent: on PostgreSQL what the socket saw (BEGIN, the setting and the statement
+// travel together), on SQLite what database/sql handed the driver (statements, begins and ends: there is no network).
+func (c *pollCounts) trips(pg bool) int64 {
+	if pg {
+		return c.wire.Load()
+	}
+	return c.stmts.Load() + c.begins.Load() + c.ends.Load()
+}
 
 type cDriver struct {
 	inner driver.Driver
 	n     *pollCounts
 }
+
+// cConnector counts the connections it makes through the same wrapper.
+type cConnector struct {
+	inner driver.Connector
+	n     *pollCounts
+}
+
+func (c cConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	cn, err := c.inner.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &cConn{cn, c.n}, nil
+}
+func (c cConnector) Driver() driver.Driver { return cDriver{c.inner.Driver(), c.n} }
 
 func (d cDriver) Open(name string) (driver.Conn, error) {
 	c, err := d.inner.Open(name)
@@ -135,13 +181,16 @@ var pollDriverSeq atomic.Int64
 func countPolls(t *testing.T, e *Engine, addr string) *pollCounts {
 	t.Helper()
 	n := &pollCounts{}
-	name := fmt.Sprintf("count-%d", pollDriverSeq.Add(1))
-	sql.Register(name, cDriver{e.db.DB.Driver(), n})
 	var db *sql.DB
 	var err error
 	if e.db.pg {
-		db, err = sql.Open(name, e.db.dsn)
+		var inner driver.Connector
+		if inner, err = pgpipe.NewConnector(e.db.dsn, n.wrapWire); err == nil {
+			db = sql.OpenDB(cConnector{inner, n})
+		}
 	} else {
+		name := fmt.Sprintf("count-%d", pollDriverSeq.Add(1))
+		sql.Register(name, cDriver{e.db.DB.Driver(), n})
 		q := url.Values{}
 		for _, p := range []string{"busy_timeout(10000)", "journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)"} {
 			q.Add("_pragma", p)
@@ -174,7 +223,7 @@ func TestWhatAPollCostsTheDatabase(t *testing.T) {
 	row := func(what string, f func()) {
 		n.reset()
 		f()
-		t.Logf("%-52s %2d statements %2d round trips  (PostgreSQL=%v)", what, n.stmts.Load(), n.trips(), e.db.pg)
+		t.Logf("%-52s %2d statements %2d round trips  (PostgreSQL=%v)", what, n.stmts.Load(), n.trips(e.db.pg), e.db.pg)
 		if n.stmts.Load() <= 6 {
 			n.mu.Lock()
 			for _, q := range n.seen {
@@ -183,7 +232,7 @@ func TestWhatAPollCostsTheDatabase(t *testing.T) {
 			n.mu.Unlock()
 		}
 	}
-	shared := RunnerInfo{ID: "rnr-shared", Name: "shared", Pool: DefaultPool}
+	shared := RunnerInfo{Scope: testScope, ID: "rnr-shared", Name: "shared", Pool: DefaultPool}
 	// A shared-token runner, idle.
 	row("idle poll of a shared-token runner, first", func() { _, _ = e.Lease(ctx, shared, 0) })
 	clk.Add(time.Second)
@@ -202,7 +251,7 @@ func TestWhatAPollCostsTheDatabase(t *testing.T) {
 		t.Fatal("no step was leased")
 	}
 	clk.Add(time.Second)
-	row("a heartbeat a second later (within the interval)", func() { _, _ = e.Heartbeat(j.LeaseID) })
+	row("a heartbeat a second later (within the interval)", func() { _, _ = e.Heartbeat(e.LiveScope(), j.LeaseID) })
 	clk.Add(e.rosterInterval() + time.Second)
-	row("a heartbeat after the interval", func() { _, _ = e.Heartbeat(j.LeaseID) })
+	row("a heartbeat after the interval", func() { _, _ = e.Heartbeat(e.LiveScope(), j.LeaseID) })
 }

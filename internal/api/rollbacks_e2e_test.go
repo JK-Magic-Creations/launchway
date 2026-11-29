@@ -157,17 +157,17 @@ func rollbackSetup(t *testing.T) *authEnv {
 		if err != nil || j == nil || j.RunID != run.ID {
 			t.Fatalf("lease: %+v %v", j, err)
 		}
-		e.eng.Start(j.LeaseID)
+		e.eng.Start(e.eng.LiveScope(), j.LeaseID)
 		zero := 0
-		if err := e.eng.Finish(j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": tag}}); err != nil {
+		if err := e.eng.Finish(e.eng.LiveScope(), j.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Outputs: map[string]string{"tag": tag}}); err != nil {
 			t.Fatal(err)
 		}
 		dj, err := e.eng.LeaseDeploy(ctx, dr, dr.Targets, 0)
 		if err != nil || dj == nil {
 			t.Fatalf("deploy lease: %v", err)
 		}
-		e.eng.Start(dj.LeaseID)
-		if err := e.eng.Finish(dj.LeaseID, engine.Result{Outcome: "succeeded", Deploy: &engine.DeployFacts{Repo: "gitops", Branch: "main", Commit: fmt.Sprintf("c%d", i), Changed: true}}); err != nil {
+		e.eng.Start(e.eng.LiveScope(), dj.LeaseID)
+		if err := e.eng.Finish(e.eng.LiveScope(), dj.LeaseID, engine.Result{Outcome: "succeeded", Deploy: &engine.DeployFacts{Repo: "gitops", Branch: "main", Commit: fmt.Sprintf("c%d", i), Changed: true}}); err != nil {
 			t.Fatal(err)
 		}
 		items, _, err := e.eng.Watch(ctx, dr, dr.Targets, "-", 0)

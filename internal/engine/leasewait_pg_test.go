@@ -14,7 +14,9 @@ import (
 
 var wakeFeatures = FeatureArtifacts + " " + FeatureCoverage + " " + FeatureCache
 
-func station(id string) RunnerInfo { return RunnerInfo{ID: id, Features: wakeFeatures} }
+func station(id string) RunnerInfo {
+	return RunnerInfo{Scope: testScope, ID: id, Features: wakeFeatures}
+}
 
 // poll runs Lease in the background and delivers its answer.
 func poll(e *Engine, r RunnerInfo, wait time.Duration) <-chan *Job {
@@ -93,13 +95,13 @@ func TestLongAcceptSectionsAreNotGroupedTogether(t *testing.T) {
 		for i := 0; i < 2000; i++ {
 			ps = append(ps, fmt.Sprintf("%s-project-%d", p, i))
 		}
-		return RunnerInfo{ID: p, Accept: &accept.Config{Projects: ps}}
+		return RunnerInfo{Scope: testScope, ID: p, Accept: &accept.Config{Projects: ps}}
 	}
 	if leaseSignature(long("a")) == leaseSignature(long("b")) {
 		t.Fatal("two different accept sections share a group")
 	}
-	r1 := RunnerInfo{ID: "1", Labels: []string{"x", "y"}, Features: "a b"}
-	r2 := RunnerInfo{ID: "2", Labels: []string{"y", "x"}, Features: "b a"}
+	r1 := RunnerInfo{Scope: testScope, ID: "1", Labels: []string{"x", "y"}, Features: "a b"}
+	r2 := RunnerInfo{Scope: testScope, ID: "2", Labels: []string{"y", "x"}, Features: "b a"}
 	if leaseSignature(r1) != leaseSignature(r2) {
 		t.Fatal("the order of labels and features splits a group")
 	}
@@ -126,7 +128,7 @@ func TestSweepFactsSeeAnEmptyQueue(t *testing.T) {
 // A note from an older server has no hint: one Station of each kind looks.
 func TestNoteWithoutHintWakesOnePerKind(t *testing.T) {
 	e, _ := newEngine(t)
-	a1, a2, b := register(e, RunnerInfo{ID: "a1", Features: "a"}), register(e, RunnerInfo{ID: "a2", Features: "a"}), register(e, RunnerInfo{ID: "b", Features: "b"})
+	a1, a2, b := register(e, RunnerInfo{Scope: testScope, ID: "a1", Features: "a"}), register(e, RunnerInfo{Scope: testScope, ID: "a2", Features: "a"}), register(e, RunnerInfo{Scope: testScope, ID: "b", Features: "b"})
 	e.handleNote(note{Kind: noteRun, Run: "r", Queued: true})
 	if got := wokenOf(e, a1, a2, b); !got[0] || got[1] || !got[2] {
 		t.Fatalf("woken %v", got)

@@ -79,6 +79,15 @@ func Open(dsn string) (*sql.DB, error) { return sql.Open(DriverName, dsn) }
 
 // OpenWithDial is Open with every network connection passed through wrap (a test counts round trips there).
 func OpenWithDial(dsn string, wrap func(net.Conn) net.Conn) (*sql.DB, error) {
+	c, err := NewConnector(dsn, wrap)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(c), nil
+}
+
+// NewConnector is the connector of a pool like OpenWithDial's, for a caller that wraps the connections it makes.
+func NewConnector(dsn string, wrap func(net.Conn) net.Conn) (driver.Connector, error) {
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
@@ -91,7 +100,7 @@ func OpenWithDial(dsn string, wrap func(net.Conn) net.Conn) (*sql.DB, error) {
 		}
 		return wrap(c), nil
 	}
-	return sql.OpenDB(connector{inner: stdlib.GetConnector(*cfg)}), nil
+	return connector{inner: stdlib.GetConnector(*cfg)}, nil
 }
 
 // Driver is the database/sql driver.

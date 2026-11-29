@@ -36,7 +36,7 @@ func TestRunActionsAreTruthful(t *testing.T) {
 	deployToHealthy(t, e, id, "1.0.0", "c1")
 	fail(t, e, take(t, e)) // smoke fails
 	j := leaseDeploy(t, e, deployer)
-	if err := e.Finish(j.LeaseID, Result{Outcome: "failed", Error: "revert conflict"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", Error: "revert conflict"}); err != nil {
 		t.Fatal(err)
 	}
 	resume := actionOf(t, e, id, "resume")
@@ -50,7 +50,7 @@ func TestRunActionsAreTruthful(t *testing.T) {
 	if a := actionOf(t, e, id, "rerun"); !a.Available {
 		t.Fatalf("%+v", a)
 	}
-	if _, err := e.Rerun(RerunRequest{Run: id, From: "deploy-prod", Actor: "ann"}); err != nil {
+	if _, err := e.Rerun(e.LiveScope(), RerunRequest{Run: id, From: "deploy-prod", Actor: "ann"}); err != nil {
 		t.Fatalf("the action offered instead must work: %v", err)
 	}
 }

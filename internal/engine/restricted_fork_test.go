@@ -12,7 +12,7 @@ import (
 // default branch saved. Approving it lifts the restriction for the steps not yet started.
 func TestForkPullRequestRunReadsNoSecretsAndGetsNoDeploy(t *testing.T) {
 	e, _ := newDeployEngine(t, prodEnv)
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, restrictedPipeline), Source: Source{Kind: "dir", Path: "/tmp"}, PullRequestSecrets: true,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, restrictedPipeline), Source: Source{Kind: "dir", Path: "/tmp"}, PullRequestSecrets: true,
 		Restricted: &RestrictedEvent{Code: RestrictFork, Reason: "pull request from the fork ada/shop (ada)"},
 		Trigger:    Trigger{Event: "pull_request", Ref: "refs/pull/3/head", PullRequest: 3, Author: "ada", Fork: true}})
 	if err != nil {

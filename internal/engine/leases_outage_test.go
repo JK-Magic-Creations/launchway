@@ -30,11 +30,11 @@ func TestLeasesSurviveADatabaseOutage(t *testing.T) {
 	e.quietReaper()
 	real := time.Now()
 	e.db.clk.real = func() time.Time { return real }
-	run, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}})
+	run, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := RunnerInfo{ID: "r1", Name: "r1"}
+	r := RunnerInfo{Scope: testScope, ID: "r1", Name: "r1"}
 	job := mustLease(t, e, r)
 	e.markAlive() // the last good tick before the outage
 
@@ -46,7 +46,7 @@ func TestLeasesSurviveADatabaseOutage(t *testing.T) {
 	if leaseCount(t, e) == 0 {
 		t.Fatal("the running step's lease was reaped right after the outage")
 	}
-	if _, err := e.Heartbeat(job.LeaseID); err != nil {
+	if _, err := e.Heartbeat(e.LiveScope(), job.LeaseID); err != nil {
 		t.Fatalf("the runner could not renew its lease after the outage: %v", err)
 	}
 	d, _ := e.GetRun(run.ID)
@@ -64,10 +64,10 @@ func TestSilentRunnerStillLosesItsLease(t *testing.T) {
 	e.quietReaper()
 	real := time.Now()
 	e.db.clk.real = func() time.Time { return real }
-	if _, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+	if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 		t.Fatal(err)
 	}
-	mustLease(t, e, RunnerInfo{ID: "r1", Name: "r1"})
+	mustLease(t, e, RunnerInfo{Scope: testScope, ID: "r1", Name: "r1"})
 	e.markAlive()
 	real = real.Add(time.Second) // this server kept writing
 	clk.Add(10 * time.Minute)    // the runner heard nothing

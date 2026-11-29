@@ -338,7 +338,7 @@ func merged(a resources.Amount) resources.Amount { return resources.Merge(resour
 func (e *Engine) runWrite(fn func(tx *txx) error) error {
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginFor(e.scope0())
 	if err != nil {
 		return err
 	}

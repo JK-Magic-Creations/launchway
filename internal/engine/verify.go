@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"path"
 	"slices"
 	"sort"
@@ -682,7 +683,7 @@ func (e *Engine) tryLeaseVerify(r RunnerInfo, targets []string) (*Job, error) {
 	}
 	for _, cd := range cands {
 		var job *Job
-		err := e.withRun(cd.run, func(c *cmd) error {
+		err := e.withRun(r.Scope, cd.run, func(c *cmd) error {
 			job = nil
 			s := c.st.Steps[cd.step]
 			def := c.st.Pipeline.Step(cd.step)
@@ -815,7 +816,7 @@ func (c *cmd) verifyJob(stepID, leaseID string) *Job {
 // VerifyInterval records what a deploy runner read in one interval of the
 // verification its lease is for, and says what the intervals so far
 // decide. A report of an interval already recorded changes nothing.
-func (e *Engine) VerifyInterval(leaseID string, iv *verify.Interval) (*VerifyAck, error) {
+func (e *Engine) VerifyInterval(sc store.Scope, leaseID string, iv *verify.Interval) (*VerifyAck, error) {
 	if !e.knows(schemaVerify) {
 		return nil, fmt.Errorf("%w: this server does not know verify steps", ErrConflict)
 	}
@@ -824,7 +825,7 @@ func (e *Engine) VerifyInterval(leaseID string, iv *verify.Interval) (*VerifyAck
 		return nil, err
 	}
 	var ack *VerifyAck
-	err = e.withRun(l.runID, func(c *cmd) error {
+	err = e.withRun(sc, l.runID, func(c *cmd) error {
 		ack = nil
 		s := c.st.Steps[l.stepID]
 		def := c.st.Pipeline.Step(l.stepID)
@@ -1057,7 +1058,7 @@ type OverrideRequest struct {
 // failed is always allowed, as aborting is); with ErrConflict when the step
 // is not a verification going on. Marking failed acts as a failed verdict
 // does (on_fail). The caller checks the person's role.
-func (e *Engine) OverrideVerify(rq OverrideRequest) error {
+func (e *Engine) OverrideVerify(sc store.Scope, rq OverrideRequest) error {
 	if !e.knows(schemaVerify) {
 		return fmt.Errorf("%w: this server does not know verify steps", ErrConflict)
 	}
@@ -1072,7 +1073,7 @@ func (e *Engine) OverrideVerify(rq OverrideRequest) error {
 	case utf8.RuneCountInString(rq.Comment) > MaxCommentLen:
 		return fmt.Errorf("%w: the reason is longer than %d characters", ErrInvalid, MaxCommentLen)
 	}
-	return e.withRun(rq.Run, func(c *cmd) error {
+	return e.withRun(sc, rq.Run, func(c *cmd) error {
 		def := c.st.Pipeline.Step(rq.Step)
 		if def == nil {
 			return fmt.Errorf("%w: step %s", ErrNotFound, rq.Step)

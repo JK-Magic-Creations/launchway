@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"maps"
 	"slices"
 	"strings"
@@ -269,7 +270,7 @@ func (e *Engine) finishedRun(runID string) (*RunState, error) {
 // the step wait for a decision again; approvals before it are reused with
 // the decision made in the original. A draft run's re-run is a draft run
 // of the same text.
-func (e *Engine) Rerun(rq RerunRequest) (*RunSummary, error) {
+func (e *Engine) Rerun(sc store.Scope, rq RerunRequest) (*RunSummary, error) {
 	orig, err := e.finishedRun(rq.Run)
 	if err != nil {
 		return nil, err
@@ -306,7 +307,7 @@ func (e *Engine) Rerun(rq RerunRequest) (*RunSummary, error) {
 		rerun.Froms, requires = plan.From, schemaFlow
 	}
 	runID := ids.New("run")
-	err = e.runTx(runID, true, func(c *cmd) error {
+	err = e.runTx(sc, runID, true, func(c *cmd) error {
 		var number int
 		if err := c.tx.QueryRow(`INSERT INTO run_counters(project, last) VALUES(?, 1)
 			ON CONFLICT(project) DO UPDATE SET last = run_counters.last + 1 RETURNING last`, orig.Project).Scan(&number); err != nil {

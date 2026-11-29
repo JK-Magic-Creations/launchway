@@ -148,7 +148,7 @@ func (h *harness) startSrc(src string) string {
 		h.t.Fatalf("%v\n%s", err, src)
 	}
 	sha := gitRun(h.t, h.dir, "--git-dir", h.project, "rev-parse", "main")
-	run, err := h.engine().CreateRun(engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: h.project},
+	run, err := h.engine().CreateRun(h.engine().LiveScope(), engine.NewRun{Project: "shop", Pipeline: p, Source: engine.Source{Kind: "git", URL: h.project},
 		Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main", SHA: sha, Actor: "tester"}})
 	if err != nil {
 		h.t.Fatal(err)
@@ -321,7 +321,7 @@ func TestArgoControl(t *testing.T) {
 		// While the approval waits, the deployment is still observed.
 		before := r.Deployments[0].ObservedAt
 		h.until(id, "observed again", func(r *engine.RunDetail) bool { return r.Deployments[0].ObservedAt > before })
-		if err := h.engine().Decide(id, "approve", true, "approver", "canary fine"); err != nil {
+		if err := h.engine().Decide(h.engine().LiveScope(), id, "approve", true, "approver", "canary fine"); err != nil {
 			t.Fatal(err)
 		}
 		r = h.wait(id)
@@ -371,7 +371,7 @@ func TestArgoControl(t *testing.T) {
 	t.Run("abort, the approval is rejected, abort-first rollback to the previous version", func(t *testing.T) {
 		id := h.startSrc(ctlPipeline("1.37.0", ", until: paused", "", fmt.Sprintf(gatedSteps, "promote")))
 		r := h.until(id, "waiting for approval", func(r *engine.RunDetail) bool { return step(r, "approve").Status == engine.StepWaitingS })
-		if _, err := h.engine().RequestCommand(engine.CommandRequest{Run: id, Deployment: r.Deployments[0].ID, Action: "abort", Actor: "oncall", Comment: "error rate"}); err != nil {
+		if _, err := h.engine().RequestCommand(h.engine().LiveScope(), engine.CommandRequest{Run: id, Deployment: r.Deployments[0].ID, Action: "abort", Actor: "oncall", Comment: "error rate"}); err != nil {
 			t.Fatal(err)
 		}
 		r = h.wait(id)
@@ -440,7 +440,7 @@ func TestArgoControl(t *testing.T) {
 		})
 		stop()
 		time.Sleep(2 * time.Second)
-		c, err := h.engine().RequestCommand(engine.CommandRequest{Run: id, Deployment: r.Deployments[0].ID, Action: "promote", Actor: "alice"})
+		c, err := h.engine().RequestCommand(h.engine().LiveScope(), engine.CommandRequest{Run: id, Deployment: r.Deployments[0].ID, Action: "promote", Actor: "alice"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -470,7 +470,7 @@ func TestArgoControl(t *testing.T) {
 		hash := r.Deployments[0].PodHash
 		stop()
 		time.Sleep(2 * time.Second)
-		if _, err := h.engine().RequestCommand(engine.CommandRequest{Run: id, Deployment: r.Deployments[0].ID, Action: "promote", Actor: "alice"}); err != nil {
+		if _, err := h.engine().RequestCommand(h.engine().LiveScope(), engine.CommandRequest{Run: id, Deployment: r.Deployments[0].ID, Action: "promote", Actor: "alice"}); err != nil {
 			t.Fatal(err)
 		}
 		h.pushCtlRev("superseded")
@@ -488,7 +488,7 @@ func TestArgoControl(t *testing.T) {
 		if s := h.ctl(); s.current != moved.current || s.phase == "Healthy" && s.stable == moved.current {
 			t.Fatalf("the rollout was promoted: %+v", s)
 		}
-		if err := h.engine().Cancel(id, "tester"); err != nil {
+		if err := h.engine().Cancel(h.engine().LiveScope(), id, "tester"); err != nil {
 			t.Fatal(err)
 		}
 		h.wait(id)
@@ -526,7 +526,7 @@ func TestArgoControl(t *testing.T) {
 		h.until(id, "at the pause", func(r *engine.RunDetail) bool {
 			return len(r.Deployments) > 0 && r.Deployments[0].Phase == deploy.PhasePaused && r.Deployments[0].PodHash != ""
 		})
-		if err := h.engine().Cancel(id, "tester"); err != nil {
+		if err := h.engine().Cancel(h.engine().LiveScope(), id, "tester"); err != nil {
 			t.Fatal(err)
 		}
 		r := h.wait(id)

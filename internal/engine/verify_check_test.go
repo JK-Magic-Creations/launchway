@@ -62,7 +62,7 @@ func reportChecks(t *testing.T, e *Engine, clk *clock, j *Job, i, bad int) *Veri
 		md.Note = "3 of 20 requests to /healthz returned 503"
 	}
 	iv.Metrics = []verify.MetricData{md}
-	ack, err := e.VerifyInterval(j.LeaseID, &iv)
+	ack, err := e.VerifyInterval(e.LiveScope(), j.LeaseID, &iv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestHealthProofPassesWithoutAnyProbeSeries(t *testing.T) {
 	if !ack.Final || ack.Verdict.Outcome != verify.Passed {
 		t.Fatalf("verdict: %+v", ack.Verdict)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	if s := stepOf(t, e, id, "watch"); s.Status != StepSucceeded {
@@ -111,7 +111,7 @@ func TestHealthProofFailsWithAPlainSentence(t *testing.T) {
 		!strings.Contains(ack.Verdict.Summary, "3 of 20 requests to /healthz returned 503") {
 		t.Fatalf("verdict: %+v", ack.Verdict)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	if s := stepOf(t, e, id, "watch"); s.Status != StepFailed {
@@ -126,7 +126,7 @@ func TestHealthProofIsValidatedAgainstTheServer(t *testing.T) {
 		{strings.Replace(watchHealth, "source: checks", "source: other", 1), `health source "other" is not configured`},
 		{strings.Replace(envVerify, "source: prometheus", "source: checks", 1), "it only runs checks"},
 	} {
-		_, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, c.src), Source: gitSource})
+		_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, c.src), Source: gitSource})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("want %q, got %v", c.want, err)
 		}

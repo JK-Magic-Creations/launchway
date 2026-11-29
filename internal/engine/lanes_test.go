@@ -116,10 +116,10 @@ func TestLaneCancelTakesTheLane(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 	want(t, statuses(t, e, r2), "a", "queued")
-	if cancel, err := e.Heartbeat(j.LeaseID); err != nil || !cancel {
+	if cancel, err := e.Heartbeat(e.LiveScope(), j.LeaseID); err != nil || !cancel {
 		t.Fatalf("the runner should be told to stop: %v %v", cancel, err)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "canceled"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "canceled"}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, r1), "run", "canceled")
@@ -226,7 +226,7 @@ func TestLaneDraftsAndRerunsDoNotJoin(t *testing.T) {
 	want(t, statuses(t, e, done), "run", "succeeded")
 	// Another run takes the lane x2 while the re-run is made.
 	busy := create(t, e, "pipeline: other\nlane: {name: x2}\nsteps:\n  a: {image: x, run: a}\n", pushTo("dev", "d2"))
-	re, err := e.Rerun(RerunRequest{Run: done, From: "a", Actor: "ann"})
+	re, err := e.Rerun(e.LiveScope(), RerunRequest{Run: done, From: "a", Actor: "ann"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func takeRun(t *testing.T, e *Engine, run string) *Job {
 	var back []*Job
 	defer func() {
 		for _, j := range back {
-			e.Release(j.LeaseID)
+			e.Release(e.LiveScope(), j.LeaseID)
 		}
 	}()
 	for range 20 {
@@ -264,7 +264,7 @@ func TestLaneCancelingAWaitingRunLeavesTheLine(t *testing.T) {
 	r1 := create(t, e, src, mainPush("s1"))
 	r2 := create(t, e, src, mainPush("s2"))
 	r3 := create(t, e, src, mainPush("s3"))
-	if err := e.Cancel(r2, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), r2, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, r2), "run", "canceled", "a", "canceled")
@@ -290,7 +290,7 @@ func TestLaneIsReleasedWhenTheHolderFailsOrIsCanceled(t *testing.T) {
 			r2 := create(t, e, src, mainPush("s2"))
 			if how == "fails" {
 				fail(t, e, take(t, e))
-			} else if err := e.Cancel(r1, "ann"); err != nil {
+			} else if err := e.Cancel(e.LiveScope(), r1, "ann"); err != nil {
 				t.Fatal(err)
 			}
 			want(t, statuses(t, e, r1), "run", map[bool]string{true: "failed", false: "canceled"}[how == "fails"])
@@ -417,11 +417,11 @@ func TestLaneScheduleFiringRecordsTheOutcome(t *testing.T) {
 		src := "pipeline: demo\nlane: " + tc.lane + "\nsteps:\n  a: {image: x, run: a}\n"
 		var held *RunSummary
 		var err error
-		if held, err = e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+		if held, err = e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: Trigger{Event: "manual"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 			t.Fatal(err)
 		}
 		_ = held
-		r, err := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: Trigger{Event: "schedule", Schedule: "0 3 * * *"},
+		r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: Trigger{Event: "schedule", Schedule: "0 3 * * *"},
 			Source: Source{Kind: "dir", Path: "/tmp"}, Fire: &Firing{Key: "k-" + tc.outcome, At: 1000}})
 		if err != nil {
 			t.Fatal(err)
@@ -454,7 +454,7 @@ func TestLaneRunsInTurnAcrossServers(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start // all together
-			r, err := servers[i%len(servers)].CreateRun(NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: mainPush(fmt.Sprint(i)),
+			r, err := servers[i%len(servers)].CreateRun(servers[0].LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, src), Trigger: mainPush(fmt.Sprint(i)),
 				Source: Source{Kind: "dir", Path: "/tmp"}})
 			if err != nil {
 				t.Error(err)
@@ -488,7 +488,7 @@ func TestLaneRunsInTurnAcrossServers(t *testing.T) {
 			if len(jobs) != 1 || numbers[jobs[0].RunID] != want || jobs[0].StepID != step {
 				t.Fatalf("run #%d step %s: leased %d steps: %+v", want, step, len(jobs), jobs)
 			}
-			if err := servers[len(ids)%len(servers)].Finish(jobs[0].LeaseID, Result{Outcome: "succeeded"}); err != nil {
+			if err := servers[len(ids)%len(servers)].Finish(servers[0].LiveScope(), jobs[0].LeaseID, Result{Outcome: "succeeded"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -573,7 +573,7 @@ func TestLaneHolderTakesTheCounterBeforeItsRow(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		zero := 0
-		done <- e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero})
+		done <- e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero})
 	}()
 	time.Sleep(500 * time.Millisecond) // the finish is now waiting for the counter
 	var got string

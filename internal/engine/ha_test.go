@@ -50,7 +50,7 @@ func TestServersShareWork(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			if _, err := servers[i%2].CreateRun(NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+			if _, err := servers[i%2].CreateRun(servers[i%2].LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, fanIn), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 				t.Error(err)
 			}
 		}(i)
@@ -66,7 +66,7 @@ func TestServersShareWork(t *testing.T) {
 		go func(w int) {
 			defer wg.Done()
 			home, other := servers[w%2], servers[(w+1)%2]
-			r := RunnerInfo{ID: fmt.Sprintf("r%d", w)}
+			r := RunnerInfo{Scope: testScope, ID: fmt.Sprintf("r%d", w)}
 			for finished.Load() < runs*3 {
 				if time.Now().After(deadline) {
 					t.Error("the runs did not finish in time")
@@ -84,19 +84,19 @@ func TestServersShareWork(t *testing.T) {
 				seen[j.RunID+"/"+j.StepID]++
 				mu.Unlock()
 				// Each call goes to whichever server the load balancer picks.
-				if _, err := other.Start(j.LeaseID); err != nil {
+				if _, err := other.Start(other.LiveScope(), j.LeaseID); err != nil {
 					t.Error(err)
 					return
 				}
-				if err := home.AppendLogs(j.LeaseID, []LogLine{{Text: "hello"}}); err != nil {
+				if err := home.AppendLogs(home.LiveScope(), j.LeaseID, []LogLine{{Text: "hello"}}); err != nil {
 					t.Error(err)
 					return
 				}
-				if err := other.AppendLogs(j.LeaseID, []LogLine{{Text: "again"}}); err != nil {
+				if err := other.AppendLogs(other.LiveScope(), j.LeaseID, []LogLine{{Text: "again"}}); err != nil {
 					t.Error(err)
 					return
 				}
-				if err := other.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+				if err := other.Finish(other.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 					t.Error(err)
 					return
 				}
@@ -146,13 +146,13 @@ func TestLeaseWorksThroughAnyServer(t *testing.T) {
 	a, b, _ := pair(t)
 	id := create(t, a, linear, Trigger{})
 	j := take(t, a)
-	if _, err := b.Heartbeat(j.LeaseID); err != nil {
+	if _, err := b.Heartbeat(b.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.AppendLogs(j.LeaseID, []LogLine{{Text: "one"}}); err != nil {
+	if err := b.AppendLogs(b.LiveScope(), j.LeaseID, []LogLine{{Text: "one"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AppendLogs(j.LeaseID, []LogLine{{Text: "two"}}); err != nil {
+	if err := a.AppendLogs(a.LiveScope(), j.LeaseID, []LogLine{{Text: "two"}}); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, b, j, nil)
@@ -168,10 +168,10 @@ func TestLeaseWorksThroughAnyServer(t *testing.T) {
 	if err := a.Close(); err != nil { // the server that leased the step goes away
 		t.Fatal(err)
 	}
-	if _, err := b.Heartbeat(jb.LeaseID); err != nil {
+	if _, err := b.Heartbeat(b.LiveScope(), jb.LeaseID); err != nil {
 		t.Fatalf("heartbeat through the surviving server: %v", err)
 	}
-	if err := b.AppendLogs(jb.LeaseID, []LogLine{{Text: "still here"}}); err != nil {
+	if err := b.AppendLogs(b.LiveScope(), jb.LeaseID, []LogLine{{Text: "still here"}}); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, b, jb, nil)
@@ -218,7 +218,7 @@ func TestLiveUpdatesReachOtherServer(t *testing.T) {
 	defer stop()
 	id := create(t, a, "pipeline: demo\nsteps:\n  a: {image: x, run: y}\n", Trigger{})
 	j := take(t, a)
-	if err := a.AppendLogs(j.LeaseID, []LogLine{{Text: "hi"}}); err != nil {
+	if err := a.AppendLogs(a.LiveScope(), j.LeaseID, []LogLine{{Text: "hi"}}); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, a, j, nil)
@@ -270,7 +270,7 @@ func TestExpiredLeaseIsLostOnce(t *testing.T) {
 	if lost != 1 {
 		t.Fatalf("%d step.lost events, want 1", lost)
 	}
-	if _, err := b.Heartbeat(j.LeaseID); !errors.Is(err, ErrLeaseLost) {
+	if _, err := b.Heartbeat(b.LiveScope(), j.LeaseID); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("heartbeat on a reaped lease: %v", err)
 	}
 	want(t, statuses(t, a, id), "a", "queued")
@@ -309,7 +309,7 @@ func TestRestartGivesInFlightStepsAFreshLease(t *testing.T) {
 	e = open(t, addr, clk)
 	defer e.Close()
 	e.reap()
-	if _, err := e.Heartbeat(j.LeaseID); err != nil {
+	if _, err := e.Heartbeat(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatalf("the lease should survive the restart: %v", err)
 	}
 	ok(t, e, j, nil)
@@ -346,11 +346,11 @@ func TestPushClaims(t *testing.T) {
 	}
 	push := &RefChange{Ref: main, Old: "s2", New: "s3", SeenAt: 300}
 	nr := NewRun{Project: "demo", Pipeline: parse(t, linear), Push: push}
-	r, err := e.CreateRun(nr)
+	r, err := e.CreateRun(e.LiveScope(), nr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.CreateRun(nr); !errors.Is(err, ErrAlreadyClaimed) {
+	if _, err := e.CreateRun(e.LiveScope(), nr); !errors.Is(err, ErrAlreadyClaimed) {
 		t.Fatalf("second run for the same push: %v", err)
 	}
 	if runs, _ := e.ListRuns(RunFilter{}); len(runs) != 1 {
@@ -444,10 +444,10 @@ func TestUpgradeFromSchema1(t *testing.T) {
 
 	e := open(t, path, clk)
 	defer e.Close()
-	if _, err := e.Heartbeat(lease); err != nil {
+	if _, err := e.Heartbeat(e.LiveScope(), lease); err != nil {
 		t.Fatalf("the running step's lease did not survive the upgrade: %v", err)
 	}
-	if err := e.AppendLogs(lease, []LogLine{{Text: "after the upgrade"}}); err != nil {
+	if err := e.AppendLogs(e.LiveScope(), lease, []LogLine{{Text: "after the upgrade"}}); err != nil {
 		t.Fatal(err)
 	}
 	lines, _, _ := e.Logs(runID, "a", 0, 0, 0)
@@ -472,7 +472,7 @@ func TestUpgradeFromSchema1(t *testing.T) {
 			t.Fatalf("event %d has run_seq %d", n, s)
 		}
 	}
-	if r, _ := e.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, linear)}); r == nil || r.Number != 2 {
+	if r, _ := e.CreateRun(e.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, linear)}); r == nil || r.Number != 2 {
 		t.Fatalf("a new run after the upgrade: %+v", r)
 	}
 }

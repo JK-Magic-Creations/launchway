@@ -107,7 +107,7 @@ func leaseVerify(t *testing.T, e *Engine) *Job {
 	if j == nil || j.Verify == nil {
 		t.Fatal("expected a verification to lease")
 	}
-	if _, err := e.Start(j.LeaseID); err != nil {
+	if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	return j
@@ -139,7 +139,7 @@ func report(t *testing.T, e *Engine, clk *clock, j *Job, i int, canary, stable f
 		}
 		iv.Metrics = append(iv.Metrics, md)
 	}
-	ack, err := e.VerifyInterval(j.LeaseID, &iv)
+	ack, err := e.VerifyInterval(e.LiveScope(), j.LeaseID, &iv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestVerifiedCanaryPromotes(t *testing.T) {
 	}
 	// An interval cannot be reported before it is over.
 	early := verify.Interval{Index: 0, Start: j.Verify.Start, End: j.Verify.Start + j.Verify.IntervalMS}
-	if _, err := e.VerifyInterval(j.LeaseID, &early); !errors.Is(err, ErrConflict) {
+	if _, err := e.VerifyInterval(e.LiveScope(), j.LeaseID, &early); !errors.Is(err, ErrConflict) {
 		t.Fatalf("an interval not over yet was taken: %v", err)
 	}
 	var ack *VerifyAck
@@ -169,7 +169,7 @@ func TestVerifiedCanaryPromotes(t *testing.T) {
 	if !ack.Final || ack.Verdict.Outcome != verify.Passed {
 		t.Fatalf("verdict: %+v", ack.Verdict)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	if s := stepOf(t, e, id, "verify-canary"); s.Status != StepSucceeded || s.Outputs["verdict"] != "passed" {
@@ -197,7 +197,7 @@ func TestFailedVerificationAbortsAndRollsBack(t *testing.T) {
 	if !ack.Final || ack.Verdict.Outcome != verify.Failed || !strings.Contains(ack.Verdict.Summary, "error-rate") {
 		t.Fatalf("verdict: %+v", ack.Verdict)
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{}}); err != nil {
 		t.Fatal(err)
 	}
 	s := stepOf(t, e, id, "verify-canary")
@@ -225,11 +225,11 @@ func TestInconclusivePausesForAPerson(t *testing.T) {
 		iv.End = iv.Start + vj.IntervalMS
 		clk.Add(time.Minute)
 		iv.Metrics = []verify.MetricData{{Name: "error-rate", Error: "prometheus: the source did not answer within 10s"}}
-		if _, err := e.VerifyInterval(j.LeaseID, &iv); err != nil {
+		if _, err := e.VerifyInterval(e.LiveScope(), j.LeaseID, &iv); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if s := stepOf(t, e, id, "verify-canary"); s.Status != StepWaitingS {
@@ -259,11 +259,11 @@ func TestInconclusivePausesForAPerson(t *testing.T) {
 		starter = d.Actor
 	}
 	if starter != "" {
-		if err := e.OverrideVerify(OverrideRequest{Run: id, Step: "verify-canary", Actor: starter, Outcome: "passed", Comment: "fine"}); !errors.Is(err, ErrForbidden) {
+		if err := e.OverrideVerify(e.LiveScope(), OverrideRequest{Run: id, Step: "verify-canary", Actor: starter, Outcome: "passed", Comment: "fine"}); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("the starter marked it passed: %v", err)
 		}
 	}
-	if err := e.Decide(id, "verify-canary", true, "olga", "dashboards look fine"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "verify-canary", true, "olga", "dashboards look fine"); err != nil {
 		t.Fatal(err)
 	}
 	if s := stepOf(t, e, id, "verify-canary"); s.Status != StepSucceeded || s.Outputs["verdict"] != "passed" {
@@ -281,16 +281,16 @@ func TestOverrideWhileRunning(t *testing.T) {
 	toPause(t, e, id)
 	j := leaseVerify(t, e)
 	report(t, e, clk, j, 0, 0.003, 0.003)
-	if err := e.OverrideVerify(OverrideRequest{Run: id, Step: "verify-canary", Actor: "olga", Outcome: "failed"}); !errors.Is(err, ErrInvalid) {
+	if err := e.OverrideVerify(e.LiveScope(), OverrideRequest{Run: id, Step: "verify-canary", Actor: "olga", Outcome: "failed"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an override without a reason: %v", err)
 	}
-	if err := e.OverrideVerify(OverrideRequest{Run: id, Step: "verify-canary", Actor: "olga", Outcome: "failed", Comment: "customers report errors"}); err != nil {
+	if err := e.OverrideVerify(e.LiveScope(), OverrideRequest{Run: id, Step: "verify-canary", Actor: "olga", Outcome: "failed", Comment: "customers report errors"}); err != nil {
 		t.Fatal(err)
 	}
 	// The runner's lease is gone.
 	iv := verify.Interval{Index: 1, Start: j.Verify.Start + j.Verify.IntervalMS, End: j.Verify.Start + 2*j.Verify.IntervalMS}
 	clk.Add(time.Minute)
-	if _, err := e.VerifyInterval(j.LeaseID, &iv); !errors.Is(err, ErrLeaseLost) {
+	if _, err := e.VerifyInterval(e.LiveScope(), j.LeaseID, &iv); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("the runner kept its lease: %v", err)
 	}
 	if s := stepOf(t, e, id, "verify-canary"); s.Status != StepFailed || !strings.Contains(s.Error, "marked failed by olga") {
@@ -322,7 +322,7 @@ func TestVerificationTakenOver(t *testing.T) {
 	if ack.Verdict.Outcome != verify.Inconclusive {
 		t.Fatalf("verdict: %+v", ack.Verdict)
 	}
-	if err := e.Finish(j2.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j2.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if s := stepOf(t, e, id, "watch"); s.Status != StepFailed {
@@ -350,7 +350,7 @@ func TestBaselineFromEarlierVerifications(t *testing.T) {
 			}
 			ack = report(t, e, clk, j, i, v, 0)
 		}
-		if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
+		if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded"}); err != nil {
 			t.Fatal(err)
 		}
 		want := verify.Passed
@@ -393,7 +393,7 @@ func TestVerifyValidatedAgainstTheServer(t *testing.T) {
 		{strings.Replace(envVerify, "environment: prod", "environment: staging", 1), `environment "staging" is not configured`},
 		{envVerify + "    model: local\n", "no AI models configured"},
 	} {
-		_, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, c.src), Source: gitSource})
+		_, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, c.src), Source: gitSource})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("want %q, got %v", c.want, err)
 		}
@@ -401,7 +401,7 @@ func TestVerifyValidatedAgainstTheServer(t *testing.T) {
 	// Pull-request runs do not read health sources unless the project
 	// allows secrets for pull requests.
 	src := "pipeline: shop\non: { pull_request: {} }\n" + strings.TrimPrefix(envVerify, "pipeline: shop\n")
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, src), Source: gitSource,
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, src), Source: gitSource,
 		Trigger: Trigger{Event: pipeline.EventPullRequest, Ref: PullRequestRef(3), PullRequest: 3, SHA: strings.Repeat("a", 40)}})
 	if err != nil {
 		t.Fatal(err)
@@ -422,10 +422,10 @@ func TestOlderBuildLeavesVerifyRunsAlone(t *testing.T) {
 	if err != nil || !d.NeedsNewerServer {
 		t.Fatalf("older build's view: %v %+v", err, d)
 	}
-	if err := old.Cancel(id, "ann"); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Cancel(old.LiveScope(), id, "ann"); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("older build canceled it: %v", err)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, envVerify), Source: gitSource}); err == nil {
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, envVerify), Source: gitSource}); err == nil {
 		t.Fatal("older build created a run with a verify step")
 	}
 	clk.Add(48 * time.Hour)
@@ -471,7 +471,7 @@ func TestAIStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := openVerify(t, testdb.New(t), clk, prodEnv, models)
-	caller := RunnerInfo{ID: "ai-1", Name: "caller", Features: FeatureArtifacts + " " + FeatureAI}
+	caller := RunnerInfo{Scope: testScope, ID: "ai-1", Name: "caller", Features: FeatureArtifacts + " " + FeatureAI}
 	id := createShop(t, e, aiPipeline, 1)
 	ok(t, e, take(t, e), map[string]string{"log": "abc fix the cart\ndef add coupons"})
 	// A runner that cannot call models is not given it.
@@ -485,10 +485,10 @@ func TestAIStep(t *testing.T) {
 	if j.AI.Model.Model.Name != "local" || j.AI.Inputs[0].Text != "abc fix the cart\ndef add coupons" || j.AI.Model.MaxTokens != 300 {
 		t.Fatalf("job: %+v", j.AI)
 	}
-	if _, err := e.Start(j.LeaseID); err != nil {
+	if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
-	err = e.Finish(j.LeaseID, Result{Outcome: "succeeded", Outputs: map[string]string{"text": "{}", "notes": "Coupons", "risk": "low", "evil": "x"},
+	err = e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Outputs: map[string]string{"text": "{}", "notes": "Coupons", "risk": "low", "evil": "x"},
 		AI: &AIRecord{Model: "other", Usage: AIUsage{Calls: 1, InputTokens: 700, OutputTokens: 200}}})
 	if err != nil {
 		t.Fatal(err)
@@ -509,10 +509,10 @@ func TestAIStep(t *testing.T) {
 	if j2 == nil || j2.AI.Model.MaxTokens != 100 {
 		t.Fatalf("second call's tokens: %+v", j2)
 	}
-	if _, err := e.Start(j2.LeaseID); err != nil {
+	if _, err := e.Start(e.LiveScope(), j2.LeaseID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Finish(j2.LeaseID, Result{Outcome: "succeeded", AI: &AIRecord{Usage: AIUsage{InputTokens: 80, OutputTokens: 50}}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j2.LeaseID, Result{Outcome: "succeeded", AI: &AIRecord{Usage: AIUsage{InputTokens: 80, OutputTokens: 50}}}); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, e, take(t, e), nil) // publish
@@ -548,7 +548,7 @@ func TestVerifyExplanationUsageAndModelAssist(t *testing.T) {
 	}
 	expl := &Explanation{Model: "local", Summary: "errors look fine", Cause: "but the logs show a new panic", Outcome: verify.Failed,
 		Changed: true, Usage: &AIUsage{Calls: 1, InputTokens: 1200, OutputTokens: 150}}
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{Explanation: expl}}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", Verify: &VerifyResult{Explanation: expl}}); err != nil {
 		t.Fatal(err)
 	}
 	if s := stepOf(t, e, id, "verify-canary"); s.Status != StepFailed {

@@ -20,6 +20,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
@@ -349,7 +350,10 @@ func (c *cmd) persistLanes() error {
 // holder that is still going: the holder ended, and the transaction that
 // should have started the next run was lost. Every server runs it; the run
 // is started by an event, so one wins.
-func (e *Engine) recoverLanes() {
+func (e *Engine) recoverLanes() { e.eachFlightScope(e.recoverLanesIn) }
+
+// recoverLanesIn is recoverLanes for the Flights of one Organization.
+func (e *Engine) recoverLanesIn(sc store.Scope) {
 	if !e.knows(schemaFlow) {
 		return
 	}
@@ -376,7 +380,7 @@ func (e *Engine) recoverLanes() {
 		return
 	}
 	for _, id := range first {
-		err := e.withRun(id, func(c *cmd) error {
+		err := e.withRun(sc, id, func(c *cmd) error {
 			if err := c.lockLanes(c.st.Project); err != nil {
 				return err
 			}

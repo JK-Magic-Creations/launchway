@@ -59,7 +59,7 @@ func pub(k ed25519.PrivateKey) string { return runnerauth.EncodeKey(k.Public().(
 
 func joinWith(e *Engine, secret string, k ed25519.PrivateKey, name string) (*RunnerIdentity, error) {
 	return e.Join(JoinRequest{Token: secret, PublicKey: pub(k), Proof: runnerauth.JoinProof(k, secret), Hostname: name,
-		Facts: RunnerInfo{Name: name, Version: "test", OS: "linux", Arch: "amd64", Executor: "podman", Labels: []string{"linux"}}})
+		Facts: RunnerInfo{Scope: testScope, Name: name, Version: "test", OS: "linux", Arch: "amd64", Executor: "podman", Labels: []string{"linux"}}})
 }
 
 func enrol(t *testing.T, e *Engine, pool string, labels ...string) *enrolled {
@@ -102,12 +102,12 @@ func (r *enrolled) info(t *testing.T, e *Engine) RunnerInfo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id.Info(RunnerInfo{ID: "whatever-it-says", Name: "x", Features: FeatureArtifacts})
+	return id.Info(RunnerInfo{Scope: testScope, ID: "whatever-it-says", Name: "x", Features: FeatureArtifacts})
 }
 
 func createIn(t *testing.T, e *Engine, project, src string, trig Trigger) string {
 	t.Helper()
-	r, err := e.CreateRun(NewRun{Project: project, Pipeline: parse(t, src), Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: project, Pipeline: parse(t, src), Trigger: trig, Source: Source{Kind: "dir", Path: "/tmp"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestPoolsLimitWhichRunsARunnerTakes(t *testing.T) {
 	web := enrol(t, e, "web")
 	nightly := enrol(t, e, "nightly")
 	def := enrol(t, e, DefaultPool)
-	shared := RunnerInfo{ID: "runner-shared", Name: "old", Features: FeatureArtifacts, Auth: AuthShared}
+	shared := RunnerInfo{Scope: testScope, ID: "runner-shared", Name: "old", Features: FeatureArtifacts, Auth: AuthShared}
 
 	shop := createIn(t, e, "shop", oneStep, Trigger{Event: "push"})
 	// The web runner asks, says it is of another pool and has every label:
@@ -327,7 +327,7 @@ func TestPoolCheckedWhenGranting(t *testing.T) {
 	id := createIn(t, e, "shop", oneStep, Trigger{Event: "push"})
 	info := web.info(t, e)
 	var job *Job
-	err := e.withRun(id, func(c *cmd) error {
+	err := e.withRun(e.LiveScope(), id, func(c *cmd) error {
 		if why := c.e.refusesRun(info, c.st.Project, c.st.Trigger.Event, c.st.Pipeline.Runner); why == "" {
 			t.Error("web may take shop?")
 		} else if !strings.Contains(why, "does not serve project shop") {
@@ -346,7 +346,7 @@ func TestPoolRequiringIdentitiesRefusesSharedTokens(t *testing.T) {
 	pools := append([]RunnerPool{}, testPools...)
 	_ = pools
 	createIn(t, e, "vault-a", oneStep, Trigger{Event: "push"})
-	if j := leaseAs(t, e, RunnerInfo{ID: "r", Pool: "locked", Auth: AuthShared, Features: FeatureArtifacts}); j != nil {
+	if j := leaseAs(t, e, RunnerInfo{Scope: testScope, ID: "r", Pool: "locked", Auth: AuthShared, Features: FeatureArtifacts}); j != nil {
 		t.Fatal("a shared-token runner took work of a pool that requires identities")
 	}
 	locked := enrol(t, e, "locked")
@@ -402,7 +402,7 @@ func TestPipelineChoosesRunners(t *testing.T) {
 func TestAcceptProjectsLimitLeasing(t *testing.T) {
 	e, _, _ := newPoolEngine(t)
 	no := false
-	r := RunnerInfo{ID: "r", Features: FeatureArtifacts, Accept: &accept.Config{Projects: []string{"api"}, PullRequests: &no}}
+	r := RunnerInfo{Scope: testScope, ID: "r", Features: FeatureArtifacts, Accept: &accept.Config{Projects: []string{"api"}, PullRequests: &no}}
 	createIn(t, e, "shop", oneStep, Trigger{Event: "push"})
 	if j := leaseAs(t, e, r); j != nil {
 		t.Fatal("took a project accept.projects does not allow")
@@ -441,16 +441,16 @@ func TestRevocationMidStep(t *testing.T) {
 			t.Fatalf("new token after revocation: %v", err)
 		}
 	}
-	if _, err := e.Heartbeat(j.LeaseID); !errors.Is(err, ErrLeaseLost) {
+	if _, err := e.Heartbeat(e.LiveScope(), j.LeaseID); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("heartbeat: %v", err)
 	}
 	zero := 0
-	if err := e.Finish(j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero}); !errors.Is(err, ErrLeaseLost) {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "succeeded", ExitCode: &zero}); !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("finish: %v", err)
 	}
 	// Even with an info that still says it is the runner, the engine gives
 	// it nothing.
-	if _, err := e.Lease(context.Background(), RunnerInfo{ID: r.id.ID, Pool: "web", Kind: PoolBuild, Auth: AuthIdentity}, 0); !errors.Is(err, ErrRunnerRevoked) {
+	if _, err := e.Lease(context.Background(), RunnerInfo{Scope: testScope, ID: r.id.ID, Pool: "web", Kind: PoolBuild, Auth: AuthIdentity}, 0); !errors.Is(err, ErrRunnerRevoked) {
 		t.Fatalf("lease after revocation: %v", err)
 	}
 	t.Logf("after revocation: %v", statuses(t, e, id))
@@ -513,7 +513,7 @@ func TestKeyRotationMidStep(t *testing.T) {
 	if _, err := e.RunnerByAccessToken(tok); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Heartbeat(j.LeaseID); err != nil {
+	if _, err := e.Heartbeat(e.LiveScope(), j.LeaseID); err != nil {
 		t.Fatalf("the step's lease survives a rotation: %v", err)
 	}
 	ok(t, e, j, nil)
@@ -530,10 +530,10 @@ func TestOlderBuildLeavesPoolRunsAlone(t *testing.T) {
 	}
 	old := mustOpenAs(t, addr, clk, schemaPools-1, &syncBuffer{})
 	id := createIn(t, e, "shop", oneStep, Trigger{Event: "push"})
-	if j, err := old.Lease(context.Background(), RunnerInfo{ID: "old", Features: FeatureArtifacts}, 0); err != nil || j != nil {
+	if j, err := old.Lease(context.Background(), RunnerInfo{Scope: testScope, ID: "old", Features: FeatureArtifacts}, 0); err != nil || j != nil {
 		t.Fatalf("the older server handed out a run pools decide: %+v %v", j, err)
 	}
-	if j := leaseAs(t, e, RunnerInfo{ID: "new", Features: FeatureArtifacts}); j == nil || j.RunID != id {
+	if j := leaseAs(t, e, RunnerInfo{Scope: testScope, ID: "new", Features: FeatureArtifacts}); j == nil || j.RunID != id {
 		t.Fatalf("%+v", j)
 	}
 	// Without build pools, runs are as before and older servers serve them.
@@ -542,7 +542,7 @@ func TestOlderBuildLeavesPoolRunsAlone(t *testing.T) {
 	plain := openPools(t, addr2, clk2, nil)
 	old2 := mustOpenAs(t, addr2, clk2, schemaPools-1, &syncBuffer{})
 	createIn(t, plain, "shop", oneStep, Trigger{Event: "push"})
-	if j, err := old2.Lease(context.Background(), RunnerInfo{ID: "old", Features: FeatureArtifacts}, 0); err != nil || j == nil {
+	if j, err := old2.Lease(context.Background(), RunnerInfo{Scope: testScope, ID: "old", Features: FeatureArtifacts}, 0); err != nil || j == nil {
 		t.Fatalf("without pools an older server should take ordinary runs: %v", err)
 	}
 	// A build of schema 20 knows no identities.
@@ -564,7 +564,7 @@ func TestRunnersListIdentities(t *testing.T) {
 	if j := leaseAs(t, e, r.info(t, e)); j == nil {
 		t.Fatal("nothing leased")
 	}
-	leaseAs(t, e, RunnerInfo{ID: "runner-old", Name: "old", Auth: AuthShared})
+	leaseAs(t, e, RunnerInfo{Scope: testScope, ID: "runner-old", Name: "old", Auth: AuthShared})
 	list, err := e.Runners()
 	if err != nil {
 		t.Fatal(err)
@@ -592,7 +592,7 @@ func TestRefusedStepFailsWithoutRetry(t *testing.T) {
 	e, _ := newEngine(t)
 	id := create(t, e, "pipeline: p\nsteps:\n  a: {image: x, run: a, retry: 2}\n", Trigger{})
 	j := take(t, e)
-	if err := e.Finish(j.LeaseID, Result{Outcome: OutcomeRefused, Error: "image x is not in accept.images"}); err != nil {
+	if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: OutcomeRefused, Error: "image x is not in accept.images"}); err != nil {
 		t.Fatal(err)
 	}
 	none(t, e)

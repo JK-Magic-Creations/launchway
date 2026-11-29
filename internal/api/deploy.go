@@ -75,7 +75,7 @@ func (s *Server) deployLease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if job != nil && r.Context().Err() != nil {
-		_ = s.Engine.Release(job.LeaseID)
+		_ = s.Engine.Release(s.baseScope(r), job.LeaseID)
 		return
 	}
 	if job == nil {

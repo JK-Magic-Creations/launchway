@@ -57,7 +57,7 @@ func TestMayDecideEqualsTheDecisionPath(t *testing.T) {
 				id := create(t, e, gatedByNamed, onMain) // started by dana
 				ok(t, e, take(t, e), nil)
 				for _, b := range c.before {
-					if _, err := e.DecideAs(id, "approve", true, b, ""); err != nil {
+					if _, err := e.DecideAs(e.LiveScope(), id, "approve", true, b, ""); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -74,7 +74,7 @@ func TestMayDecideEqualsTheDecisionPath(t *testing.T) {
 				if (got == nil) != want {
 					t.Fatalf("approve=%v: MayDecide says %v, expected may=%v", approve, got, want)
 				}
-				_, err := e.DecideAs(id, "approve", approve, c.who, "")
+				_, err := e.DecideAs(e.LiveScope(), id, "approve", approve, c.who, "")
 				if (err == nil) != (got == nil) || (err != nil && !errors.Is(err, errKind(got))) {
 					t.Fatalf("approve=%v: MayDecide %v but DecideAs %v", approve, got, err)
 				}
@@ -143,7 +143,7 @@ func TestMayDecideEqualsTheDecisionPathForAChange(t *testing.T) {
 func TestWhereInWithMoreThanOneChunk(t *testing.T) {
 	e, _ := newEngine(t)
 	for _, p := range []string{"repo-first", "repo-middle", "repo-last", "repo-never"} {
-		if _, err := e.CreateRun(NewRun{Project: p, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+		if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: p, Pipeline: parse(t, fanIn), Trigger: Trigger{Event: "push", Branch: "main", Actor: "ann"}, Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

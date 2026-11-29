@@ -45,7 +45,7 @@ func runWithReports(t *testing.T, eng *engine.Engine, project string) (string, i
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := eng.CreateRun(engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main"},
+	r, err := eng.CreateRun(eng.LiveScope(), engine.NewRun{Project: project, Pipeline: p, Trigger: engine.Trigger{Event: "manual", Ref: "refs/heads/main", Branch: "main"},
 		Source: engine.Source{Kind: "dir", Path: t.TempDir()}})
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func runWithReports(t *testing.T, eng *engine.Engine, project string) (string, i
 	if err != nil || j == nil {
 		t.Fatalf("lease: %v", err)
 	}
-	eng.Start(j.LeaseID)
+	eng.Start(eng.LiveScope(), j.LeaseID)
 	keepFiles(t, eng, j.LeaseID, "test-attachments", map[string][]byte{
 		"test-results/shot.png":   tinyPNG,
 		"test-results/icon.svg":   []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(document.cookie)"/>`),
@@ -76,7 +76,7 @@ func runWithReports(t *testing.T, eng *engine.Engine, project string) (string, i
 [[ATTACHMENT|test-results/video.webm]]
 </system-out></testcase></testsuite>`
 	cover := "mode: set\nexample.com/app/a.go:1.1,3.2 2 1\nexample.com/app/a.go:4.1,6.2 2 0\n"
-	if err := eng.Finish(j.LeaseID, engine.Result{Outcome: "failed",
+	if err := eng.Finish(eng.LiveScope(), j.LeaseID, engine.Result{Outcome: "failed",
 		Tests:    &engine.CollectedReports{Files: []engine.ReportFile{{Path: "results/junit.xml", Data: []byte(junit)}}},
 		Coverage: &engine.CollectedReports{Files: []engine.ReportFile{{Path: "cover.out", Data: []byte(cover)}}}}); err != nil {
 		t.Fatal(err)

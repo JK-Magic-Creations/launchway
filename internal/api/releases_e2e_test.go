@@ -271,7 +271,7 @@ func TestPromotionUsesTheExactDigestAndTheChecklist(t *testing.T) {
 	e := setupShip(t)
 	// A Sortie of the release's commit that built an image.
 	tip := relGit(t, e.repo, "rev-parse", "HEAD")
-	run, err := e.eng.CreateRun(engine.NewRun{Project: "pay-ship", Pipeline: parseShip(t, imageOnly), Source: engine.Source{Kind: "git", URL: e.repo},
+	run, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "pay-ship", Pipeline: parseShip(t, imageOnly), Source: engine.Source{Kind: "git", URL: e.repo},
 		Trigger: engine.Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main", SHA: tip}})
 	if err != nil {
 		t.Fatal(err)
@@ -281,11 +281,11 @@ func TestPromotionUsesTheExactDigestAndTheChecklist(t *testing.T) {
 	if err != nil || job == nil {
 		t.Fatalf("lease: %v %v", job, err)
 	}
-	if _, err := e.eng.Start(job.LeaseID); err != nil {
+	if _, err := e.eng.Start(e.eng.LiveScope(), job.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 	zero := 0
-	if err := e.eng.Finish(job.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Image: &engine.ImageRecord{Digest: shipDigest, Image: "harbor.example/team/ship@" + shipDigest,
+	if err := e.eng.Finish(e.eng.LiveScope(), job.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero, Image: &engine.ImageRecord{Digest: shipDigest, Image: "harbor.example/team/ship@" + shipDigest,
 		Pushed: true, Signed: true, Platforms: []engine.ImagePlatform{}, Tags: []string{}, Builders: []string{}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +474,7 @@ func TestFormationPromotesInOrderAndReportsAPartialFailure(t *testing.T) {
 		}
 		if ok {
 			runLaunch(t, e, ps[0].RunID)
-		} else if err := e.eng.Cancel(ps[0].RunID, "ada"); err != nil {
+		} else if err := e.eng.Cancel(e.eng.LiveScope(), ps[0].RunID, "ada"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -527,11 +527,11 @@ func runLaunch(t *testing.T, e *shipEnv, runID string) {
 		if job == nil {
 			break
 		}
-		if _, err := e.eng.Start(job.LeaseID); err != nil {
+		if _, err := e.eng.Start(e.eng.LiveScope(), job.LeaseID); err != nil {
 			t.Fatal(err)
 		}
 		zero := 0
-		if err := e.eng.Finish(job.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero}); err != nil {
+		if err := e.eng.Finish(e.eng.LiveScope(), job.LeaseID, engine.Result{Outcome: "succeeded", ExitCode: &zero}); err != nil {
 			t.Fatal(err)
 		}
 		if d, _ := e.eng.GetRun(runID); d != nil && d.Status.Terminal() {

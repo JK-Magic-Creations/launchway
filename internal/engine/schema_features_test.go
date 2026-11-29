@@ -149,10 +149,10 @@ func TestUpgradeFromSchema16AndBack(t *testing.T) {
 	if d, err := old.GetRun(rich); err != nil || !d.NeedsNewerServer {
 		t.Fatalf("the schema-16 build's view of a reports run: %+v %v", d, err)
 	}
-	if err := old.Cancel(rich, "ann"); !errors.Is(err, ErrNeedsNewer) {
+	if err := old.Cancel(old.LiveScope(), rich, "ann"); !errors.Is(err, ErrNeedsNewer) {
 		t.Fatalf("cancelled a run it does not understand: %v", err)
 	}
-	if _, err := old.CreateRun(NewRun{Project: "demo", Pipeline: parse(t, coveragePipeline), Trigger: Trigger{Event: "manual"},
+	if _, err := old.CreateRun(old.LiveScope(), NewRun{Project: "demo", Pipeline: parse(t, coveragePipeline), Trigger: Trigger{Event: "manual"},
 		Source: Source{Kind: "dir", Path: "/tmp"}}); err == nil {
 		t.Fatal("the schema-16 build created a run that uses reports")
 	}
@@ -183,7 +183,7 @@ func TestVerifyRunTakesTheHighestSchema(t *testing.T) {
     artifacts: [ {name: bin, paths: [bin/app]} ]
     reports: { coverage: cover.out }
 `
-	r, err := e.CreateRun(NewRun{Project: "shop", Pipeline: parse(t, src), Trigger: Trigger{Event: "manual"}, Source: gitSource})
+	r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, src), Trigger: Trigger{Event: "manual"}, Source: gitSource})
 	if err != nil {
 		t.Fatal(err)
 	}

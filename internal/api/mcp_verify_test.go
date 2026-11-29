@@ -34,7 +34,7 @@ func TestMCPVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.eng.CreateRun(engine.NewRun{Project: "pay-api", Pipeline: p, Trigger: engine.Trigger{Event: "manual", Actor: "ada"},
+	r, err := e.eng.CreateRun(e.eng.LiveScope(), engine.NewRun{Project: "pay-api", Pipeline: p, Trigger: engine.Trigger{Event: "manual", Actor: "ada"},
 		Source: engine.Source{Kind: "git", URL: filepath.Join(e.dir, "repos", "pay")}})
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestMCPVerification(t *testing.T) {
 		d, _ := e.eng.GetRun(r.ID)
 		t.Fatalf("lease: %v %v; %s %+v", j, err, d.Status, d.StepList)
 	}
-	if _, err := e.eng.Start(j.LeaseID); err != nil {
+	if _, err := e.eng.Start(e.eng.LiveScope(), j.LeaseID); err != nil {
 		t.Fatal(err)
 	}
 

@@ -113,7 +113,7 @@ func TestImageUseForgetsTheOldestWhenFull(t *testing.T) {
 func TestWarmImagesNeverCrossFlights(t *testing.T) {
 	e, clk := newEngine(t)
 	mk := func(project, src string) {
-		if _, err := e.CreateRun(NewRun{Project: project, Pipeline: parse(t, src), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
+		if _, err := e.CreateRun(e.LiveScope(), NewRun{Project: project, Pipeline: parse(t, src), Source: Source{Kind: "dir", Path: "/tmp"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

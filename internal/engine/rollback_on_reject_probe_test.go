@@ -48,7 +48,7 @@ func toApprovalOf(t *testing.T, e *Engine, src string) string {
 func TestUpstreamFailedRollback_DeployFailedRunsRollback(t *testing.T) {
 	e, _ := newEngine(t)
 	id := toApprovalOf(t, e, plainRollback)
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	fail(t, e, take(t, e)) // deploy
@@ -59,7 +59,7 @@ func TestUpstreamFailedRollback_DeployFailedRunsRollback(t *testing.T) {
 func TestUpstreamFailedRollback_DeploySucceededSkipsRollback(t *testing.T) {
 	e, _ := newEngine(t)
 	id := toApprovalOf(t, e, plainRollback)
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, e, take(t, e), nil) // deploy
@@ -76,7 +76,7 @@ func TestUpstreamFailedRollback_DeploySucceededSkipsRollback(t *testing.T) {
 func TestUpstreamFailedRollback_RunsRollbackAfterRejection_SuspectedDefect(t *testing.T) {
 	e, _ := newEngine(t)
 	id := toApprovalOf(t, e, plainRollback)
-	if err := e.Decide(id, "approve", false, "dana", "not today"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", false, "dana", "not today"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "approve", "failed", "deploy", "skipped", "rollback", "queued")
@@ -107,7 +107,7 @@ steps:
   rollback: {image: x, run: undo, needs: deploy, when: {upstream: failed}}
 `
 	id := toApprovalOf(t, e, src)
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "approve", "succeeded", "deploy", "skipped", "rollback", "skipped", "run", "succeeded")
@@ -122,7 +122,7 @@ steps:
 func TestUpstreamFailedRollback_CancelAtApprovalCancelsRollback(t *testing.T) {
 	e, _ := newEngine(t)
 	id := toApprovalOf(t, e, plainRollback)
-	if err := e.Cancel(id, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "canceled", "approve", "canceled", "deploy", "canceled", "rollback", "canceled")
@@ -195,7 +195,7 @@ func neverDeployed(t *testing.T, e *Engine, id string) {
 func TestRollbackKind_RejectedApprovalDoesNotRollBack(t *testing.T) {
 	e, _ := newDeployEngine(t, prodEnv)
 	id := toShopApproval(t, e, gatedShop)
-	if err := e.Decide(id, "approve", false, "dana", "no"); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", false, "dana", "no"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "failed", "approve", "failed", "deploy-prod", "skipped", "rollback-prod", "skipped")
@@ -216,7 +216,7 @@ func TestRollbackKind_ApprovalTimeoutDoesNotRollBack(t *testing.T) {
 func TestRollbackKind_CancelAtApprovalDoesNotRollBack(t *testing.T) {
 	e, _ := newDeployEngine(t, prodEnv)
 	id := toShopApproval(t, e, gatedShop)
-	if err := e.Cancel(id, "ann"); err != nil {
+	if err := e.Cancel(e.LiveScope(), id, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "run", "canceled", "approve", "canceled", "deploy-prod", "canceled", "rollback-prod", "canceled")
@@ -238,7 +238,7 @@ func TestRollbackKind_DeploySkippedByConditionDoesNotRollBack(t *testing.T) {
 	src := gatedShop
 	src = replaceOnce(t, src, "    needs: [build, approve]\n", "    needs: [build, approve]\n    when: { branch: release }\n")
 	id := toShopApproval(t, e, src)
-	if err := e.Decide(id, "approve", true, "sam", ""); err != nil {
+	if err := e.Decide(e.LiveScope(), id, "approve", true, "sam", ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t, statuses(t, e, id), "approve", "succeeded", "deploy-prod", "skipped", "rollback-prod", "skipped")
