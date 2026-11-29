@@ -116,13 +116,20 @@ func (s *Server) environmentRefusal(id *identity, runID, stepID string) (string,
 // may). It makes the checks of the web layer (the operator role, the role on the environment) and then asks
 // engine.MayDecide, which runs the checks of the decision itself, so this and the decision cannot disagree.
 func (s *Server) decisionRights(id *identity, a engine.Approval) (approve, reject string) {
+	env, err := s.Engine.EnvironmentOf(a.RunID, a.StepID, "")
+	if err != nil {
+		return reasonOf(err), reasonOf(err)
+	}
+	return s.decisionRightsIn(id, a, env)
+}
+
+// decisionRightsIn is decisionRights for a Clearance whose environment is already known (a list reads it once per row).
+func (s *Server) decisionRightsIn(id *identity, a engine.Approval, env string) (approve, reject string) {
 	if !s.authorize(id, auth.Operate, a.Project) {
 		const m = "You need the operator role here."
 		return m, m
 	}
-	if msg, err := s.environmentRefusal(id, a.RunID, a.StepID); err != nil {
-		return reasonOf(err), reasonOf(err)
-	} else if msg != "" {
+	if msg := s.envRefusal(id, a.Project, env); msg != "" {
 		return capital(msg), capital(msg)
 	}
 	ap, rj := s.Engine.MayDecide(a.RunID, a.StepID, engine.Decider{Actor: id.User, Groups: id.Groups, Emails: emailsOf(id)})
@@ -174,7 +181,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFrom(r)
 	out := []approvalRow{}
-	unchecked := 0
+	unchecked, readRows := 0, 0 // rows whose rights were not worked out; rows whose Flight was read (at most the cap)
 	if !f.None() || (f.Mine && f.User != "") {
 		list, err := s.Engine.Approvals()
 		if err != nil {
@@ -189,22 +196,33 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 			if !s.authorize(id, auth.Read, a.Project) || !f.Keeps(a.Project) {
 				continue
 			}
-			if len(out) < decisionRowsCap {
-				if env, err := s.Engine.EnvironmentOf(a.RunID, a.StepID, ""); err == nil && env != "" {
+			// The environment and the rights are read once per row, for the rows within the cap. Past it a row is listed as not
+			// checked, and with an environment filter it is left out (its environment was not read, so it cannot be said to match).
+			var row approvalRow
+			if readRows < decisionRowsCap {
+				readRows++
+				env, err := s.Engine.EnvironmentOf(a.RunID, a.StepID, "")
+				if err == nil && env != "" {
 					a.Environment, a.Protected = env, protected[env]
 				}
 				if f.Context.Environment != "" && a.Environment != f.Context.Environment {
 					continue
 				}
-			}
-			row := approvalRow{Approval: a}
-			if len(out) < decisionRowsCap {
-				row.Checked = true
-				row.ApproveWhy, row.RejectWhy = s.decisionRights(id, a)
+				row = approvalRow{Approval: a, Checked: true}
+				if err != nil {
+					row.ApproveWhy = reasonOf(err)
+					row.RejectWhy = row.ApproveWhy
+				} else {
+					row.ApproveWhy, row.RejectWhy = s.decisionRightsIn(id, a, env)
+				}
 				row.MayApprove, row.MayReject = row.ApproveWhy == "", row.RejectWhy == ""
 				row.WaitsOnMe = row.MayApprove
 			} else {
+				if f.Context.Environment != "" {
+					continue
+				}
 				unchecked++
+				row = approvalRow{Approval: a}
 				row.ApproveWhy = "Not checked: more Clearances wait than a list checks one by one. Open it to decide."
 				row.RejectWhy = row.ApproveWhy
 			}

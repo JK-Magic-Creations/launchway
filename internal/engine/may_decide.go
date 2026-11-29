@@ -20,8 +20,7 @@ func (e *Engine) MayDecide(runID, stepID string, who Decider) (approve, reject e
 		return both(fmt.Errorf("%w: a decision needs someone to make it", ErrInvalid))
 	}
 	if ch, ok := e.waitingChange(runID, stepID); ok {
-		_, approve = e.changeRefusal(ch, true, ChangeDecider{Actor: who.Actor, Groups: who.Groups, Emails: who.Emails})
-		_, reject = e.changeRefusal(ch, false, ChangeDecider{Actor: who.Actor, Groups: who.Groups, Emails: who.Emails})
+		_, approve, reject = e.changeRefusals(ch, ChangeDecider{Actor: who.Actor, Groups: who.Groups, Emails: who.Emails})
 		return approve, reject
 	}
 	err := e.readRun(runID, func(c *cmd) error {

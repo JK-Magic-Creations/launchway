@@ -360,57 +360,71 @@ func (e *Engine) DecideChange(id string, approve bool, who ChangeDecider, commen
 // would be for. It is the one place the rules of a change's Clearance are written: DecideChange asks it before deciding
 // and MayDecide asks it to say, without deciding, whether a Clearance waits on someone.
 func (e *Engine) changeRefusal(ch store.Change, approve bool, who ChangeDecider) (string, error) {
+	stage, ap, rj := e.changeRefusals(ch, who)
+	if approve {
+		return stage, ap
+	}
+	return stage, rj
+}
+
+// changeRefusals is changeRefusal for both decisions at once: the policy, the card-data scope, the people and the decisions
+// already given are read once, so a list that asks for both costs no more than one.
+func (e *Engine) changeRefusals(ch store.Change, who ChangeDecider) (stage string, approve, reject error) {
 	id := ch.ID
-	stage := store.ApprovalStageClearance
+	stage = store.ApprovalStageClearance
 	switch ch.State {
 	case store.ChangeAwaitingClearance:
 	case store.ChangeAwaitingCAB:
 		stage = store.ApprovalStageCAB
 	default:
-		return "", fmt.Errorf("%w: change %s is %s, not waiting for a decision", ErrConflict, id, strings.ReplaceAll(ch.State, "_", " "))
+		err := fmt.Errorf("%w: change %s is %s, not waiting for a decision", ErrConflict, id, strings.ReplaceAll(ch.State, "_", " "))
+		return "", err, err
 	}
 	pol, err := e.changePolicy()
 	if err != nil {
-		return "", err
+		return "", err, err
 	}
 	pci, err := e.projectPCI(ch.Project)
 	if err != nil {
-		return "", err
+		return "", err, err
 	}
 	people, err := e.Changes().People(e.scope0())
 	if err != nil {
-		return "", err
+		return "", err, err
+	}
+	list, err := e.Changes().Approvals(e.scope0(), id)
+	if err != nil {
+		return "", err, err
 	}
 	group := pol.Approvers
 	if stage == store.ApprovalStageCAB {
 		group = pol.CAB
 	}
-	switch {
-	case !group.Allows(who.Actor, who.Groups):
-		return "", fmt.Errorf("%w: only %s may decide on %s", ErrForbidden, group.Describe(), id)
-	case approve && pci && !ch.Evidence.Facts.KnownRange:
-		return "", fmt.Errorf("%w: this Project is in card-data scope, and the commits of this change were not read whole (%s), so it cannot be told who wrote them or that you did not; it is held until they can be read (launch again once the Repository can be read)",
-			ErrConflict, nonEmpty(ch.Evidence.Facts.RangeNote, "no reason was recorded"))
-	case approve && pci && len(ch.Evidence.Unmapped) > 0:
-		return "", fmt.Errorf("%w: this Project is in card-data scope, and %s wrote commits in this change but is not a person Launchway knows by that verified e-mail address, so it cannot be told that you did not write them; they must sign in with that address (or an administrator must set it on their account) before this can be cleared",
-			ErrConflict, strings.Join(ch.Evidence.Unmapped, ", "))
-	case approve && who.madeIt(ch) && !selfClearance(pol, pci, people):
-		why := "someone else must clear it (you may still refuse it)"
-		if pci {
-			why = "this Project is in card-data scope, so the author, the one who clears and the one who launches must be different people (you may still refuse it)"
+	each := func(isApprove bool) error {
+		switch {
+		case !group.Allows(who.Actor, who.Groups):
+			return fmt.Errorf("%w: only %s may decide on %s", ErrForbidden, group.Describe(), id)
+		case isApprove && pci && !ch.Evidence.Facts.KnownRange:
+			return fmt.Errorf("%w: this Project is in card-data scope, and the commits of this change were not read whole (%s), so it cannot be told who wrote them or that you did not; it is held until they can be read (launch again once the Repository can be read)",
+				ErrConflict, nonEmpty(ch.Evidence.Facts.RangeNote, "no reason was recorded"))
+		case isApprove && pci && len(ch.Evidence.Unmapped) > 0:
+			return fmt.Errorf("%w: this Project is in card-data scope, and %s wrote commits in this change but is not a person Launchway knows by that verified e-mail address, so it cannot be told that you did not write them; they must sign in with that address (or an administrator must set it on their account) before this can be cleared",
+				ErrConflict, strings.Join(ch.Evidence.Unmapped, ", "))
+		case isApprove && who.madeIt(ch) && !selfClearance(pol, pci, people):
+			why := "someone else must clear it (you may still refuse it)"
+			if pci {
+				why = "this Project is in card-data scope, so the author, the one who clears and the one who launches must be different people (you may still refuse it)"
+			}
+			return fmt.Errorf("%w: %s made this change, so %s", ErrForbidden, who.Actor, why)
 		}
-		return "", fmt.Errorf("%w: %s made this change, so %s", ErrForbidden, who.Actor, why)
-	}
-	list, err := e.Changes().Approvals(e.scope0(), id)
-	if err != nil {
-		return "", err
-	}
-	for _, a := range list {
-		if a.Stage == stage && strings.EqualFold(a.Actor, who.Actor) {
-			return "", fmt.Errorf("%w: %s has already decided on %s; another person must", ErrConflict, who.Actor, id)
+		for _, a := range list {
+			if a.Stage == stage && strings.EqualFold(a.Actor, who.Actor) {
+				return fmt.Errorf("%w: %s has already decided on %s; another person must", ErrConflict, who.Actor, id)
+			}
 		}
+		return nil
 	}
-	return stage, nil
+	return stage, each(true), each(false)
 }
 
 // selfClearance says whether the person who made a change may clear it.
