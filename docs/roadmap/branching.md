@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Branching patterns · <a href="../roadmap-list.html">as a list</a></p>
 
-Launchway supports every major way teams branch and release, recognizes the one a repository already uses, and lets a team move to another step by step without rewriting its pipelines. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 4 milestone items on this page: 0 available, 0 in progress, 4 planned. <!-- /roadmap-status --> **In short:** branch rules, protected tags, the merge queue, forks and triggers on branches, tags and paths are **available today** (see [pull requests](../guide/pull-requests.md) and [forks](../guide/forks.md)); patterns as pipeline templates, branch roles and recognition are planned in [Milestone 3](milestone-3.md).
+Launchway supports every major way teams branch and release, recognizes the one a repository already uses, and lets a team move to another step by step without rewriting its pipelines. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 4 milestone items on this page: 0 available, 0 in progress, 4 planned. <!-- /roadmap-status --> **In short:** branch rules, protected tags, the merge queue, forks and triggers on branches, tags and paths are **available today** (see [pull requests](../guide/pull-requests.md) and [forks](../guide/forks.md)); patterns as pipeline templates, branch roles and recognition are planned in [Milestone 3](milestone-3.md).
 
 ## Branches have roles
 

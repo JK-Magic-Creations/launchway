@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 3 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 30 available (20%) · 17 in progress (11%) · 103 planned (69%) · 150 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 30 available (19%) · 17 in progress (11%) · 111 planned (70%) · 158 capabilities</p>
 
 See and control everything you run, whether it is an application in a cluster, a virtual machine or an image-based host, and deliver to it safely.
 
@@ -50,7 +50,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Applications and rollouts](#g-applications-and-rollouts) | 21 | 9 | 5 | 7 |
+| [Applications and rollouts](#g-applications-and-rollouts) | 26 | 9 | 5 | 12 |
 | [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 10 | 3 | 4 | 3 |
 | [Where Launches go](#g-where-it-deploys) | 25 | 0 | 3 | 22 |
 | [Infrastructure as code](#g-infrastructure-as-code) | 12 | 4 | 0 | 8 |
@@ -58,7 +58,7 @@ flowchart TD
 | [Watch and protect](#g-watch-and-protect) | 10 | 0 | 0 | 10 |
 | [Change and insight](#g-change-and-insight) | 6 | 2 | 1 | 3 |
 | [Moving over from other delivery platforms](#g-moving-over-from-other-delivery-platforms) | 3 | 0 | 0 | 3 |
-| [The golden path](#g-the-golden-path) | 13 | 4 | 0 | 9 |
+| [The golden path](#g-the-golden-path) | 16 | 4 | 0 | 12 |
 | [Built-in platform services](#g-built-in-platform-services) | 8 | 0 | 1 | 7 |
 | [Configuration as code and the automation control center](#g-configuration-as-code-and-the-automation-control-center) | 10 | 4 | 0 | 6 |
 | [Policies: one choke point, no side doors](#g-policies-one-choke-point-no-side-doors) | 13 | 0 | 1 | 12 |
@@ -153,7 +153,7 @@ Keep watching after release, tie incidents to the change that caused them, and g
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Let a verification step use AI analysis of metrics and logs to trigger automatic roll back, off by default and able to require a person for production. Plain threshold checks remain the default, and AI can decide only where you allow it.
+Let a verification step use AI analysis of metrics and logs to trigger automatic roll back, off by default and able to require a person for production. Plain threshold checks remain the default, and AI can decide only where you allow it. The first stage is advisory: after a Launch a model reads the metrics and logs, says whether it looks healthy and shows the evidence it used, and a person or a rule decides what to do with the answer. Gating a roll back on it comes second.
 
 **Depends on:** A built-in model gateway.
 
@@ -266,6 +266,46 @@ When the Git host a Launch needs is briefly unreachable, a restart for example, 
 A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused. Rules without the setting behave as before.
 
 [Read the documentation](../reference/runner-config.md) · [Area page](delivery.md)
+
+#### A GitOps sync step {#a-gitops-sync-step}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A pipeline step asks the GitOps controller to sync an application, waits for it to be healthy and reports the result. It is a step from the platform library, with typed inputs and outputs, and works with the other delivery steps.
+
+[Area page](delivery.md)
+
+#### Rollouts phase by phase, with your own code {#rollouts-phase-by-phase-with-your-own-code}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A rollout can proceed one phase at a time, with an approval between phases and your own code running at each phase. Each phase is a step, so what it does is plain to read and to change.
+
+[Area page](delivery.md)
+
+#### Worked examples for every common way to deliver {#worked-examples-for-every-common-way-to-deliver}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Documented, working examples deliver with Helm, with Kustomize (layered changes to plain manifests), with plain manifests, through a GitOps controller and as a canary. Each example is a pipeline you can copy and run, built from library steps.
+
+[Area page](delivery.md)
+
+#### A Launch judged on what it changed {#a-launch-judged-on-what-it-changed}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Whether a Launch is healthy is judged on what it changed, so an unrelated fault that was already there does not fail it. Existing faults are shown beside the result, not hidden.
+
+[Area page](delivery.md)
+
+#### A rollback known to be possible before the Launch starts {#a-rollback-known-to-be-possible-before-the-launch-starts}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Before a Launch begins, Launchway checks that going back is possible and says so, and warns when it is not. The check covers what the Launch changes, such as the version, the data and the way the change was merged.
+
+[Area page](delivery.md)
 
 ### Debug a deployment, then see everything {#g-debug-a-deployment-then-see-everything}
 
@@ -1079,6 +1119,30 @@ A lightweight review is triggered by facts such as a new public route or a new k
 See how many deliveries follow the path, where developers leave it and which standard stops the most. A view for the platform owner.
 
 [Area page](developer-experience.md)
+
+#### One separation-of-duties setting {#one-separation-of-duties-setting}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+One setting says whether an approval needs a second person, and it governs every approval, whether on a Flight or on a change. Accounts that are not people, such as a service account or a break-glass account, never count as the second person.
+
+[Area page](policy-and-governance.md)
+
+#### Solo developers may approve their own work {#solo-developers-may-approve-their-own-work}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+By default a solo developer or small team approves its own work, chosen by one plain question at setup. Today there is one switch for the installation. New: the default for a solo developer, and accounts that are not people never count as the second person. Turning separation on later is one change.
+
+[Area page](policy-and-governance.md)
+
+#### A blocked approval explains itself and shows a way out {#a-blocked-approval-explains-itself-and-shows-a-way-out}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+When an approval is not allowed, the page says which rule blocked it, who could approve instead, and what to change if the rule is not wanted. Every way out is recorded.
+
+[Area page](policy-and-governance.md)
 
 ### Built-in platform services {#g-built-in-platform-services}
 

@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 4 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available (19%) · 3 in progress (12%) · 18 planned (69%) · 26 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available (18%) · 3 in progress (11%) · 20 planned (71%) · 28 capabilities</p>
 
 Images, Helm charts and other OCI artifacts stored beside the code, under the same permissions and policies.
 
@@ -46,7 +46,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [The registry](#g-the-registry) | 26 | 5 | 3 | 18 |
+| [The registry](#g-the-registry) | 28 | 5 | 3 | 20 |
 
 ### The registry {#g-the-registry}
 
@@ -299,6 +299,24 @@ One catalog lists every image, package, chart and file, whether Launchway stores
 For any image or package, see which Environments and applications run it now, by digest, and which do not yet. The answer comes from what is recorded about each Launch, so it needs no extra tool.
 
 **Depends on:** A catalog of everything, stored or reached.
+
+[Area page](registry.md)
+
+#### Connect to outside artifact stores and registries {#connect-to-outside-artifact-stores-and-registries}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Connect an outside artifact store or registry and use it beside the built-in one: browse it, pull from it through a cache and publish to it from a pipeline. The outside system stays the source of truth for what it holds; Launchway indexes it, applies the same permissions and shows it in the same Artifacts area.
+
+**Depends on:** A catalog of everything, stored or reached.
+
+[Area page](registry.md)
+
+#### An artifact store with its own package formats {#an-artifact-store-with-its-own-package-formats}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Launchway stores generic files and package formats itself, with scanning, signing, retention, replication and a proxy cache of upstream sources, so a team needs no separate artifact server. Images, charts and other OCI artifacts live in the built-in registry; packages follow the formats listed under More package formats, one format at a time, each with its own status.
 
 [Area page](registry.md)
 

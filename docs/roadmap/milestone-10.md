@@ -98,11 +98,11 @@ Kill the primary, partition the network, slow a copy and fail an ambiguous commi
 
 [Area page](databases.md)
 
-#### Large files in their own database {#large-files-in-their-own-database}
+#### Large files live in object storage {#large-files-in-their-own-database}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Keep large stored files in a separate database or store so replication stays fast. The wizard asks the question that matters and explains it.
+Large stored files, Git data included, live in the object store and never in the database, so replication stays fast and the database stays small. Nothing large is kept in a database. The first-run wizard asks where the object store is and explains the choice, and the size and cost of what is stored are shown beside each Repository.
 
 **Depends on:** A highly available database mode.
 
