@@ -16,7 +16,7 @@ import (
 // 30 are applied, its runs carry on and the mirrors table is there and empty.
 func TestUpgradeFromSchema27ToMirrors(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old, err := openAs(t, addr, clk, schemaParity2, &syncBuffer{})
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestUpgradeFromSchema27ToMirrors(t *testing.T) {
 // the variables table stays.
 func TestUpgradeFromSchema29ToMirrorsKeepsWhatIsThere(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	prev, err := openAs(t, addr, clk, schemaVariables, &syncBuffer{})
 	if err != nil {
 		t.Fatal(err)

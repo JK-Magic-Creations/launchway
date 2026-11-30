@@ -222,11 +222,13 @@ func Visibility(ctx context.Context, p *Pipeline, given map[string]string, who *
 
 // canonLoose checks a value without requiring it: for reading answers that
 // other fields' expressions depend on.
+//
+// It works on a copy: a parsed pipeline is shared by every request that reads it, so the input itself is never
+// changed, not even for a moment.
 func (in *Input) canonLoose(raw string) (string, string) {
-	req := in.Required
-	in.Required = false
-	defer func() { in.Required = req }()
-	return in.Canon(raw)
+	loose := *in
+	loose.Required = false
+	return loose.Canon(raw)
 }
 
 // DefaultFor works out the default of an input for the answers so far: its

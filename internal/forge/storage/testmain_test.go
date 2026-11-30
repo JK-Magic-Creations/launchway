@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"fmt"
+	"github.com/jk-magic-creations/launchway/internal/testdb/enginetest"
 	"github.com/jk-magic-creations/launchway/internal/testlib"
 	"io"
 	"log/slog"
@@ -32,7 +33,8 @@ const envServer = "STORAGE_TEST_SERVER"
 
 func TestMain(m *testing.M) {
 	cleanup := testlib.NoPrompt()
-	gitexec.Reexec() // answers git's hooks, which are symlinks to this binary
+	done := enginetest.Use() // migrated databases for the tests (see testdb.UseTemplate)
+	gitexec.Reexec()         // answers git's hooks, which are symlinks to this binary
 	if os.Getenv(envServer) != "" {
 		runTestServer()
 		return
@@ -53,6 +55,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	code := m.Run()
+	done()
 	cleanup()
 	os.Exit(code)
 }

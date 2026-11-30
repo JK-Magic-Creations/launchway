@@ -17,7 +17,7 @@ func TestUpgradeFromSchema53KeepsEverythingAndAddsStepUsage(t *testing.T) {
 	if schemaInspect != 53 || schemaUsage != 54 || schemaLast < 54 {
 		t.Fatalf("the schemas are inspect %d, usage %d, last %d; this test names 53 and 54", schemaInspect, schemaUsage, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaInspect, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

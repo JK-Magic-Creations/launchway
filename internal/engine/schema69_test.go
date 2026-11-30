@@ -10,7 +10,7 @@ import (
 // from before schema 69, show the empty key, which is the default file. A build that knows only schema 68 still
 // creates runs against the database and leaves the column out, so those read as the default file too.
 func TestRunKeepsItsPipelineFile(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaWorkExtras, &syncBuffer{})
 	before := create(t, old, linear, Trigger{Event: "manual"})
 	old.Close()

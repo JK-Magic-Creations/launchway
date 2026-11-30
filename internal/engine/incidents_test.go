@@ -365,7 +365,7 @@ func TestIncidentsAreWalledPerBase(t *testing.T) {
 
 // Schema 82 copies the incident links of the old table, and the old API reads them from the new one.
 func TestSchema82CopiesTheOldIncidents(t *testing.T) {
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	old := mustOpenAs(t, addr, clk, schemaChangeClearance, &syncBuffer{})
 	for _, row := range []string{
 		`('bs_default','inc_open','INC0001','checkout down','P1','open','shop','cmp_1','CHG0042','servicenow',1000,0,'dee')`,

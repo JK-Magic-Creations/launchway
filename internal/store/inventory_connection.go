@@ -151,7 +151,7 @@ func (i *Inventory) Changes(sc Scope, project string, from, to int64) ([]ChangeL
 	out := []ChangeLink{}
 	err := i.env.Do(sc, false, func(q *Q) error {
 		rows, err := q.Query(`SELECT id, external_id, project, component_id, deployment_id, run_id, summary, state, approved_by, provider, created_by, created_at FROM changes
-			WHERE base_id = ? AND project = ? AND created_at >= ? AND (? = 0 OR created_at < ?) ORDER BY created_at DESC, id`, q.Base(), project, from, to, to)
+			WHERE base_id = ? AND project = ? AND created_at >= ? AND (CAST(? AS BIGINT) = 0 OR created_at < ?) ORDER BY created_at DESC, id`, q.Base(), project, from, to, to)
 		if err != nil {
 			return err
 		}
@@ -189,7 +189,7 @@ func (i *Inventory) Incidents(sc Scope, project string, from, to int64) ([]Incid
 	out := []Incident{}
 	err := i.env.Do(sc, false, func(q *Q) error {
 		rows, err := q.Query(`SELECT id, external_id, title, severity, state, project, component_id, change_id, provider, opened_at, resolved_at, created_by, draft FROM incidents
-			WHERE base_id = ? AND project = ? AND opened_at >= ? AND (? = 0 OR opened_at < ?) ORDER BY opened_at DESC, id`, q.Base(), project, from, to, to)
+			WHERE base_id = ? AND project = ? AND opened_at >= ? AND (CAST(? AS BIGINT) = 0 OR opened_at < ?) ORDER BY opened_at DESC, id`, q.Base(), project, from, to, to)
 		if err != nil {
 			return err
 		}

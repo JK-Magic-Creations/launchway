@@ -36,7 +36,7 @@ func setup(t *testing.T) (*smtptest.Server, *Sender) {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	srv.User, srv.Pass = "mailer", "s3cret-pass"
+	srv.Configure(func(s *smtptest.Server) { s.User, s.Pass = "mailer", "s3cret-pass" })
 	return srv, &Sender{Config: Config{Host: srv.Host, Port: srv.Port, From: "Launchway <notify@example.com>", Username: ref("u"), Password: ref("p"), TLSConfig: srv.ClientTLS()},
 		Secrets: secrets{"u": "mailer", "p": "s3cret-pass"}}
 }
@@ -72,7 +72,7 @@ func TestSendsOverStartTLSAndSignsInOnlyAfterEncryption(t *testing.T) {
 
 func TestRefusesAServerWithoutEncryptionUnlessAllowed(t *testing.T) {
 	srv, s := setup(t)
-	srv.NoSTARTTLS = true
+	srv.Configure(func(s *smtptest.Server) { s.NoSTARTTLS = true })
 	err := s.Send(t.Context(), msg())
 	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Fatalf("want a refusal naming STARTTLS: %v", err)
@@ -86,7 +86,8 @@ func TestRefusesAServerWithoutEncryptionUnlessAllowed(t *testing.T) {
 		t.Fatalf("security none must need allow_plain: %v", err)
 	}
 	s.Config.AllowPlain = true
-	srv.RequireTLS, srv.User, s.Config.Username, s.Config.Password = false, "", nil, nil
+	srv.Configure(func(s *smtptest.Server) { s.RequireTLS, s.User = false, "" })
+	s.Config.Username, s.Config.Password = nil, nil
 	if err := s.Send(t.Context(), msg()); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestRefusesAServerWithoutEncryptionUnlessAllowed(t *testing.T) {
 
 func TestImplicitTLSAndWrongPassword(t *testing.T) {
 	srv, s := setup(t)
-	srv.Implicit = true
+	srv.Configure(func(s *smtptest.Server) { s.Implicit = true })
 	s.Config.Security = TLS
 	if err := s.Send(t.Context(), msg()); err != nil || len(srv.Messages()) != 1 {
 		t.Fatalf("%v %+v", err, srv.Messages())

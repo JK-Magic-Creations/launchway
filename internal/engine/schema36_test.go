@@ -19,7 +19,7 @@ import (
 // reads it. This is the path of the installation deployed before 34.
 func TestUpgradeFromSchema33ToAccounts(t *testing.T) {
 	clk := newClock()
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var log0 syncBuffer
 	old := mustOpenAs(t, addr, clk, schemaPulls, &log0)
 	if hasTable(t, old, "local_accounts") {
@@ -105,7 +105,7 @@ func sealAndCheckRunnerToken(t *testing.T, e *Engine, want string) {
 func TestUpgradeFromSchema35ToAccountsWithSealedSecrets(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
 	ctx := context.Background()
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaCacheTrust, &syncBuffer{})
 	exec := func(q string) {
 		t.Helper()

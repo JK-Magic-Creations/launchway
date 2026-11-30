@@ -81,7 +81,7 @@ func TestRunMinSchemaAcrossFeatures(t *testing.T) {
 				t.Fatalf("min_schema %d, want %d", sum.MinSchema, tc.want)
 			}
 			// A server of the schema below leaves it alone.
-			old, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: newClock().Now, schema: tc.want - 1})
+			old, err := openOlder(t, tc.want-1, Options{Database: addr, LeaseTTL: ttl, Now: newClock().Now})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestUpgradeFromSchema16AndBack(t *testing.T) {
 		}
 	}
 	clk := newClock()
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var log16 syncBuffer
 	e16, err := openAs(t, addr, clk, schemaPolicy, &log16)
 	if err != nil {
@@ -169,7 +169,7 @@ func TestUpgradeFromSchema16AndBack(t *testing.T) {
 // records 19, and a build of 18 leaves it alone.
 func TestVerifyRunTakesTheHighestSchema(t *testing.T) {
 	clk := newClock()
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	ps := mustPolicies(t, "policies:\n  - name: shape\n    mode: report\n    scope: { projects: [shop] }\n    rules:\n      step_images: { digest: true }\n")
 	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Environments: prodEnv, HealthSources: prom,
 		Artifacts: ArtifactOptions{Choice: StoreDatabase}, Policy: PolicyOptions{Inline: ps}})

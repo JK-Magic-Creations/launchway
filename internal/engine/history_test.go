@@ -312,7 +312,7 @@ func pruneAuditNow(e *Engine, ctx context.Context) error {
 // An installation that had Sorties before history came deletes nothing until an administrator turns pruning on, and can
 // see what would go first.
 func TestUpgradeDeletesNothingUntilAdministratorSaysSo(t *testing.T) {
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	old := mustOpenAs(t, addr, clk, schemaExpressions, &syncBuffer{})
 	id := finishedRun(t, old, "x")
 	old.Close()

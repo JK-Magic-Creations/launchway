@@ -17,7 +17,7 @@ import (
 // refuses to change it, and carries on with other runs.
 func TestUpgradeFromSchema29ToRollbackAndBack(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old, err := openAs(t, addr, clk, schemaVariables, &syncBuffer{})
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestUpgradeFromSchema29ToRollbackAndBack(t *testing.T) {
 // stays, and the two tables are new and empty.
 func TestSchema32UpgradesFrom31ApplyingOnlyItself(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaSSH, &syncBuffer{})
 	if hasTable(t, old, "rollbacks") {
 		t.Fatal("schema 31 already has the rollbacks table")

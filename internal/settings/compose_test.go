@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"github.com/jk-magic-creations/launchway/internal/testdb/enginetest"
 	"os"
 	"reflect"
 	"regexp"
@@ -252,7 +253,9 @@ func TestUnitsNarrowWhatTheirObjectsApplyTo(t *testing.T) {
 
 func TestMain(m *testing.M) {
 	cleanup := testlib.NoPrompt()
+	done := enginetest.Use() // migrated databases for the tests (see testdb.UseTemplate)
 	code := m.Run()
+	done()
 	cleanup()
 	os.Exit(code)
 }

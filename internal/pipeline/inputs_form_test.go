@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -327,5 +328,33 @@ func TestRefusalsDoNotTripTheBreaker(t *testing.T) {
 	}
 	if len(r.broken) != 0 {
 		t.Fatalf("a refusal counted as a failure: %v", r.broken)
+	}
+}
+
+// A parsed pipeline is shared by every request that reads it, so reading an answer loosely (without
+// requiring it) must not change the input it reads with, even for a moment: the race detector fails
+// this test when two readers of one input overlap, and the input must still be required after.
+func TestLooseReadingOfAnAnswerDoesNotChangeTheSharedInput(t *testing.T) {
+	in := &Input{Name: "ticket", Type: InputString, Required: true}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 200 {
+				if _, msg := in.canonLoose(""); msg != "" {
+					t.Errorf("an empty answer read loosely is refused: %s", msg)
+					return
+				}
+				if _, msg := in.Canon(""); msg == "" {
+					t.Error("a required input accepted an empty answer")
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if !in.Required {
+		t.Fatal("the input is no longer required after it was read loosely")
 	}
 }

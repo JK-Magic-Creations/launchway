@@ -18,7 +18,7 @@ func TestUpgradeFromSchema54KeepsTokensAndAddsNarrowCredentials(t *testing.T) {
 	if schemaUsage != 54 || schemaNarrow != 55 || schemaLast < 55 {
 		t.Fatalf("the schemas are usage %d, narrow %d, last %d; this test names 54 and 55", schemaUsage, schemaNarrow, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaUsage, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

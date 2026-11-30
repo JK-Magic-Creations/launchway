@@ -19,7 +19,7 @@ func TestUpgradeFromSchema56KeepsEverythingAndAddsForks(t *testing.T) {
 	if schemaOutside != 56 || schemaForks != 64 || schemaForkPulls != 65 || schemaLast < 65 {
 		t.Fatalf("the schemas are outside %d, forks %d, fork pulls %d, last %d; this test names 56, 64 and 65", schemaOutside, schemaForks, schemaForkPulls, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaOutside, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

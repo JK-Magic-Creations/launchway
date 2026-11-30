@@ -23,7 +23,7 @@ func TestUpgradeToTheWorkWallKeepsEveryRowAndTheOlderBuildStillWorks(t *testing.
 		t.Fatalf("this test names schema 93; the work wall is %d with %d migrations", schemaWorkWall, len(migrations))
 	}
 	ctx := context.Background()
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaWorkWall-1, &syncBuffer{})
 	exec := func(e *Engine, q string, a ...any) {
 		t.Helper()

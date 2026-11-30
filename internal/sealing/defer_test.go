@@ -64,9 +64,16 @@ func TestSealingOfExistingSecretsWaitsForOlderServers(t *testing.T) {
 	if v, err := s.SharedValue("runner_token", "unused"); err != nil || v != "tok-before" {
 		t.Fatalf("the runner token after sealing: %q %v", v, err)
 	}
-	time.Sleep(100 * time.Millisecond)
-	if r, _ := s.Report(ctx); !r.DumpAloneIsUseless || r.Migration.Waiting {
-		t.Fatalf("%+v", r.Migration)
+	// The secret is sealed once the report says the migration is over: sealing the rest and recording
+	// that it finished come a moment after the first value, as long as the machine allows.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(25 * time.Millisecond) {
+		r, _ = s.Report(ctx)
+		if r.DumpAloneIsUseless && !r.Migration.Waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the migration did not finish: %+v", r.Migration)
+		}
 	}
 
 	// A fresh database has nothing to wait for.

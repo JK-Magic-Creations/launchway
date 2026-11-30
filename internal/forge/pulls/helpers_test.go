@@ -2,6 +2,7 @@ package pulls
 
 import (
 	"context"
+	"github.com/jk-magic-creations/launchway/internal/testdb/enginetest"
 	"io"
 	"log/slog"
 	"os"
@@ -21,8 +22,10 @@ import (
 
 func TestMain(m *testing.M) {
 	cleanup := testlib.NoPrompt()
+	done := enginetest.Use() // migrated databases for the tests (see testdb.UseTemplate)
 	gitexec.Reexec()
 	code := m.Run()
+	done()
 	cleanup()
 	os.Exit(code)
 }

@@ -116,19 +116,31 @@ func (s *Server) serve() {
 	}
 }
 
+// Configure changes the server's settings (User, Pass, RequireTLS, Implicit, NoSTARTTLS) while it runs; a connection takes
+// the settings as they are when it comes.
+func (s *Server) Configure(f func(s *Server)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f(s)
+}
+
 func (s *Server) handle(c net.Conn) { //nolint:gocyclo // one switch over the SMTP commands, as simple as the protocol
 	defer c.Close()
+	// The settings as they are when the connection comes (a test changes them with Configure).
+	s.mu.Lock()
+	user, pass, requireTLS, implicit, noSTARTTLS := s.User, s.Pass, s.RequireTLS, s.Implicit, s.NoSTARTTLS
+	s.mu.Unlock()
 	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
 	secure := false
-	if s.Implicit {
+	if implicit {
 		c = tls.Server(c, &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS12})
 		secure = true
 	}
 	r := bufio.NewReader(c)
 	say := func(f string, a ...any) { fmt.Fprintf(c, f+"\r\n", a...) }
 	say("220 smtptest ready")
-	var from, to, user string
-	authed := s.User == ""
+	var from, to, authUser string
+	authed := user == ""
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
@@ -139,15 +151,15 @@ func (s *Server) handle(c net.Conn) { //nolint:gocyclo // one switch over the SM
 		switch strings.ToUpper(verb) {
 		case "EHLO", "HELO":
 			say("250-smtptest")
-			if !secure && !s.NoSTARTTLS {
+			if !secure && !noSTARTTLS {
 				say("250-STARTTLS")
 			}
-			if s.User != "" && (secure || !s.RequireTLS) {
+			if user != "" && (secure || !requireTLS) {
 				say("250-AUTH PLAIN")
 			}
 			say("250 8BITMIME")
 		case "STARTTLS":
-			if secure || s.NoSTARTTLS {
+			if secure || noSTARTTLS {
 				say("503 not now")
 				continue
 			}
@@ -157,25 +169,25 @@ func (s *Server) handle(c net.Conn) { //nolint:gocyclo // one switch over the SM
 			secure = true
 			from, to = "", ""
 		case "AUTH":
-			if !secure && s.RequireTLS {
+			if !secure && requireTLS {
 				say("538 encryption required for authentication")
 				continue
 			}
 			mech, resp, _ := strings.Cut(arg, " ")
 			raw, err := base64.StdEncoding.DecodeString(resp)
 			f := strings.Split(string(raw), "\x00")
-			if !strings.EqualFold(mech, "PLAIN") || err != nil || len(f) != 3 || f[1] != s.User || f[2] != s.Pass {
+			if !strings.EqualFold(mech, "PLAIN") || err != nil || len(f) != 3 || f[1] != user || f[2] != pass {
 				say("535 authentication failed")
 				continue
 			}
-			authed, user = true, f[1]
+			authed, authUser = true, f[1]
 			say("235 ok")
 		case "MAIL":
 			if !secure {
 				s.mu.Lock()
 				s.plainMAIL++
 				s.mu.Unlock()
-				if s.RequireTLS {
+				if requireTLS {
 					say("530 must issue STARTTLS first")
 					continue
 				}
@@ -213,7 +225,7 @@ func (s *Server) handle(c net.Conn) { //nolint:gocyclo // one switch over the SM
 				say("451 try again later")
 				continue
 			}
-			s.got = append(s.got, Received{From: from, To: to, Data: b.String(), TLS: secure, User: user})
+			s.got = append(s.got, Received{From: from, To: to, Data: b.String(), TLS: secure, User: authUser})
 			s.mu.Unlock()
 			say("250 queued")
 			from, to = "", ""

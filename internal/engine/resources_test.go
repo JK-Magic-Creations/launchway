@@ -286,7 +286,7 @@ func TestDefaultsAndLimitsAreHeldConsistent(t *testing.T) {
 // A build that knows only the schema before step resources has no tables
 // and sizes nothing: its runs are as they were.
 func TestABuildWithoutStepResourcesSizesNothing(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	e := mustOpenAs(t, addr, clk, schemaPools, &syncBuffer{})
 	defer e.Close()
 	if _, err := e.StepResources(); !errors.Is(err, ErrConflict) {

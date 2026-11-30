@@ -15,11 +15,13 @@
 #   storage  internal/forge/storage  (its tests, split by name like api)
 #   forge    the other packages under internal/forge/
 #   rest     every other package     (split by package: shard i takes every SHARDS-th package)
+#   cmd      cmd/launchway           (only for MODE=race: its tests, split by name like api; in MODE=plain it is in rest)
 #   source   internal/source        (only for MODE=plain)
 #   spike    internal/forge/storagespike (not raced: see above; the project's own pipeline runs it, MODE=plain)
 # MODE=race (default) runs `go test -race -short`; MODE=plain runs `go test` as the pipeline does (no race
 # detector, no -short), for the PostgreSQL job, where a package's tests are too many for one job.
-# DRY_RUN=1 prints what would run (DRY_RUN=list: the packages and tests, whole). TIMEOUT (default 20m) is go test's per-package timeout.
+# WEIGHTS (default scripts/ci/race-weights.txt) names how long the slow tests take under the race detector, to deal the tests
+# of a split package out evenly (MODE=race only). DRY_RUN=1 prints what would run (DRY_RUN=list: the packages and tests, whole). TIMEOUT (default 20m) is go test's per-package timeout.
 set -eu
 spec=${1:?usage: race-group.sh GROUP[:SHARD/SHARDS] [go test flags]}
 shift
@@ -38,6 +40,7 @@ case $shard$shards in
 esac
 [ "$shard" -ge 1 ] && [ "$shard" -le "$shards" ] || { echo "race-group: shard $shard of $shards is out of range" >&2; exit 2; }
 timeout=${TIMEOUT:-20m}
+weights=${WEIGHTS:-$(dirname "$0")/race-weights.txt}
 mode=${MODE:-race}
 case $mode in
 race) flags='-race -short' ;;
@@ -54,19 +57,37 @@ storage) pkgs=$(printf '%s\n' "$all" | grep '/internal/forge/storage$') ;;
 source) pkgs=$(printf '%s\n' "$all" | grep '/internal/source$') ;;
 spike) pkgs=$(printf '%s\n' "$every" | grep '/internal/forge/storagespike$') ;;
 forge) pkgs=$(printf '%s\n' "$all" | grep '/internal/forge/' | grep -v '/internal/forge/storage$') ;;
-rest) pkgs=$(printf '%s\n' "$all" | grep -v -e '/internal/api$' -e '/internal/engine$' -e '/internal/forge/') ;;
+cmd)
+	[ "$mode" = race ] || { echo "race-group: the group cmd is for MODE=race (MODE=plain has cmd/launchway in rest)" >&2; exit 2; }
+	pkgs=$(printf '%s\n' "$all" | grep '/cmd/launchway$')
+	;;
+rest)
+	pkgs=$(printf '%s\n' "$all" | grep -v -e '/internal/api$' -e '/internal/engine$' -e '/internal/forge/')
+	# Under the race detector cmd/launchway takes longer than any other package, so it is a group of its own.
+	[ "$mode" != race ] || pkgs=$(printf '%s\n' "$pkgs" | grep -v '/cmd/launchway$')
+	;;
 *)
-	echo "race-group: unknown group '$group' (api, engine, storage, source, forge, spike or rest)" >&2
+	echo "race-group: unknown group '$group' (api, engine, storage, source, cmd, forge, spike or rest)" >&2
 	exit 2
 	;;
 esac
 
 run=
 case $group in
-api | engine | storage | source)
+api | engine | storage | source | cmd)
 	# Split one package's tests by name. -list needs the package built, which the run needs anyway.
 	# shellcheck disable=SC2086 # flags is a few words
-	names=$(go test $flags -list '.' "$pkgs" | grep -E '^(Test|Fuzz|Example)' | LC_ALL=C sort | awk -v s="$shard" -v n="$shards" '(NR - 1) % n == s - 1')
+	all_names=$(go test $flags -list '.' "$pkgs" | grep -E '^(Test|Fuzz|Example)' | LC_ALL=C sort)
+	if [ "$mode" = race ] && [ -r "$weights" ]; then
+		# Under the race detector the tests differ by a factor of a hundred in time (the slowest take minutes), so the tests
+		# are dealt out by weight, heaviest first, each to the shard with the least load so far (see $weights); a test
+		# that is not listed weighs 3 seconds. Without the file this is the same as dealing them out in turn.
+		names=$(printf '%s\n' "$all_names" | awk -v g="$group" -v wf="$weights" 'BEGIN { while ((getline l < wf) > 0) { if (l ~ /^#/ || l == "") continue; split(l, a, " "); if (a[1] == g) w[a[2]] = a[3] } }
+			{ printf "%d %s\n", ($1 in w) ? w[$1] : 3, $1 }' | LC_ALL=C sort -k1,1nr -k2,2 | awk -v s="$shard" -v n="$shards" 'BEGIN { for (i = 0; i < n; i++) load[i] = 0 }
+			{ b = 0; for (i = 1; i < n; i++) if (load[i] < load[b]) b = i; load[b] += $1; if (b == s - 1) print $2 }' | LC_ALL=C sort)
+	else
+		names=$(printf '%s\n' "$all_names" | awk -v s="$shard" -v n="$shards" '(NR - 1) % n == s - 1')
+	fi
 	[ -n "$names" ] || { echo "race-group: no test in shard $spec" >&2; exit 2; }
 	run="^($(printf '%s\n' "$names" | paste -sd'|' -))\$"
 	echo "race-group: $spec: $(printf '%s\n' "$names" | wc -l | tr -d ' ') tests of $pkgs" >&2

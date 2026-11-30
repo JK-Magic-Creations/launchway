@@ -14,7 +14,7 @@ import (
 // branches), a pull request keeps its row, the queue tables are there and
 // empty, and an older build then runs against the newer database.
 func TestSchema37UpgradesFrom33KeepingPullRequests(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaPulls, &syncBuffer{})
 	if hasTable(t, old, "run_queue") || hasTable(t, old, "step_waits") {
 		t.Fatal("schema 33 already has queues")

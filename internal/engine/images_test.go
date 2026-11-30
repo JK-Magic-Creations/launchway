@@ -232,7 +232,7 @@ func TestOlderBuildLeavesImageRunsAlone(t *testing.T) {
 		t.Fatalf("pipeline.SchemaImages %d, engine %d", pipeline.SchemaImages, schemaImages)
 	}
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var newLog, oldLog syncBuffer
 	cur := mustOpenAs(t, addr, clk, n, &newLog)
 	img := create(t, cur, imagePipeline, Trigger{Event: "manual", SHA: "0123abcd0123abcd0123abcd0123abcd0123abcd"})

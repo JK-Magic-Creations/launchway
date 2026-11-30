@@ -491,7 +491,7 @@ func TestBaseNamesAreNotAnOracle(t *testing.T) {
 // Bases on afterwards keeps it all and is a step that cannot be repeated by
 // accident.
 func TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase(t *testing.T) {
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	old := mustOpenAs(t, addr, clk, schemaArchive, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

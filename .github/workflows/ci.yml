@@ -45,22 +45,26 @@ jobs:
         run: CGO_ENABLED=0 go build -trimpath -o bin/launchway ./cmd/launchway
 
   # The same code under the race detector, in groups that run side by side, each with its own job
-  # timeout and its own go test -timeout, so no single job needs more than about 20 minutes (the
-  # packages of the longest ones, internal/api and internal/engine, are split by test name). They run
-  # with -short: the tests that are long end-to-end runs or scale tests (listed in
-  # docs/development/quality-gates.md, "Timing tests and the race detector") skip themselves, and the
-  # job above runs every one of them. A test that asserts a wall-clock limit scales it under the
-  # detector (internal/testlib.Slow) or does not assert it (testlib.SkipTimingUnderRace).
+  # timeout and its own go test -timeout (the packages of the longest ones, internal/api and
+  # internal/engine, are split by test name). Measured on four cores, the tests of internal/api take 57
+  # minutes under the detector and those of internal/engine 83 (SQLite runs as Go code there), and a
+  # hosted runner is about twice as slow as that machine. scripts/ci/race-group.sh deals the tests out by
+  # their measured time (scripts/ci/race-weights.txt), so the 8 shards of api and the 12 of engine take
+  # about 7 minutes each there, about 15 on a hosted runner, against 25 minutes for go test and 35 for the
+  # job. They run with -short: the tests that are long end-to-end runs or scale tests (listed in
+  # docs/development/quality-gates.md, "Timing tests and the race detector") skip themselves, and the job
+  # above runs every one of them. A test that asserts a wall-clock limit scales it under the detector
+  # (internal/testlib.Slow) or does not assert it (testlib.SkipTimingUnderRace).
   race:
     name: race (${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        # GROUP[:SHARD/SHARDS], see scripts/ci/race-group.sh. api, engine and storage are one package each,
+        # GROUP[:SHARD/SHARDS], see scripts/ci/race-group.sh. api, engine, cmd and storage are one package each,
         # split by test name; rest is every package no other group names, split by package.
-        group: ["api:1/4", "api:2/4", "api:3/4", "api:4/4", "engine:1/4", "engine:2/4", "engine:3/4", "engine:4/4", "storage:1/2", "storage:2/2", "forge", "rest:1/2", "rest:2/2"]
+        group: ["api:1/8", "api:2/8", "api:3/8", "api:4/8", "api:5/8", "api:6/8", "api:7/8", "api:8/8", "engine:1/12", "engine:2/12", "engine:3/12", "engine:4/12", "engine:5/12", "engine:6/12", "engine:7/12", "engine:8/12", "engine:9/12", "engine:10/12", "engine:11/12", "engine:12/12", "cmd:1/2", "cmd:2/2", "storage:1/6", "storage:2/6", "storage:3/6", "storage:4/6", "storage:5/6", "storage:6/6", "forge:1/3", "forge:2/3", "forge:3/3", "rest:1/6", "rest:2/6", "rest:3/6", "rest:4/6", "rest:5/6", "rest:6/6"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,31 +84,22 @@ jobs:
       - name: Test under the race detector (${{ matrix.group }})
         env:
           GROUP: ${{ matrix.group }}
+          TIMEOUT: 25m
         run: scripts/ci/race-group.sh "$GROUP"
 
   # The packages that can run on PostgreSQL as well as SQLite, against a real server, without the race
-  # detector and without -short. On PostgreSQL every test makes its own database, and one job running
-  # internal/engine or internal/api took more than 20 minutes, so each is split by test name
-  # (scripts/ci/race-group.sh, MODE=plain). The timeouts are 20 minutes per go test and 30 per job, and
-  # the shard counts are an estimate from the first run; each job logs its time, rebalance from that.
+  # detector and without -short. On PostgreSQL every test makes its own schema and migrates it, and one
+  # job running all of internal/engine or internal/api took more than 20 minutes, so each is split by test
+  # name (scripts/ci/race-group.sh, MODE=plain). The timeouts are 25 minutes per go test and 35 per job;
+  # each job logs its time, rebalance from that.
   postgres:
     name: postgres (${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        group: ["source", "engine:1/4", "engine:2/4", "engine:3/4", "engine:4/4", "api:1/5", "api:2/5", "api:3/5", "api:4/5", "api:5/5"]
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: launchway
-          POSTGRES_PASSWORD: launchway
-          POSTGRES_DB: launchway
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U launchway" --health-interval 5s --health-timeout 5s --health-retries 10
+        group: ["source", "engine:1/6", "engine:2/6", "engine:3/6", "engine:4/6", "engine:5/6", "engine:6/6", "api:1/5", "api:2/5", "api:3/5", "api:4/5", "api:5/5"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,10 +116,26 @@ jobs:
         run: cd web && npm ci --no-audit --no-fund && npm run build
       - name: Build the documentation into the binary (the Learn area)
         run: make learn
+      # Started here and not as a job service: a service container cannot be given server settings, and the
+      # default limit of 100 connections is too few for the suites, which open one connection pool per test
+      # and keep several tests' pools open at once ("too many clients already" failed the engine tests). The
+      # same settings as `make test-postgres` documents; the data is throwaway, so it is not flushed to disk.
+      - name: Start PostgreSQL
+        run: |
+          docker run -d --name launchway-pg -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=launchway -e POSTGRES_PASSWORD=launchway -e POSTGRES_DB=launchway \
+            postgres:17-alpine -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          for i in $(seq 1 60); do
+            docker exec launchway-pg pg_isready -U launchway -d launchway && exit 0
+            sleep 1
+          done
+          docker logs launchway-pg
+          exit 1
       - name: Test with several servers (PostgreSQL, no race detector)
         env:
           GROUP: ${{ matrix.group }}
           MODE: plain
+          TIMEOUT: 25m
           LAUNCHWAY_TEST_POSTGRES: postgres://launchway:launchway@127.0.0.1:5432/launchway?sslmode=disable
         run: scripts/ci/race-group.sh "$GROUP"
 

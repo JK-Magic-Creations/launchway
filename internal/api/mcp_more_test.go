@@ -98,9 +98,22 @@ func TestMCPLimits(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		call(t, cs, "wait_for_run", map[string]any{"run_id": run, "timeout_seconds": 2})
+		call(t, cs, "wait_for_run", map[string]any{"run_id": run, "timeout_seconds": 5})
 	}()
-	time.Sleep(500 * time.Millisecond)
+	// Wait until the server holds the wait as a request in progress (on a busy machine the call may
+	// take a good while to arrive), then ask again.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		l := e.api.mcpLimits()
+		l.mu.Lock()
+		inFlight := l.total
+		l.mu.Unlock()
+		if inFlight > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the wait never became a request in progress")
+		}
+	}
 	if r := rawPost(t, e.mcpURL(), list, append(slices.Clone(hdr), bearer(other)...)...); r.status != http.StatusTooManyRequests ||
 		!strings.Contains(string(r.body), "in progress") {
 		t.Fatalf("a second request at once: %d %s", r.status, r.body)

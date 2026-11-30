@@ -179,7 +179,7 @@ func TestOlderBuildLeavesReportRunsAlone(t *testing.T) {
 		t.Fatalf("pipeline.SchemaReports %d, engine %d", pipeline.SchemaReports, schemaReports)
 	}
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var newLog, oldLog syncBuffer
 	cur := mustOpenAs(t, addr, clk, n, &newLog)
 	rich := create(t, cur, coveragePipeline, Trigger{Event: "manual"})

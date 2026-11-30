@@ -66,7 +66,7 @@ func TestOlderServerLeavesCacheRunsAlone(t *testing.T) {
 	if migrations[n-1].compat != additive {
 		t.Fatalf("migration %d must be additive", n)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	var oldLog syncBuffer
 	cur := mustOpenAs(t, addr, clk, n, &syncBuffer{})
 	cached := create(t, cur, cachedStep, Trigger{Event: "manual"})

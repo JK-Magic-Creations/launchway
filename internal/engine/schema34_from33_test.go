@@ -22,7 +22,7 @@ import (
 // and nothing else.
 func TestSchema34UpgradesFrom33WithDataAndIsThenSealedCorrectly(t *testing.T) {
 	ctx := context.Background()
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaPulls, &syncBuffer{})
 	if hasTable(t, old, "encryption_keks") || !hasTable(t, old, "pull_requests") || !hasTable(t, old, "rollbacks") {
 		t.Fatal("schema 33 is not what this test expects")
@@ -127,7 +127,7 @@ func TestSchema34UpgradesFrom33WithDataAndIsThenSealedCorrectly(t *testing.T) {
 
 // The plain step: 33 to 34 on an empty installation applies only migration 34.
 func TestSchema34UpgradesFrom33(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	mustOpenAs(t, addr, clk, schemaPulls, &syncBuffer{}).Close()
 	var log syncBuffer
 	cur := mustOpenAs(t, addr, clk, schemaEncryption, &log)

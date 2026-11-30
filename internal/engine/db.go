@@ -1424,11 +1424,11 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		}
 		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(7123401)`)
 	}
-	if err := prepareMeta(d, known, log); err != nil {
+	if _, err := waitForTurn(d, func() (struct{}, error) { return struct{}{}, prepareMeta(d, known, log) }); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {
-		applied, err := migrateCounted(d, known)
+		applied, err := waitForTurn(d, func() (int, error) { return migrateCounted(d, known) })
 		if err != nil {
 			return SchemaInfo{}, err
 		}
@@ -1438,7 +1438,7 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		log.Info("applied a database migration", "schema", applied, "compatibility", migrations[applied-1].compat.String(),
 			"minimum", minimumFor(applied))
 	}
-	info, err := readSchemaRepaired(d, known, log)
+	info, err := waitForTurn(d, func() (SchemaInfo, error) { return readSchemaRepaired(d, known, log) })
 	if err != nil {
 		return info, err
 	}

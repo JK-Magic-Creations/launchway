@@ -68,7 +68,7 @@ func TestUpgradeCredentialSourceWalkOneBuiltInAccountsOnly(t *testing.T) { // th
 	if len(migrations) < schemaCredentialSource {
 		t.Fatalf("%d migrations; this test names schema %d as the first it needs", len(migrations), schemaCredentialSource)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
 	p.account("bob", "viewer", 100, `["launchway:local:viewer"]`)
@@ -103,7 +103,7 @@ func TestUpgradeCredentialSourceWalkOneBuiltInAccountsOnly(t *testing.T) { // th
 }
 
 func TestUpgradeCredentialSourceWalkTwoProviderOnly(t *testing.T) { // the owner's dev installation
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.exec(`INSERT INTO users(base_id, username, group_list, last_login) VALUES('bs_default','pat','["staff"]',1)`)
 	p.creds("pat", 200, `["staff"]`)
@@ -122,7 +122,7 @@ func TestUpgradeCredentialSourceWalkTwoProviderOnly(t *testing.T) { // the owner
 }
 
 func TestUpgradeCredentialSourceWalkThreeMixedWithClashes(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	// ann: a built-in account with nothing against it.
 	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
@@ -191,7 +191,7 @@ func TestUpgradeCredentialSourceWalkThreeMixedWithClashes(t *testing.T) {
 
 // A second start changes nothing: the sort happened once, in the migration.
 func TestUpgradeCredentialSourceIsOnce(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
 	cur := p.upgrade(addr, clk)

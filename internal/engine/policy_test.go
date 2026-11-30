@@ -550,7 +550,7 @@ func TestOlderBuildLeavesPolicyRunsAlone(t *testing.T) {
 		t.Fatalf("migration %d must be additive", n)
 	}
 	clk := &clock{t: time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	cur := openPolicy(t, addr, clk, nil, PolicyOptions{Inline: mustPolicies(t, strings.Replace(shapePolicy, "enforce", "report", 1))})
 	governed := create(t, cur, linear, Trigger{Event: "manual"})
 	if sum, _ := cur.Summary(governed); sum.MinSchema != n {
@@ -569,7 +569,7 @@ func TestOlderBuildLeavesPolicyRunsAlone(t *testing.T) {
 		t.Fatalf("older build leased %s/%s", j.RunID, j.StepID)
 	}
 	// An older build cannot be given policies at all.
-	if _, err := Open(Options{Database: addr, Now: clk.Now, schema: n - 1, Policy: PolicyOptions{Inline: mustPolicies(t, shapePolicy)}}); err == nil ||
+	if _, err := openOlder(t, n-1, Options{Database: addr, Now: clk.Now, Policy: PolicyOptions{Inline: mustPolicies(t, shapePolicy)}}); err == nil ||
 		!strings.Contains(err.Error(), "policies need schema 16") {
 		t.Fatal(err)
 	}

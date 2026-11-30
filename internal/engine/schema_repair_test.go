@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +53,7 @@ func leftBy8de9d372(t *testing.T, addr string) {
 func TestStandInRepair(t *testing.T) {
 	// SQLite always; PostgreSQL too when LAUNCHWAY_TEST_POSTGRES is set (testdb.New picks).
 	t.Run("a database candidate 5 left is repaired and passes the check", func(t *testing.T) {
-		addr, clk := testdb.New(t), newClock()
+		addr, clk := testdb.Empty(t), newClock()
 		leftBy8de9d372(t, addr)
 
 		var log syncBuffer
@@ -92,7 +93,7 @@ func TestStandInRepair(t *testing.T) {
 	})
 
 	t.Run("a database with the real objects is not touched", func(t *testing.T) {
-		addr, clk := testdb.New(t), newClock()
+		addr, clk := testdb.Empty(t), newClock()
 		e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 		e.Close()
 		var log syncBuffer
@@ -110,7 +111,7 @@ func TestStandInRepair(t *testing.T) {
 	t.Run("a stand-in whose objects have rows to backfill", func(t *testing.T) {
 		// Migration 52 fills bases, memberships and accounts; a database
 		// that recorded it empty gets them when the repair runs.
-		addr, clk := testdb.New(t), newClock()
+		addr, clk := testdb.Empty(t), newClock()
 		t.Setenv(schemaCheckSkipEnv, "1")
 		restore := emptied(t, 28, 52)
 		e := mustOpenAs(t, addr, clk, 62, &syncBuffer{})
@@ -134,16 +135,34 @@ func TestStandInRepair(t *testing.T) {
 // that held it empty is run as far as it gets (it stops at the first of those
 // later migrations, with the stand-in and the migrations before that recorded)
 // and the current build then repairs and finishes.
-func TestStandInRepairEachSchema(t *testing.T) {
+//
+// It migrates two databases for each schema, minutes for all of them under the race detector, so the schemas are dealt out
+// to six tests (each takes every sixth) that the sharded hosted jobs can run apart.
+func TestStandInRepairEachSchemaPart1(t *testing.T) { standInRepairEachSchema(t, 0, 6) }
+func TestStandInRepairEachSchemaPart2(t *testing.T) { standInRepairEachSchema(t, 1, 6) }
+func TestStandInRepairEachSchemaPart3(t *testing.T) { standInRepairEachSchema(t, 2, 6) }
+func TestStandInRepairEachSchemaPart4(t *testing.T) { standInRepairEachSchema(t, 3, 6) }
+func TestStandInRepairEachSchemaPart5(t *testing.T) { standInRepairEachSchema(t, 4, 6) }
+func TestStandInRepairEachSchemaPart6(t *testing.T) { standInRepairEachSchema(t, 5, 6) }
+
+func standInRepairEachSchema(t *testing.T, part, parts int) {
 	seen := map[int]bool{}
 	for _, m := range schemaMarkers {
 		if m.schema > schemaRepairFrom && len(m.tables) > 0 {
 			seen[m.schema] = true
 		}
 	}
+	schemas := make([]int, 0, len(seen))
 	for n := range seen {
+		schemas = append(schemas, n)
+	}
+	sort.Ints(schemas)
+	for i, n := range schemas {
+		if i%parts != part {
+			continue
+		}
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
-			addr, clk := testdb.New(t), newClock()
+			addr, clk := testdb.Empty(t), newClock()
 			t.Setenv(schemaCheckSkipEnv, "1")
 			restore := emptied(t, n)
 			e, err := openAs(t, addr, clk, 0, &syncBuffer{}) // may stop at a migration that needs what n makes
@@ -173,7 +192,7 @@ func TestStandInRepairEachSchema(t *testing.T) {
 func TestStandInRepairBeforeTheMigrationsThatNeedIt(t *testing.T) {
 	for _, n := range []int{30, 31, 32, 33, 35, 36, 42, 46, 54} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
-			addr, clk := testdb.New(t), newClock()
+			addr, clk := testdb.Empty(t), newClock()
 			t.Setenv(schemaCheckSkipEnv, "1")
 			restore := emptied(t, n)
 			if e, err := openAs(t, addr, clk, 0, &syncBuffer{}); err == nil {
@@ -198,7 +217,7 @@ func TestStandInRepairBeforeTheMigrationsThatNeedIt(t *testing.T) {
 // the repair drops it (an index holds no data), so a second generation of a
 // key can be saved.
 func TestStandInRepairOfCacheGenerations(t *testing.T) {
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	t.Setenv(schemaCheckSkipEnv, "1")
 	restore := emptied(t, schemaCacheTrust)
 	// The build that recorded 35 empty is one before schema 90, which indexes the columns 35 brings (so the current
@@ -227,7 +246,7 @@ func TestStandInRepairBackfillsColumnOnlyMigration(t *testing.T) {
 	const note = "\x1fsizing=learned;runs=7;killed=1\x1fthe rest"
 	for _, partial := range []bool{false, true} {
 		t.Run(fmt.Sprint("a column already there: ", partial), func(t *testing.T) {
-			addr, clk := testdb.New(t), newClock()
+			addr, clk := testdb.Empty(t), newClock()
 			t.Setenv(schemaCheckSkipEnv, "1")
 			restore := emptied(t, schemaSizing)
 			e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
@@ -262,7 +281,7 @@ func TestStandInRepairBackfillsColumnOnlyMigration(t *testing.T) {
 // Schemas already repaired stay in the record, and a second repair of another
 // schema adds to it.
 func TestStandInRepairMergesTheRecord(t *testing.T) {
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	leftBy8de9d372(t, addr)
 	t.Setenv(schemaCheckSkipEnv, "1")
 	restore := emptied(t, 28, 57) // so that this open repairs nothing
@@ -299,7 +318,7 @@ func TestStandInRepairSkipsRetiredObjects(t *testing.T) {
 		changed = append(changed, m)
 	}
 	schemaMarkers = append(changed, schemaMarker{schema: schemaHosts, feature: "a retired table", tables: []string{"outside_comments"}, retired: schemaHosts + 3})
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	leftBy8de9d372(t, addr)
 	cur := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
 	if !hasTable(t, cur, "outside_flights") || hasTable(t, cur, "outside_comments") {

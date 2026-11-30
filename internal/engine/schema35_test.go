@@ -19,7 +19,7 @@ import (
 // database and carries on.
 func TestUpgradeFromSchema32ToCacheTrustAndBack(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old, err := openAs(t, addr, clk, schemaRollback, &syncBuffer{})
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestUpgradeFromSchema32ToCacheTrustAndBack(t *testing.T) {
 func TestSchema35UpgradesFrom34WithSealedSecretsAndCacheEntries(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
 	ctx := context.Background()
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaEncryption, &syncBuffer{})
 	if hasColumn(t, old, "caches", "generation") {
 		t.Fatal("schema 34 already has cache generations")
@@ -148,7 +148,7 @@ func TestSchema35UpgradesFrom34WithSealedSecretsAndCacheEntries(t *testing.T) {
 // and what was stored stays.
 func TestSchema35UpgradesFrom31(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaSSH, &syncBuffer{})
 	if _, err := old.db.Exec(`INSERT INTO caches(id, project, scope, name, key, platform, blob_key, status) VALUES('cch_old', 'p', 'default', 'deps', 'k', 'linux/amd64', 'caches/old', 'kept')`); err != nil {
 		t.Fatal(err)

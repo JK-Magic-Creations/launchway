@@ -108,6 +108,13 @@ func (h *Host) violate(w http.ResponseWriter, status int, f string, a ...any) {
 	http.Error(w, fmt.Sprintf(f, a...), status)
 }
 
+// Configure changes what the fake accepts and denies (Accept, Denied) while it runs.
+func (h *Host) Configure(f func(h *Host)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f(h)
+}
+
 func (h *Host) record(s string) {
 	h.mu.Lock()
 	h.Requests = append(h.Requests, s)
@@ -126,7 +133,10 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 		h.violate(w, http.StatusUnauthorized, "a request without the Authorization header (the credential is sent with the first request)")
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(user+":"+pass), []byte(h.Accept[0]+":"+h.Accept[1])) != 1 {
+	h.mu.Lock()
+	accept := h.Accept
+	h.mu.Unlock()
+	if subtle.ConstantTimeCompare([]byte(user+":"+pass), []byte(accept[0]+":"+accept[1])) != 1 {
 		h.violate(w, http.StatusUnauthorized, "the credential is not accepted")
 		return
 	}
@@ -137,7 +147,10 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 	push := strings.HasSuffix(r.URL.Path, "/git-receive-pack") || r.URL.Query().Get("service") == "git-receive-pack"
 	verb := map[bool]string{true: "push", false: "pull"}[push]
 	h.record("GIT " + verb)
-	if h.Denied[verb] {
+	h.mu.Lock()
+	denied := h.Denied[verb]
+	h.mu.Unlock()
+	if denied {
 		http.Error(w, "the account may not "+verb+" here", http.StatusForbidden)
 		return
 	}

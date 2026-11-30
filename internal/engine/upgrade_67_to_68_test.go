@@ -16,7 +16,7 @@ func TestUpgradeFromSchema67KeepsEverythingAndAddsTheWorkTables(t *testing.T) {
 	if schemaOverview != 67 || schemaWorkExtras != 68 || schemaLast < 68 {
 		t.Fatalf("the schemas are overview %d, work extras %d, last %d; this test names 67 and 68", schemaOverview, schemaWorkExtras, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaOverview, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

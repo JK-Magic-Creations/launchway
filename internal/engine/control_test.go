@@ -552,7 +552,7 @@ func TestPromoteTwiceOnTwoServers(t *testing.T) {
 // runs that got a command, while a schema-14 server finishes them.
 func TestOlderBuildLeavesControlledRunsAlone(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	cur := openDeploy(t, addr, clk, prodEnv)
 	gated := createShop(t, cur, gatedPipeline, 1)
 	toPause(t, cur, gated)
@@ -598,7 +598,7 @@ func TestOlderBuildLeavesControlledRunsAlone(t *testing.T) {
 // so the older build leaves it alone from then on.
 func TestCommandRaisesMinSchema(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	cur := openDeploy(t, addr, clk, prodEnv)
 	id := createShop(t, cur, shopPipeline, 1) // phase-1 keys only
 	build(t, cur, id, "2")

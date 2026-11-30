@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"github.com/jk-magic-creations/launchway/internal/testdb/enginetest"
 	"github.com/jk-magic-creations/launchway/internal/testlib"
 	"io"
 	"os"
@@ -20,6 +21,7 @@ import (
 // starts it.
 func TestMain(m *testing.M) {
 	cleanup := testlib.NoPrompt()
+	done := enginetest.Use() // migrated databases for the tests (see testdb.UseTemplate)
 	if os.Getenv("LAUNCHWAY_TEST_RUN_CLI") == "1" {
 		main() // a test runs the command line as a program: see quality_test.go
 		os.Exit(0)
@@ -31,6 +33,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	code := m.Run()
+	done()
 	cleanup()
 	os.Exit(code)
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynfake "k8s.io/client-go/dynamic/fake"
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
@@ -102,6 +104,7 @@ func (a *syncingArgo) run(ctx context.Context) {
 				continue
 			}
 			op, asked := obj.Object["operation"].(map[string]any)
+			rev := applied[name]
 			if asked {
 				// A sync applies the tip as it is when the request is seen, not
 				// as it was when this pass began: the deliver step pushes its
@@ -110,19 +113,14 @@ func (a *syncingArgo) run(ctx context.Context) {
 				if out, err := exec.Command("git", "-C", a.bare, "rev-parse", "main").Output(); err == nil {
 					tip = strings.TrimSpace(string(out))
 				}
-				applied[name] = tip
-				delete(obj.Object, "operation")
+				rev = tip
 			}
-			rev := applied[name]
 			if rev == "" {
 				continue
 			}
 			content, _ := exec.Command("git", "-C", a.bare, "show", rev+":apps/"+name+"/base.yaml").Output()
 			health := "Healthy"
 			a.mu.Lock()
-			if asked {
-				a.live[name] = string(content)
-			}
 			if a.bad != "" && strings.Contains(string(content), a.bad) {
 				health = "Degraded"
 			}
@@ -136,14 +134,33 @@ func (a *syncingArgo) run(ctx context.Context) {
 			if asked {
 				status["operationState"] = map[string]any{"phase": "Succeeded", "message": "successfully synced", "operation": op,
 					"syncResult": map[string]any{"revision": rev}, "startedAt": time.Now().UTC().Format(time.RFC3339), "finishedAt": time.Now().UTC().Format(time.RFC3339)}
-				a.mu.Lock()
-				a.syncs[name]++
-				a.mu.Unlock()
 			} else if prev, ok := obj.Object["status"].(map[string]any); ok && prev["operationState"] != nil {
 				status["operationState"] = prev["operationState"]
 			}
-			obj.Object["status"] = status
-			client.Update(ctx, obj, metav1.UpdateOptions{})
+			// Written as a patch, not as the whole object read a moment ago: finding the tip and reading the
+			// file take real time, and a request for a sync (or a refresh) that the deploy runner makes in the
+			// meantime must not be written over, which a real Argo CD does not allow either (it refuses a
+			// stale write). The operation is removed only if it is still the one this pass answered; if the
+			// runner replaced it meanwhile, the pass is dropped and the next one answers the new request.
+			ops := []map[string]any{{"op": "add", "path": "/status", "value": status}}
+			if asked {
+				ops = append([]map[string]any{{"op": "test", "path": "/operation", "value": op}, {"op": "remove", "path": "/operation"}}, ops...)
+			}
+			if asked { // what the cluster runs is set before the application says so
+				a.mu.Lock()
+				a.live[name] = string(content)
+				a.mu.Unlock()
+			}
+			patch, _ := json.Marshal(ops)
+			if _, err := client.Patch(ctx, name, types.JSONPatchType, patch, metav1.PatchOptions{}); err != nil {
+				continue
+			}
+			applied[name] = rev
+			if asked {
+				a.mu.Lock()
+				a.syncs[name]++
+				a.mu.Unlock()
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -284,6 +301,24 @@ func TestServicePlanDeliversEndToEnd(t *testing.T) {
 		}
 		t.Fatalf("%s: run %s: %s\ndeployments: %+v\n%s", what, run.Status, b.String(), run.Deployments, logsOf(t, e, run))
 	}
+	// finish waits for a run to end and, when it does not, says which step it is stuck on and what the
+	// steps logged (the plain wait prints only the steps' structure).
+	finish := func(id string, within time.Duration) *engine.RunDetail {
+		t.Helper()
+		var d *engine.RunDetail
+		for deadline := time.Now().Add(within); ; time.Sleep(50 * time.Millisecond) {
+			var err error
+			if d, err = eng.GetRun(id); err != nil {
+				t.Fatal(err)
+			}
+			if d.Status.Terminal() {
+				return d
+			}
+			if time.Now().After(deadline) {
+				fail("the run did not finish in "+within.String(), d)
+			}
+		}
+	}
 	file := func(env string) string {
 		return gitIn(t, dir, "--git-dir", bare, "show", "main:apps/app-"+env+"/base.yaml")
 	}
@@ -319,7 +354,7 @@ func TestServicePlanDeliversEndToEnd(t *testing.T) {
 	if code, msg := post(t, srv.URL+"/api/v1/runs/"+id+"/steps/"+url.PathEscape("ci/deliver[environment=prod]/approve")+"/approve", `{"comment":"ship it"}`); code != http.StatusOK {
 		t.Fatalf("approve: %d %s", code, msg)
 	}
-	run = e.wait(t, id, 5*time.Minute)
+	run = finish(id, 5*time.Minute)
 	if run.Status != engine.RunSucceeded {
 		fail("the first run", run)
 	}
@@ -345,7 +380,7 @@ func TestServicePlanDeliversEndToEnd(t *testing.T) {
 	// cluster runs 1.0.2) is put back in dev, and prod is never asked about.
 	devAfterFirst := file("dev")
 	id = startAppRun(t, e)
-	run = e.wait(t, id, 5*time.Minute)
+	run = finish(id, 5*time.Minute)
 	if run.Status != engine.RunFailed {
 		fail("the second run should fail", run)
 	}

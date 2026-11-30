@@ -24,7 +24,7 @@ func hasLocalAdmin(g []string) bool {
 // SSH key / held a token under the name of the built-in administrator "ann", whose own latest sign-in is the built-in one.
 // After the upgrade the planted key and token are sorted "local" and carry the built-in admin role.
 func TestReview3PlantedMCPCredentialSortedLocal(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})
 	sc := old.LiveScope()
 	if err := old.Identity().CreateLocalAccount(sc, &store.LocalAccount{Username: "ann", Role: "admin", PasswordHash: "x", CreatedAt: 1000}, nil); err != nil {
@@ -57,7 +57,7 @@ func TestReview3PlantedMCPCredentialSortedLocal(t *testing.T) {
 // sort's LIKE '%launchway:local:%' then reads the provider's latest sign-in as the built-in account's: the clash is not
 // seen, and the provider person's token is sorted local.
 func TestReview3InfixGroupHidesClash(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})
 	sc := old.LiveScope()
 	if err := old.Identity().CreateLocalAccount(sc, &store.LocalAccount{Username: "bob", Role: "admin", PasswordHash: "x", CreatedAt: 1}, nil); err != nil {

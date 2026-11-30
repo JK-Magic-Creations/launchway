@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,9 +30,46 @@ import (
 func openAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) (*Engine, error) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(buf, nil))
+	guardFirstOpen(t, addr, schema)
 	beforeOpen(t, addr, schema)
 	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Logger: log, schema: schema})
 	return e, err
+}
+
+// guardFirstOpen fails a test that opens a database as an older build (schema N) as the first open of a database that
+// testdb.New made and that already holds a newer schema. testdb.New gives a database that is migrated to the newest schema, so such a test would never run
+// the upgrade it is written to test and would pass anyway; a test that wants an older build starts from testdb.Empty.
+func guardFirstOpen(t *testing.T, addr string, schema int) {
+	t.Helper()
+	if schema == 0 || !testdb.Pristine(addr) {
+		return
+	}
+	driver, dsn := "pgx", addr
+	if !isPostgres(addr) {
+		driver, dsn = "sqlite", "file:"+addr+"?_pragma=busy_timeout(10000)"
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var have int
+	if err := db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'schema_version'`).Scan(&have); err != nil {
+		return // a new database
+	}
+	if have > schema {
+		t.Fatalf("the database already holds schema %d and is opened as an older build (schema %d): the upgrade this test is for would never run; start from testdb.Empty", have, schema)
+	}
+}
+
+// openOlder opens an engine that knows only schemas 1..schema with the options o (Database and the rest as the test needs
+// them), after the same guard as openAs. A test never sets Options.schema itself (TestNoTestSetsTheSchemaLimitItself).
+func openOlder(t *testing.T, schema int, o Options) (*Engine, error) {
+	t.Helper()
+	guardFirstOpen(t, o.Database, schema)
+	beforeOpen(t, o.Database, schema)
+	o.schema = schema
+	return Open(o)
 }
 
 func mustOpenAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) *Engine {
@@ -79,7 +117,7 @@ func TestOlderBuildRunsAgainstNewerAdditiveSchema(t *testing.T) {
 		t.Skipf("migration %d is breaking: no older build may run against it", n)
 	}
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 
 	// This build creates the database and a finished run with test
 	// results, and starts a run whose pipeline declares test reports.
@@ -276,7 +314,7 @@ func TestBuildBelowTheMinimumRefuses(t *testing.T) {
 // migration.
 func TestMinimumOfADatabaseFromBeforeSchema8(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var buf syncBuffer
 	old := mustOpenAs(t, addr, clk, 7, &buf)
 	if _, err := old.db.Exec(`DELETE FROM meta WHERE key = 'schema_min'`); err != nil {
@@ -300,7 +338,7 @@ func TestConcurrentStartupsMigrateOnce(t *testing.T) {
 	for _, from := range []int{0, 5, len(migrations) - 1} {
 		t.Run(fmt.Sprintf("from schema %d", from), func(t *testing.T) {
 			clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-			addr := testdb.New(t)
+			addr := testdb.Empty(t)
 			var buf syncBuffer
 			switch {
 			case from == len(migrations)-1:

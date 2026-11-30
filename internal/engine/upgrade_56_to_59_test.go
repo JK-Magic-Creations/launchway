@@ -19,7 +19,7 @@ func TestUpgradeFromSchema56KeepsEverythingAndAddsTagsBadgesAndAliases(t *testin
 	if schemaOutside != 56 || schemaTagRules != 58 || schemaBadges != 59 || schemaLast < 59 {
 		t.Fatalf("the schemas are outside %d, tags %d, badges %d, last %d; this test names 56, 58 and 59", schemaOutside, schemaTagRules, schemaBadges, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaOutside, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

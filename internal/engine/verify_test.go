@@ -413,7 +413,7 @@ func TestVerifyValidatedAgainstTheServer(t *testing.T) {
 
 func TestOlderBuildLeavesVerifyRunsAlone(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	cur := openVerify(t, addr, clk, prodEnv, nil)
 	id := createShop(t, cur, envVerify, 1)
 	var buf syncBuffer
