@@ -4,12 +4,15 @@ This page shows you how to run Launchway with demo data on your own machine in o
 walks through what you will see, screen by screen. It is for anyone who wants to look at Launchway
 before installing it for a team.
 
+> **Changing.** `make run` starts the single-program mode with an embedded database, which is for trying Launchway out and is being replaced. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster the only install of the server; see [Changed direction](public/roadmap.html#h-direction) on the roadmap and [Install on Kubernetes](howto/install-kubernetes.md). A Runner never needs Kubernetes.
+
 > **Verified** on 2026-11-19 against commit f717337: `make all demo` in a fresh clone, then the server
 > `make run` starts (`bin/launchway server --config examples/local.yaml`, on another port with
 > `--listen`), a demo-app run that failed, was resumed, waited for approval and succeeded, and runs of
 > demo-lib-app and demo-plain, with Podman on Linux; `scripts/docs-screenshots.sh` run twice from a
 > fresh clone. **Not verified:** `make run` on port 8080 itself, Docker instead of Podman, macOS and
-> Windows.
+> Windows. The pictures on this page were made again on 2026-11-29 by `scripts/docs-screenshots.sh`
+> from a build of the code at that date, on Linux with Podman.
 
 ## A hosted demo
 
@@ -48,11 +51,11 @@ make run
 There is no sign-in: the server listens only on 127.0.0.1, and every page says "No sign-in". Open
 the address in a browser, then try these:
 
-- **Repositories, demo-app, Start a Flight (run).** Pick `main`, keep the inputs, press *Start run*.
+- **Repositories, demo-app, Start a Flight.** Pick `main`, keep the inputs and start it.
 - **Watch it.** The steps appear as a graph and the logs stream in.
 - **Resume it.** `smoke-test` fails on its first attempt on purpose. Press *Resume from smoke-test*:
   only that step and the ones after it run again.
-- **Approve it.** The Flight then waits before `deploy-dev`. Open **Waiting for a decision**, then the Flight, and
+- **Approve it.** The Flight then waits before `deploy-dev`. Open **Clearances** (a Clearance is an approval), and
   approve it.
 - **Run the feature branch.** Start a run of `feature/new-button`: a unit test fails and the
   Security scan finds one more problem, shown as new.
@@ -91,27 +94,26 @@ A short silent recording of starting a Flight and watching it finish is in
 
 ### Home
 
-![Home for the user ana: three things need her, a failed demo-app run, and two Flights waiting for a decision, then the changes on their way, each drawn as dots a change passes](images/tour/home-light.png)
+![Home for the user ana, on the Everything I can see view: one failed Flight needs her and two Clearances wait; below are the queue and Runners, security findings, a card for finishing setup, delivery measures and the list of finished Flights](images/tour/home-light.png)
 
-What needs a person first, then every change on its way to your users, from commit to deployment.
-Open **Home** in the top bar.
+What needs a person first, then the queue, security findings, delivery measures and the Flights that finished. The buttons above choose whose things Home shows: **Mine**, **My Projects** or **Everything I can see**. Open **Home** in the sidebar.
 
 ### Repositories
 
-![The Code page listing five repositories: demo-app, docs-site, flight-api hosted by Launchway, payments-api and web-frontend, each with its default branch, its latest Flight and recent results](images/tour/code-light.png)
+![The Repositories page: five repositories connected, a Hosted by Launchway section listing flight-api, a note that five Repositories are in no Project, filters, and a card for each repository such as demo-app and payments-api](images/tour/code-light.png)
 
-Every repository the server watches or hosts, with its latest Flight. Open **Code** in the top bar.
+Every repository the server watches or hosts, with its latest Flight, in cards or a table. Open **Repositories** in the sidebar.
 
 ### Pipelines
 
-![The Pipelines page: five pipelines, one stopped on its last Flight, each with how it starts, its latest Flight and how many finished Flights passed](images/tour/pipelines-light.png)
+![The Pipelines page: five pipelines, two of them waiting, each with its branch, its latest commit, a row of dots for its recent Flights, how long the last one took and who started it](images/tour/pipelines-light.png)
 
-One line for each pipeline: how it starts, its latest Flight and its recent pass rate. Open
-**Pipelines** in the top bar.
+One line for each pipeline: its latest Flight, the dots of its recent Flights and how long the last one took. Open
+**Pipelines** in the sidebar.
 
 ### A pull request
 
-![Pull request 1 of acme-flight/flight-api, Let travelers pick a seat: opened, checks 5 of 5, review needing one more approval, and a box saying Cannot merge yet because it needs 1 more approval and 1 conversation is not resolved, above the list of passed checks](images/tour/pull-request-light.png)
+![Pull request 1 of acme-flight/flight-api, Let travelers pick a seat: open, a line from Opened to Merge with checks 8 of 8 and the review needing one more approval, the latest Flight with its steps, and a box saying Cannot merge yet because it needs 1 more approval and 1 conversation is not resolved, above the list of passed checks](images/tour/pull-request-light.png)
 
 A repository hosted by Launchway has pull requests, reviews and merge rules. The page says in one
 sentence why a change cannot merge yet, and lists the checks the pipeline ran. Open a repository
@@ -119,44 +121,44 @@ from **Code**, then **Pull requests**.
 
 ### Start a Flight {#start-a-run}
 
-![The Start a Flight dialog for demo-app: a branch picker showing main and feature/new-button, and the pipeline's inputs scan (a choice) and alpine (a list of values)](images/tour/start-run-light.png)
+![The dialog for starting a Flight on demo-app: a branch picker showing main and feature/new-button, the pipeline's inputs scan (a choice) and alpine (a list of values), and what will run](images/tour/start-run-light.png)
 
 Choose a branch or tag, read straight from the repository, and fill in the pipeline's inputs.
 Press **Start a Flight** on a repository's page.
 
 ### A run as it happens
 
-![A running web-frontend run: the graph of install, unit-tests, audit, e2e and bundle, the e2e step repeated for chromium, firefox and webkit, and the firefox log streaming below](images/tour/run-live-light.png)
+![A running web-frontend Flight: the steps listed by stage, the e2e step repeated for chromium, firefox and webkit, and the firefox log streaming below](images/tour/run-live-light.png)
 
-The graph shows each step's state, a repeated step shows one box per value, and logs stream live.
+The steps are listed by stage, a repeated step shows one entry per value, and logs stream live. The **Graph** tab draws the same steps as a graph.
 Open any Flight from **Activity**, then click a step.
 
 ### A failed Flight and Resume {#a-failed-run-and-resume}
 
-![A failed demo-app run: What went wrong, smoke-test failed with exit code 1, the last lines it wrote, and buttons to resume from the failed step or re-run from smoke-test](images/tour/run-failed-light.png)
+![A failed demo-app Flight: What went wrong, smoke-test failed with exit code 1 and the last line it wrote, buttons to resume from the failed step or re-run, and below it the pipeline drawn as a graph with the failed step in red](images/tour/run-failed-light.png)
 
 A failed Flight says which step failed, why, and the last lines it wrote. **Resume this Flight from the
 failed step** runs only that step and the ones after it, at the same commit.
 
 ### Test results of a Flight {#test-results-of-a-run}
 
-![The Tests tab of a failed web-frontend run: 22 tests, 19 passed, 2 failed, 1 skipped, marked 2 new failures and 1 flaky, with the first failure's details](images/tour/run-tests-light.png)
+![The Tests tab of a failed web-frontend Flight: 22 tests, 19 passed, 2 failed, 1 skipped and 1 flaky, a bar of the shares, what changed against main (2 newly failing), downloads in four formats, and the failures below](images/tour/run-tests-light.png)
 
 Every JUnit or `go test -json` report the steps wrote, with new failures and flaky tests marked.
 Open a Flight's **Tests** tab.
 
 ### Test history of a Repository {#test-history-of-a-project}
 
-![Tests of web-frontend: results run by run as stacked bars, the time each Flight's tests took, and lists of the tests failing most, flaky tests and the slowest tests](images/tour/project-tests-light.png)
+![Tests and coverage of web-frontend: results Flight by Flight as stacked bars of passed, failed and skipped tests, and the time each Flight's tests took](images/tour/project-tests-light.png)
 
-How a branch's results move over its recent Flights, and which tests fail most, are flaky or slow.
-Press **Tests** on a Repository.
+How a branch's results move over its recent Flights, with lists below of the tests that fail most, are flaky or are slowest.
+Open a pipeline, then **Tests and coverage**.
 
 ### Security findings
 
-![The Security tab of a demo-app run: 6 findings, 3 high, 2 medium and 1 low, from three scanners, listed with their rule, file and line](images/tour/run-security-light.png)
+![The Security tab of a demo-app Flight: the Security scan passed, the checks that ran with how many findings each made, and the findings listed with their severity, rule, file and line, each marked as already on the default branch](images/tour/run-security-light.png)
 
-Findings from any scanner that writes SARIF, by severity, compared with the branch's earlier Flights.
+The checks that ran and their findings from any scanner that writes SARIF, by severity, compared with the branch's earlier Flights.
 Open a Flight's **Security** tab.
 
 ### Artifacts {#artifacts}
@@ -168,14 +170,14 @@ Open a Flight's **artifacts** tab.
 
 ### A shared library template
 
-![A payments-api run: the steps of the platform library's release template framed as one group named release, and the Flight's header naming the library release platform@v2 and its commit](images/tour/library-run-light.png)
+![A payments-api Flight: the steps of the platform library's release template framed as one group named release, with the template name and its five steps, drawn in stages](images/tour/library-run-light.png)
 
 Steps that come from a library template are framed as one group, and the Flight records the
-library's commit. Open a payments-api run from **Runs**.
+library's commit. Open a payments-api Flight from **Flights**.
 
 ### The library
 
-![The Templates page of the Library: the platform-library at v1 with its ready-made pipelines check, release, service-cd-rollout, service-cd, service-ci-postgres and service-ci, each with how many inputs it takes](images/tour/library-light.png)
+![The Templates page of the Library: the templates that ship with Launchway, such as ansible-lint, build-only and container-image, each with a one-line description and how many inputs it takes](images/tour/library-light.png)
 
 Ready-made parts of a pipeline kept in Git, each pinned by version, with typed inputs. Open
 **Library**, then **Templates**.
@@ -189,14 +191,14 @@ bar.
 
 ### Approvals
 
-![The Approvals page with two Flights waiting: demo-app asking Deploy this build to dev? and payments-api asking Deploy this build?, each with the time left](images/tour/approvals-light.png)
+![The Clearances page with two Flights waiting: demo-app asking Deploy this build to dev? and payments-api asking Deploy this build?, each with its tests, findings, who started it and the time left, what happens if you approve or reject, a reason box and Approve and Reject buttons](images/tour/approvals-light.png)
 
-Every Flight waiting for a person, with the question and how long is left. Open **Approvals**, then
-a row, to approve or reject in the Flight.
+Every Flight waiting for a person, with the question and how long is left. Open **Clearances** (a Clearance is an approval), then
+approve or reject on the card.
 
 ### The pipeline editor
 
-![The pipeline editor for demo-app with an unsaved change: the YAML on the left and, on the right, Valid with 10 steps in 6 stages and the graph it makes](images/tour/editor-light.png)
+![The pipeline editor for demo-app with an unsaved change: a warning about a service started for nine steps, the YAML on the left and, on the right, Valid with 10 steps in 6 stages and the graph it makes](images/tour/editor-light.png)
 
 Edit `.launchway/pipeline.yaml` from a branch, see the graph as you type, then **Run this draft** or
 **Save…**. Press **Edit the pipeline** on a pipeline's page.
@@ -217,10 +219,10 @@ Open a pipeline and press **Try it without saving**, or **Pipelines**, then **Tr
 
 ### Components
 
-![The Components page searching for left-pad: 2 Repositories use it, web-frontend at 1.1.3 and demo-app at 1.3.0, with every Flight whose SBOM lists it](images/tour/components-light.png)
+![The Components page searching for left-pad: two Repositories use it, web-frontend at 1.1.3 and demo-app at 1.3.0, with every Flight whose SBOM lists it](images/tour/components-light.png)
 
 Find which Repositories and runs use a component, from the SBOMs the Flights made.
-Open **Images**, then **Components**.
+Open **Artifacts**, then **Components**.
 
 ### Policy
 
@@ -231,7 +233,7 @@ mode, so they warn but never block. Open **Settings**, then **Rules**.
 
 ### Audit log {#audit-trail}
 
-![the audit log: one row per change, such as run.start, run.draft and approval.approve, with the time, who, their address, the Repository and run, the outcome and a detail](images/tour/audit-light.png)
+![The audit log: one row per change, such as run.start, pull.create, git.push and config.put, with the time, who, their address, the outcome, the Repository or Flight it was on and a detail](images/tour/audit-light.png)
 
 Every change made through the API, who made it and whether it was allowed. Admins open
 **Settings**, then **Audit log**.
