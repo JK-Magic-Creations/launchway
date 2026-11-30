@@ -55,7 +55,7 @@ nowhere else: a server without sign-in refuses to listen on any other address.
   run starts at the same commit: that step and the ones after it run again, and the steps before
   it are reused with their outputs. Each step's *Inputs* say what it was given, and from where.
 - **Approve a deployment.** On `main`, the demo waits for approval before `deploy-dev`. Open
-  **Waiting for a decision** to find it, then say **Approve** or **Reject** (clear or refuse it) on the Flight.
+  **Clearances** to find it, then say **Approve** or **Reject** (clear or refuse it) on the Flight.
 - **Push to trigger a Flight.** Commit to `../launchway-demo` on `main` or `feature/*` and push. A Flight
   starts within a few seconds, and *Recent pushes* on the Repository explains every decision.
 - **Survive a restart.** Stop the server while a step is running and start it again. The step is

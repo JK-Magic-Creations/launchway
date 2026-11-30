@@ -396,7 +396,7 @@ the canary's steps with the current one, the observations so far, and buttons to
 rollout.
 
 The deployment holds `staging`'s lock: another run of the shop waits until this one is done.
-You could press **Promote** here; instead, decide the approval. Open **Waiting for a decision** and click the
+You could press **Promote** here; instead, decide the approval. Open **Clearances** and click the
 question (or press **Decide** on the Flight). The clearance step shows what it guards, with an
 optional comment; press **Approve** (labeled **Approve** in the plain set).
 

@@ -13,7 +13,7 @@ launchway runner   --server URL --join J      enrol a runner with a join token, 
 launchway runner   --server URL --token T     run a runner with the shared token (no identity)
 launchway run      [--file F] [--executor E]  run this directory's pipeline on this machine
 launchway validate [file] [--project P]       check a pipeline file, or every pipeline file
-launchway pipelines REPOSITORY [--ref B]          the pipeline files of a Repository's repository, and their problems
+launchway pipelines REPOSITORY [--ref B]          a Repository's pipeline files, and their problems
 launchway graph    [file]                     print a pipeline's graph as JSON
 launchway login    --server URL               store an API token for a server
 launchway runs     start|list|show|logs|cancel|lanes|resume|rerun  start, follow and re-run runs on a server
@@ -1904,13 +1904,13 @@ A Runner delivers a deploy step's `fleet:` block to the hosts of an inventory fi
 Built-in accounts, from the server's own console.
 
 ```text
-launchway users list
-launchway users setup-code
-launchway users reset NAME
+launchway users list [--config launchway.yaml]
+launchway users setup-code [--config launchway.yaml]
+launchway users reset NAME [--config launchway.yaml]
 launchway users unlock NAME [--config launchway.yaml]
 ```
 
-`list` shows the accounts and their state; `setup-code` makes a new one-time setup code before the first administrator exists; `reset` makes a one-time link that lets NAME choose a new password and second factor; `unlock` ends a lock after failed sign-ins. These run on the server (or in its pod, for example with `kubectl exec -it deploy/launchway -- launchway users ...`) and need only the bootstrap file's database address. No one has to be signed in, which is the point: this is the way back in when no e-mail or sign-in provider exists. Each use is written to the audit log as "console".
+`list` shows the accounts and their state; `setup-code` makes a new one-time setup code before the first administrator exists; `reset` makes a one-time link that lets NAME choose a new password and second factor; `unlock` ends a lock after failed sign-ins. `--config` applies to every `users` command and works the same way for each. These run on the server (or in its pod, for example with `kubectl exec -it deploy/launchway -- launchway users ...`) and need only the bootstrap file's database address. No one has to be signed in, which is the point: this is the way back in when no e-mail or sign-in provider exists. Each use is written to the audit log as "console".
 
 ## launchway projects, libraries, environments and the other kinds
 

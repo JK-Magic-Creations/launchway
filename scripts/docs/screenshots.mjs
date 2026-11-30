@@ -75,7 +75,10 @@ async function newContext(theme, scale) {
       if (!(res.headers()["content-type"] || "").includes("json")) return route.fulfill({ response: res });
       const body = (await res.text()).split(SCRUB).join("/srv/git").split("http://" + HOSTED).join("https://launchway.example").split(hostname()).join("demo-host");
       return await route.fulfill({ response: res, body });
-      } catch { /* the page was closed while the answer was on its way */ }
+      } catch (e) {
+        // Only a page or context closed while the answer was on its way is expected here.
+        if (!String(e?.message ?? e).includes("closed")) throw e;
+      }
     });
   }
   return ctx;

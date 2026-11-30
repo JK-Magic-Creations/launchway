@@ -117,7 +117,7 @@ One line for each pipeline: its latest Flight, the dots of its recent Flights an
 
 A repository hosted by Launchway has pull requests, reviews and merge rules. The page says in one
 sentence why a change cannot merge yet, and lists the checks the pipeline ran. Open a repository
-from **Code**, then **Pull requests**.
+from **Repositories**, then **Pull requests**.
 
 ### Start a Flight {#start-a-run}
 
