@@ -24,6 +24,10 @@ These are read by the `launchway` binary itself: the server, a runner, or the co
 | `LAUNCHWAY_METRICS_ENABLED` | `launchway server` | `false` turns the metrics endpoint off when `observability.metrics.enabled` is not set. |
 | `LAUNCHWAY_METRICS_NAME_LABELS` | `launchway server` | `true` records Repository names as a label of one extra metric, as `observability.metrics.name_labels` does. |
 | `LAUNCHWAY_METRICS_TOKEN` | `launchway server`, `launchway runner` | The bearer token a scraper must send to `/metrics`. A server reads another variable instead if `observability.metrics.token_env` names one. |
+| `LAUNCHWAY_PROFILING_ENABLED` | `launchway server`, `launchway runner` | `false` switches off the profile routes of the metrics listener (they answer 404). A server's `observability.profiling.enabled` wins. See [Profiling](../howto/profiling.md). |
+| `LAUNCHWAY_PROFILING_MAX_SECONDS` | `launchway server`, `launchway runner` | The longest CPU profile or trace a request may ask for, 1 to 300 (default 60). |
+| `LAUNCHWAY_PROFILING_MUTEX_FRACTION` | `launchway server`, `launchway runner` | Sample 1 in this many contended mutex events (default 0, off). |
+| `LAUNCHWAY_PROFILING_BLOCK_RATE` | `launchway server`, `launchway runner` | Sample one blocking event per this many nanoseconds blocked (default 0, off). |
 | `LAUNCHWAY_TRACING_ENDPOINT` | `launchway runner` | The collector's OTLP/HTTP traces address; a runner sends spans for its steps when set. |
 | `LAUNCHWAY_TRACING_HEADERS` | `launchway runner`, `launchway server` | Extra request headers for the collector, `Name=value,Name2=value2`. A server reads it when `observability.tracing.headers_env` names it. |
 | `LAUNCHWAY_TRACING_SAMPLE_RATIO` | `launchway runner` | The share of traces a runner keeps, from 0 to 1 (default 1). |

@@ -572,6 +572,7 @@ Calls are recorded with sign-in off too, as the configured `user`.
 | `runner.lease_refused` | a runner asked for a lease it does not hold: the logs, results, artifacts or heartbeat of a step taken by another runner |
 | `runner.auth` | a runner's request refused: an unknown, revoked or expired token or identity; the target and detail say which and why |
 | `runner.identity_refused` | a runner with the shared or a pool token said it is an enrolled runner; only that runner, with its own identity, may say so. The request is refused with 403 and the detail names the claimed runner and the path |
+| `profile.take` | a CPU profile, heap profile or other Go profile was taken from the server on the metrics listener, with the metrics token (`GET /debug/pprof/...` there, never on the API's address). The target is the profile, the user is the metrics token, the source the client's address, the detail the duration. See [Profiling](../howto/profiling.md) |
 | `auth.sign_in` | `GET /auth/callback`: a sign-in that succeeded (with the groups the provider gave) or failed (with why) |
 | `auth.sign_out` | `POST /auth/logout`, for a session that existed |
 | `auth.setup_now` | `POST /api/v1/auth/setup-now`: sign-in was asked for on an installation that ran with none; the servers' next start uses built-in accounts |

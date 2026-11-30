@@ -165,6 +165,10 @@ servers of the version before an upgrade can still read it; a key written here w
 | `observability.metrics.listen` | address | `127.0.0.1:9102` | Where the metrics listener binds. The chart binds the pod's address and lets only the pods its network policy names reach it |
 | `observability.metrics.token_env` | text | `LAUNCHWAY_METRICS_TOKEN` | The environment variable that holds a bearer token the scraper must send. Empty token: none required. The token is never kept in this file |
 | `observability.metrics.name_labels` | boolean | `false` | Record Repository names as a label of one extra metric, `launchway_flight_runs_finished_total`, limited to 300 series. Off by default so no name leaves the Insights pages |
+| `observability.profiling.enabled` | boolean | `true` | Serve Go profiles on the metrics listener, behind its token. They are refused while no token is set. `false`: the routes answer 404. See [Profiling](../howto/profiling.md) |
+| `observability.profiling.max_seconds` | number | `60` | The longest CPU profile or trace a request may ask for, 1 to 300. A longer request is refused |
+| `observability.profiling.mutex_fraction` | number | `0` | Sample 1 in this many contended mutex events. 0 is off; it costs run time while on |
+| `observability.profiling.block_rate` | number | `0` | Sample one blocking event per this many nanoseconds blocked. 0 is off; it costs run time while on |
 | `observability.tracing.enabled` | boolean | `false` | Send traces over OTLP/HTTP (JSON encoding) to a collector. Off by default |
 | `observability.tracing.endpoint` | address | none | The collector's traces address, such as `https://collector.example.com:4318/v1/traces`. The request goes through `egress.allow` like every outbound request. Required when tracing is on |
 | `observability.tracing.headers_env` | text | none | The environment variable that holds extra request headers as `Name=value,Name2=value2` (an API key). The values are never kept in this file |

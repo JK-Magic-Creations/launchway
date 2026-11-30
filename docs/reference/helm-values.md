@@ -655,6 +655,10 @@ Metrics are served on a port of their own on every pod, never through the Ingres
 | `metrics.port` | integer | `9102` | The metrics port of every pod |
 | `metrics.nameLabels` | boolean | `false` | Record Flight names as a label of one extra metric (limited to 300 series) |
 | `metrics.scrapeAnnotations` | boolean | `false` | Annotate the pods with `prometheus.io/scrape`, `/port` and `/path` |
+| `metrics.profiling.enabled` | boolean | `true` | Serve Go profiles on the metrics port, behind the metrics token (refused while none is set). `false`: the routes answer 404. See [Profiling](../howto/profiling.md) |
+| `metrics.profiling.maxSeconds` | integer | `60` | The longest CPU profile or trace a request may ask for, 1 to 300 |
+| `metrics.profiling.mutexFraction` | integer | `0` | Sample 1 in this many contended mutex events; 0 is off and costs nothing |
+| `metrics.profiling.blockRate` | integer | `0` | Sample one blocking event per this many nanoseconds blocked; 0 is off and costs nothing |
 | `metrics.token.existingSecret` | text | none | A Secret with a bearer token the scraper must send. Empty: none |
 | `metrics.token.existingSecretKey` | text | `token` | The key of that Secret |
 | `metrics.serviceMonitor.enabled` | boolean | `false` | Create a ServiceMonitor for the servers. Needs the `monitoring.coreos.com/v1` API; rendering fails without it |

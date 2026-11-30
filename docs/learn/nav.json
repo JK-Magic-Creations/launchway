@@ -188,6 +188,7 @@
         "howto/self-deploy",
         "howto/monitoring",
         "howto/metrics-and-traces",
+        "howto/profiling",
         "howto/troubleshooting"
       ]
     },

@@ -315,6 +315,7 @@ export default defineConfig({
           { text: 'Self-deploy', link: '/howto/self-deploy' },
           { text: 'Monitor Launchway', link: '/howto/monitoring' },
           { text: 'Metrics and traces', link: '/howto/metrics-and-traces' },
+          { text: 'Profiling a server or a Runner', link: '/howto/profiling' },
           { text: 'Troubleshooting', link: '/howto/troubleshooting' },
         ],
       },

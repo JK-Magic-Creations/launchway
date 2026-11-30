@@ -173,8 +173,11 @@ such as for image steps when no runner can build images. A deploy step fails wit
 `no deploy runner serving target <target> took the step within <wait>` (the wait is
 `queues.deploy_pickup_wait`, 15 minutes by default).
 
+The same listener serves profiles on request: see [Profiling a server or a Runner](profiling.md).
+
 ## What next
 
+- [Profiling a server or a Runner](profiling.md)
 - [Troubleshooting](troubleshooting.md)
 - [Back up, restore and upgrade](backup-restore-upgrade.md)
 - [Install on Kubernetes](install-kubernetes.md), which wires these endpoints into probes

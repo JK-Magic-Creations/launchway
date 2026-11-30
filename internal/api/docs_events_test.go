@@ -15,7 +15,7 @@ import (
 // auditEventsDoc is the reference page that lists the audit trail's actions.
 const auditEventsDoc = "../../docs/reference/events.md"
 
-// auditActionsInCode returns every action the package writes to the audit
+// auditActionsInCode returns every action the package (and cmd/launchway) writes to the audit
 // trail: the audit field of each route, string literals given as the
 // Action of an engine.AuditEntry, and string literals passed as the action
 // argument of hookDenied.
@@ -31,6 +31,12 @@ func auditActionsInCode(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The server's own start-up code writes one action too (profile.take, from the metrics listener).
+	more, err := filepath.Glob("../../cmd/launchway/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths = append(paths, more...)
 	fset := token.NewFileSet()
 	str := func(e ast.Expr) (string, bool) {
 		lit, ok := e.(*ast.BasicLit)
