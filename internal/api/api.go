@@ -971,6 +971,17 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 
 // ui serves the single-page app, sending index.html for client-side routes.
 func (s *Server) ui() http.Handler {
+	page := s.page()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/debug/") {
+			http.NotFound(w, r) // profiles live on the metrics listener only; never the page for an unknown path
+			return
+		}
+		page.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) page() http.Handler {
 	if s.UI == nil {
 		return http.HandlerFunc(noUI)
 	}
