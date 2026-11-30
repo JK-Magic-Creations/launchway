@@ -15,11 +15,12 @@
 // Every shot is taken at 1440x900, device scale 2, in light mode
 // (NAME-light.png), and in dark mode (NAME-dark.png) with LAUNCHWAY_DOCS_DARK=1;
 // the UI follows prefers-color-scheme. The "No sign-in" notice (the demo
-// server has no sign-in, being on a loopback address) and the Wingman panel
+// server has no sign-in, being on a loopback address) and the assistant panel
 // are hidden so the pictures show the pages themselves.
 import { createRequire } from "node:module";
 import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { hostname } from "node:os";
 
 const env = (k) => {
   const v = process.env[k];
@@ -67,12 +68,14 @@ async function newContext(theme, scale) {
   });
   if (SCRUB) {
     await ctx.route(/\/api\//, async (route) => {
+      try {
       const req = route.request();
       if ((req.headers().accept || "").includes("text/event-stream") || /\/(events|stream)\b/.test(req.url())) return route.continue();
       const res = await route.fetch();
       if (!(res.headers()["content-type"] || "").includes("json")) return route.fulfill({ response: res });
-      const body = (await res.text()).split(SCRUB).join("/srv/git").split("http://" + HOSTED).join("https://launchway.example");
-      return route.fulfill({ response: res, body });
+      const body = (await res.text()).split(SCRUB).join("/srv/git").split("http://" + HOSTED).join("https://launchway.example").split(hostname()).join("demo-host");
+      return await route.fulfill({ response: res, body });
+      } catch { /* the page was closed while the answer was on its way */ }
     });
   }
   return ctx;
@@ -110,7 +113,12 @@ async function shot(name, path, prep, { themesFor = themes, full = false } = {})
 const text = (page, t) => page.getByText(t, { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 15000 });
 
 // Home: what needs a person, and the changes on their way.
-await shot("home", "/", (p) => text(p, "Needs you"));
+await shot("home", "/", async (p) => {
+  // Home opens on My Projects; the demo's Flights belong to no Project, so show everything.
+  await p.getByRole("button", { name: "Everything I can see", exact: true }).click();
+  await text(p, "Needs you");
+  await p.waitForTimeout(1500);
+});
 
 // Repositories and pipelines.
 await shot("code", "/projects", (p) => text(p, "flight-api"));
@@ -131,13 +139,13 @@ async function liveRun(page) {
 }
 await shot("run-live", "/", liveRun);
 
-// The README's picture: a finished run of web-frontend, steps side by side
-// in a stage, one step's log open.
+// The README's picture: a finished Flight of web-frontend, the steps listed by
+// stage (those that run together under one stage), one step's log open.
 await shot("readme-hero", `/runs/${runs.WEB_FIXED}?step=unit-tests`, async (p) => {
   await text(p, "Component and unit tests");
   await text(p, "passed");
   await p.waitForTimeout(1500);
-  await scrollTo(p, p.getByRole("tab", { name: /Steps and logs/ }), 95);
+  await scrollTo(p, p.getByRole("tab", { name: /Steps and logs/ }), 5);
 }, { themesFor: ["light"] });
 
 // A failed run: the reason, and what to do.
@@ -149,14 +157,22 @@ await shot("run-failed", `/runs/${runs.APP_FAILED}?step=smoke-test`, async (p) =
 // A pull request: its checks, the rule that stops the merge, a review thread.
 await shot("pull-request", "/repositories/acme-flight/flight-api/pulls/1", async (p) => {
   await text(p, "needs 1 more approval");
-  await text(p, "Latest run");
+  await text(p, "Latest Flight");
   await text(p, "Should a held seat expire");
 });
 
 // The tabs of a run.
-await shot("run-tests", `/runs/${runs.WEB_FAILED}?tab=tests`, (p) => text(p, "offers the next five working days"));
-await shot("run-security", `/runs/${runs.APP_DONE}?tab=security`, (p) => text(p, "CVE-2019-11324"));
-await shot("run-artifacts", `/runs/${runs.APP_DONE}?tab=artifacts`, (p) => text(p, "binary"));
+// A Flight's page opens on its summary; the other views are tabs.
+const openTab = async (p, name, ready) => {
+  const tab = p.getByRole("tab", { name: new RegExp("^" + name) });
+  await tab.click();
+  await text(p, ready);
+  await p.waitForTimeout(800);
+  await scrollTo(p, tab, 5);
+};
+await shot("run-tests", `/runs/${runs.WEB_FAILED}`, async (p) => { await openTab(p, "Tests", "offers the next five working days"); });
+await shot("run-security", `/runs/${runs.APP_DONE}`, async (p) => { await openTab(p, "Security", "CVE-2019-11324"); });
+await shot("run-artifacts", `/runs/${runs.APP_DONE}`, async (p) => { await openTab(p, "Artifacts", "binary"); });
 
 // A run of a shared library's template: its steps framed as one group.
 await shot("library-run", `/runs/${runs.PAY_DONE}?step=release%2Fbuild`, (p) => text(p, "Built sha256"));
@@ -170,7 +186,7 @@ await shot("approvals", "/activity/approvals", (p) => text(p, "payments-api"));
 
 // Starting a run: the branch and the pipeline's inputs.
 await shot("start-run", "/projects/demo-app", async (p) => {
-  await p.getByRole("button", { name: "Start a run" }).first().click();
+  await p.getByRole("button", { name: "Start a Flight" }).first().click();
   await text(p, "Start a run of demo-app");
   await p.waitForTimeout(1500);
 });
@@ -186,6 +202,8 @@ await shot("editor", "/projects/demo-app/pipeline/edit?ref=main", async (p) => {
   await text(p, "No problems");
   await p.locator(".graph, svg").first().waitFor();
   await p.waitForTimeout(1000);
+  await p.evaluate(() => document.querySelectorAll("*").forEach((e) => { if (e.scrollTop) e.scrollTop = 0; }));
+  await p.waitForTimeout(300);
 });
 await shot("editor-problems", "/projects/demo-app/pipeline/edit?ref=main", async (p) => {
   const area = p.locator("textarea").first();
@@ -209,7 +227,10 @@ await shot("playground", "/playground", async (p) => {
 await shot("project-tests", "/projects/web-frontend/tests", (p) => text(p, "disappears after five seconds"));
 await shot("components", "/images/components?name=left-pad", (p) => text(p, "1.1.3"));
 await shot("policy", "/settings/rules", (p) => text(p, "pinned-libraries"));
-await shot("audit", "/settings/audit", (p) => text(p, "run.resume"));
+await shot("audit", "/settings/audit", async (p) => {
+  await text(p, "run.resume");
+  await scrollTo(p, p.locator("table").first(), 90);
+});
 
 // Frames for the animated tour: start a run in the UI and watch it.
 if (process.env.LAUNCHWAY_DOCS_FRAMES !== "0") {
@@ -221,9 +242,9 @@ if (process.env.LAUNCHWAY_DOCS_FRAMES !== "0") {
   const frame = async () => p.screenshot({ path: join(dir, String(n++).padStart(3, "0") + ".png") });
   try {
     await p.goto(URL_ + "/projects/web-frontend");
-    await text(p, "Start a run");
+    await text(p, "Start a Flight");
     await frame(); await frame();
-    await p.getByRole("button", { name: "Start a run" }).first().click();
+    await p.getByRole("button", { name: "Start a Flight" }).first().click();
     await text(p, "Start a run of web-frontend");
     await p.waitForTimeout(800);
     await frame(); await frame(); await frame();
