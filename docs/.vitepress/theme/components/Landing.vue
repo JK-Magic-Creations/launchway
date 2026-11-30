@@ -26,7 +26,7 @@ const active = ref(-1)
 
 type Tile = { title: string; text: string; link: string; status: 'available' | 'in progress' | 'planned' }
 const tiles: Tile[] = [
-  { title: 'Durable runs', text: 'Every change is an event in the database. Runs survive crashes and resume from the step that failed.', link: '/start/architecture#the-event-sourced-engine', status: 'available' },
+  { title: 'Durable Flights', text: 'Every change is an event in the database. A Flight (a run) survives crashes and resumes from the step that failed.', link: '/start/architecture#the-event-sourced-engine', status: 'available' },
   { title: 'High availability', text: 'Several servers share one PostgreSQL database with no leader. Losing a server loses no work.', link: '/guide/high-availability', status: 'available' },
   { title: 'Outbound-only runners', text: 'Runners connect out to the server. Steps run in Kubernetes pods or containers, with services beside them.', link: '/howto/connect-runner', status: 'available' },
   { title: 'Secrets stay with runners', text: 'Pipelines hold references. Runners read values from Vault, OpenBao, files or the environment and mask them.', link: '/guide/secrets', status: 'available' },
@@ -34,26 +34,26 @@ const tiles: Tile[] = [
   { title: 'Signed images', text: 'Rootless BuildKit builds, vulnerability scans with a policy, provenance and cosign-compatible signatures.', link: '/guide/images', status: 'available' },
   { title: 'GitOps deployments', text: 'Write-back to Git, Argo CD sync and health, canary promote, abort and retry, rollback by revert.', link: '/guide/deployments', status: 'available' },
   { title: 'Policy gates', text: 'Typed rules at run start, before deploys and before image pushes, enforced or reported, with waivers.', link: '/guide/policies', status: 'available' },
-  { title: 'Sign-in and audit', text: 'OpenID Connect, roles per project and environment, expiring API tokens, an append-only audit trail.', link: '/guide/access', status: 'available' },
+  { title: 'Sign-in and audit', text: 'OpenID Connect, roles per Repository and Environment, expiring API tokens, an append-only audit trail.', link: '/guide/access', status: 'available' },
   { title: 'Shared libraries', text: 'Templates and scripts in a Git repository, pinned by tag, with typed parameters and no expression language.', link: '/guide/libraries', status: 'available' },
   { title: 'Verification with metrics', text: 'A step that checks metrics and logs after a deploy, with optional AI help to explain results.', link: '/guide/verification', status: 'available' },
-  { title: 'Runner identities and pools', text: 'Runners enrol with join tokens and their own keys, serve only the projects of their pool, and limit what they accept.', link: '/guide/runner-identity', status: 'available' },
-  { title: 'Built-in artifact storage', text: 'Artifacts and hosted reports are kept in the database: several servers, nothing else to run.', link: '/artifacts', status: 'available' },
+  { title: 'Runner identities and pools', text: 'Runners enrol with join tokens and their own keys, serve only the Repositories of their pool, and limit what they accept.', link: '/guide/runner-identity', status: 'available' },
+  { title: 'Built-in artifact storage', text: 'Artifacts and hosted reports are kept in the database today, so several servers need nothing else to run. They are moving to object storage.', link: '/artifacts', status: 'available' },
   { title: 'An endpoint for AI agents', text: 'MCP tools to write and check pipelines, start and watch runs and diagnose failures, with a token\'s rights.', link: '/guide/agents', status: 'available' },
-  { title: 'Guided interface and wizards', text: 'Six sections, a Home page that says what to do next, and wizards that ask plain questions and explain each option.', link: '/howto/setup-first-run', status: 'available' },
+  { title: 'Guided interface and wizards', text: 'A Home page that says what to do next, and wizards that ask plain questions and explain each option.', link: '/howto/setup-first-run', status: 'available' },
   { title: 'Configuration in the database', text: 'Projects, runner pools, environments and policies are objects with history and audit, never a file to hand-edit.', link: '/guide/configuration', status: 'available' },
   { title: 'Flow control and caches', text: 'Conditions, retries, lanes, re-runs from any step, and build caches that keep dependencies between runs.', link: '/reference/pipeline#when', status: 'available' },
-  { title: 'Built-in Git hosting', text: 'Host repositories in Launchway and review changes there: the first milestone, being built now.', link: '/roadmap', status: 'in progress' },
-  { title: 'Hosted service', text: 'Launchway as a service, with organisations, a free tier and a public demo: planned.', link: '/roadmap', status: 'planned' },
+  { title: 'Built-in Git hosting', text: 'Host repositories in Launchway, over HTTPS and SSH, with pull requests, reviews and merge rules; or connect repositories on another Git host.', link: '/guide/pull-requests', status: 'available' },
+  { title: 'Hosted service', text: 'Launchway as a service made of cells, each customer with an Organization of their own; self-hosting stays the same product: planned.', link: '/roadmap', status: 'planned' },
 ]
 
 const shots = [
-  { src: '/images/landing/run.png', alt: 'A run in the Launchway web UI: install, then unit-tests and audit side by side, then e2e and bundle, drawn as a graph, with the log of the selected step below.', caption: 'A run: the graph of steps and the log of the selected one.' },
-  { src: '/images/landing/home.png', alt: 'Home: three things that need a person, a failed run and two runs waiting for a decision, then the changes on their way to users.', caption: 'Home: what needs you, and every change on its way.' },
+  { src: '/images/landing/run.png', alt: 'A Flight in the Launchway web UI: install, then unit-tests and audit side by side, then e2e and bundle, drawn as a graph, with the log of the selected step below.', caption: 'A Flight: the graph of steps and the log of the selected one.' },
+  { src: '/images/landing/home.png', alt: 'Home: what needs a person, then the changes on their way to users.', caption: 'Home: what needs you, and every change on its way.' },
   { src: '/images/landing/pull-request.png', alt: 'A pull request: checks that passed, and a box saying it cannot merge yet because it needs one more approval and a conversation is not resolved.', caption: 'A pull request, with its checks and the rule that holds the merge.' },
-  { src: '/images/landing/tests.png', alt: 'The Tests tab of a run: totals, a pass rate, failed tests first, and a flaky test marked.', caption: 'Test results, with failures first and flaky tests marked.' },
-  { src: '/images/landing/security.png', alt: 'The Security tab of a run: findings by severity from several scanners, marked new or still there.', caption: 'Security findings from any SARIF scanner, new and fixed across runs.' },
-  { src: '/images/landing/approvals.png', alt: 'The Approvals page listing runs waiting for a decision, with the question each one asks.', caption: 'Approvals waiting for a person.' },
+  { src: '/images/landing/tests.png', alt: 'The Tests tab of a Flight: totals, a pass rate, what changed against main, downloads and the failed tests, with a flaky test counted.', caption: 'Test results, with failures first and flaky tests marked.' },
+  { src: '/images/landing/security.png', alt: 'The Security tab of a Flight: the checks that ran, and the findings with their severity, rule and file, marked new or already on the default branch.', caption: 'Security findings from any SARIF scanner, new or already on the default branch.' },
+  { src: '/images/landing/approvals.png', alt: 'The Clearances page listing Flights waiting for a decision, with the question each one asks.', caption: 'Clearances (approvals) waiting for a person.' },
 ]
 </script>
 
@@ -64,8 +64,8 @@ const shots = [
         <p class="lw-eyebrow">Open source · AGPL-3.0 · early software</p>
         <h1 id="lw-hero-title">Build, test and deliver software on infrastructure you control.</h1>
         <p class="lw-lead">
-          Launchway is a build and delivery platform for teams. It runs your pipelines on your own
-          servers or Kubernetes, keeps a durable record of every run, and takes changes to production
+          Launchway is a build and delivery platform for teams. It runs your pipelines on infrastructure you
+          control, with the server installed on Kubernetes and Runners on any machine, keeps a durable record of every Flight, and takes changes to production
           through tests, scans, approvals and policy checks.
         </p>
         <div class="lw-actions">
@@ -122,9 +122,12 @@ const shots = [
 
     <section class="lw-section" aria-labelledby="lw-next">
       <h2 id="lw-next">Where it is going</h2>
-      <p>First, one place to host your code and run your pipelines. Then deeper pipeline power, delivery and
-        GitOps depth, a built-in registry, a software graph with automated patching, optional AI helpers, and a
-        hosted service with a public demo. Each item says whether it is available, in progress or planned.</p>
+      <p>Planned: PostgreSQL as the only supported database (the embedded database mode is being replaced),
+        installation by a Helm chart on a Kubernetes cluster as the only install of the server (a Runner never
+        needs Kubernetes), artifacts and reports in object storage, everything sensitive encrypted at rest,
+        and a hosted service made of cells, with self-hosting the same product. After that come deeper pipeline
+        power, delivery and GitOps depth, a software graph with automated patching and optional AI helpers.
+        Each item says whether it is available, in progress or planned.</p>
       <p><a :href="withBase('/roadmap.html')" target="_self">See the roadmap</a> or read it
         <a :href="page('/roadmap-list')">as a list</a>.</p>
     </section>
@@ -149,7 +152,7 @@ const shots = [
       <h2 id="lw-who">Start where you are</h2>
       <div class="lw-tiles lw-tiles-4">
         <a class="lw-tile" :href="page('/paths/developer')"><h3>Developer</h3><p>Write a pipeline, run it on your laptop, read its tests and findings.</p></a>
-        <a class="lw-tile" :href="page('/paths/operator')"><h3>Operator</h3><p>Install on one server or Kubernetes, connect runners, sign-in, backups.</p></a>
+        <a class="lw-tile" :href="page('/paths/operator')"><h3>Operator</h3><p>Install on Kubernetes, connect Runners, sign-in, backups.</p></a>
         <a class="lw-tile" :href="page('/paths/security-reviewer')"><h3>Security reviewer</h3><p>The trust model, its current limits, hardening, controls and evidence.</p></a>
         <a class="lw-tile" :href="page('/paths/decision-maker')"><h3>Decision maker</h3><p>What Launchway is for, what exists today, what is planned.</p></a>
       </div>

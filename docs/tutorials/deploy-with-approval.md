@@ -395,8 +395,6 @@ Click the `deploy` step to see the **deployment panel**: what Argo CD and the ro
 the canary's steps with the current one, the observations so far, and buttons to control the
 rollout.
 
-![The deployment panel of the deploy step while the Flight waits for approval: staging on target kind, application shop, version 1.1.0, commit 24966d99 to gitops on main, holding staging's lock; observed now, the rollout is paused at step 2 of 3; Argo CD synced, health Suspended; the rollout's steps weight 50%, pause (current) and weight 100%; Promote, Promote full and emergency rollback buttons; and the observations step by step from waiting for Argo CD to the pause](../images/tutorials/deploy-panel-paused.png)
-
 The deployment holds `staging`'s lock: another run of the shop waits until this one is done.
 You could press **Promote** here; instead, decide the approval. Open **Waiting for a decision** and click the
 question (or press **Decide** on the Flight). The clearance step shows what it guards, with an
@@ -413,8 +411,6 @@ for the rollout at canary step 2, paused  pod template c67899b5b
 ```
 
 Now open **environments**:
-
-![The environments page: service shop in environment staging, observed by deploy-kind, runs version 1.1.0 since a few seconds ago, deployed by run 1, Argo CD sync Synced and health Healthy](../images/tutorials/deploy-environments-deployed.png)
 
 ## 9 Release a broken version and watch the roll back {#9-release-a-broken-version-and-watch-the-rollback}
 
@@ -446,8 +442,6 @@ The abort took the canary's traffic away within seconds; the revert is what last
 named the broken version until then. The Flight fails (its smoke test did), and its deployment says
 **Rolled back**:
 
-![The run of version 1.2.0-broken: it failed at canary-smoke with HTTP 404; staging shows shop 1.1.0 to 1.2.0-broken, rolled back; the roll back step's panel says the roll back step reverted the commit and the environment was healthy again afterwards, with the version 1.2.0-broken that ran 1.1.0 before, the commit and the commit that reverted it, and the observations from the pause to healthy](../images/tutorials/deploy-rollback.png)
-
 The GitOps repository has the whole story, as ordinary commits:
 
 ```sh
@@ -463,8 +457,6 @@ dd45276 You  The shop, version 1.0.0
 ```
 
 **Environments** still shows `1.1.0`, deployed by run 1, with run 2 rolled back in its history:
-
-![The environments page after the roll back: shop in staging runs 1.1.0 from run 1; run 2, 1.2.0-broken, rolled back; Synced and Healthy; the history lists run 2 rolled back and run 1 deployed](../images/tutorials/deploy-environments-rolled-back.png)
 
 ## 10 Clean up
 

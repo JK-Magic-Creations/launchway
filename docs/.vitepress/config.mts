@@ -45,8 +45,8 @@ const markPending = (items: Item[]): Item[] =>
 
 export default defineConfig({
   title: 'Launchway',
-  description: 'Launchway: build and delivery for teams, run on your own servers or Kubernetes.',
-  lang: 'en-GB',
+  description: 'Launchway: build and delivery for teams, on infrastructure you control. The server installs on Kubernetes; Runners run anywhere.',
+  lang: 'en-US',
   base: site.base,
   cleanUrls: false,
   lastUpdated: false,
@@ -278,7 +278,7 @@ export default defineConfig({
           { text: 'Release notes: candidate 6', link: '/guide/release-notes-candidate-6' },
           { text: 'Configuration and levels', link: '/guide/configuration' },
           { text: 'Projects and Repositories', link: '/guide/projects-and-repositories' },
-          { text: 'Squadrons as application services', link: '/guide/projects' },
+          { text: 'Projects as application services', link: '/guide/projects' },
           { text: 'Changes', link: '/guide/changes' },
           { text: 'Incidents', link: '/guide/incidents' },
           { text: 'The words Launchway uses', link: '/guide/words' },

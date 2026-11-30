@@ -8,7 +8,7 @@ design is still to be built. Issues, ideas and pull requests are all welcome.
 You need Go 1.27 or newer, Node 24 or newer, Git, and Podman or Docker.
 
 ```sh
-make run        # builds everything and starts a server at http://127.0.0.1:8080 with a demo project
+make run        # builds everything and starts a server at http://127.0.0.1:8080 with demo repositories
 make test       # Go tests with the race detector, and a UI type check
 ```
 

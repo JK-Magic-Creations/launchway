@@ -4,8 +4,8 @@ Short answers, with links to the details.
 
 ## Is there a hosted version or a public demo
 
-No. You run Launchway yourself. The [quick start](start/quick-start.md) runs a demo on your
-machine in a few minutes, and the [tour](demo.md) shows screenshots of a real instance.
+No. You run Launchway yourself. A hosted service made of cells is planned, with self-hosting remaining the same product. The [quick start](start/quick-start.md) runs a demo on your
+machine in a few minutes, and the [tour](demo.md) shows screenshots of a demo server with made-up data.
 
 ## What does it need to run
 
@@ -45,7 +45,7 @@ Gitea, Forgejo and GitLab. See [Triggers](guide/triggers.md).
 
 ## Can it deploy without Argo CD
 
-Not yet. Deploy steps work through Argo CD and, for canary, Argo Rollouts. Other deploy targets
+Not yet for a Launch the server schedules: deploy steps work through Argo CD and, for canary, Argo Rollouts. Delivering to a list of hosts over SSH already works from a Runner on the command line (`launchway fleet`); the server does not schedule it yet. Other deploy targets
 are on the [roadmap](roadmap-list.md). A plain step can still run any deployment script you write.
 
 ## Is there an expression language in pipelines

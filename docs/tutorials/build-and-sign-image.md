@@ -352,11 +352,7 @@ a Flight by itself.
 
 ## 9 Read the Images tab
 
-Open the Flight's **Images** tab:
-
-![The Images tab of a Flight: the image step succeeded, pushed and signed; its digest, image name and two tags; signed with the runner's key; provenance and SBOM with download links; one platform, linux/amd64; vulnerabilities passed the critical gate with one medium finding; built by the laptop builder from alpine 3.22](../images/tutorials/build-image-images-tab.png)
-
-It shows the digest and pushed names, which key signed it, links to the provenance and the SBOM,
+Open the Flight's **Images** tab. It shows the digest and pushed names, which key signed it, links to the provenance and the SBOM,
 each platform, the scan's counts against its gate, and where the build came from (builder, cache,
 base images). The **Security** tab lists the vulnerability itself, and the **Images** page in the
 sidebar finds every Flight that built a digest or pushed to a repository.

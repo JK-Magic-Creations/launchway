@@ -112,6 +112,13 @@ flowchart TB
 - **Policies judge what steps report.** A step that writes a fake test report satisfies a test
   rule as far as the report goes. Keep scanning and testing steps in shared templates that
   `required_templates` asks for.
+- **Encryption at rest is partial today, and is being extended.** The server's own secrets are
+  sealed under a root key held outside the database; artifacts, logs, caches and Git packs are not yet
+  encrypted by Launchway, so encrypt the volumes or buckets that hold them. The direction is that
+  everything sensitive is encrypted at rest. See [Encryption at rest](../guide/encryption-at-rest.md).
+- **The embedded database and the one-program install are being replaced.** PostgreSQL is becoming the
+  only supported database and a Helm chart on Kubernetes the only install of the server; artifacts and
+  reports are moving to object storage. See [Changed direction](../public/roadmap.html#h-direction).
 - **People with direct access** to the cluster, the GitOps repository or the artifacts can change
   what runs without Launchway.
 - **Any signed-in viewer** can list the runners.
