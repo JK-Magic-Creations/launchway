@@ -365,3 +365,21 @@ func TestPolicyCarriesTheIncompleteSettingOnlyWhenSet(t *testing.T) {
 		t.Errorf("an explicit fail is lost: %+v", p)
 	}
 }
+
+// Some tools' reports offer no positive signal that the tool finished: no success flag, no count of what was
+// examined. For these (ruff, hadolint, gosec, kube-linter, osv-scanner's SARIF) an empty but valid report with exit
+// status 0 is all there is, and it counts as a scan that ran. This pins that on purpose: the real tools are not run
+// here (the tests use the shape of their recorded output), and a report of these tools that says nothing went wrong
+// is the most that can be asked of them. Where a report does carry the flag (trivy, gitleaks, govulncheck) it is
+// required, above.
+func TestToolsWithoutASuccessFlagPassOnAnEmptyValidReport(t *testing.T) {
+	empty := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"t"}},"results":[]}]}`
+	code, out, _ := runScript(t, "sast-python", map[string]string{"ruff": "while [ $# -gt 0 ]; do [ \"$1\" = --output-file ] && f=$2; shift; done\nprintf '%s\\n' '" + empty + "' > \"$f\"\nexit 0\n"})
+	if code != 0 {
+		t.Errorf("an empty valid report of ruff ended %d:\n%s", code, out)
+	}
+	code, out, _ = runScript(t, "vuln-deps", map[string]string{"osv-scanner": osvTool("Scanned 3 packages", empty, 0)})
+	if code != 0 {
+		t.Errorf("an empty valid report of osv-scanner ended %d:\n%s", code, out)
+	}
+}
