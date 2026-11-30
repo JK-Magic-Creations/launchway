@@ -133,9 +133,10 @@ jobs:
           LAUNCHWAY_TEST_POSTGRES: postgres://launchway:launchway@127.0.0.1:55433/postgres?sslmode=disable
         run: scripts/ci/race-group.sh "$GROUP"
 
-  # The packages moved so far to template mode (internal/testdb): every test gets a database cloned from one migrated
+  # The packages moved to template mode (internal/testdb): every test gets a database cloned from one migrated
   # template and reaches it as an application role that is not a superuser. The same server and the same packages as
-  # `make test-template`; the packages move here one by one, and the list is TEMPLATE_PACKAGES in the Makefile.
+  # `make test-template`: every package with database tests except the ones quality/sqlite-quarantine.json lists as failing
+  # there (docs/development/sqlite-quarantine.md); the Makefile takes them from that list, this job names none.
   postgres-template:
     runs-on: ubuntu-latest
     timeout-minutes: 35

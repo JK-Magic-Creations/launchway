@@ -253,17 +253,34 @@ func TestOwnPipelineTemplateModeStepIsRequiredAndRunsTheMovedPackages(t *testing
 	if !slices.Contains(byID["image-context"].Needs, "test-postgres-template") {
 		t.Error("image-context does not list test-postgres-template among what must pass before an image exists")
 	}
-	for _, want := range []string{"LAUNCHWAY_TEST_DB=template", "LAUNCHWAY_TEST_POSTGRES=", "./internal/testdb/...", "./internal/store/...", "./internal/source/..."} {
+	// The packages are never written out: the step, the Makefile and the hosted job all take them from the same command (every
+	// package with database tests minus the failing ones of quality/sqlite-quarantine.json), so the three cannot run different sets.
+	const generator = "go run ./scripts/quality/quarantine packages"
+	for _, want := range []string{"LAUNCHWAY_TEST_DB=template", "LAUNCHWAY_TEST_POSTGRES=", "$(" + generator + ")", "go test -json -count=1 -timeout 28m $packages"} {
 		if !strings.Contains(s.Run, want) {
 			t.Errorf("test-postgres-template does not contain %q", want)
 		}
+	}
+	if strings.Contains(s.Run, "./internal/") || strings.Contains(s.Run, "./cmd/") {
+		t.Error("test-postgres-template names packages itself: it must take them from " + generator)
 	}
 	mk, err := os.ReadFile("../../Makefile")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(mk), "TEMPLATE_PACKAGES ?= ./internal/testdb/... ./internal/store/... ./internal/source/...\n") {
-		t.Error("the Makefile's TEMPLATE_PACKAGES is not the list of packages the pipeline step runs")
+	if !strings.Contains(string(mk), "\nTEMPLATE_PACKAGES ?= $(shell "+generator+")\n") {
+		t.Error("the Makefile's TEMPLATE_PACKAGES is not the output of " + generator)
+	}
+	wf, err := os.ReadFile("../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := string(wf)[strings.Index(string(wf), "\n  postgres-template:"):]
+	if i := strings.Index(job[1:], "\n  containers:"); i > 0 {
+		job = job[:i]
+	}
+	if !strings.Contains(job, "run: make test-template") || strings.Contains(job, "./internal/") {
+		t.Error("the hosted postgres-template job does not run make test-template, or names packages itself")
 	}
 }
 

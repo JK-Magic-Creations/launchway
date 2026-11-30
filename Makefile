@@ -8,7 +8,7 @@ export SSH_ASKPASS_REQUIRE := never
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: test-like-ci prepush all web build learn learn-check docs-diagrams-cache image chart-lint test test-postgres test-postgres-up test-postgres-down test-template test-vault test-containers test-kubernetes test-argo test-verify test-local-model run demo clean originality vocabulary vocabulary-update test-s3 \
+.PHONY: test-like-ci prepush all web build learn learn-check docs-diagrams-cache image chart-lint test test-postgres test-postgres-up test-postgres-down test-template quarantine quarantine-update test-vault test-containers test-kubernetes test-argo test-verify test-local-model run demo clean originality vocabulary vocabulary-update test-s3 \
 	tools release-local release-reproduce release-images vulncheck license-check lint-scripts lint-workflows \
 	charts-sync test-install test-runner-chart bundle test-bundle test-git-compat test-upgrade test-upgrade-fast load-local
 
@@ -126,14 +126,27 @@ test-postgres:
 # test-postgres-down stops it. test-template runs the packages in TEMPLATE_PACKAGES (the ones moved so far) against it, starting
 # it if it is not running; TEMPLATE_ARGS adds go test flags (-run, -v). The server is the one the pipeline's test shards and the
 # hosted CI job use (scripts/ci/test-postgres.sh), so a failure here is the failure there.
-TEMPLATE_PACKAGES ?= ./internal/testdb/... ./internal/store/... ./internal/source/...
+# The packages are every package with tests except the ones quality/sqlite-quarantine.json lists as failing in template mode
+# (docs/development/sqlite-quarantine.md); the pipeline step and the hosted job get the same set from the same command.
+TEMPLATE_PACKAGES ?= $(shell go run ./scripts/quality/quarantine packages)
 test-postgres-up:
 	sh scripts/ci/test-postgres.sh up
 
 test-postgres-down:
 	sh scripts/ci/test-postgres.sh down
 
+# The shrink-only list of packages still on SQLite: well formed, real packages, nothing added since the branch left main.
+# quarantine-update runs each listed package in template mode (starting the server if needed) and removes the ones that
+# now pass; it can only lower the list.
+quarantine:
+	sh scripts/ci/quarantine-check.sh
+
+quarantine-update:
+	@LAUNCHWAY_TEST_POSTGRES="$$(sh scripts/ci/test-postgres.sh up)" && export LAUNCHWAY_TEST_POSTGRES && \
+		go run ./scripts/quality/quarantine update
+
 test-template:
+	@[ -n "$(strip $(TEMPLATE_PACKAGES))" ] || { echo "make test-template: no package to test (scripts/quality/quarantine printed none)" >&2; exit 1; }
 	@LAUNCHWAY_TEST_POSTGRES="$$(sh scripts/ci/test-postgres.sh up)" && export LAUNCHWAY_TEST_POSTGRES && \
 		LAUNCHWAY_TEST_DB=template go test -count=1 -timeout 30m $(TEMPLATE_ARGS) $(TEMPLATE_PACKAGES)
 
@@ -531,7 +544,7 @@ coverage-update: coverage
 	go run ./scripts/quality/covercheck update bin/coverage.txt $(QUALITY_DIR)/coverage-floor.json
 
 # The fast gates: a few minutes, no test suite of the server.
-check: test-upgrade-fast fmt-check vet lint arch originality vocabulary tracked-files image-inputs check-pins ratchet web-lint web-test learn-check
+check: test-upgrade-fast fmt-check vet lint arch originality vocabulary tracked-files image-inputs check-pins ratchet quarantine web-lint web-test learn-check
 	@echo "make check: all fast gates passed"
 
 # Everything, including the Go tests with the coverage floors and the bundle budget.
