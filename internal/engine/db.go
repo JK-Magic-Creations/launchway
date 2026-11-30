@@ -1424,11 +1424,12 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		}
 		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(7123401)`)
 	}
-	if err := prepareMeta(d, known, log); err != nil {
+	if err := waitForTurn(d, func() error { return prepareMeta(d, known, log) }); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {
-		applied, err := migrateCounted(d, known)
+		var applied int
+		err := waitForTurn(d, func() (err error) { applied, err = migrateCounted(d, known); return err })
 		if err != nil {
 			return SchemaInfo{}, err
 		}
@@ -1438,7 +1439,8 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		log.Info("applied a database migration", "schema", applied, "compatibility", migrations[applied-1].compat.String(),
 			"minimum", minimumFor(applied))
 	}
-	info, err := readSchemaRepaired(d, known, log)
+	var info SchemaInfo
+	err := waitForTurn(d, func() (err error) { info, err = readSchemaRepaired(d, known, log); return err })
 	if err != nil {
 		return info, err
 	}
@@ -1452,6 +1454,27 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 			"database_schema", info.Database, "code_schema", known, "minimum", info.Minimum)
 	}
 	return info, nil
+}
+
+// turnWait is how long a server starting on a SQLite file waits for its turn to change the schema while others, starting at
+// the same moment, take it.
+const turnWait = 2 * time.Minute
+
+// waitForTurn runs step, and runs it again while SQLite says the database is locked by another server that is migrating it.
+// On SQLite the servers starting together have no lock to queue on (PostgreSQL has an advisory lock): each takes the write lock
+// for one migration at a time and, when it is done, asks for the next, and a server that waits for the lock polls, so on a
+// slow machine it can be passed over for longer than the busy timeout while the others make progress. That is waiting for a
+// turn, not a failure: it ends when the others have applied every migration. It gives up only after turnWait without the
+// step getting through.
+func waitForTurn(d *dbx, step func() error) error {
+	giveUp := time.Now().Add(turnWait)
+	for {
+		err := step()
+		if err == nil || d.pg || !strings.Contains(err.Error(), "database is locked") || time.Now().After(giveUp) {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // migrateOne applies the next migration, if this build knows one the
