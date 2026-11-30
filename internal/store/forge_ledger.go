@@ -189,6 +189,76 @@ type LedgerSnapshot struct {
 // ErrLedgerChurn says the repository kept changing while it was being read.
 var ErrLedgerChurn = errors.New("the repository kept changing while it was being read")
 
+// How a snapshot is read: refs and live packs come in pages of a bounded size (keyset on the name, or on the generation and pack
+// identifier), so that no single statement returns more than a bound read may hold, and the snapshot as a whole is bounded too.
+// They are variables only so that a test in this package can lower them.
+var (
+	ledgerPageRows = 2000   // rows one page of refs or packs reads
+	ledgerMaxRefs  = 500000 // the most refs one snapshot holds
+	ledgerMaxPacks = 100000 // the most live packs one snapshot holds
+)
+
+// ErrLedgerTooLarge says a repository has more refs or live packs than one snapshot holds.
+var ErrLedgerTooLarge = errors.New("the repository has more refs or packs than can be read at once")
+
+// ledgerReadRefs reads every ref of the repository into s, a page at a time in the order of the name.
+func ledgerReadRefs(q *Q, repo string, s *LedgerSnapshot) error {
+	after := ""
+	for {
+		n := 0
+		err := rowsScan(q, `SELECT name, target FROM repo_refs WHERE base_id = ? AND repo_id = ? AND name > ? ORDER BY name LIMIT ?`,
+			[]any{q.Base(), repo, after, ledgerPageRows}, func(r Row) error {
+				var name, target string
+				if err := r.Scan(&name, &target); err != nil {
+					return err
+				}
+				s.Refs[name] = target
+				after = name
+				n++
+				return nil
+			})
+		if err != nil {
+			return err
+		}
+		if len(s.Refs) > ledgerMaxRefs {
+			return fmt.Errorf("%w: more than %d refs", ErrLedgerTooLarge, ledgerMaxRefs)
+		}
+		if n < ledgerPageRows {
+			return nil
+		}
+	}
+}
+
+// ledgerReadLivePacks reads every live pack of the repository into s, oldest first, a page at a time.
+func ledgerReadLivePacks(q *Q, repo string, s *LedgerSnapshot) error {
+	var born int64 // the last pack read: generation and identifier
+	last := ""
+	for {
+		n := 0
+		err := rowsScan(q, `SELECT pack_id, blob_key, bytes, objects, state, born_gen, died_gen FROM repo_packs
+			WHERE base_id = ? AND repo_id = ? AND state = 'live' AND (born_gen > ? OR (born_gen = ? AND pack_id > ?))
+			ORDER BY born_gen, pack_id LIMIT ?`, []any{q.Base(), repo, born, born, last, ledgerPageRows}, func(r Row) error {
+			var p LedgerPack
+			if err := r.Scan(&p.ID, &p.BlobKey, &p.Bytes, &p.Objects, &p.State, &p.Born, &p.Died); err != nil {
+				return err
+			}
+			s.Packs = append(s.Packs, p)
+			born, last = p.Born, p.ID
+			n++
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if len(s.Packs) > ledgerMaxPacks {
+			return fmt.Errorf("%w: more than %d live packs", ErrLedgerTooLarge, ledgerMaxPacks)
+		}
+		if n < ledgerPageRows {
+			return nil
+		}
+	}
+}
+
 // LedgerSnapshot reads one repository's ledger state (see LedgerSnapshot).
 func (f *Forge) LedgerSnapshot(sc Scope, repo string) (LedgerSnapshot, error) {
 	var out LedgerSnapshot
@@ -198,38 +268,10 @@ func (f *Forge) LedgerSnapshot(sc Scope, repo string) (LedgerSnapshot, error) {
 			if err := noRowsToNotFound(q.QueryRow(`SELECT gen, flagged FROM repo_generation WHERE base_id = ? AND repo_id = ?`, q.Base(), repo).Scan(&s.Gen, &s.Flagged)); err != nil {
 				return err
 			}
-			rows, err := q.Query(`SELECT name, target FROM repo_refs WHERE base_id = ? AND repo_id = ?`, q.Base(), repo)
-			if err != nil {
+			if err := ledgerReadRefs(q, repo, &s); err != nil {
 				return err
 			}
-			for rows.Next() {
-				var n, t string
-				if err := rows.Scan(&n, &t); err != nil {
-					rows.Close()
-					return err
-				}
-				s.Refs[n] = t
-			}
-			err = rows.Err()
-			rows.Close()
-			if err != nil {
-				return err
-			}
-			packs, err := q.Query(`SELECT pack_id, blob_key, bytes, objects, state, born_gen, died_gen FROM repo_packs WHERE base_id = ? AND repo_id = ? AND state = 'live' ORDER BY born_gen, pack_id`, q.Base(), repo)
-			if err != nil {
-				return err
-			}
-			for packs.Next() {
-				var p LedgerPack
-				if err := packs.Scan(&p.ID, &p.BlobKey, &p.Bytes, &p.Objects, &p.State, &p.Born, &p.Died); err != nil {
-					packs.Close()
-					return err
-				}
-				s.Packs = append(s.Packs, p)
-			}
-			err = packs.Err()
-			packs.Close()
-			if err != nil {
+			if err := ledgerReadLivePacks(q, repo, &s); err != nil {
 				return err
 			}
 			var again int64

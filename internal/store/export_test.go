@@ -124,3 +124,11 @@ func CheckColumnsOfAShortenedWorkList(env *Env) error {
 	t.columns = t.columns[1:]
 	return t.checkColumns(env.DB, env.PG, "contractWorkTables")
 }
+
+// LowerLedgerReads lets a test of the ledger snapshot reach its page size and totals without seeding thousands of rows.
+func LowerLedgerReads(t *testing.T, page, maxRefs, maxPacks int) {
+	t.Helper()
+	p, r, k := ledgerPageRows, ledgerMaxRefs, ledgerMaxPacks
+	ledgerPageRows, ledgerMaxRefs, ledgerMaxPacks = page, maxRefs, maxPacks
+	t.Cleanup(func() { ledgerPageRows, ledgerMaxRefs, ledgerMaxPacks = p, r, k })
+}
