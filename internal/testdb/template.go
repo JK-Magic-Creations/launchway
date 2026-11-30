@@ -157,7 +157,7 @@ func (s *server) makeRoles() error {
 			if err := s.MakeRole(role, `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`); err != nil {
 				return err
 			}
-			// The path is the schema alone. It is no defence against an overload planted by lw_app (see appCreatesInSchema;
+			// The path is the schema alone. It is no protection against an overload planted by lw_app (see appCreatesInSchema;
 			// the event trigger of guardSQL is), just the one schema both roles use.
 			if err := s.Exec(`ALTER ROLE ` + role + ` SET search_path = public`); err != nil {
 				return err

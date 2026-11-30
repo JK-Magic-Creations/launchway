@@ -268,7 +268,7 @@ will become the only way. It is not the default of any package yet; the packages
 - *Two roles, as in production.* `lw_owner` owns the schema and everything the migrations create; `lw_app` is the role the
   tests run as: not a superuser, no `BYPASSRLS`, no `CREATEROLE`, no `CREATEDB`, with read and write rights on the tables and
   sequences the owner creates, and nothing else beyond the one right below. So the tests do not pass merely because they are
-  superusers or own their tables. Both roles' `search_path` is the schema alone (that is not a defence: see the defects below).
+  superusers or own their tables. Both roles' `search_path` is the schema alone (that is no protection: see the defects below).
 - *The wall is not on in the template yet.* The migrations open the database for one Organization, and row-level security is
   switched on only when an engine opens it for several (`store.ContractKeys`, `EnsureRLS`), work that needs the owner: today
   the template has row-level security on 0 of its 259 tables, and every test that opens for several Organizations does it as
