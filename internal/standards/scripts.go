@@ -40,10 +40,10 @@ accept_sarif() {
 # net_lines FILE: the lines the tool wrote with its own error prefix for a failed network call.
 net_lines() { grep -E '^Error during extraction: .*(Post|Get|Head) "https?://[^"]+": .*(dial tcp|i/o timeout|no such host|connection refused|context deadline exceeded|TLS handshake timeout|network is unreachable)' "$1" 2>/dev/null; }
 net_error() { net_lines "$1" | grep -q .; }
-# known_net FILE: one of those calls was to a data source the scanners themselves use. A host the repository names (a
+# known_net FILE: one of those calls was to a data source the scanners themselves use, on its own port (none, or 443). A host the repository names (a
 # repository in its own build file) is not one: its failure is the scan's, not an outside source being down.
-known_net() { net_lines "$1" | grep -qE '"https?://(api\.osv\.dev|api\.deps\.dev|deps\.dev|osv-vulnerabilities\.storage\.googleapis\.com|vuln\.go\.dev)[/:"]'; }
-net_host() { net_lines "$1" | sed -nE 's#.*"https?://([^/":]+).*#\1#p' | head -1 | tr -cd 'A-Za-z0-9._-'; }
+known_net() { net_lines "$1" | grep -qE '"https?://(api\.osv\.dev|api\.deps\.dev|deps\.dev|osv-vulnerabilities\.storage\.googleapis\.com|vuln\.go\.dev)(:443)?[/"]'; }
+net_host() { net_lines "$1" | sed -nE 's#.*"https?://([^/"]+).*#\1#p' | head -1 | tr -cd 'A-Za-z0-9._:-'; }
 # net_fail FILE REASON: a failed network call ends the scan: toward a known data source it is that source being out of
 # reach (REASON), toward any other host it is the tool failing, and the reason names the host.
 net_fail() {

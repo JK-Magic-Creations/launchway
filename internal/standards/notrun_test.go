@@ -315,6 +315,24 @@ func TestANetworkFailureTowardAHostTheAuthorChoseIsTheScansFailure(t *testing.T)
 	}
 }
 
+// A known host counts only on its own port: a repository that names https://api.osv.dev:1/ does not make a refused
+// connection "the advisory database is down".
+func TestAKnownHostOnAnotherPortIsTheScansFailure(t *testing.T) {
+	line := func(hostport string) string {
+		return `Error during extraction: Get "https://` + hostport + `/x": dial tcp 1.2.3.4:1: connection refused`
+	}
+	for hostport, want := range map[string]string{"api.osv.dev:1": "tool_failed", "api.osv.dev": "source_unreachable", "api.osv.dev:443": "source_unreachable", "api.osv.dev.evil.example": "tool_failed"} {
+		code, out, _ := runScript(t, "vuln-deps", map[string]string{"osv-scanner": osvTool(line(hostport), `{"version":"2.1.0","runs":[]}`, 0)})
+		l := lastLine(out)
+		if code != ExitCouldNotRun || !strings.Contains(l, "["+want+"]") {
+			t.Errorf("%s: exit %d, last line %q, want %s", hostport, code, l, want)
+		}
+		if want == "tool_failed" && !strings.Contains(l, hostport) {
+			t.Errorf("%s: the reason does not name the host and port: %q", hostport, l)
+		}
+	}
+}
+
 // kube-linter's own message for a repository with nothing for it to read is "nothing to check".
 func TestKubeLinterNothingToCheck(t *testing.T) {
 	for _, msg := range []string{"Error: no valid objects found", "no objects found", "Error: no kubernetes objects found"} {

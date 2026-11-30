@@ -268,3 +268,40 @@ func TestOnlyRealDependencyAuditsAreNamedAsNotCounted(t *testing.T) {
 		}
 	}
 }
+
+// A scan that found something and then could not run has both facts recorded: its finding is kept and judged (a new
+// blocking finding fails the Flight even where an unfinished scan would not), and the check still reads could_not_run.
+func TestAScanThatFoundSomethingAndCouldNotRunStillBlocksAndIsShownAsNotRun(t *testing.T) {
+	e, _ := newEngine(t)
+	inspectedRun(t, e, true, nil) // the baseline on the default branch
+	run, st := inspectedRunEnding(t, e, false, nil, func(step string) *Result {
+		if step != "inspect-secrets" {
+			return nil
+		}
+		code := standards.ExitCouldNotRun
+		return &Result{Outcome: "failed", ExitCode: &code, Error: "exit code 69", Findings: &CollectedReports{Files: []ReportFile{leakSarif("config/new.env")}},
+			Excerpt: standards.CouldNotRunMarker + "[" + standards.NotRunToolFailed + "] gitleaks reported that it did not run to the end"}
+	}, standards.Settings{Gate: standards.GateSettings{Incomplete: standards.IncompletePass}})
+	if g := st.Steps["inspection"]; g.Status != StepFailed || !strings.Contains(gateReason(t, e, run), "introduces 1 finding") {
+		t.Fatalf("the gate did not judge the finding of a scan that could not run: %+v %q", g, gateReason(t, e, run))
+	}
+	ins, err := e.RunInspection(run, InspectionQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range ins.Checks {
+		if c.ID == "secrets" {
+			found = true
+			if c.Outcome != "could_not_run" {
+				t.Errorf("the check reads %q, not could_not_run: %+v", c.Outcome, c)
+			}
+		}
+	}
+	if !found {
+		t.Error("no secrets check")
+	}
+	if sum, err := e.Summary(run); err != nil || sum.CouldNotRun != 1 {
+		t.Errorf("the Flight's summary: %+v %v", sum, err)
+	}
+}
