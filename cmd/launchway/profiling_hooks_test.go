@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/metrics"
@@ -133,11 +135,22 @@ func TestProfilingListenerRefusesToStartOpenOnTheNetwork(t *testing.T) {
 
 // A profile that begins is recorded twice, before and after; a refused or failed audit write refuses the profile.
 func TestProfileAuditEntriesAndFailClosed(t *testing.T) {
-	var got []engine.AuditEntry
-	h := serveProfiles(t, "p", func(a engine.AuditEntry) error { got = append(got, a); return nil }, quietLog())
+	var mu sync.Mutex
+	var written []engine.AuditEntry
+	entries := func() []engine.AuditEntry {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]engine.AuditEntry(nil), written...)
+	}
+	h := serveProfiles(t, "p", func(a engine.AuditEntry) error { mu.Lock(); written = append(written, a); mu.Unlock(); return nil }, quietLog())
 	if h("/debug/pprof/heap", "p") != 200 || h("/debug/pprof/profile?seconds=9999", "p") != 400 {
 		t.Fatal("unexpected answers")
 	}
+	// The end entry is written just after the response is complete.
+	for i := 0; i < 100 && len(entries()) < 2; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	got := entries()
 	if len(got) != 2 || got[0].Action != "profile.start" || got[0].Target != "heap" || got[1].Action != "profile.end" || got[1].Detail != "completed" || got[1].Outcome != "ok" {
 		t.Fatalf("entries = %+v, want one start and one end for the heap profile and none for the refused request", got)
 	}
