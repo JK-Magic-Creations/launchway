@@ -9,6 +9,16 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/findings"
 )
 
+// ExitCouldNotRun is the exit status a check's script ends with when its tool
+// could not do its work (it is missing, it crashed, its data source could not
+// be reached, or what it wrote cannot be read). It is not a result: the step
+// is shown as "could not run", never as a pass and never as "found nothing".
+const ExitCouldNotRun = 69
+
+// CouldNotRunMarker starts the last line a script prints when it ends with
+// ExitCouldNotRun; the rest of the line is the reason, in plain words.
+const CouldNotRunMarker = "launchway: could not run: "
+
 // Policy is the effective profile as the gate needs it. It is made when the
 // run is created and kept in the run's gate step, so the verdict can always
 // be explained by what was in force then.
@@ -109,6 +119,8 @@ type JudgeInput struct {
 	HasBaseline bool
 	Decisions   map[string]Decision
 	Now         time.Time
+	// Why says, for a check that did not run, why, in plain words.
+	Why map[string]string
 }
 
 // Verdict is the gate's answer.
@@ -122,7 +134,12 @@ type Verdict struct {
 	// Gating are the findings that cause a block.
 	Gating     []Judged `json:"gating,omitempty"`
 	Incomplete []string `json:"incomplete,omitempty"`
-	NoBaseline bool     `json:"no_baseline,omitempty"`
+	// Why says, for each check in Incomplete, why it did not run.
+	Why        map[string]string `json:"why,omitempty"`
+	NoBaseline bool              `json:"no_baseline,omitempty"`
+	// Ran and Total count the checks that ran and the checks the policies ask for.
+	Ran   int `json:"ran"`
+	Total int `json:"total"`
 }
 
 // Eligible reports whether a finding is of a kind and severity that may

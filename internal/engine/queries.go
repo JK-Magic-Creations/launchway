@@ -75,6 +75,11 @@ type RunSummary struct {
 	// (schema 24).
 	AllowedFailures     int      `json:"allowed_failures"`
 	AllowedFailureSteps []string `json:"allowed_failure_steps,omitempty"`
+	// CouldNotRun counts the steps that did no work because a tool was
+	// missing, crashed or could not reach its data, and CouldNotRunSteps
+	// names them: a run that passed with some did not do all it was asked.
+	CouldNotRun      int      `json:"could_not_run"`
+	CouldNotRunSteps []string `json:"could_not_run_steps,omitempty"`
 	// Lane is the run's place in its lane (schema 24); nil when its pipeline
 	// has no lane.
 	Lane *LaneInfo `json:"lane,omitempty"`
@@ -98,6 +103,9 @@ type StepBrief struct {
 	// Allowed says a failed step was allowed to fail (on_failure:
 	// continue): the run does not count it as a failure.
 	Allowed bool `json:"allowed,omitempty"`
+	// CouldNotRun says a failed step did no work: its tool was missing,
+	// crashed or could not reach its data (allowed or not).
+	CouldNotRun bool `json:"could_not_run,omitempty"`
 	// Reason is why a failed step failed, in a plain sentence.
 	Reason string `json:"reason,omitempty"`
 	// Needs are the steps this one waits for (the graph's edges).
@@ -191,6 +199,9 @@ type StepView struct {
 	// tolerates that (on_failure: continue): shown as failed (allowed). The
 	// run does not fail because of it (schema 24).
 	AllowedFailure bool `json:"allowed_failure,omitempty"`
+	// CouldNotRun says the step failed because its tool did no work (not
+	// found, crashed, data out of reach), whether or not it was allowed to.
+	CouldNotRun bool `json:"could_not_run,omitempty"`
 	// OnFailure is the step's on_failure, from its definition: continue or
 	// empty (stop).
 	OnFailure string `json:"on_failure,omitempty"`

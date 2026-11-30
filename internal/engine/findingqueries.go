@@ -289,6 +289,10 @@ type RunFindings struct {
 	// positive (see the project's Standing orders), which are Accepted. Nil when none is decided.
 	Open     *FindingCounts `json:"open,omitempty"`
 	Accepted int            `json:"accepted,omitempty"`
+	// NotCounted names the steps of this run that audit dependencies with a
+	// tool whose output this release does not read, so what they found is in
+	// no number above.
+	NotCounted []string `json:"not_counted,omitempty"`
 }
 
 var severityRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "unknown": 4}

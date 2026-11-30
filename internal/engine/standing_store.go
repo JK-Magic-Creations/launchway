@@ -453,8 +453,13 @@ type InspectionCheck struct {
 	Title string `json:"title"`
 	State string `json:"state"`
 	Ran   bool   `json:"ran"`
-	New   int    `json:"new"`
-	Total int    `json:"total"`
+	// Outcome is what the check came to: nothing_found, found or
+	// could_not_run (Reason says why); not_run for a check whose step
+	// was left out.
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason,omitempty"`
+	New     int    `json:"new"`
+	Total   int    `json:"total"`
 }
 
 // InspectionFinding is a finding of a run with what the gate made of it.

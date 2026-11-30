@@ -28,6 +28,7 @@ const (
 	CauseRunnerLost     = "runner_lost"     // the runner stopped responding
 	CauseNoRunner       = "no_runner"       // no deploy runner took the step within queues.deploy_pickup_wait
 	CauseCommand        = "command_failed"  // a command given to the rollout was not applied
+	CauseCouldNotRun    = "could_not_run"   // a scan or a tool did no work: not found, crashed, or its data source was out of reach
 	CauseOther          = "other"
 )
 
