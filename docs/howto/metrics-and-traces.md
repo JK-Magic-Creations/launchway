@@ -44,7 +44,7 @@ Without the chart, set `observability.metrics.listen` (default `127.0.0.1:9102`)
 start each runner with `--metrics-listen :9102`. A bearer token is read from the environment variable named
 by `observability.metrics.token_env`, or from `LAUNCHWAY_METRICS_TOKEN`.
 
-The same port and token also serve Go profiles for finding what makes a process slow; see [Profiling a server or a Runner](profiling.md).
+This port serves no profile. Profiles have a listener of their own, on the loopback address, and a token of their own: see [Profiling a server or a Runner](profiling.md).
 
 Metrics hold no secret. No repository, branch, person or run id is a label. Repository names appear only in one extra
 metric, and only if you turn on `observability.metrics.name_labels`. Metrics are installation-wide: give them

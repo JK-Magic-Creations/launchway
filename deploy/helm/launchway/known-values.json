@@ -262,12 +262,6 @@
       "scrapeTimeout": true
     },
     "port": true,
-    "profiling": {
-      "enabled": true,
-      "maxSeconds": true,
-      "mutexFraction": true,
-      "blockRate": true
-    },
     "scrapeAnnotations": true,
     "serviceMonitor": {
       "enabled": true,
@@ -345,6 +339,18 @@
       "requests": true
     },
     "username": true
+  },
+  "profiling": {
+    "blockRate": true,
+    "enabled": true,
+    "listen": true,
+    "maxSeconds": true,
+    "minIntervalSeconds": true,
+    "mutexFraction": true,
+    "token": {
+      "existingSecret": true,
+      "existingSecretKey": true
+    }
   },
   "runner": {
     "accept": true,

@@ -107,7 +107,9 @@ func runDeployRunner(ctx context.Context, o *runnerOptions, client *runner.Clien
 		go func() { _ = hs.Serve(ln) }()
 		defer hs.Close()
 	}
-	startRunnerMetrics(ctx, o)
+	if err := startRunnerMetrics(ctx, o); err != nil {
+		return err
+	}
 	return d.Run(ctx)
 }
 

@@ -2,22 +2,33 @@
 // contention and a short execution trace. It is the only package that does, and it never uses net/http/pprof:
 // that package registers its routes on the process-wide default mux as a side effect of being imported, which
 // is one stray http.ListenAndServe(addr, nil) away from the public port. Here the routes live on a handler
-// that the caller mounts on the metrics listener and nowhere else (internal/archtest holds this).
+// of their own that Serve puts on a listener of its own: not the API's, and not the metrics listener, which
+// binds every address and is reachable by step pods (internal/archtest holds this). The listener is bound to
+// the loopback address by default; an operator reaches it with a port-forward or from the host.
 //
 // What is served is a safe set. A heap profile shows where memory was allocated, never what it holds; a heap
 // dump is not offered. The command line (which can hold secrets) and the environment are not served. Text
 // forms of the goroutine profile, which print stack arguments, are not served either: only the binary format
 // that `go tool pprof` reads.
 //
-// Access: a profile is refused unless a token is configured and sent as "Authorization: Bearer <token>"; the
-// comparison takes the same time whatever the guess. CPU profiles and traces have a hard upper bound on their
+// Access: a profile is refused unless a profiling token is configured and sent as "Authorization: Bearer <token>"
+// (the scheme is case-insensitive; a token in the query string is never read); the comparison takes the same time
+// whatever the guess. The profiling token is not the metrics token: neither opens the other's routes. CPU profiles and traces have a hard upper bound on their
 // duration, and only one of the two runs at a time, so the endpoint cannot be used to load the process.
+//
+// What a profile can carry. CPU, heap, allocation, mutex and block profiles hold function names, file paths and
+// numbers. Goroutine profiles and execution traces can also hold profiler labels: gRPC puts method names in
+// them, and an execution trace would carry the names of tracing spans if spans are ever emitted in this process
+// (they are not today). Nothing in the product puts a Repository name, a person or a secret into a label; keep
+// it so.
 package profiling
 
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"runtime"
 	"runtime/pprof"
@@ -48,21 +59,75 @@ type Settings struct {
 	MutexFraction int
 	// BlockRate samples one blocking event per this many nanoseconds spent blocked; 0 is off.
 	BlockRate int
+	// Listen is the address of the profiling listener (default 127.0.0.1:9103, the loopback address). A address
+	// that is not a loopback one is refused unless a profiling token is set.
+	Listen string
+	// MinIntervalSeconds is the least time between two snapshot profiles (heap, allocs, goroutine, mutex, block)
+	// on one listener; a snapshot pauses the whole process briefly. 0 is no limit.
+	MinIntervalSeconds int
 }
 
 // Defaults are on, 60 seconds at most, and no mutex or block sampling: both cost run time while they sample.
-func Defaults() Settings { return Settings{Enabled: true, MaxSeconds: 60} }
+func Defaults() Settings {
+	return Settings{Enabled: true, MaxSeconds: 60, MinIntervalSeconds: 5, Listen: DefaultListen}
+}
 
-// Check validates the settings.
+// DefaultListen is where profiles are served unless set otherwise: the loopback address only.
+const DefaultListen = "127.0.0.1:9103"
+
+// LoopbackWords is in the message that refuses an open listener without a token.
+const LoopbackWords = "not a loopback address"
+
+// IsLoopback reports whether an address binds the loopback interface only. An empty host (":9103"), an
+// unspecified one (0.0.0.0, ::) and any name but localhost are not.
+func IsLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// CheckListen refuses an address that is not loopback when no token is set: that listener would be reachable
+// from the network with nothing to stop a request but the 403 of a profile route. name is how the caller names
+// the setting in the message.
+func CheckListen(addr, token, name string) error {
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return fmt.Errorf("%s must be an address such as 127.0.0.1:9103: %w", name, err)
+	}
+	if !IsLoopback(addr) && token == "" {
+		return fmt.Errorf("%s is %q, which is "+LoopbackWords+", and no profiling token is set (%s): set a token, or use 127.0.0.1 and reach it with a port-forward", name, addr, TokenEnv)
+	}
+	return nil
+}
+
+// MaxMinIntervalSeconds is the highest MinIntervalSeconds.
+const MaxMinIntervalSeconds = 3600
+
+// Check validates the settings, naming them as the configuration file does.
 func (s Settings) Check() error {
+	return s.check("max_seconds", "mutex_fraction", "block_rate", "min_interval_seconds")
+}
+
+func (s Settings) check(maxName, mutexName, blockName, intervalName string) error {
+	if _, _, err := net.SplitHostPort(s.Listen); err != nil {
+		return fmt.Errorf("the profiling listen address must be an address such as 127.0.0.1:9103: %w", err)
+	}
 	if s.MaxSeconds < 1 || s.MaxSeconds > MaxSecondsLimit {
-		return fmt.Errorf("the longest profile must be from 1 to %d seconds", MaxSecondsLimit)
+		return fmt.Errorf("%s must be from 1 to %d seconds", maxName, MaxSecondsLimit)
 	}
 	if s.MutexFraction < 0 {
-		return fmt.Errorf("the mutex sampling fraction must be 0 (off) or more")
+		return fmt.Errorf("%s must be 0 (off) or more", mutexName)
 	}
 	if s.BlockRate < 0 {
-		return fmt.Errorf("the block sampling rate must be 0 (off) or more")
+		return fmt.Errorf("%s must be 0 (off) or more", blockName)
+	}
+	if s.MinIntervalSeconds < 0 || s.MinIntervalSeconds > MaxMinIntervalSeconds {
+		return fmt.Errorf("%s must be from 0 to %d seconds", intervalName, MaxMinIntervalSeconds)
 	}
 	return nil
 }
@@ -72,27 +137,44 @@ func (s Settings) Apply() {
 	if !s.Enabled {
 		return
 	}
-	runtime.SetMutexProfileFraction(s.MutexFraction)
-	runtime.SetBlockProfileRate(s.BlockRate)
+	setMutexFraction(s.MutexFraction)
+	setBlockRate(s.BlockRate)
 }
+
+// The runtime calls, replaceable by a test: the runtime has no way to read the block rate back.
+var (
+	setMutexFraction = func(n int) { runtime.SetMutexProfileFraction(n) }
+	setBlockRate     = runtime.SetBlockProfileRate
+)
 
 // Event is one profile that was taken, for the audit log or the process log.
 type Event struct {
 	Profile string // heap, profile (CPU), trace and so on
 	Seconds int    // 0 for a snapshot
 	Who     string // the identity of the token when known, else a fixed label
-	Remote  string // the client's address
+	Remote  string // the client's address (through a port-forward, the forwarder's)
+	// Listener is the profiling listener's own address, so the record says which door was used.
+	Listener string
 }
 
 // Options are what Handler needs.
 type Options struct {
-	// Token is the bearer token. Empty: every request is refused.
+	// Token is the profiling token. Empty: every request is refused with 403.
 	Token    string
 	Settings Settings
-	// Record is called when a profile starts, after the token check. Nil: nothing is recorded.
-	Record func(Event)
-	// Refused is called with the client's address for a request the token check turned away. Nil: nothing.
-	Refused func(remote, profile string)
+	// Begin is called after the checks and before a profile starts. An error refuses the profile with 503: a
+	// server whose audit log cannot be written takes none. Nil: nothing is recorded.
+	Begin func(Event) error
+	// End is called when a profile that began is over, with "completed", "failed: <reason>" or "client went away".
+	End func(Event, string)
+	// Refused is called for a request the token check turned away, with the client's address, the route and how
+	// many were turned away since the last call. It is called for the first one and then at most once every
+	// RefusedEvery, so the log cannot be flooded. It never gets the token that was presented.
+	Refused func(remote, profile string, count int)
+	// Listener is the address the handler is served on, put in every Event. Serve sets it.
+	Listener string
+	// RefusedEvery is the shortest time between two Refused calls (default one minute).
+	RefusedEvery time.Duration
 }
 
 // snapshots are the profiles taken at once, by their runtime/pprof names.
@@ -101,10 +183,22 @@ var snapshots = []string{"heap", "allocs", "goroutine", "mutex", "block"}
 type handler struct {
 	o    Options
 	busy sync.Mutex // held for the length of a CPU profile or trace
+
+	mu           sync.Mutex // the three fields below
+	lastSnapshot time.Time
+	lastRefusal  time.Time
+	refusedSince int
 }
+
+// writeGrace is how long past the requested time a client has to read a profile before the connection's write
+// deadline cuts it. The CPU slot is held for the requested time plus at most this, even by a client that reads nothing.
+const writeGrace = 15 * time.Second
 
 // Handler serves the profile routes under Prefix.
 func Handler(o Options) http.Handler {
+	if o.RefusedEvery <= 0 {
+		o.RefusedEvery = time.Minute
+	}
 	h := &handler{o: o}
 	mux := http.NewServeMux()
 	mux.HandleFunc(Prefix, h.guard(h.index))
@@ -116,7 +210,58 @@ func Handler(o Options) http.Handler {
 	return mux
 }
 
-// guard applies, in order: the off switch (404), the method, the token rule.
+// Serve listens on addr and serves the profile routes until ctx ends; it returns the bound address. The caller
+// checks the address with CheckListen first. Each profile sets its own write deadline, so the server's is only
+// what a snapshot needs.
+func Serve(ctx context.Context, addr string, o Options) (string, error) {
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return "", err
+	}
+	o.Listener = ln.Addr().String()
+	srv := &http.Server{Handler: Handler(o), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(c)
+	}()
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			_ = err // a failed profiling listener never stops the product
+		}
+	}()
+	return ln.Addr().String(), nil
+}
+
+// bearer returns the token of an "Authorization: Bearer <token>" header; the scheme's case does not matter.
+func bearer(header string) (string, bool) {
+	scheme, token, ok := strings.Cut(header, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	return token, true
+}
+
+// refused counts a turned-away request and reports it to Refused when the interval allows.
+func (h *handler) refused(r *http.Request) {
+	if h.o.Refused == nil {
+		return
+	}
+	h.mu.Lock()
+	h.refusedSince++
+	now := time.Now()
+	if !h.lastRefusal.IsZero() && now.Sub(h.lastRefusal) < h.o.RefusedEvery {
+		h.mu.Unlock()
+		return
+	}
+	n := h.refusedSince
+	h.refusedSince, h.lastRefusal = 0, now
+	h.mu.Unlock()
+	h.o.Refused(r.RemoteAddr, strings.TrimPrefix(r.URL.Path, Prefix), n)
+}
+
+// guard applies, in order: the off switch (404), the token rule, the method.
 func (h *handler) guard(next func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !h.o.Settings.Enabled {
@@ -125,14 +270,12 @@ func (h *handler) guard(next func(http.ResponseWriter, *http.Request)) http.Hand
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		if h.o.Token == "" {
-			http.Error(w, "profiles are refused because no metrics token is configured; set one to use them", http.StatusForbidden)
+			http.Error(w, "profiles are refused because no profiling token is configured; set one to use them (it is not the metrics token)", http.StatusForbidden)
 			return
 		}
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		got, ok := bearer(r.Header.Get("Authorization"))
 		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(h.o.Token)) != 1 {
-			if h.o.Refused != nil {
-				h.o.Refused(r.RemoteAddr, strings.TrimPrefix(r.URL.Path, Prefix))
-			}
+			h.refused(r)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="profiles"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -146,9 +289,21 @@ func (h *handler) guard(next func(http.ResponseWriter, *http.Request)) http.Hand
 	}
 }
 
-func (h *handler) record(r *http.Request, profile string, seconds int) {
-	if h.o.Record != nil {
-		h.o.Record(Event{Profile: profile, Seconds: seconds, Who: "metrics token", Remote: r.RemoteAddr})
+// begin records the request before the profile starts; false means the profile is refused and answered.
+func (h *handler) begin(w http.ResponseWriter, r *http.Request, name string, secs int) (Event, bool) {
+	e := Event{Profile: name, Seconds: secs, Who: "profiling token", Remote: r.RemoteAddr, Listener: h.o.Listener}
+	if h.o.Begin != nil {
+		if err := h.o.Begin(e); err != nil {
+			http.Error(w, "the audit log could not record this request, so no profile was taken: "+err.Error(), http.StatusServiceUnavailable)
+			return e, false
+		}
+	}
+	return e, true
+}
+
+func (h *handler) end(e Event, result string) {
+	if h.o.End != nil {
+		h.o.End(e, result)
 	}
 }
 
@@ -173,11 +328,42 @@ func (h *handler) snapshot(name string) func(http.ResponseWriter, *http.Request)
 			http.NotFound(w, r)
 			return
 		}
-		h.record(r, name, 0)
+		if wait := h.snapshotWait(); wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+			http.Error(w, fmt.Sprintf("a snapshot profile was taken less than %d seconds ago; each one pauses the process briefly, so try again later", h.o.Settings.MinIntervalSeconds), http.StatusTooManyRequests)
+			return
+		}
+		e, ok := h.begin(w, r, name, 0)
+		if !ok {
+			return
+		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.pb.gz"`)
-		_ = p.WriteTo(w, 0) // debug 0: the binary format, no text with stack arguments
+		if err := p.WriteTo(w, 0); err != nil { // debug 0: the binary format, no text with stack arguments
+			h.end(e, "failed: "+err.Error())
+			return
+		}
+		h.end(e, result(r))
 	}
+}
+
+// snapshotWait is how long until another snapshot may be taken, 0 if now; it reserves the slot when it is now.
+func (h *handler) snapshotWait() time.Duration {
+	gap := time.Duration(h.o.Settings.MinIntervalSeconds) * time.Second
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if left := gap - time.Since(h.lastSnapshot); !h.lastSnapshot.IsZero() && left > 0 {
+		return left
+	}
+	h.lastSnapshot = time.Now()
+	return 0
+}
+
+func result(r *http.Request) string {
+	if r.Context().Err() != nil {
+		return "client went away"
+	}
+	return "completed"
 }
 
 // seconds reads and checks ?seconds=. A missing value is 30 or the limit if lower.
@@ -198,7 +384,8 @@ func (h *handler) seconds(w http.ResponseWriter, r *http.Request, limit int) (in
 	return n, true
 }
 
-// run takes the one slot, holds the response open for the duration and ends early if the client leaves.
+// run takes the one slot, records the request, holds the response open for the duration and ends early if the
+// client leaves. The slot is held for the requested seconds plus at most writeGrace, even by a client that reads nothing.
 func (h *handler) run(w http.ResponseWriter, r *http.Request, name string, limit int, start func(http.ResponseWriter) error, stop func()) {
 	secs, ok := h.seconds(w, r, limit)
 	if !ok {
@@ -209,9 +396,12 @@ func (h *handler) run(w http.ResponseWriter, r *http.Request, name string, limit
 		return
 	}
 	defer h.busy.Unlock()
-	// The listener's write timeout is shorter than a profile.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Duration(secs)*time.Second + 30*time.Second))
-	h.record(r, name, secs)
+	e, ok := h.begin(w, r, name, secs)
+	if !ok {
+		return
+	}
+	// The listener's write timeout is shorter than a profile: give this response its own, as short as it can be.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Duration(secs)*time.Second + writeGrace))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	ext := ".pb.gz"
 	if name == "trace" {
@@ -220,11 +410,13 @@ func (h *handler) run(w http.ResponseWriter, r *http.Request, name string, limit
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+ext+`"`)
 	if err := start(w); err != nil {
 		// Something else in the process is profiling (a test, or a debugger).
+		h.end(e, "failed: did not start: "+err.Error())
 		http.Error(w, "the process is already being profiled by something else: "+err.Error(), http.StatusConflict)
 		return
 	}
 	sleep(r.Context(), time.Duration(secs)*time.Second)
 	stop()
+	h.end(e, result(r))
 }
 
 func sleep(ctx context.Context, d time.Duration) {
@@ -250,6 +442,12 @@ const (
 	MaxSecondsEnv    = "LAUNCHWAY_PROFILING_MAX_SECONDS"
 	MutexFractionEnv = "LAUNCHWAY_PROFILING_MUTEX_FRACTION"
 	BlockRateEnv     = "LAUNCHWAY_PROFILING_BLOCK_RATE"
+	// MinIntervalEnv is the least time between snapshot profiles, in seconds.
+	MinIntervalEnv = "LAUNCHWAY_PROFILING_MIN_INTERVAL_SECONDS"
+	// ListenEnv is the address of the profiling listener.
+	ListenEnv = "LAUNCHWAY_PROFILING_LISTEN"
+	// TokenEnv holds the profiling token (a Secret in the chart). It is not the metrics token.
+	TokenEnv = "LAUNCHWAY_PROFILING_TOKEN"
 )
 
 // FromEnv reads the settings from the environment (getenv is os.Getenv in production); unset means the default.
@@ -262,10 +460,16 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 		}
 		s.Enabled = b
 	}
+	if v := getenv(ListenEnv); v != "" {
+		if _, _, err := net.SplitHostPort(v); err != nil {
+			return s, fmt.Errorf("%s must be an address such as 127.0.0.1:9103: %w", ListenEnv, err)
+		}
+		s.Listen = v
+	}
 	for _, f := range []struct {
 		name string
 		to   *int
-	}{{MaxSecondsEnv, &s.MaxSeconds}, {MutexFractionEnv, &s.MutexFraction}, {BlockRateEnv, &s.BlockRate}} {
+	}{{MaxSecondsEnv, &s.MaxSeconds}, {MutexFractionEnv, &s.MutexFraction}, {BlockRateEnv, &s.BlockRate}, {MinIntervalEnv, &s.MinIntervalSeconds}} {
 		if v := getenv(f.name); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil {
@@ -274,5 +478,5 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 			*f.to = n
 		}
 	}
-	return s, s.Check()
+	return s, s.check(MaxSecondsEnv, MutexFractionEnv, BlockRateEnv, MinIntervalEnv)
 }

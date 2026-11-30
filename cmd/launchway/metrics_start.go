@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/egress"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/metrics"
+	"github.com/jk-magic-creations/launchway/internal/profiling"
 	"github.com/jk-magic-creations/launchway/internal/trace"
 )
 
@@ -31,12 +32,7 @@ func startMetrics(ctx context.Context, cfg *config.Config, eng *engine.Engine, v
 		eng.RegisterMetrics(metrics.Default) //nolint:contextcheck // scrapes have no request context
 	}
 	metrics.WatchDisk(cfg.Data)
-	ps, err := cfg.Observability.Profiling.Resolve()
-	if err != nil {
-		log.Warn("profiling is off", "err", err)
-		ps.Enabled = false
-	}
-	addr, err := metrics.ServeWith(ctx, metrics.Default, m.Address(), m.Token(), profileMount(m.Token(), ps, profileRecorder(eng, log), log)...)
+	addr, err := metrics.Serve(ctx, metrics.Default, m.Address(), m.Token())
 	if err != nil {
 		log.Warn("the metrics endpoint could not start; the product runs without it", "address", m.Address(), "err", err)
 		return
@@ -45,23 +41,34 @@ func startMetrics(ctx context.Context, cfg *config.Config, eng *engine.Engine, v
 }
 
 // startRunnerMetrics serves a Station's (or the deploy runner's) metrics on
-// --metrics-listen, with the profile routes of the same listener and token (LAUNCHWAY_PROFILING_* settings).
-// The bearer token, if any, comes from LAUNCHWAY_METRICS_TOKEN. A Runner has no audit log: profiles taken are
-// written to its log.
-func startRunnerMetrics(ctx context.Context, o *runnerOptions) {
+// --metrics-listen. The bearer token, if any, comes from LAUNCHWAY_METRICS_TOKEN. Profiles are not on this
+// listener: they have their own (--profile-listen, loopback by default) and their own token. A bad
+// LAUNCHWAY_PROFILING_* value, or a profiling address that is not loopback with no token, is an error. A Runner
+// has no audit log: profiles taken are written to its log only.
+func startRunnerMetrics(ctx context.Context, o *runnerOptions) error {
 	startRunnerTracing(ctx)
+	ps, err := runnerProfileSettings()
+	if err != nil {
+		return err
+	}
+	if o.ProfileListen != "" {
+		ps.Listen = o.ProfileListen
+	}
+	if err := startProfiling(ctx, ps, os.Getenv(profiling.TokenEnv), nil, slog.Default()); err != nil {
+		return err
+	}
 	if o.MetricsListen == "" {
-		return
+		return nil
 	}
 	metrics.Init(version)
 	token := os.Getenv("LAUNCHWAY_METRICS_TOKEN")
-	addr, err := metrics.ServeWith(ctx, metrics.Default, o.MetricsListen, token,
-		profileMount(token, runnerProfileSettings(), profileRecorder(nil, slog.Default()), slog.Default())...)
+	addr, err := metrics.Serve(ctx, metrics.Default, o.MetricsListen, token)
 	if err != nil {
 		slog.Warn("the metrics endpoint could not start; the runner runs without it", "address", o.MetricsListen, "err", err)
-		return
+		return nil
 	}
 	slog.Info("metrics are served on their own address", "address", addr, "token", token != "")
+	return nil
 }
 
 // startTracing turns trace export on when observability.tracing.enabled is set. The collector is reached

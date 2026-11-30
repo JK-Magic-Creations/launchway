@@ -2,9 +2,15 @@ package profiling
 
 import (
 	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"runtime/pprof"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -12,25 +18,57 @@ import (
 )
 
 type recorder struct {
-	mu     sync.Mutex
-	events []Event
+	mu      sync.Mutex
+	begins  []Event
+	ends    []string
+	refused []string
+	failBeg error
 }
 
-func (r *recorder) record(e Event) {
+func (r *recorder) begin(e Event) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.events = append(r.events, e)
+	if r.failBeg != nil {
+		return r.failBeg
+	}
+	r.begins = append(r.begins, e)
+	return nil
+}
+
+func (r *recorder) end(_ Event, result string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ends = append(r.ends, result)
+}
+
+func (r *recorder) refuse(remote, profile string, count int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refused = append(r.refused, fmt.Sprintf("%s %s %d", remote, profile, count))
 }
 
 func (r *recorder) all() []Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]Event(nil), r.events...)
+	return append([]Event(nil), r.begins...)
+}
+
+func (r *recorder) results() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.ends...)
+}
+
+// noLimit is the defaults without the pause between snapshots, so a test can take several.
+func noLimit() Settings {
+	s := Defaults()
+	s.MinIntervalSeconds = 0
+	return s
 }
 
 func newHandler(t *testing.T, token string, s Settings, rec *recorder) http.Handler {
 	t.Helper()
-	return Handler(Options{Token: token, Settings: s, Record: rec.record})
+	return Handler(Options{Token: token, Settings: s, Begin: rec.begin, End: rec.end, Refused: rec.refuse})
 }
 
 func get(h http.Handler, path, token string) *httptest.ResponseRecorder {
@@ -58,7 +96,7 @@ func isGzip(t *testing.T, b []byte) {
 }
 
 func TestNoTokenConfiguredRefusesEveryProfile(t *testing.T) {
-	h := newHandler(t, "", Defaults(), &recorder{})
+	h := newHandler(t, "", noLimit(), &recorder{})
 	for _, p := range []string{"/debug/pprof/heap", "/debug/pprof/profile?seconds=1", "/debug/pprof/trace?seconds=1", "/debug/pprof/"} {
 		for _, tok := range []string{"", "anything"} {
 			if w := get(h, p, tok); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "token") {
@@ -70,7 +108,7 @@ func TestNoTokenConfiguredRefusesEveryProfile(t *testing.T) {
 
 func TestWrongOrMissingTokenIsRefused(t *testing.T) {
 	rec := &recorder{}
-	h := newHandler(t, "right", Defaults(), rec)
+	h := newHandler(t, "right", noLimit(), rec)
 	for _, p := range []string{"/debug/pprof/heap", "/debug/pprof/goroutine", "/debug/pprof/allocs", "/debug/pprof/mutex", "/debug/pprof/block", "/debug/pprof/profile?seconds=1", "/debug/pprof/trace?seconds=1"} {
 		for _, tok := range []string{"", "wrong", "rightx"} {
 			if w := get(h, p, tok); w.Code != http.StatusUnauthorized {
@@ -85,7 +123,7 @@ func TestWrongOrMissingTokenIsRefused(t *testing.T) {
 
 func TestRightTokenReturnsAProfile(t *testing.T) {
 	rec := &recorder{}
-	h := newHandler(t, "right", Defaults(), rec)
+	h := newHandler(t, "right", noLimit(), rec)
 	for _, name := range []string{"heap", "goroutine", "allocs", "mutex", "block"} {
 		w := get(h, "/debug/pprof/"+name, "right")
 		if w.Code != http.StatusOK {
@@ -106,8 +144,13 @@ func TestRightTokenReturnsAProfile(t *testing.T) {
 		t.Fatalf("trace: %d, %d bytes", w.Code, w.Body.Len())
 	}
 	ev := rec.all()
-	if len(ev) != 7 {
-		t.Fatalf("want 7 recorded requests, got %d: %+v", len(ev), ev)
+	if len(ev) != 7 || len(rec.results()) != 7 {
+		t.Fatalf("want 7 recorded requests, got %d begun and %d ended: %+v", len(ev), len(rec.results()), ev)
+	}
+	for _, r := range rec.results() {
+		if r != "completed" {
+			t.Errorf("a profile that was read to the end is recorded as %q", r)
+		}
 	}
 	last := ev[5]
 	if last.Profile != "profile" || last.Seconds != 1 || last.Who == "" {
@@ -131,7 +174,8 @@ func TestOverLongDurationIsRefused(t *testing.T) {
 }
 
 func TestSecondConcurrentCPUProfileIsRefused(t *testing.T) {
-	h := newHandler(t, "t", Defaults(), &recorder{})
+	rec := &recorder{}
+	h := newHandler(t, "t", noLimit(), rec)
 	started := make(chan struct{})
 	done := make(chan *httptest.ResponseRecorder)
 	go func() {
@@ -154,6 +198,9 @@ func TestSecondConcurrentCPUProfileIsRefused(t *testing.T) {
 	if first := <-done; first.Code != http.StatusOK {
 		t.Fatalf("first request: %d %s", first.Code, first.Body.String())
 	}
+	if n := len(rec.all()); n != 1 {
+		t.Errorf("the refused second request must leave no entry: %d begun", n)
+	}
 	if w := get(h, "/debug/pprof/profile?seconds=1", "t"); w.Code != http.StatusOK {
 		t.Fatalf("after the first ended, a new one must run: %d %s", w.Code, w.Body.String())
 	}
@@ -171,7 +218,7 @@ func TestSwitchedOffIs404(t *testing.T) {
 }
 
 func TestUnknownProfileAndWrongMethod(t *testing.T) {
-	h := newHandler(t, "t", Defaults(), &recorder{})
+	h := newHandler(t, "t", noLimit(), &recorder{})
 	if w := get(h, "/debug/pprof/cmdline", "t"); w.Code != http.StatusNotFound {
 		t.Errorf("cmdline (command line and environment hints) must not be served: %d", w.Code)
 	}
@@ -185,7 +232,7 @@ func TestUnknownProfileAndWrongMethod(t *testing.T) {
 }
 
 func TestIndexListsTheProfiles(t *testing.T) {
-	h := newHandler(t, "t", Defaults(), &recorder{})
+	h := newHandler(t, "t", noLimit(), &recorder{})
 	w := get(h, "/debug/pprof/", "t")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "heap") || !strings.Contains(w.Body.String(), "profile?seconds=") {
 		t.Errorf("index: %d %q", w.Code, w.Body.String())
@@ -197,7 +244,7 @@ func TestApplyRatesAndValidate(t *testing.T) {
 	if s.MutexFraction != 0 || s.BlockRate != 0 {
 		t.Fatalf("mutex and block sampling must be off unless set: %+v", s)
 	}
-	for _, bad := range []Settings{{Enabled: true, MaxSeconds: 0}, {Enabled: true, MaxSeconds: 301}, {Enabled: true, MaxSeconds: 30, MutexFraction: -1}, {Enabled: true, MaxSeconds: 30, BlockRate: -1}} {
+	for _, bad := range []Settings{{Enabled: true, MaxSeconds: 0}, {Enabled: true, MaxSeconds: 301}, {Enabled: true, MaxSeconds: 30, MutexFraction: -1}, {Enabled: true, MaxSeconds: 30, BlockRate: -1}, {Enabled: true, MaxSeconds: 30, MinIntervalSeconds: -1}, {Enabled: true, MaxSeconds: 30, MinIntervalSeconds: 3601}} {
 		if bad.Check() == nil {
 			t.Errorf("%+v must not validate", bad)
 		}
@@ -217,9 +264,265 @@ func TestFromEnv(t *testing.T) {
 	if err != nil || s.Enabled || s.MaxSeconds != 10 || s.MutexFraction != 100 || s.BlockRate != 10000 {
 		t.Fatalf("all variables: %+v, %v", s, err)
 	}
-	for _, bad := range []map[string]string{{MaxSecondsEnv: "x"}, {MaxSecondsEnv: "0"}, {MutexFractionEnv: "-1"}, {BlockRateEnv: "1.5"}, {EnabledEnv: "maybe"}} {
+	for _, bad := range []map[string]string{{MaxSecondsEnv: "x"}, {MaxSecondsEnv: "0"}, {MutexFractionEnv: "-1"}, {BlockRateEnv: "1.5"}, {EnabledEnv: "maybe"}, {MinIntervalEnv: "-3"}} {
 		if _, err := FromEnv(env(bad)); err == nil {
 			t.Errorf("%v must be refused", bad)
 		}
+	}
+}
+
+func TestBadEnvironmentValueNamesTheVariable(t *testing.T) {
+	for name, v := range map[string]string{MaxSecondsEnv: "301", MutexFractionEnv: "-1", BlockRateEnv: "-1", MinIntervalEnv: "99999", EnabledEnv: "maybe"} {
+		_, err := FromEnv(func(k string) string {
+			if k == name {
+				return v
+			}
+			return ""
+		})
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%s: err = %v, want a message naming the variable", name, v, err)
+		}
+	}
+}
+
+func TestBearerSchemeIsCaseInsensitiveAndNeverFromTheQuery(t *testing.T) {
+	h := newHandler(t, "right", noLimit(), &recorder{})
+	for _, scheme := range []string{"Bearer", "bearer", "BEARER", "bEaReR"} {
+		req := httptest.NewRequest(http.MethodGet, "/debug/pprof/heap", nil)
+		req.Header.Set("Authorization", scheme+" right")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Errorf("scheme %q: %d, want 200", scheme, w.Code)
+		}
+	}
+	for _, hdr := range []string{"Basic right", "Bearer", "right", "Bearer  right"} {
+		req := httptest.NewRequest(http.MethodGet, "/debug/pprof/heap", nil)
+		req.Header.Set("Authorization", hdr)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("header %q: %d, want 401", hdr, w.Code)
+		}
+	}
+	for _, q := range []string{"/debug/pprof/heap?token=right", "/debug/pprof/heap?access_token=right", "/debug/pprof/heap?Authorization=Bearer+right"} {
+		if w := get(h, q, ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d, a token in the query string must never be read", q, w.Code)
+		}
+	}
+}
+
+func TestSlotIsReleasedWhenTheClientDisconnects(t *testing.T) {
+	rec := &recorder{}
+	srv := httptest.NewServer(newHandler(t, "t", noLimit(), rec))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/debug/pprof/profile?seconds=60", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	errc := make(chan error, 1)
+	go func() {
+		_, err := http.DefaultClient.Do(req)
+		errc <- err
+	}()
+	time.Sleep(500 * time.Millisecond)
+	cancel()
+	<-errc
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		req2, _ := http.NewRequest(http.MethodGet, srv.URL+"/debug/pprof/profile?seconds=1", nil)
+		req2.Header.Set("Authorization", "Bearer t")
+		resp, err := http.DefaultClient.Do(req2)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the slot was not released after the client left")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if res := rec.results(); len(res) < 1 || res[0] != "client went away" {
+		t.Errorf("results = %v, the first must say the client went away", res)
+	}
+}
+
+func TestSnapshotsHaveAMinimumInterval(t *testing.T) {
+	s := Defaults()
+	s.MinIntervalSeconds = 30
+	rec := &recorder{}
+	h := newHandler(t, "t", s, rec)
+	if w := get(h, "/debug/pprof/goroutine", "t"); w.Code != http.StatusOK {
+		t.Fatalf("first snapshot: %d", w.Code)
+	}
+	for _, p := range []string{"heap", "goroutine", "mutex"} {
+		w := get(h, "/debug/pprof/"+p, "t")
+		ra, err := strconv.Atoi(w.Header().Get("Retry-After"))
+		if w.Code != http.StatusTooManyRequests || err != nil || ra < 1 || ra > 30 {
+			t.Errorf("%s again: %d, Retry-After %q", p, w.Code, w.Header().Get("Retry-After"))
+		}
+	}
+	if n := len(rec.all()); n != 1 {
+		t.Errorf("a refused snapshot must leave no entry: %d begun", n)
+	}
+	// A CPU profile is not a snapshot: its own rule is the slot.
+	if w := get(h, "/debug/pprof/profile?seconds=1", "t"); w.Code != http.StatusOK {
+		t.Errorf("cpu profile after a snapshot: %d", w.Code)
+	}
+}
+
+func TestRefusedRequestsAreLoggedOnceThenSummarised(t *testing.T) {
+	rec := &recorder{}
+	h := Handler(Options{Token: "right", Settings: noLimit(), Refused: rec.refuse, RefusedEvery: 200 * time.Millisecond})
+	for i := 0; i < 50; i++ {
+		get(h, "/debug/pprof/heap", "wrong-secret-guess")
+	}
+	if len(rec.refused) != 1 || !strings.HasSuffix(rec.refused[0], " 1") {
+		t.Fatalf("after 50 refusals: %v, want exactly the first logged", rec.refused)
+	}
+	time.Sleep(250 * time.Millisecond)
+	get(h, "/debug/pprof/heap", "wrong-secret-guess")
+	if len(rec.refused) != 2 || !strings.HasSuffix(rec.refused[1], " 50") {
+		t.Fatalf("after the interval: %v, want one summary counting the 50 since", rec.refused)
+	}
+	for _, line := range rec.refused {
+		if strings.Contains(line, "wrong-secret-guess") || strings.Contains(line, "right") {
+			t.Errorf("a refusal line holds a token: %q", line)
+		}
+	}
+}
+
+func TestAuditFailureRefusesTheProfile(t *testing.T) {
+	rec := &recorder{failBeg: errors.New("disk full")}
+	h := newHandler(t, "t", noLimit(), rec)
+	for _, p := range []string{"/debug/pprof/heap", "/debug/pprof/profile?seconds=1", "/debug/pprof/trace?seconds=1"} {
+		w := get(h, p, "t")
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "audit") {
+			t.Errorf("%s: %d %q, want 503 naming the audit log", p, w.Code, w.Body.String())
+		}
+		if w.Body.Len() > 0 && strings.HasPrefix(w.Body.String(), "\x1f\x8b") {
+			t.Errorf("%s: a profile was written", p)
+		}
+	}
+	if len(rec.results()) != 0 {
+		t.Errorf("a refused profile must not be reported as ended: %v", rec.results())
+	}
+	rec.mu.Lock()
+	rec.failBeg = nil
+	rec.mu.Unlock()
+	if w := get(h, "/debug/pprof/profile?seconds=1", "t"); w.Code != http.StatusOK {
+		t.Errorf("the slot must be free after a refusal: %d", w.Code)
+	}
+}
+
+func TestAProfileThatCannotStartIsReportedAsFailed(t *testing.T) {
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	w := get(newHandler(t, "t", noLimit(), rec), "/debug/pprof/profile?seconds=1", "t")
+	pprof.StopCPUProfile()
+	if w.Code != http.StatusConflict {
+		t.Fatalf("%d, want 409", w.Code)
+	}
+	if res := rec.results(); len(res) != 1 || !strings.HasPrefix(res[0], "failed: did not start") {
+		t.Errorf("results = %v, want one failure saying it did not start", res)
+	}
+}
+
+type deadlineWriter struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (d *deadlineWriter) SetWriteDeadline(t time.Time) error { d.deadline = t; return nil }
+
+func TestWriteDeadlineIsTheRequestedTimePlusASmallGrace(t *testing.T) {
+	h := newHandler(t, "t", noLimit(), &recorder{})
+	req := httptest.NewRequest(http.MethodGet, "/debug/pprof/profile?seconds=1", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	w := &deadlineWriter{ResponseRecorder: httptest.NewRecorder()}
+	start := time.Now()
+	h.ServeHTTP(w, req)
+	if left := w.deadline.Sub(start); left < time.Second || left > time.Second+writeGrace+time.Second {
+		t.Errorf("write deadline is %v after the request, want 1s plus at most %v", left, writeGrace)
+	}
+}
+
+func TestApplySetsTheSamplingRates(t *testing.T) {
+	prevMutex := runtime.SetMutexProfileFraction(-1)
+	defer runtime.SetMutexProfileFraction(prevMutex)
+	var block []int
+	old := setBlockRate
+	setBlockRate = func(n int) { block = append(block, n) }
+	defer func() { setBlockRate = old }()
+
+	s := Defaults()
+	s.MutexFraction, s.BlockRate = 137, 4242
+	s.Apply()
+	if got := runtime.SetMutexProfileFraction(-1); got != 137 {
+		t.Errorf("mutex fraction = %d, want 137", got)
+	}
+	if len(block) != 1 || block[0] != 4242 {
+		t.Errorf("block rate calls = %v, want [4242]", block)
+	}
+	s.Enabled = false
+	s.MutexFraction = 5
+	s.Apply()
+	if got := runtime.SetMutexProfileFraction(-1); got != 137 || len(block) != 1 {
+		t.Errorf("switched off, Apply must change nothing: mutex %d, block calls %v", got, block)
+	}
+}
+
+func TestLoopbackAndTheStartRule(t *testing.T) {
+	for addr, want := range map[string]bool{"127.0.0.1:9103": true, "127.5.5.5:1": true, "[::1]:9103": true, "localhost:9103": true,
+		":9103": false, "0.0.0.0:9103": false, "[::]:9103": false, "10.0.0.5:9103": false, "example.com:9103": false, "nonsense": false} {
+		if got := IsLoopback(addr); got != want {
+			t.Errorf("IsLoopback(%q) = %v, want %v", addr, got, want)
+		}
+	}
+	if Defaults().Listen != "127.0.0.1:9103" || !IsLoopback(Defaults().Listen) {
+		t.Errorf("the default address must be loopback: %q", Defaults().Listen)
+	}
+	if err := CheckListen("0.0.0.0:9103", "", "x"); err == nil || !strings.Contains(err.Error(), LoopbackWords) {
+		t.Errorf("open address, no token: %v", err)
+	}
+	if CheckListen("0.0.0.0:9103", "t", "x") != nil || CheckListen("127.0.0.1:9103", "", "x") != nil {
+		t.Error("a token, or loopback, lets it start")
+	}
+	if CheckListen("nonsense", "t", "x") == nil {
+		t.Error("an address that is not host:port must be refused")
+	}
+}
+
+func TestServeBindsTheAddressAndServesTheRoutes(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	addr, err := Serve(ctx, "127.0.0.1:0", Options{Token: "t", Settings: noLimit()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/debug/pprof/heap", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("%v %v", resp, err)
+	}
+	resp.Body.Close()
+	if resp, err := http.Get("http://" + addr + "/metrics"); err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Errorf("only profile routes are served: %v %v", resp, err)
+	}
+}
+
+func TestBadListenEnvironmentValueNamesTheVariable(t *testing.T) {
+	_, err := FromEnv(func(k string) string {
+		if k == ListenEnv {
+			return "no-port"
+		}
+		return ""
+	})
+	if err == nil || !strings.Contains(err.Error(), ListenEnv) {
+		t.Errorf("err = %v", err)
 	}
 }

@@ -173,7 +173,7 @@ such as for image steps when no runner can build images. A deploy step fails wit
 `no deploy runner serving target <target> took the step within <wait>` (the wait is
 `queues.deploy_pickup_wait`, 15 minutes by default).
 
-The same listener serves profiles on request: see [Profiling a server or a Runner](profiling.md).
+Profiles of a process (where its time and memory go) are served on a loopback listener of their own, with a token of their own: see [Profiling a server or a Runner](profiling.md).
 
 ## What next
 

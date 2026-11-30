@@ -32,6 +32,24 @@ type ProfilingConfig struct {
 	MutexFraction *int `yaml:"mutex_fraction"`
 	// BlockRate samples one blocking event per this many nanoseconds blocked (default 0: off; it costs run time while on).
 	BlockRate *int `yaml:"block_rate"`
+	// MinIntervalSeconds is the least time between two snapshot profiles (heap, allocs, goroutine, mutex, block), 0 to
+	// 3600 (default 5); a faster request is answered 429 with a Retry-After header.
+	MinIntervalSeconds *int `yaml:"min_interval_seconds"`
+	// Listen is the address of the profiling listener, a listener of its own (default 127.0.0.1:9103, loopback). An
+	// address that is not loopback is refused unless a profiling token is set.
+	Listen string `yaml:"listen"`
+	// TokenEnv names the environment variable that holds the profiling token (default LAUNCHWAY_PROFILING_TOKEN). It
+	// is not the metrics token, and the metrics token opens no profile. Without it every profile is refused. The
+	// token itself is never in this file; the chart fills the variable from a Secret.
+	TokenEnv string `yaml:"token_env"`
+}
+
+// Token reads the profiling token from the environment variable TokenEnv names.
+func (p ProfilingConfig) Token() string {
+	if p.TokenEnv != "" {
+		return os.Getenv(p.TokenEnv)
+	}
+	return os.Getenv(profiling.TokenEnv)
 }
 
 // Resolve is the settings in force: the file, else the environment, else the defaults.
@@ -52,7 +70,21 @@ func (p ProfilingConfig) Resolve() (profiling.Settings, error) {
 	if p.BlockRate != nil {
 		s.BlockRate = *p.BlockRate
 	}
-	return s, s.Check()
+	if p.MinIntervalSeconds != nil {
+		s.MinIntervalSeconds = *p.MinIntervalSeconds
+	}
+	if p.Listen != "" {
+		s.Listen = p.Listen
+	}
+	if err := s.Check(); err != nil {
+		return s, err
+	}
+	if s.Enabled {
+		if err := profiling.CheckListen(s.Listen, p.Token(), "observability.profiling.listen"); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
 }
 
 // MetricsConfig is the metrics endpoint, on a listener of its own that is

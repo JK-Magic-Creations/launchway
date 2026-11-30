@@ -361,6 +361,33 @@ runner:
     # only.
     create: true
 
+# Profiling: Go profiles (CPU, heap, goroutines, mutex, block, trace) of each server and runner pod, for the
+# people who run or build Launchway. They are served on a listener of their own, bound to the pod's LOOPBACK
+# address by default: nothing outside the pod can reach it, no Service or containerPort exposes it and the
+# network policy is unchanged. Reach it with `kubectl port-forward pod/<name> 9103:9103`. They have their own
+# token (profiling.token), never the metrics token; with none, every profile answers 403.
+# See docs/howto/profiling.md.
+profiling:
+  # -- Serve profiles. false: the listener is not started.
+  enabled: true
+  # -- The address of the profiling listener inside the pod. Empty: 127.0.0.1:9103 (loopback). WARNING: any
+  # other address makes profiles reachable from wherever that address is reachable, including step pods in the
+  # same cluster, unless a network policy you wrote stops them; the pod refuses to start with a non-loopback
+  # address and no token. Only change it if you know what you are doing.
+  listen: ""
+  # -- The longest CPU profile or trace a request may ask for, 1 to 300.
+  maxSeconds: 60
+  # -- Sample 1 in this many contended mutex events. 0: off. It costs run time while on.
+  mutexFraction: 0
+  # -- Sample one blocking event per this many nanoseconds spent blocked. 0: off. It costs run time while on.
+  blockRate: 0
+  # -- The least seconds between two snapshot profiles (heap, allocs, goroutine, mutex, block), 0 to 3600.
+  minIntervalSeconds: 5
+  token:
+    # -- A Secret in this namespace with the profiling token. Empty: no token, and every profile is refused.
+    existingSecret: ""
+    existingSecretKey: token
+
 # Security settings of the runner pods. The image runs as user 65532.
 # Metrics: each runner pod serves them on its own port; nothing is exposed outside the cluster.
 metrics:
@@ -370,16 +397,6 @@ metrics:
   port: 9102
   # -- Annotate the pods with prometheus.io/scrape, /port and /path.
   scrapeAnnotations: false
-  profiling:
-    # -- Serve Go profiles (CPU, heap, goroutines, mutex, block, trace) on the metrics port, behind the same
-    # token. They are refused while metrics.token.existingSecret is empty. Off: the routes answer 404.
-    enabled: true
-    # -- The longest CPU profile or trace a request may ask for, 1 to 300. A longer request is refused.
-    maxSeconds: 60
-    # -- Sample 1 in this many contended mutex events. 0: off. It costs run time while on.
-    mutexFraction: 0
-    # -- Sample one blocking event per this many nanoseconds spent blocked. 0: off. It costs run time while on.
-    blockRate: 0
   token:
     # -- A Secret holding a bearer token the scraper must send. Empty: none.
     existingSecret: ""

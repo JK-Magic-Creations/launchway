@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -90,5 +91,30 @@ func TestOnlyTheProfilingPackageServesProfiles(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The source scan above sees what this repository imports. A dependency can register handlers on the default
+// mux too (net/http/pprof and expvar both do, as a side effect of being imported), and nothing in the repository
+// would show it. So the dependency graph of the binary is held to the same rule: neither package is in it.
+//
+// What a profile may carry, for whoever adds to the product: gRPC puts method names in profiler labels, and an
+// execution trace would carry the names of tracing spans if spans were ever emitted in a process that serves
+// profiles. Neither holds a secret today; a label must never hold a Repository name, a person or a value.
+func TestBinaryDependsOnNoPackageThatRegistersDebugHandlers(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", "./cmd/launchway")
+	cmd.Dir = repoRoot(t)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list -deps ./cmd/launchway: %v", err)
+	}
+	deps := strings.Fields(string(out))
+	if len(deps) < 100 {
+		t.Fatalf("go list returned %d packages; the check would pass for the wrong reason", len(deps))
+	}
+	for _, d := range deps {
+		if d == "net/http/pprof" || d == "expvar" {
+			t.Errorf("the binary depends on %s, which registers handlers on http.DefaultServeMux when imported: find which dependency brings it (go mod why -m / go list -deps -f) and remove it", d)
+		}
 	}
 }
