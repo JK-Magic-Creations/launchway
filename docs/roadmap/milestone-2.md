@@ -972,7 +972,7 @@ Starter files that tell AI coding assistants your conventions are generated and 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-launchway run uses the same step images, recipes and cache rules as the server, with a local cache that follows the same freshness rules. The command line already runs a pipeline on one machine; local caches come next.
+launchway run uses the same step images, recipes and cache rules as the server, with a local cache that follows the same freshness rules. The command line already runs a pipeline on one machine; local caches come next. A second part runs your own code on your own machine as if it were in the cluster: the local process resolves the cluster’s names and reaches its services, and you choose how traffic reaches it: all of the real traffic or a share of it, a copy while the real workload keeps serving, or only requests that carry a session header. A session starts from the command line or the interface, ends by itself after a few hours, when idle or when you stop it, and everything is put back when it ends. A pull request can offer an open-a-local-session link, so a reviewer’s requests reach the author’s process. It needs no separate operator and no licence for each person. See Preview environments for pull requests and Access to machines, and development sessions.
 
 [Area page](developer-experience.md)
 
