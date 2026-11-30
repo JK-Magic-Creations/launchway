@@ -124,12 +124,13 @@ func before(p *pipeline.Pipeline, from string) map[string]bool {
 // failedStarts finds the smallest set of steps to start a re-run from so
 // that every step that failed or was canceled runs again: those that no
 // other such step comes before. A failure its step allows (on_failure:
-// continue) blocked nothing and is not one.
+// continue) blocked nothing and is not one. A failed or canceled member of a deployment (its verify step, say) counts as the
+// deploy step that made it, since a deployment is made again from its deploy step and the planner refuses any other start.
 func failedStarts(orig *RunState) []string {
 	bad := map[string]bool{}
 	for _, id := range orig.Order {
 		if s := orig.Steps[id]; (s.Status == StepFailed && !s.Allowed) || s.Status == StepCanceledS {
-			bad[id] = true
+			bad[deployStepOf(orig.Pipeline, id)] = true
 		}
 	}
 	var out []string
@@ -147,6 +148,17 @@ func failedStarts(orig *RunState) []string {
 	}
 	slices.SortFunc(out, func(a, b string) int { return orig.Steps[a].Position - orig.Steps[b].Position })
 	return out
+}
+
+// deployStepOf is the deploy step whose deployment the step belongs to (checks, rolls back or is on the way to one), or the step
+// itself when it belongs to none or is a deploy step.
+func deployStepOf(p *pipeline.Pipeline, id string) string {
+	for _, d := range p.Steps {
+		if d.IsDeploy() && d.ID != id && slices.Contains(p.DeploymentScope(d.ID), id) {
+			return d.ID
+		}
+	}
+	return id
 }
 
 // skipReusedOnRerun says whether a step skipped for this kind of reason is

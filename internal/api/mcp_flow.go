@@ -114,6 +114,9 @@ func (t *stepText) empty() bool {
 // retryActions says which way back a failed run has: resume when the server
 // says it can work, otherwise the re-run that does.
 func retryActions(d *engine.RunDetail, id string, failed []string) []string {
+	if d.Resume != nil && !d.Resume.Allowed && d.Resume.StartNew {
+		return []string{"start a new run of the same project and branch (this Flight cannot be resumed and no re-run of it is accepted)"}
+	}
 	if d.Resume != nil && !d.Resume.Allowed && d.Resume.RerunFailed {
 		return []string{"retry_run run_id=" + id + " failed_only=true (a new Flight: same version, new deployment attempt, every failed and canceled step again, earlier steps reused; this Flight cannot be resumed)"}
 	}

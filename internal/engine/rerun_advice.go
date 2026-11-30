@@ -2,21 +2,27 @@ package engine
 
 // Every piece of advice the engine gives after a refusal ("resume the run", "re-run from X") comes from this file, and is
 // checked against what would be accepted: resume is recommended only where resume works (no deployment was opened, the run is
-// not a rollback), a re-run from one step only where planRerun accepts it, and otherwise the re-run of the failed steps, which
+// not a rollback), a re-run from one step only where planRerun accepts it, else the re-run of the failed steps where that is
+// accepted too, and otherwise a new run. The re-run of the failed steps starts a failed member of a deployment from its deploy
+// step, which
 // covers every failed and canceled one. Advice written anywhere else can contradict the planner and send a person round in
 // a circle.
 
-// rerunAdvice is the re-run to recommend instead of resuming: from one step if the planner accepts that, else the failed steps
-// together. from is "" for the second. failing, when not empty, is a step being refused right now: it counts as failed for
-// the check, since the run has not recorded that yet.
-func (st *RunState) rerunAdvice(failing string) (from string, failedOnly bool) {
+// rerunAdvice is the re-run to recommend instead of resuming. Each candidate is planned, and the first the planner accepts is
+// returned: from one step (from), else the failed steps together (failedOnly, from ""), else neither (none: nothing the
+// planner accepts, so the advice is to start a new run). failing, when not empty, is a step being refused right now: it counts
+// as failed for the check, since the run has not recorded that yet.
+func (st *RunState) rerunAdvice(failing string) (from string, failedOnly, none bool) {
 	view := st.withFailed(failing)
 	if t := view.rerunTarget(failing); t != "" {
 		if _, err := planRerun(view, []string{t}, false); err == nil {
-			return t, false
+			return t, false, false
 		}
 	}
-	return "", true
+	if _, err := planRerun(view, nil, true); err == nil {
+		return "", true, false
+	}
+	return "", false, true
 }
 
 // withFailed is st as it will be once step id is recorded as failed (st itself when id is empty or already failed).
@@ -48,10 +54,14 @@ func (st *RunState) afterRefusal(failing string) string {
 	if st.isRollbackRun() {
 		return "start a new run"
 	}
-	if from, failedOnly := st.rerunAdvice(failing); !failedOnly {
-		return "re-run it from " + from
+	from, failedOnly, none := st.rerunAdvice(failing)
+	switch {
+	case none:
+		return "start a new run"
+	case failedOnly:
+		return "re-run its failed steps (Re-run failed steps, launchway runs rerun " + st.ID + " --failed, or retry_run with failed_only)"
 	}
-	return "re-run its failed steps (Re-run failed steps, launchway runs rerun --failed, or retry_run with failed_only)"
+	return "re-run it from " + from
 }
 
 // planAlternative ends a refusal of planRerun: what else to do. Resume only where resume works; else the failed-only re-run
