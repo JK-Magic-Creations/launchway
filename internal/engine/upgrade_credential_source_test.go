@@ -191,7 +191,7 @@ func TestUpgradeCredentialSourceWalkThreeMixedWithClashes(t *testing.T) {
 
 // A second start changes nothing: the sort happened once, in the migration.
 func TestUpgradeCredentialSourceIsOnce(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
 	cur := p.upgrade(addr, clk)

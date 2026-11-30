@@ -264,7 +264,7 @@ func TestLoopFailFastStopsTheOthers(t *testing.T) {
 func TestOlderBuildLeavesTriggerRunsAlone(t *testing.T) {
 	n := schemaTriggers
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var newLog, oldLog syncBuffer
 	cur := mustOpenAs(t, addr, clk, n, &newLog)
 	looped := createBound(t, cur, loopPipeline, nil, Trigger{Event: "manual"})

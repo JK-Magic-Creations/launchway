@@ -550,7 +550,7 @@ func TestOlderBuildLeavesPolicyRunsAlone(t *testing.T) {
 		t.Fatalf("migration %d must be additive", n)
 	}
 	clk := &clock{t: time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	cur := openPolicy(t, addr, clk, nil, PolicyOptions{Inline: mustPolicies(t, strings.Replace(shapePolicy, "enforce", "report", 1))})
 	governed := create(t, cur, linear, Trigger{Event: "manual"})
 	if sum, _ := cur.Summary(governed); sum.MinSchema != n {

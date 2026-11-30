@@ -523,7 +523,7 @@ func TestKeyRotationMidStep(t *testing.T) {
 // schema 20 cannot be configured with build pools.
 func TestOlderBuildLeavesPoolRunsAlone(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	e := openPools(t, addr, clk, testPools)
 	if _, err := Open(Options{Database: addr, Now: clk.Now, schema: schemaPools - 1, RunnerPools: testPools}); err == nil {
 		t.Fatal("a build of schema 20 accepted build pools")
@@ -538,7 +538,7 @@ func TestOlderBuildLeavesPoolRunsAlone(t *testing.T) {
 	}
 	// Without build pools, runs are as before and older servers serve them.
 	clk2 := &clock{t: clk.Now()}
-	addr2 := testdb.New(t)
+	addr2 := testdb.Empty(t)
 	plain := openPools(t, addr2, clk2, nil)
 	old2 := mustOpenAs(t, addr2, clk2, schemaPools-1, &syncBuffer{})
 	createIn(t, plain, "shop", oneStep, Trigger{Event: "push"})

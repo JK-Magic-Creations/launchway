@@ -372,7 +372,7 @@ func TestContractPullsKeysChecksTheColumnsItRebuilds(t *testing.T) {
 // Rows written by a database at schema 87 (no base_id) land in the default Organization when it is upgraded to 88, with
 // an older server's statements still working beside the new columns.
 func TestUpgradeFromSchema87KeepsPullRequestsInTheDefaultOrganization(t *testing.T) {
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	clk := newClock()
 	old := mustOpenAs(t, addr, clk, schemaWallGitRules, &syncBuffer{})
 	for _, q := range []string{

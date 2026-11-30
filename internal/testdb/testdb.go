@@ -84,7 +84,35 @@ func migratedCopy(path string) error {
 		dst.Close()
 		return err
 	}
-	return dst.Close()
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	if fi, err := os.Stat(path); err == nil {
+		copies.Store(path, fi.ModTime().UnixNano()*1000+fi.Size()%1000)
+	}
+	return nil
+}
+
+// copies are the migrated databases New handed out (path, a stamp of the file as copied).
+var copies sync.Map
+
+// Pristine reports whether addr is a migrated copy that nothing has opened since New made it: a test that then opens it
+// as an older build would find it at the newest schema, so the upgrade it is written to test would never run. Such a
+// test needs Empty. (A database that was opened by the current build first, to be opened by an older one after, is not
+// pristine and is a rollback test.)
+func Pristine(addr string) bool {
+	v, ok := copies.Load(addr)
+	if !ok {
+		return false
+	}
+	fi, err := os.Stat(addr)
+	if err != nil || fi.ModTime().UnixNano()*1000+fi.Size()%1000 != v.(int64) {
+		return false
+	}
+	if wal, err := os.Stat(addr + "-wal"); err == nil && wal.Size() > 0 {
+		return false
+	}
+	return true
 }
 
 // Empty returns the address of a database with nothing in it, for the tests of the migrations themselves; see New.

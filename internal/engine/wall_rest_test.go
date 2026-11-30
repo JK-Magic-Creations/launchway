@@ -329,7 +329,7 @@ func TestContractGitRestKeysChecksTheColumnsItRebuilds(t *testing.T) {
 // Rows written by a database at schema 88 (no base_id) land in the default Organization when it is upgraded to 89, with
 // an older server's statements still working beside the new columns.
 func TestUpgradeFromSchema88KeepsTheRestOfTheGitHostingInTheDefaultOrganization(t *testing.T) {
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	clk := newClock()
 	old := mustOpenAs(t, addr, clk, schemaWallPulls, &syncBuffer{})
 	for _, q := range []string{

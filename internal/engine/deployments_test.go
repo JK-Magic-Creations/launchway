@@ -792,7 +792,7 @@ func TestDeployValidation(t *testing.T) {
 // a server of schema 11 finishes them. Its own runs go on as usual.
 func TestOlderBuildLeavesDeployRunsAlone(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	cur := openDeploy(t, addr, clk, prodEnv)
 	id := createShop(t, cur, shopPipeline, 1)
 	build(t, cur, id, "1")

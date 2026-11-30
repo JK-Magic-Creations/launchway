@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,9 +30,36 @@ import (
 func openAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) (*Engine, error) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(buf, nil))
+	guardFirstOpen(t, addr, schema)
 	beforeOpen(t, addr, schema)
 	e, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: clk.Now, Logger: log, schema: schema})
 	return e, err
+}
+
+// guardFirstOpen fails a test that opens a database as an older build (schema N) as the first open of a database that
+// testdb.New made and that already holds a newer schema. testdb.New gives a database that is migrated to the newest schema, so such a test would never run
+// the upgrade it is written to test and would pass anyway; a test that wants an older build starts from testdb.Empty.
+func guardFirstOpen(t *testing.T, addr string, schema int) {
+	t.Helper()
+	if schema == 0 || !testdb.Pristine(addr) {
+		return
+	}
+	driver, dsn := "pgx", addr
+	if !isPostgres(addr) {
+		driver, dsn = "sqlite", "file:"+addr+"?_pragma=busy_timeout(10000)"
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var have int
+	if err := db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'schema_version'`).Scan(&have); err != nil {
+		return // a new database
+	}
+	if have > schema {
+		t.Fatalf("the database already holds schema %d and is opened as an older build (schema %d): the upgrade this test is for would never run; start from testdb.Empty", have, schema)
+	}
 }
 
 func mustOpenAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) *Engine {

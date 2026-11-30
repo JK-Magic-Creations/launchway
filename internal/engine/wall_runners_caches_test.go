@@ -330,7 +330,7 @@ func TestContractRunnersCachesKeysChecksTheColumnsItRebuilds(t *testing.T) {
 // Rows written by a database at schema 89 (no base_id on the caches) land in the default Organization when it is upgraded to 90,
 // with an older server's statements still working beside the new columns.
 func TestUpgradeFromSchema89KeepsRunnersAndCachesInTheDefaultOrganization(t *testing.T) {
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	clk := newClock()
 	old := mustOpenAs(t, addr, clk, schemaWallRestOfGit, &syncBuffer{})
 	for _, q := range []string{

@@ -217,7 +217,7 @@ func TestStandInRepairBeforeTheMigrationsThatNeedIt(t *testing.T) {
 // the repair drops it (an index holds no data), so a second generation of a
 // key can be saved.
 func TestStandInRepairOfCacheGenerations(t *testing.T) {
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	t.Setenv(schemaCheckSkipEnv, "1")
 	restore := emptied(t, schemaCacheTrust)
 	// The build that recorded 35 empty is one before schema 90, which indexes the columns 35 brings (so the current

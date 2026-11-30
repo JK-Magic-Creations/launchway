@@ -639,7 +639,7 @@ func TestCachePolicy(t *testing.T) {
 		}
 	}
 	// A server that does not know caches says so.
-	old := mustOpenAs(t, testdb.New(t), newClock(), schemaCache-1, &syncBuffer{})
+	old := mustOpenAs(t, testdb.Empty(t), newClock(), schemaCache-1, &syncBuffer{})
 	if _, err := old.CachePolicyFor("demo"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("%v", err)
 	}
@@ -1173,7 +1173,7 @@ func TestCacheStraysInTheDatabaseStoreAreCollected(t *testing.T) {
 // A run's pipeline must say which caches it has, and a server that knows
 // less leaves runs alone (see migrations_order_test for the schema).
 func TestOlderServerHasNoCaches(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaCache-1, &syncBuffer{})
 	for name, err := range map[string]error{
 		"lookup": func() error { _, err := old.LookupCache("l", CacheLookup{}); return err }(),

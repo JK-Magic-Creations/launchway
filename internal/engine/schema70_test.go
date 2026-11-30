@@ -108,7 +108,7 @@ func TestSupersedeKeepsSiblingPipelines(t *testing.T) {
 // A push is claimed for each pipeline only when this build knows schema 70 and, on PostgreSQL, no server that does
 // not know it is connected.
 func TestPipelinePushesNeedEveryServer(t *testing.T) {
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	old := mustOpenAs(t, addr, newClock(), schemaPipelineFiles, &syncBuffer{})
 	if old.PipelinePushes() {
 		t.Fatal("a build that does not know schema 70 fans out")
