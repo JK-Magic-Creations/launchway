@@ -76,6 +76,7 @@ export function runSentence(run: RunDetail, now: number): string {
     const f = run.step_list.find((s) => s.status === "failed" && !s.allowed_failure);
     return f ? (f.cause?.summary ? `${n} stopped at ${f.id}. ${f.cause.summary}` : `${n} stopped at ${f.id}.`) : `${n} failed.`;
   }
+  if (run.status === "succeeded" && (run.could_not_run ?? 0) > 0) return `${n} finished, but ${run.could_not_run} step${run.could_not_run === 1 ? "" : "s"} could not run (${(run.could_not_run_steps ?? []).join(", ")}): nothing was checked there.`;
   if (run.status === "succeeded") return (run.allowed_failures ?? 0) > 0 ? `${n} finished. ${run.allowed_failures} step${run.allowed_failures === 1 ? "" : "s"} failed and the pipeline allows that.` : `${n} finished. Everything passed.`;
   if (run.cancel_requested) return `${n} is being canceled.`;
   const live = run.step_list.filter((s) => s.status === "running");

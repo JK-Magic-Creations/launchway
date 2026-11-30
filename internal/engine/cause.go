@@ -6,6 +6,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/deploy"
 	"github.com/jk-magic-creations/launchway/internal/pipeline"
+	"github.com/jk-magic-creations/launchway/internal/standards"
 )
 
 // Why a step failed, in a form people and programs can read. The reason of
@@ -178,6 +179,8 @@ func (st *RunState) deriveCause(s *StepState, def *pipeline.Step) *StepCause {
 	}
 	e := strings.TrimSpace(s.Error)
 	switch {
+	case couldNotRunStep(s, def):
+		c.Kind, c.Summary = CauseCouldNotRun, fmt.Sprintf("Step %s could not run: %s.", s.ID, couldNotRunReason(s))
 	case strings.HasPrefix(e, policyBlockedPrefix) || strings.HasPrefix(e, runRefusedPrefix) || strings.Contains(e, "do not run in") || strings.HasPrefix(e, "deploy steps"):
 		c.Kind, c.Summary = CauseRefused, sentence(e)
 	case def != nil && def.IsDeployKind() && strings.HasPrefix(e, noDeployRunnerPrefix):
@@ -455,5 +458,68 @@ func (st *RunState) attachCause(v *StepView) {
 	}
 	if c := st.causeOf(v.ID); c != nil {
 		v.Cause, v.Reason = c, c.Summary
+		v.CouldNotRun = c.Kind == CauseCouldNotRun
 	}
+}
+
+// Exit statuses a shell gives a command it could not start: 127 is "command not found", 126 "found but not
+// executable". A step that ends with one did none of its work whatever else it printed, so it is never read as
+// a scan that ran and found problems.
+const (
+	exitNotExecutable = 126
+	exitNotFound      = 127
+)
+
+// isCheckStepID says a step is one of the built-in scans: inspect- and a check of the profile.
+func isCheckStepID(id string) bool {
+	check, ok := strings.CutPrefix(id, "inspect-")
+	if !ok {
+		return false
+	}
+	_, known := standards.CheckByID(check)
+	return known
+}
+
+// couldNotRunExit says a step that ended with this status did none of its work: a command it uses is missing
+// or cannot be started (any step), or a built-in scan said its tool could not do its work.
+func couldNotRunExit(stepID string, code int) bool {
+	return code == exitNotFound || code == exitNotExecutable || (code == standards.ExitCouldNotRun && isCheckStepID(stepID))
+}
+
+// couldNotRunStep says a failed step is one that could not run.
+func couldNotRunStep(s *StepState, def *pipeline.Step) bool {
+	if s == nil || s.Status != StepFailed || s.ExitCode == nil || (def != nil && def.IsDeployKind()) {
+		return false
+	}
+	return couldNotRunExit(s.ID, *s.ExitCode)
+}
+
+// maxReasonRunes bounds a reason taken from a step's output.
+const maxReasonRunes = 200
+
+// couldNotRunReason says in plain words why a step that could not run did none of its work. A built-in scan
+// writes its reason on its last line; for a missing command the reason is the shell's own line when the output
+// has one. Whatever else a step prints is not taken for a reason: only a built-in scan's marker is.
+func couldNotRunReason(s *StepState) string {
+	code := *s.ExitCode
+	lines := strings.Split(s.Excerpt, "\n")
+	switch code {
+	case exitNotFound, exitNotExecutable:
+		what := "a command this step runs was not found"
+		if code == exitNotExecutable {
+			what = "a command this step runs was found but could not be started"
+		}
+		for i := len(lines) - 1; i >= 0; i-- {
+			if l := strings.TrimSpace(lines[i]); strings.Contains(l, "not found") || strings.Contains(l, "Permission denied") || strings.Contains(l, "not executable") {
+				return fmt.Sprintf("%s (exit code %d): %s", what, code, clipText(l, maxReasonRunes))
+			}
+		}
+		return fmt.Sprintf("%s (exit code %d)", what, code)
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if why, ok := strings.CutPrefix(strings.TrimSpace(lines[i]), standards.CouldNotRunMarker); ok && strings.TrimSpace(why) != "" {
+			return clipText(strings.TrimSpace(why), maxReasonRunes)
+		}
+	}
+	return fmt.Sprintf("the scan could not do its work (exit code %d)", code)
 }

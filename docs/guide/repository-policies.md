@@ -30,7 +30,8 @@ If your pipeline has a step of its own called `inspect-<check>` (for example `in
 - By default a check set to **block** (secrets, vulnerabilities in dependencies) stops a change that introduces a finding of **high** or **critical** severity, and for a vulnerability only when a fixed version exists. Everything else advises: it is shown, never blocks.
 - **The default branch shows its backlog without failing.** Findings on it are recorded, tracked from the day they were first seen, and counted as fixed when a later run no longer has them. Set `gate.default_branch` to `block` if you want a finding there to fail the Flight.
 - Until the default branch has been inspected once there is nothing to compare with, so nothing blocks and the verdict says so.
-- A check that did not run is never taken for a clean result: the verdict says which one did not finish.
+- A check that did not run is never taken for a clean result. Each check ends in one of three ways, shown apart on the Flight page: **nothing found** (it ran), **found** (it ran and reported something) or **could not run** (its tool is missing or crashed, the data it reads could not be reached, or what it wrote cannot be read), with the reason in plain words. A check that could not run adds no findings and is never counted as "found nothing".
+- The verdict says how many scans ran. If some could not run and nothing blocks, it reads "Passed, but 2 of 11 scans could not run" and lists them with their reasons; it never reads as a plain "Passed". A check set to `block` that could not run fails the Flight when `gate.incomplete` is `fail` (the default is `pass`: the Flight passes, and says so); a check that only advises never fails it.
 
 The verdict is a step called `inspection`. Make it a required check of a branch rule (`<pipeline>/inspection`) to stop a merge that fails it.
 

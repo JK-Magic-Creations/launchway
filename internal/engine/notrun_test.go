@@ -171,4 +171,7 @@ steps:
 	if len(f.NotCounted) != 1 || f.NotCounted[0] != "audit-npm" {
 		t.Errorf("not counted: %v", f.NotCounted)
 	}
+	if d, err := e.GetRun(id); err != nil || len(d.FindingsNotCounted) != 1 || d.FindingsNotCounted[0] != "audit-npm" {
+		t.Errorf("the Flight's own page does not say its totals leave an audit out: %v %v", d.FindingsNotCounted, err)
+	}
 }

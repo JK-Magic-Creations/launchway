@@ -109,6 +109,7 @@ export function RunHeader({ run, now, done, live, density, onDensity, select, wa
             )}
             {run.cancel_requested && run.cancel_reason && <span className="meta">{run.cancel_reason}</span>}
             {(run.allowed_failures ?? 0) > 0 && <span className="meta">{run.allowed_failures} allowed failure{run.allowed_failures === 1 ? "" : "s"}</span>}
+            {(run.could_not_run ?? 0) > 0 && <span className="meta" title={`${(run.could_not_run_steps ?? []).join(", ")}: the tool was not found, crashed or could not reach its data, so the step did no work`}>{run.could_not_run} could not run</span>}
             {run.cancel_requested && <span className="meta">cancel requested</span>}
           </div>
           {(run.rerun_of || run.reruns.length > 0) && (

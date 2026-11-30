@@ -66,6 +66,9 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
   if (error && !data) return <ErrorBox error={error} />;
   if (!data) return <div className="loading">Loading…</div>;
 
+  const notCounted = (data.not_counted ?? []).length > 0
+    ? <>The results of {data.not_counted!.join(", ")} {data.not_counted!.length === 1 ? "is" : "are"} not counted here: this release does not read the output of a dependency audit, so what it found is in no total.</>
+    : null;
   const decided = data as typeof data & { open?: typeof data.counts; accepted?: number }; // what still counts, when findings were accepted
   const c = decided.open ?? data.counts;
   if (!c && data.sboms.length === 0) {
@@ -73,6 +76,7 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
     if (data.declared.length > 0) {
       return (
         <Empty title={going.length ? "No findings yet" : "No security reports"}>
+          {notCounted && <p role="status">{notCounted}</p>}
           {going.length
             ? <>Findings appear when {going.map((s) => s.id).join(", ")} {going.length > 1 ? "end" : "ends"}.</>
             : <>{data.declared.join(", ")} {data.declared.length > 1 ? "declare" : "declares"} {P.t0}</>}
@@ -81,6 +85,7 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
     }
     return (
       <Empty title={P.t1}>
+        {notCounted && <p role="status">{notCounted}</p>}
         <FindingsHowTo />
       </Empty>
     );
@@ -94,6 +99,7 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
     <div className="tests secview">
       {c && (
         <section className="card tsum" aria-label="Findings summary">
+          {notCounted && <p className="faint small sec-bad" role="status">{notCounted}</p>}
           {!!decided.accepted && <p className="faint small" role="status">{decided.accepted} finding{decided.accepted === 1 ? " is" : "s are"} {P.t2}{decided.accepted === 1 ? "is" : "are"} not counted here.</p>}
           <div className="tsum-top">
             <div className={"tsum-rate " + (n > 0 ? "tsum-rate-bad" : c.total ? "" : "tsum-rate-ok")}>

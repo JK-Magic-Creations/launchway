@@ -591,6 +591,11 @@ func (e *Engine) RunInspection(runID string, q InspectionQuery) (*RunInspection,
 		}
 		return severityRank[match[i].Severity] < severityRank[match[j].Severity]
 	})
+	for i := range out.Checks {
+		if c := &out.Checks[i]; c.Outcome == "nothing_found" && c.Total > 0 {
+			c.Outcome = "found"
+		}
+	}
 	out.Matched = len(match)
 	limit := q.Limit
 	if limit <= 0 || limit > 500 {
@@ -736,14 +741,32 @@ func (e *Engine) loadVerdict(runID string, gate *pipeline.Step, out *RunInspecti
 // inspectionChecks lists the checks of a run and whether each one ran.
 func inspectionChecks(det verdictDetail, gate *pipeline.Step, st *RunState, out *RunInspection) {
 	for _, pc := range det.Policy.Checks {
-		ran := false
+		c := InspectionCheck{ID: pc.ID, Title: pc.Title, State: string(pc.State), Outcome: "pending"}
 		for _, need := range gate.Needs {
-			if checkOfStep(st.Pipeline.Step(need)) == pc.ID {
-				if s := st.Steps[need]; s != nil && s.Status.Terminal() && s.Status != StepSkippedS && s.Status != StepCanceledS {
-					ran = true
-				}
+			nd := st.Pipeline.Step(need)
+			if checkOfStep(nd) != pc.ID {
+				continue
+			}
+			s := st.Steps[need]
+			switch {
+			case s == nil:
+			case s.Status == StepSucceeded:
+				c.Ran, c.Outcome = true, "nothing_found"
+			case couldNotRunStep(s, nd) || s.Status == StepFailed:
+				c.Outcome, c.Reason = "could_not_run", notRunReason(s, nd)
+			case s.Status == StepSkippedS || s.Status == StepCanceledS:
+				c.Outcome, c.Reason = "not_run", notRunReason(s, nd)
 			}
 		}
-		out.Checks = append(out.Checks, InspectionCheck{ID: pc.ID, Title: pc.Title, State: string(pc.State), Ran: ran && !contains(out.Incomplete, pc.ID)})
+		if contains(out.Incomplete, pc.ID) && c.Ran {
+			c.Ran, c.Outcome = false, "could_not_run"
+		}
+		if pc.State != standards.Off {
+			out.Total++
+			if c.Ran {
+				out.Ran++
+			}
+		}
+		out.Checks = append(out.Checks, c)
 	}
 }

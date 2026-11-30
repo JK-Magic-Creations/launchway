@@ -72,7 +72,7 @@ export interface InspectionFinding {
 }
 export interface Inspection {
   present: boolean; blocked: boolean; summary: string; default_branch: boolean; no_baseline?: boolean; pending?: boolean; profile_version?: string; fail_on?: string;
-  counts: Record<string, number>; checks: { id: string; title: string; state: string; ran: boolean; new: number; total: number }[];
+  counts: Record<string, number>; checks: { id: string; title: string; state: string; ran: boolean; outcome?: "nothing_found" | "found" | "could_not_run" | "not_run" | "pending"; reason?: string; new: number; total: number }[]; scans_ran?: number; scans_total?: number;
   notices?: string[]; incomplete?: string[]; findings: InspectionFinding[]; matched: number; truncated?: boolean;
 }
 export interface CoverageRow {

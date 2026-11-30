@@ -94,6 +94,10 @@ type RunSummary struct {
 	// keeps.
 	Findings  *FindingCounts `json:"findings,omitempty"`
 	Artifacts int            `json:"artifacts,omitempty"`
+	// FindingsNotCounted names the steps that ran a dependency audit whose
+	// output this release does not read: what they found is in no number
+	// above. Only a single Flight's page carries it.
+	FindingsNotCounted []string `json:"findings_not_counted,omitempty"`
 }
 
 // StepBrief is just enough of a step to draw a status strip.
@@ -562,7 +566,7 @@ func (e *Engine) attachBriefs(runs []*RunSummary) error {
 	if e.knows(schemaFlow) {
 		allowed = `allowed`
 	}
-	rows, err := e.db.Query(`SELECT run_id, step_id, status, `+waitKind+`, `+allowed+`, error, skip_kind FROM steps WHERE run_id IN (`+strings.Join(marks, ",")+`)
+	rows, err := e.db.Query(`SELECT run_id, step_id, status, `+waitKind+`, `+allowed+`, error, skip_kind, exit_code FROM steps WHERE run_id IN (`+strings.Join(marks, ",")+`)
 		ORDER BY run_id, position`, args...)
 	if err != nil {
 		return err
@@ -573,15 +577,21 @@ func (e *Engine) attachBriefs(runs []*RunSummary) error {
 		var b StepBrief
 		var allowed int
 		var reason string
-		if err := rows.Scan(&runID, &b.ID, &b.Status, &kind, &allowed, &reason, &b.SkipKind); err != nil {
+		var exit sql.NullInt64
+		if err := rows.Scan(&runID, &b.ID, &b.Status, &kind, &allowed, &reason, &b.SkipKind, &exit); err != nil {
 			return err
 		}
 		if b.Status == StepFailed {
 			b.Reason = clipText(reason, 300)
 		}
 		b.Allowed = b.Status == StepFailed && allowed != 0
+		b.CouldNotRun = b.Status == StepFailed && exit.Valid && couldNotRunExit(b.ID, int(exit.Int64))
 		r := byID[runID]
 		r.Steps = append(r.Steps, b)
+		if b.CouldNotRun {
+			r.CouldNotRun++
+			r.CouldNotRunSteps = append(r.CouldNotRunSteps, b.ID)
+		}
 		if b.Allowed {
 			r.AllowedFailures++
 			r.AllowedFailureSteps = append(r.AllowedFailureSteps, b.ID)
@@ -660,6 +670,7 @@ func (e *Engine) scanStep(sc interface{ Scan(...any) error }) (*StepView, error)
 	v.Outputs = map[string]string{}
 	_ = json.Unmarshal([]byte(outputs), &v.Outputs)
 	v.AllowedFailure = v.Status == StepFailed && allowed != 0
+	v.CouldNotRun = v.Status == StepFailed && v.ExitCode != nil && couldNotRunExit(v.ID, *v.ExitCode)
 	v.PolicyBlocked = v.Status == StepFailed && (strings.HasPrefix(v.Error, policyBlockedPrefix) || strings.HasPrefix(v.Error, runRefusedPrefix))
 	return v, nil
 }
@@ -743,6 +754,7 @@ func (e *Engine) GetRun(id string) (*RunDetail, error) {
 		d.NotUnderstood = []string{}
 	}
 	d.NeedsNewerServer = d.NeedsNewerServer || len(st.NotUnderstood) > 0
+	d.FindingsNotCounted = unreadAudits(st)
 	d.TriggerDetail = triggerDetail(st.Trigger)
 	inputs, err := e.stepInputs(id, "")
 	if err != nil {

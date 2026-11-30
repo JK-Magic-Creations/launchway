@@ -57,6 +57,7 @@ func (c *cmd) enrichFindings(step string, list []storedFinding, rules []findings
 type gateEvidence struct {
 	findings  []standards.Finding
 	ran       map[string]bool
+	why       map[string]string // for a check that did not run, why
 	baseline  map[string]bool
 	hasBase   bool
 	decisions map[string]standards.Decision
@@ -97,7 +98,7 @@ func (c *cmd) startGate(id string, def *pipeline.Step) {
 	}
 	now := time.UnixMilli(c.now)
 	v := standards.Judge(standards.JudgeInput{Policy: pol, DefaultBranch: pol.DefaultBranchRun, Findings: ev.findings, Ran: ev.ran,
-		Baseline: ev.baseline, HasBaseline: ev.hasBase, Decisions: ev.decisions, Now: now})
+		Baseline: ev.baseline, HasBaseline: ev.hasBase, Decisions: ev.decisions, Now: now, Why: ev.why})
 	if err := c.recordVerdict(pol, v, ev, now); err != nil {
 		c.dbFail(err)
 		return
@@ -111,7 +112,7 @@ func (c *cmd) startGate(id string, def *pipeline.Step) {
 
 func (c *cmd) gateEvidence(def *pipeline.Step) (*gateEvidence, error) {
 	st := c.st
-	ev := &gateEvidence{ran: map[string]bool{}, baseline: map[string]bool{}, decisions: map[string]standards.Decision{}}
+	ev := &gateEvidence{ran: map[string]bool{}, why: map[string]string{}, baseline: map[string]bool{}, decisions: map[string]standards.Decision{}}
 	var ts []triple
 	seenFP := map[string]bool{}
 	for _, need := range def.Needs {
@@ -126,6 +127,8 @@ func (c *cmd) gateEvidence(def *pipeline.Step) (*gateEvidence, error) {
 		// whether that blocks (by default it does not).
 		if s.Status == StepSucceeded {
 			ev.ran[check] = true
+		} else if why := notRunReason(s, nd); why != "" {
+			ev.why[check] = why
 		}
 		if s.Attempt > 0 {
 			// What the step that has just finished kept is not in the table
@@ -195,6 +198,24 @@ func (c *cmd) gateEvidence(def *pipeline.Step) (*gateEvidence, error) {
 	}
 	ev.decisions = ds
 	return ev, nil
+}
+
+// notRunReason says, in plain words, why a check's step did not do its work; "" while it has not ended.
+func notRunReason(s *StepState, def *pipeline.Step) string {
+	switch {
+	case s == nil:
+		return ""
+	case couldNotRunStep(s, def):
+		return couldNotRunReason(s)
+	case s.Status == StepFailed:
+		if e := strings.TrimSpace(s.Error); e != "" {
+			return "the scan failed: " + clipText(e, maxReasonRunes)
+		}
+		return "the scan failed"
+	case s.Status == StepSkippedS || s.Status == StepCanceledS:
+		return "its step was left out or canceled"
+	}
+	return ""
 }
 
 // verdictDetail is what is kept of a verdict beyond its counts.

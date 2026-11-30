@@ -30,6 +30,7 @@ export function stepSub(s: StepView, now: number, phases?: Record<string, string
     case "failed":
       if (s.policy_blocked) return "Blocked by policy";
       if (s.kind === "approval") return s.decided_by ? `${terms().lower("no_go")} from ${s.decided_by}` : "Nobody decided";
+      if (s.could_not_run) return `${s.allowed_failure ? "Could not run (allowed)" : "Could not run"}${t}`;
       return `${s.allowed_failure ? "Failed (allowed)" : "Failed"}${t}`;
     case "waiting": return phases?.[s.id] ?? stepLabel(s);
     default: return statusLabel(s.status);
