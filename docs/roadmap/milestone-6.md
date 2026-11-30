@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 6 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 3 available · 2 in progress · 24 planned · 29 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 3 available (10%) · 2 in progress (7%) · 24 planned (83%) · 29 capabilities</p>
 
 AI wherever it saves effort, always optional, always off until an administrator turns a purpose on, and never able to hide a failure.
 

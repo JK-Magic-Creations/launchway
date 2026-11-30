@@ -71,6 +71,31 @@ In this order. Work parked for later is marked Later.
 - Every area page now carries a status line generated from this data, with its date, so a page cannot say nothing is available when it is.
 
 
+
+## Counts
+
+Computed from the items below by the script that writes this page.
+
+| Milestone | Available | In progress | Planned | All |
+|---|---|---|---|---|
+| Available today (the cards below) | 78 (100%) | 0 (0%) | 0 (0%) | 78 |
+| Milestone 1: Host and run | 66 (44%) | 26 (18%) | 57 (38%) | 149 |
+| Milestone 2: Pipeline power | 15 (10%) | 13 (9%) | 122 (81%) | 150 |
+| Milestone 3: Delivery depth | 28 (19%) | 13 (9%) | 106 (72%) | 147 |
+| Milestone 4: Registry | 5 (19%) | 3 (12%) | 18 (69%) | 26 |
+| Milestone 5: Software graph | 5 (19%) | 6 (22%) | 16 (59%) | 27 |
+| Milestone 6: AI helper | 3 (10%) | 2 (7%) | 24 (83%) | 29 |
+| Milestone 7: Hosted service | 1 (1%) | 5 (6%) | 79 (93%) | 85 |
+| Milestone 8: Zero downtime | 2 (3%) | 2 (3%) | 66 (94%) | 70 |
+| Milestone 9: Network and traffic | 0 (0%) | 0 (0%) | 32 (100%) | 32 |
+| Milestone 10: Databases | 0 (0%) | 1 (5%) | 21 (95%) | 22 |
+| Milestone 11: Kubernetes and VMs | 0 (0%) | 0 (0%) | 18 (100%) | 18 |
+| Milestone 12: Security and trust | 12 (25%) | 3 (6%) | 34 (69%) | 49 |
+| Milestone 13: Work, releases and health | 4 (17%) | 2 (8%) | 18 (75%) | 24 |
+| Milestone 14: Editors and extension points | 0 (0%) | 0 (0%) | 10 (100%) | 10 |
+| Beyond: Beyond | 0 (0%) | 0 (0%) | 9 (100%) | 9 |
+| **All** | **219 (24%)** | **76 (8%)** | **630 (68%)** | **925** |
+
 Order is by value, not a schedule, and plans change. An item is **available** only when it is on the
 main branch, tested and documented. Launchway is not certified against any compliance standard;
 compliance items provide controls and evidence.

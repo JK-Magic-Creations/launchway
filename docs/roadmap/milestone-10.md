@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 10 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available · 1 in progress · 21 planned · 22 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 1 in progress (5%) · 21 planned (95%) · 22 capabilities</p>
 
 Launchway keeps working when a database machine fails, loses no work it has acknowledged, and treats a change to your own databases as a first-class, checked, reversible part of a release.
 

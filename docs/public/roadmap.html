@@ -253,6 +253,8 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
     </ul>
   </section>
 
+
+
 <section class="what-changed" aria-labelledby="h-stands">
     <h2 id="h-stands">Where Launchway stands today</h2>
     <p class="wc-date">What is already strong</p>
@@ -307,11 +309,35 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
   </section>
 
   <div class="stats" aria-label="Where things stand">
-    <div class="stat st-available"><b>219</b><span><span class="chip st-available"><span aria-hidden="true">✓</span> Available</span></span></div>
-    <div class="stat st-in-progress"><b>76</b><span><span class="chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></span></div>
-    <div class="stat st-planned"><b>630</b><span><span class="chip st-planned"><span aria-hidden="true">○</span> Planned</span></span></div>
+    <div class="stat st-available"><b>219</b><span><span class="chip st-available"><span aria-hidden="true">✓</span> Available</span></span><span class="stat-l">24%</span></div>
+    <div class="stat st-in-progress"><b>76</b><span><span class="chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></span><span class="stat-l">8%</span></div>
+    <div class="stat st-planned"><b>630</b><span><span class="chip st-planned"><span aria-hidden="true">○</span> Planned</span></span><span class="stat-l">68%</span></div>
     <div class="stat"><b>925</b><span class="stat-l">capabilities in all</span></div>
   </div>
+  <p class="asof">Percentages are of all 925 capabilities, counted the same way in every table. The table below gives each milestone.</p>
+  <table class="rm-counts">
+    <caption>Capabilities by milestone</caption>
+    <thead><tr><th scope="col">Milestone</th><th scope="col">Available</th><th scope="col">In progress</th><th scope="col">Planned</th><th scope="col">All</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><a href="#available">Available today (the cards below)</a></th><td>78 (100%)</td><td>0 (0%)</td><td>0 (0%)</td><td>78</td></tr>
+      <tr><th scope="row"><a href="#milestone-1">Milestone 1: Host and run</a></th><td>66 (44%)</td><td>26 (18%)</td><td>57 (38%)</td><td>149</td></tr>
+      <tr><th scope="row"><a href="#milestone-2">Milestone 2: Pipeline power</a></th><td>15 (10%)</td><td>13 (9%)</td><td>122 (81%)</td><td>150</td></tr>
+      <tr><th scope="row"><a href="#milestone-3">Milestone 3: Delivery depth</a></th><td>28 (19%)</td><td>13 (9%)</td><td>106 (72%)</td><td>147</td></tr>
+      <tr><th scope="row"><a href="#milestone-4">Milestone 4: Registry</a></th><td>5 (19%)</td><td>3 (12%)</td><td>18 (69%)</td><td>26</td></tr>
+      <tr><th scope="row"><a href="#milestone-5">Milestone 5: Software graph</a></th><td>5 (19%)</td><td>6 (22%)</td><td>16 (59%)</td><td>27</td></tr>
+      <tr><th scope="row"><a href="#milestone-6">Milestone 6: AI helper</a></th><td>3 (10%)</td><td>2 (7%)</td><td>24 (83%)</td><td>29</td></tr>
+      <tr><th scope="row"><a href="#milestone-7">Milestone 7: Hosted service</a></th><td>1 (1%)</td><td>5 (6%)</td><td>79 (93%)</td><td>85</td></tr>
+      <tr><th scope="row"><a href="#milestone-8">Milestone 8: Zero downtime</a></th><td>2 (3%)</td><td>2 (3%)</td><td>66 (94%)</td><td>70</td></tr>
+      <tr><th scope="row"><a href="#milestone-9">Milestone 9: Network and traffic</a></th><td>0 (0%)</td><td>0 (0%)</td><td>32 (100%)</td><td>32</td></tr>
+      <tr><th scope="row"><a href="#milestone-10">Milestone 10: Databases</a></th><td>0 (0%)</td><td>1 (5%)</td><td>21 (95%)</td><td>22</td></tr>
+      <tr><th scope="row"><a href="#milestone-11">Milestone 11: Kubernetes and VMs</a></th><td>0 (0%)</td><td>0 (0%)</td><td>18 (100%)</td><td>18</td></tr>
+      <tr><th scope="row"><a href="#milestone-12">Milestone 12: Security and trust</a></th><td>12 (25%)</td><td>3 (6%)</td><td>34 (69%)</td><td>49</td></tr>
+      <tr><th scope="row"><a href="#milestone-13">Milestone 13: Work, releases and health</a></th><td>4 (17%)</td><td>2 (8%)</td><td>18 (75%)</td><td>24</td></tr>
+      <tr><th scope="row"><a href="#milestone-14">Milestone 14: Editors and extension points</a></th><td>0 (0%)</td><td>0 (0%)</td><td>10 (100%)</td><td>10</td></tr>
+      <tr><th scope="row"><a href="#beyond">Beyond: Beyond</a></th><td>0 (0%)</td><td>0 (0%)</td><td>9 (100%)</td><td>9</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">All</th><td>219 (24%)</td><td>76 (8%)</td><td>630 (68%)</td><td>925</td></tr></tfoot>
+  </table>
 
   <nav aria-label="Milestones">
 <ol class="journey" aria-label="The milestones, in order">
@@ -573,7 +599,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing else to install.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-1.html">Open the detail page<span class="visually-hidden"> for Host and run</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="66 available, 26 in progress, 57 planned of 149"><span class="seg st-available" style="flex:66"></span><span class="seg st-in-progress" style="flex:26"></span><span class="seg st-planned" style="flex:57"></span></span><span class="m-count">66 available · 26 in progress · 57 planned</span><span class="m-count">149 capabilities in 14 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="66 available, 26 in progress, 57 planned of 149"><span class="seg st-available" style="flex:66"></span><span class="seg st-in-progress" style="flex:26"></span><span class="seg st-planned" style="flex:57"></span></span><span class="m-count">66 available (44%) · 26 in progress (18%) · 57 planned (38%)</span><span class="m-count">149 capabilities in 14 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Host your code</span><span class="g-count">23 · <span class="bar" role="img" aria-label="11 available, 2 in progress, 10 planned of 23"><span class="seg st-available" style="flex:11"></span><span class="seg st-in-progress" style="flex:2"></span><span class="seg st-planned" style="flex:10"></span></span></span></summary>
@@ -819,7 +845,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-2.html">Open the detail page<span class="visually-hidden"> for Pipeline power</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="15 available, 13 in progress, 122 planned of 150"><span class="seg st-available" style="flex:15"></span><span class="seg st-in-progress" style="flex:13"></span><span class="seg st-planned" style="flex:122"></span></span><span class="m-count">15 available · 13 in progress · 122 planned</span><span class="m-count">150 capabilities in 14 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="15 available, 13 in progress, 122 planned of 150"><span class="seg st-available" style="flex:15"></span><span class="seg st-in-progress" style="flex:13"></span><span class="seg st-planned" style="flex:122"></span></span><span class="m-count">15 available (10%) · 13 in progress (9%) · 122 planned (81%)</span><span class="m-count">150 capabilities in 14 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Write pipelines your way</span><span class="g-count">31 · <span class="bar" role="img" aria-label="6 available, 7 in progress, 18 planned of 31"><span class="seg st-available" style="flex:6"></span><span class="seg st-in-progress" style="flex:7"></span><span class="seg st-planned" style="flex:18"></span></span></span></summary>
@@ -1066,7 +1092,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">See and control everything you run, whether it is an application in a cluster, a virtual machine or an image-based host, and deliver to it safely.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-3.html">Open the detail page<span class="visually-hidden"> for Delivery depth</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="28 available, 13 in progress, 106 planned of 147"><span class="seg st-available" style="flex:28"></span><span class="seg st-in-progress" style="flex:13"></span><span class="seg st-planned" style="flex:106"></span></span><span class="m-count">28 available · 13 in progress · 106 planned</span><span class="m-count">147 capabilities in 14 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="28 available, 13 in progress, 106 planned of 147"><span class="seg st-available" style="flex:28"></span><span class="seg st-in-progress" style="flex:13"></span><span class="seg st-planned" style="flex:106"></span></span><span class="m-count">28 available (19%) · 13 in progress (9%) · 106 planned (72%)</span><span class="m-count">147 capabilities in 14 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Applications and rollouts</span><span class="g-count">19 · <span class="bar" role="img" aria-label="7 available, 3 in progress, 9 planned of 19"><span class="seg st-available" style="flex:7"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:9"></span></span></span></summary>
@@ -1310,7 +1336,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Images, Helm charts and other OCI artifacts stored beside the code, under the same permissions and policies.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-4.html">Open the detail page<span class="visually-hidden"> for Registry</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="5 available, 3 in progress, 18 planned of 26"><span class="seg st-available" style="flex:5"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:18"></span></span><span class="m-count">5 available · 3 in progress · 18 planned</span><span class="m-count">26 capabilities in 1 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="5 available, 3 in progress, 18 planned of 26"><span class="seg st-available" style="flex:5"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:18"></span></span><span class="m-count">5 available (19%) · 3 in progress (12%) · 18 planned (69%)</span><span class="m-count">26 capabilities in 1 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">The registry</span><span class="g-count">26 · <span class="bar" role="img" aria-label="5 available, 3 in progress, 18 planned of 26"><span class="seg st-available" style="flex:5"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:18"></span></span></span></summary>
@@ -1355,7 +1381,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">One connected picture of code, dependencies, images and deployments, so you always know what runs where and can fix it safely.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-5.html">Open the detail page<span class="visually-hidden"> for Software graph</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="5 available, 6 in progress, 16 planned of 27"><span class="seg st-available" style="flex:5"></span><span class="seg st-in-progress" style="flex:6"></span><span class="seg st-planned" style="flex:16"></span></span><span class="m-count">5 available · 6 in progress · 16 planned</span><span class="m-count">27 capabilities in 3 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="5 available, 6 in progress, 16 planned of 27"><span class="seg st-available" style="flex:5"></span><span class="seg st-in-progress" style="flex:6"></span><span class="seg st-planned" style="flex:16"></span></span><span class="m-count">5 available (19%) · 6 in progress (22%) · 16 planned (59%)</span><span class="m-count">27 capabilities in 3 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Know what you run</span><span class="g-count">11 · <span class="bar" role="img" aria-label="2 available, 3 in progress, 6 planned of 11"><span class="seg st-available" style="flex:2"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:6"></span></span></span></summary>
@@ -1413,7 +1439,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">AI wherever it saves effort, always optional, always off until an administrator turns a purpose on, and never able to hide a failure.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-6.html">Open the detail page<span class="visually-hidden"> for AI helper</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="3 available, 2 in progress, 24 planned of 29"><span class="seg st-available" style="flex:3"></span><span class="seg st-in-progress" style="flex:2"></span><span class="seg st-planned" style="flex:24"></span></span><span class="m-count">3 available · 2 in progress · 24 planned</span><span class="m-count">29 capabilities in 3 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="3 available, 2 in progress, 24 planned of 29"><span class="seg st-available" style="flex:3"></span><span class="seg st-in-progress" style="flex:2"></span><span class="seg st-planned" style="flex:24"></span></span><span class="m-count">3 available (10%) · 2 in progress (7%) · 24 planned (83%)</span><span class="m-count">29 capabilities in 3 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Today</span><span class="g-count">2 · <span class="bar" role="img" aria-label="2 available, 0 in progress, 0 planned of 2"><span class="seg st-available" style="flex:2"></span></span></span></summary>
@@ -1473,7 +1499,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Sign up and go, or keep your files on your own machines; Shared hosted, Dedicated hosted, Hybrid, Self-hosted or Everything in one public cloud, with easy moves between them, and a wall around every customer’s Organization.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-7.html">Open the detail page<span class="visually-hidden"> for Hosted service</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="1 available, 5 in progress, 79 planned of 85"><span class="seg st-available" style="flex:1"></span><span class="seg st-in-progress" style="flex:5"></span><span class="seg st-planned" style="flex:79"></span></span><span class="m-count">1 available · 5 in progress · 79 planned</span><span class="m-count">85 capabilities in 11 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="1 available, 5 in progress, 79 planned of 85"><span class="seg st-available" style="flex:1"></span><span class="seg st-in-progress" style="flex:5"></span><span class="seg st-planned" style="flex:79"></span></span><span class="m-count">1 available (1%) · 5 in progress (6%) · 79 planned (93%)</span><span class="m-count">85 capabilities in 11 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Hosted service and demo</span><span class="g-count">9 · <span class="bar" role="img" aria-label="0 available, 0 in progress, 9 planned of 9"><span class="seg st-planned" style="flex:9"></span></span></span></summary>
@@ -1637,7 +1663,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Every deployment, whatever it is made of, brings the new version up beside the old one, proves it, moves traffic or work over in steps you can see and control, keeps watching afterward and returns to the last good state by itself if things get worse.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-8.html">Open the detail page<span class="visually-hidden"> for Zero downtime</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="2 available, 2 in progress, 66 planned of 70"><span class="seg st-available" style="flex:2"></span><span class="seg st-in-progress" style="flex:2"></span><span class="seg st-planned" style="flex:66"></span></span><span class="m-count">2 available · 2 in progress · 66 planned</span><span class="m-count">70 capabilities in 8 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="2 available, 2 in progress, 66 planned of 70"><span class="seg st-available" style="flex:2"></span><span class="seg st-in-progress" style="flex:2"></span><span class="seg st-planned" style="flex:66"></span></span><span class="m-count">2 available (3%) · 2 in progress (3%) · 66 planned (94%)</span><span class="m-count">70 capabilities in 8 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">One model for every deployment</span><span class="g-count">11 · <span class="bar" role="img" aria-label="0 available, 1 in progress, 10 planned of 11"><span class="seg st-in-progress" style="flex:1"></span><span class="seg st-planned" style="flex:10"></span></span></span></summary>
@@ -1768,7 +1794,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">For every application, Launchway answers one question: can it receive and serve requests right now, from where its users are, and if not, at which step does the route break?</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-9.html">Open the detail page<span class="visually-hidden"> for Network and traffic</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 32 planned of 32"><span class="seg st-planned" style="flex:32"></span></span><span class="m-count">0 available · 0 in progress · 32 planned</span><span class="m-count">32 capabilities in 5 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 32 planned of 32"><span class="seg st-planned" style="flex:32"></span></span><span class="m-count">0 available (0%) · 0 in progress (0%) · 32 planned (100%)</span><span class="m-count">32 capabilities in 5 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Can my application be reached?</span><span class="g-count">8 · <span class="bar" role="img" aria-label="0 available, 0 in progress, 8 planned of 8"><span class="seg st-planned" style="flex:8"></span></span></span></summary>
@@ -1843,7 +1869,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Launchway keeps working when a database machine fails, loses no work it has acknowledged, and treats a change to your own databases as a first-class, checked, reversible part of a release.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-10.html">Open the detail page<span class="visually-hidden"> for Databases</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 1 in progress, 21 planned of 22"><span class="seg st-in-progress" style="flex:1"></span><span class="seg st-planned" style="flex:21"></span></span><span class="m-count">0 available · 1 in progress · 21 planned</span><span class="m-count">22 capabilities in 2 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 1 in progress, 21 planned of 22"><span class="seg st-in-progress" style="flex:1"></span><span class="seg st-planned" style="flex:21"></span></span><span class="m-count">0 available (0%) · 1 in progress (5%) · 21 planned (95%)</span><span class="m-count">22 capabilities in 2 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Launchway’s own database stays up</span><span class="g-count">9 · <span class="bar" role="img" aria-label="0 available, 1 in progress, 8 planned of 9"><span class="seg st-in-progress" style="flex:1"></span><span class="seg st-planned" style="flex:8"></span></span></span></summary>
@@ -1890,7 +1916,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Launchway shows each workload in the context of the change that made it, answers why it is not healthy in one sentence across delivery, autoscaling, nodes, network and virtual machines, and delivers every kind of workload the same safe way.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-11.html">Open the detail page<span class="visually-hidden"> for Kubernetes and VMs</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 18 planned of 18"><span class="seg st-planned" style="flex:18"></span></span><span class="m-count">0 available · 0 in progress · 18 planned</span><span class="m-count">18 capabilities in 3 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 18 planned of 18"><span class="seg st-planned" style="flex:18"></span></span><span class="m-count">0 available (0%) · 0 in progress (0%) · 18 planned (100%)</span><span class="m-count">18 capabilities in 3 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Clusters, fleet and workloads</span><span class="g-count">7 · <span class="bar" role="img" aria-label="0 available, 0 in progress, 7 planned of 7"><span class="seg st-planned" style="flex:7"></span></span></span></summary>
@@ -1939,7 +1965,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-12.html">Open the detail page<span class="visually-hidden"> for Security and trust</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="12 available, 3 in progress, 34 planned of 49"><span class="seg st-available" style="flex:12"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:34"></span></span><span class="m-count">12 available · 3 in progress · 34 planned</span><span class="m-count">49 capabilities in 6 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="12 available, 3 in progress, 34 planned of 49"><span class="seg st-available" style="flex:12"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:34"></span></span><span class="m-count">12 available (25%) · 3 in progress (6%) · 34 planned (69%)</span><span class="m-count">49 capabilities in 6 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Encryption at rest</span><span class="g-count">11 · <span class="bar" role="img" aria-label="5 available, 3 in progress, 3 planned of 11"><span class="seg st-available" style="flex:5"></span><span class="seg st-in-progress" style="flex:3"></span><span class="seg st-planned" style="flex:3"></span></span></span></summary>
@@ -2037,7 +2063,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Work is planned and tracked beside the code, releases are managed as things that move through environments, and the services Launchway delivers are watched, diagnosed and, where you allow it, fixed.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-13.html">Open the detail page<span class="visually-hidden"> for Work, releases and health</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="4 available, 2 in progress, 18 planned of 24"><span class="seg st-available" style="flex:4"></span><span class="seg st-in-progress" style="flex:2"></span><span class="seg st-planned" style="flex:18"></span></span><span class="m-count">4 available · 2 in progress · 18 planned</span><span class="m-count">24 capabilities in 4 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="4 available, 2 in progress, 18 planned of 24"><span class="seg st-available" style="flex:4"></span><span class="seg st-in-progress" style="flex:2"></span><span class="seg st-planned" style="flex:18"></span></span><span class="m-count">4 available (17%) · 2 in progress (8%) · 18 planned (75%)</span><span class="m-count">24 capabilities in 4 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Work tracking</span><span class="g-count">7 · <span class="bar" role="img" aria-label="1 available, 1 in progress, 5 planned of 7"><span class="seg st-available" style="flex:1"></span><span class="seg st-in-progress" style="flex:1"></span><span class="seg st-planned" style="flex:5"></span></span></span></summary>
@@ -2098,7 +2124,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Developers use Launchway from the editor they already have, and companies connect their own systems through published extension points, so nothing in the product only its authors can use.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/milestone-14.html">Open the detail page<span class="visually-hidden"> for Editors and extension points</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 10 planned of 10"><span class="seg st-planned" style="flex:10"></span></span><span class="m-count">0 available · 0 in progress · 10 planned</span><span class="m-count">10 capabilities in 3 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 10 planned of 10"><span class="seg st-planned" style="flex:10"></span></span><span class="m-count">0 available (0%) · 0 in progress (0%) · 10 planned (100%)</span><span class="m-count">10 capabilities in 3 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">The editor</span><span class="g-count">3 · <span class="bar" role="img" aria-label="0 available, 0 in progress, 3 planned of 3"><span class="seg st-planned" style="flex:3"></span></span></span></summary>
@@ -2139,7 +2165,7 @@ details.subgroup > .grid { padding: 4px 14px 16px; }
       <p class="promise">Ideas that grow naturally from one connected platform. Planned, but behind everything above.</p>
       <p class="m-detail"><a class="btn" href="./roadmap/beyond.html">Open the detail page<span class="visually-hidden"> for Beyond</span> →</a></p>
     </div>
-    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 9 planned of 9"><span class="seg st-planned" style="flex:9"></span></span><span class="m-count">0 available · 0 in progress · 9 planned</span><span class="m-count">9 capabilities in 1 groups</span></div>
+    <div class="m-progress"><span class="bar" role="img" aria-label="0 available, 0 in progress, 9 planned of 9"><span class="seg st-planned" style="flex:9"></span></span><span class="m-count">0 available (0%) · 0 in progress (0%) · 9 planned (100%)</span><span class="m-count">9 capabilities in 1 groups</span></div>
   </header>
   <details class="subgroup">
     <summary><span class="g-name">Operate what you ship</span><span class="g-count">9 · <span class="bar" role="img" aria-label="0 available, 0 in progress, 9 planned of 9"><span class="seg st-planned" style="flex:9"></span></span></span></summary>

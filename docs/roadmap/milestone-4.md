@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 4 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available · 3 in progress · 18 planned · 26 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available (19%) · 3 in progress (12%) · 18 planned (69%) · 26 capabilities</p>
 
 Images, Helm charts and other OCI artifacts stored beside the code, under the same permissions and policies.
 

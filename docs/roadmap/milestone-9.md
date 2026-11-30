@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 9 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available · 0 in progress · 32 planned · 32 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 0 in progress (0%) · 32 planned (100%) · 32 capabilities</p>
 
 For every application, Launchway answers one question: can it receive and serve requests right now, from where its users are, and if not, at which step does the route break?
 

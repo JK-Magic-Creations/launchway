@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 14 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available · 0 in progress · 10 planned · 10 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 0 in progress (0%) · 10 planned (100%) · 10 capabilities</p>
 
 Developers use Launchway from the editor they already have, and companies connect their own systems through published extension points, so nothing in the product only its authors can use.
 

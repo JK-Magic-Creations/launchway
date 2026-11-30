@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 2 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 15 available · 13 in progress · 122 planned · 150 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 15 available (10%) · 13 in progress (9%) · 122 planned (81%) · 150 capabilities</p>
 
 Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.
 

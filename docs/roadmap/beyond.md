@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Beyond · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 0 available · 0 in progress · 9 planned · 9 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 0 available (0%) · 0 in progress (0%) · 9 planned (100%) · 9 capabilities</p>
 
 Ideas that grow naturally from one connected platform. Planned, but behind everything above.
 

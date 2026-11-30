@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 5 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available · 6 in progress · 16 planned · 27 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 5 available (19%) · 6 in progress (22%) · 16 planned (59%) · 27 capabilities</p>
 
 One connected picture of code, dependencies, images and deployments, so you always know what runs where and can fix it safely.
 

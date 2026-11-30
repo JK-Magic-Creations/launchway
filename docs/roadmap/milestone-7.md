@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 7 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available · 5 in progress · 79 planned · 85 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 1 available (1%) · 5 in progress (6%) · 79 planned (93%) · 85 capabilities</p>
 
 Sign up and go, or keep your files on your own machines; Shared hosted, Dedicated hosted, Hybrid, Self-hosted or Everything in one public cloud, with easy moves between them, and a wall around every customer’s Organization.
 

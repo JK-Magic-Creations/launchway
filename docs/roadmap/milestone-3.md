@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 3 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 28 available · 13 in progress · 106 planned · 147 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 28 available (19%) · 13 in progress (9%) · 106 planned (72%) · 147 capabilities</p>
 
 See and control everything you run, whether it is an application in a cluster, a virtual machine or an image-based host, and deliver to it safely.
 

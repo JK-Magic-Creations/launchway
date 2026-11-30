@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 11 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available · 0 in progress · 18 planned · 18 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 0 available (0%) · 0 in progress (0%) · 18 planned (100%) · 18 capabilities</p>
 
 Launchway shows each workload in the context of the change that made it, answers why it is not healthy in one sentence across delivery, autoscaling, nodes, network and virtual machines, and delivers every kind of workload the same safe way.
 

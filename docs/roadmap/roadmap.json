@@ -5904,7 +5904,7 @@
       "what": "Milestone 8 gives delivery one model for everything: a plan, a mover that shifts traffic or work, proofs that say whether it is safe, controls you can press, and a record of the last stable state. The same model serves web services on Kubernetes, virtual machines behind a load balancer, serverless functions, queue workers and scheduled jobs. Argo CD becomes a first-class part of it: every application and its whole tree in one place, a plain sentence saying why something failed, and safe control. Everything is on by default and your team stays in charge; Launchway proposes changes and never rewrites your application.",
       "scenarios": [
         "You describe a service in a few plain questions and get a plan with a picture. It is rehearsed in a safe environment, and written to Git for review.",
-        "A release reaches 5 percent of users, then 25, and each step shows the traffic you intended next to the traffic that actually arrived.",
+        "A release reaches a small share of users, then a larger one, and each step shows the traffic you intended next to the traffic that actually arrived.",
         "Thirty minutes after a release has reached everyone, error rates climb. Launchway sees it, returns to the last stable state, and the audit log says who and what decided.",
         "You switch on a Switch, errors rise, and Launchway switches it back off and tells you which toggle it was.",
         "You open one page and see every Argo CD application, its parent and children, and a sentence saying why one of them cannot sync.",
@@ -6057,7 +6057,7 @@
               "status": "available",
               "title": "The rollout panel",
               "value": "One panel shows the line of steps, where traffic really goes next to where it is meant to go, every check as it measures, old and new side by side, and events in time order.",
-              "detail": "You will be able to see “10 percent intended, 9.4 percent measured” and what changed just before.",
+              "detail": "You will be able to see the share of traffic intended and the share measured and what changed just before.",
               "needs": "Every rollout strategy.",
               "area": "zero-downtime"
             },

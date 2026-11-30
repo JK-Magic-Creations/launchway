@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 12 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available · 3 in progress · 34 planned · 49 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available (25%) · 3 in progress (6%) · 34 planned (69%) · 49 capabilities</p>
 
 Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.
 

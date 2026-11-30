@@ -8,7 +8,8 @@
 // Writes docs/public/roadmap.html (self-contained, readable without JavaScript),
 // docs/roadmap-list.md (the same items as Markdown) and one detail page per milestone,
 // docs/roadmap/milestone-N.md and docs/roadmap/beyond.md, and the generated status line of every area page
-// (between <!-- roadmap-status --> markers). With --check, writes nothing and exits 1 if any of them is out of date. The build refuses data that has unknown fields, a bad status, a
+// (between <!-- roadmap-status --> markers). Every number on those pages, the counts and the percentages, per
+// milestone and in all, is computed here from the items; the data may not type one (it is refused). With --check, writes nothing and exits 1 if any of them is out of date. The build refuses data that has unknown fields, a bad status, a
 // link to a page that does not exist, or text on the DENY list.
 // Usage: node scripts/docs/build-roadmap.mjs [--check] [repo-root]
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -32,6 +33,11 @@ const fail = (m) => { console.error(`build-roadmap: ${m}`); process.exit(1) }
 const raw = readFileSync(p('docs/roadmap/roadmap.json'), 'utf8')
 const src = JSON.parse(raw)
 for (const d of DENY) if (d.test(raw)) fail(`roadmap.json matches ${d}, which must not be published; fix the text`)
+// Counts and percentages are computed from the items, never typed into the text, so that they cannot drift.
+{
+  const typed = raw.match(/\b\d[\d,.]*\s?(?:%|percent|per cent)|\b\d[\d,]*\s+(?:items|capabilities|available|in progress|planned|things|milestones)\b/i)
+  if (typed) fail(`roadmap.json types a count or a percentage ("${typed[0]}"); the numbers are written by this script from the items`)
+}
 if (!/^\d{4}-\d{2}-\d{2}$/.test(src.updated || '')) fail('roadmap.json needs "updated": "YYYY-MM-DD"')
 
 const STATUS = { available: 'Available', 'in-progress': 'In progress', planned: 'Planned' }
@@ -57,6 +63,7 @@ for (const a of src.available) {
 }
 for (const [k, what] of [['strong', 'standsToday'], ['missing', 'standsToday']]) if (!Array.isArray(src[what]?.[k]) || !src[what][k].length) fail(`"${what}" needs a list "${k}"`)
 for (const q of src.buildQueue || []) { only(q, ['title', 'value', 'area'], `queue item ${q.title}`); need(q, ['title', 'value'], `queue item ${q.title}`); checkArea(q.area, q.title) }
+for (const c of src.changedDirection || []) { only(c, ['title', 'was', 'now', 'link'], `changed-direction entry ${c.title}`); need(c, ['title', 'was', 'now'], `changed-direction entry ${c.title}`); checkLink(c.link, c.title) }
 const anchors = new Set()
 const ids = new Set(src.milestones.map((m) => m.id))
 for (const m of src.milestones) {
@@ -126,11 +133,46 @@ const bar = (c) => {
   return `<span class="bar" role="img" aria-label="${c.available} available, ${c['in-progress']} in progress, ${c.planned} planned of ${total}">${seg('available')}${seg('in-progress')}${seg('planned')}</span>`
 }
 const more = (i) => (i.link ? ` <a class="more" href="${esc(href(i.link))}">Read more<span class="visually-hidden"> about ${esc(i.title)}</span> →</a>` : '')
-const counts = (c) => `${c.available} available · ${c['in-progress']} in progress · ${c.planned} planned`
+// Whole-number percentages that add up to 100 (largest remainder), so a row never reads 99 or 101.
+const pcts = (c) => {
+  const keys = ['available', 'in-progress', 'planned'], total = keys.reduce((n, k) => n + c[k], 0)
+  if (!total) return { available: 0, 'in-progress': 0, planned: 0 }
+  const raw = keys.map((k) => (c[k] * 100) / total), out = raw.map(Math.floor)
+  let left = 100 - out.reduce((a, b) => a + b, 0)
+  raw.map((r, n) => [r - Math.floor(r), n]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, n]) => { if (left > 0) { out[n]++; left-- } })
+  return Object.fromEntries(keys.map((k, n) => [k, out[n]]))
+}
+const counts = (c) => { const q = pcts(c); return `${c.available} available (${q.available}%) · ${c['in-progress']} in progress (${q['in-progress']}%) · ${c.planned} planned (${q.planned}%)` }
 
 const allMilestoneItems = src.milestones.flatMap(itemsOf)
 const totals = count([...src.available.map(() => ({ status: 'available' })), ...allMilestoneItems])
 const capCount = src.available.length + allMilestoneItems.length
+const totalPct = pcts(totals)
+const countRows = [
+  ['Available today (the cards below)', 'available-today', count(src.available.map(() => ({ status: 'available' })))],
+  ...src.milestones.map((m) => [m.number ? `Milestone ${m.number}: ${m.short}` : `Beyond: ${m.short}`, anchor(m), count(itemsOf(m))]),
+]
+const countsTableHtml = `  <table class="rm-counts">
+    <caption>Capabilities by milestone</caption>
+    <thead><tr><th scope="col">Milestone</th><th scope="col">Available</th><th scope="col">In progress</th><th scope="col">Planned</th><th scope="col">All</th></tr></thead>
+    <tbody>
+${countRows.map(([n, a, c]) => { const q = pcts(c); return `      <tr><th scope="row"><a href="#${a === 'available-today' ? 'available' : a}">${esc(n)}</a></th><td>${c.available} (${q.available}%)</td><td>${c['in-progress']} (${q['in-progress']}%)</td><td>${c.planned} (${q.planned}%)</td><td>${c.available + c['in-progress'] + c.planned}</td></tr>`}).join('\n')}
+    </tbody>
+    <tfoot><tr><th scope="row">All</th><td>${totals.available} (${totalPct.available}%)</td><td>${totals['in-progress']} (${totalPct['in-progress']}%)</td><td>${totals.planned} (${totalPct.planned}%)</td><td>${capCount}</td></tr></tfoot>
+  </table>`
+const countsTableMd = `| Milestone | Available | In progress | Planned | All |
+|---|---|---|---|---|
+${countRows.map(([n, , c]) => { const q = pcts(c); return `| ${n} | ${c.available} (${q.available}%) | ${c['in-progress']} (${q['in-progress']}%) | ${c.planned} (${q.planned}%) | ${c.available + c['in-progress'] + c.planned} |` }).join('\n')}
+| **All** | **${totals.available} (${totalPct.available}%)** | **${totals['in-progress']} (${totalPct['in-progress']}%)** | **${totals.planned} (${totalPct.planned}%)** | **${capCount}** |`
+const cd = src.changedDirection || []
+const changedHtml = cd.length ? `<section class="what-changed" aria-labelledby="h-direction">
+    <h2 id="h-direction">Changed direction</h2>
+    <p class="wc-date">These were promised, and are not offered any more. Each says what replaces it. They are not counted above.</p>
+    <ul>
+${cd.map((x) => `      <li><b>${esc(x.title)}.</b> Was: ${esc(x.was)} Now: ${esc(x.now)}${x.link ? ` <a href="${esc(href(x.link))}">Read more<span class="visually-hidden"> about ${esc(x.title)}</span> →</a>` : ''}</li>`).join('\n')}
+    </ul>
+  </section>` : ''
+const changedMd = cd.length ? `## Changed direction\n\nThese were promised, and are not offered any more. Each says what replaces it. They are not counted below.\n\n${cd.map((x) => `- **${x.title}.** Was: ${x.was} Now: ${x.now}${x.link ? ` ([docs](${mdHref(x.link)}))` : ''}`).join('\n')}\n` : ''
 const byId = Object.fromEntries(src.milestones.map((m) => [m.id, m]))
 
 const AREAS = [
@@ -315,6 +357,8 @@ ${src.vision.map((v) => `    <li>${esc(v)}</li>`).join('\n')}
 
 ${whatChangedHtml}
 
+${changedHtml}
+
 ${standsHtml}
 
 ${whoForHtml}
@@ -322,11 +366,13 @@ ${whoForHtml}
 ${queueHtml}
 
   <div class="stats" aria-label="Where things stand">
-    <div class="stat st-available"><b>${totals.available}</b><span>${chip('available')}</span></div>
-    <div class="stat st-in-progress"><b>${totals['in-progress']}</b><span>${chip('in-progress')}</span></div>
-    <div class="stat st-planned"><b>${totals.planned}</b><span>${chip('planned')}</span></div>
+    <div class="stat st-available"><b>${totals.available}</b><span>${chip('available')}</span><span class="stat-l">${totalPct.available}%</span></div>
+    <div class="stat st-in-progress"><b>${totals['in-progress']}</b><span>${chip('in-progress')}</span><span class="stat-l">${totalPct['in-progress']}%</span></div>
+    <div class="stat st-planned"><b>${totals.planned}</b><span>${chip('planned')}</span><span class="stat-l">${totalPct.planned}%</span></div>
     <div class="stat"><b>${capCount}</b><span class="stat-l">capabilities in all</span></div>
   </div>
+  <p class="asof">Percentages are of all ${capCount} capabilities, counted the same way in every table. The table below gives each milestone.</p>
+${countsTableHtml}
 
   <nav aria-label="Milestones">
 ${journey}
@@ -405,6 +451,9 @@ ${wf.length ? `## Who Launchway is for\n\n${src.whoForNote || ''}\n\n${wf.map((x
 ${(src.buildQueue || []).length ? `## The order we are building in\n\nIn this order. Work parked for later is marked Later.\n\n${src.buildQueue.map((q, n) => `${n + 1}. **${q.title}.** ${q.value}${q.area ? ` ([area page](roadmap/${q.area}.md))` : ''}`).join('\n')}\n` : ''}
 
 ${wc ? `**What changed in the roadmap, ${wc.date}.**\n\n${wc.items.map((x) => `- ${x}`).join('\n')}\n` : ''}
+
+${changedMd}
+## Counts\n\nComputed from the items below by the script that writes this page.\n\n${countsTableMd}
 
 Order is by value, not a schedule, and plans change. An item is **available** only when it is on the
 main branch, tested and documented. Launchway is not certified against any compliance standard;

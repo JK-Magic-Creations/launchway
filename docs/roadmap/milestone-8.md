@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 8 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 2 available · 2 in progress · 66 planned · 70 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 2 available (3%) · 2 in progress (3%) · 66 planned (94%) · 70 capabilities</p>
 
 Every deployment, whatever it is made of, brings the new version up beside the old one, proves it, moves traffic or work over in steps you can see and control, keeps watching afterward and returns to the last good state by itself if things get worse.
 
@@ -17,7 +17,7 @@ Milestone 8 gives delivery one model for everything: a plan, a mover that shifts
 ## What you will be able to do
 
 - You describe a service in a few plain questions and get a plan with a picture. It is rehearsed in a safe environment, and written to Git for review.
-- A release reaches 5 percent of users, then 25, and each step shows the traffic you intended next to the traffic that actually arrived.
+- A release reaches a small share of users, then a larger one, and each step shows the traffic you intended next to the traffic that actually arrived.
 - Thirty minutes after a release has reached everyone, error rates climb. Launchway sees it, returns to the last stable state, and the audit log says who and what decided.
 - You switch on a Switch, errors rise, and Launchway switches it back off and tells you which toggle it was.
 - You open one page and see every Argo CD application, its parent and children, and a sentence saying why one of them cannot sync.
@@ -197,7 +197,7 @@ A few plain questions (what is it, how do users reach it, how do we know it is h
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-One panel shows the line of steps, where traffic really goes next to where it is meant to go, every check as it measures, old and new side by side, and events in time order. You will be able to see “10 percent intended, 9.4 percent measured” and what changed just before.
+One panel shows the line of steps, where traffic really goes next to where it is meant to go, every check as it measures, old and new side by side, and events in time order. You will be able to see the share of traffic intended and the share measured and what changed just before.
 
 **Depends on:** Every rollout strategy.
 

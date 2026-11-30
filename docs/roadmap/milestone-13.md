@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 13 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 4 available · 2 in progress · 18 planned · 24 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 4 available (17%) · 2 in progress (8%) · 18 planned (75%) · 24 capabilities</p>
 
 Work is planned and tracked beside the code, releases are managed as things that move through environments, and the services Launchway delivers are watched, diagnosed and, where you allow it, fixed.
 

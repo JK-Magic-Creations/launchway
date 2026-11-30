@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 1 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-now">Now</span> 66 available · 26 in progress · 57 planned · 149 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-now">Now</span> 66 available (44%) · 26 in progress (18%) · 57 planned (38%) · 149 capabilities</p>
 
 A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing else to install.
 
