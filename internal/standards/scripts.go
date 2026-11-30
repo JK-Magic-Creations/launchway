@@ -16,7 +16,8 @@ package standards
 // the tool did not finish (SARIF invocations[].executionSuccessful), and a line the tool wrote with its own error
 // prefix at the start of the line. Never a word found anywhere in the output: the output holds the names of the
 // repository's files, which anyone who can change the repository can choose. And a report that holds findings is
-// always kept and always judged: findings win over "could not run", so no file name can hide a finding.
+// always kept and always judged, and a tool's own failure is never erased by a finding: the report is copied out first and
+// the scan then still ends as could not run, so both are recorded (what it found, and that it did not finish).
 const scriptPrelude = `set +e
 mkdir -p .standing
 git config --global --add safe.directory /workspace >/dev/null 2>&1
@@ -29,22 +30,29 @@ sarif_ran() {
   grep -qE '"executionSuccessful" *: *false' "$1" && return 1
   grep -qE '"executionSuccessful" *: *true' "$1"
 }
-# accept_sarif SOURCE DESTINATION TOOL: keep a report. With findings it is kept whatever else happened; without,
-# it must not say the tool did not finish.
+# accept_sarif SOURCE DESTINATION TOOL: keep a report. With findings it is copied out first, so they are judged; a
+# report that says the tool did not finish is then still a scan that could not run.
 accept_sarif() {
-  if has_findings "$1"; then
-    sarif_ran "$1" || echo "launchway: note: $3 said it did not finish; what it found is kept and judged"
-    cp "$1" "$2"; return 0
-  fi
+  has_findings "$1" && cp "$1" "$2"
   sarif_ran "$1" || could_not_run tool_failed "$3 reported that it did not run to the end"
   cp "$1" "$2"
 }
-# net_error FILE: a line the tool wrote with its own error prefix, for a failed network call.
-net_error() { grep -qE '^Error during extraction: .*(Post|Get|Head) "https?://[^"]+": .*(dial tcp|i/o timeout|no such host|connection refused|context deadline exceeded|TLS handshake timeout|network is unreachable)' "$1" 2>/dev/null; }
+# net_lines FILE: the lines the tool wrote with its own error prefix for a failed network call.
+net_lines() { grep -E '^Error during extraction: .*(Post|Get|Head) "https?://[^"]+": .*(dial tcp|i/o timeout|no such host|connection refused|context deadline exceeded|TLS handshake timeout|network is unreachable)' "$1" 2>/dev/null; }
+net_error() { net_lines "$1" | grep -q .; }
+# known_net FILE: one of those calls was to a data source the scanners themselves use. A host the repository names (a
+# repository in its own build file) is not one: its failure is the scan's, not an outside source being down.
+known_net() { net_lines "$1" | grep -qE '"https?://(api\.osv\.dev|api\.deps\.dev|deps\.dev|osv-vulnerabilities\.storage\.googleapis\.com|vuln\.go\.dev)[/:"]'; }
+net_host() { net_lines "$1" | sed -nE 's#.*"https?://([^/":]+).*#\1#p' | head -1 | tr -cd 'A-Za-z0-9._-'; }
+# net_fail FILE REASON: a failed network call ends the scan: toward a known data source it is that source being out of
+# reach (REASON), toward any other host it is the tool failing, and the reason names the host.
+net_fail() {
+  net_error "$1" || return 0
+  known_net "$1" && could_not_run source_unreachable "$2"
+  could_not_run tool_failed "a network call to $(net_host "$1") failed; that host is named by the repository, not by the scan"
+}
 # trivy_fatal FILE: a line at the level trivy gives a fatal error (after its timestamp, at the start of the line).
 trivy_fatal() { grep -qE '^[0-9TZ:.+-]+[[:space:]]+FATAL[[:space:]]' "$1" 2>/dev/null; }
-# any_findings GLOB: one of the reports holds findings.
-any_findings() { for f in $1; do has_findings "$f" && return 0; done; return 1; }
 `
 
 const scriptSecrets = scriptPrelude + `opts=""
@@ -67,11 +75,8 @@ accept_sarif /tmp/r.sarif .standing/secrets.sarif gitleaks
 const scriptVulnDeps = scriptPrelude + `/osv-scanner scan source -r --format sarif --output-file /tmp/r.sarif . > /tmp/osv.log 2>&1 ; rc=$?
 cat /tmp/osv.log
 [ "$rc" = "128" ] && { echo "No dependency files were found; nothing to check."; exit 0; }
-if [ -s /tmp/r.sarif ] && has_findings /tmp/r.sarif; then
-  net_error /tmp/osv.log && echo "launchway: note: the OSV advisory database (api.osv.dev) could not be reached for some packages; what was found is kept and judged"
-  cp /tmp/r.sarif .standing/vuln-deps.sarif; exit 0
-fi
-net_error /tmp/osv.log && could_not_run source_unreachable "the OSV advisory database (api.osv.dev) could not be reached, so the dependencies were not looked up"
+[ -s /tmp/r.sarif ] && has_findings /tmp/r.sarif && cp /tmp/r.sarif .standing/vuln-deps.sarif
+net_fail /tmp/osv.log "the OSV advisory database (api.osv.dev) could not be reached, so the dependencies were not looked up"
 [ -s /tmp/r.sarif ] || could_not_run no_report "osv-scanner wrote no report (exit $rc)"
 case "$rc" in 0|1) ;; *) could_not_run tool_failed "osv-scanner failed (exit $rc)" ;; esac
 accept_sarif /tmp/r.sarif .standing/vuln-deps.sarif osv-scanner
@@ -86,7 +91,7 @@ const scriptVulnReachGo = scriptPrelude + goEnv + `n=0; bad=0
 ` + goModules + ` > /tmp/mods
 while IFS= read -r mod; do
   d=$(dirname "$mod"); n=$((n+1))
-  ( cd "$d" && go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -format sarif ./... > "/tmp/g$n.sarif" 2> "/tmp/g$n.err" )
+  ( cd "$d" && go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -format sarif ./... > "/tmp/g$n.sarif" 2> "/tmp/g$n.err" ); rc=$?
   if [ -s "/tmp/g$n.sarif" ]; then
     if [ "$d" != "." ]; then
       p=$(printf '%s' "${d#./}" | sed 's/[&#\\]/\\&/g')
@@ -94,22 +99,20 @@ while IFS= read -r mod; do
     else
       cp "/tmp/g$n.sarif" ".standing/vuln-reach-go-$n.sarif"
     fi
+    [ "$rc" = 0 ] || { echo "govulncheck failed in $d (exit $rc); what it reported is kept and judged"; bad=1; badkind=tool_failed; badwhy="govulncheck failed for a module"; }
   else
-    echo "govulncheck produced no report in $d:"; head -5 "/tmp/g$n.err"; bad=1
+    echo "govulncheck produced no report in $d:"; head -5 "/tmp/g$n.err"; bad=1; badkind=no_report; badwhy="govulncheck produced no report for a module"
   fi
 done < /tmp/mods
 [ "$n" -gt 0 ] || { echo "No go.mod found; nothing to check."; exit 0; }
-if [ "$bad" != 0 ]; then
-  any_findings ".standing/vuln-reach-go-*.sarif" && { echo "launchway: note: govulncheck produced no report for some modules; what was found is kept and judged"; exit 0; }
-  could_not_run no_report "govulncheck produced no report for a module"
-fi
+[ "$bad" = 0 ] || could_not_run "$badkind" "$badwhy"
 `
 
 const scriptSastGo = scriptPrelude + goEnv + `n=0; bad=0
 ` + goModules + ` > /tmp/mods
 while IFS= read -r mod; do
   d=$(dirname "$mod"); n=$((n+1))
-  ( cd "$d" && gosec -fmt sarif -out "/tmp/s$n.sarif" -no-fail ./... > "/tmp/s$n.log" 2>&1 )
+  ( cd "$d" && gosec -fmt sarif -out "/tmp/s$n.sarif" -no-fail ./... > "/tmp/s$n.log" 2>&1 ); rc=$?
   if [ -s "/tmp/s$n.sarif" ]; then
     if [ "$d" != "." ]; then
       p=$(printf '%s' "${d#./}" | sed 's/[&#\\]/\\&/g')
@@ -117,15 +120,13 @@ while IFS= read -r mod; do
     else
       cp "/tmp/s$n.sarif" ".standing/sast-go-$n.sarif"
     fi
+    [ "$rc" = 0 ] || { echo "gosec failed in $d (exit $rc); what it reported is kept and judged"; bad=1; badkind=tool_failed; badwhy="gosec failed for a module"; }
   else
-    echo "gosec produced no report in $d:"; tail -5 "/tmp/s$n.log"; bad=1
+    echo "gosec produced no report in $d:"; tail -5 "/tmp/s$n.log"; bad=1; badkind=no_report; badwhy="gosec produced no report for a module"
   fi
 done < /tmp/mods
 [ "$n" -gt 0 ] || { echo "No go.mod found; nothing to check."; exit 0; }
-if [ "$bad" != 0 ]; then
-  any_findings ".standing/sast-go-*.sarif" && { echo "launchway: note: gosec produced no report for some modules; what was found is kept and judged"; exit 0; }
-  could_not_run no_report "gosec produced no report for a module"
-fi
+[ "$bad" = 0 ] || could_not_run "$badkind" "$badwhy"
 `
 
 const scriptSastPython = scriptPrelude + `ruff check --select S --ignore S101 --no-cache --exit-zero --output-format sarif --output-file /tmp/r.sarif .
@@ -145,15 +146,12 @@ j() { printf '%s' "$1" | sed 's/[^,][^,]*/"&"/g'; }
 /osv-scanner scan source -r --licenses$lic --format json --output-file /tmp/l.json . > /tmp/osv.log 2>&1 ; rc=$?
 cat /tmp/osv.log
 [ "$rc" = "128" ] && { echo "No dependency files were found; nothing to check."; exit 0; }
-if [ -s /tmp/l.json ] && tr -d ' \n\t' < /tmp/l.json | grep -q '"results":\[{'; then
-  net_error /tmp/osv.log && echo "launchway: note: deps.dev could not be reached for some packages; what was found is kept and judged"
-else
-  net_error /tmp/osv.log && could_not_run source_unreachable "the license source (deps.dev) could not be reached, so the licenses were not looked up"
-  [ -s /tmp/l.json ] || could_not_run no_report "osv-scanner wrote no report (exit $rc)"
-  case "$rc" in 0|1) ;; *) could_not_run tool_failed "osv-scanner failed (exit $rc)" ;; esac
-fi
-{ printf '{"launchway_licenses":{"allow":[%s],"deny":[%s]},"osv":' "$(j "$STANDING_LICENSE_ALLOW")" "$(j "$STANDING_LICENSE_DENY")"; cat /tmp/l.json; printf '}\n'; } > /tmp/w.json
-cp /tmp/w.json .standing/licenses.json
+wrap() { { printf '{"launchway_licenses":{"allow":[%s],"deny":[%s]},"osv":' "$(j "$STANDING_LICENSE_ALLOW")" "$(j "$STANDING_LICENSE_DENY")"; cat /tmp/l.json; printf '}\n'; } > /tmp/w.json; cp /tmp/w.json .standing/licenses.json; }
+[ -s /tmp/l.json ] && tr -d ' \n\t' < /tmp/l.json | grep -q '"results":\[{' && wrap
+net_fail /tmp/osv.log "the license source (deps.dev) could not be reached, so the licenses were not looked up"
+[ -s /tmp/l.json ] || could_not_run no_report "osv-scanner wrote no report (exit $rc)"
+case "$rc" in 0|1) ;; *) could_not_run tool_failed "osv-scanner failed (exit $rc)" ;; esac
+wrap
 `
 
 const scriptSBOM = scriptPrelude + `trivy fs --skip-dirs .standing --cache-dir .standing/cache/trivy --format cyclonedx --output /tmp/sbom.cdx.json . > /tmp/trivy.log 2>&1 ; rc=$?
@@ -173,18 +171,12 @@ while IFS= read -r f; do
   if [ -s "/tmp/h$n.sarif" ]; then cp "/tmp/h$n.sarif" ".standing/dockerfile-$n.sarif"; else echo "hadolint produced no report for $f:"; head -3 "/tmp/h$n.err"; bad=1; fi
 done < /tmp/files
 [ "$n" -gt 0 ] || echo "No Dockerfile found; nothing to check."
-if [ "$bad" != 0 ]; then
-  any_findings ".standing/dockerfile-*.sarif" && { echo "launchway: note: hadolint produced no report for some files; what was found is kept and judged"; exit 0; }
-  could_not_run no_report "hadolint produced no report for a file"
-fi
+[ "$bad" = 0 ] || could_not_run no_report "hadolint produced no report for a file"
 `
 
 const scriptMisconfig = scriptPrelude + `trivy config --skip-dirs .standing --cache-dir .standing/cache/trivy --format sarif --output /tmp/r.sarif . > /tmp/trivy.log 2>&1 ; rc=$?
 cat /tmp/trivy.log
-if [ -s /tmp/r.sarif ] && has_findings /tmp/r.sarif; then
-  trivy_fatal /tmp/trivy.log && echo "launchway: note: trivy hit a fatal error; what it found is kept and judged"
-  cp /tmp/r.sarif .standing/misconfig.sarif; exit 0
-fi
+[ -s /tmp/r.sarif ] && has_findings /tmp/r.sarif && cp /tmp/r.sarif .standing/misconfig.sarif
 trivy_fatal /tmp/trivy.log && could_not_run tool_failed "trivy hit a fatal error and did not finish"
 [ -s /tmp/r.sarif ] || could_not_run no_report "trivy wrote no report"
 [ "$rc" = 0 ] || could_not_run tool_failed "trivy failed (exit $rc)"
@@ -193,7 +185,7 @@ accept_sarif /tmp/r.sarif .standing/misconfig.sarif trivy
 
 const scriptK8s = scriptPrelude + `/kube-linter lint . --format sarif > /tmp/r.sarif 2> /tmp/r.err; rc=$?
 if [ ! -s /tmp/r.sarif ]; then
-  if grep -qiE '^(Error: )?no (valid|kubernetes )?(objects|yaml)' /tmp/r.err 2>/dev/null; then echo "No Kubernetes objects found; nothing to check."; exit 0; fi
+  if grep -qiE '^(Error: )?no (valid |kubernetes )?(objects|yaml)' /tmp/r.err 2>/dev/null; then echo "No Kubernetes objects found; nothing to check."; exit 0; fi
   echo "kube-linter wrote no report (exit $rc):"; head -3 /tmp/r.err; could_not_run no_report "kube-linter wrote no report"
 fi
 accept_sarif /tmp/r.sarif .standing/k8s-practice.sarif kube-linter

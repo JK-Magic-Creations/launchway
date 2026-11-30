@@ -123,7 +123,7 @@ function FilesTab({ project, base, host }: { project: Project; base: string; hos
   );
 }
 
-function Branches({ refs, error, runs, project, now, kind }: { refs: Ref[] | null; error: unknown; runs: RunSummary[]; project: Project; now: number; kind: "branch" | "tag" }) {
+export function Branches({ refs, error, runs, project, now, kind }: { refs: Ref[] | null; error: unknown; runs: RunSummary[]; project: Project; now: number; kind: "branch" | "tag" }) {
   const list = useMemo(() => (refs ?? []).filter((r) => r.kind === kind), [refs, kind]);
   if (error) return <div className="sh-b"><ErrorBox error={error} /></div>;
   if (refs === null) return <p className="sh-b faint">Loading…</p>;
@@ -140,7 +140,7 @@ function Branches({ refs, error, runs, project, now, kind }: { refs: Ref[] | nul
               <div className="sb">{r.subject || "no message"} · {r.author}{r.committed_at ? ` · ${ago(r.committed_at, now)}` : ""} · <span className="mono">{shortSha(r.sha)}</span></div>
             </div>
             <div className="cell" style={{ minWidth: 190 }}>
-              {last ? <><Status state={stateOf(last.status)} /><span><EntityLink kind="run" name={`#${last.number}`} id={last.id} /> {last.status === "succeeded" ? "passed" : last.status}, {ago(last.created_at, now)}</span></> : <span className="faint">no pipeline run yet</span>}
+              {last ? <><Status state={stateOf(last.status)} /><span><EntityLink kind="run" name={`#${last.number}`} id={last.id} /> {last.status === "succeeded" ? ((last.could_not_run ?? 0) > 0 ? `passed, but ${last.could_not_run} step${last.could_not_run === 1 ? "" : "s"} could not run` : "passed") : last.status}, {ago(last.created_at, now)}</span></> : <span className="faint">no pipeline run yet</span>}
             </div>
           </li>
         );

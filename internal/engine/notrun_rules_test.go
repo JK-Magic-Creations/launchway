@@ -141,3 +141,51 @@ func TestARequiredCheckThatWasSkippedFailsTheFlight(t *testing.T) {
 		t.Fatalf("gate.incomplete: pass did not hold: %+v %q", g, gateReason(t, e2, run2))
 	}
 }
+
+// A check that failed without the could-not-run exit (exit 1 and no report, or out of time) did no work either: the
+// change names it, so the risk rule and the policies see it.
+func TestACheckThatFailedOrTimedOutIsNamedByTheChange(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		res  Result
+		want bool
+	}{
+		{"exit 1", Result{Outcome: "failed", ExitCode: new(int), Error: "exit code 1"}, true},
+		{"timeout", Result{Outcome: "failed", Cause: "timeout", Error: "the step timed out"}, true},
+		{"fine", Result{Outcome: "succeeded"}, false},
+		{"skipped", Result{}, true},
+	} {
+		if tc.name == "exit 1" {
+			*tc.res.ExitCode = 1
+		}
+		e, _ := newDeployEngine(t, requiredEnv)
+		knownRange(t, e)
+		addPeople(t, e, "ann", "bob")
+		pipe := strings.Replace(shopPipeline, "steps:\n", "steps:\n  inspect-vuln-deps: {image: x, run: scanner, on_failure: continue"+map[bool]string{true: ", when: {branch: [never-this-branch]}"}[tc.name == "skipped"]+"}\n", 1)
+		if tc.name != "skipped" {
+			pipe = strings.Replace(pipe, "needs: build", "needs: [build, inspect-vuln-deps]", 1)
+		}
+		r, err := e.CreateRun(e.LiveScope(), NewRun{Project: "shop", Pipeline: parse(t, pipe), Source: gitSource,
+			Trigger: Trigger{Event: "push", Ref: "refs/heads/main", Branch: "main", SHA: strings.Repeat("a", 40), Actor: "ann", Author: "ann", Message: "m"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range map[bool]int{true: 1, false: 2}[tc.name == "skipped"] {
+			j := take(t, e)
+			switch j.StepID {
+			case "inspect-vuln-deps":
+				if err := e.Finish(e.LiveScope(), j.LeaseID, tc.res); err != nil {
+					t.Fatal(err)
+				}
+			case "build":
+				ok(t, e, j, map[string]string{"tag": "1.0.0"})
+			default:
+				ok(t, e, j, nil)
+			}
+		}
+		got := theChange(t, e, r.ID).Evidence.Facts.ScansCouldNotRun
+		if (len(got) == 1 && got[0] == "inspect-vuln-deps") != tc.want {
+			t.Errorf("%s: the change names %v, want named=%v", tc.name, got, tc.want)
+		}
+	}
+}

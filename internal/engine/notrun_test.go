@@ -179,7 +179,7 @@ steps:
 // same check whose data source could not be reached passes it, marked.
 func TestLocalCauseFailsTheFlightByDefaultAndAnUnreachableSourceDoesNot(t *testing.T) {
 	for kind, wantFail := range map[string]bool{standards.NotRunToolMissing: true, standards.NotRunNoReport: true, standards.NotRunToolFailed: true,
-		standards.NotRunUnreachable: false, standards.NotRunTimedOut: false} {
+		standards.NotRunUnreachable: false, standards.NotRunTimedOut: true} {
 		e, _ := newEngine(t)
 		run, st := inspectedRunEnding(t, e, false, nil, func(step string) *Result {
 			code := standards.ExitCouldNotRun

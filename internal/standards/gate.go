@@ -38,7 +38,7 @@ const (
 // LocalNotRun says a could-not-run kind has a local cause, which waiting will not clear.
 func LocalNotRun(kind string) bool {
 	switch kind {
-	case NotRunToolMissing, NotRunNotExecutable, NotRunNoReport, NotRunToolFailed, NotRunSkipped:
+	case NotRunToolMissing, NotRunNotExecutable, NotRunNoReport, NotRunToolFailed, NotRunSkipped, NotRunTimedOut:
 		return true
 	}
 	return false

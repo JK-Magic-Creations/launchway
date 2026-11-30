@@ -37,7 +37,7 @@ import { configApi } from "../configApi";
 import { ApplicationsListPage as ApplicationsPage } from "./ApplicationsList";
 import { DeploymentsOverviewPage as DeploymentsPage } from "./DeploymentsOverview";
 import { TemplatesPage } from "./Library";
-import { RepoPage as ProjectPage } from "./RepoPage";
+import { Branches, RepoPage as ProjectPage } from "./RepoPage";
 import { CodeListPage as ProjectsPage } from "./CodeList";
 import { setTerms, resetTerms } from "../terms";
 // These tests are about behavior and read the plain words: the plain business set. The themed words have their own tests (themed.test.tsx).
@@ -73,6 +73,12 @@ describe("every name is a link", () => {
     await waitFor(() => expect(screen.getByText("Launched to")).toBeInTheDocument());
     await screen.findByRole("link", { name: "staging" });
     expectEntitiesLinked(container, ["staging", "build-1"]);
+  });
+  it("never says a branch's last Flight passed plainly when steps could not run", () => {
+    const r = run({ branch: "main", could_not_run: 2, could_not_run_steps: ["inspect-vuln-deps", "audit-pip"] });
+    app(<Branches refs={[{ name: "main", kind: "branch" } as never]} error={null} runs={[r]} project={project()} now={5_000} kind="branch" />);
+    expect(screen.getByText(/passed, but 2 steps could not run/)).toBeInTheDocument();
+    expect(screen.queryByText(/^ passed,/)).toBeNull();
   });
   it("on the deployments overview", async () => {
     const { container } = app(<DeploymentsPage />);
