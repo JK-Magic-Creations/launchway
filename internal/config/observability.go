@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/profiling"
 )
 
 // ObservabilityConfig is what the server tells the outside about itself:
@@ -15,6 +17,75 @@ import (
 type ObservabilityConfig struct {
 	Metrics MetricsConfig `yaml:"metrics"`
 	Tracing TracingConfig `yaml:"tracing"`
+	// Profiling serves Go profiles on a listener of its own (loopback by default), behind a token of its own.
+	Profiling ProfilingConfig `yaml:"profiling"`
+}
+
+// ProfilingConfig is the profile routes, on a listener of their own. They are refused unless a profiling token is set
+// (not the metrics token).
+// A key in the file wins over the environment variable of the same meaning (the chart sets the variables).
+type ProfilingConfig struct {
+	// Enabled starts the profiling listener (default on). Off: nothing listens.
+	Enabled *bool `yaml:"enabled"`
+	// MaxSeconds is the longest CPU profile or trace a request may ask for, 1 to 300 (default 60). A longer one is refused.
+	MaxSeconds *int `yaml:"max_seconds"`
+	// MutexFraction samples 1 in this many contended mutex events (default 0: off; it costs run time while on).
+	MutexFraction *int `yaml:"mutex_fraction"`
+	// BlockRate samples one blocking event per this many nanoseconds blocked (default 0: off; it costs run time while on).
+	BlockRate *int `yaml:"block_rate"`
+	// MinIntervalSeconds is the least time between two snapshot profiles (heap, allocs, goroutine, mutex, block), 0 to
+	// 3600 (default 5); a faster request is answered 429 with a Retry-After header.
+	MinIntervalSeconds *int `yaml:"min_interval_seconds"`
+	// Listen is the address of the profiling listener, a listener of its own (default 127.0.0.1:9103, loopback). An
+	// address that is not loopback is refused unless a profiling token is set.
+	Listen string `yaml:"listen"`
+	// TokenEnv names the environment variable that holds the profiling token (default LAUNCHWAY_PROFILING_TOKEN). It
+	// is not the metrics token, and the metrics token opens no profile. Without it every profile is refused. The
+	// token itself is never in this file; the chart fills the variable from a Secret.
+	TokenEnv string `yaml:"token_env"`
+}
+
+// Token reads the profiling token from the environment variable TokenEnv names.
+func (p ProfilingConfig) Token() string {
+	if p.TokenEnv != "" {
+		return profiling.TrimToken(os.Getenv(p.TokenEnv))
+	}
+	return profiling.TrimToken(os.Getenv(profiling.TokenEnv))
+}
+
+// Resolve is the settings in force: the file, else the environment, else the defaults.
+func (p ProfilingConfig) Resolve() (profiling.Settings, error) {
+	s, err := profiling.FromEnv(os.Getenv)
+	if err != nil {
+		return s, err
+	}
+	if p.Enabled != nil {
+		s.Enabled = *p.Enabled
+	}
+	if p.MaxSeconds != nil {
+		s.MaxSeconds = *p.MaxSeconds
+	}
+	if p.MutexFraction != nil {
+		s.MutexFraction = *p.MutexFraction
+	}
+	if p.BlockRate != nil {
+		s.BlockRate = *p.BlockRate
+	}
+	if p.MinIntervalSeconds != nil {
+		s.MinIntervalSeconds = *p.MinIntervalSeconds
+	}
+	if p.Listen != "" {
+		s.Listen = p.Listen
+	}
+	if err := s.Check(); err != nil {
+		return s, err
+	}
+	if s.Enabled {
+		if err := profiling.CheckListen(s.Listen, p.Token(), "observability.profiling.listen"); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
 }
 
 // MetricsConfig is the metrics endpoint, on a listener of its own that is
@@ -123,6 +194,9 @@ func (o ObservabilityConfig) Check() error {
 		if _, _, err := net.SplitHostPort(l); err != nil {
 			return fmt.Errorf("observability.metrics.listen must be an address such as 127.0.0.1:9102 or :9102: %w", err)
 		}
+	}
+	if _, err := o.Profiling.Resolve(); err != nil {
+		return fmt.Errorf("observability.profiling: %w", err)
 	}
 	t := o.Tracing
 	if r := t.Ratio(); r < 0 || r > 1 {

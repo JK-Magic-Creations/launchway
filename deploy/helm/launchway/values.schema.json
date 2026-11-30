@@ -413,6 +413,47 @@
         "viewerURLTemplate": { "type": "string" }
       }
     },
+    "profiling": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "listen": {
+          "type": "string"
+        },
+        "maxSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "mutexFraction": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blockRate": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minIntervalSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "token": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "existingSecretKey": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
     "metrics": {
       "type": "object",
       "properties": {
