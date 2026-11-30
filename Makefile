@@ -461,6 +461,10 @@ wall-update:
 growth-update:
 	UPDATE_GROWTH_BASELINE=1 go test -count=1 -run TestEveryTableDeclaresGrowth -v ./internal/archtest/
 
+# Lowers quality/migration-lint-baseline.json after a finding went away; refuses growth.
+migration-lint-update:
+	UPDATE_LINT_BASELINE=1 go test -count=1 -run TestRegisteredMigrationsPassTheLint -v ./internal/engine/
+
 fmt-check:
 	@out=$$(gofmt -l cmd internal scripts web/*.go); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
