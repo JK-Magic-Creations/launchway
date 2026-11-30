@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/jk-magic-creations/launchway/internal/store/pgtest"
 )
 
 // EnvVar names the variable holding the PostgreSQL base URL.
@@ -110,7 +112,7 @@ var copies sync.Map
 // pristine and is a rollback test.)
 func Pristine(addr string) bool {
 	if v, ok := pgClones.Load(addr); ok {
-		return pgStamp(addr) == v.(string)
+		return pgtest.Stamp(addr) == v.(string)
 	}
 	v, ok := copies.Load(addr)
 	if !ok {

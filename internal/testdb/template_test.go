@@ -257,11 +257,11 @@ func BenchmarkTemplateClone(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		name := randomName()
-		if err := s.create(name, tmpl); err != nil {
+		if err := s.Create(name, tmpl, OwnerRole); err != nil {
 			b.Fatal(err)
 		}
 		b.StopTimer()
-		s.admin.Exec(`DROP DATABASE ` + name + ` WITH (FORCE)`)
+		s.Drop(name)
 		b.StartTimer()
 	}
 }

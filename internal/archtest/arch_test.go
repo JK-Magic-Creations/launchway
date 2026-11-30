@@ -150,6 +150,7 @@ var allowedImports = map[string][]string{
 	"internal/registry/enginedb":                           {"internal/engine", "internal/registry"},
 	"internal/store":                                       {"internal/store/pgpipe"},
 	"internal/store/pgpipe":                                {},
+	"internal/store/pgtest":                                {}, // the SQL that administers the tests' throwaway server; the wall keeps SQL in internal/store
 	"internal/change":                                      {"internal/expression"},
 	"internal/inventory":                                   {"internal/egress", "internal/expression", "internal/store"},
 	"internal/runnerauth":                                  {},
@@ -168,7 +169,7 @@ var allowedImports = map[string][]string{
 	"internal/starters":                                    {},
 	"internal/settings":                                    {"internal/ai", "internal/blobstore", "internal/config", "internal/egress", "internal/engine", "internal/notify", "internal/pipeline", "internal/redact", "internal/resources", "internal/source", "internal/store"},
 	"internal/source":                                      {"internal/change", "internal/egress", "internal/engine", "internal/eventsrc", "internal/eventsrc", "internal/expression", "internal/expression/legacy", "internal/forge", "internal/forge/store", "internal/gitexec", "internal/pipeline", "internal/policy", "internal/redact", "internal/release", "internal/starters", "internal/metrics", "internal/stepkit"},
-	"internal/testdb":                                      {},
+	"internal/testdb":                                      {"internal/store/pgtest"}, // template mode: roles, template and clones
 	"internal/testdb/enginetest":                           {"internal/engine", "internal/testdb"},
 	"internal/testlib":                                     {},
 	"internal/testreport":                                  {},

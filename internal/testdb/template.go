@@ -14,12 +14,9 @@ package testdb
 // lw_owner to a database with nothing in it (the migrations are the test), whose tables lw_app is granted the same way.
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -32,7 +29,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jk-magic-creations/launchway/internal/store/pgtest"
 )
 
 // ModeVar names the variable that chooses the database of the tests; the only value it knows is "template".
@@ -52,15 +49,15 @@ const (
 	roleLockObject = 1
 )
 
-// blankDB is the template of the databases Empty gives: nothing in it, the default privileges for lw_app set.
-const blankPrefix = "lw_blank_"
-
 // appCreatesInSchema is the one right lw_app has that the product's application role will not: to create objects in the
 // schema. The engine still brings the schema up to date when it opens a database, and its first statement is
 // CREATE TABLE IF NOT EXISTS meta (internal/engine/schema_repair.go:137), which needs it even when the table is there. Its
 // tables stay the owner's: lw_app cannot alter or drop them, and row-level security binds it. Remove it when the engine
 // leaves the migrations to the owner.
 const appCreatesInSchema = true
+
+// blankPrefix starts the name of the template of the databases Empty gives: nothing in it, the default privileges for lw_app set.
+const blankPrefix = "lw_blank_"
 
 func blankDB() string { return blankPrefix + grantKey() }
 
@@ -71,14 +68,31 @@ func Template() bool { return os.Getenv(ModeVar) == "template" }
 // migrations and the code that renders and applies them). A byte of them changed makes a new template.
 var templateSources = []string{"internal/engine", "internal/store"}
 
+// grantSQL are the default privileges every database of template mode gets before anything is migrated in it.
+func grantSQL() []string {
+	qs := []string{
+		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + OwnerRole + ` IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ` + AppRole,
+		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + OwnerRole + ` IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ` + AppRole,
+	}
+	if appCreatesInSchema {
+		qs = append(qs, `GRANT CREATE ON SCHEMA public TO `+AppRole)
+	}
+	return qs
+}
+
+// grantKey names the grants, so that a template or blank database made with other grants is never reused.
+func grantKey() string {
+	sum := sha256.Sum256([]byte(strings.Join(grantSQL(), ";")))
+	return hex.EncodeToString(sum[:])[:8]
+}
+
 type server struct {
-	base    *url.URL
-	admin   *sql.DB // the bootstrap superuser: roles and databases only; two connections at most
-	tmplDB  string  // the migrated template, "" when no test binary of this process asked for one
+	*pgtest.Server
+	tmplDB  string // the migrated template, "" until a test of this process asked for one
 	tmplErr error
 
 	stampOnce sync.Once
-	stamp     string // pgStamp of a database as cloned from the template
+	stamp     string // the state of a database as cloned from the template
 }
 
 var (
@@ -98,17 +112,11 @@ func pgServer(t testing.TB) *server {
 	if s, ok := servers[base]; ok {
 		return s
 	}
-	u, err := url.Parse(base)
+	ps, err := pgtest.Open(base)
 	if err != nil {
-		t.Fatalf("%s: %v", EnvVar, err)
+		t.Fatalf("the server of %s: %v", EnvVar, err)
 	}
-	admin, err := sql.Open("pgx", withName(u).String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin.SetMaxOpenConns(2)
-	admin.SetMaxIdleConns(2)
-	s := &server{base: u, admin: admin}
+	s := &server{Server: ps}
 	if err := s.makeRoles(); err != nil {
 		t.Fatalf("making the test roles on the server of %s: %v", EnvVar, err)
 	}
@@ -116,78 +124,28 @@ func pgServer(t testing.TB) *server {
 	return s
 }
 
-func withName(u *url.URL) *url.URL {
-	c := *u
-	q := c.Query()
-	if q.Get("application_name") == "" {
-		q.Set("application_name", "launchway-test")
-	}
-	c.RawQuery = q.Encode()
-	return &c
-}
-
-// as returns the address of database db on the server, connecting as role.
-func (s *server) as(role, db string) string {
-	c := *s.base
-	c.User = url.UserPassword(role, role)
-	c.Path = "/" + db
-	return withName(&c).String()
-}
-
-// withRoleLock runs f holding the cluster-wide role lock on one connection of its own.
-func (s *server) withRoleLock(f func() error) error {
-	ctx := context.Background()
-	conn, err := s.admin.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1, $2)`, roleLockClass, roleLockObject); err != nil {
-		return err
-	}
-	defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1, $2)`, roleLockClass, roleLockObject)
-	return f()
-}
-
 func (s *server) makeRoles() error {
-	var su bool
-	if err := s.admin.QueryRow(`SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&su); err != nil {
-		return err
-	}
-	if !su {
-		return errors.New("the user in " + EnvVar + " must be a superuser: it only makes the roles and the databases")
-	}
-	return s.withRoleLock(func() error {
+	return s.WithLock(roleLockClass, roleLockObject, func() error {
 		for _, role := range []string{OwnerRole, AppRole} {
-			var n int
-			if err := s.admin.QueryRow(`SELECT count(*) FROM pg_roles WHERE rolname = $1`, role).Scan(&n); err != nil {
-				return err
-			}
-			verb := "ALTER"
-			if n == 0 {
-				verb = "CREATE"
-			}
-			if _, err := s.admin.Exec(verb + ` ROLE ` + role + ` LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '` + role + `'`); err != nil {
+			if err := s.MakeRole(role, `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`); err != nil {
 				return err
 			}
 		}
 		// The template of the databases with nothing in them (Empty): nothing but the grants to come.
-		var n int
-		if err := s.admin.QueryRow(`SELECT count(*) FROM pg_database WHERE datname = $1`, blankDB()).Scan(&n); err != nil || n > 0 {
+		if ok, err := s.Exists(blankDB()); err != nil || ok {
 			return err
 		}
 		building := fmt.Sprintf("lw_building_blank_%d", os.Getpid())
-		if _, err := s.admin.Exec(`CREATE DATABASE ` + building + ` TEMPLATE template0 OWNER ` + OwnerRole); err != nil {
+		if err := s.Create(building, "template0", OwnerRole); err != nil {
 			return err
 		}
-		if err := s.grantFuture(building); err != nil {
+		if err := s.ExecIn(building, grantSQL()); err != nil {
 			return err
 		}
-		if _, err := s.admin.Exec(`ALTER DATABASE ` + building + ` WITH ALLOW_CONNECTIONS false IS_TEMPLATE true`); err != nil {
+		if err := s.Seal(building); err != nil {
 			return err
 		}
-		_, err := s.admin.Exec(`ALTER DATABASE ` + building + ` RENAME TO ` + blankDB())
-		return err
+		return s.Rename(building, blankDB())
 	})
 }
 
@@ -199,22 +157,11 @@ func SerialiseRoles(t testing.TB) {
 	if !Template() {
 		return
 	}
-	s := pgServer(t)
-	// A connection of its own, outside the two of the admin pool: a test that waits for the lock must not hold the
-	// connection the test that has it needs.
-	db, err := sql.Open("pgx", withName(s.base).String())
+	unlock, err := pgServer(t).Lock(roleLockClass, roleLockObject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(context.Background(), `SELECT pg_advisory_lock($1, $2)`, roleLockClass, roleLockObject); err != nil {
-		db.Close()
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		db.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1, $2)`, roleLockClass, roleLockObject)
-		db.Close()
-	})
+	t.Cleanup(unlock)
 }
 
 // AsOwner returns addr, an address New gave, rewritten to connect to the same database as the owner role, for the test
@@ -235,12 +182,12 @@ func AsOwner(addr string) string {
 // Superuser returns a connection pool of the server's bootstrap superuser, for the few tests whose subject is a role or a
 // server setting (they take SerialiseRoles as well). Template mode only: the tests that use it say in their own words
 // why they need it.
-func Superuser(t testing.TB) *sql.DB {
+func Superuser(t testing.TB) *pgtest.DB {
 	t.Helper()
 	if !Template() {
 		t.Skip("needs template mode: set " + ModeVar + "=template")
 	}
-	return pgServer(t).admin
+	return pgServer(t).Admin()
 }
 
 // digest is the name suffix of the template: the first 12 hex digits of a hash over the sources of the migrations.
@@ -299,8 +246,8 @@ func digestOf(root string, dirs []string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:12], nil
 }
 
-// ensureTemplate makes the migrated template of the server if it is not there: built by templateBuild, the real migration
-// code, as lw_owner, under the role lock, so that test binaries that start together make it once.
+// ensureTemplate makes the migrated template of the server if it is not there: built by build, the real migration code, as
+// lw_owner, under the role lock, so that test binaries that start together make it once.
 func (s *server) ensureTemplate(kind string, build func(addr string) error) (string, error) {
 	serverMu.Lock()
 	defer serverMu.Unlock()
@@ -321,120 +268,39 @@ func (s *server) makeTemplate(kind string, build func(addr string) error) (strin
 		sum += hex.EncodeToString(k[:])[:6]
 	}
 	name := "lw_template_" + sum + "_" + grantKey()
-	err = s.withRoleLock(func() error {
-		s.collectGarbage(name)
-		var n int
-		if err := s.admin.QueryRow(`SELECT count(*) FROM pg_database WHERE datname = $1`, name).Scan(&n); err != nil {
+	err = s.WithLock(roleLockClass, roleLockObject, func() error {
+		s.Collect(name, map[string]time.Duration{
+			`lw\_t\_%`:        6 * time.Hour,
+			`lw\_building\_%`: time.Hour,
+			`lw\_template\_%`: 24 * time.Hour,
+			`lw\_blank\_%`:    24 * time.Hour,
+		})
+		if ok, err := s.Exists(name); err != nil || ok {
 			return err
-		}
-		if n > 0 {
-			return nil
 		}
 		building := fmt.Sprintf("lw_building_%s_%d", sum, os.Getpid())
-		if _, err := s.admin.Exec(`CREATE DATABASE ` + building + ` TEMPLATE template0 OWNER ` + OwnerRole); err != nil {
+		if err := s.Create(building, "template0", OwnerRole); err != nil {
 			return err
 		}
-		if err := s.grantFuture(building); err != nil {
+		if err := s.ExecIn(building, grantSQL()); err != nil {
 			return err
 		}
-		if err := build(s.as(OwnerRole, building)); err != nil {
-			s.admin.Exec(`DROP DATABASE IF EXISTS ` + building + ` WITH (FORCE)`)
+		if err := build(s.Addr(OwnerRole, building)); err != nil {
+			s.Drop(building)
 			return fmt.Errorf("migrating the template database: %w", err)
 		}
-		// Nothing may connect to a template: a connection stops every clone of it.
-		if _, err := s.admin.Exec(`ALTER DATABASE ` + building + ` WITH ALLOW_CONNECTIONS false IS_TEMPLATE true`); err != nil {
+		if err := s.Seal(building); err != nil {
 			return err
 		}
-		_, err := s.admin.Exec(`ALTER DATABASE ` + building + ` RENAME TO ` + name)
-		return err
+		return s.Rename(building, name)
 	})
 	return name, err
-}
-
-// grantSQL are the default privileges every database of template mode gets before anything is migrated in it.
-func grantSQL() []string {
-	qs := []string{
-		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + OwnerRole + ` IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ` + AppRole,
-		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + OwnerRole + ` IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ` + AppRole,
-	}
-	if appCreatesInSchema {
-		qs = append(qs, `GRANT CREATE ON SCHEMA public TO `+AppRole)
-	}
-	return qs
-}
-
-// grantKey names the grants, so that a template or blank database made with other grants is never reused.
-func grantKey() string {
-	sum := sha256.Sum256([]byte(strings.Join(grantSQL(), ";")))
-	return hex.EncodeToString(sum[:])[:8]
-}
-
-// grantFuture makes lw_app able to read and write what lw_owner will create in database db (the migrations create the
-// tables): default privileges of lw_owner on tables and sequences. Nothing else is granted.
-func (s *server) grantFuture(db string) error {
-	su := *s.base
-	su.Path = "/" + db
-	c, err := sql.Open("pgx", withName(&su).String())
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	qs := grantSQL()
-	for _, q := range qs {
-		if _, err := c.Exec(q); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// collectGarbage drops what an earlier run that was killed left on the server: test databases older than six hours,
-// half-made templates older than an hour and the templates of earlier migrations older than a day.
-func (s *server) collectGarbage(keep string) {
-	rows, err := s.admin.Query(`SELECT datname, datistemplate FROM pg_database
-		WHERE (datname LIKE 'lw\_t\_%' AND (pg_stat_file('base/' || oid || '/PG_VERSION')).modification < now() - interval '6 hours')
-		   OR (datname LIKE 'lw\_building\_%' AND (pg_stat_file('base/' || oid || '/PG_VERSION')).modification < now() - interval '1 hour')
-		   OR (datname LIKE 'lw\_template\_%' AND datname <> $1 AND (pg_stat_file('base/' || oid || '/PG_VERSION')).modification < now() - interval '24 hours')`, keep)
-	if err != nil {
-		return
-	}
-	var names []string
-	var tmpl []bool
-	for rows.Next() {
-		var n string
-		var b bool
-		if rows.Scan(&n, &b) == nil {
-			names, tmpl = append(names, n), append(tmpl, b)
-		}
-	}
-	rows.Close()
-	for i, n := range names {
-		if tmpl[i] {
-			s.admin.Exec(`ALTER DATABASE ` + n + ` WITH IS_TEMPLATE false`)
-		}
-		s.admin.Exec(`DROP DATABASE IF EXISTS ` + n + ` WITH (FORCE)`)
-	}
 }
 
 func randomName() string {
 	b := make([]byte, 6)
 	rand.Read(b)
 	return "lw_t_" + hex.EncodeToString(b)
-}
-
-// create makes database name from template (template0 for an empty one) owned by lw_owner, trying again while another
-// session still holds the template.
-func (s *server) create(name, template string) error {
-	var err error
-	for i := 0; i < 50; i++ {
-		_, err = s.admin.Exec(`CREATE DATABASE ` + name + ` TEMPLATE ` + template + ` OWNER ` + OwnerRole)
-		var pe *pgconn.PgError
-		if err == nil || !errors.As(err, &pe) || pe.Code != "55006" {
-			return err
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return err
 }
 
 // templateDB is what newDB does in template mode: a clone of the migrated template for New (when the process has a
@@ -456,19 +322,19 @@ func templateDB(t testing.TB, migrated bool) string {
 		// Nothing in it: the test, or the engine it opens, migrates it, and so it connects as the owner.
 		role, from = OwnerRole, blankDB()
 	}
-	if err := s.create(name, from); err != nil {
+	if err := s.Create(name, from, OwnerRole); err != nil {
 		t.Fatalf("creating a database for the test: %v", err)
 	}
 	// Registered first, so it runs after the test's own clean-ups, which close what is open on it.
 	t.Cleanup(func() {
-		if _, err := s.admin.Exec(`DROP DATABASE IF EXISTS ` + name + ` WITH (FORCE)`); err != nil {
+		if err := s.Drop(name); err != nil {
 			t.Errorf("dropping the test database %s: %v", name, err)
 		}
 	})
-	addr := s.as(role, name)
+	addr := s.Addr(role, name)
 	if from != blankDB() {
 		// Every clone of a template starts as the template was, so its state is read once, from the first.
-		s.stampOnce.Do(func() { s.stamp = pgStamp(addr) })
+		s.stampOnce.Do(func() { s.stamp = pgtest.Stamp(addr) })
 		pgClones.Store(addr, s.stamp)
 	}
 	return addr
@@ -476,18 +342,3 @@ func templateDB(t testing.TB, migrated bool) string {
 
 // pgClones are the migrated databases New handed out (address, a stamp of the database as cloned).
 var pgClones sync.Map
-
-// pgStamp says what state the meta table of the database is in: the transaction ids of its rows change when anything
-// writes one of them.
-func pgStamp(addr string) string {
-	db, err := sql.Open("pgx", addr)
-	if err != nil {
-		return "?"
-	}
-	defer db.Close()
-	var s sql.NullString
-	if err := db.QueryRow(`SELECT string_agg(key || xmin::text, ',' ORDER BY key) FROM meta`).Scan(&s); err != nil {
-		return "?"
-	}
-	return s.String
-}
