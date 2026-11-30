@@ -201,6 +201,10 @@ func (e *Engine) logEvent(ctx context.Context, n *Notifier, runID, kind string, 
 	case kind == string(RunFinished) && p.Status == string(RunSucceeded) && e.personHook() != nil && e.priorRunFailed(project, branch, number):
 		ev.Kind, ev.Title = RunFixedEvent, fmt.Sprintf("Run #%d of %s succeeded after a failure", number, project)
 		ev.Detail = firstLine(message)
+		if sum, err := e.runSummary(runID); err == nil && sum.CouldNotRun > 0 {
+			ev.Title = fmt.Sprintf("Run #%d of %s succeeded after a failure, but %d of its steps could not run", number, project, sum.CouldNotRun)
+			ev.Detail = strings.TrimSpace(ev.Detail + " Not run: " + strings.Join(sum.CouldNotRunSteps, ", ") + ".")
+		}
 	case kind == string(RunFinished) && p.Status == string(RunFailed):
 		ev.Kind, ev.Title = notify.RunFailed, fmt.Sprintf("Run #%d of %s failed", number, project)
 		ev.Detail = firstLine(message) + " Open the run to see which step failed and why."

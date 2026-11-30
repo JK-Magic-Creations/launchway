@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway/internal/pipeline"
 	"github.com/jk-magic-creations/launchway/internal/standards"
 )
 
@@ -16,7 +17,7 @@ func couldNotRunWith(reasons map[string]string) func(string) *Result {
 		}
 		code := standards.ExitCouldNotRun
 		return &Result{Outcome: "failed", ExitCode: &code, Error: "exit code 69",
-			Excerpt: "Scanned 12 packages\n" + standards.CouldNotRunMarker + why}
+			Excerpt: "Scanned 12 packages\n" + standards.CouldNotRunMarker + "[" + standards.NotRunUnreachable + "] " + why}
 	}
 }
 
@@ -103,8 +104,6 @@ steps:
 			t.Fatal(err)
 		}
 	}
-	_ = c127
-	_ = c1
 	pip, npm := stepOf(t, e, id, "audit-pip"), stepOf(t, e, id, "audit-npm")
 	if !pip.AllowedFailure || !pip.CouldNotRun || pip.Cause == nil || pip.Cause.Kind != CauseCouldNotRun || !strings.Contains(pip.Reason, "not found") || !strings.Contains(pip.Reason, "127") {
 		t.Errorf("a missing tool is not shown as one that could not run: %+v %+v", pip, pip.Cause)
@@ -173,5 +172,99 @@ steps:
 	}
 	if d, err := e.GetRun(id); err != nil || len(d.FindingsNotCounted) != 1 || d.FindingsNotCounted[0] != "audit-npm" {
 		t.Errorf("the Flight's own page does not say its totals leave an audit out: %v %v", d.FindingsNotCounted, err)
+	}
+}
+
+// By default a check set to block that could not run for a local cause (nothing waiting clears) fails the Flight; the
+// same check whose data source could not be reached passes it, marked.
+func TestLocalCauseFailsTheFlightByDefaultAndAnUnreachableSourceDoesNot(t *testing.T) {
+	for kind, wantFail := range map[string]bool{standards.NotRunToolMissing: true, standards.NotRunNoReport: true, standards.NotRunToolFailed: true,
+		standards.NotRunUnreachable: false, standards.NotRunTimedOut: false} {
+		e, _ := newEngine(t)
+		run, st := inspectedRunEnding(t, e, false, nil, func(step string) *Result {
+			code := standards.ExitCouldNotRun
+			return &Result{Outcome: "failed", ExitCode: &code, Error: "exit code 69", Excerpt: standards.CouldNotRunMarker + "[" + kind + "] the scan did no work"}
+		}, standards.Settings{})
+		failed := st.Steps["inspection"].Status == StepFailed
+		if failed != wantFail {
+			t.Errorf("%s: the verdict failed=%v, want %v: %q", kind, failed, wantFail, gateReason(t, e, run))
+		}
+		ins, _ := e.RunInspection(run, InspectionQuery{})
+		for _, c := range ins.Checks {
+			if c.Outcome != "could_not_run" || c.ReasonKind != kind {
+				t.Errorf("%s: %+v", kind, c)
+			}
+		}
+	}
+}
+
+// The kind is in the API: on the step, on its cause, and from a missing command, whatever the pipeline prints.
+func TestCouldNotRunKindIsOnTheStep(t *testing.T) {
+	e, _ := newEngine(t)
+	id := create(t, e, "pipeline: demo\nsteps:\n  a: {image: x, run: a, on_failure: continue}\n  b: {image: x, run: b, on_failure: continue}\n", Trigger{Event: "manual"})
+	for _, code := range []int{127, 126} {
+		j := take(t, e)
+		c := code
+		if err := e.Finish(e.LiveScope(), j.LeaseID, Result{Outcome: "failed", ExitCode: &c, Error: "exit code"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := stepOf(t, e, id, "a"), stepOf(t, e, id, "b")
+	if a.CouldNotRunKind != standards.NotRunToolMissing || a.Cause.NotRunKind != standards.NotRunToolMissing {
+		t.Errorf("exit 127: %+v", a.CouldNotRunKind)
+	}
+	if b.CouldNotRunKind != standards.NotRunNotExecutable {
+		t.Errorf("exit 126: %+v", b.CouldNotRunKind)
+	}
+}
+
+// A scan that ran with nothing to look at has its own outcome: neither "ran, nothing found" nor "could not run".
+func TestNothingToScanIsItsOwnOutcome(t *testing.T) {
+	e, _ := newEngine(t)
+	run, _ := inspectedRunEnding(t, e, false, map[string]ReportFile{"secrets": leakSarif("a.env")}, func(step string) *Result {
+		if step != "inspect-vuln-deps" {
+			return nil
+		}
+		zero := 0
+		return &Result{Outcome: "succeeded", ExitCode: &zero} // the script found no dependency files and wrote no report
+	}, standards.Settings{})
+	ins, _ := e.RunInspection(run, InspectionQuery{})
+	got := map[string]string{}
+	for _, c := range ins.Checks {
+		got[c.ID] = c.Outcome
+	}
+	if got["vuln-deps"] != "nothing_to_scan" || got["secrets"] != "found" {
+		t.Errorf("%v", got)
+	}
+	if strings.Contains(ins.Summary, "could not run") {
+		t.Errorf("nothing to scan is not a scan that could not run: %q", ins.Summary)
+	}
+}
+
+// Only a step that runs a dependency audit as a command is named as one whose results are not counted: a word in a
+// step's name, in a comment, or in text it prints is not enough.
+func TestOnlyRealDependencyAuditsAreNamedAsNotCounted(t *testing.T) {
+	step := func(id, run string) *pipeline.Step { return &pipeline.Step{ID: id, Run: run} }
+	for _, tc := range []struct {
+		step *pipeline.Step
+		want bool
+	}{
+		{step("audit-npm", "npm audit --json"), true},
+		{step("a", "cd web && pnpm audit --audit-level high"), true},
+		{step("a", "yarn npm audit --severity high"), true},
+		{step("a", "CI=1 pip-audit -r requirements.txt"), true},
+		{step("a", "python3 -m pip_audit"), true},
+		{step("a", "$LAUNCHWAY_LIB/scripts/node/audit.sh"), true},
+		{step("audit-log", "./collect-audit-log.sh"), false},
+		{step("audit", "make audit-report"), false},
+		{step("a", "echo 'npm audit is slow'"), false},
+		{step("a", "# npm audit later\nmake build"), false},
+		{step("a", "grep -r pip-audit docs/"), false},
+		{step("a", "git log --grep audit"), false},
+		{&pipeline.Step{ID: "audit-npm", Run: "npm audit --json", Reports: &pipeline.Reports{Findings: []string{"a.sarif"}}}, false},
+	} {
+		if got := isUnreadAudit(tc.step); got != tc.want {
+			t.Errorf("%s %q: %v, want %v", tc.step.ID, tc.step.Run, got, tc.want)
+		}
 	}
 }

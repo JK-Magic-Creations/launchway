@@ -110,7 +110,7 @@ func changeContext(ch store.Change, env Environment, pci bool, number int) chang
 		Change: change.ChangeFacts{Type: ch.Type, Version: ch.Version, PreviousVersion: ch.PreviousVersion, FilesChanged: f.FilesChanged,
 			Paths: nonNilStrings(f.Paths), Tests: f.Tests, TestsFailed: f.TestsFailed, Findings: change.Findings{Critical: f.FindingsCritical, High: f.FindingsHigh},
 			OutsideBusinessHours: f.OutsideBusinessHours, Plan: change.Plan{Destroy: f.PlanDestroy}, Kinds: nonNilStrings(f.Kinds), Starter: ch.Starter,
-			Authors: nonNilStrings(ch.Authors), KnownRange: f.KnownRange},
+			Authors: nonNilStrings(ch.Authors), KnownRange: f.KnownRange, ScansCouldNotRun: nonNilStrings(f.ScansCouldNotRun)},
 		Service:     change.ServiceFacts{Repository: ch.Repository, Project: ch.Project, PCIScope: pci, ChangeFailRate90d: f.ChangeFailRate, CleanLaunches: f.CleanLaunches},
 		Component:   map[string]any{"id": ch.ComponentID},
 		Environment: change.EnvFacts{Name: env.Name, Tier: env.tier(), Protected: env.Protected},

@@ -102,9 +102,9 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
           {notCounted && <p className="faint small sec-bad" role="status">{notCounted}</p>}
           {!!decided.accepted && <p className="faint small" role="status">{decided.accepted} finding{decided.accepted === 1 ? " is" : "s are"} {P.t2}{decided.accepted === 1 ? "is" : "are"} not counted here.</p>}
           <div className="tsum-top">
-            <div className={"tsum-rate " + (n > 0 ? "tsum-rate-bad" : c.total ? "" : "tsum-rate-ok")}>
+            <div className={"tsum-rate " + (n > 0 ? "tsum-rate-bad" : c.total || (run.could_not_run ?? 0) > 0 ? "" : "tsum-rate-ok")}>
               <span className="tsum-rate-num">{n > 0 ? n : c.total}</span>
-              <span className="tsum-rate-label">{n > 0 ? "critical or high" : c.total === 1 ? "finding" : "findings"}</span>
+              <span className="tsum-rate-label">{n > 0 ? "critical or high" : c.total === 1 ? "finding" : (run.could_not_run ?? 0) > 0 ? "findings in what ran" : "findings"}</span>
             </div>
             <dl className="tstats">
               <Stat label="Findings" value={c.total} />
@@ -114,6 +114,7 @@ function SecurityReports({ run, version }: { run: RunDetail; version: string }) 
               {(c.suppressed ?? 0) > 0 && <Stat label="Suppressed" value={c.suppressed ?? 0} />}
             </dl>
           </div>
+          {(run.could_not_run ?? 0) > 0 && <p className="faint small sec-bad" role="status">{run.could_not_run} step{run.could_not_run === 1 ? "" : "s"} could not run ({(run.could_not_run_steps ?? []).join(", ")}): what they would have found is not in these numbers, and zero here does not mean clean.</p>}
           {c.total > 0 && <SeverityBar c={c} />}
           {c.total > 0 && <SeverityLegend c={c} />}
           <div className="tsum-notes">

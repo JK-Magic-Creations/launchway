@@ -18,6 +18,7 @@ type stepLists struct{ failed, running, waiting, queued []string }
 func (l *stepLists) note(s *engine.StepView, sb *stepBrief, text *stepText) {
 	switch s.Status {
 	case engine.StepFailed:
+		sb.CouldNotRun = s.CouldNotRun
 		sb.Why = fmt.Sprintf("failed on attempt %d", s.Attempt)
 		if s.ExitCode != nil {
 			sb.Why += fmt.Sprintf(" with exit code %d", *s.ExitCode)

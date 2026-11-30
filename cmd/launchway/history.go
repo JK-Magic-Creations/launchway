@@ -186,6 +186,9 @@ func (cl *client) list(args []string) error {
 			if note := allowedNote(r.AllowedFailures, r.AllowedFailureSteps); note != "" {
 				line += "  (" + note + ")"
 			}
+			if note := notRunNote(r.CouldNotRun, r.CouldNotRunSteps); note != "" {
+				line += "  (" + note + ")"
+			}
 			fmt.Fprintln(cl.out, line)
 		}
 	})

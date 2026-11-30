@@ -120,6 +120,9 @@ func DefaultRules() []Rule {
 		{Name: "Commits not read", Weight: 30, When: `!change.known_range`},
 		{Name: "Tests failed or missing", Weight: 40, When: `change.tests != "passed"`},
 		{Name: "High or critical findings", Weight: 30, When: `change.findings.high + change.findings.critical > 0`},
+		// A scan that did no work is not a clean scan: what it would have found is unknown. Weighed like the findings it
+		// hides (30), so that a change that is otherwise quiet reaches the medium threshold and needs a Clearance.
+		{Name: "Security scans could not run", Weight: 30, When: `size(change.scans_could_not_run) > 0`},
 		{Name: "Service has failed often", Weight: 20, When: `service.change_fail_rate_90d > 0.15`},
 		{Name: "Outside business hours", Weight: 10, When: `change.outside_business_hours`},
 		{Name: "Destroys resources", Weight: 35, When: `change.plan.destroy > 0`},
@@ -310,6 +313,9 @@ func Vars(c Context) map[string]any {
 	b, _ := json.Marshal(c)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
+	if ch, ok := m["change"].(map[string]any); ok && ch["scans_could_not_run"] == nil {
+		ch["scans_could_not_run"] = []any{} // a list a rule can take the size of, even when nothing was recorded
+	}
 	return m
 }
 
@@ -339,6 +345,9 @@ type ChangeFacts struct {
 	Starter              string   `json:"starter"`
 	Authors              []string `json:"authors"`
 	KnownRange           bool     `json:"known_range"`
+	// ScansCouldNotRun names the security scans that did no work (the tool was missing, crashed or could not reach its
+	// data): what they would have found is not known, which is not the same as nothing.
+	ScansCouldNotRun []string `json:"scans_could_not_run"`
 }
 
 // Findings are the findings the change's steps reported, by severity.

@@ -500,6 +500,9 @@ func (cl *client) start(args []string) error {
 	}
 	if err := cl.print(final, *asJSON, func() {
 		fmt.Fprintf(cl.out, "Run #%d %s\n", final.Number, final.Status)
+		if note := notRunNote(final.CouldNotRun, final.CouldNotRunSteps); note != "" {
+			fmt.Fprintf(cl.out, "  %s\n", note)
+		}
 	}); err != nil {
 		return err
 	}
@@ -626,6 +629,9 @@ func (cl *client) show(args []string) error {
 	if note := allowedNote(r.AllowedFailures, r.AllowedFailureSteps); note != "" {
 		fmt.Fprintf(cl.out, "  %s\n", note)
 	}
+	if note := notRunNote(r.CouldNotRun, r.CouldNotRunSteps); note != "" {
+		fmt.Fprintf(cl.out, "  %s\n", note)
+	}
 	fmt.Fprintf(cl.out, "  %s at %.10s, %s by %s, %s\n", ref, r.SHA, r.Event, r.Actor, time.UnixMilli(r.CreatedAt).Format(time.DateTime))
 	cl.showTriggerAndLane(&r)
 	if r.CancelReason != "" {
@@ -645,6 +651,9 @@ func (cl *client) show(args []string) error {
 		status := s.Status
 		if s.AllowedFailure {
 			status = "failed (allowed)"
+		}
+		if s.CouldNotRun {
+			status = "could not run"
 		}
 		line := fmt.Sprintf("  %-10s %s", status, s.ID)
 		if s.Status == "queued" && s.NotBefore > time.Now().UnixMilli() {

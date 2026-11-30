@@ -164,6 +164,11 @@ func (c *cmd) changeEvidence(stepID string, env Environment, u unit) (store.Chan
 			continue
 		}
 		fact := store.StepFact{Step: id, Kind: def.Kind, Status: string(s.Status)}
+		if couldNotRunStep(s, def) && (def.Reports != nil && len(def.Reports.Findings) > 0 || isCheckStepID(id) || isUnreadAudit(def)) {
+			ev.Facts.ScansCouldNotRun = append(ev.Facts.ScansCouldNotRun, id)
+			_, fact.Detail = couldNotRunReason(s)
+			fact.Detail = "could not run: " + fact.Detail
+		}
 		if e := s.Evidence; e != nil {
 			if e.Tests != nil {
 				tested = true

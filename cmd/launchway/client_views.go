@@ -29,6 +29,9 @@ type runView struct {
 	// AllowedFailures counts the steps that failed and were allowed to.
 	AllowedFailures     int      `json:"allowed_failures"`
 	AllowedFailureSteps []string `json:"allowed_failure_steps"`
+	// CouldNotRun counts the steps that did no work (a tool was missing, crashed or could not reach its data).
+	CouldNotRun      int      `json:"could_not_run"`
+	CouldNotRunSteps []string `json:"could_not_run_steps"`
 	// PullRequest and PullRequestInto: a pull-request run, and the branch
 	// it targets.
 	PullRequest     int    `json:"pull_request"`
@@ -58,6 +61,8 @@ type runView struct {
 		ExitCode *int                 `json:"exit_code"`
 		// AllowedFailure: failed, and its pipeline allows that.
 		AllowedFailure bool `json:"allowed_failure"`
+		// CouldNotRun: the step did no work, whether or not it was allowed to fail.
+		CouldNotRun bool `json:"could_not_run"`
 		// NotBefore is when a retry that waits is handed to a runner;
 		// FailureCause why the last attempt failed.
 		NotBefore    int64       `json:"not_before"`

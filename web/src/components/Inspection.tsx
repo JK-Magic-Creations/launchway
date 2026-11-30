@@ -227,6 +227,7 @@ function checkResult(c: Inspection["checks"][number]) {
       return <><strong className="sec-bad">did not run</strong>{c.reason ? <span className="faint small"> {c.reason}</span> : null}</>;
     case "found": return "ran, found something";
     case "nothing_found": return "ran, found nothing";
+    case "nothing_to_scan": return "nothing to scan";
     case "pending": return "not finished";
     default: return c.ran ? "yes" : <strong className="sec-bad">did not run</strong>;
   }

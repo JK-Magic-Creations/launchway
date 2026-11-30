@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway/internal/findings"
-	"github.com/jk-magic-creations/launchway/internal/pipeline"
 )
 
 // Reading findings and SBOMs back. As for test results, a run's findings
@@ -965,35 +964,4 @@ func filterFindings(pool []FindingView, q FindingQuery) []FindingView {
 		}
 	}
 	return matched
-}
-
-// auditCommands are the dependency audits of the package managers. Their output (npm's JSON, pip-audit's text) is
-// not a report this release reads, so what such a step finds is in no total: the Security tab says so.
-var auditCommands = []string{"npm audit", "pnpm audit", "yarn audit", "yarn npm audit", "pip-audit", "pip_audit", "/audit.sh"}
-
-// unreadAudits names the steps of a run that ran a dependency audit whose output is not read.
-func unreadAudits(st *RunState) []string {
-	var out []string
-	for _, s := range st.Pipeline.Steps {
-		if ss := st.Steps[s.ID]; ss != nil && (ss.Status == StepSucceeded || ss.Status == StepFailed) && isUnreadAudit(s) {
-			out = append(out, s.ID)
-		}
-	}
-	return out
-}
-
-// isUnreadAudit says a step runs a dependency audit and does not hand its findings to Launchway in a report it reads.
-func isUnreadAudit(s *pipeline.Step) bool {
-	if s == nil || (s.Reports != nil && len(s.Reports.Findings) > 0) {
-		return false
-	}
-	if s.ID == "audit" || strings.HasPrefix(s.ID, "audit-") {
-		return true
-	}
-	for _, c := range auditCommands {
-		if strings.Contains(s.Run, c) {
-			return true
-		}
-	}
-	return false
 }

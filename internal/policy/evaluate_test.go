@@ -475,3 +475,23 @@ func TestRefsEvents(t *testing.T) {
 		t.Fatal(r.Found)
 	}
 }
+
+// A scan that could not run is unknown, not zero: a limit on what may be found is not met by it, and the failure names
+// the scan. A scan that ran and found nothing still meets it.
+func TestFindingsRuleFailsClosedOnAScanThatCouldNotRun(t *testing.T) {
+	clean := StepFact{Step: "trivy", Status: "succeeded", Run: "run_1", Declared: []string{"findings"}, Findings: &FindingsFact{Counts: Counts{}, Tools: []string{"Trivy"}, ByTool: map[string]Counts{"Trivy": {}}}}
+	broken := StepFact{Step: "osv", Status: "failed", Allowed: true, Run: "run_1", Declared: []string{"findings"}, CouldNotRun: true, CouldNotRunWhy: "a command this step runs was not found (exit code 127)"}
+	_, r := one(t, Rules{Findings: &Findings{MaxSeverity: "high"}}, deployInput(Evidence{Steps: []StepFact{clean, broken}, FindingsListed: true}))
+	if r.Verdict != ResultFail || !strings.Contains(r.Found, "osv could not run") || !strings.Contains(r.Found, "not found") {
+		t.Fatalf("the scans that ran are enough: %+v", r)
+	}
+	_, r = one(t, Rules{Findings: &Findings{MaxSeverity: "high"}}, deployInput(Evidence{Steps: []StepFact{clean}, FindingsListed: true}))
+	if r.Verdict != ResultPass {
+		t.Fatalf("a clean run no longer passes: %+v", r)
+	}
+	// A step that declares findings, failed and reported none is unknown as well, even if the engine did not say why.
+	failed := StepFact{Step: "audit", Status: "failed", Allowed: true, Run: "run_1", Declared: []string{"findings"}}
+	if _, r = one(t, Rules{Findings: &Findings{MaxSeverity: "high"}}, deployInput(Evidence{Steps: []StepFact{clean, failed}, FindingsListed: true})); r.Verdict != ResultFail || !strings.Contains(r.Found, "audit could not run") {
+		t.Fatalf("%+v", r)
+	}
+}

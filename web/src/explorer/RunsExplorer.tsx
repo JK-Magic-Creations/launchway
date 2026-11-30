@@ -21,7 +21,7 @@ export default function RunsExplorer({ runs, now, me }: { runs: RunSummary[]; no
     return {
       id: r.id, name: `${r.project} #${r.number}`, description: r.message || r.pipeline, path: [...where.path.filter((p) => !p.folderId), { key: "p:" + r.project, label: r.project }, ...pipelineSeg(r.project, r.pipeline)],
       labels: [], kind: r.event, tone: waiting ? "wait" : TONE[r.status] ?? "none", history: [], running: r.status === "running" ? 1 : 0, href: `/runs/${r.id}`, favorite: false,
-      mine: r.actor === me, last: { text: `${WORD[r.status] ?? r.status}${refLabel(r) ? ` · ${refLabel(r)}` : ""}`, at: r.finished_at || r.created_at },
+      mine: r.actor === me, last: { text: `${WORD[r.status] ?? r.status}${r.status === "succeeded" && (r.could_not_run ?? 0) > 0 ? `, ${r.could_not_run} could not run` : ""}${refLabel(r) ? ` · ${refLabel(r)}` : ""}`, at: r.finished_at || r.created_at },
       actions: [{ label: "Open", href: `/runs/${r.id}` }],
     };
   }), [runs, org, me]);

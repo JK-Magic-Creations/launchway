@@ -79,7 +79,13 @@ func runResult(sum *engine.RunSummary, link string) forge.Result {
 	case engine.RunQueued:
 		text = "Flight #%d is in the queue"
 	}
-	return forge.Result{Producer: "launchway", Name: "launchway/" + sum.Pipeline, SHA: sum.SHA, State: state, Summary: fmt.Sprintf(text, sum.Number), URL: link}
+	summary := fmt.Sprintf(text, sum.Number)
+	if sum.Status == engine.RunSucceeded {
+		if n := notRunWords(sum.CouldNotRun, sum.CouldNotRunSteps); n != "" {
+			summary += "; " + n
+		}
+	}
+	return forge.Result{Producer: "launchway", Name: "launchway/" + sum.Pipeline, SHA: sum.SHA, State: state, Summary: summary, URL: link}
 }
 
 func (s *Server) reportRun(ctx context.Context, rep *reportedStates, sum *engine.RunSummary) {

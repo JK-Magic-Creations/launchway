@@ -46,9 +46,11 @@ func inspectedRunWith(t *testing.T, e *Engine, defaultBranch bool, found map[str
 	t.Helper()
 	var ended func(string) *Result
 	if failing {
-		one := 1
+		// The scanners could not reach the network they need: the cause is outside, and waiting may clear it.
+		code := standards.ExitCouldNotRun
 		ended = func(string) *Result {
-			return &Result{Outcome: "failed", ExitCode: &one, Error: "osv-scanner wrote no report (exit 127), so this check did not run."}
+			return &Result{Outcome: "failed", ExitCode: &code, Error: "exit code 69",
+				Excerpt: standards.CouldNotRunMarker + "[" + standards.NotRunUnreachable + "] the advisory database could not be reached"}
 		}
 	}
 	return inspectedRunEnding(t, e, defaultBranch, found, ended, standards.Settings{})
@@ -57,6 +59,22 @@ func inspectedRunWith(t *testing.T, e *Engine, defaultBranch bool, found map[str
 // inspectedRunEnding is inspectedRun where ended says, for a check's step, how it ends instead of finishing
 // well (nil: as usual), and with some settings of the project besides the checks turned off.
 func inspectedRunEnding(t *testing.T, e *Engine, defaultBranch bool, found map[string]ReportFile, ended func(step string) *Result, set standards.Settings) (string, *RunState) {
+	t.Helper()
+	return inspectedRunFull(t, e, defaultBranch, found, ended, set, nil)
+}
+
+// inspectedRunWithPipeline is inspectedRun where change may alter the pipeline the server made before the Flight starts.
+func inspectedRunWithPipeline(t *testing.T, e *Engine, change func(*pipeline.Pipeline)) (string, *RunState) {
+	t.Helper()
+	return inspectedRunFull(t, e, false, nil, nil, standards.Settings{}, change)
+}
+
+func inspectedRunWithPipelineSettings(t *testing.T, e *Engine, change func(*pipeline.Pipeline), set standards.Settings) (string, *RunState) {
+	t.Helper()
+	return inspectedRunFull(t, e, false, nil, nil, set, change)
+}
+
+func inspectedRunFull(t *testing.T, e *Engine, defaultBranch bool, found map[string]ReportFile, ended func(step string) *Result, set standards.Settings, change func(*pipeline.Pipeline)) (string, *RunState) {
 	t.Helper()
 	pl := parse(t, "pipeline: demo\non: { push: { branches: [main] }, pull_request: {} }\nsteps:\n  build: {image: x, run: build}\n")
 	off := map[string]standards.State{"license": standards.Off, "sbom": standards.Off, "vuln-reach-go": standards.Off, "sast-go": standards.Off}
@@ -67,6 +85,9 @@ func inspectedRunEnding(t *testing.T, e *Engine, defaultBranch bool, found map[s
 	q, _, err := standards.Apply(pl, standards.InjectInput{Effective: eff, Policy: pol})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if change != nil {
+		change(q)
 	}
 	trig := Trigger{Event: "pull_request", Ref: "refs/pull/7/head", PullRequest: 7, PullRequestInto: "main"}
 	if defaultBranch {

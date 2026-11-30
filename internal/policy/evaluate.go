@@ -483,7 +483,12 @@ func judgeFindings(r RuleResult, p Policy, f *Findings, in Input, waivers []Waiv
 	byTool := map[string]Counts{}
 	ran := map[string]bool{}
 	reported, byToolKnown := 0, true
+	var unknown []string // scans that did no work: what they would have found is not known
 	for _, s := range in.Evidence.Steps {
+		if s.CouldNotRun || (s.Status == "failed" && s.Findings == nil && slices.Contains(s.Declared, "findings")) {
+			why := nonEmptyStr(s.CouldNotRunWhy, "it failed and reported nothing")
+			unknown = append(unknown, fmt.Sprintf("%s could not run (%s)", s.Step, why))
+		}
 		if s.Findings == nil {
 			continue
 		}
@@ -505,9 +510,16 @@ func judgeFindings(r RuleResult, p Policy, f *Findings, in Input, waivers []Waiv
 	}
 	if reported == 0 {
 		r.Verdict, r.Found, r.Want = ResultFail, "no step before "+in.Step+" reported security findings: no scanner ran", want
+		if len(unknown) > 0 {
+			r.Found += "; " + strings.Join(unknown, "; ")
+		}
 		return r
 	}
 	var problems []string
+	// A scan that did no work is unknown, not zero: a limit on what may be found cannot be met by it (fail closed).
+	if len(unknown) > 0 && (f.MaxSeverity != "" || len(f.PerTool) > 0) {
+		problems = append(problems, "the findings are not known: "+strings.Join(unknown, "; "))
+	}
 	// Each threshold: how many findings break it, and which listed
 	// findings would, so that waivers of single findings can be counted.
 	type breach struct {

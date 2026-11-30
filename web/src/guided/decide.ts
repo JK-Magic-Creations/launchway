@@ -88,10 +88,15 @@ export function trendOf(runs: Pick<RunSummary, "status" | "waiting" | "started_a
 }
 
 /** The run's state in one plain sentence, from its real steps. */
-export function runSentence(r: Pick<RunSummary, "status" | "steps" | "waiting" | "cancel_requested" | "cancel_reason">, dur: string): string {
+export function runSentence(r: Pick<RunSummary, "status" | "steps" | "waiting" | "cancel_requested" | "cancel_reason"> & Partial<Pick<RunSummary, "could_not_run" | "could_not_run_steps">>, dur: string): string {
   const failed = r.steps.find((s) => s.status === "failed");
   switch (r.status) {
-    case "succeeded": return dur ? `Passed in ${dur}.` : "Passed.";
+    case "succeeded": {
+      // A Flight whose scans did no work did not check everything: say so beside the tick.
+      const n = r.could_not_run ?? 0;
+      const but = n > 0 ? ` But ${n} step${n === 1 ? "" : "s"} could not run (${(r.could_not_run_steps ?? []).join(", ")}).` : "";
+      return (dur ? `Passed in ${dur}.` : "Passed.") + but;
+    }
     case "failed": return failed ? `Stopped at ${failed.id}${dur ? ` after ${dur}` : ""}.` : "Failed.";
     case "canceled": return r.cancel_reason ? `Canceled: ${r.cancel_reason}.` : "Canceled before it finished.";
     case "queued": return terms().say("Waiting for a {runner} to pick it up.");

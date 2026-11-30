@@ -170,3 +170,30 @@ func TestCLIShowsThePullRequestAsTheHostDescribedIt(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// runs show and runs list say when a Flight that succeeded had steps that could not run, naming them.
+func TestCLIShowsStepsThatCouldNotRun(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		one := `{"id":"run_1","project":"app","number":4,"status":"succeeded","event":"manual","branch":"main","sha":"0123456789abcdef","actor":"ann","created_at":1,
+			"allowed_failures":1,"allowed_failure_steps":["audit-pip"],"could_not_run":1,"could_not_run_steps":["audit-pip"],
+			"step_list":[{"id":"audit-pip","status":"failed","attempt":1,"error":"exit code 127","allowed_failure":true,"could_not_run":true}]}`
+		if r.URL.Path == "/api/v1/runs" {
+			fmt.Fprint(w, "["+one+"]")
+			return
+		}
+		fmt.Fprint(w, one)
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	cl := newClient(credentials{Server: srv.URL, Token: "lw_x"}, &out)
+	if err := cl.show([]string{"run_1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "1 step could not run: audit-pip") || !strings.Contains(out.String(), "could not run audit-pip") {
+		t.Fatalf("show: %s", out.String())
+	}
+	out.Reset()
+	if err := cl.list(nil); err != nil || !strings.Contains(out.String(), "could not run: audit-pip") {
+		t.Fatalf("list: %v %s", err, out.String())
+	}
+}

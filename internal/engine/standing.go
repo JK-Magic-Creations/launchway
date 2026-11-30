@@ -3,6 +3,7 @@ package engine
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -58,6 +59,7 @@ type gateEvidence struct {
 	findings  []standards.Finding
 	ran       map[string]bool
 	why       map[string]string // for a check that did not run, why
+	kinds     map[string]string // and the kind of cause
 	baseline  map[string]bool
 	hasBase   bool
 	decisions map[string]standards.Decision
@@ -69,6 +71,11 @@ type gateEvidence struct {
 // settled when they are done.
 func (c *cmd) advanceGate(id string, def *pipeline.Step) bool {
 	ready, blocked := c.needsState(def)
+	if blocked != "" {
+		// A check that was skipped is a check that did not run: the verdict says so (and fails, for a required one),
+		// instead of being skipped itself, which would leave the Flight without a verdict and passing.
+		blocked = c.gateBlockedBy(def)
+	}
 	switch {
 	case blocked != "":
 		c.emit(StepSkipped, Payload{Step: id, SkipKind: "upstream", Reason: "not run because " + blocked})
@@ -79,6 +86,26 @@ func (c *cmd) advanceGate(id string, def *pipeline.Step) bool {
 	before := len(c.events)
 	c.startGate(id, def)
 	return len(c.events) > before
+}
+
+// gateBlockedBy is what keeps the verdict from being given: a step it needs that failed for good (and was not allowed
+// to), or was canceled. A check that was only skipped does not.
+func (c *cmd) gateBlockedBy(def *pipeline.Step) string {
+	for _, n := range def.Needs {
+		switch dep := c.st.Steps[n]; dep.Status {
+		case StepFailed:
+			if !dep.Allowed {
+				return fmt.Sprintf("%s %s", n, dep.Status)
+			}
+		case StepCanceledS:
+			return fmt.Sprintf("%s %s", n, dep.Status)
+		case StepSkippedS:
+			if checkOfStep(c.st.Pipeline.Step(n)) == "" {
+				return fmt.Sprintf("%s %s", n, dep.Status)
+			}
+		}
+	}
+	return ""
 }
 
 // startGate settles the Inspection's verdict step: it reads what the checks
@@ -98,7 +125,7 @@ func (c *cmd) startGate(id string, def *pipeline.Step) {
 	}
 	now := time.UnixMilli(c.now)
 	v := standards.Judge(standards.JudgeInput{Policy: pol, DefaultBranch: pol.DefaultBranchRun, Findings: ev.findings, Ran: ev.ran,
-		Baseline: ev.baseline, HasBaseline: ev.hasBase, Decisions: ev.decisions, Now: now, Why: ev.why})
+		Baseline: ev.baseline, HasBaseline: ev.hasBase, Decisions: ev.decisions, Now: now, Why: ev.why, Kinds: ev.kinds})
 	if err := c.recordVerdict(pol, v, ev, now); err != nil {
 		c.dbFail(err)
 		return
@@ -112,7 +139,7 @@ func (c *cmd) startGate(id string, def *pipeline.Step) {
 
 func (c *cmd) gateEvidence(def *pipeline.Step) (*gateEvidence, error) {
 	st := c.st
-	ev := &gateEvidence{ran: map[string]bool{}, why: map[string]string{}, baseline: map[string]bool{}, decisions: map[string]standards.Decision{}}
+	ev := &gateEvidence{ran: map[string]bool{}, why: map[string]string{}, kinds: map[string]string{}, baseline: map[string]bool{}, decisions: map[string]standards.Decision{}}
 	var ts []triple
 	seenFP := map[string]bool{}
 	for _, need := range def.Needs {
@@ -127,8 +154,8 @@ func (c *cmd) gateEvidence(def *pipeline.Step) (*gateEvidence, error) {
 		// whether that blocks (by default it does not).
 		if s.Status == StepSucceeded {
 			ev.ran[check] = true
-		} else if why := notRunReason(s, nd); why != "" {
-			ev.why[check] = why
+		} else if why, kind := notRunReason(s, nd); why != "" {
+			ev.why[check], ev.kinds[check] = why, kind
 		}
 		if s.Attempt > 0 {
 			// What the step that has just finished kept is not in the table
@@ -200,22 +227,28 @@ func (c *cmd) gateEvidence(def *pipeline.Step) (*gateEvidence, error) {
 	return ev, nil
 }
 
-// notRunReason says, in plain words, why a check's step did not do its work; "" while it has not ended.
-func notRunReason(s *StepState, def *pipeline.Step) string {
+// notRunReason says, in plain words, why a check's step did not do its work, and the kind of cause; "" while it has
+// not ended.
+func notRunReason(s *StepState, def *pipeline.Step) (reason, kind string) {
 	switch {
 	case s == nil:
-		return ""
+		return "", ""
 	case couldNotRunStep(s, def):
-		return couldNotRunReason(s)
+		kind, reason = couldNotRunReason(s)
+		return reason, kind
+	case s.Status == StepFailed && s.FailCause == pipeline.CauseTimeout:
+		return "the scan ran out of time", standards.NotRunTimedOut
 	case s.Status == StepFailed:
 		if e := strings.TrimSpace(s.Error); e != "" {
-			return "the scan failed: " + clipText(e, maxReasonRunes)
+			return "the scan failed: " + clipText(e, maxReasonRunes), standards.NotRunToolFailed
 		}
-		return "the scan failed"
-	case s.Status == StepSkippedS || s.Status == StepCanceledS:
-		return "its step was left out or canceled"
+		return "the scan failed", standards.NotRunToolFailed
+	case s.Status == StepSkippedS:
+		return "its step was skipped, so the check did not run", standards.NotRunSkipped
+	case s.Status == StepCanceledS:
+		return "its step was canceled", ""
 	}
-	return ""
+	return "", ""
 }
 
 // verdictDetail is what is kept of a verdict beyond its counts.

@@ -10,6 +10,22 @@ import (
 
 // allowedNote says that a run went on past tolerated failures, naming the
 // steps: "1 allowed failure: lint". It is empty for a run with none.
+// notRunNote says a run had steps that did no work, naming them; "" when none.
+func notRunNote(n int, steps []string) string {
+	if n == 0 {
+		return ""
+	}
+	noun := "steps"
+	if n == 1 {
+		noun = "step"
+	}
+	note := fmt.Sprintf("%d %s could not run", n, noun)
+	if len(steps) > 0 {
+		note += ": " + strings.Join(steps, ", ")
+	}
+	return note
+}
+
 func allowedNote(n int, steps []string) string {
 	if n == 0 {
 		return ""

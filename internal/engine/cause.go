@@ -46,6 +46,9 @@ type StepCause struct {
 	// of its log (or why there is none).
 	Analysis *deploy.AnalysisRun `json:"analysis,omitempty"`
 	ExitCode *int                `json:"exit_code,omitempty"`
+	// NotRunKind, for a step that could not run, says why in a form a program can read: tool_missing, not_executable,
+	// no_report, tool_failed, source_unreachable or timed_out.
+	NotRunKind string `json:"not_run_kind,omitempty"`
 	// Next is what Launchway did about it, once it has.
 	Next *CauseNext `json:"next,omitempty"`
 }
@@ -180,7 +183,8 @@ func (st *RunState) deriveCause(s *StepState, def *pipeline.Step) *StepCause {
 	e := strings.TrimSpace(s.Error)
 	switch {
 	case couldNotRunStep(s, def):
-		c.Kind, c.Summary = CauseCouldNotRun, fmt.Sprintf("Step %s could not run: %s.", s.ID, couldNotRunReason(s))
+		kind, why := couldNotRunReason(s)
+		c.Kind, c.NotRunKind, c.Summary = CauseCouldNotRun, kind, fmt.Sprintf("Step %s could not run: %s.", s.ID, why)
 	case strings.HasPrefix(e, policyBlockedPrefix) || strings.HasPrefix(e, runRefusedPrefix) || strings.Contains(e, "do not run in") || strings.HasPrefix(e, "deploy steps"):
 		c.Kind, c.Summary = CauseRefused, sentence(e)
 	case def != nil && def.IsDeployKind() && strings.HasPrefix(e, noDeployRunnerPrefix):
@@ -458,7 +462,7 @@ func (st *RunState) attachCause(v *StepView) {
 	}
 	if c := st.causeOf(v.ID); c != nil {
 		v.Cause, v.Reason = c, c.Summary
-		v.CouldNotRun = c.Kind == CauseCouldNotRun
+		v.CouldNotRun, v.CouldNotRunKind = c.Kind == CauseCouldNotRun, c.NotRunKind
 	}
 }
 
@@ -486,9 +490,10 @@ func couldNotRunExit(stepID string, code int) bool {
 	return code == exitNotFound || code == exitNotExecutable || (code == standards.ExitCouldNotRun && isCheckStepID(stepID))
 }
 
-// couldNotRunStep says a failed step is one that could not run.
+// couldNotRunStep says a failed step is one that could not run. Every view of a step (the step, its brief, the
+// Flight's count) uses the same rule: the exit status, and for the built-in scans their own status.
 func couldNotRunStep(s *StepState, def *pipeline.Step) bool {
-	if s == nil || s.Status != StepFailed || s.ExitCode == nil || (def != nil && def.IsDeployKind()) {
+	if s == nil || s.Status != StepFailed || s.ExitCode == nil {
 		return false
 	}
 	return couldNotRunExit(s.ID, *s.ExitCode)
@@ -497,29 +502,31 @@ func couldNotRunStep(s *StepState, def *pipeline.Step) bool {
 // maxReasonRunes bounds a reason taken from a step's output.
 const maxReasonRunes = 200
 
-// couldNotRunReason says in plain words why a step that could not run did none of its work. A built-in scan
-// writes its reason on its last line; for a missing command the reason is the shell's own line when the output
-// has one. Whatever else a step prints is not taken for a reason: only a built-in scan's marker is.
-func couldNotRunReason(s *StepState) string {
+// couldNotRunReason says what kind of cause a step that could not run had, and in plain words why. A built-in scan
+// writes both on its last line; for a missing command the reason is the shell's own line when the output has one.
+// Whatever else a step prints is not taken for a reason: only a built-in scan's marker is.
+func couldNotRunReason(s *StepState) (kind, reason string) {
 	code := *s.ExitCode
 	lines := strings.Split(s.Excerpt, "\n")
 	switch code {
 	case exitNotFound, exitNotExecutable:
-		what := "a command this step runs was not found"
+		what, kind := "a command this step runs was not found", standards.NotRunToolMissing
 		if code == exitNotExecutable {
-			what = "a command this step runs was found but could not be started"
+			what, kind = "a command this step runs was found but could not be started", standards.NotRunNotExecutable
 		}
 		for i := len(lines) - 1; i >= 0; i-- {
 			if l := strings.TrimSpace(lines[i]); strings.Contains(l, "not found") || strings.Contains(l, "Permission denied") || strings.Contains(l, "not executable") {
-				return fmt.Sprintf("%s (exit code %d): %s", what, code, clipText(l, maxReasonRunes))
+				return kind, fmt.Sprintf("%s (exit code %d): %s", what, code, clipText(l, maxReasonRunes))
 			}
 		}
-		return fmt.Sprintf("%s (exit code %d)", what, code)
+		return kind, fmt.Sprintf("%s (exit code %d)", what, code)
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
-		if why, ok := strings.CutPrefix(strings.TrimSpace(lines[i]), standards.CouldNotRunMarker); ok && strings.TrimSpace(why) != "" {
-			return clipText(strings.TrimSpace(why), maxReasonRunes)
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(lines[i]), standards.CouldNotRunMarker); ok {
+			if k, why := standards.ParseNotRun(rest); why != "" {
+				return k, clipText(why, maxReasonRunes)
+			}
 		}
 	}
-	return fmt.Sprintf("the scan could not do its work (exit code %d)", code)
+	return standards.NotRunToolFailed, fmt.Sprintf("the scan could not do its work (exit code %d)", code)
 }

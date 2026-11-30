@@ -173,7 +173,7 @@ policies:
 
 ### Findings
 
-`findings` judges the security findings the steps before the deploy step reported. No report is not "no findings": if no step reported findings, the rule fails. Give at least one option.
+`findings` judges the security findings the steps before the deploy step reported. No report is not "no findings": if no step reported findings, the rule fails. A step that could not run (its tool was not found or crashed, or it declared findings, failed and reported none) is not "no findings" either: its findings are unknown, so a `max_severity` or `per_tool` limit is not met by it, and the rule fails naming the step and why it could not run. Give at least one option.
 
 | Option | Type | Default | Values |
 |---|---|---|---|

@@ -91,6 +91,14 @@ func (pr *printer) update(eng *engine.Engine, d *engine.RunDetail) {
 			}
 			fmt.Println(pr.prefix(s.ID) + pr.c("32", "✓ succeeded "+took(s)))
 		case engine.StepFailed:
+			if s.CouldNotRun {
+				allowed := ""
+				if s.AllowedFailure {
+					allowed = " (allowed; the Flight goes on)"
+				}
+				fmt.Println(pr.prefix(s.ID) + pr.c("33;1", "✗ could not run"+allowed+": "+nonEmptyStr(s.Reason, s.Error)))
+				break
+			}
 			if s.AllowedFailure {
 				fmt.Println(pr.prefix(s.ID) + pr.c("33;1", "✗ failed (allowed; the Flight goes on): "+s.Error))
 				break
@@ -136,6 +144,10 @@ func (pr *printer) summary(d *engine.RunDetail) {
 			status = "failed (allowed)"
 			mark = pr.c("33", "✗")
 		}
+		if s.CouldNotRun {
+			status = "could not run"
+			mark = pr.c("33", "✗")
+		}
 		fmt.Printf("  %s %-*s  %-9s %s%s\n", mark, pr.width, s.ID, status, pr.c("2", took(s)), tests)
 	}
 	total := time.Duration(d.FinishedAt-d.CreatedAt) * time.Millisecond
@@ -145,6 +157,9 @@ func (pr *printer) summary(d *engine.RunDetail) {
 	}[d.Status]
 	fmt.Printf("\n%s in %s\n", label, total.Round(100*time.Millisecond))
 	if note := allowedNote(d.AllowedFailures, d.AllowedFailureSteps); note != "" {
+		fmt.Println(pr.c("33", note))
+	}
+	if note := notRunNote(d.CouldNotRun, d.CouldNotRunSteps); note != "" {
 		fmt.Println(pr.c("33", note))
 	}
 }

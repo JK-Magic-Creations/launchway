@@ -330,6 +330,15 @@ func failureDetail(st *engine.StepView) string {
 }
 
 func doneDetail(b *stationBuild, deps map[string]engine.DeploymentView) string {
+	var notRun []string
+	for _, st := range b.steps {
+		if st.CouldNotRun {
+			notRun = append(notRun, st.ID)
+		}
+	}
+	if len(notRun) > 0 {
+		return "Could not run: " + strings.Join(notRun, ", ")
+	}
 	switch {
 	case strings.HasPrefix(b.Key, "env:"):
 		for _, st := range b.steps {
@@ -480,6 +489,10 @@ func whereItIs(d *engine.RunDetail, ss []Station) (tone, now string) {
 		if s.State == stationIdle {
 			return "run", "Next: " + lower(s.Label) + "."
 		}
+	}
+	if w := notRunWords(d.CouldNotRun, d.CouldNotRunSteps); w != "" {
+		// Not green: a tick on a Flight whose scans did no work would say more than is known.
+		return "idle", "Passed, but " + w + "."
 	}
 	return "ok", "Everything passed."
 }

@@ -85,7 +85,7 @@ function Gate({ e, w }: { e: Effective; w: Record<string, string> }) {
     { label: "A change is blocked at", v: e.fail_on, text: `${severityLabel(e.fail_on.value)} and above`, hint: P.t0 },
     { label: P.t1, v: e.require_fix, text: e.require_fix.value ? "yes" : "no", hint: P.t2 },
     { label: P.t3, v: e.default_branch, text: e.default_branch.value === "block" ? terms().say("fail the {run}") : "are shown, never fail it", hint: P.t4 },
-    { label: "A check that did not run", v: e.incomplete, text: e.incomplete.value === "fail" ? "fails the verdict" : P.t5, hint: P.t6 },
+    { label: "A check that did not run", v: e.incomplete, text: e.incomplete.value === "fail" ? "fails the verdict" : e.incomplete.from.kind === "default" ? "fails the verdict when the tool is missing or failed; an unreachable data source is shown and the verdict stands" : P.t5, hint: P.t6 },
     { label: "Licenses denied", v: e.licenses_deny, text: e.licenses_deny.value.join(", ") || "none", hint: P.t7 },
     { label: "Licenses allowed", v: e.licenses_allow, text: e.licenses_allow.value.length ? e.licenses_allow.value.join(", ") : "any not denied", hint: P.t8 },
   ];

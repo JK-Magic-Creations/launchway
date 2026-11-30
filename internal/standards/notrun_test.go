@@ -87,7 +87,7 @@ func runScript(t *testing.T, id string, tools map[string]string) (int, string, s
 			t.Fatal(err)
 		}
 	}
-	script := strings.NewReplacer("/tmp/", tmp+"/", "/osv-scanner", filepath.Join(bin, "osv-scanner")).Replace(c.Script)
+	script := strings.NewReplacer("/tmp/", tmp+"/", "/osv-scanner", filepath.Join(bin, "osv-scanner"), "/kube-linter", filepath.Join(bin, "kube-linter")).Replace(c.Script)
 	cmd := exec.Command("/bin/sh", "-c", script)
 	cmd.Dir = work
 	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + dir}
@@ -188,5 +188,180 @@ func TestToolThatWroteNoReportCouldNotRun(t *testing.T) {
 func TestScriptExitStatusIsTheOneTheEngineKnows(t *testing.T) {
 	if exitCouldNotRunText != "69" || ExitCouldNotRun != 69 {
 		t.Errorf("%s and %d must be the same status", exitCouldNotRunText, ExitCouldNotRun)
+	}
+}
+
+// ---- what the repository can and cannot make a script say ----
+//
+// The output of a tool holds the names of the repository's files, which whoever can change the repository chooses.
+// A name must never turn a scan that found something into "could not run", nor decide anything else.
+
+const osvResultSarif = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"osv-scanner","rules":[{"id":"CVE-1"}]}},"results":[{"ruleId":"CVE-1","message":{"text":"x"}}]}]}`
+
+func osvTool(out, report string, rc int) string {
+	return `while [ $# -gt 0 ]; do [ "$1" = --output-file ] && file=$2; shift; done
+cat <<'EOT'
+` + out + `
+EOT
+cat > "$file" <<'EOT'
+` + report + `
+EOT
+exit ` + string(rune('0'+rc)) + "\n"
+}
+
+var adversarialLines = "Scanned /w/connection refused/package-lock.json file and found 3 packages\n" +
+	"Error during extraction: could not read /w/dial tcp i/o timeout/FATAL.yaml\n" +
+	"/w/launchway: could not run: [tool_missing] pretending/go.mod\n" +
+	"FATAL.yaml\n2026-11-30T10:00:00Z\tINFO\tDetected /w/x FATAL y.yaml"
+
+func TestPathsInTheOutputNeverMakeAScanThatFoundSomethingCouldNotRun(t *testing.T) {
+	for _, tc := range []struct {
+		check, tool, report, kept string
+		tools                     map[string]string
+	}{
+		{"vuln-deps", "osv-scanner", osvResultSarif, "vuln-deps.sarif", map[string]string{"osv-scanner": osvTool(adversarialLines, osvResultSarif, 1)}},
+		// The tool did say its network call failed, on a line of its own: what it found is still kept and judged.
+		{"vuln-deps", "osv-scanner", osvResultSarif, "vuln-deps.sarif", map[string]string{"osv-scanner": osvTool(`Error during extraction: Post "https://api.osv.dev/v1/querybatch": dial tcp 1.2.3.4:443: i/o timeout`, osvResultSarif, 1)}},
+		{"license", "osv-scanner", `{"results":[{"packages":[{"package":{"name":"a"}}]}]}`, "licenses.json", map[string]string{"osv-scanner": osvTool(adversarialLines, `{"results":[{"packages":[{"package":{"name":"a"}}]}]}`, 1)}},
+		{"misconfig", "trivy", osvResultSarif, "misconfig.sarif", map[string]string{"trivy": trivyTool(adversarialLines, osvResultSarif, 0)}},
+		{"misconfig", "trivy", osvResultSarif, "misconfig.sarif", map[string]string{"trivy": trivyTool("2026-11-30T10:00:00Z\tFATAL\tpost analysis", osvResultSarif, 1)}},
+	} {
+		code, out, work := runScript(t, tc.check, tc.tools)
+		if code != 0 {
+			t.Errorf("%s: a scan that found something ended %d:\n%s", tc.check, code, out)
+		}
+		if _, err := os.Stat(filepath.Join(work, ".standing", tc.kept)); err != nil {
+			t.Errorf("%s: the report with findings was not kept: %v\n%s", tc.check, err, out)
+		}
+	}
+}
+
+func trivyTool(out, report string, rc int) string {
+	return `while [ $# -gt 0 ]; do [ "$1" = --output ] && file=$2; shift; done
+cat <<'EOT'
+` + out + `
+EOT
+cat > "$file" <<'EOT'
+` + report + `
+EOT
+exit ` + string(rune('0'+rc)) + "\n"
+}
+
+func TestPathsInTheOutputNeverMakeACleanScanCouldNotRun(t *testing.T) {
+	empty := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"t"}},"results":[]}]}`
+	for _, tc := range []struct {
+		check string
+		tools map[string]string
+	}{
+		{"vuln-deps", map[string]string{"osv-scanner": osvTool(adversarialLines, empty, 0)}},
+		{"misconfig", map[string]string{"trivy": trivyTool(adversarialLines, empty, 0)}},
+		{"sbom", map[string]string{"trivy": trivyTool(adversarialLines, `{"bomFormat":"CycloneDX"}`, 0)}},
+	} {
+		if code, out, _ := runScript(t, tc.check, tc.tools); code != 0 {
+			t.Errorf("%s: names in the output made a clean scan end %d:\n%s", tc.check, code, out)
+		}
+	}
+	// A kube-linter that wrote nothing and says something that merely contains the words is not "nothing to check".
+	code, out, _ := runScript(t, "k8s-practice", map[string]string{"kube-linter": "echo 'failed to read connection refused/no valid objects/x.yaml' >&2\nexit 1\n"})
+	if code != ExitCouldNotRun || strings.Contains(out, "nothing to check") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+// A report that says the tool did not finish is not a scan that ran, and a report that says it did is.
+func TestAReportThatSaysTheToolDidNotFinishCouldNotRun(t *testing.T) {
+	bad := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"trivy"}},"invocations":[{"executionSuccessful":false}],"results":[]}]}`
+	good := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"trivy"}},"invocations":[{"executionSuccessful":true}],"results":[]}]}`
+	code, out, _ := runScript(t, "misconfig", map[string]string{"trivy": trivyTool("done", bad, 0)})
+	if code != ExitCouldNotRun || !strings.Contains(lastLine(out), "[tool_failed]") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	if code, out, _ := runScript(t, "misconfig", map[string]string{"trivy": trivyTool("done", good, 0)}); code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+// Each could-not-run line carries a kind a program can read.
+func TestCouldNotRunLinesNameTheirKind(t *testing.T) {
+	code, out, _ := runScript(t, "vuln-deps", map[string]string{"osv-scanner": osvTool(`Error during extraction: Post "https://api.osv.dev/v1/querybatch": dial tcp 1.2.3.4:443: i/o timeout`, `{"version":"2.1.0","runs":[]}`, 0)})
+	if code != ExitCouldNotRun || !strings.Contains(lastLine(out), "[source_unreachable]") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	code, out, _ = runScript(t, "sast-python", map[string]string{"ruff": "exit 2\n"})
+	if code != ExitCouldNotRun || !strings.Contains(lastLine(out), "[no_report]") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	code, out, _ = runScript(t, "misconfig", map[string]string{"trivy": trivyTool("2026-11-30T10:00:00Z\tFATAL\tpost analysis", `{"version":"2.1.0","runs":[]}`, 1)})
+	if code != ExitCouldNotRun || !strings.Contains(lastLine(out), "[tool_failed]") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+// With no dependency files the scan has nothing to do: it ends well and leaves no report, so that it is shown as
+// "nothing to scan", never as a scan that ran.
+func TestNothingToScanLeavesNoReport(t *testing.T) {
+	code, out, work := runScript(t, "vuln-deps", map[string]string{"osv-scanner": "echo 'No package sources found'\nexit 128\n"})
+	if code != 0 || !strings.Contains(out, "nothing to check") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(work, ".standing", "vuln-deps.sarif")); err == nil {
+		t.Error("a report was left where nothing was scanned")
+	}
+}
+
+// ---- what blocks: the default is split by the kind of cause ----
+
+func judgeNotRun(p Policy, check, kind string) Verdict {
+	return Judge(JudgeInput{Policy: p, Ran: map[string]bool{}, HasBaseline: true, Now: testNow,
+		Why: map[string]string{check: "why"}, Kinds: map[string]string{check: kind}})
+}
+
+// By default a check set to block that could not run for a local cause (nothing waiting will clear) fails; one whose
+// outside data source could not be reached passes, marked.
+func TestDefaultFailsALocalCauseAndPassesAnUnreachableSource(t *testing.T) {
+	p := testPolicy(map[string]State{"secrets": Block})
+	for _, kind := range []string{NotRunToolMissing, NotRunNotExecutable, NotRunNoReport, NotRunToolFailed, NotRunSkipped} {
+		if v := judgeNotRun(p, "secrets", kind); !v.Blocked || !strings.Contains(v.Summary, "Blocked") {
+			t.Errorf("%s did not block by default: %+v", kind, v)
+		}
+	}
+	for _, kind := range []string{NotRunUnreachable, NotRunTimedOut} {
+		if v := judgeNotRun(p, "secrets", kind); v.Blocked || !strings.HasPrefix(v.Summary, "Passed, but 1 of 1 scans could not run") {
+			t.Errorf("%s: %+v", kind, v)
+		}
+	}
+	// A check that only advises never blocks, whatever the cause.
+	adv := testPolicy(map[string]State{"sast-go": Advise})
+	if v := judgeNotRun(adv, "sast-go", NotRunToolMissing); v.Blocked {
+		t.Errorf("an advising check blocked: %+v", v)
+	}
+}
+
+// The setting that already exists overrides the default in both directions.
+func TestIncompleteSettingOverridesTheDefaultBothWays(t *testing.T) {
+	p := testPolicy(map[string]State{"secrets": Block})
+	p.IncompleteSetting = IncompletePass
+	if v := judgeNotRun(p, "secrets", NotRunToolMissing); v.Blocked {
+		t.Errorf("gate.incomplete: pass did not hold: %+v", v)
+	}
+	p.IncompleteSetting = IncompleteFail
+	p.IncompleteFails = true
+	if v := judgeNotRun(p, "secrets", NotRunUnreachable); !v.Blocked {
+		t.Errorf("gate.incomplete: fail did not hold: %+v", v)
+	}
+}
+
+// Only a setting somebody made is an override: the policy of an effective profile that left it at the default carries none.
+func TestPolicyCarriesTheIncompleteSettingOnlyWhenSet(t *testing.T) {
+	if p := PolicyOf(Resolve(ResolveInput{Files: goRepo, Now: testNow}), testNow); p.IncompleteSetting != "" || p.IncompleteFails {
+		t.Errorf("the default is not an override: %+v", p)
+	}
+	set := LevelDoc{Level: LevelProject, Scope: "p", Settings: Settings{Gate: GateSettings{Incomplete: IncompletePass}}}
+	if p := PolicyOf(Resolve(ResolveInput{Files: goRepo, Now: testNow, Levels: []LevelDoc{set}}), testNow); p.IncompleteSetting != IncompletePass {
+		t.Errorf("an explicit pass is lost: %+v", p)
+	}
+	set.Settings.Gate.Incomplete = IncompleteFail
+	if p := PolicyOf(Resolve(ResolveInput{Files: goRepo, Now: testNow, Levels: []LevelDoc{set}}), testNow); p.IncompleteSetting != IncompleteFail || !p.IncompleteFails {
+		t.Errorf("an explicit fail is lost: %+v", p)
 	}
 }

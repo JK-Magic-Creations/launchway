@@ -148,11 +148,11 @@ export function RunStats({ run, now, done, holding }: { run: RunDetail; now: num
   const f = run.findings;
   return (
     <Band cells={[
-      { key: "status", label: "Status", value: holding ? "Holding" : run.status === "succeeded" ? "Passed" : run.status === "failed" ? "Failed" : run.status === "canceled" ? "Canceled" : run.status === "queued" ? "Queued" : "Running", foot: holding ? terms().say("at {clearance}") : ago(run.created_at, now), loud: run.status === "failed" ? "bad" : undefined },
+      { key: "status", label: "Status", value: holding ? "Holding" : run.status === "succeeded" ? "Passed" : run.status === "failed" ? "Failed" : run.status === "canceled" ? "Canceled" : run.status === "queued" ? "Queued" : "Running", foot: holding ? terms().say("at {clearance}") : run.status === "succeeded" && (run.could_not_run ?? 0) > 0 ? `${run.could_not_run} step${run.could_not_run === 1 ? "" : "s"} could not run` : ago(run.created_at, now), loud: run.status === "failed" ? "bad" : undefined },
       { key: "took", label: "Took", value: run.started_at > 0 ? elapsed(run.started_at, run.finished_at, now) : "–", foot: run.started_at > 0 ? (done ? "finished" : "so far") : "not started" },
       { key: "steps", label: "Steps", value: <>{ended}<small> of {run.step_list.length}</small></>, foot: "passed or skipped" },
       { key: "tests", label: "Tests", value: t ? (failing(t) > 0 ? `${failing(t)} failed` : t.total.toLocaleString()) : "–", foot: t ? `${t.passed.toLocaleString()} passed${t.flaky ? `, ${t.flaky} flaky` : ""}` : "none reported", loud: t && failing(t) > 0 ? "bad" : undefined },
-      { key: "security", label: "Security", value: f ? (f.critical + f.high > 0 ? `${f.critical + f.high} high` : "0 high") : "–", foot: f ? `${f.medium} medium` : "none reported", loud: f && f.critical + f.high > 0 ? "bad" : undefined },
+      { key: "security", label: "Security", value: f ? (f.critical + f.high > 0 ? `${f.critical + f.high} high` : (run.could_not_run ?? 0) > 0 ? "none seen" : "0 high") : "–", foot: (run.could_not_run ?? 0) > 0 ? "some scans could not run" : f ? `${f.medium} medium` : "none reported", loud: f && f.critical + f.high > 0 ? "bad" : undefined },
     ]} />
   );
 }

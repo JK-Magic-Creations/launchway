@@ -206,6 +206,9 @@ type StepView struct {
 	// CouldNotRun says the step failed because its tool did no work (not
 	// found, crashed, data out of reach), whether or not it was allowed to.
 	CouldNotRun bool `json:"could_not_run,omitempty"`
+	// CouldNotRunKind is the kind of cause behind it: tool_missing, not_executable, no_report, tool_failed,
+	// source_unreachable or timed_out.
+	CouldNotRunKind string `json:"could_not_run_kind,omitempty"`
 	// OnFailure is the step's on_failure, from its definition: continue or
 	// empty (stop).
 	OnFailure string `json:"on_failure,omitempty"`
