@@ -1251,8 +1251,6 @@ export interface RunFindings {
   tools: string[];
   findings: FindingView[];
   matched: number;
-  /** Steps that ran a dependency audit whose output is not read: what they found is in no number here. */
-  not_counted?: string[];
 }
 
 export interface SecurityRun { id: string; number: number; sha: string; status: RunStatus; created_at: number; findings?: FindingCounts }

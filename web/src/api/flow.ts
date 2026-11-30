@@ -38,6 +38,11 @@ declare module "../api" {
     upstream?: string;
   }
 
+  /** What the findings of a Flight leave out: steps that ran a dependency audit whose output is not read. */
+  interface RunFindings {
+    not_counted?: string[];
+  }
+
   interface StepView {
     /** A step queued for a retry that waits: when a runner may be given it (Unix ms). */
     not_before?: number;
