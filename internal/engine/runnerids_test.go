@@ -525,7 +525,7 @@ func TestOlderBuildLeavesPoolRunsAlone(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)}
 	addr := testdb.Empty(t)
 	e := openPools(t, addr, clk, testPools)
-	if _, err := Open(Options{Database: addr, Now: clk.Now, schema: schemaPools - 1, RunnerPools: testPools}); err == nil {
+	if _, err := openOlder(t, schemaPools-1, Options{Database: addr, Now: clk.Now, RunnerPools: testPools}); err == nil {
 		t.Fatal("a build of schema 20 accepted build pools")
 	}
 	old := mustOpenAs(t, addr, clk, schemaPools-1, &syncBuffer{})

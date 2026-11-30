@@ -569,7 +569,7 @@ func TestOlderBuildLeavesPolicyRunsAlone(t *testing.T) {
 		t.Fatalf("older build leased %s/%s", j.RunID, j.StepID)
 	}
 	// An older build cannot be given policies at all.
-	if _, err := Open(Options{Database: addr, Now: clk.Now, schema: n - 1, Policy: PolicyOptions{Inline: mustPolicies(t, shapePolicy)}}); err == nil ||
+	if _, err := openOlder(t, n-1, Options{Database: addr, Now: clk.Now, Policy: PolicyOptions{Inline: mustPolicies(t, shapePolicy)}}); err == nil ||
 		!strings.Contains(err.Error(), "policies need schema 16") {
 		t.Fatal(err)
 	}

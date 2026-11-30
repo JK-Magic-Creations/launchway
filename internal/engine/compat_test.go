@@ -62,6 +62,16 @@ func guardFirstOpen(t *testing.T, addr string, schema int) {
 	}
 }
 
+// openOlder opens an engine that knows only schemas 1..schema with the options o (Database and the rest as the test needs
+// them), after the same guard as openAs. A test never sets Options.schema itself (TestNoTestSetsTheSchemaLimitItself).
+func openOlder(t *testing.T, schema int, o Options) (*Engine, error) {
+	t.Helper()
+	guardFirstOpen(t, o.Database, schema)
+	beforeOpen(t, o.Database, schema)
+	o.schema = schema
+	return Open(o)
+}
+
 func mustOpenAs(t *testing.T, addr string, clk *clock, schema int, buf *syncBuffer) *Engine {
 	t.Helper()
 	e, err := openAs(t, addr, clk, schema, buf)

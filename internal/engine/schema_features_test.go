@@ -81,7 +81,7 @@ func TestRunMinSchemaAcrossFeatures(t *testing.T) {
 				t.Fatalf("min_schema %d, want %d", sum.MinSchema, tc.want)
 			}
 			// A server of the schema below leaves it alone.
-			old, err := Open(Options{Database: addr, LeaseTTL: ttl, Now: newClock().Now, schema: tc.want - 1})
+			old, err := openOlder(t, tc.want-1, Options{Database: addr, LeaseTTL: ttl, Now: newClock().Now})
 			if err != nil {
 				t.Fatal(err)
 			}
