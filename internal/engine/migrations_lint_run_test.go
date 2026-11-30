@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -152,19 +153,12 @@ func TestRegisteredMigrationsPassTheLint(t *testing.T) {
 	if b.LastShipped != lastShippedMigration {
 		t.Fatalf("last_shipped_migration is %d: it is %d and never moves, so that a new migration cannot be exempted", b.LastShipped, lastShippedMigration)
 	}
-	listed := map[string]bool{}
-	for _, e := range b.Findings {
-		if e.Migration > lastShippedMigration {
-			t.Errorf("the baseline exempts migration %d, which is newer than the last shipped (%d): fix the migration instead", e.Migration, lastShippedMigration)
-		}
-		listed[e.key()] = true
+	for _, problem := range lintProblems(fs, b) {
+		t.Error(problem)
 	}
 	now := map[string]bool{}
 	for _, f := range fs {
 		now[f.key()] = true
-		if f.Migration > lastShippedMigration || !listed[f.key()] {
-			t.Error(f.Message())
-		}
 	}
 	for _, e := range b.Findings {
 		if !now[e.key()] {
@@ -176,6 +170,39 @@ func TestRegisteredMigrationsPassTheLint(t *testing.T) {
 		byRule[f.Rule]++
 	}
 	t.Logf("findings in registered migrations by rule: %v (total %d)", byRule, len(fs))
+}
+
+// lintProblems returns the findings that are not allowed: any in a migration after the last shipped one, and any in an earlier
+// migration that the baseline does not list.
+func lintProblems(fs []lintFinding, b lintBaseline) []string {
+	listed := map[string]bool{}
+	var out []string
+	for _, e := range b.Findings {
+		if e.Migration > lastShippedMigration {
+			out = append(out, fmt.Sprintf("the baseline exempts migration %d, which is newer than the last shipped (%d): fix the migration instead", e.Migration, lastShippedMigration))
+		}
+		listed[e.key()] = true
+	}
+	for _, f := range fs {
+		if f.Migration > lastShippedMigration || !listed[f.key()] {
+			out = append(out, f.Message())
+		}
+	}
+	return out
+}
+
+// A migration after the last shipped one has no exemption, even if someone adds it to the baseline.
+func TestANewMigrationGetsNoExemption(t *testing.T) {
+	ms := append(registeredMigrations(), lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "CREATE INDEX events_new_idx ON events(at);\n"})
+	fs := lintMigrations(ms, registryGrowth, inRegistry)
+	b := readLintBaseline(t)
+	if p := lintProblems(fs, b); len(p) != 1 || !strings.Contains(p[0], ruleLargeIndex) {
+		t.Fatalf("an index on events in a new migration was not refused once: %v", p)
+	}
+	b.Findings = append(b.Findings, lintBaselineEntry{Migration: lastShippedMigration + 1, Rule: ruleLargeIndex, Table: "events"})
+	if p := lintProblems(fs, b); len(p) != 2 {
+		t.Fatalf("baselining a new migration was accepted: %v", p)
+	}
 }
 
 func writeLintBaseline(t *testing.T, fs []lintFinding) {
