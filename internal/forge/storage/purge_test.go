@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jk-magic-creations/launchway/internal/forge/forgetest"
+	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway/internal/blobstore"
@@ -101,73 +102,86 @@ func pushed(t testing.TB, w *world, repo string) []string {
 // always finishes, the repository's refs, pack rows, ledger rows and blobs are
 // gone, and a repository next to it is never touched (its refs, its packs, its
 // blobs, and a clone from a server that holds nothing).
-func TestPurgeStoppedAtEveryStepFinishesWhenRunAgain(t *testing.T) {
-	for _, kind := range blobKinds {
-		t.Run(kind, func(t *testing.T) {
-			ctx := context.Background()
-			w := newWorld(t, kind, false)
-			neighbour := pushed(t, w, "neighbour")
-			for _, pt := range PurgePoints {
-				for nth := 1; nth <= 2; nth++ {
-					repo := fmt.Sprintf("gone-%d-%d", len(pt), nth) + fmt.Sprint(pt[len(pt)-3:])
-					keys := pushed(t, w, repo)
-					f := &stopAt{point: pt, nth: nth}
-					_, err := w.st.Purge(WithFaults(ctx, f), repo)
-					if f.fired && !errors.Is(err, ErrInjected) {
-						t.Fatalf("%s #%d: stopped, but the removal said %v", pt, nth, err)
-					}
-					if !f.fired && err != nil {
-						t.Fatalf("%s #%d: %v", pt, nth, err)
-					}
-					if f.fired {
-						// A half-removed repository is still known to the ledger, so it can be found and finished.
-						if known, _ := w.st.Ledger().Exists(ctx, repo); !known && countRows(t, w, "repo_packs", repo) > 0 {
-							t.Fatalf("%s #%d: pack rows left behind a repository the ledger forgot", pt, nth)
-						}
-					}
-					// A new process: a new store on the same database and blobs.
-					st2, eng2, err := openStore(ctx, serverEnv{DB: w.db, Blobs: w.blobs, Cache: w.root + "/again", Name: "inproc"})
-					if err != nil {
-						t.Fatal(err)
-					}
-					res, err := st2.Purge(ctx, repo)
-					if err != nil {
-						t.Fatalf("%s #%d: running it again: %v", pt, nth, err)
-					}
-					_ = res
-					for _, table := range []string{"repo_refs", "repo_packs", "repo_generation", "repo_maintenance"} {
-						if n := countRows(t, w, table, repo); n != 0 {
-							t.Errorf("%s #%d: %d rows left in %s", pt, nth, n, table)
-						}
-					}
-					for _, k := range keys {
-						if blobExists(t, w, k) {
-							t.Errorf("%s #%d: the blob %s is still there", pt, nth, k)
-						}
-					}
-					// Running it a third time is nothing to do.
-					if res, err := st2.Purge(ctx, repo); err != nil || res.Packs != 0 {
-						t.Errorf("a repository already removed: %+v %v", res, err)
-					}
-					eng2.Close()
-					for _, k := range neighbour {
-						if !blobExists(t, w, k) {
-							t.Fatalf("%s #%d: a blob of the neighbouring repository was deleted", pt, nth)
-						}
-					}
+//
+// One test for each kind of blob store (minutes each under the race detector, so the sharded hosted jobs can run them apart).
+func TestPurgeStoppedAtEveryStepFinishesWhenRunAgainFs(t *testing.T) {
+	purgeStoppedAtEveryStepFinishesWhenRunAgain(t, "fs")
+}
+
+func TestPurgeStoppedAtEveryStepFinishesWhenRunAgainDb(t *testing.T) {
+	purgeStoppedAtEveryStepFinishesWhenRunAgain(t, "db")
+}
+
+// The two tests above name the kinds of blob store: a new kind needs one of its own.
+func TestPurgeTestsNameEveryKindOfBlobStore(t *testing.T) {
+	if got := strings.Join(blobKinds, ","); got != "fs,db" {
+		t.Fatalf("blobKinds is %s: add a test for the new kind beside TestPurgeStoppedAtEveryStepFinishesWhenRunAgainFs", got)
+	}
+}
+
+func purgeStoppedAtEveryStepFinishesWhenRunAgain(t *testing.T, kind string) {
+	ctx := context.Background()
+	w := newWorld(t, kind, false)
+	neighbour := pushed(t, w, "neighbour")
+	for _, pt := range PurgePoints {
+		for nth := 1; nth <= 2; nth++ {
+			repo := fmt.Sprintf("gone-%d-%d", len(pt), nth) + fmt.Sprint(pt[len(pt)-3:])
+			keys := pushed(t, w, repo)
+			f := &stopAt{point: pt, nth: nth}
+			_, err := w.st.Purge(WithFaults(ctx, f), repo)
+			if f.fired && !errors.Is(err, ErrInjected) {
+				t.Fatalf("%s #%d: stopped, but the removal said %v", pt, nth, err)
+			}
+			if !f.fired && err != nil {
+				t.Fatalf("%s #%d: %v", pt, nth, err)
+			}
+			if f.fired {
+				// A half-removed repository is still known to the ledger, so it can be found and finished.
+				if known, _ := w.st.Ledger().Exists(ctx, repo); !known && countRows(t, w, "repo_packs", repo) > 0 {
+					t.Fatalf("%s #%d: pack rows left behind a repository the ledger forgot", pt, nth)
 				}
 			}
-			if n := countRows(t, w, "repo_packs", "neighbour"); n != len(neighbour) {
-				t.Errorf("the neighbour has %d pack rows, want %d", n, len(neighbour))
+			// A new process: a new store on the same database and blobs.
+			st2, eng2, err := openStore(ctx, serverEnv{DB: w.db, Blobs: w.blobs, Cache: w.root + "/again", Name: "inproc"})
+			if err != nil {
+				t.Fatal(err)
 			}
-			cold := w.server("cold")
-			dest := cloneMirror(t, cold, "neighbour")
-			if fingerprint(t, dest) == "" {
-				t.Error("the neighbour cannot be cloned")
+			res, err := st2.Purge(ctx, repo)
+			if err != nil {
+				t.Fatalf("%s #%d: running it again: %v", pt, nth, err)
 			}
-			cold.Kill()
-		})
+			_ = res
+			for _, table := range []string{"repo_refs", "repo_packs", "repo_generation", "repo_maintenance"} {
+				if n := countRows(t, w, table, repo); n != 0 {
+					t.Errorf("%s #%d: %d rows left in %s", pt, nth, n, table)
+				}
+			}
+			for _, k := range keys {
+				if blobExists(t, w, k) {
+					t.Errorf("%s #%d: the blob %s is still there", pt, nth, k)
+				}
+			}
+			// Running it a third time is nothing to do.
+			if res, err := st2.Purge(ctx, repo); err != nil || res.Packs != 0 {
+				t.Errorf("a repository already removed: %+v %v", res, err)
+			}
+			eng2.Close()
+			for _, k := range neighbour {
+				if !blobExists(t, w, k) {
+					t.Fatalf("%s #%d: a blob of the neighbouring repository was deleted", pt, nth)
+				}
+			}
+		}
 	}
+	if n := countRows(t, w, "repo_packs", "neighbour"); n != len(neighbour) {
+		t.Errorf("the neighbour has %d pack rows, want %d", n, len(neighbour))
+	}
+	cold := w.server("cold")
+	dest := cloneMirror(t, cold, "neighbour")
+	if fingerprint(t, dest) == "" {
+		t.Error("the neighbour cannot be cloned")
+	}
+	cold.Kill()
 }
 
 // A blob that a pack of another repository still names is never deleted.

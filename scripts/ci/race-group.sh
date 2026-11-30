@@ -15,6 +15,7 @@
 #   storage  internal/forge/storage  (its tests, split by name like api)
 #   forge    the other packages under internal/forge/
 #   rest     every other package     (split by package: shard i takes every SHARDS-th package)
+#   cmd      cmd/launchway           (only for MODE=race: its tests, split by name like api; in MODE=plain it is in rest)
 #   source   internal/source        (only for MODE=plain)
 #   spike    internal/forge/storagespike (not raced: see above; the project's own pipeline runs it, MODE=plain)
 # MODE=race (default) runs `go test -race -short`; MODE=plain runs `go test` as the pipeline does (no race
@@ -56,16 +57,24 @@ storage) pkgs=$(printf '%s\n' "$all" | grep '/internal/forge/storage$') ;;
 source) pkgs=$(printf '%s\n' "$all" | grep '/internal/source$') ;;
 spike) pkgs=$(printf '%s\n' "$every" | grep '/internal/forge/storagespike$') ;;
 forge) pkgs=$(printf '%s\n' "$all" | grep '/internal/forge/' | grep -v '/internal/forge/storage$') ;;
-rest) pkgs=$(printf '%s\n' "$all" | grep -v -e '/internal/api$' -e '/internal/engine$' -e '/internal/forge/') ;;
+cmd)
+	[ "$mode" = race ] || { echo "race-group: the group cmd is for MODE=race (MODE=plain has cmd/launchway in rest)" >&2; exit 2; }
+	pkgs=$(printf '%s\n' "$all" | grep '/cmd/launchway$')
+	;;
+rest)
+	pkgs=$(printf '%s\n' "$all" | grep -v -e '/internal/api$' -e '/internal/engine$' -e '/internal/forge/')
+	# Under the race detector cmd/launchway takes longer than any other package, so it is a group of its own.
+	[ "$mode" != race ] || pkgs=$(printf '%s\n' "$pkgs" | grep -v '/cmd/launchway$')
+	;;
 *)
-	echo "race-group: unknown group '$group' (api, engine, storage, source, forge, spike or rest)" >&2
+	echo "race-group: unknown group '$group' (api, engine, storage, source, cmd, forge, spike or rest)" >&2
 	exit 2
 	;;
 esac
 
 run=
 case $group in
-api | engine | storage | source)
+api | engine | storage | source | cmd)
 	# Split one package's tests by name. -list needs the package built, which the run needs anyway.
 	# shellcheck disable=SC2086 # flags is a few words
 	all_names=$(go test $flags -list '.' "$pkgs" | grep -E '^(Test|Fuzz|Example)' | LC_ALL=C sort)
