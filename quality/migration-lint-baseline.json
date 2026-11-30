@@ -1,0 +1,301 @@
+{
+  "comment": "Findings of the migration lint in migrations that had shipped before it existed (internal/engine/migrations_lint_test.go, docs/development/migrations.md). A shipped migration cannot be changed, so these are known; the list may only shrink, and a migration after last_shipped_migration has no entry and must be clean. Lower with `make migration-lint-update`.",
+  "last_shipped_migration": 93,
+  "findings": [
+    {
+      "migration": 11,
+      "rule": "large-index-not-concurrent",
+      "table": "steps"
+    },
+    {
+      "migration": 14,
+      "rule": "large-index-not-concurrent",
+      "table": "deploy_commands"
+    },
+    {
+      "migration": 24,
+      "rule": "large-index-not-concurrent",
+      "table": "runs"
+    },
+    {
+      "migration": 2,
+      "rule": "large-index-not-concurrent",
+      "table": "events"
+    },
+    {
+      "migration": 2,
+      "rule": "large-table-rewrite",
+      "table": "events"
+    },
+    {
+      "migration": 2,
+      "rule": "large-table-rewrite",
+      "table": "logs"
+    },
+    {
+      "migration": 35,
+      "rule": "large-index-not-concurrent",
+      "table": "caches"
+    },
+    {
+      "migration": 3,
+      "rule": "large-table-rewrite",
+      "table": "runs"
+    },
+    {
+      "migration": 45,
+      "rule": "large-index-not-concurrent",
+      "table": "findings"
+    },
+    {
+      "migration": 52,
+      "rule": "large-index-not-concurrent",
+      "table": "local_links"
+    },
+    {
+      "migration": 52,
+      "rule": "large-index-not-concurrent",
+      "table": "sessions"
+    },
+    {
+      "migration": 62,
+      "rule": "large-table-rewrite",
+      "table": "step_usage"
+    },
+    {
+      "migration": 69,
+      "rule": "large-index-not-concurrent",
+      "table": "runs"
+    },
+    {
+      "migration": 6,
+      "rule": "large-index-not-concurrent",
+      "table": "leases"
+    },
+    {
+      "migration": 74,
+      "rule": "large-index-not-concurrent",
+      "table": "artifacts"
+    },
+    {
+      "migration": 74,
+      "rule": "large-index-not-concurrent",
+      "table": "audit"
+    },
+    {
+      "migration": 74,
+      "rule": "large-index-not-concurrent",
+      "table": "release_promotions"
+    },
+    {
+      "migration": 74,
+      "rule": "large-index-not-concurrent",
+      "table": "releases"
+    },
+    {
+      "migration": 74,
+      "rule": "large-index-not-concurrent",
+      "table": "rollbacks"
+    },
+    {
+      "migration": 74,
+      "rule": "large-index-not-concurrent",
+      "table": "runs"
+    },
+    {
+      "migration": 74,
+      "rule": "large-table-rewrite",
+      "table": "runs"
+    },
+    {
+      "migration": 75,
+      "rule": "large-index-not-concurrent",
+      "table": "audit"
+    },
+    {
+      "migration": 80,
+      "rule": "large-index-not-concurrent",
+      "table": "config_changes"
+    },
+    {
+      "migration": 80,
+      "rule": "large-index-not-concurrent",
+      "table": "config_imports"
+    },
+    {
+      "migration": 80,
+      "rule": "large-index-not-concurrent",
+      "table": "variable_changes"
+    },
+    {
+      "migration": 82,
+      "rule": "large-index-not-concurrent",
+      "table": "forge_deliveries"
+    },
+    {
+      "migration": 82,
+      "rule": "large-index-not-concurrent",
+      "table": "forge_events"
+    },
+    {
+      "migration": 82,
+      "rule": "large-index-not-concurrent",
+      "table": "runner_access_tokens"
+    },
+    {
+      "migration": 82,
+      "rule": "large-index-not-concurrent",
+      "table": "runner_assertions"
+    },
+    {
+      "migration": 82,
+      "rule": "large-index-not-concurrent",
+      "table": "runner_identities"
+    },
+    {
+      "migration": 87,
+      "rule": "large-index-not-concurrent",
+      "table": "repo_hook_deliveries"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_comments"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_people"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_queue"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_requests"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_reviews"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_revisions"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_runs"
+    },
+    {
+      "migration": 88,
+      "rule": "large-index-not-concurrent",
+      "table": "pull_viewed"
+    },
+    {
+      "migration": 89,
+      "rule": "large-index-not-concurrent",
+      "table": "imported_comments"
+    },
+    {
+      "migration": 89,
+      "rule": "large-index-not-concurrent",
+      "table": "imported_issues"
+    },
+    {
+      "migration": 89,
+      "rule": "large-index-not-concurrent",
+      "table": "repo_packs"
+    },
+    {
+      "migration": 89,
+      "rule": "large-index-not-concurrent",
+      "table": "repo_refs"
+    },
+    {
+      "migration": 8,
+      "rule": "large-index-not-concurrent",
+      "table": "runs"
+    },
+    {
+      "migration": 90,
+      "rule": "large-index-not-concurrent",
+      "table": "caches"
+    },
+    {
+      "migration": 91,
+      "rule": "large-table-rewrite",
+      "table": "sessions"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_assignees"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_code_links"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_comment_edits"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_comments"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_criteria"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_decisions"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_items"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_labels"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_links"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_reactions"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_time_entries"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_watchers"
+    },
+    {
+      "migration": 9,
+      "rule": "large-index-not-concurrent",
+      "table": "runs"
+    }
+  ]
+}
