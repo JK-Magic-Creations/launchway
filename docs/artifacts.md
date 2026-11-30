@@ -1,5 +1,7 @@
 # Where artifacts are kept {#where-artifacts-are-kept}
 
+> **Changing.** Today artifacts, caches and reports are kept in the database by default, or in a directory on the embedded database. Every installation is moving to an S3-compatible object store, encrypted per Organization, and storing them in the database by default is being replaced. See [Changed direction](public/roadmap.html#h-direction) on the roadmap.
+
 Artifacts (files a step keeps, and the SBOMs and image provenance kept as artifacts) live in a
 **blob store**. There are three:
 

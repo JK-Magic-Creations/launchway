@@ -1,5 +1,7 @@
 # Artifacts {#artifacts}
 
+> **Changing.** Today artifacts, caches and reports are kept in the database by default, or in a directory on the embedded database. Every installation is moving to an S3-compatible object store, encrypted per Organization, and storing them in the database by default is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap.
+
 Files a step keeps: downloads for people, and inputs for later steps on any runner.
 
 A step can keep files once it has run: people download them from the Flight (run), and later steps of

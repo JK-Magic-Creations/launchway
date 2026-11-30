@@ -9,9 +9,11 @@ machine in a few minutes, and the [tour](demo.md) shows screenshots of a real in
 
 ## What does it need to run
 
-One binary. With no database setting it keeps everything in an embedded SQLite file, which suits
-one server. Several servers need PostgreSQL. Steps need Podman, Docker or Kubernetes. See
-[How-to guides](howto/index.md).
+Today it can start as one binary that keeps everything in an embedded SQLite file, which suits
+one server, and several servers need PostgreSQL. That is being replaced: PostgreSQL will be the only
+database, an S3-compatible object store will hold artifacts and reports, and the install will be a Helm
+chart on a Kubernetes cluster. Steps need Podman, Docker or Kubernetes. See
+[How-to guides](howto/index.md) and the roadmap's [Changed direction](public/roadmap.html#h-direction).
 
 ## Is it production ready
 

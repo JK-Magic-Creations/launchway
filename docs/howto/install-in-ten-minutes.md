@@ -1,5 +1,7 @@
 # Install Launchway in ten minutes
 
+> **Changing.** Today this page describes the single-program install with an embedded database. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap.
+
 You need nothing but a place to run it: no secrets manager, no operator, no identity provider, and no
 Helm or kubectl. One command asks a few plain questions, shows what it is about to do, does it, and ends
 by printing the address and the one-time setup code. Everything after that happens in the browser.
