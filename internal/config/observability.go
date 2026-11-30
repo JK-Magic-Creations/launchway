@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway/internal/profiling"
 )
 
 // ObservabilityConfig is what the server tells the outside about itself:
@@ -15,6 +17,42 @@ import (
 type ObservabilityConfig struct {
 	Metrics MetricsConfig `yaml:"metrics"`
 	Tracing TracingConfig `yaml:"tracing"`
+	// Profiling serves Go profiles on the metrics listener, behind its token.
+	Profiling ProfilingConfig `yaml:"profiling"`
+}
+
+// ProfilingConfig is the profile routes of the metrics listener. They are refused unless a metrics token is set.
+// A key in the file wins over the environment variable of the same meaning (the chart sets the variables).
+type ProfilingConfig struct {
+	// Enabled serves the routes (default on). Off: they answer 404.
+	Enabled *bool `yaml:"enabled"`
+	// MaxSeconds is the longest CPU profile or trace a request may ask for, 1 to 300 (default 60). A longer one is refused.
+	MaxSeconds *int `yaml:"max_seconds"`
+	// MutexFraction samples 1 in this many contended mutex events (default 0: off; it costs run time while on).
+	MutexFraction *int `yaml:"mutex_fraction"`
+	// BlockRate samples one blocking event per this many nanoseconds blocked (default 0: off; it costs run time while on).
+	BlockRate *int `yaml:"block_rate"`
+}
+
+// Resolve is the settings in force: the file, else the environment, else the defaults.
+func (p ProfilingConfig) Resolve() (profiling.Settings, error) {
+	s, err := profiling.FromEnv(os.Getenv)
+	if err != nil {
+		return s, err
+	}
+	if p.Enabled != nil {
+		s.Enabled = *p.Enabled
+	}
+	if p.MaxSeconds != nil {
+		s.MaxSeconds = *p.MaxSeconds
+	}
+	if p.MutexFraction != nil {
+		s.MutexFraction = *p.MutexFraction
+	}
+	if p.BlockRate != nil {
+		s.BlockRate = *p.BlockRate
+	}
+	return s, s.Check()
 }
 
 // MetricsConfig is the metrics endpoint, on a listener of its own that is
@@ -123,6 +161,9 @@ func (o ObservabilityConfig) Check() error {
 		if _, _, err := net.SplitHostPort(l); err != nil {
 			return fmt.Errorf("observability.metrics.listen must be an address such as 127.0.0.1:9102 or :9102: %w", err)
 		}
+	}
+	if _, err := o.Profiling.Resolve(); err != nil {
+		return fmt.Errorf("observability.profiling: %w", err)
 	}
 	t := o.Tracing
 	if r := t.Ratio(); r < 0 || r > 1 {

@@ -117,3 +117,16 @@ func TestReferencePageMatchesRegistry(t *testing.T) {
 		t.Fatal("docs/reference/metrics.md does not match the metrics registry: run LAUNCHWAY_UPDATE_DOCS=1 go test ./internal/metrics -run TestReferencePageMatchesRegistry")
 	}
 }
+
+func TestMountedHandlersShareTheListenerAndNothingElseIsServed(t *testing.T) {
+	r := NewRegistry()
+	extra := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("mounted")) })
+	h := HandlerWith(r, "tok", Mount{Pattern: "/extra/", Handler: extra})
+	for path, want := range map[string]int{"/extra/x": 200, "/metrics": 401, "/nothing": 404} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != want {
+			t.Errorf("%s: %d, want %d", path, w.Code, want)
+		}
+	}
+}
