@@ -1,0 +1,89 @@
+{
+  "comment": "Test packages that are not yet done with SQLite. template=fails: the package's tests fail on PostgreSQL in template mode (make test-template skips it). template=passes: they pass there, and the package still opens SQLite itself, so it stays here until that goes. The list only shrinks: a package that is not on it passes in template mode from the start. Lower it with make quarantine-update. docs/development/sqlite-quarantine.md",
+  "packages": [
+    {
+      "package": "cmd/launchway",
+      "template": "fails",
+      "failing": 2,
+      "cause": "wall-rebuild, other, sqlite-bypass",
+      "reason": "TestBasesCommand: opening the engine for several Organizations rebuilds the keys of users as the weak role (must be owner of table users). TestTwoServersShareArtifactsThroughTheDatabase (skipped on SQLite): the run's inspection steps fail, on plain PostgreSQL too, not only in template mode. doctor_test.go and others still open launchway.db themselves"
+    },
+    {
+      "package": "cmd/launchway-db",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes; main_test.go still opens a SQLite file by itself"
+    },
+    {
+      "package": "internal/api",
+      "template": "fails",
+      "failing": 54,
+      "cause": "wall-rebuild, needs-owner, other",
+      "reason": "51 tests open the engine for several Organizations (must be owner of table users); TestForkSyncIsRefusedWhenTheBranchRulesCannotBeRead and one more alter a table as the weak role; TestReview3AdminRowLockHoldsForEveryChange fails without a message"
+    },
+    {
+      "package": "internal/blobstore",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes; database_test.go imports the SQLite driver"
+    },
+    {
+      "package": "internal/dbadapter/pgsession",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes; pgsession_test.go still names a SQLite file"
+    },
+    {
+      "package": "internal/deploy/integration",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes; argo_test.go and control_test.go open a launchway.db file themselves"
+    },
+    {
+      "package": "internal/engine",
+      "template": "fails",
+      "failing": 48,
+      "cause": "wall-rebuild, needs-owner, other, sqlite-bypass",
+      "reason": "35 tests open the engine for several Organizations (must be owner of table users); 9 alter other tables as the weak role (schema_guard_test.go, coverage_files and others); TestUpgradeToTheWorkWallKeepsEveryRowAndTheOlderBuildStillWorks, TestStandInRepairLockTimeout (starts from a migrated template where it needs testdb.Empty) and TestOlderServersSeesUnnamedConnections fail on their own; ha_test.go and servers_seen_test.go still open SQLite files"
+    },
+    {
+      "package": "internal/forge/storage",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes; helpers_test.go and storage_test.go open a launchway.db file themselves"
+    },
+    {
+      "package": "internal/forge/storagespike",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes since its tables are made as the owner; ledger_test.go still runs the same checks on a SQLite file"
+    },
+    {
+      "package": "internal/keyring",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes; keyring_test.go imports the SQLite driver"
+    },
+    {
+      "package": "internal/store",
+      "template": "passes",
+      "failing": 0,
+      "cause": "sqlite-bypass",
+      "reason": "passes; repo_list_test.go imports the SQLite driver for one test"
+    },
+    {
+      "package": "internal/work",
+      "template": "fails",
+      "failing": 12,
+      "cause": "wall-rebuild, statistics",
+      "reason": "10 tests open the engine for several Organizations (must be owner of table users); TestALargeImportRefreshesThePlannersStatistics (the table has no statistics after the import) and TestFiftyThousandItems (a filter takes 33 s against 2 s) fail with no one else running"
+    }
+  ]
+}
