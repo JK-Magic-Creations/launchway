@@ -249,7 +249,7 @@ code, and the engine, API and several other suites open one per test. A test bin
 | Job | What it runs | Race detector |
 |---|---|---|
 | `test` | `go vet ./...` and `go test -count=1 -timeout 28m ./...`: the pipeline's own `test` step, every test, every limit | no |
-| `race` (40 matrix entries) | `scripts/ci/race-group.sh GROUP`: `api` in 8 shards, `engine` in 12, `cmd` (`cmd/launchway`, only in this job) in 2 and `storage` in 6 (all by test name, dealt out by the measured times of `scripts/ci/race-weights.txt`), `forge` (the rest of `internal/forge`) in 3 shards and `rest` in 6 (by package); `-short`, 25 minute package timeout, 35 minute job timeout | yes |
+| `race` (37 matrix entries) | `scripts/ci/race-group.sh GROUP`: `api` in 8 shards, `engine` in 12, `cmd` (`cmd/launchway`, only in this job) in 2 and `storage` in 6 (all by test name, dealt out by the measured times of `scripts/ci/race-weights.txt`), `forge` (the rest of `internal/forge`) in 3 shards and `rest` in 6 (by package); `-short`, 25 minute package timeout, 35 minute job timeout | yes |
 | `postgres` (12 matrix entries) | `internal/source`, `internal/engine` in 6 shards and `internal/api` in 5 (by test name, `MODE=plain`: no race detector, no `-short`) against a PostgreSQL server the job starts (400 connections: a job service takes no server settings and the default 100 is too few); 25 minute package timeout, 35 minute job timeout | no |
 | `containers` | `internal/executor` with real containers | no |
 | `supply-chain` | vulnerabilities, licenses, script and workflow lint, charts, reproducible release build | n/a |
