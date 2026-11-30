@@ -237,7 +237,7 @@ already did: `TestAttentionAndSearchAtScale`, `TestFiftyThousandItems`, the thre
 
 A new SQLite database takes about 15 seconds to migrate under the race detector, where SQLite runs as Go
 code, and the engine, API and several other suites open one per test. A test binary that opens them calls
-`enginedb.Use()` (`internal/testdb/enginedb`) from its `TestMain`, or `testdb.UseTemplate` with
+`enginetest.Use()` (`internal/testdb/enginetest`) from its `TestMain`, or `testdb.UseTemplate` with
 `engine.Migrate` where it is the engine's own: one database is migrated per binary and copied for every
 `testdb.New`. A test of the migrations themselves, which needs a database with nothing in it, takes
 `testdb.Empty`. On PostgreSQL each test still gets a new schema, migrated by the test.

@@ -168,6 +168,7 @@ var allowedImports = map[string][]string{
 	"internal/settings":                                    {"internal/ai", "internal/blobstore", "internal/config", "internal/egress", "internal/engine", "internal/notify", "internal/pipeline", "internal/redact", "internal/resources", "internal/source", "internal/store"},
 	"internal/source":                                      {"internal/change", "internal/egress", "internal/engine", "internal/eventsrc", "internal/eventsrc", "internal/expression", "internal/expression/legacy", "internal/forge", "internal/forge/store", "internal/gitexec", "internal/pipeline", "internal/policy", "internal/redact", "internal/release", "internal/starters", "internal/metrics", "internal/stepkit"},
 	"internal/testdb":                                      {},
+	"internal/testdb/enginetest":                           {"internal/engine", "internal/testdb"},
 	"internal/testlib":                                     {},
 	"internal/testreport":                                  {},
 	"internal/work":                                        {"internal/ids", "internal/store"},

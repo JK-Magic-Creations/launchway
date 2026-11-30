@@ -1,7 +1,7 @@
 package fleet
 
 import (
-	"github.com/jk-magic-creations/launchway/internal/testdb/enginedb"
+	"github.com/jk-magic-creations/launchway/internal/testdb/enginetest"
 	"os"
 	"testing"
 
@@ -11,7 +11,7 @@ import (
 // No Git or ssh client a test starts may prompt a person (see testlib.NoPrompt).
 func TestMain(m *testing.M) {
 	cleanup := testlib.NoPrompt()
-	done := enginedb.Use() // migrated databases for the tests (see testdb.UseTemplate)
+	done := enginetest.Use() // migrated databases for the tests (see testdb.UseTemplate)
 	code := m.Run()
 	done()
 	cleanup()

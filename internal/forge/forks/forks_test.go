@@ -3,7 +3,7 @@ package forks
 import (
 	"context"
 	"errors"
-	"github.com/jk-magic-creations/launchway/internal/testdb/enginedb"
+	"github.com/jk-magic-creations/launchway/internal/testdb/enginetest"
 	"io"
 	"log/slog"
 	"os"
@@ -25,7 +25,7 @@ import (
 
 func TestMain(m *testing.M) {
 	cleanup := testlib.NoPrompt()
-	done := enginedb.Use() // migrated databases for the tests (see testdb.UseTemplate)
+	done := enginetest.Use() // migrated databases for the tests (see testdb.UseTemplate)
 	gitexec.Reexec()
 	code := m.Run()
 	done()

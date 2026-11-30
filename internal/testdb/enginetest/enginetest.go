@@ -1,8 +1,8 @@
-// Package enginedb gives the tests of a package databases that are already migrated: a test binary calls Use from its
+// Package enginetest gives the tests of a package databases that are already migrated: a test binary calls Use from its
 // TestMain, and every testdb.New after that returns a SQLite file that holds the schema the engine knows (see
 // testdb.UseTemplate for why). It is a package of its own because it needs the engine, which testdb must not import (the
 // engine's own tests use testdb); the engine's tests call testdb.UseTemplate with engine.Migrate themselves.
-package enginedb
+package enginetest
 
 import (
 	"io"
