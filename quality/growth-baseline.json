@@ -1,0 +1,4 @@
+{
+  "comment": "Tables that grow and that nothing bounds today (their Bound in internal/store/tables.go begins NONE TODAY). The list may only shrink: a table that gains a bound leaves it (make growth-update); no table may join it. See docs/development/growth-classes.md.",
+  "tables": []
+}

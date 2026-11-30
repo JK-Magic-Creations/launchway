@@ -32,6 +32,26 @@ func (c Class) String() string {
 	return "?"
 }
 
+// Growth says how a table's row count moves, which decides what must bound it and how its migrations may touch it
+// (docs/development/growth-classes.md).
+type Growth string
+
+const (
+	// GrowthSmall tables hold a number of rows that people decide: configuration, identity, one row per Repository or
+	// per Organization, counters, keys. Pipeline throughput does not add rows to them.
+	GrowthSmall Growth = "small"
+	// GrowthGrows tables gain rows with activity (Flights, events, comments, history, evidence). Each needs a bound.
+	GrowthGrows Growth = "grows"
+	// GrowthQueue tables hold work or leases in flight, and must stay small because rows leave when the work does.
+	GrowthQueue Growth = "queue"
+	// GrowthRollup tables hold one row per key and period (a day, a month); they grow with time, not with volume.
+	GrowthRollup Growth = "rollup"
+)
+
+// NoBound begins the Bound of a table nothing limits today. Such a table must be named in the shrink-only list
+// quality/growth-baseline.json, so that the unbounded tables are counted and cannot be added to.
+const NoBound = "NONE TODAY"
+
 // Table is one row of the registry.
 type Table struct {
 	Name  string
@@ -42,6 +62,15 @@ type Table struct {
 	// Why says in a few words what a Global table is, or what a Pending
 	// table is keyed by today.
 	Why string
+	// Growth is the table's growth class. Every table declares one.
+	Growth Growth
+	// Bound says in plain words what limits the table as the code is today: the retention rule that removes rows (and
+	// its default), a cap, the parent whose removal takes the rows, or what makes the table small. NoBound ("NONE
+	// TODAY: ...") says honestly that nothing does.
+	Bound string
+	// BoundKey is the column a bound or a partition would key on (a time, or the parent's id). Required unless the
+	// table is small.
+	BoundKey string
 }
 
 // Tables lists every table of the schema once. A test migrates a fresh
