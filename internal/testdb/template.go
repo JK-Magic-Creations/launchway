@@ -45,8 +45,9 @@ const (
 )
 
 // roleLockClass and roleLockObject are the two integers of the advisory lock that serialises everything that changes the
-// server's roles, and the work that makes the template. The two-integer form is a key space the product's own
-// single-integer advisory locks (7123401 and the next) never meet.
+// server's roles, and the work that makes the template. The class is the test server's, named store.LockClassTestServer in
+// internal/store/locks.go: this package may not import internal/store, and internal/archtest checks the two are equal. The
+// two-integer form is a key space the server's fixed locks, named in internal/store/locks.go, never meet.
 const (
 	roleLockClass  = 19543
 	roleLockObject = 1

@@ -17,4 +17,7 @@ func TestFixedLockNumbersAreUnique(t *testing.T) {
 	if LockClassKeyed == 0x4C574442 {
 		t.Error("the keyed class is the class the database adapter's session lock uses")
 	}
+	if LockClassTestServer == 0x4C574442 || LockClassTestServer == LockClassKeyed {
+		t.Error("the test server's class must differ from the keyed class and from the class the database adapter's session lock uses")
+	}
 }

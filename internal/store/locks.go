@@ -31,6 +31,11 @@ const (
 // LockClassKeyed is the first number of every lock keyed by text (LockKeys). It is not the class pgsession uses (0x4C574442).
 const LockClassKeyed = 0x4C575F4B // "LW_K"
 
+// LockClassTestServer is the first number of the test database helpers' own two-number locks (internal/testdb, which may not
+// import this package, so its constant is checked against this one by internal/archtest). Test support only: the server never
+// takes a lock of this class.
+const LockClassTestServer = 19543
+
 // FixedLocks lists the fixed locks by name, for the tests that check them.
 var FixedLocks = map[string]int{
 	"LockMigrate": LockMigrate, "LockContractIdentity": LockContractIdentity, "LockAudit": LockAudit, "LockPrune": LockPrune,
