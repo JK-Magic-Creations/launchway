@@ -207,7 +207,11 @@ var doors = map[string][]string{
 	"ServiceScope": {},
 	// The Binding of any Organization identifier: the engine's one database adapter, which binds the Base its work runs in.
 	"NewBindingForID": {"internal/engine/database.go"},
-	"ForEachBase":     {"internal/settings/service_status.go", "internal/forge/hosting/hosting.go", "internal/engine/runnerids.go", "internal/engine/metrics_collect.go"},
+	// Database.InBase takes a raw Organization identifier and runs with that Organization's rows visible. Its one caller is
+	// the sealing service's per-Organization loop, whose identifiers come from the database's own list of all Organizations
+	// (BaseIDs), never from a request. A new caller passing request input is what this entry flags.
+	"InBase":      {"internal/sealing/columns.go"},
+	"ForEachBase": {"internal/settings/service_status.go", "internal/forge/hosting/hosting.go", "internal/engine/runnerids.go", "internal/engine/metrics_collect.go"},
 }
 
 // TestScopeDoorsAreCalledOnlyFromTheirFiles lists who may obtain a Scope.
@@ -266,5 +270,20 @@ func TestScopeDoorCheckFindsACallFromAnotherFile(t *testing.T) {
 	}
 	if got := doorViolations("internal/engine/database.go", f); len(got) != 0 {
 		t.Errorf("the engine's database adapter may call it: %v", got)
+	}
+}
+
+// A call of InBase, which takes a raw Organization identifier, from a file that is not listed is reported.
+func TestScopeDoorCheckFindsACallOfInBaseFromAnotherFile(t *testing.T) {
+	const src = "package x\nfunc f(db interface{ InBase() }) { db.InBase() }\n"
+	f, err := parser.ParseFile(token.NewFileSet(), "x.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doorViolations("internal/api/anywhere.go", f); len(got) != 1 {
+		t.Errorf("a call of InBase from internal/api/anywhere.go must be reported once: %v", got)
+	}
+	if got := doorViolations("internal/sealing/columns.go", f); len(got) != 0 {
+		t.Errorf("the sealing loop over all Organizations may call it: %v", got)
 	}
 }

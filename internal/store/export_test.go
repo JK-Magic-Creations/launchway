@@ -140,3 +140,11 @@ func LowerPagedReads(t *testing.T, page, max int) {
 	readPageRows, readMaxRows = page, max
 	t.Cleanup(func() { readPageRows, readMaxRows = p, m })
 }
+
+// AfterReadPage runs f between the pages of every paged read, until the test ends.
+func AfterReadPage(t *testing.T, f func()) {
+	t.Helper()
+	was := afterReadPage
+	afterReadPage = f
+	t.Cleanup(func() { afterReadPage = was })
+}

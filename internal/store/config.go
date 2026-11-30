@@ -124,25 +124,55 @@ func configRevision(q *Q, rev *int64) error {
 	return err
 }
 
-// Snapshot returns every object, deleted ones too, and the revision they are
-// at, read together.
+// ErrConfigChurn says the configuration kept changing while it was being read, so no consistent set of objects was
+// obtained. The caller keeps the configuration it has and asks again later; it never uses what was read.
+var ErrConfigChurn = errors.New("the configuration kept changing while it was being read")
+
+// configSnapshotAttempts is how many times Snapshot reads again when a write commits while it reads.
+const configSnapshotAttempts = 5
+
+// Snapshot returns every object, deleted ones too, and the revision they are at, read together. The objects are read in
+// pages, and on PostgreSQL each statement is its own bound transaction, so a write may commit between two pages (every write
+// moves the revision in the transaction that changes the objects). The revision is therefore read again after the last page:
+// if it moved, what was read may match no stored revision (a policy replaced across a page boundary could be missing in both
+// forms), so it is thrown away and read again, a few times, and then ErrConfigChurn is returned with nothing else. A caller
+// that gets an error keeps the configuration it has.
 func (c *Config) Snapshot(sc Scope) (int64, []ConfigObject, error) {
 	var rev int64
 	var out []ConfigObject
 	err := c.env.Do(sc, false, func(q *Q) error {
-		if err := configRevision(q, &rev); err != nil {
-			return err
-		}
-		return rowsScanPaged(q, configCols, `config_objects WHERE base_id = ? AND org = ?`, []any{q.Base(), configGroup}, []string{"kind", "name"}, func(r Row) error {
-			o, err := scanConfig(r)
+		for attempt := 0; attempt < configSnapshotAttempts; attempt++ {
+			var first int64
+			if err := configRevision(q, &first); err != nil {
+				return err
+			}
+			var objs []ConfigObject
+			err := rowsScanPaged(q, configCols, `config_objects WHERE base_id = ? AND org = ?`, []any{q.Base(), configGroup}, []string{"kind", "name"}, func(r Row) error {
+				o, err := scanConfig(r)
+				if err != nil {
+					return err
+				}
+				objs = append(objs, o)
+				return nil
+			})
 			if err != nil {
 				return err
 			}
-			out = append(out, o)
-			return nil
-		})
+			var again int64
+			if err := configRevision(q, &again); err != nil {
+				return err
+			}
+			if again == first {
+				rev, out = first, objs
+				return nil
+			}
+		}
+		return ErrConfigChurn
 	})
-	return rev, out, err
+	if err != nil {
+		return 0, nil, err
+	}
+	return rev, out, nil
 }
 
 // ConfigTx is the handle a write gets: the statements of one change, in the

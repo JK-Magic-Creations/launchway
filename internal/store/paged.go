@@ -14,6 +14,10 @@ import (
 var (
 	readPageRows = 1000      // rows one page reads
 	readMaxRows  = 1_000_000 // rows one paged read returns, at the most
+
+	// afterReadPage, when set, is called between two pages (after one is read, before the next): a test uses it to commit a
+	// write at the moment a reader is part way through.
+	afterReadPage func()
 )
 
 // ErrTooManyRows says a paged read found more rows than one call may return.
@@ -96,6 +100,9 @@ func rowsScanPaged(q *Q, cols, fromWhere string, args []any, order []string, sca
 		}
 		if n < readPageRows {
 			return nil
+		}
+		if afterReadPage != nil {
+			afterReadPage()
 		}
 	}
 }
