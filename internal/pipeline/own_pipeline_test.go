@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The project's own pipeline (.launchway/pipeline.yaml) must stop the deploy when a check is red, and must still ask
@@ -333,5 +334,30 @@ func restrictedProfile(t *testing.T, name string) {
 		if !strings.Contains(svc.Ready.Run, want) {
 			t.Errorf("the readiness check %q lacks %q", svc.Ready.Run, want)
 		}
+	}
+}
+
+// The quarantine list's check against the merge base runs where nothing can skip it: in the blocking architecture step and in the
+// hosted job, with the base required; and the template step's own limit is not shorter than go test's inside it.
+func TestOwnPipelineQuarantineIsCheckedAgainstItsBaseAndTheTemplateStepOutlivesGoTest(t *testing.T) {
+	_, byID := loadOwnPipeline(t)
+	arch := byID["check-architecture"]
+	if arch == nil || !strings.Contains(arch.Run, "QUARANTINE_REQUIRE_BASE=1 sh scripts/ci/quarantine-check.sh") {
+		t.Error("check-architecture does not run scripts/ci/quarantine-check.sh with the base required")
+	}
+	if arch != nil && arch.OnFailure == "continue" {
+		t.Error("check-architecture is allowed to fail, so the quarantine list could grow")
+	}
+	wf, err := os.ReadFile("../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := string(wf)[strings.Index(string(wf), "\n  postgres-template:"):]
+	if !strings.Contains(job, "QUARANTINE_REQUIRE_BASE: \"1\"") || !strings.Contains(job, "sh scripts/ci/quarantine-check.sh") || !strings.Contains(job, "fetch-depth: 0") {
+		t.Error("the hosted postgres-template job does not check the quarantine list against its base with the history fetched")
+	}
+	step := byID["test-postgres-template"]
+	if step == nil || time.Duration(step.Timeout) < 28*time.Minute {
+		t.Errorf("test-postgres-template has a timeout shorter than the 28 minutes of the go test inside it: %v", step.Timeout)
 	}
 }

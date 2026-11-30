@@ -144,6 +144,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the quarantine list is compared with its copy at the merge base with main
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -156,6 +157,10 @@ jobs:
         run: cd web && npm ci --no-audit --no-fund && npm run build
       - name: Build the documentation into the binary (the Learn area)
         run: make learn
+      - name: The SQLite quarantine list only shrinks
+        env:
+          QUARANTINE_REQUIRE_BASE: "1" # a base that cannot be found fails the step
+        run: sh scripts/ci/quarantine-check.sh
       - name: Test in template mode
         env:
           CONTAINER_ENGINE: docker # the script prefers Podman where there is one; the hosted jobs use Docker

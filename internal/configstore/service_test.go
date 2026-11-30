@@ -32,7 +32,7 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	eng, err := engine.Open(engine.Options{Database: testdb.AsOwner(testdb.New(t)) /* the wall rebuild changes tables: the owner's work */, MultiBase: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	eng, err := engine.Open(engine.Options{Database: testdb.New(t), MultiBase: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

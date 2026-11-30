@@ -16,9 +16,11 @@ import (
 
 const quarantineTool = "./scripts/quality/quarantine"
 
+type quarantineEntry map[string]any
+
 type quarantineFile struct {
 	Comment  string            `json:"comment"`
-	Packages []json.RawMessage `json:"packages"`
+	Packages []quarantineEntry `json:"packages"`
 }
 
 // runQuarantine runs the tool in the repository, with LAUNCHWAY_QUARANTINE_BASE set to base when it is not empty.
@@ -31,8 +33,7 @@ func runQuarantine(t *testing.T, base string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// baseCopy writes the list as it is now with entries dropped (drop) or a made-up one added (extra), and returns its path.
-func baseCopy(t *testing.T, drop int, extra string) string {
+func readQuarantine(t *testing.T) quarantineFile {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "quality/sqlite-quarantine.json"))
 	if err != nil {
@@ -42,13 +43,14 @@ func baseCopy(t *testing.T, drop int, extra string) string {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Packages) <= drop {
-		t.Skip("the list is shorter than the test needs")
-	}
-	f.Packages = f.Packages[drop:]
-	if extra != "" {
-		f.Packages = append(f.Packages, json.RawMessage(`{"package":"`+extra+`","template":"fails","cause":"x","reason":"x"}`))
-	}
+	return f
+}
+
+// baseWith writes, as a base, the list as it is now after change has altered it, and returns its path.
+func baseWith(t *testing.T, change func(f *quarantineFile)) string {
+	t.Helper()
+	f := readQuarantine(t)
+	change(&f)
 	out, _ := json.Marshal(f)
 	p := filepath.Join(t.TempDir(), "base.json")
 	if err := os.WriteFile(p, out, 0o644); err != nil {
@@ -57,7 +59,20 @@ func baseCopy(t *testing.T, drop int, extra string) string {
 	return p
 }
 
-// An entry the list at the base does not have fails; removing one passes.
+// firstFailing returns the first entry that fails in template mode with the cause cond accepts.
+func firstFailing(t *testing.T, f *quarantineFile, cond func(cause string) bool) quarantineEntry {
+	t.Helper()
+	for _, e := range f.Packages {
+		if e["template"] == "fails" && cond(e["cause"].(string)) {
+			return e
+		}
+	}
+	t.Skip("no entry of the shape the test needs")
+	return nil
+}
+
+// An entry the list at the base does not have fails, and so does an entry that got worse: from passing to failing, with more
+// failing tests, or with a cause it was not listed for. Removing an entry, or making one better, passes.
 func TestSQLiteQuarantineOnlyShrinks(t *testing.T) {
 	// The tree against its own merge base, when the run names one (make quarantine does).
 	if base := os.Getenv("LAUNCHWAY_QUARANTINE_BASE"); base != "" {
@@ -65,14 +80,65 @@ func TestSQLiteQuarantineOnlyShrinks(t *testing.T) {
 			t.Errorf("the list grew since its base %s:\n%s", base, out)
 		}
 	}
-	// A base that lacks the first entry: the list has an entry it did not have.
-	out, err := runQuarantine(t, baseCopy(t, 1, ""), "check")
-	if err == nil || !strings.Contains(out, "the list only shrinks") {
-		t.Errorf("adding an entry was not refused (err %v):\n%s", err, out)
+	refused := map[string]struct {
+		change func(f *quarantineFile)
+		want   string
+	}{
+		"a new entry": {func(f *quarantineFile) { f.Packages = f.Packages[1:] }, "adds "},
+		"passes to fails": {func(f *quarantineFile) {
+			e := firstFailing(t, f, func(string) bool { return true })
+			e["template"], e["failing"] = "passes", float64(0)
+		}, "from passes to fails"},
+		"a rising count": {func(f *quarantineFile) {
+			e := firstFailing(t, f, func(string) bool { return true })
+			e["failing"] = e["failing"].(float64) - 1
+		}, "rose from"},
+		"a wider cause": {func(f *quarantineFile) {
+			e := firstFailing(t, f, func(c string) bool { return strings.Contains(c, ",") })
+			e["cause"] = strings.TrimSpace(strings.Split(e["cause"].(string), ",")[0])
+		}, "gains the cause"},
 	}
-	// A base with one more entry than the list: the list shrank.
-	if out, err := runQuarantine(t, baseCopy(t, 0, "internal/never-listed"), "check"); err != nil {
-		t.Errorf("removing an entry was refused:\n%s", out)
+	for name, c := range refused {
+		out, err := runQuarantine(t, baseWith(t, c.change), "check")
+		if err == nil || !strings.Contains(out, c.want) {
+			t.Errorf("%s was not refused (err %v):\n%s", name, err, out)
+		}
+	}
+	accepted := map[string]func(f *quarantineFile){
+		"a removed entry": func(f *quarantineFile) {
+			f.Packages = append(f.Packages, quarantineEntry{"package": "internal/never-listed", "template": "fails", "failing": float64(1), "cause": "other", "reason": "x"})
+		},
+		"a lower count": func(f *quarantineFile) {
+			e := firstFailing(t, f, func(string) bool { return true })
+			e["failing"] = e["failing"].(float64) + 1
+		},
+		"a narrower cause": func(f *quarantineFile) {
+			e := firstFailing(t, f, func(c string) bool { return strings.Contains(c, ",") })
+			e["cause"] = e["cause"].(string) + ", timing"
+		},
+	}
+	for name, change := range accepted {
+		if out, err := runQuarantine(t, baseWith(t, change), "check"); err != nil {
+			t.Errorf("%s was refused:\n%s", name, out)
+		}
+	}
+}
+
+// In CI the comparison with the base cannot be skipped: a base that cannot be found fails the check, with what to do about it;
+// outside CI the same lack is said and skipped.
+func TestSQLiteQuarantineCheckNeedsItsBaseInCI(t *testing.T) {
+	run := func(require string) (string, error) {
+		cmd := exec.Command("sh", "scripts/ci/quarantine-check.sh")
+		cmd.Dir = repoRoot(t)
+		cmd.Env = append(os.Environ(), "QUARANTINE_BASE=0000000000000000000000000000000000000000", "QUARANTINE_REQUIRE_BASE="+require)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("1"); err == nil || !strings.Contains(out, "cannot find the revision") || !strings.Contains(out, "fetch-depth: 0") {
+		t.Errorf("a missing base did not fail the CI check (err %v):\n%s", err, out)
+	}
+	if out, err := run(""); err != nil || !strings.Contains(out, "no earlier copy") {
+		t.Errorf("a missing base outside CI should be said and skipped (err %v):\n%s", err, out)
 	}
 }
 

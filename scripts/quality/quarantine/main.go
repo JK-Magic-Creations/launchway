@@ -175,6 +175,15 @@ func (l List) runsInTemplate(rel string) bool {
 	return true
 }
 
+func (l List) find(rel string) (Entry, bool) {
+	for _, e := range l.Packages {
+		if e.Package == rel {
+			return e, true
+		}
+	}
+	return Entry{}, false
+}
+
 func (l List) has(rel string) bool {
 	for _, e := range l.Packages {
 		if e.Package == rel {
@@ -337,8 +346,27 @@ func check(base string) ([]string, error) {
 			return nil, fmt.Errorf("the base copy %s does not parse: %w", base, err)
 		}
 		for _, e := range l.Packages {
-			if !ol.has(e.Package) {
-				out = append(out, fmt.Sprintf("%s adds %s, which is not on the base copy of the list (%s): the list only shrinks, a package that is not on it passes in template mode from the start", listPath, e.Package, base))
+			was, ok := ol.find(e.Package)
+			if !ok {
+				out = append(out, fmt.Sprintf("%s adds %s, which is not on the base copy of the list: the list only shrinks, a package that is not on it passes in template mode from the start", listPath, e.Package))
+				continue
+			}
+			// An entry may only get better: a package that passed does not start to fail (it would drop out of the set run in template
+			// mode), its failing count does not rise, and it is not listed for a cause it was not listed for.
+			if was.Template == passes && e.Template == fails {
+				out = append(out, fmt.Sprintf("%s: %s went from passes to fails: a package that passes in template mode keeps passing; fix what broke", listPath, e.Package))
+			}
+			if e.Failing > was.Failing {
+				out = append(out, fmt.Sprintf("%s: the failing count of %s rose from %d to %d: the list only shrinks", listPath, e.Package, was.Failing, e.Failing))
+			}
+			had := map[string]bool{}
+			for _, c := range strings.Split(was.Cause, ",") {
+				had[strings.TrimSpace(c)] = true
+			}
+			for _, c := range strings.Split(e.Cause, ",") {
+				if c = strings.TrimSpace(c); !had[c] {
+					out = append(out, fmt.Sprintf("%s: %s gains the cause %q, which it was not listed for: the list only shrinks", listPath, e.Package, c))
+				}
 			}
 		}
 	}

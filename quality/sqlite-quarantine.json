@@ -30,6 +30,13 @@
       "reason": "passes; database_test.go imports the SQLite driver"
     },
     {
+      "package": "internal/configstore",
+      "template": "fails",
+      "failing": 17,
+      "cause": "wall-rebuild",
+      "reason": "its rig opens the engine for several Organizations, which rebuilds the keys of users as the weak role (must be owner of table users), in 17 tests; they open as the owner only once the engine stops doing that at every open"
+    },
+    {
       "package": "internal/dbadapter/pgsession",
       "template": "passes",
       "failing": 0,
@@ -65,13 +72,6 @@
       "reason": "passes since its tables are made as the owner; ledger_test.go still runs the same checks on a SQLite file"
     },
     {
-      "package": "internal/graph",
-      "template": "fails",
-      "failing": 1,
-      "cause": "timing",
-      "reason": "TestPerformanceOfTheQueriesOnALargeGraph: the impact query takes 17 to 34 s on PostgreSQL against its 30 s budget (168 ms on SQLite); it failed once in seven runs, and the statistics of the cloned template (as in internal/work) are the first thing to look at"
-    },
-    {
       "package": "internal/keyring",
       "template": "passes",
       "failing": 0,
@@ -88,9 +88,9 @@
     {
       "package": "internal/work",
       "template": "fails",
-      "failing": 12,
-      "cause": "wall-rebuild, statistics",
-      "reason": "10 tests open the engine for several Organizations (must be owner of table users); TestALargeImportRefreshesThePlannersStatistics (the table has no statistics after the import) and TestFiftyThousandItems (a filter takes 33 s against 2 s) fail with no one else running"
+      "failing": 10,
+      "cause": "wall-rebuild",
+      "reason": "10 tests open the engine for several Organizations (must be owner of table users). The two statistics tests and the 50,000-item filter now pass: the application role is granted ANALYZE on the tables the product analyses (internal/testdb/template.go)"
     }
   ]
 }
