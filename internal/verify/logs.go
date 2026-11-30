@@ -412,6 +412,24 @@ func isErrorTemplate(t string) bool {
 	return false
 }
 
+// ErrorWords returns the words that make a log line an error under
+// errors: auto, as a whole word, ignoring case, besides the phrase
+// "timed out". The returned slice is a copy, sorted.
+func ErrorWords() []string {
+	out := make([]string, 0, len(errorWords))
+	for w := range errorWords {
+		out = append(out, w)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// IsErrorText says whether a log line reads as an error, by the same rule
+// the deployment check applies to templates.
+func IsErrorText(s string) bool {
+	return isErrorTemplate(s)
+}
+
 // templateWords splits text into lower-case words at non-letters and at
 // camel-case boundaries.
 func templateWords(t string) []string {

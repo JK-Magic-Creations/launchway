@@ -13,6 +13,11 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/profiling"
 )
 
+// profilingNoTokenNote is the INFO line logged at start-up when profiles are switched on but no profiling token
+// is set. It is shared by the server and the Runner (both call startProfiling). It must not contain a word the
+// deployment check reads as an error (internal/verify ErrorWords); profiling_start_note_test.go guards that.
+const profilingNoTokenNote = "profiles are switched on but need a profiling token, and none is configured (the metrics token does not open them); set one to use them"
+
 // startProfiling serves the profile routes on a listener of their own (default loopback), unless they are
 // switched off. It is not the metrics listener: that one binds every address and step pods can reach it.
 // The token is the profiling token, not the metrics token. audit writes the entries of a server; nil (a Runner
@@ -30,7 +35,7 @@ func startProfiling(ctx context.Context, s profiling.Settings, token, metricsTok
 		log.Warn("the profiling token is the same as the metrics token: whoever can scrape the metrics can take profiles; use two different tokens")
 	}
 	if token == "" {
-		log.Info("profiles are on but refused: no profiling token is configured (the metrics token does not open them); set one to use them")
+		log.Info(profilingNoTokenNote)
 	} else {
 		s.Apply() // sampling costs run time, so it runs only where a profile can be read
 	}
