@@ -33,6 +33,11 @@
       "table": "logs"
     },
     {
+      "migration": 35,
+      "rule": "large-index-not-concurrent",
+      "table": "caches"
+    },
+    {
       "migration": 3,
       "rule": "large-table-rewrite",
       "table": "runs"
@@ -85,6 +90,11 @@
     {
       "migration": 74,
       "rule": "large-index-not-concurrent",
+      "table": "releases"
+    },
+    {
+      "migration": 74,
+      "rule": "large-index-not-concurrent",
       "table": "rollbacks"
     },
     {
@@ -110,6 +120,11 @@
     {
       "migration": 80,
       "rule": "large-index-not-concurrent",
+      "table": "config_imports"
+    },
+    {
+      "migration": 80,
+      "rule": "large-index-not-concurrent",
       "table": "variable_changes"
     },
     {
@@ -131,6 +146,11 @@
       "migration": 82,
       "rule": "large-index-not-concurrent",
       "table": "runner_assertions"
+    },
+    {
+      "migration": 82,
+      "rule": "large-index-not-concurrent",
+      "table": "runner_identities"
     },
     {
       "migration": 87,
@@ -190,12 +210,22 @@
     {
       "migration": 89,
       "rule": "large-index-not-concurrent",
+      "table": "repo_packs"
+    },
+    {
+      "migration": 89,
+      "rule": "large-index-not-concurrent",
       "table": "repo_refs"
     },
     {
       "migration": 8,
       "rule": "large-index-not-concurrent",
       "table": "runs"
+    },
+    {
+      "migration": 90,
+      "rule": "large-index-not-concurrent",
+      "table": "caches"
     },
     {
       "migration": 91,
@@ -226,6 +256,11 @@
       "migration": 93,
       "rule": "large-index-not-concurrent",
       "table": "work_criteria"
+    },
+    {
+      "migration": 93,
+      "rule": "large-index-not-concurrent",
+      "table": "work_decisions"
     },
     {
       "migration": 93,

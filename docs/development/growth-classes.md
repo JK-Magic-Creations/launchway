@@ -23,7 +23,9 @@ Choose by what writes to the table, not by its name. Find each `INSERT` into it:
 - `Bound`: plain words saying what limits the table **as the code is today**: the rule, with its default, and where it is off. Required for every table.
 - `BoundKey`: the column the bound (or a later partition) keys on: a time column, or the parent's id when the parent's removal takes the rows. Required unless the table is `small`. The architecture test checks on SQLite and PostgreSQL that it is a real column.
 
-If nothing limits a `grows`, `queue` or `rollup` table, its `Bound` begins with `store.NoBound` (`NONE TODAY: why`), for example `NoBound + ": append-only history, never removed"`. Such a table must also be named in `quality/growth-baseline.json`. That list can only shrink: adding a table to it fails the check, and so does keeping a table on it after it gained a bound (lower it with `make growth-update`). A `small` table cannot say `NONE TODAY`: a table nothing limits is not small.
+If nothing limits a `grows`, `queue` or `rollup` table, its `Bound` begins with `store.NoBound` (`NONE TODAY: why`), for example `NoBound + ": append-only history, never removed"`. Such a table must also be named in `quality/growth-baseline.json`. That list can only shrink, and it is frozen to the tables that existed at the last shipped migration (93): `TestUnboundedListHoldsOnlyTablesThatHadShipped` in `internal/engine` fails if it names a table that no migration up to 93 creates. So a table created by a new migration can never be put on the list: every new table must have a real bound. Keeping a table on the list after it gained a bound also fails (lower it with `make growth-update`).
+
+A bound counts only if it is on by default. A retention setting that is off until an administrator sets it (`history.retain` for `config_changes`) is not a bound: say `NONE TODAY` and name the setting in the text. A rule that removes rows only for some rows is described as it is: Flights that Launch (deploy), push an image, are rolled back to, release, keep an artifact, register a manifest, save infrastructure state or propose work are kept forever (`protectedBy` in `internal/store/history.go`), so the tables that hang on a Flight are listed as unbounded. Queues cleared only when the next consumer claims work (`work_claims`, `inspect_requests`, `inspect_chunks`) keep their rows if the consumer stops; the bound says so. A `small` table cannot say `NONE TODAY`: a table nothing limits is not small.
 
 ## How to add a table
 
@@ -36,7 +38,7 @@ The tests that hold this: `TestEveryTableDeclaresGrowth` (every table has a clas
 
 ## The migration lint
 
-`TestRegisteredMigrationsPassTheLint` in `internal/engine` reads the SQL of every registered migration and refuses what the rules below forbid. Migrations that shipped before the lint (1 to 93) cannot be changed, so their findings are on `quality/migration-lint-baseline.json`, which also only shrinks (`make migration-lint-update`). A migration after 93 has no baseline entry and no exemption: it must be clean. Each rule is shown on a sample under `internal/engine/testdata/migration_lint/`.
+`TestRegisteredMigrationsPassTheLint` in `internal/engine` reads the SQL of every registered migration and refuses what the rules below forbid. Migrations that shipped before the lint (1 to 93) cannot be changed, so their findings are on `quality/migration-lint-baseline.json`, which also only shrinks (`make migration-lint-update`). A migration after 93 has no baseline entry: it must be clean, or carry a declared exemption (below). Each rule is shown on a sample under `internal/engine/testdata/migration_lint/`.
 
 A table counts as one that can be large when its class is `grows`, `queue` or `rollup`. A table made by the same migration is empty, so anything may be done to it there.
 
@@ -51,3 +53,21 @@ A table counts as one that can be large when its class is `grows`, `queue` or `r
 | `concurrently-in-migration` | `CREATE INDEX CONCURRENTLY`. It is PostgreSQL only and cannot run inside the migration's transaction. | Online steps will own it; a migration cannot use it. |
 
 Every migration runs in one transaction, and the lint reads its SQL as written, before the placeholders are filled in.
+
+### What the lint reads
+
+The lint reads each statement with comments (`--` and `/* */`) removed, string literals emptied, quoted identifiers unquoted and schema names (`public.items`) ignored, split at every `;` that is outside a literal. It reads each action of an `ALTER TABLE` that has several, separated by commas; `CREATE TABLE ... AS SELECT`, `INSERT` or `REPLACE INTO ... SELECT`, and `UPDATE` or `DELETE` also behind a `WITH`; an unnamed `CREATE INDEX ON t`; and a `CHECK`, `UNIQUE` or `REFERENCES` on an added column. A column called `serial` or `blob`, the word `md5` or `concurrently` in a name or a string, and a parenthesised constant default such as `DEFAULT ('a')` are not findings. An `UPDATE` or `DELETE` is a finding only on a table that can be large.
+
+## Declared exemptions
+
+Until online migration steps exist, a migration that must add an Organization column and unique indexes to a table that can be large (as migration 93 did) cannot meet three of the rules: `large-index-not-concurrent`, `large-table-rewrite` and `large-constraint-one-step`. Such a migration may carry a declared exemption in `quality/migration-lint-exemptions.json`: the migration number, the rule, the table and a written cost note. The note says which tables, why the change cannot wait for online steps, the expected lock time at the largest realistic table size, and how that was estimated. The lint fails when:
+
+- an exemption has no note, or a note that does not give a lock time and how it was estimated;
+- it names a rule other than those three (`additive-breaks-old-code`, `new-table-has-no-class` and `dialect-raw-sql` can never be exempted);
+- it names a migration that is not a new one (the migrations up to 93 use the baseline);
+- it names a table the migration does not touch;
+- it is unused, because the migration has no such finding.
+
+Exemptions are temporary. They are listed for the project owner to read at each release, and every one must be converted to an online step when online migration steps exist. That is also the condition for removing the mechanism: when online steps exist, delete the file, the exemption code in `migrations_lint_run_test.go`, and this section.
+
+The lint baseline cannot be raised by `make migration-lint-update`: the update compares with the committed file (`git show HEAD:quality/migration-lint-baseline.json`) and refuses a finding that file does not have, so emptying the file first does not help.

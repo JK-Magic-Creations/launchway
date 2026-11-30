@@ -65,34 +65,103 @@ var lintAdvice = map[string]string{
 	ruleConcurrentInMig: "CONCURRENTLY is PostgreSQL only and cannot run inside the migration's transaction; online steps will own it, a migration cannot use it",
 }
 
+const nameRe = `(?:ONLY )?(?:[A-Z_0-9]+\.)?([A-Z_0-9]+)` // a table, with an optional schema before it (the schema is dropped)
+
 var (
-	reComment   = regexp.MustCompile(`(?m)--[^\n]*`)
 	reSpace     = regexp.MustCompile(`\s+`)
-	reCreateTbl = regexp.MustCompile(`^CREATE TABLE (?:IF NOT EXISTS )?([A-Z_0-9]+)`)
-	reDropTbl   = regexp.MustCompile(`^DROP TABLE (?:IF EXISTS )?([A-Z_0-9]+)`)
-	reAlter     = regexp.MustCompile(`^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?([A-Z_0-9]+) (.*)$`)
-	reCreateIdx = regexp.MustCompile(`^CREATE (?:UNIQUE )?INDEX (?:CONCURRENTLY )?(?:IF NOT EXISTS )?[A-Z_0-9]+ ON ([A-Z_0-9]+)`)
-	reInsertSel = regexp.MustCompile(`^INSERT (?:OR [A-Z]+ )?INTO ([A-Z_0-9]+)[^;]*? SELECT .*? FROM ([A-Z_0-9]+)`)
-	reUpdate    = regexp.MustCompile(`^UPDATE (?:OR [A-Z]+ )?([A-Z_0-9]+) `)
-	reDelete    = regexp.MustCompile(`^DELETE FROM ([A-Z_0-9]+)`)
+	reCreateTbl = regexp.MustCompile(`^CREATE (?:(?:GLOBAL |LOCAL )?TEMP(?:ORARY)? |UNLOGGED )?TABLE (?:IF NOT EXISTS )?` + nameRe)
+	reDropTbl   = regexp.MustCompile(`^DROP TABLE (?:IF EXISTS )?` + nameRe)
+	reAlter     = regexp.MustCompile(`^ALTER TABLE (?:IF EXISTS )?` + nameRe + ` (.*)$`)
+	reRenameTo  = regexp.MustCompile(`^RENAME TO ([A-Z_0-9]+)`)
+	reCreateIdx = regexp.MustCompile(`^CREATE (?:UNIQUE )?INDEX (?:CONCURRENTLY )?(?:IF NOT EXISTS )?(?:[A-Z_0-9]+ )?ON ` + nameRe)
+	reConcur    = regexp.MustCompile(`^CREATE (?:UNIQUE )?INDEX CONCURRENTLY\b`)
+	reCtas      = regexp.MustCompile(`\bAS \(?SELECT\b.*? FROM ` + nameRe)
+	reInsertSel = regexp.MustCompile(`(?:^|\) )(?:INSERT (?:OR [A-Z]+ )?|REPLACE )INTO ` + nameRe + `\b.*? SELECT\b.*? FROM ` + nameRe)
+	reUpdate    = regexp.MustCompile(`(?:^|\) )UPDATE (?:OR [A-Z]+ )?` + nameRe + ` `)
+	reDelete    = regexp.MustCompile(`(?:^|\) )DELETE FROM ` + nameRe)
 	rePlace     = regexp.MustCompile(`\{\{[A-Z]+\}\}`)
-	// Dialect tokens, compared on the SQL with the placeholders removed. The first group is a word, the second a symbol.
-	reDialect = regexp.MustCompile(`\b(AUTOINCREMENT|BIGSERIAL|BYTEA|PRAGMA|JSONB|ILIKE|RANDOMBLOB|STRPOS|INSTR|GEN_RANDOM_UUID|MD5|CLOCK_TIMESTAMP|UNIXEPOCH|STRFTIME|DATE_TRUNC|TO_CHAR|UNNEST|GENERATED [A-Z ]*AS IDENTITY)\b|::`)
-	// A type is a word after a column name: a column that is itself called blob or serial is not a dialect type.
-	reDialectType = regexp.MustCompile(`[A-Z_0-9] (BLOB|SERIAL)\b`)
-	reVolatile    = regexp.MustCompile(`DEFAULT\s*(\(|[A-Z_]+\s*\(|CURRENT_|\{\{RAND\}\})`)
+	// Dialect SQL, on a statement whose string literals are emptied and whose placeholders are removed. A word is a dialect
+	// type only in the place of a type (before a comma, a bracket or a constraint), so a column that is itself called blob or
+	// serial is not one; a function only when it is called.
+	reDialect          = regexp.MustCompile(`\bAUTOINCREMENT\b|^PRAGMA\b| ILIKE |::|\b(?:MD5|STRPOS|INSTR|DATE_TRUNC|TO_CHAR|UNNEST|STRFTIME|UNIXEPOCH|RANDOMBLOB|GEN_RANDOM_UUID|CLOCK_TIMESTAMP|HEX)\s*\(|GENERATED [A-Z ]*AS IDENTITY|[A-Z_0-9] (?:BLOB|SERIAL|BIGSERIAL|BYTEA|JSONB)(?:,|\)|$| NOT NULL| NULL| DEFAULT| PRIMARY| UNIQUE| CHECK| REFERENCES)`)
+	reDefault          = regexp.MustCompile(`\bDEFAULT (.*?)(?: NOT NULL| NULL| CHECK| REFERENCES| UNIQUE| PRIMARY| CONSTRAINT|$)`)
+	reVolatile         = regexp.MustCompile(`\{\{RAND\}\}|\bCURRENT_|\b[A-Z_]+\s*\(`)
+	reInlineConstraint = regexp.MustCompile(`\b(?:REFERENCES|UNIQUE|PRIMARY KEY|CHECK)\b`)
+	reAddCol           = regexp.MustCompile(`^ADD (?:COLUMN )?(?:IF NOT EXISTS )?[A-Z_0-9]+ (.*)$`)
+	reAddCons          = regexp.MustCompile(`^ADD (?:CONSTRAINT [A-Z_0-9]+ )?(FOREIGN KEY|CHECK|UNIQUE|PRIMARY KEY)\b(.*)$`)
+	reTypeChange       = regexp.MustCompile(`ALTER (?:COLUMN )?[A-Z_0-9]+ (?:SET DATA )?TYPE\b`)
 )
 
-// statements returns a migration's statements without comments, one line each, split as the engine splits them.
+// lintStatements returns a migration's statements, one line each: comments (`--` and `/* */`) removed, string literals
+// emptied, quoted identifiers unquoted, and split at each `;` that is not inside a literal, a quoted identifier or a comment.
 func lintStatements(sql string) []string {
 	var out []string
-	for _, s := range strings.Split(reComment.ReplaceAllString(sql, ""), ";\n") {
-		s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), ";"))
-		if s != "" {
-			out = append(out, reSpace.ReplaceAllString(s, " "))
+	var b strings.Builder
+	flush := func() {
+		if s := strings.TrimSpace(reSpace.ReplaceAllString(b.String(), " ")); s != "" {
+			out = append(out, s)
+		}
+		b.Reset()
+	}
+	r := []rune(sql)
+	for i := 0; i < len(r); i++ {
+		c := r[i]
+		switch {
+		case c == '-' && i+1 < len(r) && r[i+1] == '-':
+			for i < len(r) && r[i] != '\n' {
+				i++
+			}
+			b.WriteRune(' ')
+		case c == '/' && i+1 < len(r) && r[i+1] == '*':
+			i += 2
+			for i+1 < len(r) && !(r[i] == '*' && r[i+1] == '/') {
+				i++
+			}
+			i++
+			b.WriteRune(' ')
+		case c == '\'':
+			for i++; i < len(r); i++ {
+				if r[i] == '\'' {
+					if i+1 < len(r) && r[i+1] == '\'' {
+						i++
+						continue
+					}
+					break
+				}
+			}
+			b.WriteString("''")
+		case c == '"':
+			for i++; i < len(r) && r[i] != '"'; i++ {
+				b.WriteRune(r[i])
+			}
+		case c == ';':
+			flush()
+		default:
+			b.WriteRune(c)
 		}
 	}
+	flush()
 	return out
+}
+
+// splitTop splits s at the commas that are not inside brackets.
+func splitTop(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i, c := range s {
+		switch c {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	return append(out, strings.TrimSpace(s[start:]))
 }
 
 func first(s string) string {
@@ -102,9 +171,10 @@ func first(s string) string {
 	return s
 }
 
-// canGrow says whether a table's growth class lets it be large.
+// growthOf gives the growth class of a table by name.
 type growthOf func(table string) (store.Growth, bool)
 
+// large says whether a table's growth class lets it be large.
 func (g growthOf) large(table string) bool {
 	c, ok := g(table)
 	return ok && c != store.GrowthSmall
@@ -121,68 +191,49 @@ func lintMigrations(ms []lintMigration, growth growthOf, registry func(string) b
 		add := func(rule, table, stmt string) {
 			out = append(out, lintFinding{Migration: m.Number, Rule: rule, Table: table, Statement: first(stmt)})
 		}
+		bigExisting := func(n string) bool { return growth.large(n) && !created[n] && existing[n] }
 		for _, raw := range lintStatements(m.SQL) {
 			up := strings.ToUpper(raw)
-			// Dialect: the SQL as written, minus the placeholders.
-			plain := rePlace.ReplaceAllString(up, "")
-			if strings.Contains(plain, "CONCURRENTLY") {
+			if reConcur.MatchString(up) {
 				add(ruleConcurrentInMig, "", raw)
 			}
-			if reDialect.MatchString(plain) || reDialectType.MatchString(plain) {
+			if reDialect.MatchString(rePlace.ReplaceAllString(up, "")) {
 				add(ruleDialectRawSQL, "", raw)
 			}
-			if t := reCreateTbl.FindStringSubmatch(up); t != nil {
-				name := strings.ToLower(t[1])
+			switch {
+			case reCreateTbl.MatchString(up):
+				name := strings.ToLower(reCreateTbl.FindStringSubmatch(up)[1])
+				if c := reCtas.FindStringSubmatch(up); c != nil && bigExisting(strings.ToLower(c[1])) {
+					add(ruleLargeRewrite, strings.ToLower(c[1]), raw) // a copy of a large table
+				}
 				created[name] = true
 				if final[name] && !registry(name) {
 					add(ruleNewTableNoClass, name, raw)
 				}
-				continue
-			}
-			if t := reDropTbl.FindStringSubmatch(up); t != nil {
-				name := strings.ToLower(t[1])
+			case reDropTbl.MatchString(up):
+				name := strings.ToLower(reDropTbl.FindStringSubmatch(up)[1])
 				if m.Compat == additive && existing[name] {
 					add(ruleAdditiveBreaks, name, raw)
 				}
-				if growth.large(name) && existing[name] {
+				if bigExisting(name) {
 					add(ruleLargeRewrite, name, raw)
 				}
-				continue
-			}
-			if a := reAlter.FindStringSubmatch(up); a != nil {
-				name, rest := strings.ToLower(a[1]), a[2]
-				if !created[name] {
-					lintAlter(m, name, rest, growth, add, raw)
+			case reAlter.MatchString(up):
+				a := reAlter.FindStringSubmatch(up)
+				name := strings.ToLower(a[1])
+				if created[name] {
+					continue
 				}
-				continue
-			}
-			if i := reCreateIdx.FindStringSubmatch(up); i != nil {
-				name := strings.ToLower(i[1])
-				if !created[name] && growth.large(name) && !strings.Contains(up, "CONCURRENTLY") {
+				for _, action := range splitTop(a[2]) {
+					lintAlter(m, name, action, growth.large(name), add, raw)
+				}
+			case reCreateIdx.MatchString(up):
+				name := strings.ToLower(reCreateIdx.FindStringSubmatch(up)[1])
+				if !created[name] && growth.large(name) && !reConcur.MatchString(up) {
 					add(ruleLargeIndex, name, raw)
 				}
-				continue
-			}
-			if i := reInsertSel.FindStringSubmatch(up); i != nil {
-				to, from := strings.ToLower(i[1]), strings.ToLower(i[2])
-				for _, n := range []string{to, from} {
-					if growth.large(n) && !created[n] && existing[n] {
-						add(ruleLargeRewrite, n, raw)
-						break
-					}
-				}
-				continue
-			}
-			if u := reUpdate.FindStringSubmatch(up); u != nil {
-				if n := strings.ToLower(u[1]); growth.large(n) && !created[n] && existing[n] {
-					add(ruleLargeRewrite, n, raw)
-				}
-				continue
-			}
-			if d := reDelete.FindStringSubmatch(up); d != nil {
-				if n := strings.ToLower(d[1]); growth.large(n) && !created[n] && existing[n] {
-					add(ruleLargeRewrite, n, raw)
-				}
+			default:
+				lintDML(up, raw, add, bigExisting)
 			}
 		}
 		for n := range created {
@@ -191,6 +242,25 @@ func lintMigrations(ms []lintMigration, growth growthOf, registry func(string) b
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].key() < out[j].key() })
 	return dedupe(out)
+}
+
+// lintDML reads INSERT ... SELECT, REPLACE INTO ... SELECT, UPDATE and DELETE, also behind a WITH, for a large table that
+// already exists: each is one statement in the migration's transaction over a table that can have millions of rows.
+func lintDML(up, raw string, add func(rule, table, stmt string), bigExisting func(string) bool) {
+	if i := reInsertSel.FindStringSubmatch(up); i != nil {
+		for _, n := range []string{strings.ToLower(i[1]), strings.ToLower(i[2])} {
+			if bigExisting(n) {
+				add(ruleLargeRewrite, n, raw)
+				return
+			}
+		}
+	}
+	if u := reUpdate.FindStringSubmatch(up); u != nil && bigExisting(strings.ToLower(u[1])) {
+		add(ruleLargeRewrite, strings.ToLower(u[1]), raw)
+	}
+	if d := reDelete.FindStringSubmatch(up); d != nil && bigExisting(strings.ToLower(d[1])) {
+		add(ruleLargeRewrite, strings.ToLower(d[1]), raw)
+	}
 }
 
 func dedupe(in []lintFinding) []lintFinding {
@@ -205,73 +275,61 @@ func dedupe(in []lintFinding) []lintFinding {
 	return out
 }
 
-var (
-	reAddCol     = regexp.MustCompile(`^ADD (?:COLUMN )?(?:IF NOT EXISTS )?[A-Z_0-9]+ (.*)$`)
-	reAddCons    = regexp.MustCompile(`^ADD (?:CONSTRAINT [A-Z_0-9]+ )?(FOREIGN KEY|CHECK|UNIQUE|PRIMARY KEY)\b(.*)$`)
-	reTypeChange = regexp.MustCompile(`ALTER (?:COLUMN )?[A-Z_0-9]+ (?:SET DATA )?TYPE\b`)
-)
-
-// lintAlter reads one ALTER TABLE of a table an earlier migration made.
-func lintAlter(m lintMigration, table, rest string, growth growthOf, add func(rule, table, stmt string), raw string) {
-	large := growth.large(table)
+// lintAlter reads one action of an ALTER TABLE of a table an earlier migration made.
+func lintAlter(m lintMigration, table, action string, large bool, add func(rule, table, stmt string), raw string) {
 	switch {
-	case strings.HasPrefix(rest, "RENAME"):
+	case strings.HasPrefix(action, "RENAME"):
 		if m.Compat == additive {
 			add(ruleAdditiveBreaks, table, raw)
 		}
 		if large {
 			add(ruleLargeRewrite, table, raw)
 		}
-	case strings.HasPrefix(rest, "DROP COLUMN"):
+	case strings.HasPrefix(action, "DROP COLUMN"):
 		if m.Compat == additive {
 			add(ruleAdditiveBreaks, table, raw)
 		}
-	case reTypeChange.MatchString(rest):
-		if m.Compat == additive {
-			add(ruleAdditiveBreaks, table, raw)
-		}
-		if large {
-			add(ruleLargeRewrite, table, raw)
-		}
-	case strings.Contains(rest, "SET NOT NULL"):
+	case reTypeChange.MatchString(action), strings.Contains(action, "SET NOT NULL"):
 		if m.Compat == additive {
 			add(ruleAdditiveBreaks, table, raw)
 		}
 		if large {
 			add(ruleLargeRewrite, table, raw)
 		}
-	case strings.HasPrefix(rest, "ADD"):
-		if c := reAddCons.FindStringSubmatch(rest); c != nil {
-			if large && !twoStep(c[1], rest) {
+	case strings.HasPrefix(action, "ADD"):
+		if c := reAddCons.FindStringSubmatch(action); c != nil {
+			if large && !twoStep(c[1], action) {
 				add(ruleLargeConstraint, table, raw)
 			}
 			return
 		}
-		if c := reAddCol.FindStringSubmatch(rest); c != nil {
-			def := c[1]
-			if strings.Contains(def, "NOT NULL") && !strings.Contains(def, "DEFAULT") && m.Compat == additive {
-				add(ruleAdditiveBreaks, table, raw)
-			}
-			if large && reVolatile.MatchString(def) {
-				add(ruleLargeRewrite, table, raw)
-			}
-			if large && strings.Contains(def, "REFERENCES") && !strings.Contains(def, "NOT VALID") {
-				add(ruleLargeConstraint, table, raw)
-			}
-			if large && regexp.MustCompile(`\b(UNIQUE|PRIMARY KEY)\b`).MatchString(def) {
-				add(ruleLargeConstraint, table, raw)
-			}
+		c := reAddCol.FindStringSubmatch(action)
+		if c == nil {
+			return
+		}
+		def := c[1]
+		if strings.Contains(def, "NOT NULL") && !strings.Contains(def, "DEFAULT") && m.Compat == additive {
+			add(ruleAdditiveBreaks, table, raw)
+		}
+		if !large {
+			return
+		}
+		if d := reDefault.FindStringSubmatch(def); d != nil && reVolatile.MatchString(d[1]) {
+			add(ruleLargeRewrite, table, raw)
+		}
+		if reInlineConstraint.MatchString(def) && !strings.Contains(def, "NOT VALID") {
+			add(ruleLargeConstraint, table, raw)
 		}
 	}
 }
 
 // twoStep says whether an ADD CONSTRAINT already has the form that does not block writes.
-func twoStep(kind, rest string) bool {
+func twoStep(kind, action string) bool {
 	switch kind {
 	case "FOREIGN KEY", "CHECK":
-		return strings.Contains(rest, "NOT VALID")
+		return strings.Contains(action, "NOT VALID")
 	default:
-		return strings.Contains(rest, "USING INDEX")
+		return strings.Contains(action, "USING INDEX")
 	}
 }
 
@@ -294,7 +352,7 @@ func inRegistry(name string) bool { _, ok := store.Lookup(name); return ok }
 // finalTables returns the tables the migrations leave, in order: created, less those dropped, renamed to their new name.
 func finalTables(ms []lintMigration) map[string]bool {
 	final := map[string]bool{}
-	rename := regexp.MustCompile(`^RENAME TO ([A-Z_0-9]+)`)
+	rename := reRenameTo
 	for _, m := range ms {
 		for _, s := range lintStatements(m.SQL) {
 			up := strings.ToUpper(s)
