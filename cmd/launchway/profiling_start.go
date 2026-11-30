@@ -18,12 +18,16 @@ import (
 // The token is the profiling token, not the metrics token. audit writes the entries of a server; nil (a Runner
 // has no audit log) records to the log only. A listener that is not loopback and has no token is an error; one
 // that cannot bind is a warning, as for the metrics.
-func startProfiling(ctx context.Context, s profiling.Settings, token string, audit func(engine.AuditEntry) error, log *slog.Logger) error {
+func startProfiling(ctx context.Context, s profiling.Settings, token, metricsToken string, audit func(engine.AuditEntry) error, log *slog.Logger) error {
 	if !s.Enabled {
 		return nil
 	}
+	token, metricsToken = profiling.TrimToken(token), profiling.TrimToken(metricsToken)
 	if err := profiling.CheckListen(s.Listen, token, "the profiling listen address"); err != nil {
 		return err
+	}
+	if token != "" && token == metricsToken {
+		log.Warn("the profiling token is the same as the metrics token: whoever can scrape the metrics can take profiles; use two different tokens")
 	}
 	if token == "" {
 		log.Info("profiles are on but refused: no profiling token is configured (the metrics token does not open them); set one to use them")
@@ -109,5 +113,5 @@ func startServerProfiling(ctx context.Context, cfg *config.Config, eng *engine.E
 	if err != nil {
 		return err
 	}
-	return startProfiling(ctx, ps, p.Token(), serverProfileAudit(eng), log)
+	return startProfiling(ctx, ps, p.Token(), cfg.Observability.Metrics.Token(), serverProfileAudit(eng), log)
 }

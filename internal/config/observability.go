@@ -17,14 +17,15 @@ import (
 type ObservabilityConfig struct {
 	Metrics MetricsConfig `yaml:"metrics"`
 	Tracing TracingConfig `yaml:"tracing"`
-	// Profiling serves Go profiles on the metrics listener, behind its token.
+	// Profiling serves Go profiles on a listener of its own (loopback by default), behind a token of its own.
 	Profiling ProfilingConfig `yaml:"profiling"`
 }
 
-// ProfilingConfig is the profile routes of the metrics listener. They are refused unless a metrics token is set.
+// ProfilingConfig is the profile routes, on a listener of their own. They are refused unless a profiling token is set
+// (not the metrics token).
 // A key in the file wins over the environment variable of the same meaning (the chart sets the variables).
 type ProfilingConfig struct {
-	// Enabled serves the routes (default on). Off: they answer 404.
+	// Enabled starts the profiling listener (default on). Off: nothing listens.
 	Enabled *bool `yaml:"enabled"`
 	// MaxSeconds is the longest CPU profile or trace a request may ask for, 1 to 300 (default 60). A longer one is refused.
 	MaxSeconds *int `yaml:"max_seconds"`
@@ -47,9 +48,9 @@ type ProfilingConfig struct {
 // Token reads the profiling token from the environment variable TokenEnv names.
 func (p ProfilingConfig) Token() string {
 	if p.TokenEnv != "" {
-		return os.Getenv(p.TokenEnv)
+		return profiling.TrimToken(os.Getenv(p.TokenEnv))
 	}
-	return os.Getenv(profiling.TokenEnv)
+	return profiling.TrimToken(os.Getenv(profiling.TokenEnv))
 }
 
 // Resolve is the settings in force: the file, else the environment, else the defaults.

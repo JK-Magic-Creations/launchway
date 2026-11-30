@@ -31,7 +31,7 @@ func auditActionsInCode(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The server's own start-up code writes one action too (profile.take, from the metrics listener).
+	// The server's own start-up code writes one action too (profile.start and profile.end, from the profiling listener).
 	more, err := filepath.Glob("../../cmd/launchway/*.go")
 	if err != nil {
 		t.Fatal(err)

@@ -54,7 +54,7 @@ func startRunnerMetrics(ctx context.Context, o *runnerOptions) error {
 	if o.ProfileListen != "" {
 		ps.Listen = o.ProfileListen
 	}
-	if err := startProfiling(ctx, ps, os.Getenv(profiling.TokenEnv), nil, slog.Default()); err != nil {
+	if err := startProfiling(ctx, ps, os.Getenv(profiling.TokenEnv), os.Getenv(config.MetricsTokenEnv), nil, slog.Default()); err != nil {
 		return err
 	}
 	if o.MetricsListen == "" {

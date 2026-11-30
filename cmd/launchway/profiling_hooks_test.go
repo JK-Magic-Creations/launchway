@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway/internal/config"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/metrics"
 	"github.com/jk-magic-creations/launchway/internal/profiling"
@@ -34,7 +35,7 @@ func serveProfiles(t *testing.T, token string, audit func(engine.AuditEntry) err
 	ln.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	if err := startProfiling(ctx, s, token, audit, log); err != nil {
+	if err := startProfiling(ctx, s, token, "", audit, log); err != nil {
 		t.Fatal(err)
 	}
 	return func(path, tok string) int {
@@ -110,7 +111,7 @@ func TestProfilingListenerRefusesToStartOpenOnTheNetwork(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:0", ":0", "10.1.2.3:9103", "[::]:0", "example.com:9103"} {
 		s := profiling.Defaults()
 		s.Listen = addr
-		err := startProfiling(ctx, s, "", nil, quietLog())
+		err := startProfiling(ctx, s, "", "", nil, quietLog())
 		if err == nil || !strings.Contains(err.Error(), "not a loopback address") || !strings.Contains(err.Error(), "LAUNCHWAY_PROFILING_TOKEN") {
 			t.Errorf("%s with no token: err = %v, want a refusal naming the token variable", addr, err)
 		}
@@ -118,17 +119,17 @@ func TestProfilingListenerRefusesToStartOpenOnTheNetwork(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:0", "localhost:0", "[::1]:0"} {
 		s := profiling.Defaults()
 		s.Listen = addr
-		if err := startProfiling(ctx, s, "", nil, quietLog()); err != nil {
+		if err := startProfiling(ctx, s, "", "", nil, quietLog()); err != nil {
 			t.Errorf("%s with no token must start: %v", addr, err)
 		}
 	}
 	s := profiling.Defaults()
 	s.Listen = "0.0.0.0:0"
-	if err := startProfiling(ctx, s, "tok", nil, quietLog()); err != nil {
+	if err := startProfiling(ctx, s, "tok", "", nil, quietLog()); err != nil {
 		t.Errorf("non-loopback with a token must start: %v", err)
 	}
 	s.Enabled = false
-	if err := startProfiling(ctx, s, "", nil, quietLog()); err != nil {
+	if err := startProfiling(ctx, s, "", "", nil, quietLog()); err != nil {
 		t.Errorf("switched off: %v", err)
 	}
 }
@@ -210,4 +211,100 @@ func TestRunnerRefusesABadProfilingValue(t *testing.T) {
 	if err := startRunnerMetrics(ctx, &runnerOptions{}); err == nil || !strings.Contains(err.Error(), "LAUNCHWAY_PROFILING_LISTEN") {
 		t.Errorf("a bad address in the environment: err = %v, want a refusal naming the variable", err)
 	}
+}
+
+// A token of only blanks is no token: an open address with one refuses to start, in a Runner too.
+func TestBlankTokenDoesNotLetAnOpenListenerStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := profiling.Defaults()
+	s.Listen = "0.0.0.0:0"
+	if err := startProfiling(ctx, s, " ", "", nil, quietLog()); err == nil || !strings.Contains(err.Error(), "not a loopback address") {
+		t.Errorf("a blank token: err = %v", err)
+	}
+	t.Setenv("LAUNCHWAY_PROFILING_TOKEN", " ")
+	t.Setenv("LAUNCHWAY_PROFILING_MAX_SECONDS", "")
+	if err := startRunnerMetrics(ctx, &runnerOptions{ProfileListen: "0.0.0.0:0"}); err == nil || !strings.Contains(err.Error(), "not a loopback address") {
+		t.Errorf("a Runner with LAUNCHWAY_PROFILING_TOKEN=\" \": err = %v", err)
+	}
+}
+
+// The same token for both is allowed but warned about, without printing it.
+func TestSameTokenForBothIsWarnedAbout(t *testing.T) {
+	var buf bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := profiling.Defaults()
+	s.Listen = "127.0.0.1:0"
+	if err := startProfiling(ctx, s, "shared-secret", " shared-secret\n", nil, slog.New(slog.NewTextHandler(&buf, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "same as the metrics token") || strings.Contains(out, "shared-secret") {
+		t.Errorf("log:\n%s", out)
+	}
+	buf.Reset()
+	if err := startProfiling(ctx, s, "one", "two", nil, slog.New(slog.NewTextHandler(&buf, nil))); err != nil || strings.Contains(buf.String(), "same as") {
+		t.Errorf("different tokens must not warn: %v\n%s", err, buf.String())
+	}
+}
+
+// What the metrics listener, wired by the server and by the Runner, serves: the metrics with the metrics token, no
+// profile route at all, and never the profiling token. These run without the binary, so `go test -short` has them.
+func TestMetricsListenerWiringServesNoProfileAndIgnoresTheProfilingToken(t *testing.T) {
+	check := func(t *testing.T, addr string) {
+		t.Helper()
+		for _, tc := range []struct {
+			path, token string
+			want        int
+		}{
+			{"/metrics", "m-tok", 200},
+			{"/metrics", "p-tok", 401},
+			{"/debug/pprof/heap", "p-tok", 404},
+			{"/debug/pprof/heap", "m-tok", 404},
+			{"/debug/pprof/profile?seconds=1", "p-tok", 404},
+			{"/debug/pprof/", "p-tok", 404},
+		} {
+			req, _ := http.NewRequest(http.MethodGet, "http://"+addr+tc.path, nil)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			var resp *http.Response
+			var err error
+			for i := 0; i < 50; i++ { // the listener starts in the background
+				if resp, err = http.DefaultClient.Do(req); err == nil {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Errorf("%s with %q: %d, want %d", tc.path, tc.token, resp.StatusCode, tc.want)
+			}
+		}
+	}
+	free := func() string {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		return ln.Addr().String()
+	}
+	t.Setenv("LAUNCHWAY_METRICS_TOKEN", "m-tok")
+	t.Setenv("LAUNCHWAY_PROFILING_TOKEN", "p-tok")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cfg := &config.Config{Data: t.TempDir()}
+	cfg.Observability.Metrics.Listen = free()
+	startMetrics(ctx, cfg, nil, "test", quietLog())
+	check(t, cfg.Observability.Metrics.Listen)
+
+	addr := free()
+	t.Setenv("LAUNCHWAY_PROFILING_LISTEN", free())
+	if err := startRunnerMetrics(ctx, &runnerOptions{MetricsListen: addr}); err != nil {
+		t.Fatal(err)
+	}
+	check(t, addr)
 }

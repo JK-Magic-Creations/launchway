@@ -109,3 +109,26 @@ func TestProfilingListenerSettings(t *testing.T) {
 		t.Errorf("profiling off: %v", err)
 	}
 }
+
+// A token of only blanks is no token: an open address with one still refuses to start.
+func TestBlankProfilingTokenIsNoToken(t *testing.T) {
+	for _, blank := range []string{" ", "\n", " \t "} {
+		t.Setenv("LAUNCHWAY_PROFILING_TOKEN", blank)
+		c, err := loadYAML(t, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Observability.Profiling.Token(); got != "" {
+			t.Errorf("token %q reads as %q, want none", blank, got)
+		}
+		_, err = loadYAML(t, "observability:\n  profiling:\n    listen: 0.0.0.0:9103\n")
+		if err == nil || !strings.Contains(err.Error(), "loopback") {
+			t.Errorf("token %q with an open address: err = %v, want a refusal", blank, err)
+		}
+	}
+	t.Setenv("LAUNCHWAY_PROFILING_TOKEN", " real \n")
+	c, _ := loadYAML(t, "")
+	if c.Observability.Profiling.Token() != "real" {
+		t.Errorf("a token's surrounding blanks are not part of it: %q", c.Observability.Profiling.Token())
+	}
+}

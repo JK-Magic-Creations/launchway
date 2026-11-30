@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Profiles are served by internal/profiling and nowhere else, on the metrics listener, behind its token.
+// Profiles are served by internal/profiling and nowhere else, on a listener of their own, behind a token of their own.
 //
 //   - net/http/pprof is imported by no package at all: its init registers routes on http.DefaultServeMux, and
 //     anything that ever serves that mux (a stray http.ListenAndServe(addr, nil)) would then publish the
