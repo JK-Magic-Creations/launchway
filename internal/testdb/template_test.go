@@ -197,7 +197,7 @@ func TestTemplateNameCoversEverythingTheEngineDependsOn(t *testing.T) {
 	}
 	dirs, err := schemaSourceDirs(root)
 	if err != nil {
-		t.Skip("the go command or the sources are not here: " + err.Error())
+		t.Skip("the sources are not here: " + err.Error())
 	}
 	have := strings.Join(dirs, "\n")
 	for _, want := range []string{"internal/engine", "internal/store", "internal/keyring"} {

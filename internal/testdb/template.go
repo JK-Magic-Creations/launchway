@@ -19,12 +19,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -217,7 +219,7 @@ func digest() (string, error) {
 			return digestOf(root, dirs)
 		}
 	}
-	// A test binary run where the sources, or the go command, are not: the binary itself says what it migrates.
+	// A test binary run where the sources are not: the binary itself says what it migrates.
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -230,20 +232,61 @@ func digest() (string, error) {
 	return hex.EncodeToString(sum[:])[:12], nil
 }
 
-// schemaSourceDirs are the directories of the packages of the module that internal/engine depends on, itself included.
+// schemaSourceDirs are the directories of the packages of the module that internal/engine imports, directly or not, itself
+// included. The imports are read from the source (not by asking the go command, which would make this package one that starts
+// programs): a file that a build constraint leaves out of a build is read too, so the set is the largest, never smaller.
 func schemaSourceDirs(root string) ([]string, error) {
-	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}", "./internal/engine")
-	cmd.Dir = root
-	out, err := cmd.Output()
+	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return nil, err
 	}
-	var dirs []string
-	for _, d := range strings.Fields(string(out)) {
-		dirs = append(dirs, d)
+	var module string
+	for _, line := range strings.Split(string(mod), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[0] == "module" {
+			module = f[1]
+			break
+		}
 	}
-	if len(dirs) == 0 {
-		return nil, fmt.Errorf("no package under %s", root)
+	if module == "" {
+		return nil, fmt.Errorf("no module line in go.mod")
+	}
+	seen := map[string]bool{}
+	var dirs []string
+	var visit func(rel string) error
+	visit = func(rel string) error {
+		if seen[rel] {
+			return nil
+		}
+		seen[rel] = true
+		dir := filepath.Join(root, filepath.FromSlash(rel))
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		dirs = append(dirs, dir)
+		fset := token.NewFileSet()
+		for _, e := range entries {
+			n := e.Name()
+			if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(fset, filepath.Join(dir, n), nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, im := range f.Imports {
+				path, _ := strconv.Unquote(im.Path.Value)
+				if path == module || strings.HasPrefix(path, module+"/") {
+					if err := visit(strings.TrimPrefix(strings.TrimPrefix(path, module), "/")); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}
+	if err := visit("internal/engine"); err != nil {
+		return nil, err
 	}
 	return dirs, nil
 }
