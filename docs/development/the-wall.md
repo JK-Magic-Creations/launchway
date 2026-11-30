@@ -36,6 +36,7 @@ answer not-found for any Organization but the server's own. The server still ref
 1. **Every table has an owner.** It is global (the installation's own: the schema marker, the
    list of Organizations, the keyring's root-wrapped keys), or it is an Organization table (it carries `base_id`,
    and every key begins with it), or it is pending (it will be an Organization table in a named stage).
+   (Each line also says how the table grows and what limits it: [Growth classes and the migration lint](/development/growth-classes).)
    The list is `store.Tables` in `internal/store/tables.go`, and a test fails if a table exists
    that is not in it.
 2. **Every query has a scope.** SQL for an Organization table is written in `internal/store`, in a method
