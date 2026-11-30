@@ -25,7 +25,7 @@ flowchart LR
   Base["Base image"] --> Img
   Img --> Built["Built image<br/>(digest, per platform)"]
   Built -->|delivered to| Dep["Deployment"]
-  Dep -->|runs on| Air["Airfield, machine, platform"]
+  Dep -->|runs on| Air["Environment, machine, platform"]
   Comp -.->|needs| Req["Requirement"]
   Air -.->|satisfies| Req
 ```

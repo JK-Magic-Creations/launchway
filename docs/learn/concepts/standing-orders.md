@@ -6,7 +6,7 @@ A new repository gets them without anyone asking, and a team can turn each one o
 ```mermaid
 flowchart LR
   C["A commit"] --> L["Launchway looks at<br/>the files it holds"]
-  L --> I["An Inspection:<br/>one step per check that fits,<br/>all at once"]
+  L --> I["A security scan:<br/>one step per check that fits,<br/>all at once"]
   I --> V["The verdict:<br/>blocks only what<br/>this change introduces"]
   V --> B["The default branch's<br/>backlog is tracked,<br/>never punished"]
 ```

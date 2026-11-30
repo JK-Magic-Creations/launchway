@@ -4,9 +4,9 @@ Four words carry most of Launchway. Once they are clear, the rest follows.
 
 ```mermaid
 flowchart TB
-  P["Project<br/>one Git repository"] -->|"keeps in Git"| F["Pipeline file<br/>.launchway/pipeline.yaml"]
+  P["Repository<br/>one Git repository"] -->|"keeps in Git"| F["Pipeline file<br/>.launchway/pipeline.yaml"]
   F -->|"lists"| S["Steps"]
-  P -->|"each change starts a"| R["Run"]
+  P -->|"each change starts a"| R["Flight"]
   R -->|"works through the"| S
   S -->|"are done by a"| N["Runner"]
 ```

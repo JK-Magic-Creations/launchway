@@ -7,7 +7,7 @@ these repositories, where this is running, and what can run it.
 ```mermaid
 flowchart LR
   Code["Repositories<br/>and their packages"] --> Img["Images<br/>and their base images"]
-  Img --> Run["Deployments<br/>in Airfields"]
+  Img --> Run["Deployments<br/>in Environments"]
   Code -.->|needs| Need["Requirements<br/>architecture, memory, GPU, ports"]
   Host["Machines and platforms"] -.->|satisfy| Need
 ```

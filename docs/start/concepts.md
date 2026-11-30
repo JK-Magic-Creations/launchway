@@ -7,13 +7,13 @@ tutorials; the [glossary](../glossary.md) has every term in alphabetical order.
 
 ```mermaid
 flowchart TB
-  Project["Project (a Git repository)"] -->|"has one"| Pipeline["Pipeline file"]
+  Project["Repository (one Git repository)"] -->|"has one"| Pipeline["Pipeline file"]
   Pipeline -->|"lists"| Step["Steps"]
   Pipeline -->|"may use"| Library["Library templates"]
-  Project -->|"each change starts a"| Run["Run"]
+  Project -->|"each change starts a"| Run["Flight (a run)"]
   Run -->|"runs the"| Step
   Step -->|"handed to a"| Runner["Runner"]
-  Step -->|"kind: approval"| Approval["Approval"]
+  Step -->|"kind: approval"| Approval["Clearance (an approval)"]
   Step -->|"kind: deploy"| Environment["Environment"]
   Policy["Policy"] -->|"judges"| Run
   Policy -->|"gates deploys to"| Environment

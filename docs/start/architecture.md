@@ -14,8 +14,8 @@ flowchart TB
     Engine["Run engine and policy judge"]
     Source["Git mirrors and polling"]
   end
-  Servers --> DB[("PostgreSQL, or SQLite for one server")]
-  Servers --> Store[("Artifact store")]
+  Servers --> DB[("PostgreSQL; an embedded SQLite file today, being replaced")]
+  Servers --> Store[("Artifact store: a directory today, object storage going forward")]
   Source --> Git[("Git repositories")]
   subgraph RunnerSide["Runner side, any network"]
     Runner["Build runners"]
@@ -30,11 +30,13 @@ flowchart TB
 | Part | What it does |
 |---|---|
 | Server | One program, `launchway server`: the web UI, the HTTP API, the Flight engine, Git polling, schedules, the policy judge and, unless turned off, a built-in runner. |
-| Database | Holds everything durable: each Repository's state, runs as events, logs, test results, findings, approvals, sessions (as hashes), the audit log. PostgreSQL for several servers; an embedded SQLite file for one. |
-| Artifacts store | Files steps keep: a directory for one server, or S3-compatible object storage shared by several. |
+| Database | Holds everything durable: each Repository's state, runs as events, logs, test results, findings, approvals, sessions (as hashes), the audit log. PostgreSQL for several servers; an embedded SQLite file for one. PostgreSQL is becoming the only supported database. |
+| Artifacts store | Files steps keep: a directory for one server, or S3-compatible object storage shared by several. Artifacts and reports are moving to object storage. |
 | Runner | `launchway runner`: takes steps from a server and runs them in Podman or Docker containers, Kubernetes pods, or on its own machine. Looks up secrets itself. |
 | Deploy runner | A runner with a `deploy:` section, in or near a cluster: writes to the GitOps repository and talks to Argo CD and Argo Rollouts with its own identity. Never runs a script. |
 | BuildKit daemon | Builds container images for image steps, rootless, in a namespace or machine of its own. The runner is its client over mutual TLS. |
+
+> **Changing.** Today a server can also run as one self-contained program on one machine with an embedded database. PostgreSQL is becoming the only supported database, and installing the server by a Helm chart on a Kubernetes cluster the only install; see [Changed direction](../public/roadmap.html#h-direction) on the roadmap. Kubernetes is where the server is installed: a Runner never needs it, and runs on a laptop or any machine and connects out to the server.
 
 The code is described package by package in [How Launchway is built](../contributing/codebase.md).
 

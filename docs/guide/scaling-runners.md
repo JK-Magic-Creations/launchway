@@ -14,7 +14,7 @@ Both queue-driven options use the same idea: enough runners for every step that 
 is waiting, at the number of steps a runner takes at once (its concurrency).
 
 ```text
-wanted = ceil((running steps + waiting steps) / concurrency)      (never below the busy Stations,
+wanted = ceil((running steps + waiting steps) / concurrency)      (never below the busy Runners,
                                                                     kept between the minimum and the maximum)
 ```
 

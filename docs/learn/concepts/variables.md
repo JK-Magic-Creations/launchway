@@ -42,11 +42,11 @@ override it, and a level above can lock it so nothing below can change it.
 
 ```mermaid
 flowchart TB
-  A["Base<br/>registry = harbor"] --> B["Wing<br/>registry = harbor-retail (locked)"]
-  B --> C["Squadron<br/>replicas = 3"]
-  C --> D["Project<br/>replicas = 2"]
+  A["Organization<br/>registry = harbor"] --> B["Group<br/>registry = harbor-retail (locked)"]
+  B --> C["Project<br/>replicas = 3"]
+  C --> D["Repository<br/>replicas = 2"]
   D --> E["Pipeline file<br/>with:"]
-  E --> F["Run<br/>given at the start"]
+  E --> F["Flight<br/>given at the start"]
 ```
 
 The rule is one sentence:

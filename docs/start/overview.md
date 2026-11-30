@@ -16,22 +16,22 @@ delivered, how it was checked and who approved it.
 ## A change is a flight
 
 Every change takes the same journey. You plan it as a [pipeline](../glossary.md#pipeline) kept with
-your code. Launchway checks it before take-off with checks. The people who must agree
-give it Clearance (an approval). It is launched to an environment. Post-launch watch (the watch after
-a Launch) judges it against live traffic and metrics, and if things get worse it comes back with
-Roll back (rollback), which is always open.
+your code. Launchway runs it as a Flight (a pipeline run) and checks it before it goes on. The people who must agree
+give it Clearance (an approval). It is launched (deployed) to an Environment. The post-launch watch (the
+watch after a Launch) judges it against live traffic and metrics, and if things get worse it rolls
+back, which is always open.
 
 ```mermaid
 flowchart LR
-  P["Plan: a pipeline in Git"] --> S["Sortie: build, test, scan"]
-  S --> PF{"Preflight passes?"}
+  P["Plan: a pipeline in Git"] --> S["Flight: build, test, scan"]
+  S --> PF{"Checks pass?"}
   PF -->|no| X["Stopped, with the reason"]
-  PF -->|yes| C{"Clearance: Go?"}
+  PF -->|yes| C{"Clearance: approved?"}
   C -->|Reject| X
-  C -->|Go| L["Launch to an Airfield"]
-  L --> O{"Overwatch: healthy?"}
+  C -->|Approve| L["Launch to an Environment"]
+  L --> O{"Post-launch watch: healthy?"}
   O -->|yes| St["Stable, on the record"]
-  O -->|worse| R["Return to base"]
+  O -->|worse| R["Roll back"]
   R --> St
 ```
 
@@ -42,7 +42,7 @@ Test report, the metrics and the evidence for an auditor are all read from that 
 
 | Layer | What it holds | Today |
 |---|---|---|
-| 1. The foundation | One program and a database, plus Git. The levels Organization, Group, Project and Repository carry permissions, variables and rules downward, with locks. Secrets are resolved on the runner, never seen by the server. | Available |
+| 1. The foundation | One program and a database, plus Git. Today the database is PostgreSQL or an embedded file; PostgreSQL is becoming the only supported database, and a Helm chart on a Kubernetes cluster the only install (see [Changed direction](../public/roadmap.html#h-direction)). The levels Organization, Group, Project and Repository carry permissions, variables and rules downward, with locks. Secrets are resolved on the runner, never seen by the server. | Available |
 | 2. The record | One append-only event record behind every page, report and piece of evidence. | Available; every decision with its reasons is planned |
 | 3. Pipeline templates | Pipelines, typed inputs and outputs, reuse through libraries and templates, run forms and triggers. | Available; one expression language and forms that offer choices are planned |
 | 4. Repository operations | Runners take steps from runner pools (pools of runners); caches only make things faster; artifacts and the artifacts (registry) hold what was built. | Available |
@@ -115,7 +115,7 @@ pages, for example [inputs and forms](../roadmap/inputs-and-forms.md),
 [speed and continuous deployment](../roadmap/speed.md), [branching](../roadmap/branching.md) and
 [quality and reports](../roadmap/quality-and-reports.md).
 
-There is no hosted service yet: you run Launchway yourself. Turn on [sign-in](../guide/access.md)
+There is no hosted service yet: you run Launchway yourself. A hosted service made of cells is planned, with self-hosting remaining the same product. Turn on [sign-in](../guide/access.md)
 before anyone else can reach it.
 
 ## What next

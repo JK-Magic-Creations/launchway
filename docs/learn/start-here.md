@@ -13,8 +13,8 @@ matters, and puts it into the place where it runs. The whole journey is drawn as
 ```mermaid
 flowchart LR
   A["You commit a change"] --> B["Launchway checks, tests and packages it"]
-  B --> C["A person says go, if a rule asks"]
-  C --> D["It runs, verified healthy"]
+  B --> C["A person approves, if a rule asks"]
+  C --> D["It is launched, verified healthy"]
 ```
 
 ## Seven steps
@@ -24,19 +24,19 @@ flowchart LR
 2. **Add a Repository.** A Repository is one piece of software, kept in one Git repository. The
    [Connect a repository](app:/config/wizard/connect-repository) wizard asks a few plain questions
    and checks your answers before it creates anything.
-3. **Try a pipeline without saving.** A pipeline is the list of steps that Flight (run) for a change.
+3. **Try a pipeline without saving.** A pipeline is the list of steps that a Flight (a run) works through for a change.
    [Try a pipeline](app:/playground) checks the text as you type and draws the steps. Nothing
    runs and nothing is saved.
-4. **Watch a Flight.** Every change starts a **run**. Open [Activity](app:/activity), choose a Flight, and
+4. **Watch a Flight.** Every change starts a **Flight**. Open [Flights](app:/activity), choose one, and
    watch the line fill in from left to right. Choose a step to read its log.
 5. **Decide something.** When a rule needs a person, the Flight stops and waits. It appears under
-   [Waiting for a decision](app:/activity/approvals). Read what it will do, then approve or reject.
+   [Clearances](app:/activity/approvals) (a Clearance is an approval). Read what it will do, then approve or reject.
    See [approvals](concepts/approvals.md).
-6. **See where it runs.** [Deployments](app:/deployments) shows each environment and what version
-   is there.
-7. **Find your way around.** The top bar has ten areas, in the order a change travels. The
-   **Assistant** panel on the right says, in plain words, where you are and what you can do next.
-   This Learn area is always one click away on the top bar.
+6. **See where it runs.** [Launches](app:/deployments) (a Launch is a deployment) shows each Environment and
+   what version is there.
+7. **Find your way around.** The sidebar lists the areas, in the order a change travels. **Help** in the top bar
+   opens the assistant panel, which says, in plain words, where you are and what you can do next.
+   This Learn area is always one click away at the bottom of the sidebar.
 
 <!-- try -->
 ```yaml

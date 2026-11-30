@@ -24,7 +24,7 @@ flowchart LR
     Tag["tag v1"]
   end
   P["hello pipeline: uses platform/python-check at v1"]
-  Run["Run: template steps test/lint, test/test at the commit v1 pointed to"]
+  Run["Flight: template steps test/lint, test/test at the commit v1 pointed to"]
   Lib --> P --> Run
 ```
 

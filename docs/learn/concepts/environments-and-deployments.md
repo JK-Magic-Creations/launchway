@@ -5,9 +5,9 @@ the record of one change arriving in one environment.
 
 ```mermaid
 flowchart TB
-  R["Run"] --> D1["deploy to staging"]
-  D1 --> G["Approval"]
-  G --> D2["deploy to prod"]
+  R["Flight"] --> D1["Launch to staging"]
+  D1 --> G["Clearance"]
+  G --> D2["Launch to prod"]
   D2 --> H["Verify: healthy?"]
   H -->|"no"| B["Roll back"]
   H -->|"yes"| OK["Done"]

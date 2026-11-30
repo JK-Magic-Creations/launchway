@@ -7,13 +7,13 @@ change that reaches production.
 ```mermaid
 sequenceDiagram
   autonumber
-  participant R as Run
+  participant R as Flight
   participant L as Launchway
   participant P as A person
   R->>L: stops at the approval
   L->>P: lists it as waiting
   P->>L: approve or reject
-  L->>R: go: the run continues
+  L->>R: approved: the Flight continues
   Note over L: records who decided, and when
 ```
 

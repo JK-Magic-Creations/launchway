@@ -5,7 +5,7 @@ one built in, so a team that builds an image needs no second product to store it
 
 ```mermaid
 flowchart LR
-  A["A pipeline's image step<br/>(a credential made for the run)"] -->|push| R[("Launchway registry<br/>/v2/ on the server's address")]
+  A["A pipeline's image step<br/>(a credential made for the run)"] -->|push| R[("The built-in registry<br/>/v2/ on the server's address")]
   P["A person<br/>(an API token)"] -->|docker push, helm push| R
   R -->|pull| K["A cluster, a developer,<br/>another pipeline"]
   R --- S[("Artifact store<br/>+ database")]
@@ -31,7 +31,7 @@ sequenceDiagram
   participant G as Registry
   S->>R: the step, and a credential for this run only
   R->>G: push the image
-  G-->>R: accepted: it is this project's, and the run may push
+  G-->>R: accepted: it is this repository's, and the run may push
   R->>G: attach the scan result and SBOM
   Note over S,G: when the run ends, the credential no longer works
 ```

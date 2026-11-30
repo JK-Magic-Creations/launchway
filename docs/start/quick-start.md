@@ -3,6 +3,8 @@
 Run Launchway on your own machine with a set of demo Repositories, in a few minutes. For anyone who
 wants to see it working before reading further.
 
+> **Changing.** `make run` starts the single-program mode with an embedded database, which is for trying Launchway out and is being replaced. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster the only install of the server; see [Changed direction](../public/roadmap.html#h-direction) on the roadmap and [Install on Kubernetes](../howto/install-kubernetes.md). A Runner never needs Kubernetes.
+
 > **Verified** on 2026-11-19 against commit f717337: a fresh `git clone` of the repository, then
 > `make run` on Linux (Fedora, Go 1.27.4, Node 26, Podman 5), and the "Things to try" list in the
 > web UI. **Not verified:** macOS and Windows (WSL).
