@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Databases · <a href="../roadmap-list.html">as a list</a></p>
 
-Two jobs: keep Launchway working when a database machine fails, and deliver changes to your own databases safely. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 23 milestone items on this page: 0 available, 2 in progress, 21 planned. <!-- /roadmap-status --> **In short:** the application side already rides through an outage; the rest is planned in [Milestone 10](milestone-10.md).
+Two jobs: keep Launchway working when a database machine fails, and deliver changes to your own databases safely. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 23 milestone items on this page: 0 available, 2 in progress, 21 planned. <!-- /roadmap-status --> **In short:** the application side already rides through an outage; the rest is planned in [Milestone 10](milestone-10.md).
 
 ## One writer, always with an up-to-date copy
 

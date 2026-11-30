@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Installing Launchway · <a href="../roadmap-list.html">as a list</a></p>
 
-Installing should be simple, and the same for everyone: open the address, sign in and be guided. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 24 milestone items on this page: 9 available, 3 in progress, 12 planned. <!-- /roadmap-status --> **In short:** in progress, in [Milestone 1](milestone-1.md). A cluster is assumed; no secrets manager, identity provider or other tool is.
+Installing should be simple, and the same for everyone: open the address, sign in and be guided. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 25 milestone items on this page: 9 available, 3 in progress, 13 planned. <!-- /roadmap-status --> **In short:** in progress, in [Milestone 1](milestone-1.md). A cluster is assumed; no secrets manager, identity provider or other tool is.
 
 ## The chart is the install
 

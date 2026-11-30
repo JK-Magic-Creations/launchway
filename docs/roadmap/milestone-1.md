@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 1 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-now">Now</span> 71 available (48%) · 36 in progress (24%) · 42 planned (28%) · 149 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-now">Now</span> 71 available (46%) · 36 in progress (24%) · 46 planned (30%) · 153 capabilities</p>
 
 A team can keep its repositories in Launchway, review and merge there, and run every pipeline it has, with everything a hosted CI service offers and nothing extra to run beside Launchway.
 
@@ -48,7 +48,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Host your code](#g-host-your-code) | 23 | 12 | 4 | 7 |
+| [Host your code](#g-host-your-code) | 27 | 12 | 4 | 11 |
 | [Review and merge changes](#g-review-and-merge-changes) | 11 | 6 | 3 | 2 |
 | [Work items and decisions](#g-work-items-and-decisions) | 11 | 5 | 3 | 3 |
 | [People and access on the host](#g-people-and-access-on-the-host) | 9 | 2 | 1 | 6 |
@@ -290,6 +290,38 @@ A push to a hosted repository that brings a new secret is refused with the file,
 **Depends on:** Built-in Git hosting; Vulnerability, secret, dependency and license checks.
 
 [Area page](repository-standards.md)
+
+#### Large pushes {#large-pushes}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A push of a very large repository or of large files completes without a timeout and can be resumed. Pushes stream to storage in parts; a connection that drops continues from where it stopped, and the size of a push is limited only by a setting you can see.
+
+[Area page](git-hosting.md)
+
+#### Every size limit is a visible setting {#every-size-limit-is-a-visible-setting}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Each limit on a push, a file, a repository, an upload or an artifact is a setting you can read and change, with its default and what it protects. No limit is hidden in the code: a refused upload names the limit it met and where to change it, and every limit is also in the API, the command line and Terraform.
+
+[Area page](git-hosting.md)
+
+#### Repositories shown under their Project {#repositories-shown-under-their-project}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+The Repositories page can be read Project first, with each Project’s Repositories beneath it, and a flat list with search stays one click away. Groups, Projects and Repositories already nest; this is a way of looking at them, with the choice remembered per person.
+
+[Area page](git-hosting.md)
+
+#### A written Git hosting comparison, published when it passes {#a-written-git-hosting-comparison-published-when-it-passes}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A checklist compares Launchway’s Git hosting with what the major hosting platforms offer, line by line, and is published with each line’s result once it passes. Each line names the behavior, how it is tested and the result; a line that does not pass is listed as a gap, not left out.
+
+[Area page](git-hosting.md)
 
 ### Review and merge changes {#g-review-and-merge-changes}
 

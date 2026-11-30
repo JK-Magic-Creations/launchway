@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 17 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 0 available (0%) · 0 in progress (0%) · 13 planned (100%) · 13 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 0 available (0%) · 0 in progress (0%) · 18 planned (100%) · 18 capabilities</p>
 
 The wider direction of Launchway, listed so the foundation leaves room for it. None of these wider forms is started.
 
@@ -33,7 +33,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Designed for, later](#g-designed-for-later) | 13 | 0 | 0 | 13 |
+| [Designed for, later](#g-designed-for-later) | 18 | 0 | 0 | 18 |
 
 ### Designed for, later {#g-designed-for-later}
 
@@ -128,6 +128,41 @@ Time-boxed access to virtual machines and servers, and preview and development s
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 A small program on your side that reaches what the service cannot. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
+
+
+#### One inventory of every IT asset {#one-inventory-of-every-it-asset}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+One list of every computer, phone, tablet, network device and point-of-sale system a business depends on, with its owner, its state and what it is for. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
+
+
+#### A network layout check {#a-network-layout-check}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Watch the network and say whether it is laid out sensibly, for example whether payment and clinical systems are kept apart from guest devices. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
+
+
+#### Apple device management {#apple-device-management}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Enrol and manage iPhones, iPads and Macs with profiles, inventory and compliance. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
+
+
+#### IT for a small regulated business, with audit teaching on top {#it-for-a-small-regulated-business-with-audit-teaching-on-top}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+One place for the person who looks after all the IT of a small business that must pass audits, which also builds and delivers the business’s own software and teaches what each audit asks. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
+
+
+#### Every later capability as a module on the same foundation {#every-later-capability-as-a-module-on-the-same-foundation}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Each later capability is a module on the server, versioned and released on its own, documented and published the way the platform library is, with no private access to the server. Designed for, not built. A module becomes its own repository when it has its own release cadence.
 
 
 ## What done means

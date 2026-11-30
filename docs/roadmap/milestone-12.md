@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 12 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available (25%) · 11 in progress (22%) · 26 planned (53%) · 49 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available (19%) · 11 in progress (18%) · 39 planned (63%) · 62 capabilities</p>
 
 Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.
 
@@ -48,8 +48,9 @@ flowchart TD
 | [Launchway’s own vault](#g-launchway-s-own-vault) | 6 | 0 | 2 | 4 |
 | [The security program](#g-the-security-program) | 5 | 2 | 0 | 3 |
 | [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 2 | 4 |
-| [The same standards for every repository](#g-the-same-standards-for-every-repository) | 20 | 5 | 3 | 12 |
+| [The same standards for every repository](#g-the-same-standards-for-every-repository) | 24 | 5 | 3 | 16 |
 | [Hardening every Runner](#g-hardening-every-runner) | 1 | 0 | 1 | 0 |
+| [Setup that fits your organization](#g-setup-that-fits-your-organization) | 9 | 0 | 0 | 9 |
 
 ### Encryption at rest {#g-encryption-at-rest}
 
@@ -505,6 +506,38 @@ A typed policy that reports, or where a level requires it blocks, a Launch to pr
 
 [Area page](repository-standards.md)
 
+#### Findings counted once {#findings-counted-once}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+The same problem reported by two checks, or seen again on the next Flight, is one finding with every source listed, not several. Counts, trends and gates use the single finding.
+
+[Area page](repository-standards.md)
+
+#### Code-quality findings kept apart from vulnerabilities {#code-quality-findings-kept-apart-from-vulnerabilities}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Style and quality findings from linters are listed separately from vulnerabilities, so a vulnerability count means vulnerabilities. Each can be filtered, gated and reported on its own.
+
+[Area page](repository-standards.md)
+
+#### A scan that did not run is never shown as passed {#a-scan-that-did-not-run-is-never-shown-as-passed}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+If a scan was skipped, failed to start or could not read its target, the result says so; absence of findings is shown only when the scan ran. Gates treat a scan that did not run as not passed unless a person chooses otherwise, and the choice is recorded.
+
+[Area page](repository-standards.md)
+
+#### Totals that say which Flight they describe {#totals-that-say-which-flight-they-describe}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Every count of findings or components names the Flight, commit and time it describes, so a total is never read as the state of something newer. Totals on a Repository show the latest Flight on the default branch and say so.
+
+[Area page](repository-standards.md)
+
 ### Hardening every Runner {#g-hardening-every-runner}
 
 Every executor enforces the same sandbox, every runner proves who it is, and builds reach only what they need, with every refusal shown.
@@ -516,6 +549,86 @@ Every executor enforces the same sandbox, every runner proves who it is, and bui
 No shared token: every runner pool requires each runner's own key by default. Runners on the shared token are listed with the one step to enroll them; the token is retired after a stated notice. Built in part. Not built: making it the default and retiring the shared token by notice; per-Runner keys work and are opt-in.
 
 [Read the documentation](../guide/runner-identity.md) · [Area page](pipelines.md)
+
+### Setup that fits your organization {#g-setup-that-fits-your-organization}
+
+Setup asks what the Organization is and does, applies a matching security profile, and explains the audits that apply.
+
+#### Setup asks about your Organization {#setup-asks-about-your-organization}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Setup asks how big the Organization is, what it does and which audits apply, if any, in plain questions with explanations. Every question can be skipped and answered later.
+
+[Area page](installing.md)
+
+#### A security profile applied from the answers {#a-security-profile-applied-from-the-answers}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+The answers choose a profile that sets approvals, branch protection, required checks and scans, evidence and retention and sign-in strength, with each choice shown and explained. Profiles exist for a solo developer, a small business, a mid-sized business and an enterprise.
+
+[Area page](security-trust.md)
+
+#### Every setting overridable, with the override visible {#every-setting-overridable-with-the-override-visible}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Any setting a profile chose can be changed, and the page shows what the profile set, what you changed and when. Overrides are recorded, can be reverted in one step, and are never hidden.
+
+[Area page](security-trust.md)
+
+#### A security wizard in Settings {#a-security-wizard-in-settings}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A wizard in Settings walks through the security profile at any time and previews what would change before anything does. Nothing is applied until you confirm.
+
+[Area page](security-trust.md)
+
+#### Each audit regime explained in plain words {#each-audit-regime-explained-in-plain-words}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+For each audit regime, Launchway explains what it asks for, what running a secure platform takes for an Organization of your size and where you stand. The explanations are part of the product, beside the settings they affect.
+
+[Area page](security-trust.md)
+
+#### Suggestions you may take or leave {#suggestions-you-may-take-or-leave}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Beyond the profile, Launchway offers suggestions for a safer setup, each with its reason and its effect. A suggestion never applies itself; each can be taken, postponed or dismissed, and the choice is remembered.
+
+[Area page](security-trust.md)
+
+#### A compliance pack for each regime {#a-compliance-pack-for-each-regime}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+For each supported audit regime, a pack collects evidence as a side effect of normal work and produces a report an auditor can read. A profile and its pack support an audit; they do not certify one, and every page says so.
+
+**Depends on:** A compliance pack for PCI DSS and HIPAA.
+
+[Area page](security-trust.md)
+
+#### Secure defaults for each language {#secure-defaults-for-each-language}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A new Repository gets pipeline steps, scanners and rules suited to its language and kind of project, which the team can change. Defaults come from the language profile and are explained.
+
+**Depends on:** Language profiles.
+
+[Area page](repository-standards.md)
+
+#### Branch strategies as first-class choices {#branch-strategies-as-first-class-choices}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Choose trunk-based development, short-lived branches with pull requests, release branches, a long-lived develop-and-release flow or environment branches, and get matching protection and pipeline defaults. The choice is a setting that can be changed later, and the Repository shows the strategy it follows.
+
+[Area page](branching.md)
 
 ## What done means
 

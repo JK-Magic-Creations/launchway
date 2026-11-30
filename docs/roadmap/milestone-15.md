@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 15 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-now">Now</span> 0 available (0%) · 1 in progress (7%) · 14 planned (93%) · 15 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-now">Now</span> 0 available (0%) · 1 in progress (6%) · 16 planned (94%) · 17 capabilities</p>
 
 Every Organization is kept apart from every other, work waits in a fair queue, large files live in object storage, and every record is per Organization, so Launchway can grow without being rebuilt.
 
@@ -42,7 +42,7 @@ flowchart TD
 |---|---|---|---|---|
 | [Organizations kept apart](#g-organizations-kept-apart) | 5 | 0 | 1 | 4 |
 | [A real queue, and history that stays fast](#g-a-real-queue-and-history-that-stays-fast) | 3 | 0 | 0 | 3 |
-| [Stored files, records and measures](#g-stored-files-records-and-measures) | 4 | 0 | 0 | 4 |
+| [Stored files, records and measures](#g-stored-files-records-and-measures) | 6 | 0 | 0 | 6 |
 | [Identity, keys and change](#g-identity-keys-and-change) | 3 | 0 | 0 | 3 |
 
 ### Organizations kept apart {#g-organizations-kept-apart}
@@ -152,6 +152,22 @@ Deployment frequency, lead time, change failure rate and time to restore are kep
 Every Organization’s use of Flights, storage and Runner time is recorded exactly, for limits, plans and a clear bill. Part of the planned order; its details are written when it is next in line.
 
 [Area page](hosted-service.md)
+
+#### Git data and every other file in object storage {#git-data-and-every-other-file-in-object-storage}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Repository data, large files, logs, Artifacts and registry content are kept as files in the object store, encrypted per Organization, and never as rows in the database. Today some of this is still kept in the database; it moves as each kind lands. A migration copies what exists and checks it before the old copy is removed.
+
+[Area page](hosted-service.md)
+
+#### Resumable uploads of large Artifacts, straight to storage {#resumable-uploads-of-large-artifacts-straight-to-storage}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Upload a very large Artifact, image layer or package from a Runner or a client, resume it after a break, and have the bytes go directly to the object store. The server hands out a short-lived, scoped upload and records the result; it never has to carry the bytes itself.
+
+[Area page](registry.md)
 
 ### Identity, keys and change {#g-identity-keys-and-change}
 

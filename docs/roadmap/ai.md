@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › AI · <a href="../roadmap-list.html">as a list</a></p>
 
-AI wherever it saves effort, always optional, and never able to hide a failure. <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 32 milestone items on this page: 1 available, 6 in progress, 25 planned. <!-- /roadmap-status --> **In short:** models in steps and agents as users are available today ([AI models](../guide/ai.md), [agents](../guide/agents.md)); the gateway and the rest are planned in [Milestone 6](milestone-6.md).
+AI wherever it saves effort, always optional, and never able to hide a failure. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 33 milestone items on this page: 1 available, 6 in progress, 26 planned. <!-- /roadmap-status --> **In short:** models in steps and agents as users are available today ([AI models](../guide/ai.md), [agents](../guide/agents.md)); the gateway and the rest are planned in [Milestone 6](milestone-6.md).
 
 ## The path of every AI call
 

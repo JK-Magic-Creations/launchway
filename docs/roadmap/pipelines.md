@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Pipelines · <a href="../roadmap-list.html">as a list</a></p>
 
-Pipelines live in Git next to the code they build. Launchway reads the pipeline at the commit a Flight (run) is for. Flow control, caches, platform matrices and many triggers are **available today** (see the [pipeline reference](../reference/pipeline.md)); custom steps are in progress, and generated pipelines, expressions and visual design are planned in [Milestone 1](milestone-1.md#g-pipelines-that-match-what-teams-expect-from-hosted-ci) and [Milestone 2](milestone-2.md). <!-- roadmap-status --> **Status.** As of 29 November 2026. Of the 92 milestone items on this page: 18 available, 19 in progress, 55 planned. <!-- /roadmap-status --> <!-- roadmap-status --><!-- /roadmap-status -->
+Pipelines live in Git next to the code they build. Launchway reads the pipeline at the commit a Flight (run) is for. Flow control, caches, platform matrices and many triggers are **available today** (see the [pipeline reference](../reference/pipeline.md)); custom steps are in progress, and generated pipelines, expressions and visual design are planned in [Milestone 1](milestone-1.md#g-pipelines-that-match-what-teams-expect-from-hosted-ci) and [Milestone 2](milestone-2.md). <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 109 milestone items on this page: 18 available, 19 in progress, 72 planned. <!-- /roadmap-status --> <!-- roadmap-status --><!-- /roadmap-status -->
 
 ## How a Flight is planned and ordered {#how-a-run-is-planned-and-ordered}
 

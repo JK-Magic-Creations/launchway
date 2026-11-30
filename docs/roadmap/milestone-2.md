@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 2 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 16 available (10%) · 27 in progress (18%) · 112 planned (72%) · 155 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 16 available (9%) · 27 in progress (15%) · 135 planned (76%) · 178 capabilities</p>
 
 Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.
 
@@ -46,20 +46,21 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Write pipelines your way](#g-write-pipelines-your-way) | 31 | 6 | 9 | 16 |
-| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 13 | 0 | 3 | 10 |
+| [Write pipelines your way](#g-write-pipelines-your-way) | 32 | 6 | 9 | 17 |
+| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 20 | 0 | 3 | 17 |
 | [Reports people want to read](#g-reports-people-want-to-read) | 11 | 1 | 4 | 6 |
 | [Design visually](#g-design-visually) | 4 | 0 | 0 | 4 |
 | [Move off a self-hosted automation server](#g-move-off-a-self-hosted-automation-server) | 3 | 0 | 0 | 3 |
 | [Share and reuse across projects](#g-share-and-reuse-across-projects) | 16 | 2 | 2 | 12 |
 | [Every popular build tool, with a cache that is never stale](#g-every-popular-build-tool-with-a-cache-that-is-never-stale) | 14 | 6 | 1 | 7 |
-| [The developer comes first](#g-the-developer-comes-first) | 20 | 1 | 2 | 17 |
+| [The developer comes first](#g-the-developer-comes-first) | 23 | 1 | 2 | 20 |
 | [One record for everything](#g-one-record-for-everything) | 4 | 0 | 0 | 4 |
 | [Bring work in from any system](#g-bring-work-in-from-any-system) | 13 | 0 | 3 | 10 |
 | [Run forms, complete](#g-run-forms-complete) | 2 | 0 | 0 | 2 |
 | [The fastest safe path](#g-the-fastest-safe-path) | 7 | 0 | 2 | 5 |
 | [A cleaner pipeline syntax](#g-a-cleaner-pipeline-syntax) | 8 | 0 | 0 | 8 |
 | [What starts a Flight](#g-what-starts-a-flight) | 9 | 0 | 1 | 8 |
+| [The platform library](#g-the-platform-library) | 12 | 0 | 0 | 12 |
 
 ### Write pipelines your way {#g-write-pipelines-your-way}
 
@@ -355,6 +356,14 @@ Event source filters, input mappings, deduplication keys and result trigger filt
 
 [Read the documentation](../reference/expressions.md) · [Area page](triggers.md)
 
+#### A written pipeline comparison, published when it passes {#a-written-pipeline-comparison-published-when-it-passes}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A checklist compares Launchway’s pipelines with what the major build and delivery platforms offer, line by line, and is published with each line’s result once it passes. Each line names the capability, how it is tested and the result; a line that does not pass is listed as a gap.
+
+[Area page](pipelines.md)
+
 ### Builds use every machine sensibly {#g-builds-use-every-machine-sensibly}
 
 A team’s machines share the work by what is free, and nobody’s own machine is taken over.
@@ -480,6 +489,64 @@ A runner pool can be at the size its Repositories need a few minutes before thei
 **Depends on:** Builds placed by free processor and memory.
 
 [Area page](speed.md)
+
+#### Step resources without numbers {#step-resources-without-numbers}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A pipeline file never has to say how much processor or memory a step needs: the platform chooses sensible defaults for each kind of step. An explicit number stays possible for the rare step that needs one, and is never required.
+
+[Area page](pipelines.md)
+
+#### Named step sizes {#named-step-sizes}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Choose a step size by name, such as small, medium or large, instead of writing numbers, and see in the pipeline what each name means on your Runners. Each name maps to a documented amount that an administrator can adjust for a pool of Runners.
+
+[Area page](pipelines.md)
+
+#### Reserve only what runs at the same moment {#reserve-only-what-runs-at-the-same-moment}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A Flight asks the cluster only for what its steps use at the same time, not the sum of every step, so a Flight never waits because of room it will not use. Steps that run one after another reuse the same room.
+
+[Area page](pipelines.md)
+
+#### Sizing learned from recorded use, with advice {#sizing-learned-from-recorded-use-with-advice}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Launchway records what each step actually used and, after enough runs, suggests a better size, which you may take or leave. Suggestions show the evidence and the effect, and never change a pipeline on their own.
+
+[Area page](pipelines.md)
+
+#### Defaults that fit a small cluster {#defaults-that-fit-a-small-cluster}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A new installation on one small machine runs its first Flights without raising any limit or editing any setting. The defaults are checked against the smallest supported cluster.
+
+[Area page](pipelines.md)
+
+#### Join a Runner with one command {#join-a-runner-with-one-command}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+On Linux, macOS or Windows, one command joins a machine to Launchway as a Runner, from a laptop to a server, and the machine appears as ready. The command shows what it will do before it does it, and removing the Runner is one command too.
+
+**Depends on:** Windows and macOS runners.
+
+[Area page](build-tools-caches.md)
+
+#### A Runner never needs Kubernetes {#a-runner-never-needs-kubernetes}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A Runner runs as an ordinary program on any machine and connects out to the server; Kubernetes is only where the server is installed. Steps run in containers where the machine has a container engine, and directly on the machine where it has none.
+
+[Area page](build-tools-caches.md)
 
 ### Reports people want to read {#g-reports-people-want-to-read}
 
@@ -706,7 +773,7 @@ Starter templates for common languages that set up best practice, naming standar
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Environments and services as short lists with sensible defaults, not another set of ideas to learn before anything works. You will be able to start with one environment and grow, with locks and defaults coming from the level above.
+Environments and services as short lists with sensible defaults, not another set of ideas to learn before anything works. You will be able to start with one environment and grow, with locks and defaults coming from the level above. An Environment is one simple object, created the first time something is launched to it, with nothing to set up first; who may launch there, which secrets exist there, where it is and what runs there now all live on that one object, and there are no separate service, infrastructure or override objects to learn.
 
 [Area page](pipelines.md)
 
@@ -1107,6 +1174,30 @@ From install to a first Launch to a first environment in under an hour, every st
 **Depends on:** A first green build in ten minutes; Delivery by choice.
 
 [Area page](installing.md)
+
+#### A Flight page that says why nothing is printing {#a-flight-page-that-says-why-nothing-is-printing}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+When a step is running but its log is quiet, the page says what it is doing or waiting for: pulling an image, waiting for room, running a long command or waiting for an answer. The explanation names the cause and how long it has lasted.
+
+[Area page](developer-experience.md)
+
+#### Step durations that tell the truth {#step-durations-that-tell-the-truth}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+The time shown for a step is the time it ran, and time spent waiting for room, for an image or for an approval is shown separately. The same split is used in reports and in the totals.
+
+[Area page](developer-experience.md)
+
+#### Test results are always recorded {#test-results-are-always-recorded}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Test results are kept for every Flight that ran tests, including a Flight that failed or was cancelled, so a failure can be read afterwards. A step that produced no results says so instead of showing an empty list.
+
+[Area page](developer-experience.md)
 
 ### One record for everything {#g-one-record-for-everything}
 
@@ -1543,6 +1634,110 @@ Pick a past event or a sample and see what each trigger of a pipeline, as it is 
 A scheduled Flight is created at its scheduled time and Launchway tries to start it then. When fair sharing or capacity delays it, the Flight says exactly why it did not start on time and for how long, and it is never dropped. The number of schedules an Organization may have can be limited, but a limit is never a reason to change when a schedule fires.
 
 [Area page](triggers.md)
+
+### The platform library {#g-the-platform-library}
+
+Steps, shared libraries and templates belong together, versioned and published as one, with the product’s own features shipped the same way.
+
+#### Steps, libraries and templates kept together {#steps-libraries-and-templates-kept-together}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A library holds steps and templates together, and they are published, versioned and used together. The product’s own steps and templates are made the same way as yours, with no private access to the server.
+
+[Area page](pipelines.md)
+
+#### A published, tested, immutable version {#a-published-tested-immutable-version}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Tagging a library in Git publishes a version that Launchway has checked and tested and that can never change. Git stays the source; a pipeline uses the published version.
+
+[Area page](pipelines.md)
+
+#### No clone at run time {#no-clone-at-run-time}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A pipeline uses a published library without cloning it: the server resolves the version when it plans the Flight and a Runner fetches exactly that content. The same content is fetched whatever the Runner or the day.
+
+[Area page](pipelines.md)
+
+#### Templates as interfaces {#templates-as-interfaces}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A template declares typed inputs and outputs and what it needs, and a pipeline can use it knowing nothing else about how it works. Rules can refer to the interface, such as production Launches using version 2 or later of a delivery template.
+
+[Area page](pipelines.md)
+
+#### Pinning by major version {#pinning-by-major-version}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Pin a library by major version to receive compatible updates, or by exact version to receive none. A change that breaks an interface is a new major version.
+
+[Area page](pipelines.md)
+
+#### An upgrade preview before anything runs {#an-upgrade-preview-before-anything-runs}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+See what a new version of a library does to every pipeline that uses it, planned without running anything, before you adopt it. The preview lists each pipeline, what changes and what would stop working.
+
+**Depends on:** Update notices for shared libraries.
+
+[Area page](pipelines.md)
+
+#### Every Flight records the exact versions it used {#every-flight-records-the-exact-versions-it-used}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+The page of a Flight lists each library and version it used, by content, so a result can be explained later. The list is part of the Flight’s record and is kept as long as it is.
+
+[Area page](pipelines.md)
+
+#### Copy a built-in template into your Organization {#copy-a-built-in-template-into-your-organization}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Copy a built-in template into your Organization to change it, and keep seeing what changes upstream, with a way to take those changes in. The copy records where it came from.
+
+[Area page](pipelines.md)
+
+#### Two release tracks, with release notes in the product {#two-release-tracks-with-release-notes-in-the-product}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+The server and the Runners are released on one track and the platform library on another, each with release notes you read inside the product. A library can improve without a server upgrade.
+
+[Area page](pipelines.md)
+
+#### Library channels for hosted, self-hosted and air-gapped use {#library-channels-for-hosted-self-hosted-and-air-gapped-use}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+A hosted service follows a channel of library versions; a self-hosted server comes with a snapshot and may follow the same channel with signed versions; an air-gapped server imports one signed file. Each way is a first-class way to run.
+
+[Area page](pipelines.md)
+
+#### A public catalog of community libraries {#a-public-catalog-of-community-libraries}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span> <span class="rm-chip st-planned">Later</span></p>
+
+Find, read and adopt libraries shared by other people from a public catalog, each with its tests, its permissions and its owner. Adopting one is a reviewable change, like any other.
+
+**Depends on:** A browsable catalog of templates and steps.
+
+[Area page](pipelines.md)
+
+#### Delivery steps from the library {#delivery-steps-from-the-library}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+Helm, Kustomize, plain manifests and GitOps delivery are steps and templates from the platform library that anyone can read, copy and change, not special cases in the engine. This is how new delivery methods arrive.
+
+[Area page](delivery.md)
 
 ## What done means
 
