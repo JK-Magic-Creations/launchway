@@ -300,9 +300,9 @@ will become the only way. It is not the default of any package yet; the packages
     skipped the table, and `AnalyzeItems` (`internal/store/work_items.go`, after a bulk import) reports no error. A bulk-loaded table
     then has no planner statistics until autovacuum reaches it, and a filtered list or a graph query takes tens of seconds
     instead of a tenth. The template grants `lw_app` the `MAINTAIN` right (PostgreSQL 17), and only on the tables the product
-    analyses and the two the graph's performance test analyses (`maintainTables` in `internal/testdb/template.go`), not the
+    analyzes and the two the graph's performance test analyzes (`maintainTables` in `internal/testdb/template.go`), not the
     `pg_maintain` role; the tests that run `ANALYZE` check that it happened. **Production's role design must grant `MAINTAIN` on
-    exactly the tables the product analyses.** Remaining: the product should surface a skipped analyse (read `last_analyze`
+    exactly the tables the product analyzes.** Remaining: the product should surface a skipped analyze (read `last_analyze`
     afterwards, or log the warning) instead of staying silent.
 
 Run what has moved with `make test-template` (`TEMPLATE_PACKAGES`, which is every package with database tests except the ones on the [SQLite quarantine list](sqlite-quarantine.md); `TEMPLATE_ARGS=-run Name`); any other package the same way:
