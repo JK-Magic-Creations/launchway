@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -134,7 +135,7 @@ func TestEditedMigrationIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("the server started with an edited migration in its history")
 	}
-	for _, want := range []string{"migration 57", "abababababab", "changed after it ran", "never be edited", "add a new migration"} {
+	for _, want := range []string{"migration 57", "abababababab", "changed after the database recorded it", "never be edited", "add a new migration"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q:\n%v", want, err)
 		}
@@ -195,8 +196,8 @@ func TestAnOlderBuildAgainstANewerLedgerFollowsTheCompatibilityRules(t *testing.
 	if !strings.Contains(log.String(), "running against a database written by a newer version") {
 		t.Fatalf("it did not say the database is newer:\n%s", log.String())
 	}
-	if info.Catalog == nil || info.Catalog.State != "skipped" {
-		t.Fatalf("the catalog of a database newer than the build is not compared: %+v", info.Catalog)
+	if older.CatalogDetails() == nil || older.CatalogDetails().State != "skipped" {
+		t.Fatalf("the catalog of a database newer than the build is not compared: %+v", older.CatalogDetails())
 	}
 	after := ledgerOf(t, older)
 	for n, r := range before {
@@ -246,7 +247,7 @@ func TestStandInRecordedAsEmptyIsRefusedUntilRepaired(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Close()
-	if _, err := openAs(t, other, clk2, 0, &syncBuffer{}); err == nil || !strings.Contains(err.Error(), "migration 60 was applied with checksum") {
+	if _, err := openAs(t, other, clk2, 0, &syncBuffer{}); err == nil || !strings.Contains(err.Error(), "migration 60 was recorded by backfill") {
 		t.Fatalf("an empty record of a migration that was not repaired: %v", err)
 	}
 }
@@ -358,5 +359,84 @@ func TestMigrateAsTheOwnerAndRunAsTheApplicationRole(t *testing.T) {
 	}
 	if _, err := openAs(t, asApp(testdb.Empty(t)), newClock(), 0, &syncBuffer{}); err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("an empty database opened as the application role: %v", err)
+	}
+}
+
+// An operator may accept a migration whose texts are known to be equivalent: the ledger takes this build's checksum, says who
+// and why, nothing in the schema changes, and a server that refused to start then starts. The refusal names the command and
+// prints both checksums in full.
+func TestAnOperatorCanAcceptAnEditedMigrationAndTheServerThenStarts(t *testing.T) {
+	addr, clk := testdb.Empty(t), newClock()
+	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	wasSum := ledgerOf(t, e)[57].SHA256
+	other := strings.Repeat("ab", 32)
+	if _, err := e.db.Exec(`UPDATE schema_migrations SET sql_sha256 = ?, origin = 'applied' WHERE number = 57`, other); err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	_, err := openAs(t, addr, clk, 0, &syncBuffer{})
+	if err == nil {
+		t.Fatal("started with an edited migration")
+	}
+	for _, want := range []string{other, wasSum, "launchway doctor migrations --accept N --reason"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not contain %q:\n%v", want, err)
+		}
+	}
+
+	db, err := OpenInspected(addr, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AcceptMigration(57, "ada", " "); err == nil {
+		t.Error("accepted without a reason")
+	}
+	if _, err := db.AcceptMigration(56, "ada", "the same"); !errors.Is(err, ErrAlreadyMatches) {
+		t.Errorf("accepting a migration whose checksum matches: %v", err)
+	}
+	if _, err := db.AcceptMigration(len(migrations)+1, "ada", "x"); err == nil {
+		t.Error("accepted a migration this build does not know")
+	}
+	was, err := db.AcceptMigration(57, "ada", "only a comment changed")
+	if err != nil || was.SHA256 != other {
+		t.Fatalf("accept: %+v %v", was, err)
+	}
+	if _, err := db.AcceptMigration(57, "ada", "again"); !errors.Is(err, ErrAlreadyMatches) {
+		t.Errorf("accepting twice: %v", err)
+	}
+	rep, err := db.Ledger(context.Background())
+	db.Close()
+	if err != nil || !rep.Healthy() {
+		t.Fatalf("after accepting: %+v %v", rep.Problems, err)
+	}
+	row := rep.Migrations[56]
+	if row.Number != 57 || row.Origin != "accepted" || row.AcceptedBy != "ada" || row.AcceptedFrom != other || row.AcceptedReason != "only a comment changed" ||
+		row.AcceptedAt == 0 || row.SHA256 != wasSum {
+		t.Fatalf("the accepted row: %+v", row)
+	}
+	cur := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	if n := len(ledgerOf(t, cur)); n != len(migrations) {
+		t.Fatalf("%d rows after accepting", n)
+	}
+}
+
+// A row written by backfill is verified, and the message says what the ledger knows: that the row was recorded by backfill from
+// this build's text, not that the migration was applied with that checksum.
+func TestAMismatchOnABackfilledRowIsNotCalledApplied(t *testing.T) {
+	addr, clk := testdb.Empty(t), newClock()
+	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	if _, err := e.db.Exec(`UPDATE schema_migrations SET sql_sha256 = ? WHERE number = 20`, strings.Repeat("cd", 32)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`UPDATE schema_migrations SET sql_sha256 = ? WHERE number = ?`, strings.Repeat("ef", 32), schemaLedger); err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	_, err := openAs(t, addr, clk, 0, &syncBuffer{})
+	if err == nil || !strings.Contains(err.Error(), "migration 20 was recorded by backfill") || !strings.Contains(err.Error(), "migration 94 was applied by build") {
+		t.Fatalf("the refusal: %v", err)
+	}
+	if strings.Contains(err.Error(), "migration 20 was applied") {
+		t.Errorf("a backfilled row is called applied:\n%v", err)
 	}
 }

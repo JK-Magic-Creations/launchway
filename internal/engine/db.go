@@ -1428,11 +1428,11 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		}
 		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(`+strconv.Itoa(store.LockMigrate)+`)`)
 	}
-	recorded, err := waitForTurn(d, func() (int, error) { return prepareMeta(d, known, log) })
+	_, err := waitForTurn(d, func() (int, error) { return prepareMeta(d, known, log) })
 	if err != nil {
 		return SchemaInfo{}, err
 	}
-	if err := verifyLedger(d, recorded, known); err != nil {
+	if err := verifyLedger(d, known); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {

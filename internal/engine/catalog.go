@@ -44,11 +44,23 @@ func expectedCatalog(pg bool) []string {
 	}
 	var out []string
 	for _, l := range strings.Split(text, "\n") {
-		if strings.TrimSpace(l) != "" {
+		if strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "#") {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// expectedServer is the kind of server the expected listing was written on: the first line of the file, "# postgresql 17" or
+// "# sqlite". The listing of one PostgreSQL major version is not claimed to equal another's (the catalog's text of a default or
+// a constraint differs between them), so a server of another major version is not compared until its listing is checked in.
+func expectedServer(pg bool) string {
+	text := expectedCatalogSQLite
+	if pg {
+		text = expectedCatalogPostgres
+	}
+	first, _, _ := strings.Cut(text, "\n")
+	return strings.TrimSpace(strings.TrimPrefix(first, "#"))
 }
 
 // CatalogStatus says how the live catalog compares with what this build expects.
@@ -56,17 +68,18 @@ type CatalogStatus struct {
 	// State is "ok", "drift" (objects missing or extra), or "skipped" (the database is not at this build's newest schema, so
 	// there is nothing to compare: it is about to be migrated, or it was written by a newer build).
 	State   string   `json:"state"`
+	Server  string   `json:"server,omitempty"` // the kind of server it was listed on
 	SHA256  string   `json:"sha256,omitempty"`
 	Missing []string `json:"missing,omitempty"` // expected and absent
 	Extra   []string `json:"extra,omitempty"`   // present and not expected
 	Reason  string   `json:"reason,omitempty"`
-	// MissingTotal and ExtraTotal count all of them when the lists were cut short (the health answers carry at most
-	// catalogListed lines of each; `launchway doctor migrations` has them all).
+	// MissingTotal and ExtraTotal count all of them when the lists were cut short (the log carries at most catalogListed
+	// lines of each; `launchway doctor migrations` has them all).
 	MissingTotal int `json:"missing_total,omitempty"`
 	ExtraTotal   int `json:"extra_total,omitempty"`
 }
 
-// catalogListed is how many lines of each list the health answers carry.
+// catalogListed is how many lines of each list the log carries.
 const catalogListed = 20
 
 // compareCatalog compares a live listing with the expected one.
@@ -100,19 +113,29 @@ func catalogStatus(d *dbx, info SchemaInfo) (CatalogStatus, error) {
 	// An installation with several Organizations on has had its keys rebuilt (the wall contractions), one way: the keys and the
 	// base_id columns are then not the ones a fresh database has, and the expected listing does not describe it.
 	q := dbxConn{d}
+	kind, err := store.ServerKind(q, d.pg)
+	if err != nil {
+		return CatalogStatus{}, err
+	}
+	st := CatalogStatus{Server: kind}
+	if want := expectedServer(d.pg); kind != want {
+		st.State, st.Reason = "skipped", "the catalog listing is for "+want+", and this server is "+kind
+		return st, nil
+	}
 	contracted, err := store.KeysContracted(q)
 	if err != nil {
 		return CatalogStatus{}, err
 	}
 	if contracted > 0 {
-		return CatalogStatus{State: "skipped", Reason: "the keys of this installation were rebuilt for several Organizations; " +
-			"the expected listing is that of a database that was not"}, nil
+		st.State, st.Reason = "skipped", "the keys of this installation were rebuilt for several Organizations; "+
+			"the expected listing is that of a database that was not"
+		return st, nil
 	}
 	live, err := store.CatalogListing(q, d.pg)
 	if err != nil {
 		return CatalogStatus{}, err
 	}
-	st := CatalogStatus{State: "ok", SHA256: catalogSHA256(live)}
+	st.State, st.SHA256 = "ok", catalogSHA256(live)
 	st.Missing, st.Extra = compareCatalog(live, expectedCatalog(d.pg))
 	if len(st.Missing) > 0 || len(st.Extra) > 0 {
 		st.State = "drift"
@@ -128,7 +151,7 @@ func checkCatalog(d *dbx, info SchemaInfo) (CatalogStatus, error) {
 		return st, err
 	}
 	if ok, err := store.TableExists(dbxConn{d}, d.pg, "schema_state"); err == nil && ok {
-		if err := store.SetCatalogFingerprint(dbxConn{d}, st.SHA256, time.Now().UnixMilli()); err != nil {
+		if err := store.SetCatalogFingerprint(dbxConn{d}, st.SHA256, time.Now().UnixMilli(), st.Server); err != nil {
 			return st, err
 		}
 	}
@@ -145,7 +168,7 @@ func reportCatalog(d *dbx, info SchemaInfo, log *slog.Logger) *CatalogStatus {
 	}
 	if err != nil {
 		log.Warn("could not compare the database catalog with what this build expects", "err", err)
-		return &CatalogStatus{State: "skipped", Reason: err.Error()}
+		return &CatalogStatus{State: "unknown", Reason: err.Error()}
 	}
 	if st.State == "drift" {
 		log.Error("the database does not hold what this build's migrations create: the catalog differs from the expected one. "+

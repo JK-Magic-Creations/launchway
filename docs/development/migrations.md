@@ -49,7 +49,9 @@ the build that applied it, when, how long it took, its origin (`applied`, or `ba
 the ledger existed, which migration 94 writes itself from the build's text), and when the start-up repair rebuilt it, if it
 did. The rows of 1 to 93 are written by migration 94 in all cases, for a new database too, because the tables do not exist
 before it. From 94 on, `migrateOne` writes a migration's row in the migration's own transaction, with the version in
-`meta` (which an older build still reads; `schema_state` mirrors it and `contractOnce` mirrors the minimum it raises).
+`meta` (which an older build still reads; `schema_state` mirrors it). **`meta` is the source for the version and the minimum**: a
+contraction run by a build older than this one raises the minimum in `meta` and not in `schema_state`, and nothing compares the
+two. A later release moves the readers and drops the copy in `meta`.
 
 The **checksum** is the SHA-256 of the migration's statements as the database in use runs them: its SQL after `render` has
 filled in the dialect placeholders. It holds no time, no build and no map order, so the same text gives the same checksum
@@ -64,6 +66,20 @@ migration after it has shipped: add a new one.** Two things enforce it, and they
 `TestMigrationListEqualsWhatTheOldRegistrationProduced` and the migration lint fail the build before it ships, and the
 ledger refuses a database that ran the old text. A build older than the database ignores rows for migrations it does not
 know and follows the compatibility rules (`SchemaInfo`) unchanged.
+
+A **backfilled** row is verified like any other, but it asserts this build's text of a migration this build did not run, so a
+mismatch on one says "was recorded by backfill", not "was applied". The rendered checksums of every shipped migration, for both
+databases, are pinned in `testdata/migration_checksums.txt` by `TestRenderedChecksumsArePinned`, and the raw text of 1 to 94 in
+`testdata/migrations.golden`: a change to `store.Render` or a placeholder that alters what an existing migration renders to fails
+there, in the repository, and not at an operator's start. Add the new line of each file (`-update-checksums`) only for a new
+migration.
+
+If a refusal is wrong (the stored and the running text of a migration are known to be equivalent: a comment, or a change that
+renders to the same statements), an operator can stop the servers and run `launchway doctor migrations --accept N --reason "..."`.
+It writes this build's checksum into the row, sets its origin to `accepted` with who, when, the checksum it had and the reason,
+and prints a prominent log line (the audit log belongs to an Organization and is not reachable offline). It never touches the schema,
+and it refuses for a migration whose checksum already matches. It is wrong when the migration really changed: the database holds
+what the old text made, and only a new migration can change that.
 
 A stand-in (a migration an earlier build recorded as empty) is the one history that is allowed to change: the start-up
 repair rebuilds what it left out, and then (`adoptRepaired`) sets that row's checksum to this build's and records the
@@ -86,15 +102,17 @@ go test ./internal/engine/ -run TestCatalogExpectedIsCurrent -update-catalog
 LAUNCHWAY_TEST_POSTGRES=... go test ./internal/engine/ -run TestCatalogExpectedIsCurrent -update-catalog
 ```
 
-and review the diff. A difference found at start is logged as an error and reported in `/readyz`, `/api/v1/info` and
-`launchway doctor migrations`; it does not stop the server. The expected listing is that of a database migrated from nothing,
+and review the diff. A difference found at start is logged as an error and shown by `launchway doctor migrations`; `/readyz` and `/api/v1/info` are public
+and carry only the word `schema.catalog`: `ok`, `drift`, `skipped` or `unknown`, never an object name, a count or the fingerprint. It does
+not stop the server. The listing is written on one PostgreSQL major version (the first line of the file says which); a server of another
+major version is `skipped`, with the reason, until its listing is checked in. The expected listing is that of a database migrated from nothing,
 and an installation that has turned several Organizations on has had its keys rebuilt by the wall contractions, so the
 comparison is not made for it. Policies, grants and functions are not listed: the wall and the role setup put them on.
 
 ### Who creates `meta`
 
 A new database has no `meta` table. The first migration creates it, in its own transaction, as the role that migrates
-(`bootstrapMeta`). A server that finds the database whole creates nothing, so opening a migrated database needs no right to
+(`store.CreateMeta`, called by `migrateOne`). A server that finds the database whole creates nothing, so opening a migrated database needs no right to
 create a table; migrating still does, until migrations run as a job of their own as the owner role.
 
 ### The recorded version must match the actual schema

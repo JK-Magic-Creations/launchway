@@ -1,3 +1,4 @@
+# sqlite
 C accounts.created_at INTEGER NOT NULL DEFAULT 0
 C accounts.id TEXT PK1
 C ai_explanations.actor TEXT NOT NULL
@@ -1921,6 +1922,10 @@ C schedule_fires.sched_key TEXT NOT NULL PK2
 C schedule_seen.first_seen INTEGER NOT NULL
 C schedule_seen.project TEXT NOT NULL PK1
 C schedule_seen.sched_key TEXT NOT NULL PK2
+C schema_migrations.accepted_at INTEGER NOT NULL DEFAULT 0
+C schema_migrations.accepted_by TEXT NOT NULL DEFAULT ''
+C schema_migrations.accepted_from TEXT NOT NULL DEFAULT ''
+C schema_migrations.accepted_reason TEXT NOT NULL DEFAULT ''
 C schema_migrations.applied_at INTEGER NOT NULL
 C schema_migrations.build TEXT NOT NULL DEFAULT ''
 C schema_migrations.compat TEXT NOT NULL
@@ -1931,6 +1936,7 @@ C schema_migrations.origin TEXT NOT NULL DEFAULT 'applied'
 C schema_migrations.repaired_at INTEGER NOT NULL DEFAULT 0
 C schema_migrations.sql_sha256 TEXT NOT NULL
 C schema_state.catalog_checked_at INTEGER NOT NULL DEFAULT 0
+C schema_state.catalog_server TEXT NOT NULL DEFAULT ''
 C schema_state.catalog_sha256 TEXT NOT NULL DEFAULT ''
 C schema_state.id INTEGER PK1
 C schema_state.schema_min INTEGER NOT NULL

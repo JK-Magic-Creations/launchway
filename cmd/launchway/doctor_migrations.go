@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
+	"os/user"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/config"
@@ -22,6 +25,9 @@ func doctorMigrations(args []string) error {
 	cfgPath := fs.String("config", "launchway.yaml", "configuration file")
 	asJSON := fs.Bool("json", false, "print JSON")
 	quiet := fs.Bool("summary", false, "print the findings only, not one line per migration")
+	accept := fs.Int("accept", 0, "re-record the checksum of migration `N` from this build (needs --reason)")
+	reason := fs.String("reason", "", "why the stored and the running text of the migration are equivalent (with --accept)")
+	by := fs.String("by", "", "who accepts it (with --accept; default: the user running the command)")
 	_ = fs.Parse(args)
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -38,6 +44,11 @@ func doctorMigrations(args []string) error {
 		return fmt.Errorf("the database cannot be reached: %w", err)
 	}
 	defer db.Close()
+	if *accept != 0 {
+		if err := acceptMigration(db, *accept, *by, *reason); err != nil {
+			return err
+		}
+	}
 	rep, err := db.Ledger(ctx)
 	if err != nil {
 		return err
@@ -54,6 +65,30 @@ func doctorMigrations(args []string) error {
 	if !rep.Healthy() {
 		return exitErr(1)
 	}
+	return nil
+}
+
+// acceptMigration records an operator's decision that the stored and the running text of migration n are equivalent. It writes
+// a prominent log line to standard error (the audit log belongs to an Organization and is not reachable offline), and prints
+// what changed.
+func acceptMigration(db *engine.Inspected, n int, by, reason string) error {
+	if by == "" {
+		by = "unknown"
+		if u, err := user.Current(); err == nil {
+			by = u.Username
+		}
+	}
+	was, err := db.AcceptMigration(n, by, reason)
+	switch {
+	case errors.Is(err, engine.ErrAlreadyMatches):
+		return fmt.Errorf("migration %d: %w", n, err)
+	case err != nil:
+		return err
+	}
+	slog.New(slog.NewTextHandler(os.Stderr, nil)).Warn("AUDIT: a migration checksum was accepted by an operator; the ledger now holds this build's checksum",
+		"migration", n, "by", by, "reason", reason, "was", was.SHA256, "was_origin", was.Origin)
+	fmt.Printf("Accepted migration %d: the ledger held %s, it now holds this build's checksum. Recorded: %s, %q.\n"+
+		"Nothing in the schema was changed. Start the servers; if the two texts were not equivalent, restore the database from a backup.\n", n, was.SHA256, by, reason)
 	return nil
 }
 
@@ -75,13 +110,16 @@ func ledgerLines(r engine.LedgerReport, summary bool) []string {
 				backfilled++
 			}
 		}
-		out = append(out, fmt.Sprintf("Ledger ................. %d migrations (%d written when the ledger was made, %d applied and recorded since)",
+		out = append(out, fmt.Sprintf("Ledger ................. %d migrations (%d recorded by backfill when the ledger was made, %d applied and recorded since)",
 			len(r.Migrations), backfilled, len(r.Migrations)-backfilled))
 	}
 	if !summary {
 		for _, m := range r.Migrations {
 			line := fmt.Sprintf("  %3d  %-8s %-10s %s  %s  %6d ms  build %s", m.Number, m.Compat, m.Origin, short12(m.SHA256),
 				time.UnixMilli(m.AppliedAt).UTC().Format("2006-01-02 15:04"), m.DurationMs, m.Build)
+			if m.Origin == "accepted" {
+				line += fmt.Sprintf("  accepted by %s on %s (was %s): %s", m.AcceptedBy, time.UnixMilli(m.AcceptedAt).UTC().Format("2006-01-02"), short12(m.AcceptedFrom), m.AcceptedReason)
+			}
 			if m.RepairedAt > 0 {
 				line += "  repaired " + time.UnixMilli(m.RepairedAt).UTC().Format("2006-01-02")
 			}
@@ -96,7 +134,8 @@ func ledgerLines(r engine.LedgerReport, summary bool) []string {
 	}
 	if len(r.Problems) > 0 {
 		out = append(out, "  A migration that has been applied must never be edited. Restore its text to what ran, or run the build that applied it;",
-			"  to change the schema, add a new migration. A server will not start until this is right (docs/development/migrations.md).")
+			"  to change the schema, add a new migration. A server will not start until this is right (docs/development/migrations.md).",
+			"  Only if the two texts are known to be equivalent: launchway doctor migrations --accept N --reason \"...\" (servers stopped).")
 	}
 	c := r.Catalog
 	switch c.State {

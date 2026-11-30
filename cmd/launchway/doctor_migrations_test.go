@@ -50,8 +50,41 @@ func TestDoctorMigrationsPrintsTheLedgerAndNamesAnEditedMigration(t *testing.T) 
 	db.Close()
 	rep = report()
 	text = strings.Join(ledgerLines(rep, true), "\n")
-	if rep.Healthy() || !strings.Contains(text, "PROBLEM") || !strings.Contains(text, "migration 40 was applied with checksum beef") ||
+	if rep.Healthy() || !strings.Contains(text, "PROBLEM") || !strings.Contains(text, "migration 40 was recorded by backfill") || !strings.Contains(text, "with checksum beef") ||
 		!strings.Contains(text, "must never be edited") {
 		t.Fatalf("an edited migration:\n%s", text)
+	}
+}
+
+// --accept re-records a migration, says who and why in the listing, and refuses to do it for a migration that already matches.
+func TestDoctorMigrationsAcceptShowsInTheListing(t *testing.T) {
+	addr := filepath.Join(t.TempDir(), "launchway.db")
+	if err := engine.Migrate(addr, nil); err != nil {
+		t.Fatal(err)
+	}
+	db, err := engine.OpenInspected(addr, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(context.Background(), `UPDATE schema_migrations SET sql_sha256 = 'beef' WHERE number = 40`); err != nil {
+		t.Fatal(err)
+	}
+	if err := acceptMigration(db, 41, "ada", "same text"); err == nil || !strings.Contains(err.Error(), "nothing to accept") {
+		t.Fatalf("accepting a migration that matches: %v", err)
+	}
+	if err := acceptMigration(db, 40, "ada", ""); err == nil {
+		t.Fatal("accepted without a reason")
+	}
+	if err := acceptMigration(db, 40, "ada", "only a comment changed"); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := db.Ledger(context.Background())
+	if err != nil || !rep.Healthy() {
+		t.Fatalf("%+v %v", rep.Problems, err)
+	}
+	text := strings.Join(ledgerLines(rep, false), "\n")
+	if !strings.Contains(text, "accepted by ada") || !strings.Contains(text, "only a comment changed") || !strings.Contains(text, "(was beef)") {
+		t.Fatalf("the listing does not show the accepted row:\n%s", text)
 	}
 }

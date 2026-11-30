@@ -5,7 +5,7 @@ package engine
 // schema_migrations holds one row per migration that has been applied: its number, a checksum of the statements that were
 // run (rendered for the database in use), when, by which build, how long it took, and its compatibility class. schema_state
 // holds one row: the schema version, the minimum code schema, and the fingerprint of the live catalog as it was when a
-// server last compared it with what this build expects (ledger.go, catalog.go). Both describe the installation, not an
+// server last compared it with what this build expects, with the kind of server it was listed on (ledger.go, catalog.go). Both describe the installation, not an
 // Organization, so neither carries base_id.
 //
 // The tables do not exist before this migration, whatever database it is run on, so the rows of the migrations before it are
@@ -32,6 +32,7 @@ CREATE TABLE schema_state (
   schema_min         INTEGER NOT NULL,
   catalog_sha256     TEXT    NOT NULL DEFAULT '',
   catalog_checked_at {{BIG}} NOT NULL DEFAULT 0,
+  catalog_server     TEXT    NOT NULL DEFAULT '',
   updated_at         {{BIG}} NOT NULL
 );
 CREATE TABLE schema_migrations (
@@ -43,7 +44,11 @@ CREATE TABLE schema_migrations (
   build       TEXT    NOT NULL DEFAULT '',
   applied_at  {{BIG}} NOT NULL,
   duration_ms {{BIG}} NOT NULL DEFAULT 0,
-  repaired_at {{BIG}} NOT NULL DEFAULT 0
+  repaired_at {{BIG}} NOT NULL DEFAULT 0,
+  accepted_at {{BIG}} NOT NULL DEFAULT 0,
+  accepted_by TEXT    NOT NULL DEFAULT '',
+  accepted_from TEXT  NOT NULL DEFAULT '',
+  accepted_reason TEXT NOT NULL DEFAULT ''
 );
 `
 

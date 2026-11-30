@@ -47,6 +47,7 @@ func buildName() string {
 const (
 	originApplied    = "applied"
 	originBackfilled = "backfilled"
+	originAccepted   = "accepted" // an operator re-recorded the checksum: launchway doctor migrations --accept
 )
 
 // kindStartup is the only kind of migration there is: its statements run where migrations run, before servers serve.
@@ -131,8 +132,8 @@ func ledgerProblems(pg bool, rows []LedgerRow, recorded, known int) []LedgerProb
 		}
 		if want := migrationChecksum(pg, r.Number); r.SHA256 != want {
 			out = append(out, LedgerProblem{r.Number, "edited", fmt.Sprintf(
-				"migration %d was applied with checksum %s (recorded as %s by build %s on %s) and this build's text of it has checksum %s: the migration was changed after it ran",
-				r.Number, short(r.SHA256), r.Origin, r.Build, time.UnixMilli(r.AppliedAt).UTC().Format("2006-01-02"), short(want))})
+				"migration %d %s with checksum %s and this build's text of it has checksum %s, so the migration was changed after the database recorded it",
+				r.Number, recordedAs(r), r.SHA256, want)})
 		} else if want := migrations[r.Number-1].compat.String(); r.Compat != want {
 			out = append(out, LedgerProblem{r.Number, "class", fmt.Sprintf(
 				"migration %d was applied as %s and this build declares it %s", r.Number, r.Compat, want)})
@@ -148,6 +149,19 @@ func ledgerProblems(pg bool, rows []LedgerRow, recorded, known int) []LedgerProb
 			"the ledger's newest migration is %d but the database records schema %d", top, recorded)})
 	}
 	return out
+}
+
+// recordedAs says how a row came to be, in words that do not claim more than the ledger knows: a backfilled row was written
+// from the build's own text of a migration that ran before the ledger existed.
+func recordedAs(r LedgerRow) string {
+	at := time.UnixMilli(r.AppliedAt).UTC().Format("2006-01-02")
+	switch r.Origin {
+	case originBackfilled:
+		return fmt.Sprintf("was recorded by backfill (build %s, %s)", r.Build, at)
+	case originAccepted:
+		return fmt.Sprintf("was accepted by %s on %s (build %s)", r.AcceptedBy, time.UnixMilli(r.AcceptedAt).UTC().Format("2006-01-02"), r.Build)
+	}
+	return fmt.Sprintf("was applied by build %s on %s", r.Build, at)
 }
 
 func short(s string) string {
@@ -174,24 +188,47 @@ func (e *LedgerError) Error() string {
 	}
 	b.WriteString(". A migration that has been applied must never be edited: restore its text to what ran, or run the build that applied it. " +
 		"To change the schema, add a new migration. If the database was restored or edited by hand, restore it from a backup taken before the change. " +
-		"`launchway doctor migrations` prints the ledger and what is wrong with it (docs/development/migrations.md)")
+		"`launchway doctor migrations` prints the ledger and what is wrong with it. Only if the two texts are known to be equivalent " +
+		"(a comment, a change that renders the same), stop the servers and run `launchway doctor migrations --accept N --reason \"...\"` " +
+		"with the number of the migration: it records this build's checksum, who accepted it and why (docs/development/migrations.md)")
 	return b.String()
 }
 
 // verifyLedger refuses a ledger that disagrees with this build: a shipped migration whose checksum changed, a class that
 // changed, a row missing, or a ledger and a recorded version that disagree. A database without a ledger passes (it is about to
-// get one). recorded is the schema version meta holds. It reads the ledger once and runs once per start, with the migration
-// lock held.
-func verifyLedger(d *dbx, recorded, known int) error {
-	ok, err := store.TableExists(dbxConn{d}, d.pg, "schema_migrations")
-	if err != nil || !ok {
-		return err
-	}
-	rows, err := store.ReadLedger(dbxConn{d})
+// get one). It runs once per start, with the migration lock held where there is one.
+func verifyLedger(d *dbx, known int) error {
+	// The version and the ledger are read in one transaction, so that a server migrating at the same moment (SQLite has no lock
+	// to take turns on) cannot be seen half done: the version of one moment against the ledger of the next. PostgreSQL reads one
+	// snapshot; SQLite begins as a writer.
+	tx, err := beginMigration(d)
 	if err != nil {
 		return err
 	}
-	if p := ledgerProblems(d.pg, rows, recorded, known); len(p) > 0 {
+	defer tx.Rollback()
+	if d.pg {
+		if _, err := tx.Exec(`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`); err != nil {
+			return err
+		}
+	}
+	q := txConn{tx}
+	haveMeta, err := store.TableExists(q, d.pg, "meta")
+	if err != nil || !haveMeta {
+		return err
+	}
+	info, err := readSchema(tx)
+	if err != nil {
+		return err
+	}
+	ok, err := store.TableExists(q, d.pg, "schema_migrations")
+	if err != nil || !ok {
+		return err
+	}
+	rows, err := store.ReadLedger(q)
+	if err != nil {
+		return err
+	}
+	if p := ledgerProblems(d.pg, rows, info.Database, known); len(p) > 0 {
 		return &LedgerError{p}
 	}
 	return nil

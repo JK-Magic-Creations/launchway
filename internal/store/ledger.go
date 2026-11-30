@@ -23,6 +23,11 @@ type LedgerRow struct {
 	AppliedAt  int64  `json:"applied_at_ms"`
 	DurationMs int64  `json:"duration_ms"`
 	RepairedAt int64  `json:"repaired_at_ms,omitempty"`
+	// An operator accepted this migration's checksum (launchway doctor migrations --accept): who, when, the checksum it had, why.
+	AcceptedAt     int64  `json:"accepted_at_ms,omitempty"`
+	AcceptedBy     string `json:"accepted_by,omitempty"`
+	AcceptedFrom   string `json:"accepted_from_sha256,omitempty"`
+	AcceptedReason string `json:"accepted_reason,omitempty"`
 }
 
 // TableExists reports whether the table is in the schema the connection uses.
@@ -87,8 +92,8 @@ func MirrorSchemaState(q Querier, version, minimum int, now int64) error {
 
 // ReadLedger reads every row of the ledger in order of number.
 func ReadLedger(q Querier) ([]LedgerRow, error) {
-	rows, err := q.Query(`SELECT number, kind, compat, sql_sha256, origin, build, applied_at, duration_ms, repaired_at
-		FROM schema_migrations ORDER BY number`)
+	rows, err := q.Query(`SELECT number, kind, compat, sql_sha256, origin, build, applied_at, duration_ms, repaired_at,
+		accepted_at, accepted_by, accepted_from, accepted_reason FROM schema_migrations ORDER BY number`)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +101,8 @@ func ReadLedger(q Querier) ([]LedgerRow, error) {
 	var out []LedgerRow
 	for rows.Next() {
 		var r LedgerRow
-		if err := rows.Scan(&r.Number, &r.Kind, &r.Compat, &r.SHA256, &r.Origin, &r.Build, &r.AppliedAt, &r.DurationMs, &r.RepairedAt); err != nil {
+		if err := rows.Scan(&r.Number, &r.Kind, &r.Compat, &r.SHA256, &r.Origin, &r.Build, &r.AppliedAt, &r.DurationMs, &r.RepairedAt,
+			&r.AcceptedAt, &r.AcceptedBy, &r.AcceptedFrom, &r.AcceptedReason); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -116,16 +122,53 @@ func AdoptLedgerRow(q Querier, number int, sha string, was []string, now int64) 
 	return err
 }
 
-// CatalogFingerprint reads the fingerprint a server stored and when.
-func CatalogFingerprint(q Querier) (sha string, at int64, err error) {
-	err = q.QueryRow(`SELECT catalog_sha256, catalog_checked_at FROM schema_state WHERE id = 1`).Scan(&sha, &at)
-	return sha, at, err
+// AcceptLedgerRow re-records a migration's checksum by an operator's decision. It returns the row as it was; it changes nothing
+// and returns false when the stored checksum already is sha.
+func AcceptLedgerRow(q Querier, number int, sha, by, reason string, now int64) (was LedgerRow, changed bool, err error) {
+	rows, err := ReadLedger(q)
+	if err != nil {
+		return was, false, err
+	}
+	found := false
+	for _, r := range rows {
+		if r.Number == number {
+			was, found = r, true
+		}
+	}
+	if !found {
+		return was, false, fmt.Errorf("the ledger has no row for migration %d", number)
+	}
+	if was.SHA256 == sha {
+		return was, false, nil
+	}
+	_, err = q.Exec(`UPDATE schema_migrations SET sql_sha256 = ?, origin = 'accepted', accepted_at = ?, accepted_by = ?, accepted_from = ?,
+		accepted_reason = ? WHERE number = ?`, sha, now, by, was.SHA256, reason, number)
+	return was, err == nil, err
 }
 
-// SetCatalogFingerprint stores the fingerprint of the live catalog.
-func SetCatalogFingerprint(q Querier, sha string, at int64) error {
-	_, err := q.Exec(`UPDATE schema_state SET catalog_sha256 = ?, catalog_checked_at = ? WHERE id = 1`, sha, at)
+// CatalogFingerprint reads the fingerprint a server stored, when, and on which kind of server it was listed.
+func CatalogFingerprint(q Querier) (sha string, at int64, server string, err error) {
+	err = q.QueryRow(`SELECT catalog_sha256, catalog_checked_at, catalog_server FROM schema_state WHERE id = 1`).Scan(&sha, &at, &server)
+	return sha, at, server, err
+}
+
+// SetCatalogFingerprint stores the fingerprint of the live catalog and the kind of server it was listed on.
+func SetCatalogFingerprint(q Querier, sha string, at int64, server string) error {
+	_, err := q.Exec(`UPDATE schema_state SET catalog_sha256 = ?, catalog_checked_at = ?, catalog_server = ? WHERE id = 1`, sha, at, server)
 	return err
+}
+
+// ServerKind names the kind of database server, with the major version on PostgreSQL ("postgresql 17", "sqlite"): the catalog
+// listing of one major version is not claimed to equal another's.
+func ServerKind(q Querier, pg bool) (string, error) {
+	if !pg {
+		return "sqlite", nil
+	}
+	var n int
+	if err := q.QueryRow(`SELECT current_setting('server_version_num')::int / 10000`).Scan(&n); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("postgresql %d", n), nil
 }
 
 // MirrorSchemaMin writes the minimum code schema into schema_state, when the database has it (from schema 94). The contractions

@@ -2,6 +2,9 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway/internal/store"
@@ -54,7 +57,7 @@ func (i *Inspected) Ledger(ctx context.Context) (LedgerReport, error) {
 			return rep, err
 		}
 		rep.Problems = ledgerProblems(d.pg, rep.Migrations, info.Database, known)
-		if sha, at, err := store.CatalogFingerprint(dbxConn{d}); err == nil {
+		if sha, at, _, err := store.CatalogFingerprint(dbxConn{d}); err == nil {
 			rep.StoredCatalogSHA256, rep.CheckedAt = sha, at
 		}
 	} else if info.Database >= schemaLedger {
@@ -81,4 +84,44 @@ func (r LedgerReport) CheckedAtTime() time.Time {
 		return time.Time{}
 	}
 	return time.UnixMilli(r.CheckedAt)
+}
+
+// ErrAlreadyMatches is returned by AcceptMigration for a migration whose stored checksum is this build's already.
+var ErrAlreadyMatches = errors.New("the stored checksum already is this build's: there is nothing to accept")
+
+// AcceptMigration re-records the checksum of migration number from this build, by an operator's decision: the row's origin
+// becomes "accepted", with who, when, the checksum it had and the reason. It changes the ledger and nothing else, never the
+// schema, and it does not run the migration. It works on a database a server refuses to start on, because it does not migrate.
+// It returns the row as it was.
+func (i *Inspected) AcceptMigration(number int, by, reason string) (LedgerRow, error) {
+	d := i.d
+	if number < 1 || number > len(migrations) {
+		return LedgerRow{}, fmt.Errorf("this build knows migrations 1 to %d, not %d", len(migrations), number)
+	}
+	if strings.TrimSpace(reason) == "" {
+		return LedgerRow{}, errors.New("give the reason the two texts are equivalent (--reason)")
+	}
+	if strings.TrimSpace(by) == "" {
+		return LedgerRow{}, errors.New("say who accepts it (--by)")
+	}
+	tx, err := beginMigration(d)
+	if err != nil {
+		return LedgerRow{}, err
+	}
+	defer tx.Rollback()
+	q := txConn{tx}
+	if ok, err := store.TableExists(q, d.pg, "schema_migrations"); err != nil || !ok {
+		if err == nil {
+			err = errors.New("the database has no ledger")
+		}
+		return LedgerRow{}, err
+	}
+	was, changed, err := store.AcceptLedgerRow(q, number, migrationChecksum(d.pg, number), by, reason, time.Now().UnixMilli())
+	if err != nil {
+		return was, err
+	}
+	if !changed {
+		return was, ErrAlreadyMatches
+	}
+	return was, tx.Commit()
 }

@@ -77,8 +77,8 @@ func TestMigrationListEqualsWhatTheOldRegistrationProduced(t *testing.T) {
 			t.Errorf("migration %d is not what it was: compatibility %s (was %s), SQL %s (was %s)", num, m.compat, compat, got, sum)
 		}
 	}
-	if n != 93 {
-		t.Fatalf("the golden file holds %d migrations, want the 93 there were", n)
+	if n != 94 {
+		t.Fatalf("the golden file holds %d migrations, want the 94 there are", n)
 	}
 }
 

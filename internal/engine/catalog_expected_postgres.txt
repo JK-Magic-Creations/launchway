@@ -1,3 +1,4 @@
+# postgresql 17
 C accounts.created_at bigint NOT NULL DEFAULT 0
 C accounts.id text NOT NULL
 C ai_explanations.actor text NOT NULL
@@ -1921,6 +1922,10 @@ C schedule_fires.sched_key text NOT NULL
 C schedule_seen.first_seen bigint NOT NULL
 C schedule_seen.project text NOT NULL
 C schedule_seen.sched_key text NOT NULL
+C schema_migrations.accepted_at bigint NOT NULL DEFAULT 0
+C schema_migrations.accepted_by text NOT NULL DEFAULT ''::text
+C schema_migrations.accepted_from text NOT NULL DEFAULT ''::text
+C schema_migrations.accepted_reason text NOT NULL DEFAULT ''::text
 C schema_migrations.applied_at bigint NOT NULL
 C schema_migrations.build text NOT NULL DEFAULT ''::text
 C schema_migrations.compat text NOT NULL
@@ -1931,6 +1936,7 @@ C schema_migrations.origin text NOT NULL DEFAULT 'applied'::text
 C schema_migrations.repaired_at bigint NOT NULL DEFAULT 0
 C schema_migrations.sql_sha256 text NOT NULL
 C schema_state.catalog_checked_at bigint NOT NULL DEFAULT 0
+C schema_state.catalog_server text NOT NULL DEFAULT ''::text
 C schema_state.catalog_sha256 text NOT NULL DEFAULT ''::text
 C schema_state.id integer NOT NULL
 C schema_state.schema_min integer NOT NULL

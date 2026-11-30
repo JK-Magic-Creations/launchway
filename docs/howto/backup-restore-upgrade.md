@@ -192,13 +192,16 @@ agrees with this build. It exits with status 1 when something needs attention.
   was changed afterwards (history was rewritten), and the server **refuses to start**, naming the migration and both
   checksums. A migration that was applied must never be edited. Run the build that applied it, or restore the text of
   the migration to what ran; if the database was restored from somewhere or edited by hand, restore it from a backup taken
-  before the change. There is no setting that lets the server start anyway. A build older than the database is not
+  before the change. Only when the two texts are known to be equivalent (a comment changed, or the same statements), stop the
+  servers and run `launchway doctor migrations --accept N --reason "..."`: it records the running build's checksum for
+  that migration with your name and the reason, marks the row `accepted`, and changes nothing in the schema. Do not use it when the
+  migration really changed: the database holds what the old text made. A build older than the database is not
   affected: it knows nothing of the ledger, and the compatibility rules above decide whether it may run.
 - **Catalog.** A server whose database is at its newest schema also compares what the database holds (its tables,
   columns with their types and defaults, constraints and indexes) with what that schema's migrations create, and stores a
-  fingerprint of it in `schema_state`. A difference is logged as an error and shown by `launchway doctor migrations`
+  fingerprint of it in `schema_state`. A server of a PostgreSQL major version other than the one the expected listing was written on is not compared (`skipped`). A difference is logged as an error and shown by `launchway doctor migrations`
   (`missing` objects can fail a request; `extra` ones are usually a newer build's, or made by hand), and
-  `/readyz` and `/api/v1/info` carry it under `schema.catalog`. It does not stop the server: installations differ
+  `/readyz` and `/api/v1/info` carry only its state under `schema.catalog` (`ok`, `drift`, `skipped` or `unknown`; they are public, so no names). It does not stop the server: installations differ
   legitimately (an installation with several Organizations turned on has had its keys rebuilt, and is not compared at all), and a
   server that refused to start on a difference could not be used to repair it.
 
