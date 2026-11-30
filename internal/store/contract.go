@@ -19,7 +19,7 @@ import (
 // the lowest schema a build may run against to minSchema. It is safe to call
 // again and from several servers at once.
 func (e *Env) ContractKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys", 7123402, contractIdentityTables, "contractIdentityTables", minSchema)
+	return e.contractTables("wall_keys", LockContractIdentity, contractIdentityTables, "contractIdentityTables", minSchema)
 }
 
 // KeysAreComposite says whether ContractKeys has run.

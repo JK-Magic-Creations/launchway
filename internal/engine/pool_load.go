@@ -123,7 +123,7 @@ func (e *Engine) queueByPool() (map[string]PoolQueue, error) {
 
 // stationScalingLock is the PostgreSQL advisory lock whose holder is the one server that changes
 // Station counts (the others compute the same numbers and only report them).
-const stationScalingLock = 7123403
+const stationScalingLock = store.LockScaling
 
 // ScalingLeader returns the check that says whether this server is the one that changes Station
 // counts. On PostgreSQL the lock goes with a connection, so a server that dies or loses the database
@@ -132,5 +132,5 @@ func (e *Engine) ScalingLeader() *store.Leader {
 	if !e.db.pg {
 		return store.AlwaysLeader()
 	}
-	return store.NewLeader(e.db.DB, stationScalingLock)
+	return store.NewLeader(e.db.DB, stationScalingLock, store.LockScalingLegacy)
 }

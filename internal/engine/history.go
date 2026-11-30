@@ -253,8 +253,8 @@ func (e *Engine) leaderLock(ctx context.Context, key int64) (release func(), ok 
 }
 
 const (
-	pruneLockKey = 7123404
-	chainLockKey = 7123405
+	pruneLockKey = store.LockPrune
+	chainLockKey = store.LockChain
 )
 
 // pruneStored is what the reaper does every minute to remove what has outlived its keeping: artifacts, then old

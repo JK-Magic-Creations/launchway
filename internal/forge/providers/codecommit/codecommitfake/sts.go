@@ -80,7 +80,7 @@ func (h *Host) serveSTS(w http.ResponseWriter, r *http.Request) {
 		}
 		dur = n
 	}
-	if who.key != AccessKeyID || q.Get("RoleArn") != RoleARN || (h.RequireExternalID && q.Get("ExternalId") != ExternalID) {
+	if who.key != AccessKeyID || q.Get("RoleArn") != RoleARN || (h.requiresExternalID() && q.Get("ExternalId") != ExternalID) {
 		h.stsError(w, http.StatusForbidden, "AccessDenied", "User: "+who.arn+" is not authorized to perform: sts:AssumeRole on "+q.Get("RoleArn"), false)
 		return
 	}

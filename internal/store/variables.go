@@ -161,7 +161,7 @@ func (t *VariableTx) SetLockState(k VariableKeyRow, locked bool, reason, by stri
 func (t *VariableTx) Audit(c VariableChangeRow) error {
 	if t.q.pg {
 		// Two writers of one Organization must not take the same number.
-		if _, err := t.q.Exec(`SELECT pg_advisory_xact_lock(hashtext(?))`, "variable_changes:"+t.q.Base()); err != nil {
+		if err := LockKeys(t.q, "variable_changes:"+t.q.Base()); err != nil {
 			return err
 		}
 	}

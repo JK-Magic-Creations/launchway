@@ -95,10 +95,12 @@ func TestMCPLimits(t *testing.T) {
 	run := e.startRun(t, "pay-api")
 	cs := mcpSession(t, e.mcpURL(), other, nil, nil)
 	var wg sync.WaitGroup
+	var waited map[string]any
+	var waitText string
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		call(t, cs, "wait_for_run", map[string]any{"run_id": run, "timeout_seconds": 120})
+		waited, waitText = call(t, cs, "wait_for_run", map[string]any{"run_id": run, "timeout_seconds": 120})
 	}()
 	// Wait until the server holds the wait as a request in progress (on a busy machine the call may
 	// take a good while to arrive), then ask again.
@@ -123,6 +125,10 @@ func TestMCPLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	wg.Wait()
+	// It returned because the run was canceled, not because a time ran out.
+	if waited == nil || waited["timed_out"] == true || str(waited, "run", "status") != "canceled" {
+		t.Fatalf("the wait did not end with the cancel: %s %s", asJSON(waited), waitText)
+	}
 	// The UI's API is not limited by any of this.
 	if code, _ := e.me(t, newBrowser(t), bearer(tok)...); code != http.StatusOK {
 		t.Fatalf("the API with the same token: %d", code)

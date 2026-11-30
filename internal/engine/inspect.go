@@ -162,14 +162,14 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 	// locked first, in a fixed order: the write lock does nothing there, so two requests at once would both pass.
 	unlock := e.writeLock()
 	defer unlock()
-	tx, err := e.db.Begin()
+	tx, err := e.beginGlobal() // the inspect requests are the installation's until the deploy side moves
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if e.db.pg {
 		if err := store.LockKeys(tx, "inspect:actor:"+rq.Actor, "inspect:target:"+rq.Target.Target); err != nil {
-			return "", err
+			return "", lockBusy(err)
 		}
 	}
 	var open, mine, streams int

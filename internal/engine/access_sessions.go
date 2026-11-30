@@ -174,6 +174,9 @@ func (e *Engine) PushSessionInput(id, actor, body string) error {
 	}
 	now := e.now().UnixMilli()
 	err = store.ChunkInsert(accessDB{e.db}, key, next, body, now)
+	if err != nil && isUnique(err) { // another frame took this number a moment ago (PostgreSQL has no write lock to stop it)
+		return fmt.Errorf("%w: another input reached the session at the same moment; send it again", ErrConflict)
+	}
 	if err == nil {
 		store.RequestSeen(accessDB{e.db}, id, now) // someone is there: the runner keeps the session open
 		e.notify()
