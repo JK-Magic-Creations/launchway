@@ -46,6 +46,20 @@ const (
 	ExternalID = "ext-launchway-1"
 )
 
+// Configure changes what the fake accepts and denies (Denied, RequireExternalID, Now) while it runs: the server's
+// goroutines read them under the same lock.
+func (h *Host) Configure(f func(h *Host)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f(h)
+}
+
+func (h *Host) denied(action string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.Denied[action]
+}
+
 // Host is the fake.
 type Host struct {
 	*httptest.Server

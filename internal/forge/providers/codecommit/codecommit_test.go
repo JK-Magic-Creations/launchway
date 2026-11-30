@@ -145,7 +145,7 @@ func TestEverySignatureIsVerifiedByTheFake(t *testing.T) {
 func TestARoleIsAssumedAndKeptUntilShortlyBeforeItExpires(t *testing.T) {
 	f := newFixture(t, codecommitfake.RoleCredentialDoc(), codecommitfake.Account)
 	clock := time.Now().UTC()
-	f.h.Now = func() time.Time { return clock }
+	f.h.Configure(func(h *codecommitfake.Host) { h.Now = func() time.Time { return clock } })
 	f.p.SetClock(func() time.Time { return clock })
 	f.h.SessionSeconds(1800)
 	ctx := t.Context()
@@ -267,7 +267,7 @@ func TestATagIsMadeAndPushedWithGit(t *testing.T) {
 			t.Errorf("tag %q: %v", bad, err)
 		}
 	}
-	f.h.Denied["GitPush"] = true
+	f.h.Configure(func(h *codecommitfake.Host) { h.Denied["GitPush"] = true })
 	if _, err := r.CreateTag(ctx, f.repo, forge.TagSpec{Name: "v3", Commit: main, Message: "x"}); err == nil || strings.Contains(err.Error(), codecommitfake.SigningKey) {
 		t.Errorf("a push the host refuses is an error that keeps the credentials out: %v", err)
 	}
@@ -444,7 +444,7 @@ func TestTheConnectionTestReadsOnly(t *testing.T) {
 	if f.h.Seen("POST CodeCommit_20150413.PutFile")+f.h.Seen("POST CodeCommit_20150413.Create")+f.h.Seen("POST CodeCommit_20150413.Post")+f.h.Seen("GIT push") != 0 {
 		t.Errorf("the test wrote: %v", f.h.Requests)
 	}
-	f.h.Denied["ListPullRequests"] = true
+	f.h.Configure(func(h *codecommitfake.Host) { h.Denied["ListPullRequests"] = true })
 	rep, _ = f.p.Probe(t.Context())
 	failed := 0
 	for _, c := range rep.Checks {
