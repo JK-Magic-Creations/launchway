@@ -107,9 +107,21 @@ $guard$`,
 	}
 }
 
-// grantKey names the grants, so that a template or blank database made with other grants is never reused.
+// maintainTables are the tables lw_app may ANALYZE (the MAINTAIN right, PostgreSQL 17), and nothing else of that right: the
+// five the product analyses itself after a bulk import (AnalyzeItems in internal/store/work_items.go), and the two the graph's
+// performance test analyses to stand in for autovacuum. The product's ANALYZE does nothing for a role that does not own the
+// table (the database only warns that it skipped it), so without the right a bulk-loaded table has no statistics and a
+// filtered query takes tens of seconds. The default privileges above cannot carry it: they would give it on every table.
+// Production's role design must grant it on exactly the tables the product analyses (docs/development/quality-gates.md).
+var maintainTables = []string{"work_items", "work_labels", "work_assignees", "work_comments", "work_links", "graph_nodes", "graph_edges"}
+
+func maintainSQL() []string {
+	return []string{`GRANT MAINTAIN ON TABLE ` + strings.Join(maintainTables, ", ") + ` TO ` + AppRole}
+}
+
+// grantKey names the grants (those of grantSQL and the right to analyse), so that a template or blank database made with other grants is never reused.
 func grantKey() string {
-	sum := sha256.Sum256([]byte(strings.Join(grantSQL(), ";")))
+	sum := sha256.Sum256([]byte(strings.Join(append(grantSQL(), maintainSQL()...), ";")))
 	return hex.EncodeToString(sum[:])[:8]
 }
 
@@ -386,6 +398,10 @@ func (s *server) makeTemplate(kind string, build func(addr string) error) (strin
 		if err := build(s.Addr(OwnerRole, building)); err != nil {
 			s.Drop(building)
 			return fmt.Errorf("migrating the template database: %w", err)
+		}
+		if err := s.ExecIn(building, maintainSQL()); err != nil {
+			s.Drop(building)
+			return fmt.Errorf("granting the right to analyse: %w", err)
 		}
 		if err := s.Seal(building); err != nil {
 			return err
