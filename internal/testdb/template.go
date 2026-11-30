@@ -116,7 +116,17 @@ $guard$`,
 var maintainTables = []string{"work_items", "work_labels", "work_assignees", "work_comments", "work_links", "graph_nodes", "graph_edges"}
 
 func maintainSQL() []string {
-	return []string{`GRANT MAINTAIN ON TABLE ` + strings.Join(maintainTables, ", ") + ` TO ` + AppRole}
+	// Only the tables that exist: a template a test builds from its own small migrations has none of them.
+	return []string{`DO $maintain$
+DECLARE t text;
+BEGIN
+	FOREACH t IN ARRAY ARRAY['` + strings.Join(maintainTables, `','`) + `'] LOOP
+		IF to_regclass('public.' || t) IS NOT NULL THEN
+			EXECUTE format('GRANT MAINTAIN ON TABLE public.%I TO ` + AppRole + `', t);
+		END IF;
+	END LOOP;
+END
+$maintain$`}
 }
 
 // grantKey names the grants (those of grantSQL and the right to analyse), so that a template or blank database made with other grants is never reused.
