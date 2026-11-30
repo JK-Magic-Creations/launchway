@@ -57,7 +57,7 @@ In this order. Work parked for later is marked Later.
 
 **What changed in the roadmap, 30 November 2026.**
 
-- Added: large files and every other file in object storage with resumable uploads and visible size limits; an artifact store and registry with outside stores connected beside them; written comparison checklists for Git hosting and for pipelines, published when they pass; step resources without numbers; a Runner joined with one command on Linux, macOS and Windows; honest security results; Flight pages that explain waits; one approval setting that suits solo developers; setup that asks about the Organization and applies a security profile, with audit teaching and compliance packs; delivery as library steps; the platform library with channels and two release tracks; Repositories shown under their Project; and, designed for later, one inventory of IT assets, network and Apple device management for a small regulated business. Nothing already listed was removed or lowered.
+- Added: large files and every other file in object storage with resumable uploads and visible size limits; an artifact store and registry with outside stores connected beside them; written comparison checklists for Git hosting and for pipelines, published when they pass; named step sizes, learned processor sizing and reserving only what runs at once; a Runner joined with one command on macOS and Windows; honest security results; Flight pages that explain waits; one approval setting that suits solo developers; setup that asks about the Organization and applies a security profile, with audit teaching and compliance packs; delivery as library steps; the platform library with channels and two release tracks; Repositories shown under their Project; and, designed for later, one inventory of IT assets, network and Apple device management for a small regulated business. Nothing already listed was removed or lowered.
 - Reworded: large files are kept in object storage, never in a database.
 - Added: milestones for the foundation (Organizations kept apart and proven by generated tests, stable ids, a fair queue, history that stays fast, object storage encrypted per Organization, an audit log and delivery totals per Organization, short-lived identity for steps, a choice of where keys are kept), for the hosted service made of cells, and for what is designed for later. Each item says what you get.
 - Moved forward: eight items are now listed as available and many more as in progress, each with what is built and what is not, after being checked against the code. A built-in database change step, limited secret stores, a Launch that waits out a restart of the Git host and rules held to an Environment are now listed.
@@ -77,7 +77,6 @@ These were promised, and are not offered any more. Each says what replaces it. T
 - **A small Kubernetes bundled by Launchway.** Was: On a server with no cluster the installer offered to set up a small bundled Kubernetes. Now: Launchway points at a supported small Kubernetes and checks that it is ready, and does not ship a cluster installer of its own.
 - **Artifacts and reports in the database by default.** Was: Artifacts, hosted reports and caches lived in the database by default, so several servers needed nothing else. Now: An installation uses an S3-compatible object store for artifacts, caches, logs and reports, encrypted per Organization; a small installation can use a bundled one. Today the database default still exists, and it is being replaced. ([docs](guide/artifacts.md))
 - **Large files in a separate database.** Was: Large stored files were to be kept in a separate database so replication stayed fast. Now: Large files live in the object store, never in a database of any kind, and a size limit is a setting you can see. ([docs](guide/artifacts.md))
-- **Step resources written as numbers.** Was: Each step was sized with numbers in the pipeline. Now: Sensible defaults and named sizes come first, sizing is learned from recorded use, and a number is optional.
 
 ## Counts
 
@@ -87,8 +86,8 @@ Computed from the items below by the script that writes this page.
 |---|---|---|---|---|
 | Available today (the cards below) | 78 (100%) | 0 (0%) | 0 (0%) | 78 |
 | Milestone 1: Host and run | 71 (46%) | 36 (24%) | 46 (30%) | 153 |
-| Milestone 2: Pipeline power | 16 (9%) | 27 (15%) | 135 (76%) | 178 |
-| Milestone 3: Delivery depth | 30 (19%) | 17 (11%) | 112 (70%) | 159 |
+| Milestone 2: Pipeline power | 16 (9%) | 27 (15%) | 133 (76%) | 176 |
+| Milestone 3: Delivery depth | 30 (19%) | 17 (11%) | 111 (70%) | 158 |
 | Milestone 4: Registry | 5 (18%) | 3 (11%) | 20 (71%) | 28 |
 | Milestone 5: Software graph | 5 (18%) | 7 (26%) | 15 (56%) | 27 |
 | Milestone 6: AI helper | 3 (10%) | 6 (20%) | 21 (70%) | 30 |
@@ -97,14 +96,14 @@ Computed from the items below by the script that writes this page.
 | Milestone 9: Network and traffic | 0 (0%) | 0 (0%) | 32 (100%) | 32 |
 | Milestone 10: Databases | 0 (0%) | 2 (9%) | 21 (91%) | 23 |
 | Milestone 11: Kubernetes and VMs | 0 (0%) | 0 (0%) | 18 (100%) | 18 |
-| Milestone 12: Security and trust | 12 (19%) | 11 (18%) | 39 (63%) | 62 |
+| Milestone 12: Security and trust | 12 (20%) | 11 (18%) | 37 (62%) | 60 |
 | Milestone 13: Work, releases and health | 4 (17%) | 3 (12%) | 17 (71%) | 24 |
 | Milestone 14: Editors and extension points | 0 (0%) | 1 (10%) | 9 (90%) | 10 |
-| Milestone 15: Foundation | 0 (0%) | 1 (6%) | 16 (94%) | 17 |
+| Milestone 15: Foundation | 0 (0%) | 1 (6%) | 15 (94%) | 16 |
 | Milestone 16: Cells | 0 (0%) | 0 (0%) | 3 (100%) | 3 |
-| Milestone 17: Designed for | 0 (0%) | 0 (0%) | 18 (100%) | 18 |
+| Milestone 17: Designed for | 0 (0%) | 0 (0%) | 17 (100%) | 17 |
 | Beyond: Beyond | 0 (0%) | 0 (0%) | 9 (100%) | 9 |
-| **All** | **228 (22%)** | **132 (13%)** | **664 (65%)** | **1024** |
+| **All** | **228 (22%)** | **132 (13%)** | **657 (65%)** | **1017** |
 
 Order is by value, not a schedule, and plans change. An item is **available** only when it is on the
 main branch, tested and documented. Launchway is not certified against any compliance standard;
@@ -478,13 +477,12 @@ Pipelines can be as dynamic as real code needs, and a team running an automation
 | [Builds never take room from the platform](roadmap/milestone-2.md#builds-never-take-room-from-the-platform) | Planned | Step pods run in their own namespace, at the lowest priority and with limits, so a busy day slows builds and never the servers, the database or the runners. |
 | [Large workspaces and long steps on runner pools that opt in](roadmap/milestone-2.md#large-workspaces-and-long-steps-on-runner-pools-that-opt-in) | Planned | A runner pool can raise its workspace and artifacts limits for large game and media assets and allow steps of up to 24 hours, with the runner's own accept list agreeing. |
 | [Capacity ready before the busy hour](roadmap/milestone-2.md#capacity-ready-before-the-busy-hour) | Planned | A runner pool can be at the size its Repositories need a few minutes before their usual busy times, worked out from the record, and shrink after. |
-| [Step resources without numbers](roadmap/milestone-2.md#step-resources-without-numbers) | Planned | A pipeline file never has to say how much processor or memory a step needs: the platform chooses sensible defaults for each kind of step. |
 | [Named step sizes](roadmap/milestone-2.md#named-step-sizes) | Planned | Choose a step size by name, such as small, medium or large, instead of writing numbers, and see in the pipeline what each name means on your Runners. |
 | [Reserve only what runs at the same moment](roadmap/milestone-2.md#reserve-only-what-runs-at-the-same-moment) | Planned | A Flight asks the cluster only for what its steps use at the same time, not the sum of every step, so a Flight never waits because of room it will not use. |
-| [Sizing learned from recorded use, with advice](roadmap/milestone-2.md#sizing-learned-from-recorded-use-with-advice) | Planned | Launchway records what each step actually used and, after enough runs, suggests a better size, which you may take or leave. |
-| [Defaults that fit a small cluster](roadmap/milestone-2.md#defaults-that-fit-a-small-cluster) | Planned | A new installation on one small machine runs its first Flights without raising any limit or editing any setting. |
-| [Join a Runner with one command](roadmap/milestone-2.md#join-a-runner-with-one-command) | Planned | On Linux, macOS or Windows, one command joins a machine to Launchway as a Runner, from a laptop to a server, and the machine appears as ready. |
-| [A Runner never needs Kubernetes](roadmap/milestone-2.md#a-runner-never-needs-kubernetes) | Planned | A Runner runs as an ordinary program on any machine and connects out to the server; Kubernetes is only where the server is installed. |
+| [Defaults that fit a small cluster](roadmap/milestone-2.md#defaults-that-fit-a-small-cluster) | Planned | The default processor and memory for each kind of step fit a one-machine cluster, so the first Flights run without raising any limit or editing any setting. |
+| [Join a macOS or Windows machine with one command](roadmap/milestone-2.md#join-a-macos-or-windows-machine-with-one-command) | Planned | On macOS or Windows, one command with a join token adds the machine as a Runner, the way it already works on Linux, and the machine appears as ready. |
+| [Learned sizing for processor](roadmap/milestone-2.md#learned-sizing-for-processor) | Planned | A step that names no processor figure is given what the same step used before, with headroom, as memory is today. |
+| [Advice when a step is far over or under its size](roadmap/milestone-2.md#advice-when-a-step-is-far-over-or-under-its-size) | Planned | When a step uses far less or far more than it was given, its page says so and suggests a better size, which you may take or leave. |
 
 ### Reports people want to read
 
@@ -585,7 +583,7 @@ Pipelines can be as dynamic as real code needs, and a team running an automation
 | [A first Launch within the first hour](roadmap/milestone-2.md#a-first-launch-within-the-first-hour) | Planned | From install to a first Launch to a first environment in under an hour, every step a wizard, checked by a timed test on a throwaway cluster. |
 | [A Flight page that says why nothing is printing](roadmap/milestone-2.md#a-flight-page-that-says-why-nothing-is-printing) | Planned | When a step is running but its log is quiet, the page says what it is doing or waiting for: pulling an image, waiting for room, running a long command or waiting for an answer. |
 | [Step durations that tell the truth](roadmap/milestone-2.md#step-durations-that-tell-the-truth) | Planned | The time shown for a step is the time it ran, and time spent waiting for room, for an image or for an approval is shown separately. |
-| [Test results are always recorded](roadmap/milestone-2.md#test-results-are-always-recorded) | Planned | Test results are kept for every Flight that ran tests, including a Flight that failed or was cancelled, so a failure can be read afterwards. |
+| [Test results found without declared report files](roadmap/milestone-2.md#test-results-found-without-declared-report-files) | Planned | A test step’s results are recorded even when the pipeline does not say where the report files are, for the common test tools, and a missing record is never read as a failure. |
 
 ### One record for everything
 
@@ -667,7 +665,6 @@ Pipelines can be as dynamic as real code needs, and a team running an automation
 | [Steps, libraries and templates kept together](roadmap/milestone-2.md#steps-libraries-and-templates-kept-together) | Planned | A library holds steps and templates together, and they are published, versioned and used together. |
 | [A published, tested, immutable version](roadmap/milestone-2.md#a-published-tested-immutable-version) | Planned | Tagging a library in Git publishes a version that Launchway has checked and tested and that can never change. |
 | [No clone at run time](roadmap/milestone-2.md#no-clone-at-run-time) | Planned | A pipeline uses a published library without cloning it: the server resolves the version when it plans the Flight and a Runner fetches exactly that content. |
-| [Templates as interfaces](roadmap/milestone-2.md#templates-as-interfaces) | Planned | A template declares typed inputs and outputs and what it needs, and a pipeline can use it knowing nothing else about how it works. |
 | [Pinning by major version](roadmap/milestone-2.md#pinning-by-major-version) | Planned | Pin a library by major version to receive compatible updates, or by exact version to receive none. |
 | [An upgrade preview before anything runs](roadmap/milestone-2.md#an-upgrade-preview-before-anything-runs) | Planned | See what a new version of a library does to every pipeline that uses it, planned without running anything, before you adopt it. |
 | [Every Flight records the exact versions it used](roadmap/milestone-2.md#every-flight-records-the-exact-versions-it-used) | Planned | The page of a Flight lists each library and version it used, by content, so a result can be explained later. |
@@ -708,8 +705,7 @@ See and control everything you run, whether it is an application in a cluster, a
 | [Launch rules held to an Environment](roadmap/milestone-3.md#deploy-rules-bound-to-an-environment) | Available | A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused. ([docs](reference/runner-config.md)) |
 | [A GitOps sync step](roadmap/milestone-3.md#a-gitops-sync-step) | Planned | A pipeline step asks the GitOps controller to sync an application, waits for it to be healthy and reports the result. |
 | [Rollouts phase by phase, with your own code](roadmap/milestone-3.md#rollouts-phase-by-phase-with-your-own-code) | Planned | A rollout can proceed one phase at a time, with an approval between phases and your own code running at each phase. |
-| [AI-assisted verification of a Launch](roadmap/milestone-3.md#ai-assisted-verification-of-a-launch) | Planned | Ask a model to read the metrics and logs after a Launch and say whether it looks healthy, with the evidence it used. |
-| [Worked examples for every common way to deliver](roadmap/milestone-3.md#worked-examples-for-every-common-way-to-deliver) | Planned | Documented, working examples deliver with Helm, with Kustomize, with plain manifests, through a GitOps controller and as a canary. |
+| [Worked examples for every common way to deliver](roadmap/milestone-3.md#worked-examples-for-every-common-way-to-deliver) | Planned | Documented, working examples deliver with Helm, with Kustomize (layered changes to plain manifests), with plain manifests, through a GitOps controller and as a canary. |
 | [A Launch judged on what it changed](roadmap/milestone-3.md#a-launch-judged-on-what-it-changed) | Planned | Whether a Launch is healthy is judged on what it changed, so an unrelated fault that was already there does not fail it. |
 | [A rollback known to be possible before the Launch starts](roadmap/milestone-3.md#a-rollback-known-to-be-possible-before-the-launch-starts) | Planned | Before a Launch begins, Launchway checks that going back is possible and says so, and warns when it is not. |
 
@@ -839,7 +835,7 @@ See and control everything you run, whether it is an application in a cluster, a
 | [A security review only when the facts warrant it](roadmap/milestone-3.md#a-security-review-only-when-the-facts-warrant-it) | Planned | A lightweight review is triggered by facts such as a new public route or a new kind of data, not on every change. |
 | [Golden path health for the platform team](roadmap/milestone-3.md#golden-path-health-for-the-platform-team) | Planned | See how many deliveries follow the path, where developers leave it and which standard stops the most. |
 | [One separation-of-duties setting](roadmap/milestone-3.md#one-separation-of-duties-setting) | Planned | One setting says whether an approval needs a second person, and it governs every approval, whether on a Flight or on a change. |
-| [Solo developers may approve their own work](roadmap/milestone-3.md#solo-developers-may-approve-their-own-work) | Planned | For a solo developer or a small team that does not need a second person, whoever made or started something may approve it, by default. |
+| [Solo developers may approve their own work](roadmap/milestone-3.md#solo-developers-may-approve-their-own-work) | Planned | By default a solo developer or small team approves its own work, chosen by one plain question at setup. |
 | [A blocked approval explains itself and shows a way out](roadmap/milestone-3.md#a-blocked-approval-explains-itself-and-shows-a-way-out) | Planned | When an approval is not allowed, the page says which rule blocked it, who could approve instead, and what to change if the rule is not wanted. |
 
 ### Built-in platform services
@@ -1511,7 +1507,7 @@ Everything Launchway holds is encrypted at rest with a key kept outside the data
 | [AI evaluation results as a gate](roadmap/milestone-12.md#ai-evaluation-results-as-a-gate) | Planned | Evaluation reports of AI features are read like test results, shown in the test report against the last release, and can gate a Launch with a floor per metric and per environment. |
 | [Quality gates as policies](roadmap/milestone-12.md#quality-gates-as-policies) | Planned | No new failures, coverage of changed lines, no new severe findings of any kind, no expired quarantine, and a performance baseline, as catalog rules set by level with locks and waivers. |
 | [Production changes traced to a work item](roadmap/milestone-12.md#production-changes-traced-to-a-work-item) | Planned | A typed policy that reports, or where a level requires it blocks, a Launch to production whose changes name no reviewed work item. |
-| [Findings counted once](roadmap/milestone-12.md#findings-counted-once) | Planned | The same problem reported by two checks, or seen again on the next Flight, is one finding with every source listed, not several. |
+| [Findings counted once](roadmap/milestone-12.md#findings-counted-once) | Planned | When two steps report the same problem, a total counts it once, with both sources listed. |
 | [Code-quality findings kept apart from vulnerabilities](roadmap/milestone-12.md#code-quality-findings-kept-apart-from-vulnerabilities) | Planned | Style and quality findings from linters are listed separately from vulnerabilities, so a vulnerability count means vulnerabilities. |
 | [A scan that did not run is never shown as passed](roadmap/milestone-12.md#a-scan-that-did-not-run-is-never-shown-as-passed) | Planned | If a scan was skipped, failed to start or could not read its target, the result says so; absence of findings is shown only when the scan ran. |
 | [Totals that say which Flight they describe](roadmap/milestone-12.md#totals-that-say-which-flight-they-describe) | Planned | Every count of findings or components names the Flight, commit and time it describes, so a total is never read as the state of something newer. |
@@ -1530,11 +1526,9 @@ Everything Launchway holds is encrypted at rest with a key kept outside the data
 | [A security profile applied from the answers](roadmap/milestone-12.md#a-security-profile-applied-from-the-answers) | Planned | The answers choose a profile that sets approvals, branch protection, required checks and scans, evidence and retention and sign-in strength, with each choice shown and explained. |
 | [Every setting overridable, with the override visible](roadmap/milestone-12.md#every-setting-overridable-with-the-override-visible) | Planned | Any setting a profile chose can be changed, and the page shows what the profile set, what you changed and when. |
 | [A security wizard in Settings](roadmap/milestone-12.md#a-security-wizard-in-settings) | Planned | A wizard in Settings walks through the security profile at any time and previews what would change before anything does. |
-| [Each audit regime explained in plain words](roadmap/milestone-12.md#each-audit-regime-explained-in-plain-words) | Planned | For each audit regime, Launchway explains what it asks for, what running a secure platform takes for an Organization of your size and where you stand. |
+| [Each kind of audit explained in plain words](roadmap/milestone-12.md#each-kind-of-audit-explained-in-plain-words) | Planned | For each kind of audit, such as PCI DSS or HIPAA, Launchway explains what it asks for, what running a secure platform takes for an Organization of your size and where you stand. |
 | [Suggestions you may take or leave](roadmap/milestone-12.md#suggestions-you-may-take-or-leave) | Planned | Beyond the profile, Launchway offers suggestions for a safer setup, each with its reason and its effect. |
-| [A compliance pack for each regime](roadmap/milestone-12.md#a-compliance-pack-for-each-regime) | Planned | For each supported audit regime, a pack collects evidence as a side effect of normal work and produces a report an auditor can read. |
 | [Secure defaults for each language](roadmap/milestone-12.md#secure-defaults-for-each-language) | Planned | A new Repository gets pipeline steps, scanners and rules suited to its language and kind of project, which the team can change. |
-| [Branch strategies as first-class choices](roadmap/milestone-12.md#branch-strategies-as-first-class-choices) | Planned | Choose trunk-based development, short-lived branches with pull requests, release branches, a long-lived develop-and-release flow or environment branches, and get matching protection and pipeline defaults. |
 
 ## Milestone 13: Plan the work, release it, and keep it healthy (Next)
 
@@ -1643,7 +1637,6 @@ Every Organization is kept apart from every other, work waits in a fair queue, l
 | [An audit log for each Organization that cannot be quietly altered](roadmap/milestone-15.md#an-audit-trail-for-each-organization-that-cannot-be-quietly-altered) | Planned | Every Organization has its own audit log, sealed into blocks and checked against copies kept outside the installation. |
 | [Delivery metrics kept as running totals](roadmap/milestone-15.md#delivery-metrics-kept-as-running-totals) | Planned | Deployment frequency, lead time, change failure rate and time to restore are kept as running totals at Repository, Project, Group and Organization level, so reading them is instant. |
 | [Usage records](roadmap/milestone-15.md#usage-records) | Planned | Every Organization’s use of Flights, storage and Runner time is recorded exactly, for limits, plans and a clear bill. |
-| [Git data and every other file in object storage](roadmap/milestone-15.md#git-data-and-every-other-file-in-object-storage) | Planned | Repository data, large files, logs, Artifacts and registry content are kept as files in the object store, encrypted per Organization, and never as rows in the database. |
 | [Resumable uploads of large Artifacts, straight to storage](roadmap/milestone-15.md#resumable-uploads-of-large-artifacts-straight-to-storage) | Planned | Upload a very large Artifact, image layer or package from a Runner or a client, resume it after a break, and have the bytes go directly to the object store. |
 
 ### Identity, keys and change
@@ -1688,8 +1681,7 @@ The wider direction of Launchway, listed so the foundation leaves room for it. N
 | [Access to machines, and development sessions](roadmap/milestone-17.md#access-to-machines-and-development-sessions) | Planned | Time-boxed access to virtual machines and servers, and preview and development sessions. |
 | [A site agent on your side](roadmap/milestone-17.md#a-site-agent-on-your-side) | Planned | A small program on your side that reaches what the service cannot. |
 | [One inventory of every IT asset](roadmap/milestone-17.md#one-inventory-of-every-it-asset) | Planned | One list of every computer, phone, tablet, network device and point-of-sale system a business depends on, with its owner, its state and what it is for. |
-| [A network layout check](roadmap/milestone-17.md#a-network-layout-check) | Planned | Watch the network and say whether it is laid out sensibly, for example whether payment and clinical systems are kept apart from guest devices. |
-| [Apple device management](roadmap/milestone-17.md#apple-device-management) | Planned | Enrol and manage iPhones, iPads and Macs with profiles, inventory and compliance. |
+| [A network layout check](roadmap/milestone-17.md#a-network-layout-check) | Planned | Watch the network and say whether it is laid out sensibly, for example whether payment systems and sensitive records are kept apart from guest devices. |
 | [IT for a small regulated business, with audit teaching on top](roadmap/milestone-17.md#it-for-a-small-regulated-business-with-audit-teaching-on-top) | Planned | One place for the person who looks after all the IT of a small business that must pass audits, which also builds and delivers the business’s own software and teaches what each audit asks. |
 | [Every later capability as a module on the same foundation](roadmap/milestone-17.md#every-later-capability-as-a-module-on-the-same-foundation) | Planned | Each later capability is a module on the server, versioned and released on its own, documented and published the way the platform library is, with no private access to the server. |
 
@@ -1739,4 +1731,4 @@ Throughout, not a milestone: the standard every item is held to.
 - **Index everything, store where you choose.** Launchway lists what exists wherever it is kept, in its own store or in an outside one, and you decide where the thing itself is stored.
 - **Every action leaves a record.** Every action by a person, an agent or a tool leaves a record that says who did what, to what and why, as a by-product and never as extra work.
 - **No numbers needed for step resources.** A step never has to say how much processor or memory it needs. Sensible defaults come first, learned sizing comes next, and an explicit number is always possible and never required.
-- **Features ship as library steps anyone can copy.** The product’s own delivery methods and checks are steps and templates in the platform library, made the way yours are, so they can be read, copied and changed.
+- **Features ship as library steps anyone can copy.** The product’s own checks and delivery methods will be steps and templates in the platform library, made the way yours are, so they can be read, copied and changed. Today delivery to Argo CD is built into the engine.

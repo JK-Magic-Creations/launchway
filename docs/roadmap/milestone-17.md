@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 17 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-later">Later</span> 0 available (0%) · 0 in progress (0%) · 18 planned (100%) · 18 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-later">Later</span> 0 available (0%) · 0 in progress (0%) · 17 planned (100%) · 17 capabilities</p>
 
 The wider direction of Launchway, listed so the foundation leaves room for it. None of these wider forms is started.
 
@@ -33,7 +33,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Designed for, later](#g-designed-for-later) | 18 | 0 | 0 | 18 |
+| [Designed for, later](#g-designed-for-later) | 17 | 0 | 0 | 17 |
 
 ### Designed for, later {#g-designed-for-later}
 
@@ -43,7 +43,7 @@ Each of these is part of where Launchway is going. None is started, and none cha
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Enrolling and managing devices, with profiles, inventory, lock and wipe, and compliance. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
+Enrolling and managing devices, with profiles, inventory, lock and wipe, and compliance. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet. This includes enrolling and managing iPhones, iPads and Macs.
 
 
 #### An identity provider role {#an-identity-provider-role}
@@ -141,14 +141,7 @@ One list of every computer, phone, tablet, network device and point-of-sale syst
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Watch the network and say whether it is laid out sensibly, for example whether payment and clinical systems are kept apart from guest devices. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
-
-
-#### Apple device management {#apple-device-management}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-Enrol and manage iPhones, iPads and Macs with profiles, inventory and compliance. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
+Watch the network and say whether it is laid out sensibly, for example whether payment systems and sensitive records are kept apart from guest devices. Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet.
 
 
 #### IT for a small regulated business, with audit teaching on top {#it-for-a-small-regulated-business-with-audit-teaching-on-top}

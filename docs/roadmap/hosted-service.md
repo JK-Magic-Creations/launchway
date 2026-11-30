@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Hosted service · <a href="../roadmap-list.html">as a list</a></p>
 
-Launchway as a service, with the controls enterprises and regulated teams ask for. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 73 milestone items on this page: 0 available, 5 in progress, 68 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 7](milestone-7.md), which also covers a protected demonstration that never shows the operator's own systems. The wall between Organizations is in progress: identity, configuration, keys, Git hosting, pull requests and Runner identities are already kept apart and tested, and the switch for a second Organization is still off. A local demo already runs from the [quick start](../start/quick-start.md).
+Launchway as a service, with the controls enterprises and regulated teams ask for. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 72 milestone items on this page: 0 available, 5 in progress, 67 planned. <!-- /roadmap-status --> **In short:** planned, in [Milestone 7](milestone-7.md), which also covers a protected demonstration that never shows the operator's own systems. The wall between Organizations is in progress: identity, configuration, keys, Git hosting, pull requests and Runner identities are already kept apart and tested, and the switch for a second Organization is still off. A local demo already runs from the [quick start](../start/quick-start.md).
 
 ## Two ways to run steps
 

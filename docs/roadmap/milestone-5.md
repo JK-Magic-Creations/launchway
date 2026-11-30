@@ -307,7 +307,7 @@ One change that spans several repositories is tracked, tested and merged togethe
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Trunk-based, short-lived branches with pull requests, the long-lived develop-and-release flow, release branches, tag-based library releases, forks, pull-request promotion and monorepos each come as a pipeline template. Each says what it implies for branches, triggers, versions, environments and fixes.
+Trunk-based, short-lived branches with pull requests, the long-lived develop-and-release flow, release branches, tag-based library releases, forks, pull-request promotion and monorepos each come as a pipeline template. Each says what it implies for branches, triggers, versions, environments and fixes. Environment branches are one of the patterns, and setup lets you choose one, with the matching branch protection and pipeline defaults.
 
 [Area page](dependency-order.md)
 

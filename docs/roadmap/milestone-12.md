@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 12 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available (19%) · 11 in progress (18%) · 39 planned (63%) · 62 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 12 available (20%) · 11 in progress (18%) · 37 planned (62%) · 60 capabilities</p>
 
 Everything Launchway holds is encrypted at rest with a key kept outside the database, an installation needs the fewest possible extra tools, and what is claimed about security is only what is true that day.
 
@@ -50,7 +50,7 @@ flowchart TD
 | [Certification, in an honest order](#g-certification-in-an-honest-order) | 6 | 0 | 2 | 4 |
 | [The same standards for every repository](#g-the-same-standards-for-every-repository) | 24 | 5 | 3 | 16 |
 | [Hardening every Runner](#g-hardening-every-runner) | 1 | 0 | 1 | 0 |
-| [Setup that fits your organization](#g-setup-that-fits-your-organization) | 9 | 0 | 0 | 9 |
+| [Setup that fits your organization](#g-setup-that-fits-your-organization) | 7 | 0 | 0 | 7 |
 
 ### Encryption at rest {#g-encryption-at-rest}
 
@@ -510,7 +510,7 @@ A typed policy that reports, or where a level requires it blocks, a Launch to pr
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-The same problem reported by two checks, or seen again on the next Flight, is one finding with every source listed, not several. Counts, trends and gates use the single finding.
+When two steps report the same problem, a total counts it once, with both sources listed. A finding is already matched across Flights; this is about the totals shown on a Flight and a Repository, which count a duplicate written by two steps once.
 
 [Area page](repository-standards.md)
 
@@ -586,11 +586,11 @@ A wizard in Settings walks through the security profile at any time and previews
 
 [Area page](security-trust.md)
 
-#### Each audit regime explained in plain words {#each-audit-regime-explained-in-plain-words}
+#### Each kind of audit explained in plain words {#each-kind-of-audit-explained-in-plain-words}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-For each audit regime, Launchway explains what it asks for, what running a secure platform takes for an Organization of your size and where you stand. The explanations are part of the product, beside the settings they affect.
+For each kind of audit, such as PCI DSS or HIPAA, Launchway explains what it asks for, what running a secure platform takes for an Organization of your size and where you stand. The explanations are part of the product, beside the settings they affect.
 
 [Area page](security-trust.md)
 
@@ -599,16 +599,6 @@ For each audit regime, Launchway explains what it asks for, what running a secur
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 Beyond the profile, Launchway offers suggestions for a safer setup, each with its reason and its effect. A suggestion never applies itself; each can be taken, postponed or dismissed, and the choice is remembered.
-
-[Area page](security-trust.md)
-
-#### A compliance pack for each regime {#a-compliance-pack-for-each-regime}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-For each supported audit regime, a pack collects evidence as a side effect of normal work and produces a report an auditor can read. A profile and its pack support an audit; they do not certify one, and every page says so.
-
-**Depends on:** A compliance pack for PCI DSS and HIPAA.
 
 [Area page](security-trust.md)
 
@@ -621,14 +611,6 @@ A new Repository gets pipeline steps, scanners and rules suited to its language 
 **Depends on:** Language profiles.
 
 [Area page](repository-standards.md)
-
-#### Branch strategies as first-class choices {#branch-strategies-as-first-class-choices}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-Choose trunk-based development, short-lived branches with pull requests, release branches, a long-lived develop-and-release flow or environment branches, and get matching protection and pipeline defaults. The choice is a setting that can be changed later, and the Repository shows the strategy it follows.
-
-[Area page](branching.md)
 
 ## What done means
 

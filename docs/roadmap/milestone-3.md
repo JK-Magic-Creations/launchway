@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 3 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 30 available (19%) · 17 in progress (11%) · 112 planned (70%) · 159 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 30 available (19%) · 17 in progress (11%) · 111 planned (70%) · 158 capabilities</p>
 
 See and control everything you run, whether it is an application in a cluster, a virtual machine or an image-based host, and deliver to it safely.
 
@@ -50,7 +50,7 @@ flowchart TD
 
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
-| [Applications and rollouts](#g-applications-and-rollouts) | 27 | 9 | 5 | 13 |
+| [Applications and rollouts](#g-applications-and-rollouts) | 26 | 9 | 5 | 12 |
 | [Debug a deployment, then see everything](#g-debug-a-deployment-then-see-everything) | 10 | 3 | 4 | 3 |
 | [Where Launches go](#g-where-it-deploys) | 25 | 0 | 3 | 22 |
 | [Infrastructure as code](#g-infrastructure-as-code) | 12 | 4 | 0 | 8 |
@@ -153,7 +153,7 @@ Keep watching after release, tie incidents to the change that caused them, and g
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Let a verification step use AI analysis of metrics and logs to trigger automatic roll back, off by default and able to require a person for production. Plain threshold checks remain the default, and AI can decide only where you allow it.
+Let a verification step use AI analysis of metrics and logs to trigger automatic roll back, off by default and able to require a person for production. Plain threshold checks remain the default, and AI can decide only where you allow it. The first stage is advisory: after a Launch a model reads the metrics and logs, says whether it looks healthy and shows the evidence it used, and a person or a rule decides what to do with the answer. Gating a roll back on it comes second.
 
 **Depends on:** A built-in model gateway.
 
@@ -283,21 +283,11 @@ A rollout can proceed one phase at a time, with an approval between phases and y
 
 [Area page](delivery.md)
 
-#### AI-assisted verification of a Launch {#ai-assisted-verification-of-a-launch}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-Ask a model to read the metrics and logs after a Launch and say whether it looks healthy, with the evidence it used. Off unless you turn it on; a person or a rule decides what to do with the answer.
-
-**Depends on:** AI analysis as an optional rollback gate.
-
-[Area page](ai.md)
-
 #### Worked examples for every common way to deliver {#worked-examples-for-every-common-way-to-deliver}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Documented, working examples deliver with Helm, with Kustomize, with plain manifests, through a GitOps controller and as a canary. Each example is a pipeline you can copy and run, built from library steps.
+Documented, working examples deliver with Helm, with Kustomize (layered changes to plain manifests), with plain manifests, through a GitOps controller and as a canary. Each example is a pipeline you can copy and run, built from library steps.
 
 [Area page](delivery.md)
 
@@ -1142,7 +1132,7 @@ One setting says whether an approval needs a second person, and it governs every
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-For a solo developer or a small team that does not need a second person, whoever made or started something may approve it, by default. Setup asks the question in plain words, and turning separation on later is one change.
+By default a solo developer or small team approves its own work, chosen by one plain question at setup. Today there is one switch for the installation. New: the default for a solo developer, and accounts that are not people never count as the second person. Turning separation on later is one change.
 
 [Area page](policy-and-governance.md)
 

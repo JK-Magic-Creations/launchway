@@ -734,7 +734,7 @@
               "status": "planned",
               "title": "Every size limit is a visible setting",
               "value": "Each limit on a push, a file, a repository, an upload or an artifact is a setting you can read and change, with its default and what it protects.",
-              "detail": "No limit is hidden in the code: a refused upload names the limit it met and where to change it, and every limit is also in the API, the command line and Terraform.",
+              "detail": "Repository quotas and size limits covers how much a Repository or Organization may store; this covers the limit on each push, file, upload and Artifact. A refused upload names the limit it met and where to change it, and every limit is also in the API, the command line and Terraform.",
               "area": "git-hosting"
             },
             {
@@ -2130,7 +2130,7 @@
               "status": "in-progress",
               "title": "Size hints for steps",
               "value": "A step can say how much processor and memory it needs, and Launchway uses that, and what it has learned from earlier Flights, to place it.",
-              "detail": "The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop. Built in part. Not built: learning sizes from earlier attempts and retrying with more memory.",
+              "detail": "The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop. Built in part. Not built: learning sizes from earlier attempts and retrying with more memory. No number is ever required: defaults come per kind of step, learning raises them, and a written size is a floor.",
               "needs": "Builds placed by free processor and memory.",
               "area": "pipelines",
               "link": "reference/runner-config"
@@ -2207,13 +2207,6 @@
             },
             {
               "status": "planned",
-              "title": "Step resources without numbers",
-              "value": "A pipeline file never has to say how much processor or memory a step needs: the platform chooses sensible defaults for each kind of step.",
-              "detail": "An explicit number stays possible for the rare step that needs one, and is never required.",
-              "area": "pipelines"
-            },
-            {
-              "status": "planned",
               "title": "Named step sizes",
               "value": "Choose a step size by name, such as small, medium or large, instead of writing numbers, and see in the pipeline what each name means on your Runners.",
               "detail": "Each name maps to a documented amount that an administrator can adjust for a pool of Runners.",
@@ -2228,32 +2221,32 @@
             },
             {
               "status": "planned",
-              "title": "Sizing learned from recorded use, with advice",
-              "value": "Launchway records what each step actually used and, after enough runs, suggests a better size, which you may take or leave.",
-              "detail": "Suggestions show the evidence and the effect, and never change a pipeline on their own.",
-              "area": "pipelines"
-            },
-            {
-              "status": "planned",
               "title": "Defaults that fit a small cluster",
-              "value": "A new installation on one small machine runs its first Flights without raising any limit or editing any setting.",
+              "value": "The default processor and memory for each kind of step fit a one-machine cluster, so the first Flights run without raising any limit or editing any setting.",
               "detail": "The defaults are checked against the smallest supported cluster.",
               "area": "pipelines"
             },
             {
               "status": "planned",
-              "title": "Join a Runner with one command",
-              "value": "On Linux, macOS or Windows, one command joins a machine to Launchway as a Runner, from a laptop to a server, and the machine appears as ready.",
+              "title": "Join a macOS or Windows machine with one command",
+              "value": "On macOS or Windows, one command with a join token adds the machine as a Runner, the way it already works on Linux, and the machine appears as ready.",
               "detail": "The command shows what it will do before it does it, and removing the Runner is one command too.",
               "needs": "Windows and macOS runners.",
               "area": "build-tools-caches"
             },
             {
               "status": "planned",
-              "title": "A Runner never needs Kubernetes",
-              "value": "A Runner runs as an ordinary program on any machine and connects out to the server; Kubernetes is only where the server is installed.",
-              "detail": "Steps run in containers where the machine has a container engine, and directly on the machine where it has none.",
-              "area": "build-tools-caches"
+              "title": "Learned sizing for processor",
+              "value": "A step that names no processor figure is given what the same step used before, with headroom, as memory is today.",
+              "detail": "Memory is already learned from recorded peaks; processor is not. A learned figure never goes above the installation’s step maximum.",
+              "area": "pipelines"
+            },
+            {
+              "status": "planned",
+              "title": "Advice when a step is far over or under its size",
+              "value": "When a step uses far less or far more than it was given, its page says so and suggests a better size, which you may take or leave.",
+              "detail": "The advice shows the recorded use and the effect, and never changes a pipeline on its own.",
+              "area": "pipelines"
             }
           ]
         },
@@ -2820,9 +2813,9 @@
             },
             {
               "status": "planned",
-              "title": "Test results are always recorded",
-              "value": "Test results are kept for every Flight that ran tests, including a Flight that failed or was cancelled, so a failure can be read afterwards.",
-              "detail": "A step that produced no results says so instead of showing an empty list.",
+              "title": "Test results found without declared report files",
+              "value": "A test step’s results are recorded even when the pipeline does not say where the report files are, for the common test tools, and a missing record is never read as a failure.",
+              "detail": "Today a step must name its report files. Next, Launchway looks for the usual result files of common test tools, and a rule that checks for tests reads “not recorded” as unknown, not as failed or missing.",
               "area": "developer-experience"
             }
           ]
@@ -3123,7 +3116,7 @@
               "status": "planned",
               "title": "Templates as contracts, pinned by exact tag",
               "value": "A template states what it needs and gives, and a pipeline uses an exact tag of it.",
-              "detail": "Part of the planned order; its details are written when it is next in line.",
+              "detail": "Part of the planned order; its details are written when it is next in line. A template’s inputs and outputs are typed, and rules can refer to the interface, such as production Launches using version 2 or later of a delivery template.",
               "area": "pipelines"
             }
           ]
@@ -3233,16 +3226,9 @@
             },
             {
               "status": "planned",
-              "title": "Templates as interfaces",
-              "value": "A template declares typed inputs and outputs and what it needs, and a pipeline can use it knowing nothing else about how it works.",
-              "detail": "Rules can refer to the interface, such as production Launches using version 2 or later of a delivery template.",
-              "area": "pipelines"
-            },
-            {
-              "status": "planned",
               "title": "Pinning by major version",
               "value": "Pin a library by major version to receive compatible updates, or by exact version to receive none.",
-              "detail": "A change that breaks an interface is a new major version.",
+              "detail": "Pinning by an exact tag stays and is the strictest choice; pinning by major version is a looser choice beside it, taking compatible updates only. A change that breaks an interface is a new major version.",
               "area": "pipelines"
             },
             {
@@ -3436,7 +3422,7 @@
               "status": "planned",
               "title": "AI analysis as an optional rollback gate",
               "value": "Let a verification step use AI analysis of metrics and logs to trigger automatic roll back, off by default and able to require a person for production.",
-              "detail": "Plain threshold checks remain the default, and AI can decide only where you allow it.",
+              "detail": "Plain threshold checks remain the default, and AI can decide only where you allow it. The first stage is advisory: after a Launch a model reads the metrics and logs, says whether it looks healthy and shows the evidence it used, and a person or a rule decides what to do with the answer. Gating a roll back on it comes second.",
               "needs": "A built-in model gateway.",
               "area": "ai"
             },
@@ -3556,16 +3542,8 @@
             },
             {
               "status": "planned",
-              "title": "AI-assisted verification of a Launch",
-              "value": "Ask a model to read the metrics and logs after a Launch and say whether it looks healthy, with the evidence it used.",
-              "detail": "Off unless you turn it on; a person or a rule decides what to do with the answer.",
-              "needs": "AI analysis as an optional rollback gate.",
-              "area": "ai"
-            },
-            {
-              "status": "planned",
               "title": "Worked examples for every common way to deliver",
-              "value": "Documented, working examples deliver with Helm, with Kustomize, with plain manifests, through a GitOps controller and as a canary.",
+              "value": "Documented, working examples deliver with Helm, with Kustomize (layered changes to plain manifests), with plain manifests, through a GitOps controller and as a canary.",
               "detail": "Each example is a pipeline you can copy and run, built from library steps.",
               "area": "delivery"
             },
@@ -4307,8 +4285,8 @@
             {
               "status": "planned",
               "title": "Solo developers may approve their own work",
-              "value": "For a solo developer or a small team that does not need a second person, whoever made or started something may approve it, by default.",
-              "detail": "Setup asks the question in plain words, and turning separation on later is one change.",
+              "value": "By default a solo developer or small team approves its own work, chosen by one plain question at setup.",
+              "detail": "Today there is one switch for the installation. New: the default for a solo developer, and accounts that are not people never count as the second person. Turning separation on later is one change.",
               "area": "policy-and-governance"
             },
             {
@@ -5217,7 +5195,7 @@
               "status": "planned",
               "title": "Branching patterns as pipeline templates",
               "value": "Trunk-based, short-lived branches with pull requests, the long-lived develop-and-release flow, release branches, tag-based library releases, forks, pull-request promotion and monorepos each come as a pipeline template.",
-              "detail": "Each says what it implies for branches, triggers, versions, environments and fixes.",
+              "detail": "Each says what it implies for branches, triggers, versions, environments and fixes. Environment branches are one of the patterns, and setup lets you choose one, with the matching branch protection and pipeline defaults.",
               "area": "dependency-order"
             }
           ]
@@ -6122,7 +6100,7 @@
               "status": "planned",
               "title": "A compliance pack for PCI DSS and HIPAA",
               "value": "Policy templates and an evidence report that maps controls to requirements. It supports your compliance work and is not a certification.",
-              "detail": "Controls are listed with evidence drawn from evidence packs, the audit log and the separation-of-duties report; every page says Evidence support, not a certification or attestation.",
+              "detail": "Controls are listed with evidence drawn from evidence packs, the audit log and the separation-of-duties report; every page says Evidence support, not a certification or attestation. More kinds of audit follow, one pack each. A pack collects its evidence as a side effect of normal work and produces a report an auditor can read; a profile supports an audit and does not certify one.",
               "needs": "An evidence pack for every release.",
               "area": "security-trust",
               "link": "security/controls-and-compliance"
@@ -8161,8 +8139,8 @@
             {
               "status": "planned",
               "title": "Findings counted once",
-              "value": "The same problem reported by two checks, or seen again on the next Flight, is one finding with every source listed, not several.",
-              "detail": "Counts, trends and gates use the single finding.",
+              "value": "When two steps report the same problem, a total counts it once, with both sources listed.",
+              "detail": "A finding is already matched across Flights; this is about the totals shown on a Flight and a Repository, which count a duplicate written by two steps once.",
               "area": "repository-standards"
             },
             {
@@ -8236,8 +8214,8 @@
             },
             {
               "status": "planned",
-              "title": "Each audit regime explained in plain words",
-              "value": "For each audit regime, Launchway explains what it asks for, what running a secure platform takes for an Organization of your size and where you stand.",
+              "title": "Each kind of audit explained in plain words",
+              "value": "For each kind of audit, such as PCI DSS or HIPAA, Launchway explains what it asks for, what running a secure platform takes for an Organization of your size and where you stand.",
               "detail": "The explanations are part of the product, beside the settings they affect.",
               "area": "security-trust"
             },
@@ -8250,26 +8228,11 @@
             },
             {
               "status": "planned",
-              "title": "A compliance pack for each regime",
-              "value": "For each supported audit regime, a pack collects evidence as a side effect of normal work and produces a report an auditor can read.",
-              "detail": "A profile and its pack support an audit; they do not certify one, and every page says so.",
-              "needs": "A compliance pack for PCI DSS and HIPAA.",
-              "area": "security-trust"
-            },
-            {
-              "status": "planned",
               "title": "Secure defaults for each language",
               "value": "A new Repository gets pipeline steps, scanners and rules suited to its language and kind of project, which the team can change.",
               "detail": "Defaults come from the language profile and are explained.",
               "needs": "Language profiles.",
               "area": "repository-standards"
-            },
-            {
-              "status": "planned",
-              "title": "Branch strategies as first-class choices",
-              "value": "Choose trunk-based development, short-lived branches with pull requests, release branches, a long-lived develop-and-release flow or environment branches, and get matching protection and pipeline defaults.",
-              "detail": "The choice is a setting that can be changed later, and the Repository shows the strategy it follows.",
-              "area": "branching"
             }
           ]
         }
@@ -8746,7 +8709,7 @@
               "status": "planned",
               "title": "Logs, artifacts and registry content in object storage, encrypted per Organization",
               "value": "Logs, Artifacts, caches, reports and registry content are kept in an S3-compatible object store, each Organization’s under its own key; nothing large is kept in the database.",
-              "detail": "Logs are stored in pieces about every minute, so if a Runner dies the last minute of its log can be lost.",
+              "detail": "Logs are stored in pieces about every minute, so if a Runner dies the last minute of its log can be lost. Repository data and large files move there too; a migration copies what exists and checks it before the old copy is removed.",
               "area": "security-trust"
             },
             {
@@ -8769,13 +8732,6 @@
               "title": "Usage records",
               "value": "Every Organization’s use of Flights, storage and Runner time is recorded exactly, for limits, plans and a clear bill.",
               "detail": "Part of the planned order; its details are written when it is next in line.",
-              "area": "hosted-service"
-            },
-            {
-              "status": "planned",
-              "title": "Git data and every other file in object storage",
-              "value": "Repository data, large files, logs, Artifacts and registry content are kept as files in the object store, encrypted per Organization, and never as rows in the database.",
-              "detail": "Today some of this is still kept in the database; it moves as each kind lands. A migration copies what exists and checks it before the old copy is removed.",
               "area": "hosted-service"
             },
             {
@@ -8906,7 +8862,7 @@
               "status": "planned",
               "title": "Device management",
               "value": "Enrolling and managing devices, with profiles, inventory, lock and wipe, and compliance.",
-              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
+              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet. This includes enrolling and managing iPhones, iPads and Macs."
             },
             {
               "status": "planned",
@@ -8989,13 +8945,7 @@
             {
               "status": "planned",
               "title": "A network layout check",
-              "value": "Watch the network and say whether it is laid out sensibly, for example whether payment and clinical systems are kept apart from guest devices.",
-              "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
-            },
-            {
-              "status": "planned",
-              "title": "Apple device management",
-              "value": "Enrol and manage iPhones, iPads and Macs with profiles, inventory and compliance.",
+              "value": "Watch the network and say whether it is laid out sensibly, for example whether payment systems and sensitive records are kept apart from guest devices.",
               "detail": "Designed for, not built. The core is built so this can be added without redoing it; its shape is not decided yet."
             },
             {
@@ -9215,13 +9165,13 @@
     },
     {
       "title": "Features ship as library steps anyone can copy",
-      "value": "The product’s own delivery methods and checks are steps and templates in the platform library, made the way yours are, so they can be read, copied and changed."
+      "value": "The product’s own checks and delivery methods will be steps and templates in the platform library, made the way yours are, so they can be read, copied and changed. Today delivery to Argo CD is built into the engine."
     }
   ],
   "whatChanged": {
     "date": "30 November 2026",
     "items": [
-      "Added: large files and every other file in object storage with resumable uploads and visible size limits; an artifact store and registry with outside stores connected beside them; written comparison checklists for Git hosting and for pipelines, published when they pass; step resources without numbers; a Runner joined with one command on Linux, macOS and Windows; honest security results; Flight pages that explain waits; one approval setting that suits solo developers; setup that asks about the Organization and applies a security profile, with audit teaching and compliance packs; delivery as library steps; the platform library with channels and two release tracks; Repositories shown under their Project; and, designed for later, one inventory of IT assets, network and Apple device management for a small regulated business. Nothing already listed was removed or lowered.",
+      "Added: large files and every other file in object storage with resumable uploads and visible size limits; an artifact store and registry with outside stores connected beside them; written comparison checklists for Git hosting and for pipelines, published when they pass; named step sizes, learned processor sizing and reserving only what runs at once; a Runner joined with one command on macOS and Windows; honest security results; Flight pages that explain waits; one approval setting that suits solo developers; setup that asks about the Organization and applies a security profile, with audit teaching and compliance packs; delivery as library steps; the platform library with channels and two release tracks; Repositories shown under their Project; and, designed for later, one inventory of IT assets, network and Apple device management for a small regulated business. Nothing already listed was removed or lowered.",
       "Reworded: large files are kept in object storage, never in a database.",
       "Added: milestones for the foundation (Organizations kept apart and proven by generated tests, stable ids, a fair queue, history that stays fast, object storage encrypted per Organization, an audit log and delivery totals per Organization, short-lived identity for steps, a choice of where keys are kept), for the hosted service made of cells, and for what is designed for later. Each item says what you get.",
       "Moved forward: eight items are now listed as available and many more as in progress, each with what is built and what is not, after being checked against the code. A built-in database change step, limited secret stores, a Launch that waits out a restart of the Git host and rules held to an Environment are now listed.",
@@ -9342,11 +9292,6 @@
       "was": "Large stored files were to be kept in a separate database so replication stayed fast.",
       "now": "Large files live in the object store, never in a database of any kind, and a size limit is a setting you can see.",
       "link": "guide/artifacts"
-    },
-    {
-      "title": "Step resources written as numbers",
-      "was": "Each step was sized with numbers in the pipeline.",
-      "now": "Sensible defaults and named sizes come first, sizing is learned from recorded use, and a number is optional."
     }
   ]
 }

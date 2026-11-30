@@ -2,7 +2,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Areas › Build tools and caches · <a href="../roadmap-list.html">as a list</a></p>
 
-Every popular build tool, with a cache that can make a build faster but never different. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 18 milestone items on this page: 6 available, 1 in progress, 11 planned. <!-- /roadmap-status --> **In short:** the correctness fixes are in progress and the recipes are planned, in [Milestone 2](milestone-2.md). Caches already work today, with rules for who may read and write them.
+Every popular build tool, with a cache that can make a build faster but never different. <!-- roadmap-status --> **Status.** As of 30 November 2026. Of the 17 milestone items on this page: 6 available, 1 in progress, 10 planned. <!-- /roadmap-status --> **In short:** the correctness fixes are in progress and the recipes are planned, in [Milestone 2](milestone-2.md). Caches already work today, with rules for who may read and write them.
 
 ## The rule: fixed things and moving things
 

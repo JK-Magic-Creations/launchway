@@ -303,7 +303,7 @@ A push of a very large repository or of large files completes without a timeout 
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each limit on a push, a file, a repository, an upload or an artifact is a setting you can read and change, with its default and what it protects. No limit is hidden in the code: a refused upload names the limit it met and where to change it, and every limit is also in the API, the command line and Terraform.
+Each limit on a push, a file, a repository, an upload or an artifact is a setting you can read and change, with its default and what it protects. Repository quotas and size limits covers how much a Repository or Organization may store; this covers the limit on each push, file, upload and Artifact. A refused upload names the limit it met and where to change it, and every limit is also in the API, the command line and Terraform.
 
 [Area page](git-hosting.md)
 

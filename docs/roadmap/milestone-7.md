@@ -698,7 +698,7 @@ Choose how long data is kept, prove deletion, and encrypt logs and artifacts wit
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Policy templates and an evidence report that maps controls to requirements. It supports your compliance work and is not a certification. Controls are listed with evidence drawn from evidence packs, the audit log and the separation-of-duties report; every page says Evidence support, not a certification or attestation.
+Policy templates and an evidence report that maps controls to requirements. It supports your compliance work and is not a certification. Controls are listed with evidence drawn from evidence packs, the audit log and the separation-of-duties report; every page says Evidence support, not a certification or attestation. More kinds of audit follow, one pack each. A pack collects its evidence as a side effect of normal work and produces a report an auditor can read; a profile supports an audit and does not certify one.
 
 **Depends on:** An evidence pack for every release.
 

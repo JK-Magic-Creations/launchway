@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 15 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-now">Now</span> 0 available (0%) · 1 in progress (6%) · 16 planned (94%) · 17 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-now">Now</span> 0 available (0%) · 1 in progress (6%) · 15 planned (94%) · 16 capabilities</p>
 
 Every Organization is kept apart from every other, work waits in a fair queue, large files live in object storage, and every record is per Organization, so Launchway can grow without being rebuilt.
 
@@ -42,7 +42,7 @@ flowchart TD
 |---|---|---|---|---|
 | [Organizations kept apart](#g-organizations-kept-apart) | 5 | 0 | 1 | 4 |
 | [A real queue, and history that stays fast](#g-a-real-queue-and-history-that-stays-fast) | 3 | 0 | 0 | 3 |
-| [Stored files, records and measures](#g-stored-files-records-and-measures) | 6 | 0 | 0 | 6 |
+| [Stored files, records and measures](#g-stored-files-records-and-measures) | 5 | 0 | 0 | 5 |
 | [Identity, keys and change](#g-identity-keys-and-change) | 3 | 0 | 0 | 3 |
 
 ### Organizations kept apart {#g-organizations-kept-apart}
@@ -125,7 +125,7 @@ Everything large is kept in an object store, and every record is per Organizatio
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Logs, Artifacts, caches, reports and registry content are kept in an S3-compatible object store, each Organization’s under its own key; nothing large is kept in the database. Logs are stored in pieces about every minute, so if a Runner dies the last minute of its log can be lost.
+Logs, Artifacts, caches, reports and registry content are kept in an S3-compatible object store, each Organization’s under its own key; nothing large is kept in the database. Logs are stored in pieces about every minute, so if a Runner dies the last minute of its log can be lost. Repository data and large files move there too; a migration copies what exists and checks it before the old copy is removed.
 
 [Area page](security-trust.md)
 
@@ -150,14 +150,6 @@ Deployment frequency, lead time, change failure rate and time to restore are kep
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
 Every Organization’s use of Flights, storage and Runner time is recorded exactly, for limits, plans and a clear bill. Part of the planned order; its details are written when it is next in line.
-
-[Area page](hosted-service.md)
-
-#### Git data and every other file in object storage {#git-data-and-every-other-file-in-object-storage}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-Repository data, large files, logs, Artifacts and registry content are kept as files in the object store, encrypted per Organization, and never as rows in the database. Today some of this is still kept in the database; it moves as each kind lands. A migration copies what exists and checks it before the old copy is removed.
 
 [Area page](hosted-service.md)
 

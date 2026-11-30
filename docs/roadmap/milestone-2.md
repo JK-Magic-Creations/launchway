@@ -4,7 +4,7 @@
 
 <p class="rm-crumbs"><a href="../roadmap.html">Roadmap</a> › Milestone 2 · <a href="../roadmap-list.html">as a list</a></p>
 
-<p class="rm-meta"><span class="rm-when when-next">Next</span> 16 available (9%) · 27 in progress (15%) · 135 planned (76%) · 178 capabilities</p>
+<p class="rm-meta"><span class="rm-when when-next">Next</span> 16 available (9%) · 27 in progress (15%) · 133 planned (76%) · 176 capabilities</p>
 
 Pipelines can be as dynamic as real code needs, and a team running an automation server can move its jobs without losing what it relies on.
 
@@ -47,7 +47,7 @@ flowchart TD
 | Group | Capabilities | Available | In progress | Planned |
 |---|---|---|---|---|
 | [Write pipelines your way](#g-write-pipelines-your-way) | 32 | 6 | 9 | 17 |
-| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 20 | 0 | 3 | 17 |
+| [Builds use every machine sensibly](#g-builds-use-every-machine-sensibly) | 19 | 0 | 3 | 16 |
 | [Reports people want to read](#g-reports-people-want-to-read) | 11 | 1 | 4 | 6 |
 | [Design visually](#g-design-visually) | 4 | 0 | 0 | 4 |
 | [Move off a self-hosted automation server](#g-move-off-a-self-hosted-automation-server) | 3 | 0 | 0 | 3 |
@@ -60,7 +60,7 @@ flowchart TD
 | [The fastest safe path](#g-the-fastest-safe-path) | 7 | 0 | 2 | 5 |
 | [A cleaner pipeline syntax](#g-a-cleaner-pipeline-syntax) | 8 | 0 | 0 | 8 |
 | [What starts a Flight](#g-what-starts-a-flight) | 9 | 0 | 1 | 8 |
-| [The platform library](#g-the-platform-library) | 12 | 0 | 0 | 12 |
+| [The platform library](#g-the-platform-library) | 11 | 0 | 0 | 11 |
 
 ### Write pipelines your way {#g-write-pipelines-your-way}
 
@@ -402,7 +402,7 @@ The parallel steps of one build can run on different machines, with their shared
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-A step can say how much processor and memory it needs, and Launchway uses that, and what it has learned from earlier Flights, to place it. The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop. Built in part. Not built: learning sizes from earlier attempts and retrying with more memory.
+A step can say how much processor and memory it needs, and Launchway uses that, and what it has learned from earlier Flights, to place it. The hints are advice; a wrong hint wastes time but never breaks a build. Launchway already measures each attempt's peak memory and processor use and shows it on the step. Next it reserves what recent successful attempts really used plus headroom, so nobody has to write numbers: a written size is a floor, a step killed for memory runs once more with more and the new figure is kept, and a second kill fails the step with a plain message instead of a loop. Built in part. Not built: learning sizes from earlier attempts and retrying with more memory. No number is ever required: defaults come per kind of step, learning raises them, and a written size is a floor.
 
 **Depends on:** Builds placed by free processor and memory.
 
@@ -490,14 +490,6 @@ A runner pool can be at the size its Repositories need a few minutes before thei
 
 [Area page](speed.md)
 
-#### Step resources without numbers {#step-resources-without-numbers}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-A pipeline file never has to say how much processor or memory a step needs: the platform chooses sensible defaults for each kind of step. An explicit number stays possible for the rare step that needs one, and is never required.
-
-[Area page](pipelines.md)
-
 #### Named step sizes {#named-step-sizes}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
@@ -514,39 +506,39 @@ A Flight asks the cluster only for what its steps use at the same time, not the 
 
 [Area page](pipelines.md)
 
-#### Sizing learned from recorded use, with advice {#sizing-learned-from-recorded-use-with-advice}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-Launchway records what each step actually used and, after enough runs, suggests a better size, which you may take or leave. Suggestions show the evidence and the effect, and never change a pipeline on their own.
-
-[Area page](pipelines.md)
-
 #### Defaults that fit a small cluster {#defaults-that-fit-a-small-cluster}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A new installation on one small machine runs its first Flights without raising any limit or editing any setting. The defaults are checked against the smallest supported cluster.
+The default processor and memory for each kind of step fit a one-machine cluster, so the first Flights run without raising any limit or editing any setting. The defaults are checked against the smallest supported cluster.
 
 [Area page](pipelines.md)
 
-#### Join a Runner with one command {#join-a-runner-with-one-command}
+#### Join a macOS or Windows machine with one command {#join-a-macos-or-windows-machine-with-one-command}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-On Linux, macOS or Windows, one command joins a machine to Launchway as a Runner, from a laptop to a server, and the machine appears as ready. The command shows what it will do before it does it, and removing the Runner is one command too.
+On macOS or Windows, one command with a join token adds the machine as a Runner, the way it already works on Linux, and the machine appears as ready. The command shows what it will do before it does it, and removing the Runner is one command too.
 
 **Depends on:** Windows and macOS runners.
 
 [Area page](build-tools-caches.md)
 
-#### A Runner never needs Kubernetes {#a-runner-never-needs-kubernetes}
+#### Learned sizing for processor {#learned-sizing-for-processor}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A Runner runs as an ordinary program on any machine and connects out to the server; Kubernetes is only where the server is installed. Steps run in containers where the machine has a container engine, and directly on the machine where it has none.
+A step that names no processor figure is given what the same step used before, with headroom, as memory is today. Memory is already learned from recorded peaks; processor is not. A learned figure never goes above the installation’s step maximum.
 
-[Area page](build-tools-caches.md)
+[Area page](pipelines.md)
+
+#### Advice when a step is far over or under its size {#advice-when-a-step-is-far-over-or-under-its-size}
+
+<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
+
+When a step uses far less or far more than it was given, its page says so and suggests a better size, which you may take or leave. The advice shows the recorded use and the effect, and never changes a pipeline on its own.
+
+[Area page](pipelines.md)
 
 ### Reports people want to read {#g-reports-people-want-to-read}
 
@@ -1191,11 +1183,11 @@ The time shown for a step is the time it ran, and time spent waiting for room, f
 
 [Area page](developer-experience.md)
 
-#### Test results are always recorded {#test-results-are-always-recorded}
+#### Test results found without declared report files {#test-results-found-without-declared-report-files}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Test results are kept for every Flight that ran tests, including a Flight that failed or was cancelled, so a failure can be read afterwards. A step that produced no results says so instead of showing an empty list.
+A test step’s results are recorded even when the pipeline does not say where the report files are, for the common test tools, and a missing record is never read as a failure. Today a step must name its report files. Next, Launchway looks for the usual result files of common test tools, and a rule that checks for tests reads “not recorded” as unknown, not as failed or missing.
 
 [Area page](developer-experience.md)
 
@@ -1541,7 +1533,7 @@ A pipeline changes or adds to the steps of a template at fixed places, and a lon
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A template states what it needs and gives, and a pipeline uses an exact tag of it. Part of the planned order; its details are written when it is next in line.
+A template states what it needs and gives, and a pipeline uses an exact tag of it. Part of the planned order; its details are written when it is next in line. A template’s inputs and outputs are typed, and rules can refer to the interface, such as production Launches using version 2 or later of a delivery template.
 
 [Area page](pipelines.md)
 
@@ -1663,19 +1655,11 @@ A pipeline uses a published library without cloning it: the server resolves the 
 
 [Area page](pipelines.md)
 
-#### Templates as interfaces {#templates-as-interfaces}
-
-<p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
-
-A template declares typed inputs and outputs and what it needs, and a pipeline can use it knowing nothing else about how it works. Rules can refer to the interface, such as production Launches using version 2 or later of a delivery template.
-
-[Area page](pipelines.md)
-
 #### Pinning by major version {#pinning-by-major-version}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Pin a library by major version to receive compatible updates, or by exact version to receive none. A change that breaks an interface is a new major version.
+Pin a library by major version to receive compatible updates, or by exact version to receive none. Pinning by an exact tag stays and is the strictest choice; pinning by major version is a looser choice beside it, taking compatible updates only. A change that breaks an interface is a new major version.
 
 [Area page](pipelines.md)
 
