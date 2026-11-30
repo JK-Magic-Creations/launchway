@@ -14,6 +14,8 @@
 # laptop with no main, a source archive) the comparison is skipped and said so.
 set -eu
 cd "$(dirname "$0")/../.."
+# Git here never asks anyone for anything, and reads a checkout owned by another user (a pipeline workspace).
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 list=quality/sqlite-quarantine.json
 require=${QUARANTINE_REQUIRE_BASE:-}
 rev=${QUARANTINE_BASE:-}
@@ -37,9 +39,9 @@ if [ -z "$rev" ] && have_git; then
 	rev=$(find_rev || true)
 	if [ -z "$rev" ] && [ -n "$require" ]; then
 		# No prompts, no waiting: a clone with no credentials here simply fails and the message below says what to do.
-		GIT_TERMINAL_PROMPT=0 git fetch --no-tags --quiet origin main 2>/dev/null || true
+		git fetch --no-tags --quiet origin main 2>/dev/null || true
 		if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
-			GIT_TERMINAL_PROMPT=0 git fetch --no-tags --quiet --unshallow origin 2>/dev/null || true
+			git fetch --no-tags --quiet --unshallow origin 2>/dev/null || true
 		fi
 		rev=$(find_rev || true)
 	fi
