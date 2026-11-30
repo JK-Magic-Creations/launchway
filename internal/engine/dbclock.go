@@ -104,11 +104,11 @@ func (e *Engine) markAliveTx() error {
 			return err
 		}
 	}
-	// NOTE for the stage that walls the leases (S2.5): this transaction binds no Organization (beginGlobal). Once `leases` has
+	// NOTE for the change that puts the leases behind row-level security: this transaction binds no Organization (beginGlobal). Once `leases` has
 	// row-level security, the UPDATE of expires_at below sees no rows and changes none, silently, so that running steps lose their
 	// leases after an outage. It must then move into the per-Organization loop above (one bound transaction each), and only the
 	// clock row stays here.
-	tx, err := e.beginGlobal() // the leases and the clock are the installation's until the Flight engine moves (S2.5)
+	tx, err := e.beginGlobal() // the leases and the clock are the installation's until the Flight engine moves
 	if err != nil {
 		return err
 	}

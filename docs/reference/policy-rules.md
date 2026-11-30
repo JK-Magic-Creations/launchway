@@ -312,7 +312,7 @@ The pipeline file cannot change this. It is judged on the server, before the Lau
 | a re-run | the event of the Flight it repeats |
 | a rollback or restore | `rollback`: these are never judged by the rules that judge a Launch, and the `events` option does not change that |
 
-To allow a tag push as well, list the tag pattern: `refs: { branches: [main], tags: ["v*"], events: [push] }`.
+To allow a tag push as well, list the tag pattern: `refs: { branches: [main], tags: ["v*"], events: [push] }`. Read the caveat under [Refs](#refs) first: a tag matching `v*` can point at any commit, so this lets whoever may create such a tag launch it.
 
 ### Image push
 
