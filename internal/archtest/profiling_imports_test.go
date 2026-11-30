@@ -70,8 +70,8 @@ func TestOnlyTheProfilingPackageServesProfiles(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "node_modules", ".claude", "bin", "vendor":
+			switch {
+			case path != root && strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", d.Name() == "vendor", d.Name() == "bin", d.Name() == "testdata":
 				return filepath.SkipDir
 			}
 			return nil
