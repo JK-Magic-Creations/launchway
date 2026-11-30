@@ -1043,6 +1043,42 @@ HPAReplicas abortedAt alb albs availableReplicas blueGreen canary collisionCount
       key: {{ $tr.headers.existingSecretKey | default "headers" }}
 {{- end }}
 {{- end }}
+{{- with .Values.profiling }}
+{{- if and .listen (ne (toString .enabled) "false") (not (or (hasPrefix "127." .listen) (hasPrefix "localhost:" .listen) (hasPrefix "[::1]:" .listen))) (not (and .token .token.existingSecret)) }}
+{{- fail (printf "profiling.listen is %q, which is not a loopback address, and profiling.token.existingSecret names no Secret: the pod would refuse to start. Name a Secret that holds a profiling token, or leave profiling.listen empty (loopback) and reach profiles with kubectl port-forward." .listen) }}
+{{- end }}
+{{- if eq (toString .enabled) "false" }}
+- name: LAUNCHWAY_PROFILING_ENABLED
+  value: "false"
+{{- end }}
+{{- if .listen }}
+- name: LAUNCHWAY_PROFILING_LISTEN
+  value: {{ .listen | quote }}
+{{- end }}
+{{- if and .maxSeconds (ne (int .maxSeconds) 60) }}
+- name: LAUNCHWAY_PROFILING_MAX_SECONDS
+  value: {{ int .maxSeconds | quote }}
+{{- end }}
+{{- if .mutexFraction }}
+- name: LAUNCHWAY_PROFILING_MUTEX_FRACTION
+  value: {{ int .mutexFraction | quote }}
+{{- end }}
+{{- if .blockRate }}
+- name: LAUNCHWAY_PROFILING_BLOCK_RATE
+  value: {{ int .blockRate | quote }}
+{{- end }}
+{{- if and (not (kindIs "invalid" .minIntervalSeconds)) (ne (int .minIntervalSeconds) 5) }}
+- name: LAUNCHWAY_PROFILING_MIN_INTERVAL_SECONDS
+  value: {{ int .minIntervalSeconds | quote }}
+{{- end }}
+{{- if and .token .token.existingSecret }}
+- name: LAUNCHWAY_PROFILING_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ .token.existingSecret }}
+      key: {{ .token.existingSecretKey | default "token" }}
+{{- end }}
+{{- end }}
 {{- if and $m.enabled $m.token $m.token.existingSecret }}
 - name: LAUNCHWAY_METRICS_TOKEN
   valueFrom:

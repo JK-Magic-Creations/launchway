@@ -30,6 +30,15 @@ Words change on screens, in help and in the documentation; no stored name change
 
 API paths, configuration kinds, command-line flags, file keys, Terraform resources, tokens and the database keep their names; a Repository's page is still `/projects/NAME`. An installation that renamed its levels in Settings keeps its own words.
 
+## Profiles have their own listener and token
+
+A server and a runner now serve Go profiles (CPU, heap, goroutines) for the people who run or build Launchway. The
+profiles are **not** on the metrics port, and **the metrics token does not open them**: an installation that
+has a metrics token has not given its monitoring system the right to take profiles. They are on a listener of
+their own bound to the pod's loopback address, which nothing outside the pod reaches, and they answer 403 to
+everything until you set a profiling token (`profiling.token.existingSecret` in the chart). You change nothing to keep
+things as they were; to use them, see [Profiling a server or a Runner](../howto/profiling.md).
+
 ## What an upgrade does
 
 - **Nothing is generated while rendering.** `helm template` is the same every time and holds no secret,

@@ -24,6 +24,13 @@ These are read by the `launchway` binary itself: the server, a runner, or the co
 | `LAUNCHWAY_METRICS_ENABLED` | `launchway server` | `false` turns the metrics endpoint off when `observability.metrics.enabled` is not set. |
 | `LAUNCHWAY_METRICS_NAME_LABELS` | `launchway server` | `true` records Repository names as a label of one extra metric, as `observability.metrics.name_labels` does. |
 | `LAUNCHWAY_METRICS_TOKEN` | `launchway server`, `launchway runner` | The bearer token a scraper must send to `/metrics`. A server reads another variable instead if `observability.metrics.token_env` names one. |
+| `LAUNCHWAY_PROFILING_TOKEN` | `launchway server`, `launchway runner` | The profiling token: a bearer token that opens the profile routes and nothing else. It is not the metrics token. Unset: every profile answers 403. A server reads another variable instead if `observability.profiling.token_env` names one. See [Profiling](../howto/profiling.md). |
+| `LAUNCHWAY_PROFILING_LISTEN` | `launchway server`, `launchway runner` | The address of the profiling listener (default `127.0.0.1:9103`). Not the metrics address. A server's `observability.profiling.listen` and a runner's `--profile-listen` win. An address that is not loopback needs a token, or the process refuses to start. |
+| `LAUNCHWAY_PROFILING_ENABLED` | `launchway server`, `launchway runner` | `false` does not start the profiling listener. A server's `observability.profiling.enabled` wins. |
+| `LAUNCHWAY_PROFILING_MAX_SECONDS` | `launchway server`, `launchway runner` | The longest CPU profile or trace a request may ask for, 1 to 300 (default 60). |
+| `LAUNCHWAY_PROFILING_MIN_INTERVAL_SECONDS` | `launchway server`, `launchway runner` | The least seconds between two snapshot profiles, 0 to 3600 (default 5). |
+| `LAUNCHWAY_PROFILING_MUTEX_FRACTION` | `launchway server`, `launchway runner` | Sample 1 in this many contended mutex events (default 0, off). |
+| `LAUNCHWAY_PROFILING_BLOCK_RATE` | `launchway server`, `launchway runner` | Sample one blocking event per this many nanoseconds blocked (default 0, off). |
 | `LAUNCHWAY_TRACING_ENDPOINT` | `launchway runner` | The collector's OTLP/HTTP traces address; a runner sends spans for its steps when set. |
 | `LAUNCHWAY_TRACING_HEADERS` | `launchway runner`, `launchway server` | Extra request headers for the collector, `Name=value,Name2=value2`. A server reads it when `observability.tracing.headers_env` names it. |
 | `LAUNCHWAY_TRACING_SAMPLE_RATIO` | `launchway runner` | The share of traces a runner keeps, from 0 to 1 (default 1). |

@@ -642,6 +642,25 @@ Nothing is sent to any model unless `ai.models` lists one. See [AI models](../gu
 - [Server configuration](server-config.md) and [runner configuration](runner-config.md) explain
   the settings these values become.
 
+## Profiling {#profiling}
+
+Go profiles of each server and runner pod, on a listener of their own bound to the pod's loopback address. Nothing
+outside the pod reaches it, and the chart adds no Service, no container port and no network policy rule for it. Reach it with
+`kubectl port-forward`. See [Profiling a server or a Runner](../howto/profiling.md).
+
+<!-- keys: helm -->
+
+| Value | Type | Default | Meaning |
+|---|---|---|---|
+| `profiling.enabled` | boolean | `true` | Serve profiles. `false`: no listener is started |
+| `profiling.listen` | text | `127.0.0.1:9103` | The address of the profiling listener inside the pod. Empty means the default. **Any other address makes profiles reachable from wherever that address is reachable, step pods in the cluster included**, unless a network policy you wrote stops them. The pod refuses to start with a non-loopback address and no token, and the chart refuses to render it |
+| `profiling.maxSeconds` | integer | `60` | The longest CPU profile or trace a request may ask for, 1 to 300 |
+| `profiling.mutexFraction` | integer | `0` | Sample 1 in this many contended mutex events; 0 is off and costs nothing |
+| `profiling.blockRate` | integer | `0` | Sample one blocking event per this many nanoseconds blocked; 0 is off and costs nothing |
+| `profiling.minIntervalSeconds` | integer | `5` | The least seconds between two snapshot profiles (heap, allocs, goroutine, mutex, block), 0 to 3600 |
+| `profiling.token.existingSecret` | text | none | A Secret with the profiling token. Not the metrics token. Empty: no token, and every profile is refused |
+| `profiling.token.existingSecretKey` | text | `token` | The key of that Secret |
+
 ## Metrics and autoscaling {#metrics}
 
 Metrics are served on a port of their own on every pod, never through the Ingress or HTTPRoute. See

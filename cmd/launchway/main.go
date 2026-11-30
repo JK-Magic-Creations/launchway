@@ -532,6 +532,8 @@ type runnerOptions struct {
 	HealthListen string
 	// MetricsListen is where the Station serves metrics (--metrics-listen); empty: nowhere.
 	MetricsListen string
+	// ProfileListen is where the Station serves profiles (--profile-listen); empty: the default, loopback.
+	ProfileListen string
 }
 
 // runnerArgs reads the runner's settings: a flag given on the command line
@@ -551,6 +553,7 @@ func runnerArgs(args []string) (*runnerOptions, error) {
 	k8s := k8sFlags(fs)
 	secretsConfig := secretsFlag(fs)
 	health := fs.String("health-listen", "", "address to serve /healthz and /readyz on, such as :8081 (default: none)")
+	profileListen := fs.String("profile-listen", "", "address to serve profiles on (default 127.0.0.1:9103, loopback; LAUNCHWAY_PROFILING_LISTEN). Not the metrics address. A non-loopback address needs LAUNCHWAY_PROFILING_TOKEN")
 	metricsListen := fs.String("metrics-listen", "", "address to serve metrics on, such as :9102 (default: none); a bearer token is read from LAUNCHWAY_METRICS_TOKEN if set")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -558,7 +561,7 @@ func runnerArgs(args []string) (*runnerOptions, error) {
 		}
 		return nil, exitErr(2) // the flag package has explained
 	}
-	o := &runnerOptions{HealthListen: *health, MetricsListen: *metricsListen}
+	o := &runnerOptions{HealthListen: *health, MetricsListen: *metricsListen, ProfileListen: *profileListen}
 	if *cfgPath != "" {
 		f, err := config.LoadRunner(*cfgPath)
 		if err != nil {
@@ -655,7 +658,9 @@ func cmdRunner(args []string) error {
 		go hs.Serve(ln)
 		defer hs.Close()
 	}
-	startRunnerMetrics(ctx, o)
+	if err := startRunnerMetrics(ctx, o); err != nil {
+		return err
+	}
 	r.ShutdownGrace = shutdownGrace()
 	startPodCost(ctx, r, slog.Default())
 	err = r.Run(ctx)

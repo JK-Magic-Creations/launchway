@@ -340,6 +340,18 @@
     },
     "username": true
   },
+  "profiling": {
+    "blockRate": true,
+    "enabled": true,
+    "listen": true,
+    "maxSeconds": true,
+    "minIntervalSeconds": true,
+    "mutexFraction": true,
+    "token": {
+      "existingSecret": true,
+      "existingSecretKey": true
+    }
+  },
   "runner": {
     "accept": true,
     "affinity": true,
