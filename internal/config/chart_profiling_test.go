@@ -62,7 +62,34 @@ func TestRunnerChartProfilingSettings(t *testing.T) {
 			t.Errorf("the render lacks %s", want)
 		}
 	}
+	if out, failed := render("profiling: { listen: '0.0.0.0:9103' }\n"); !failed || !strings.Contains(out, "profiling.token.existingSecret") {
+		t.Errorf("an open address with no token must fail the render (failed %v):\n%s", failed, out)
+	}
 	if out, failed := render("profiling: { maxSeconds: 0 }\n"); !failed {
 		t.Errorf("maxSeconds: 0 must be refused:\n%s", out)
+	}
+}
+
+// A listen address that is not loopback with no Secret for a token cannot start in the pod, so the chart
+// refuses to render it, with a message saying what to do.
+func TestChartRefusesAnOpenProfilingListenerWithoutAToken(t *testing.T) {
+	out, failed := helmOut(t, "profiling: { listen: '0.0.0.0:9103' }\n")
+	if !failed || !strings.Contains(out, "profiling.token.existingSecret") || !strings.Contains(out, "loopback") {
+		t.Fatalf("an open address with no token must fail the render with a clear message (failed %v):\n%s", failed, out)
+	}
+	for _, listen := range []string{":9103", "10.0.0.5:9103", "[::]:9103"} {
+		if _, failed := helmOut(t, "profiling: { listen: '"+listen+"' }\n"); !failed {
+			t.Errorf("%s with no token must fail", listen)
+		}
+	}
+	for name, v := range map[string]string{
+		"with a token":         "profiling: { listen: '0.0.0.0:9103', token: { existingSecret: prof } }\n",
+		"loopback, other port": "profiling: { listen: '127.0.0.1:9200' }\n",
+		"switched off":         "profiling: { enabled: false, listen: '0.0.0.0:9103' }\n",
+		"default":              "",
+	} {
+		if out, failed := helmOut(t, v); failed {
+			t.Errorf("%s must render:\n%s", name, out)
+		}
 	}
 }

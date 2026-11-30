@@ -126,7 +126,7 @@ observability:
 
 The same settings are the environment variables `LAUNCHWAY_PROFILING_ENABLED`, `LAUNCHWAY_PROFILING_LISTEN`,
 `LAUNCHWAY_PROFILING_MAX_SECONDS`, `LAUNCHWAY_PROFILING_MIN_INTERVAL_SECONDS`, `LAUNCHWAY_PROFILING_MUTEX_FRACTION` and
-`LAUNCHWAY_PROFILING_BLOCK_RATE`, which is how a runner is set (it also has `--profile-listen`). A key in the server's file wins
+`LAUNCHWAY_PROFILING_BLOCK_RATE`, which is how a runner is set (it also has `--profile-listen`). The profiling token and the metrics token should differ; the process logs a warning at start if they are the same. A key in the server's file wins
 over its variable. **A bad value stops the server and the runner from starting**, with a message naming the setting or the variable. With
 the Helm charts, the values are `profiling.*` (see the [Helm values reference](../reference/helm-values.md#profiling)), and the token
 comes from a Secret:
@@ -139,12 +139,19 @@ profiling:
 
 Switching profiling off (`profiling.enabled: false`) starts no listener. It does not depend on the metrics being on or off.
 
+### Who else can reach a Runner's loopback
+
+A step run by the host executor, and a container started on the host network, share the Runner's loopback address, so they
+can open a connection to the profiling listener. They still need the profiling token, which a step running as the same user
+could read from the Runner's environment, as is already true of the Runner's own token. Run untrusted steps in the isolated
+executors (container or Kubernetes with their own network), not on the host.
+
 ### Changing the address
 
 The chart adds no Service, no container port and no network policy rule for profiling, because the default address is only
 reachable from inside the pod. `profiling.listen` lets you bind another address. **Do that only if you know what you are doing:**
 that address becomes reachable from wherever it is reachable, including step pods in the same cluster unless a network policy
-you wrote stops them. A non-loopback address with no profiling token is refused at start ("not a loopback address"). Even with a
+you wrote stops them. A non-loopback address with no profiling token is refused at start ("not a loopback address"), and the chart refuses to render it. A token of only blanks counts as none, and "localhost" is trusted only after the address it bound is checked. Even with a
 token, prefer a port-forward.
 
 ## Who asked
@@ -155,6 +162,9 @@ what happened: `completed`, `client went away` or `failed: <reason>`. The entrie
 address (through a port-forward, the forwarder's) and the profiling listener it came in through. The token has no person behind
 it, so the user is "profiling token". A request that is refused (a wrong token, too long, too soon, another profile running) leaves no
 entry that reads as a profile taken.
+
+A `profile.start` with no `profile.end` after it means the process died while the profile ran, or the end entry could
+not be written. The end is written on every way out, a panic included.
 
 **The server fails closed.** If the audit entry cannot be written, the profile is refused with `503` and a message saying so. A
 **runner has no audit log**, so it writes the same facts to its own log only, and takes the profile even if nothing records it

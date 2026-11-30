@@ -653,7 +653,7 @@ outside the pod reaches it, and the chart adds no Service, no container port and
 | Value | Type | Default | Meaning |
 |---|---|---|---|
 | `profiling.enabled` | boolean | `true` | Serve profiles. `false`: no listener is started |
-| `profiling.listen` | text | `127.0.0.1:9103` | The address of the profiling listener inside the pod. Empty means the default. **Any other address makes profiles reachable from wherever that address is reachable, step pods in the cluster included**, unless a network policy you wrote stops them. The pod refuses to start with a non-loopback address and no token |
+| `profiling.listen` | text | `127.0.0.1:9103` | The address of the profiling listener inside the pod. Empty means the default. **Any other address makes profiles reachable from wherever that address is reachable, step pods in the cluster included**, unless a network policy you wrote stops them. The pod refuses to start with a non-loopback address and no token, and the chart refuses to render it |
 | `profiling.maxSeconds` | integer | `60` | The longest CPU profile or trace a request may ask for, 1 to 300 |
 | `profiling.mutexFraction` | integer | `0` | Sample 1 in this many contended mutex events; 0 is off and costs nothing |
 | `profiling.blockRate` | integer | `0` | Sample one blocking event per this many nanoseconds blocked; 0 is off and costs nothing |

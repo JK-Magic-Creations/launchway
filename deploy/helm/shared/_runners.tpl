@@ -1044,6 +1044,9 @@ HPAReplicas abortedAt alb albs availableReplicas blueGreen canary collisionCount
 {{- end }}
 {{- end }}
 {{- with .Values.profiling }}
+{{- if and .listen (ne (toString .enabled) "false") (not (or (hasPrefix "127." .listen) (hasPrefix "localhost:" .listen) (hasPrefix "[::1]:" .listen))) (not (and .token .token.existingSecret)) }}
+{{- fail (printf "profiling.listen is %q, which is not a loopback address, and profiling.token.existingSecret names no Secret: the pod would refuse to start. Name a Secret that holds a profiling token, or leave profiling.listen empty (loopback) and reach profiles with kubectl port-forward." .listen) }}
+{{- end }}
 {{- if eq (toString .enabled) "false" }}
 - name: LAUNCHWAY_PROFILING_ENABLED
   value: "false"
