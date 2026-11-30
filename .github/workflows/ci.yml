@@ -125,7 +125,7 @@ jobs:
           docker run -d --name launchway-pg -p 127.0.0.1:5432:5432 \
             -e POSTGRES_USER=launchway -e POSTGRES_PASSWORD=launchway -e POSTGRES_DB=launchway \
             postgres:17-alpine -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             docker exec launchway-pg pg_isready -U launchway -d launchway && exit 0
             sleep 1
           done
