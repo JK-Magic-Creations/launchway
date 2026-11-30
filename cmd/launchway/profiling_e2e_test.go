@@ -96,6 +96,18 @@ func TestProfilesAreOnTheMetricsListenerOnly(t *testing.T) {
 		t.Errorf("cpu profile: %d, %d bytes", code, len(body))
 	}
 
+	// The listener cuts a response after 20 seconds; a profile longer than that must arrive whole.
+	if !testing.Short() {
+		code, body := fetch("http://"+metrics+"/debug/pprof/profile?seconds=22", "s3cret")
+		zr, err := gzip.NewReader(bytes.NewReader(body))
+		if code != http.StatusOK || err != nil {
+			t.Fatalf("22 second profile: %d, %v (%d bytes)", code, err, len(body))
+		}
+		if _, err := io.Copy(io.Discard, zr); err != nil {
+			t.Errorf("a 22 second profile was cut short: %v", err)
+		}
+	}
+
 	_, metrics2 := start("without", "")
 	code, body = fetch("http://"+metrics2+"/debug/pprof/heap", "")
 	if code != http.StatusForbidden || !strings.Contains(string(body), "token") {
