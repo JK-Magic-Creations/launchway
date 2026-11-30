@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway/internal/config"
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/policy"
+	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
 
 // The pool token and OIDC secret the owner-shaped configuration reads.
@@ -250,7 +251,10 @@ func TestUnitsNarrowWhatTheirObjectsApplyTo(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	os.Exit(m.Run())
+	cleanup := testlib.NoPrompt()
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 // The artifact backend and the MCP endpoint's settings are the

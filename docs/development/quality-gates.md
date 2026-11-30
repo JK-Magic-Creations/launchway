@@ -78,6 +78,26 @@ fails until the exception is deleted, so it cannot come back unnoticed.
 To add an edge on purpose, add it to `allowedImports` in the same pull request and explain why. A
 pull request that adds an edge a rule forbids needs a design decision first.
 
+### Tests never prompt
+
+A test must never ask a person for a username, a password or a passphrase. Git falls back to
+`SSH_ASKPASS` when a server answers 401, and ssh does the same for passwords and key passphrases;
+on a desktop session that is a graphical dialog in the middle of someone's work. Every package whose
+tests can start a Git or ssh client, directly or through code that does, therefore starts with
+`func TestMain(m *testing.M) { cleanup := testlib.NoPrompt(); code := m.Run(); cleanup(); os.Exit(code) }`. `NoPrompt` removes
+`SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY` and `SSH_AUTH_SOCK`, sets `SSH_ASKPASS_REQUIRE=never`,
+`GIT_ASKPASS=/bin/false`, `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND="ssh -oBatchMode=yes"`, and
+hides the user's and the system's Git configuration, and gives `safe.directory=*` back through the environment
+(`GIT_CONFIG_COUNT`): a Runner step's workspace belongs to another user and is safe only through the
+step home's own `.gitconfig`, which would otherwise be hidden too. The scripts that hide it do the same.
+The replacement configuration lives in a private (mode 0700) directory made per test process, removed by `cleanup`
+(a killed process leaves a few bytes, swept by the next run once that process is gone). `internal/testlib` proves it with a checkout Git thinks is owned by someone else. A test that needs an agent or its own ssh
+command sets it on the command it starts, and uses `testlib.GitEnv(t)` for a command's own
+environment. `internal/archtest` fails for any package that can start such a client and does not
+call it first in `TestMain` (it reads the source, so a new package is caught without a list), and for
+a script that runs Git or ssh against a server without setting `GIT_ASKPASS` and unsetting
+`SSH_ASKPASS`; `internal/testlib` proves with a real `git` and `ssh` that nothing is asked.
+
 ### Size ratchet
 
 Files over 1,000 lines and functions over 150 lines make code hard to review and to test. The

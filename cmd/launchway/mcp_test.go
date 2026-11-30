@@ -19,7 +19,7 @@ import (
 // TestMain lets a test run this binary as launchway mcp, the way an agent
 // starts it.
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
+	cleanup := testlib.NoPrompt()
 	if os.Getenv("LAUNCHWAY_TEST_RUN_CLI") == "1" {
 		main() // a test runs the command line as a program: see quality_test.go
 		os.Exit(0)
@@ -30,7 +30,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 // mcpCommand is launchway mcp as a subprocess, talking to a server.

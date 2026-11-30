@@ -12,6 +12,12 @@
 # $UPGRADE_WORK (default ~/.cache/launchway-upg), not /tmp. The cluster is launchway-upg-1 (kind,
 # its own KUBECONFIG file); the matrix refuses to run a cluster command in any other context.
 set -u
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md). A
+# workspace owned by another user, as a Runner step finds it, stays usable: safe.directory
+# comes from the environment, so the home's own .gitconfig is not needed for it.
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 . "$(dirname "$0")/lib.sh"
 for t in podman kind kubectl helm jq go git python3; do command -v "$t" >/dev/null || { echo "test-upgrade: needs $t" >&2; exit 2; }; done
 : >"$RESULTS"
@@ -221,7 +227,7 @@ cell_install_laptop() {
 	CELLDIR=$WORK/cells/install-laptop; mkdir -p "$CELLDIR"
 	local d=$CELLDIR/data port=$((30000 + RANDOM % 5000)); rm -rf "$d"; mkdir -p "$d"
 	printf 'listen: 127.0.0.1:%s\ndata: %s\nauth:\n  mode: local\n' "$port" "$d" >"$CELLDIR/launchway.yaml"
-	"$BIN" server --config "$CELLDIR/launchway.yaml" >"$CELLDIR/server.log" 2>&1 &
+	env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 "$BIN" server --config "$CELLDIR/launchway.yaml" >"$CELLDIR/server.log" 2>&1 &
 	local pid=$!
 	for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:$port/readyz" >/dev/null 2>&1 && break; sleep 1; done
 	local code; code=$(grep -oE '[A-Z0-9]{5}(-[A-Z0-9]{5}){4}' "$CELLDIR/server.log" | head -1)

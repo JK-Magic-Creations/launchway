@@ -7,6 +7,12 @@
 #   deploy/test/argo/control/up.sh [--context kind-NAME] <host-git-base-url>
 #
 # <host-git-base-url> is the port-forwarded Git server, for example http://127.0.0.1:PORT
+# Nothing here may ask a person for a username, password or passphrase, or read or
+# write a developer's own Git configuration (see docs/development/quality-gates.md). A
+# workspace owned by another user, as a Runner step finds it, stays usable: safe.directory
+# comes from the environment, so the home's own .gitconfig is not needed for it.
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 source "$(dirname "$0")/../lib.sh"
 parse_context "$@"
 set -- "${REST_ARGS[@]}"

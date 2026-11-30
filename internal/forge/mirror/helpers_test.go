@@ -31,8 +31,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	cleanup := testlib.NoPrompt()
 	gitexec.Reexec()
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 // gitEnv is a clean environment for the test's own git commands.

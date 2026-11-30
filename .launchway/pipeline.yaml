@@ -45,13 +45,29 @@ containers:
     # A throwaway server inside the step's own pod, reachable at 127.0.0.1 only: these are not credentials of anything.
     # The password check is part of what is tested, so the server must not trust connections from its own pod (the image's
     # default): initdb is told to ask for a password on every one.
+    # The Runner runs every container as a numeric non-root user with no capabilities, and only the home and /tmp volumes are
+    # writable by it: the image's own directories (/var/lib/postgresql/data, /run/postgresql) belong to root, so initdb and
+    # the socket could not start there. The data directory is under /tmp, the socket directory too (the image's setup
+    # script talks to its temporary server on the default socket path, so PGSERVICE points its psql at /tmp), and the
+    # image's own entrypoint runs as it is: it makes up a user entry for the unknown uid with nss_wrapper.
     env:
       POSTGRES_USER: launchway
       POSTGRES_PASSWORD: launchway
       POSTGRES_DB: launchway
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
-    # tcp, not pg_isready: while the image sets itself up it runs a server that listens on its socket only.
-    ready: { tcp: 5432, within: 120s }
+      PGDATA: /tmp/pgdata
+      PGSERVICEFILE: /tmp/pg_service.conf
+      PGSERVICE: local
+    command:
+      - sh
+      - -c
+      - printf '[local]\nhost=/tmp\n' > /tmp/pg_service.conf && exec docker-entrypoint.sh postgres -c unix_socket_directories=/tmp
+    # A real login with the configured role and password over TCP: the port opens before the server accepts logins, and
+    # while the image sets itself up its temporary server listens on its socket only.
+    ready:
+      run: PGPASSWORD=launchway psql -h 127.0.0.1 -U launchway -d launchway -tAc 'select 1' | grep -qx 1
+      every: 2s
+      within: 120s
     cpu: 500m
     memory: 512Mi
 

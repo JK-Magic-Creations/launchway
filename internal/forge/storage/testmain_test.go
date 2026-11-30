@@ -31,7 +31,7 @@ import (
 const envServer = "STORAGE_TEST_SERVER"
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
+	cleanup := testlib.NoPrompt()
 	gitexec.Reexec() // answers git's hooks, which are symlinks to this binary
 	if os.Getenv(envServer) != "" {
 		runTestServer()
@@ -53,6 +53,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	code := m.Run()
+	cleanup()
 	os.Exit(code)
 }
 

@@ -1,3 +1,10 @@
+# No target may ask a person for a username, password or passphrase: Git and ssh
+# fall back to SSH_ASKPASS, which on a desktop is a graphical dialog.
+unexport SSH_ASKPASS
+export GIT_ASKPASS := /bin/false
+export GIT_TERMINAL_PROMPT := 0
+export SSH_ASKPASS_REQUIRE := never
+
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 

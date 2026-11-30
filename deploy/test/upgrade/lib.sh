@@ -1,4 +1,7 @@
 # shellcheck shell=bash
+# Nothing here may ask a person for a username, password or passphrase (see docs/development/quality-gates.md).
+unset SSH_ASKPASS
+export GIT_ASKPASS=/bin/false GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 # Shared pieces of the upgrade matrix (matrix.sh). TEST ONLY: every command here names the kind
 # cluster launchway-upg-* it created; nothing touches any other cluster.
 

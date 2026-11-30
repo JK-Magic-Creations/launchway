@@ -14,10 +14,14 @@ import (
 
 	"github.com/jk-magic-creations/launchway/internal/engine"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
+	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(m.Run())
+	cleanup := testlib.NoPrompt()
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 type fixture struct {

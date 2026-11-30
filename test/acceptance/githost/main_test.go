@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
 
 var cfg *Config
 
 func TestMain(m *testing.M) {
+	cleanup := testlib.NoPrompt()
 	cfg = loadConfig()
 	if cfg != nil {
 		if cfg.Token == "" {
@@ -26,6 +29,7 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, "report:", err)
 		}
 	}
+	cleanup()
 	os.Exit(code)
 }
 

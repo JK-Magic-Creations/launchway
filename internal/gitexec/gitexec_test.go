@@ -18,9 +18,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testlib.NoPrompt()
+	cleanup := testlib.NoPrompt()
 	Reexec()
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 // plain runs the system git the way the old wrappers did, for the control
@@ -183,6 +185,10 @@ func TestConfigVariablesAreInheritedOnlyForRemote(t *testing.T) {
 }
 
 func TestHostileRepositoryConfigNeverRuns(t *testing.T) {
+	// The control below needs plain git to read core.sshCommand, which
+	// testlib.NoPrompt's GIT_SSH_COMMAND would override.
+	t.Setenv("GIT_SSH_COMMAND", "")
+	os.Unsetenv("GIT_SSH_COMMAND")
 	repo := newRepo(t)
 	marker := filepath.Join(t.TempDir(), "ran")
 	hook := script(t, "touch "+marker+"\nexit 1")
