@@ -223,7 +223,7 @@ func TestAContractionGivesUpWithAClearErrorWhenALongTransactionHoldsALock(t *tes
 
 // The error of the column check names the table list of its own group.
 func TestTheColumnCheckNamesTheGroupsOwnList(t *testing.T) {
-	e, err := engine.Open(engine.Options{Database: testdb.AsOwner(testdb.New(t))})
+	e, err := engine.Open(engine.Options{Database: testdb.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

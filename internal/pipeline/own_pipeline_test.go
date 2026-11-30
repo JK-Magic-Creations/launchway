@@ -205,9 +205,10 @@ func TestOwnPipelineRunsTheDatabaseContractForReal(t *testing.T) {
 	}
 }
 
-// A service starts with the pod of every step that does not name its services, so the PostgreSQL server of the
-// contract test would start beside every script step of the pipeline.
-func TestOwnPipelineOnlyTheContractStepStartsTheDatabase(t *testing.T) {
+// A service starts with the pod of every step that does not name its services, so the PostgreSQL servers would start
+// beside every script step of the pipeline. Two steps name one: the contract test its own, and the Go tests in template mode
+// theirs.
+func TestOwnPipelineOnlyTheDatabaseStepsStartADatabase(t *testing.T) {
 	p, byID := loadOwnPipeline(t)
 	var services []string
 	for _, c := range p.Containers {
@@ -215,11 +216,18 @@ func TestOwnPipelineOnlyTheContractStepStartsTheDatabase(t *testing.T) {
 			services = append(services, c.Name)
 		}
 	}
-	if !slices.Equal(services, []string{"contract-postgres"}) {
-		t.Fatalf("the pipeline's services are %v, want only contract-postgres", services)
+	if !slices.Equal(services, []string{"contract-postgres", "test-postgres"}) {
+		t.Fatalf("the pipeline's services are %v, want contract-postgres and test-postgres", services)
 	}
+	named := map[string]string{"test-db-contract": "contract-postgres", "test-postgres-template": "test-postgres"}
 	for id, s := range byID {
-		if id == "test-db-contract" || p.ContainerFor(s) == "" {
+		if want, ok := named[id]; ok {
+			if !s.ServicesSet || !slices.Equal(s.Services, []string{want}) {
+				t.Errorf("step %q has services %v, want exactly [%s]", id, s.Services, want)
+			}
+			continue
+		}
+		if p.ContainerFor(s) == "" {
 			continue
 		}
 		if !s.ServicesSet || len(s.Services) != 0 {
@@ -228,20 +236,57 @@ func TestOwnPipelineOnlyTheContractStepStartsTheDatabase(t *testing.T) {
 	}
 }
 
+// The Go tests in template mode are required (the image waits for them), run in template mode, and name the packages the
+// Makefile's make test-template runs.
+func TestOwnPipelineTemplateModeStepIsRequiredAndRunsTheMovedPackages(t *testing.T) {
+	_, byID := loadOwnPipeline(t)
+	s := byID["test-postgres-template"]
+	if s == nil {
+		t.Fatal("the pipeline has no test-postgres-template step")
+	}
+	if s.OnFailure == "continue" {
+		t.Error("test-postgres-template is allowed to fail: the packages on it are moved, so it is required")
+	}
+	if !ancestors(byID, "image")["test-postgres-template"] {
+		t.Error("the image does not wait for test-postgres-template")
+	}
+	if !slices.Contains(byID["image-context"].Needs, "test-postgres-template") {
+		t.Error("image-context does not list test-postgres-template among what must pass before an image exists")
+	}
+	for _, want := range []string{"LAUNCHWAY_TEST_DB=template", "LAUNCHWAY_TEST_POSTGRES=", "./internal/testdb/...", "./internal/store/...", "./internal/source/..."} {
+		if !strings.Contains(s.Run, want) {
+			t.Errorf("test-postgres-template does not contain %q", want)
+		}
+	}
+	mk, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mk), "TEMPLATE_PACKAGES ?= ./internal/testdb/... ./internal/store/... ./internal/source/...\n") {
+		t.Error("the Makefile's TEMPLATE_PACKAGES is not the list of packages the pipeline step runs")
+	}
+}
+
 // The Runner runs a service as a numeric non-root user with no capabilities, and only its home and /tmp volumes are
 // writable: the PostgreSQL image's default data directory and socket directory belong to root, and a server that keeps
 // them there stops at start (the first real run of the contract step). The settings that make it run, proved in podman
 // under the same constraints, are pinned here, together with a readiness that logs in with the configured role.
 func TestOwnPipelineDatabaseServiceRunsUnderTheRestrictedProfile(t *testing.T) {
+	for _, name := range []string{"contract-postgres", "test-postgres"} {
+		t.Run(name, func(t *testing.T) { restrictedProfile(t, name) })
+	}
+}
+
+func restrictedProfile(t *testing.T, name string) {
 	p, _ := loadOwnPipeline(t)
 	var svc *Container
 	for _, c := range p.Containers {
-		if c.Name == "contract-postgres" {
+		if c.Name == name {
 			svc = c
 		}
 	}
 	if svc == nil {
-		t.Fatal("no service contract-postgres")
+		t.Fatal("no service " + name)
 	}
 	if !strings.Contains(svc.Image, "@sha256:") {
 		t.Errorf("the service image %q is not pinned by digest", svc.Image)

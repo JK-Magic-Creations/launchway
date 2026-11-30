@@ -16,7 +16,7 @@ func seedCeilings(t *testing.T, p pathBaseTest) {
 	run := func(q string, a ...any) {
 		t.Helper()
 		// The rows are one Organization's: on PostgreSQL the transaction is bound to it, as the product's own writes are
-		// (a statement on a bare connection of a role that row-level security binds is refused).
+		// (once row-level security is on, a statement on a bare connection of such a role is refused).
 		tx, err := p.env.DB.Begin()
 		if err != nil {
 			t.Fatal(err)

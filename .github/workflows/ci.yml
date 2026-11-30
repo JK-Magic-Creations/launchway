@@ -122,6 +122,8 @@ jobs:
       # script is the one `make test-postgres-up` and the project's own pipeline use (500 connections, in memory,
       # nothing flushed: the data is throwaway).
       - name: Start PostgreSQL
+        env:
+          CONTAINER_ENGINE: docker # the script prefers Podman where there is one; the hosted jobs have always used Docker
         run: sh scripts/ci/test-postgres.sh up
       - name: Test with several servers (PostgreSQL, no race detector)
         env:
@@ -154,6 +156,8 @@ jobs:
       - name: Build the documentation into the binary (the Learn area)
         run: make learn
       - name: Test in template mode
+        env:
+          CONTAINER_ENGINE: docker # the script prefers Podman where there is one; the hosted jobs use Docker
         run: make test-template
 
   # Real containers: the executor against the container runtime the runner has.

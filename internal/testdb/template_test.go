@@ -137,18 +137,22 @@ func TestPristineMeansNothingWroteSinceNew(t *testing.T) {
 		t.Fatal("a database nothing has written to is not pristine")
 	}
 	db := open(t, addr)
-	if _, err := db.Exec(`UPDATE meta SET value = value`); err != nil {
+	// Any table counts, not only meta: this one is not a table the engine's opening writes.
+	if _, err := db.Exec(`INSERT INTO things VALUES (1, 'x')`); err != nil {
 		t.Fatal(err)
 	}
 	if Pristine(addr) {
 		t.Error("a database that was written to is still pristine")
 	}
+	if !Pristine(New(t)) {
+		t.Error("another clone is not pristine for one that was written to")
+	}
 }
 
 func TestTemplateIsNamedByTheMigrationSources(t *testing.T) {
 	root := t.TempDir()
-	write := func(name, body string) {
-		p := filepath.Join(root, "internal", "engine", name)
+	write := func(dir, name, body string) {
+		p := filepath.Join(root, dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -156,8 +160,10 @@ func TestTemplateIsNamedByTheMigrationSources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("migrations.go", "package engine\nvar m = `CREATE TABLE a(id int)`\n")
-	dirs := []string{"internal/engine"}
+	eng, key := filepath.Join(root, "internal/engine"), filepath.Join(root, "internal/keyring")
+	write("internal/engine", "migrations.go", "package engine\nvar m = `CREATE TABLE a(id int)`\n")
+	write("internal/keyring", "schema.go", "package keyring\nconst SchemaSQL = `CREATE TABLE k(id int)`\n")
+	dirs := []string{eng, key}
 	first, err := digestOf(root, dirs)
 	if err != nil {
 		t.Fatal(err)
@@ -165,16 +171,39 @@ func TestTemplateIsNamedByTheMigrationSources(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(first) {
 		t.Fatalf("digest %q is not 12 hex digits", first)
 	}
-	write("migrations_test.go", "package engine\n")
+	write("internal/engine", "migrations_test.go", "package engine\n")
 	if again, _ := digestOf(root, dirs); again != first {
 		t.Error("a test file changed the name of the template")
 	}
-	write("migrations.go", "package engine\nvar m = `CREATE TABLE a(id int, b int)`\n")
+	write("internal/engine", "migrations.go", "package engine\nvar m = `CREATE TABLE a(id int, b int)`\n")
 	if changed, _ := digestOf(root, dirs); changed == first {
 		t.Error("a migration edit left the template's name as it was: a stale template would be reused")
 	}
-	if _, err := digestOf(root, []string{"internal/missing"}); err == nil {
+	write("internal/engine", "migrations.go", "package engine\nvar m = `CREATE TABLE a(id int)`\n")
+	write("internal/keyring", "schema.go", "package keyring\nconst SchemaSQL = `CREATE TABLE k(id int, secret text)`\n")
+	if changed, _ := digestOf(root, dirs); changed == first {
+		t.Error("a change of the keyring's schema (migration 34 is defined there) left the template's name as it was")
+	}
+	if _, err := digestOf(root, []string{filepath.Join(root, "internal/missing")}); err == nil {
 		t.Error("a missing source directory gave a name")
+	}
+}
+
+// The directories the name is made of are the packages the engine depends on, not a list written by hand that can miss one.
+func TestTemplateNameCoversEverythingTheEngineDependsOn(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := schemaSourceDirs(root)
+	if err != nil {
+		t.Skip("the go command or the sources are not here: " + err.Error())
+	}
+	have := strings.Join(dirs, "\n")
+	for _, want := range []string{"internal/engine", "internal/store", "internal/keyring"} {
+		if !strings.Contains(have, string(filepath.Separator)+want) {
+			t.Errorf("the template's name does not cover %s", want)
+		}
 	}
 }
 
@@ -263,5 +292,100 @@ func BenchmarkTemplateClone(b *testing.B) {
 		b.StopTimer()
 		s.Drop(name)
 		b.StartTimer()
+	}
+}
+
+func TestOwnerCannotReopenASealedTemplate(t *testing.T) {
+	needTemplate(t)
+	New(t)
+	s := pgServer(t)
+	owner, err := sql.Open("pgx", s.Addr(OwnerRole, "postgres"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	for _, db := range []string{s.tmplDB, blankDB()} {
+		for _, q := range []string{`ALTER DATABASE ` + db + ` WITH ALLOW_CONNECTIONS true`, `ALTER DATABASE ` + db + ` WITH IS_TEMPLATE false`, `DROP DATABASE ` + db} {
+			if _, err := owner.Exec(q); err == nil {
+				t.Errorf("the owner role may %q", q)
+			}
+		}
+	}
+}
+
+func TestAFunctionTheApplicationRoleMakesDoesNotShadowASystemOne(t *testing.T) {
+	needTemplate(t)
+	app := open(t, New(t))
+	if _, err := app.Exec(`CREATE FUNCTION public.length(text) RETURNS integer LANGUAGE sql AS 'SELECT 42'`); err != nil {
+		t.Fatalf("lw_app cannot create a function (the one right it has beyond the owner's): %v", err)
+	}
+	var n int
+	if err := app.QueryRow(`SELECT length('abc')`).Scan(&n); err != nil || n != 3 {
+		t.Errorf("length('abc') = %d (%v): a function lw_app made shadowed the system's", n, err)
+	}
+	var path string
+	if err := open(t, Empty(t)).QueryRow(`SHOW search_path`).Scan(&path); err != nil || path != "public" {
+		t.Errorf("the owner's search_path is %q (%v), want public", path, err)
+	}
+}
+
+// Cleaning the server up never drops a template in use: the blank one and the current digest's stay, whatever their age; one
+// that a session is on stays; an idle template of another digest goes once nothing has used it for a day.
+func TestCleaningUpKeepsTheTemplatesInUse(t *testing.T) {
+	needTemplate(t)
+	New(t)
+	s := pgServer(t)
+	SerialiseRoles(t)
+	old := func(name string) {
+		if err := s.Exec(`COMMENT ON DATABASE ` + name + ` IS 'used 1'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := func(name string) {
+		if err := s.Create(name, "template0", ""); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Exec(`ALTER DATABASE ` + name + ` WITH IS_TEMPLATE false`); s.Drop(name) })
+		old(name)
+	}
+	old(blankDB())
+	old(s.tmplDB)
+	// A second process on the same tree has the same current-digest template; here it is the first one's, back-dated.
+	other("lw_template_aaaaaaaaaaaa_other")
+	other("lw_template_bbbbbbbbbbbb_busy")
+	busy, err := sql.Open("pgx", s.Addr(OwnerRole, "lw_template_bbbbbbbbbbbb_busy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	if err := busy.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	s.CollectTemplates([]string{`lw\_template\_%`, `lw\_blank\_%`}, []string{s.tmplDB, blankDB()}, 24*time.Hour)
+	exists := func(name string) bool {
+		ok, err := s.Exists(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !exists(blankDB()) {
+		t.Error("the blank template, back-dated, was dropped")
+	}
+	if !exists(s.tmplDB) {
+		t.Error("the current digest's template, back-dated, was dropped")
+	}
+	if !exists("lw_template_bbbbbbbbbbbb_busy") {
+		t.Error("a template a session is connected to was dropped")
+	}
+	if exists("lw_template_aaaaaaaaaaaa_other") {
+		t.Error("an idle template of another digest, unused for a day, was kept")
+	}
+	New(t) // and the next test can still clone
+	if err := s.Touch(s.tmplDB); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Touch(blankDB()); err != nil {
+		t.Fatal(err)
 	}
 }

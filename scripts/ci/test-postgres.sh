@@ -11,7 +11,9 @@
 # helper's bootstrap only: it makes the two roles the tests run as and the databases (see internal/testdb); the tests
 # themselves connect as an application role without superuser rights.
 # NAME (default launchway-pg-template) and PORT (default 55433) name the container and its port on 127.0.0.1.
-# The image is the one the pipeline's test services use (.launchway/pipeline.yaml, `test-postgres`); change them together.
+# The image is the one the pipeline's PostgreSQL services use (.launchway/pipeline.yaml, `contract-postgres` and `test-postgres`; the
+# latter has the same settings); change them together. CONTAINER_ENGINE (podman or docker) chooses the engine: by default Podman
+# when there is one, else Docker; the hosted workflow sets docker.
 set -eu
 name=${NAME:-launchway-pg-template}
 port=${PORT:-55433}

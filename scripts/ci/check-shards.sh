@@ -18,8 +18,8 @@ bad() { echo "check-shards: $1" >&2; fail=1; }
 grep -v -e '^#' -e '^$' scripts/ci/test-shards.txt | awk '{ print $1 " " $2 }' > "$work/shards"
 [ -s "$work/shards" ] || { echo "check-shards: scripts/ci/test-shards.txt lists no shard" >&2; exit 2; }
 
-# 1. The pipeline and the file name the same shards: in every step that repeats over them (the blocking `test` step and the
-# PostgreSQL step beside it).
+# 1. The pipeline and the file name the same shards: in every step that repeats over them (the `test` step today; a later step
+# that runs the same shards in another mode is checked the same way).
 listed=$(grep -E '^[[:space:]]+shard: *\[' "$pipeline" || true)
 [ "$(printf '%s\n' "$listed" | grep -c .)" -ge 1 ] || { echo "check-shards: no 'shard: [...]' line in $pipeline" >&2; exit 2; }
 awk '{ print $1 }' "$work/shards" | sort > "$work/in-file"

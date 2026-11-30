@@ -126,7 +126,7 @@ test-postgres:
 # test-postgres-down stops it. test-template runs the packages in TEMPLATE_PACKAGES (the ones moved so far) against it, starting
 # it if it is not running; TEMPLATE_ARGS adds go test flags (-run, -v). The server is the one the pipeline's test shards and the
 # hosted CI job use (scripts/ci/test-postgres.sh), so a failure here is the failure there.
-TEMPLATE_PACKAGES ?= ./internal/testdb/... ./internal/store/... ./internal/source/
+TEMPLATE_PACKAGES ?= ./internal/testdb/... ./internal/store/... ./internal/source/...
 test-postgres-up:
 	sh scripts/ci/test-postgres.sh up
 

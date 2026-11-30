@@ -2,7 +2,8 @@ package testdb
 
 // Template mode (LAUNCHWAY_TEST_DB=template): every test gets a database of its own, cloned from a template that was
 // migrated once by the real migration code, and connects to it as an application role that is not a superuser and does
-// not bypass row-level security, the way the product will run. LAUNCHWAY_TEST_POSTGRES names a throwaway server and a
+// not bypass row-level security, the way the product will run (the wall itself is not on in the template yet: see
+// wallTablesInTheTemplate in internal/testdb/enginetest). LAUNCHWAY_TEST_POSTGRES names a throwaway server and a
 // superuser of it (scripts/ci/test-postgres.sh starts one): that superuser is used only to make the two roles and to
 // create and drop databases; no test connects as it.
 //
@@ -18,9 +19,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -52,8 +53,9 @@ const (
 // appCreatesInSchema is the one right lw_app has that the product's application role will not: to create objects in the
 // schema. The engine still brings the schema up to date when it opens a database, and its first statement is
 // CREATE TABLE IF NOT EXISTS meta (internal/engine/schema_repair.go:137), which needs it even when the table is there. Its
-// tables stay the owner's: lw_app cannot alter or drop them, and row-level security binds it. Remove it when the engine
-// leaves the migrations to the owner.
+// tables stay the owner's: lw_app cannot alter or drop them. It also lets lw_app create functions in the schema (the roles'
+// search_path is the schema alone, so the system catalog, searched first implicitly, cannot be shadowed). Remove it when the
+// product stops creating the meta table at every open and leaves the migrations to the owner.
 const appCreatesInSchema = true
 
 // blankPrefix starts the name of the template of the databases Empty gives: nothing in it, the default privileges for lw_app set.
@@ -64,13 +66,12 @@ func blankDB() string { return blankPrefix + grantKey() }
 // Template reports whether the tests run in template mode.
 func Template() bool { return os.Getenv(ModeVar) == "template" }
 
-// templateSources are the directories whose non-test Go and SQL files decide what the migrated database looks like (the
-// migrations and the code that renders and applies them). A byte of them changed makes a new template.
-var templateSources = []string{"internal/engine", "internal/store"}
-
 // grantSQL are the default privileges every database of template mode gets before anything is migrated in it.
 func grantSQL() []string {
 	qs := []string{
+		// The databases are the superuser's, so that nothing holding the owner's address can re-open a sealed template
+		// (ALTER DATABASE ... ALLOW_CONNECTIONS); the owner owns the schema, which is what it migrates.
+		`ALTER SCHEMA public OWNER TO ` + OwnerRole,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + OwnerRole + ` IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ` + AppRole,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + OwnerRole + ` IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ` + AppRole,
 	}
@@ -92,7 +93,8 @@ type server struct {
 	tmplErr error
 
 	stampOnce sync.Once
-	stamp     string // the state of a database as cloned from the template
+	stamp     int64 // the highest transaction id in a database as cloned from the template
+	stampErr  error
 }
 
 var (
@@ -130,13 +132,23 @@ func (s *server) makeRoles() error {
 			if err := s.MakeRole(role, `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`); err != nil {
 				return err
 			}
+			// lw_app may create functions in the schema (appCreatesInSchema). The system catalog is always searched before
+			// the other schemas of the path unless the path lists it itself (and listing it first would make it the place
+			// objects are created in), so the path is exactly the one schema: nothing lw_app creates can shadow a system
+			// function the owner calls (TestAFunctionTheApplicationRoleMakesDoesNotShadowASystemOne).
+			if err := s.Exec(`ALTER ROLE ` + role + ` SET search_path = public`); err != nil {
+				return err
+			}
 		}
 		// The template of the databases with nothing in them (Empty): nothing but the grants to come.
 		if ok, err := s.Exists(blankDB()); err != nil || ok {
+			if err == nil {
+				err = s.Touch(blankDB())
+			}
 			return err
 		}
 		building := fmt.Sprintf("lw_building_blank_%d", os.Getpid())
-		if err := s.Create(building, "template0", OwnerRole); err != nil {
+		if err := s.Create(building, "template0", ""); err != nil {
 			return err
 		}
 		if err := s.ExecIn(building, grantSQL()); err != nil {
@@ -145,7 +157,10 @@ func (s *server) makeRoles() error {
 		if err := s.Seal(building); err != nil {
 			return err
 		}
-		return s.Rename(building, blankDB())
+		if err := s.Rename(building, blankDB()); err != nil {
+			return err
+		}
+		return s.Touch(blankDB())
 	})
 }
 
@@ -190,15 +205,19 @@ func Superuser(t testing.TB) *pgtest.DB {
 	return pgServer(t).Admin()
 }
 
-// digest is the name suffix of the template: the first 12 hex digits of a hash over the sources of the migrations.
+// digest is the name suffix of the template: the first 12 hex digits of a hash over every source file of every package of this
+// module that the engine (which runs the migrations) depends on, so that a change to the schema, wherever it is defined
+// (the encryption migration's SQL lives in internal/keyring), makes a new template and a stale one is never cloned. The
+// engine has no accessor for its rendered migrations and adding one would be product code, so the hash is of the sources.
 func digest() (string, error) {
 	_, file, _, ok := runtime.Caller(0)
 	if ok {
-		if sum, err := digestOf(filepath.Join(filepath.Dir(file), "..", ".."), templateSources); err == nil {
-			return sum, nil
+		root := filepath.Join(filepath.Dir(file), "..", "..")
+		if dirs, err := schemaSourceDirs(root); err == nil {
+			return digestOf(root, dirs)
 		}
 	}
-	// A test binary run where the sources are not: the binary itself says what it migrates.
+	// A test binary run where the sources, or the go command, are not: the binary itself says what it migrates.
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -211,29 +230,41 @@ func digest() (string, error) {
 	return hex.EncodeToString(sum[:])[:12], nil
 }
 
-// digestOf hashes the non-test Go and SQL files under the directories dirs of root, by path and content.
+// schemaSourceDirs are the directories of the packages of the module that internal/engine depends on, itself included.
+func schemaSourceDirs(root string) ([]string, error) {
+	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}", "./internal/engine")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, d := range strings.Fields(string(out)) {
+		dirs = append(dirs, d)
+	}
+	if len(dirs) == 0 {
+		return nil, fmt.Errorf("no package under %s", root)
+	}
+	return dirs, nil
+}
+
+// digestOf hashes the files of the directories dirs (not their subdirectories, which are packages of their own) other than
+// test files, by path relative to root and content.
 func digestOf(root string, dirs []string) (string, error) {
 	h := sha256.New()
-	for _, d := range dirs {
-		var files []string
-		err := filepath.WalkDir(filepath.Join(root, d), func(p string, e fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			n := e.Name()
-			if !e.IsDir() && !strings.HasSuffix(n, "_test.go") && (strings.HasSuffix(n, ".go") || strings.HasSuffix(n, ".sql")) {
-				files = append(files, p)
-			}
-			return nil
-		})
+	sorted := append([]string(nil), dirs...)
+	sort.Strings(sorted)
+	for _, d := range sorted {
+		entries, err := os.ReadDir(d)
 		if err != nil {
 			return "", err
 		}
-		if len(files) == 0 {
-			return "", fmt.Errorf("no source under %s", d)
-		}
-		sort.Strings(files)
-		for _, p := range files {
+		for _, e := range entries {
+			n := e.Name()
+			if e.IsDir() || strings.HasSuffix(n, "_test.go") {
+				continue
+			}
+			p := filepath.Join(d, n)
 			b, err := os.ReadFile(p)
 			if err != nil {
 				return "", err
@@ -269,17 +300,19 @@ func (s *server) makeTemplate(kind string, build func(addr string) error) (strin
 	}
 	name := "lw_template_" + sum + "_" + grantKey()
 	err = s.WithLock(roleLockClass, roleLockObject, func() error {
-		s.Collect(name, map[string]time.Duration{
-			`lw\_t\_%`:        6 * time.Hour,
-			`lw\_building\_%`: time.Hour,
-			`lw\_template\_%`: 24 * time.Hour,
-			`lw\_blank\_%`:    24 * time.Hour,
-		})
+		// Under the lock the builders of templates take. Clones and half-made templates of a run that was killed go by age;
+		// the templates in use never do: this process's own (name, the blank one) are kept, and so is any a session is on
+		// or a process has used within a day (every process records its use of a template when it starts).
+		s.CollectClones(map[string]time.Duration{`lw\_t\_%`: 6 * time.Hour, `lw\_building\_%`: time.Hour})
+		s.CollectTemplates([]string{`lw\_template\_%`, `lw\_blank\_%`}, []string{name, blankDB()}, 24*time.Hour)
 		if ok, err := s.Exists(name); err != nil || ok {
+			if err == nil {
+				err = s.Touch(name)
+			}
 			return err
 		}
 		building := fmt.Sprintf("lw_building_%s_%d", sum, os.Getpid())
-		if err := s.Create(building, "template0", OwnerRole); err != nil {
+		if err := s.Create(building, "template0", ""); err != nil {
 			return err
 		}
 		if err := s.ExecIn(building, grantSQL()); err != nil {
@@ -292,7 +325,10 @@ func (s *server) makeTemplate(kind string, build func(addr string) error) (strin
 		if err := s.Seal(building); err != nil {
 			return err
 		}
-		return s.Rename(building, name)
+		if err := s.Rename(building, name); err != nil {
+			return err
+		}
+		return s.Touch(name)
 	})
 	return name, err
 }
@@ -334,11 +370,29 @@ func templateDB(t testing.TB, migrated bool) string {
 	addr := s.Addr(role, name)
 	if from != blankDB() {
 		// Every clone of a template starts as the template was, so its state is read once, from the first.
-		s.stampOnce.Do(func() { s.stamp = pgtest.Stamp(addr) })
-		pgClones.Store(addr, s.stamp)
+		s.stampOnce.Do(func() { s.stamp, s.stampErr = s.MaxXmin(name) })
+		pgClones.Store(addr, pgClone{s: s, db: name, xmin: s.stamp, err: s.stampErr})
 	}
 	return addr
 }
 
-// pgClones are the migrated databases New handed out (address, a stamp of the database as cloned).
+// pgClone is a migrated database New handed out and the state it was cloned in.
+type pgClone struct {
+	s    *server
+	db   string
+	xmin int64
+	err  error
+}
+
+// pgClones are the migrated databases New handed out, by address.
 var pgClones sync.Map
+
+// pgPristine reports whether no row of the clone at addr was inserted or updated since it was cloned (a deleted row leaves no
+// mark, and nor does a change of the schema).
+func pgPristine(c pgClone) bool {
+	if c.err != nil {
+		return false
+	}
+	now, err := c.s.MaxXmin(c.db)
+	return err == nil && now <= c.xmin
+}

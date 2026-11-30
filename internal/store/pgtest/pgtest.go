@@ -147,11 +147,16 @@ func (s *Server) Exists(name string) (bool, error) {
 	return n > 0, err
 }
 
-// Create makes database name from template, owned by owner, trying again while another session still holds the template.
+// Create makes database name from template, owned by owner (by the superuser when owner is empty), trying again while
+// another session still holds the template.
 func (s *Server) Create(name, template, owner string) error {
+	q := `CREATE DATABASE ` + name + ` TEMPLATE ` + template
+	if owner != "" {
+		q += ` OWNER ` + owner
+	}
 	var err error
 	for i := 0; i < 50; i++ {
-		err = s.Exec(`CREATE DATABASE ` + name + ` TEMPLATE ` + template + ` OWNER ` + owner)
+		err = s.Exec(q)
 		var pe *pgconn.PgError
 		if err == nil || !errors.As(err, &pe) || pe.Code != "55006" {
 			return err
@@ -176,49 +181,95 @@ func (s *Server) Rename(from, to string) error {
 	return s.Exec(`ALTER DATABASE ` + from + ` RENAME TO ` + to)
 }
 
-// Collect drops what an earlier run that was killed left on the server: databases whose name matches one of the patterns
-// (a LIKE pattern, with its age) and are older than that age. A template is made an ordinary database first. keep is never
-// dropped.
-func (s *Server) Collect(keep string, patterns map[string]time.Duration) {
+// CollectClones drops what an earlier run that was killed left on the server: databases whose name matches a LIKE pattern and
+// whose files are older than the pattern's age. Never a template.
+func (s *Server) CollectClones(patterns map[string]time.Duration) {
 	for pat, age := range patterns {
-		rows, err := s.admin.Query(`SELECT datname, datistemplate FROM pg_database WHERE datname LIKE $1 AND datname <> $2
-			AND (pg_stat_file('base/' || oid || '/PG_VERSION')).modification < now() - make_interval(secs => $3)`, pat, keep, age.Seconds())
+		rows, err := s.admin.Query(`SELECT datname FROM pg_database WHERE datname LIKE $1 AND NOT datistemplate
+			AND (pg_stat_file('base/' || oid || '/PG_VERSION')).modification < now() - make_interval(secs => $2)`, pat, age.Seconds())
 		if err != nil {
 			continue
 		}
 		var names []string
-		var tmpl []bool
 		for rows.Next() {
 			var n string
-			var b bool
-			if rows.Scan(&n, &b) == nil {
-				names, tmpl = append(names, n), append(tmpl, b)
+			if rows.Scan(&n) == nil {
+				names = append(names, n)
 			}
 		}
 		rows.Close()
-		for i, n := range names {
-			if tmpl[i] {
-				s.Exec(`ALTER DATABASE ` + n + ` WITH IS_TEMPLATE false`)
-			}
+		for _, n := range names {
 			s.Drop(n)
 		}
 	}
 }
 
-// Stamp says what state the meta table of the database at addr is in: the transaction ids of its rows change when anything
-// writes one of them. "?" when it cannot say.
-func Stamp(addr string) string {
-	db, err := sql.Open("pgx", addr)
-	if err != nil {
-		return "?"
-	}
-	defer db.Close()
-	var s sql.NullString
-	if err := db.QueryRow(`SELECT string_agg(key || xmin::text, ',' ORDER BY key) FROM meta`).Scan(&s); err != nil {
-		return "?"
-	}
-	return s.String
+// Touch records that a process is using template or database name now.
+func (s *Server) Touch(name string) error {
+	return s.Exec(fmt.Sprintf(`COMMENT ON DATABASE %s IS 'used %d'`, name, time.Now().Unix()))
 }
 
-// Describe is a one-line description of the server, for messages.
-func (s *Server) Describe() string { return fmt.Sprintf("%s@%s", s.base.User.Username(), s.base.Host) }
+// CollectTemplates drops the templates (databases whose name matches one of the LIKE patterns) that are not in keep, that no
+// session is connected to and that nothing has recorded a use of (Touch) for longer than idle. The caller holds the lock the
+// builders of templates hold, so that no template is made while this looks. A template of the digest or the grants in use is
+// always in keep; one that another process on the server uses has been touched when that process started.
+func (s *Server) CollectTemplates(patterns, keep []string, idle time.Duration) {
+	for _, pat := range patterns {
+		rows, err := s.admin.Query(`SELECT d.datname FROM pg_database d WHERE d.datname LIKE $1 AND d.datname <> ALL($2)
+			AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)
+			AND coalesce(CASE WHEN shobj_description(d.oid, 'pg_database') LIKE 'used %' THEN split_part(shobj_description(d.oid, 'pg_database'), ' ', 2)::bigint END,
+				extract(epoch FROM (pg_stat_file('base/' || d.oid || '/PG_VERSION')).modification)::bigint) < extract(epoch FROM now())::bigint - $3`,
+			pat, keep, int64(idle.Seconds()))
+		if err != nil {
+			continue
+		}
+		var names []string
+		for rows.Next() {
+			var n string
+			if rows.Scan(&n) == nil {
+				names = append(names, n)
+			}
+		}
+		rows.Close()
+		for _, n := range names {
+			s.Exec(`ALTER DATABASE ` + n + ` WITH IS_TEMPLATE false`)
+			s.Drop(n)
+		}
+	}
+}
+
+// MaxXmin is the highest transaction id that wrote a row in any table of database db: a row inserted or updated after a
+// database was cloned has a higher one than every row it was cloned with. Read as the superuser, so that row-level security
+// hides nothing. Deleting a row leaves no mark.
+func (s *Server) MaxXmin(db string) (int64, error) {
+	su := *s.base
+	su.Path = "/" + db
+	c, err := sql.Open("pgx", withName(&su).String())
+	if err != nil {
+		return 0, err
+	}
+	defer c.Close()
+	rows, err := c.Query(`SELECT quote_ident(schemaname) || '.' || quote_ident(tablename) FROM pg_tables WHERE schemaname = 'public'`)
+	if err != nil {
+		return 0, err
+	}
+	var tables []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		tables = append(tables, n)
+	}
+	rows.Close()
+	var top int64
+	for _, tb := range tables {
+		var m int64
+		if err := c.QueryRow(`SELECT coalesce(max(xmin::text::bigint), 0) FROM ` + tb).Scan(&m); err != nil {
+			return 0, err
+		}
+		top = max(top, m)
+	}
+	return top, nil
+}
