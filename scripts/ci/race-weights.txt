@@ -2,7 +2,13 @@
 # deals the tests of a split package out to the shards by these weights, heaviest first, each to the shard with the least load so far.
 # A test that is not listed weighs 3 seconds (the mean of the others). Format: GROUP TEST SECONDS. Measured on 2026-11-29 with
 #   taskset -c 0-3 <test binary> -test.race -test.short -test.v ; regenerate it when a shard of the hosted race jobs gets near its timeout.
+storage TestPurgeOfAForkedPairStoppedAtEveryStepKeepsWhatTheOtherNamesForkFirst 437
+storage TestPurgeOfAForkedPairStoppedAtEveryStepKeepsWhatTheOtherNamesParentFirst 437
 api TestMCPPermissionMatrix 403
+storage TestPurgeStoppedAtEveryStepFinishesWhenRunAgainDb 364
+storage TestPurgeStoppedAtEveryStepFinishesWhenRunAgainFs 360
+storage TestInProcessLifecycle 174
+cmd TestEveryCommandHasHelpThatNeedsNoServer 158
 engine TestEachSchemaFrom17HoldsItsRealMigration 158
 engine TestStandInRepairEachSchemaPart1 155
 engine TestStandInRepairEachSchemaPart2 155
@@ -11,28 +17,41 @@ engine TestStandInRepairEachSchemaPart4 155
 engine TestStandInRepairEachSchemaPart5 155
 engine TestStandInRepairEachSchemaPart6 155
 engine TestStandInRepairBeforeTheMigrationsThatNeedIt 142
+storage TestParentAndForkCanBeCollectedAndPurgedInAnyOrder 106
 api TestStorageMaintenanceActsForEachOrganizationOnItsOwnRepositories 104
 engine TestSchemaGuardAcceptsSupportedSchemasPart1 100
 engine TestSchemaGuardAcceptsSupportedSchemasPart2 100
 engine TestSchemaGuardAcceptsSupportedSchemasPart3 100
 engine TestSchemaGuardAcceptsSupportedSchemasPart4 100
+storage TestForkSeesTheParentAtTheForkAndNeverWhatIsPushedAfter 88
 api TestOversizedResultsAreRefused 81
 engine TestViewingIsAppliedInsideTheQuery 71
 engine TestDeadlineRacesAHealthySnapshot 69
 engine TestConcurrentStartupsMigrateOnce 63
 engine TestStandInRepair 60
+storage TestForkWhileTheParentIsPushedTo 54
+storage TestInProcessRace 54
 engine TestUpgradeFromTheIntegrationSchemaAndBack 53
 api TestProtectedTagsAreEnforcedOnEveryDoor 46
+cmd TestLocalRunHasNoColorOffATerminalAndStatusInWords 46
 api TestPullRequestsAreOneOrganizationsOwn 45
+cmd TestSettleSignInKeepsAnExplicitNoneUntilAsked 44
+storage TestPurgeFailsAtEveryStepAndTheRetryConverges 43
+storage TestPurgeKeepsABlobAnotherRepositoryNames 41
 engine TestMayDecideEqualsTheDecisionPath 40
+storage TestPurgeRefusesWhileAnotherServerHoldsTheLease 40
 api TestPullRequestFromAForkThroughTheAPI 38
+storage TestMutateLosesToAConcurrentPush 38
 api TestGraphFollowsPushesAndFiltersByWhatThePersonMayRead 37
 api TestSyncAForkThroughTheAPI 37
+storage TestTransferCopiesOnlyWhatTheNamedRefNeeds 37
 api TestPermissionMatrix 35
 engine TestRunMinSchemaAcrossFeatures 34
 engine TestRetryOnCauses 33
 engine TestStandInRepairBackfillsColumnOnlyMigration 33
 api TestPushToAHostedRepositoryStartsExactlyOneRunWithTheRightFacts 32
+storage TestMutateWritesObjectsAndMovesRefs 32
+storage TestForkFailsAtEveryStepAndTheRetryConverges 30
 api TestWebhookPushIsSignedAndComplete 27
 api TestARenamedBaseKeepsReceivingForkPullRequests 26
 api TestCutAReleaseOnAHostedRepository 26
@@ -45,6 +64,7 @@ api TestGitHiddenRefsAndUnreachableObjects 23
 engine TestRunsThisServerDoesNotUnderstandAreLeftAlone 23
 engine TestUpgradeFromSchema66KeepsEverythingAndAddsTheOverviewTables 23
 api TestEveryCredentialOfAnAdministratorWorksBeforeAnythingChanges 22
+cmd TestNewSubcommandsHaveHelpThatNeedsNoServer 22
 engine TestUpgradeFromSchema29ToRollbackAndBack 22
 api TestAPushDeliversToItsOwnOrganizationsHooksOnly 21
 api TestDeployCredentialWritesOnlyWhatARuleAdmits 21
@@ -53,6 +73,7 @@ api TestLanguagesContributorsAndForkSwitchesAreOneOrganizationsOwn 21
 api TestPullRequestThroughTheAPI 21
 api TestSSHAndHTTPSRefuseAPushAlike 21
 api TestZeroFileModeRunsTheFlightPlanThatFits 21
+cmd TestBasesCommand 21
 engine TestRefsEventsRuleJudgesTheDeploy 21
 engine TestUpgradeDeletesNothingUntilAdministratorSaysSo 21
 engine TestUpgradeFromSchema39KeepsIdentityInTheDefaultBase 21
@@ -60,6 +81,7 @@ api TestForkSyncIsSignedAndKeepsTheVerifiedPushRule 20
 api TestOnlyVerifiedCommitsMayBePushed 20
 api TestSSHDeployKeys 20
 api TestWebhookTurnsOffAfterSustainedFailureWithANotice 20
+cmd TestRestoreDrillAndDoctorEncryption 20
 engine TestSessionLimits 20
 engine TestUpgradeFromSchema65KeepsEverythingAndAddsTheTrashLedger 20
 engine TestUpgradeFromSchema67KeepsEverythingAndAddsTheWorkTables 20
@@ -70,6 +92,7 @@ engine TestSchema80CopiesTheOldChangeLinks 19
 engine TestSchema82CopiesTheOldIncidents 19
 engine TestUpgradeFromSchema22AndBack 19
 engine TestUpgradeFromSchema27ToVariablesAndBack 19
+cmd TestRootKeyReplacementThroughTheCommands 18
 engine TestReview4ExactClaimKeySortsLocal 18
 engine TestReview4QuotedGroupKeySortsLocal 18
 engine TestReview4QuotedGroupUsersRowSortsLocal 18
@@ -88,6 +111,8 @@ engine TestUpgradeFromSchema16AndBack 17
 engine TestUpgradeFromSchema29ToMirrorsKeepsWhatIsThere 17
 engine TestUpgradeFromSchema33ToTheFinalSchemaKeepsEverything 17
 engine TestUpgradeFromTheFirstCombinedBuildKeepsEverything 17
+cmd TestDoctorDatabaseSaysASingleDatabaseIsNotHighlyAvailable 16
+cmd TestShutdownDrainsGracefully 16
 engine TestRefusedBeforeUpgradeQueriesRunFromSchema62AndMatchTheUpgrade 16
 engine TestSchema32UpgradesFrom31ApplyingOnlyItself 16
 api TestApprovingTheRunOfAFirstTimeContributorsPullRequest 15
@@ -104,6 +129,7 @@ api TestReviewDepthThroughTheAPI 15
 api TestSSHCloneFetchPushAndProtocolV2 15
 api TestSSHConcurrentPushesToOneBranchOneWins 15
 api TestTemplateRepositoriesThroughTheAPI 15
+cmd TestServersStartingTogetherOnANewInstallationShareOneGeneratedKey 15
 engine TestStandInRepairSkipsRetiredObjects 15
 api TestAgentLoopThroughTheAPI 14
 api TestDeployEndToEnd 14

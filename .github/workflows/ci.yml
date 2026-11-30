@@ -62,9 +62,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # GROUP[:SHARD/SHARDS], see scripts/ci/race-group.sh. api, engine and storage are one package each,
+        # GROUP[:SHARD/SHARDS], see scripts/ci/race-group.sh. api, engine, cmd and storage are one package each,
         # split by test name; rest is every package no other group names, split by package.
-        group: ["api:1/8", "api:2/8", "api:3/8", "api:4/8", "api:5/8", "api:6/8", "api:7/8", "api:8/8", "engine:1/12", "engine:2/12", "engine:3/12", "engine:4/12", "engine:5/12", "engine:6/12", "engine:7/12", "engine:8/12", "engine:9/12", "engine:10/12", "engine:11/12", "engine:12/12", "storage:1/2", "storage:2/2", "forge", "rest:1/2", "rest:2/2"]
+        group: ["api:1/8", "api:2/8", "api:3/8", "api:4/8", "api:5/8", "api:6/8", "api:7/8", "api:8/8", "engine:1/12", "engine:2/12", "engine:3/12", "engine:4/12", "engine:5/12", "engine:6/12", "engine:7/12", "engine:8/12", "engine:9/12", "engine:10/12", "engine:11/12", "engine:12/12", "cmd:1/2", "cmd:2/2", "storage:1/6", "storage:2/6", "storage:3/6", "storage:4/6", "storage:5/6", "storage:6/6", "forge", "rest:1/4", "rest:2/4", "rest:3/4", "rest:4/4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
