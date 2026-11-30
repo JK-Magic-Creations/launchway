@@ -11,7 +11,7 @@ import (
 
 // A contraction whose copy holds fewer rows than the table drops nothing and fails the whole operation.
 func TestContractionRefusesACopyThatLostARowAndDropsNothing(t *testing.T) {
-	addr := testdb.New(t)
+	addr := testdb.AsOwner(testdb.New(t)) // the rebuild changes tables: the owner's work
 	e, err := engine.Open(engine.Options{Database: addr})
 	if err != nil {
 		t.Fatal(err)

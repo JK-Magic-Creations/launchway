@@ -196,7 +196,7 @@ func TestEveryContractedTableIsTheMigratedTableWithBaseIDFirst(t *testing.T) {
 // openPlain is a migrated database whose keys are not contracted (several Organizations off).
 func openPlain(t *testing.T) *store.Env {
 	t.Helper()
-	e, err := engine.Open(engine.Options{Database: testdb.New(t)})
+	e, err := engine.Open(engine.Options{Database: testdb.AsOwner(testdb.New(t))})
 	if err != nil {
 		t.Fatal(err)
 	}
