@@ -4,9 +4,7 @@ package engine
 // checked against what would be accepted: resume is recommended only where resume works (no deployment was opened, the run is
 // not a rollback), a re-run from one step only where planRerun accepts it, else the re-run of the failed steps where that is
 // accepted too, and otherwise a new run. The re-run of the failed steps starts a failed member of a deployment from its deploy
-// step, which
-// covers every failed and canceled one. Advice written anywhere else can contradict the planner and send a person round in
-// a circle.
+// step. Advice written anywhere else can contradict the planner and send a person round in a circle.
 
 // rerunAdvice is the re-run to recommend instead of resuming. Each candidate is planned, and the first the planner accepts is
 // returned: from one step (from), else the failed steps together (failedOnly, from ""), else neither (none: nothing the
