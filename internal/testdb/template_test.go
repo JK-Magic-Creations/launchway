@@ -2,6 +2,8 @@ package testdb
 
 import (
 	"database/sql"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -313,20 +315,83 @@ func TestOwnerCannotReopenASealedTemplate(t *testing.T) {
 	}
 }
 
-func TestAFunctionTheApplicationRoleMakesDoesNotShadowASystemOne(t *testing.T) {
+// CREATE on the schema lets an application role plant an overload (public.lower(varchar) beats the system's for a call with a
+// varchar) that the owner then runs with its own rights. The templates carry an event trigger that refuses it at creation.
+func TestAnOverloadHijackByTheApplicationRoleIsRefusedAtCreation(t *testing.T) {
+	needTemplate(t)
+	addr := New(t)
+	app, owner := open(t, addr), open(t, AsOwner(addr))
+	_, err := app.Exec(`CREATE FUNCTION public.lower(varchar) RETURNS varchar LANGUAGE sql AS $$ SELECT 'hijacked'::varchar $$`)
+	if err == nil || !strings.Contains(err.Error(), AppRole+" may not run") {
+		t.Fatalf("lw_app created an overload of lower: %v", err)
+	}
+	var got string
+	if err := owner.QueryRow(`SELECT lower('ABC'::varchar)`).Scan(&got); err != nil || got != "abc" {
+		t.Errorf("the owner's lower('ABC') = %q (%v), want abc", got, err)
+	}
+}
+
+func TestTheApplicationRoleMayCreateNothingButMeta(t *testing.T) {
 	needTemplate(t)
 	app := open(t, New(t))
-	if _, err := app.Exec(`CREATE FUNCTION public.length(text) RETURNS integer LANGUAGE sql AS 'SELECT 42'`); err != nil {
-		t.Fatalf("lw_app cannot create a function (the one right it has beyond the owner's): %v", err)
+	for _, q := range []string{
+		`CREATE TABLE other(id int)`,
+		`CREATE TABLE a_table_a_later_migration_creates(id int)`,
+		`CREATE TABLE meta2 AS SELECT 1 AS x`,
+		`CREATE VIEW v AS SELECT 1 AS x`,
+		`CREATE SEQUENCE s`,
+		`CREATE TYPE ty AS (a int)`,
+		`CREATE OPERATOR === (LEFTARG = int, RIGHTARG = int, FUNCTION = int4eq)`,
+		`CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
+		`DROP FUNCTION public.lw_guard_application_ddl()`,
+		`DROP EVENT TRIGGER lw_guard_application_ddl`,
+	} {
+		if _, err := app.Exec(q); err == nil {
+			t.Errorf("lw_app may run %q", q)
+		}
 	}
-	var n int
-	if err := app.QueryRow(`SELECT length('abc')`).Scan(&n); err != nil || n != 3 {
-		t.Errorf("length('abc') = %d (%v): a function lw_app made shadowed the system's", n, err)
+	// The statement the engine runs at every open, with the table there, is no command; and a migration of the owner can still
+	// make what the application role was kept from pre-creating.
+	if _, err := app.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		t.Errorf("the engine's statement is refused: %v", err)
 	}
-	var path string
-	if err := open(t, Empty(t)).QueryRow(`SHOW search_path`).Scan(&path); err != nil || path != "public" {
-		t.Errorf("the owner's search_path is %q (%v), want public", path, err)
+	if _, err := open(t, AsOwner(New(t))).Exec(`CREATE TABLE a_table_a_later_migration_creates(id int)`); err != nil {
+		t.Errorf("the owner cannot create the table a migration would: %v", err)
 	}
+}
+
+// Where meta is not there yet, creating it is the one thing lw_app may do (and then nothing else).
+func TestTheApplicationRoleMayCreateMetaWhereItIsNotThereYet(t *testing.T) {
+	needTemplate(t)
+	u, err := url.Parse(Empty(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(AppRole, AppRole)
+	app := open(t, u.String())
+	if _, err := app.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		t.Fatalf("creating meta is refused: %v", err)
+	}
+	if _, err := app.Exec(`CREATE TABLE meta_again (key TEXT PRIMARY KEY)`); err == nil {
+		t.Error("a second table was created")
+	}
+}
+
+// If the clone cannot be read, Pristine does not answer false (which would switch the upgrade tests' guard off): it panics.
+func TestPristineFailsLoudlyWhenTheDatabaseCannotBeRead(t *testing.T) {
+	needTemplate(t)
+	addr := New(t)
+	u, _ := url.Parse(addr)
+	name := strings.TrimPrefix(u.Path, "/")
+	if err := pgServer(t).Drop(name); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "testdb.Pristine") {
+			t.Errorf("Pristine on a database that is gone gave %v, want a panic", r)
+		}
+	}()
+	Pristine(addr)
 }
 
 // Cleaning the server up never drops a template in use: the blank one and the current digest's stay, whatever their age; one

@@ -259,7 +259,8 @@ will become the only way. It is not the default of any package yet; the packages
   template database named by a hash of the sources of every package of this module that the engine depends on (the encryption
   migration's SQL is in `internal/keyring`, so a list of directories written by hand would miss it) and of the grants, so an edit of a
   schema source makes a new template and a stale one is never cloned. (The engine has no accessor for its rendered migrations,
-  and adding one would be product code.) A test package whose fixture is its own (`testdb.UseTemplateAs`) adds its own source to
+  and adding one would be product code.) Files embedded with `go:embed` from subdirectories are not part of the name today (none of them affects the schema); one that did
+  would have to be added. A test package whose fixture is its own (`testdb.UseTemplateAs`) adds its own source to
   the name. Every `testdb.New` is then `CREATE DATABASE ... TEMPLATE`, a copy of files, not a migration. Nothing is checked in:
   no dump of the schema. Several test binaries that start together make the template once, under a cluster-wide advisory lock.
   Cleaning up never drops the template of the digest in use, the blank one, a template a session is on, or one a process has
@@ -267,7 +268,7 @@ will become the only way. It is not the default of any package yet; the packages
 - *Two roles, as in production.* `lw_owner` owns the schema and everything the migrations create; `lw_app` is the role the
   tests run as: not a superuser, no `BYPASSRLS`, no `CREATEROLE`, no `CREATEDB`, with read and write rights on the tables and
   sequences the owner creates, and nothing else beyond the one right below. So the tests do not pass merely because they are
-  superusers or own their tables. Both roles' `search_path` is the schema alone.
+  superusers or own their tables. Both roles' `search_path` is the schema alone (that is not a defence: see the defects below).
 - *The wall is not on in the template yet.* The migrations open the database for one Organization, and row-level security is
   switched on only when an engine opens it for several (`store.ContractKeys`, `EnsureRLS`), work that needs the owner: today
   the template has row-level security on 0 of its 259 tables, and every test that opens for several Organizations does it as
@@ -276,16 +277,21 @@ will become the only way. It is not the default of any package yet; the packages
 - *Empty databases.* `testdb.Empty` is a database with nothing in it on PostgreSQL too, whose address connects as `lw_owner`:
   the test (or the engine it opens) runs the migrations, and `lw_app` can use what they create. `testdb.Pristine`, the guard that
   stops an upgrade test starting from a migrated database, notices any row inserted or updated since the clone on PostgreSQL as
-  it does on SQLite; a deleted row or a schema change leaves no mark.
+  it does on SQLite; a deleted row or a schema change leaves no mark. If the database cannot be read it panics, so that the guard is
+  never switched off in silence.
 - *Work only the owner does.* A test whose subject is a change of tables (the rebuild of the keys that `engine.Open` does
   for several Organizations, a table dropped to see what the code does) opens its database `testdb.AsOwner(addr)`. A test that
   changes roles or server settings calls `testdb.SerialiseRoles(t)` (roles belong to the server, not to a test's database; one
   cluster-wide lock keeps such tests from overlapping) and takes `testdb.Superuser(t)`.
 - *Known defects of the product that this mode shows* (kept until the work that removes them lands):
   - The engine's first statement at every open is `CREATE TABLE IF NOT EXISTS meta` (`internal/engine/schema_repair.go`), which needs
-    the right to create in the schema even when the table exists. So `lw_app` has that one right more than the product's application
-    role will have (`appCreatesInSchema` in `internal/testdb/template.go`): it can create functions, which cannot shadow a system
-    one because of the search path. The grant goes the day the product stops creating `meta` at open.
+    the right to create in the schema even when the table exists. So `lw_app` has `CREATE` on the schema
+    (`appCreatesInSchema` in `internal/testdb/template.go`), which the product's application role should not have: it would let
+    that role plant a function that beats a system one for the owner's call (`public.lower(varchar)` wins for a `varchar`
+    argument whatever the search path) or any object the owner later uses, and the owner runs it with its own rights. The test
+    server blocks that with an event trigger in every template that refuses any DDL by `lw_app` but creating `meta`.
+    **Production has no such guard today.** The defect is that the product needs `CREATE` at every open; the fix is for a
+    migration to create `meta`, not every open, so that the grant, and the exception in the trigger, can go.
   - An engine opened for several Organizations runs the rebuild of the keys and `EnsureRLS` at every open, which change tables:
     as `lw_app` it fails with "must be owner of table ...". Those tests open as the owner.
 

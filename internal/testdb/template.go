@@ -55,9 +55,11 @@ const (
 // appCreatesInSchema is the one right lw_app has that the product's application role will not: to create objects in the
 // schema. The engine still brings the schema up to date when it opens a database, and its first statement is
 // CREATE TABLE IF NOT EXISTS meta (internal/engine/schema_repair.go:137), which needs it even when the table is there. Its
-// tables stay the owner's: lw_app cannot alter or drop them. It also lets lw_app create functions in the schema (the roles'
-// search_path is the schema alone, so the system catalog, searched first implicitly, cannot be shadowed). Remove it when the
-// product stops creating the meta table at every open and leaves the migrations to the owner.
+// tables stay the owner's: lw_app cannot alter or drop them. But CREATE on the schema would also let lw_app plant overloads
+// (a function public.lower(varchar) beats pg_catalog's for a call with a varchar, whatever the search path) and other
+// objects that the owner then uses with its own rights. So the test server refuses, with an event trigger in every template
+// (guardSQL), any DDL by lw_app but the creation of meta. PRODUCTION HAS NO SUCH GUARD today: the defect is that the product
+// needs CREATE at every open; the fix is for a migration to create meta, so that the grant, and this exception, go.
 const appCreatesInSchema = true
 
 // blankPrefix starts the name of the template of the databases Empty gives: nothing in it, the default privileges for lw_app set.
@@ -80,7 +82,28 @@ func grantSQL() []string {
 	if appCreatesInSchema {
 		qs = append(qs, `GRANT CREATE ON SCHEMA public TO `+AppRole)
 	}
-	return qs
+	return append(qs, guardSQL()...)
+}
+
+// guardSQL is the event trigger that makes the right to create in the schema harmless in the test server: any DDL a session of
+// lw_app runs is refused, except creating the table meta (the one statement the engine needs at every open; when the table is
+// there, CREATE TABLE IF NOT EXISTS is no command at all; its primary key's index is reported as a command of its own). The function and the trigger belong to the superuser, so lw_app
+// cannot drop them; they are in every template, so every clone has them. The migrations run as lw_owner and are not touched.
+func guardSQL() []string {
+	return []string{
+		`CREATE FUNCTION public.lw_guard_application_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $guard$
+DECLARE r record;
+BEGIN
+	IF session_user <> '` + AppRole + `' THEN RETURN; END IF;
+	FOR r IN SELECT command_tag, object_identity FROM pg_event_trigger_ddl_commands() LOOP
+		IF NOT ((r.command_tag = 'CREATE TABLE' AND r.object_identity = 'public.meta') OR (r.command_tag = 'CREATE INDEX' AND r.object_identity = 'public.meta_pkey')) THEN
+			RAISE EXCEPTION '` + AppRole + ` may not run % (%): the only DDL it may run is creating the table meta (and its key)', r.command_tag, r.object_identity;
+		END IF;
+	END LOOP;
+END
+$guard$`,
+		`CREATE EVENT TRIGGER lw_guard_application_ddl ON ddl_command_end EXECUTE FUNCTION public.lw_guard_application_ddl()`,
+	}
 }
 
 // grantKey names the grants, so that a template or blank database made with other grants is never reused.
@@ -134,10 +157,8 @@ func (s *server) makeRoles() error {
 			if err := s.MakeRole(role, `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`); err != nil {
 				return err
 			}
-			// lw_app may create functions in the schema (appCreatesInSchema). The system catalog is always searched before
-			// the other schemas of the path unless the path lists it itself (and listing it first would make it the place
-			// objects are created in), so the path is exactly the one schema: nothing lw_app creates can shadow a system
-			// function the owner calls (TestAFunctionTheApplicationRoleMakesDoesNotShadowASystemOne).
+			// The path is the schema alone. It is no defence against an overload planted by lw_app (see appCreatesInSchema;
+			// the event trigger of guardSQL is), just the one schema both roles use.
 			if err := s.Exec(`ALTER ROLE ` + role + ` SET search_path = public`); err != nil {
 				return err
 			}
@@ -432,10 +453,16 @@ var pgClones sync.Map
 
 // pgPristine reports whether no row of the clone at addr was inserted or updated since it was cloned (a deleted row leaves no
 // mark, and nor does a change of the schema).
+//
+// When it cannot say (the database cannot be read) it panics: answering false would switch the guard of the upgrade tests off
+// without a word.
 func pgPristine(c pgClone) bool {
 	if c.err != nil {
-		return false
+		panic(fmt.Sprintf("testdb.Pristine: the state of the clone was not read when it was made: %v", c.err))
 	}
 	now, err := c.s.MaxXmin(c.db)
-	return err == nil && now <= c.xmin
+	if err != nil {
+		panic(fmt.Sprintf("testdb.Pristine: cannot read database %s: %v", c.db, err))
+	}
+	return now <= c.xmin
 }
