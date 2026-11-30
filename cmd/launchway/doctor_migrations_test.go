@@ -1,0 +1,57 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway/internal/engine"
+)
+
+// launchway doctor migrations prints the ledger and says plainly what is wrong with it.
+func TestDoctorMigrationsPrintsTheLedgerAndNamesAnEditedMigration(t *testing.T) {
+	addr := filepath.Join(t.TempDir(), "launchway.db")
+	if err := engine.Migrate(addr, nil); err != nil {
+		t.Fatal(err)
+	}
+	report := func() engine.LedgerReport {
+		db, err := engine.OpenInspected(addr, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		rep, err := db.Ledger(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	rep := report()
+	text := strings.Join(ledgerLines(rep, false), "\n")
+	if !rep.Healthy() || !strings.Contains(text, "every migration this build knows is as it was applied") ||
+		!strings.Contains(text, "are what this build's migrations create") || strings.Contains(text, "PROBLEM") {
+		t.Fatalf("a healthy database:\n%s", text)
+	}
+	if n := strings.Count(text, "\n  "); n < len(rep.Migrations) {
+		t.Errorf("the full listing has %d indented lines for %d migrations", n, len(rep.Migrations))
+	}
+	if sum := strings.Join(ledgerLines(rep, true), "\n"); strings.Contains(sum, "backfilled  ") {
+		t.Errorf("--summary lists migrations:\n%s", sum)
+	}
+
+	db, err := engine.OpenInspected(addr, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(context.Background(), `UPDATE schema_migrations SET sql_sha256 = 'beef' WHERE number = 40`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	rep = report()
+	text = strings.Join(ledgerLines(rep, true), "\n")
+	if rep.Healthy() || !strings.Contains(text, "PROBLEM") || !strings.Contains(text, "migration 40 was applied with checksum beef") ||
+		!strings.Contains(text, "must never be edited") {
+		t.Fatalf("an edited migration:\n%s", text)
+	}
+}
