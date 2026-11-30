@@ -1,0 +1,267 @@
+package testdb
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// TestMain gives New a template that holds one table, made the way a package's own migrations would be: by code that
+// runs as the owner role on the database it is handed.
+func TestMain(m *testing.M) {
+	if Template() {
+		done := UseTemplateAs("testdb fixture", func(addr string) error {
+			db, err := sql.Open("pgx", addr)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			_, err = db.Exec(`CREATE TABLE meta(key text PRIMARY KEY, value text NOT NULL);
+				INSERT INTO meta VALUES('schema_version', '1');
+				CREATE TABLE things(id integer PRIMARY KEY, name text NOT NULL);
+				CREATE TABLE counters(id serial PRIMARY KEY, n integer NOT NULL DEFAULT 0)`)
+			return err
+		})
+		defer done()
+	}
+	code := m.Run()
+	os.Exit(code)
+}
+
+func needTemplate(t *testing.T) {
+	t.Helper()
+	if !Template() {
+		t.Skip("template mode: set " + ModeVar + "=template and " + EnvVar)
+	}
+}
+
+func open(t *testing.T, addr string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("pgx", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(2)
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func TestTemplateDatabaseIsNotSuperuser(t *testing.T) {
+	needTemplate(t)
+	db := open(t, New(t))
+	var user string
+	var super, bypass, createRole, createDB bool
+	if err := db.QueryRow(`SELECT current_user, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = current_user`).
+		Scan(&user, &super, &bypass, &createRole, &createDB); err != nil {
+		t.Fatal(err)
+	}
+	if user != AppRole {
+		t.Errorf("the tests connect as %q, want the application role %q", user, AppRole)
+	}
+	if super || bypass || createRole || createDB {
+		t.Errorf("the application role is superuser=%v bypassrls=%v createrole=%v createdb=%v, want none", super, bypass, createRole, createDB)
+	}
+	// It can use what the migrations made, and cannot change the schema or the roles.
+	if _, err := db.Exec(`INSERT INTO things VALUES (1, 'a')`); err != nil {
+		t.Errorf("the application role cannot write a table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO counters(n) VALUES (1)`); err != nil {
+		t.Errorf("the application role cannot use a sequence: %v", err)
+	}
+	for _, q := range []string{`ALTER TABLE things ADD COLUMN x int`, `DROP TABLE things`, `CREATE ROLE lw_nobody`, `CREATE DATABASE lw_nobody`} {
+		if _, err := db.Exec(q); err == nil {
+			t.Errorf("the application role may %q", q)
+		}
+	}
+}
+
+func TestTemplateDatabasesAreIsolated(t *testing.T) {
+	needTemplate(t)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			defer wg.Done()
+			db := open(t, New(t))
+			if _, err := db.Exec(`INSERT INTO things VALUES (1, 'same row')`); err != nil {
+				t.Fatalf("the same row in two databases: %v", err)
+			}
+			var n, seq int
+			if err := db.QueryRow(`SELECT count(*) FROM things`).Scan(&n); err != nil || n != 1 {
+				t.Errorf("the database holds %d rows (%v), want its own one", n, err)
+			}
+			// A sequence starts at the template's value in every clone.
+			if err := db.QueryRow(`INSERT INTO counters(n) VALUES (7) RETURNING id`).Scan(&seq); err != nil || seq != 1 {
+				t.Errorf("the sequence gave %d (%v), want 1: a sequence is shared", seq, err)
+			}
+		})
+	}
+}
+
+func TestEmptyIsEmptyAndMigratesAsTheOwner(t *testing.T) {
+	needTemplate(t)
+	db := open(t, Empty(t))
+	var user string
+	var n int
+	if err := db.QueryRow(`SELECT current_user, (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public')`).Scan(&user, &n); err != nil {
+		t.Fatal(err)
+	}
+	if user != OwnerRole || n != 0 {
+		t.Fatalf("Empty gave %s with %d tables, want %s with none", user, n, OwnerRole)
+	}
+	if _, err := db.Exec(`CREATE TABLE later(id int)`); err != nil {
+		t.Fatalf("the owner cannot migrate: %v", err)
+	}
+	// What the owner makes after the fact is the application role's to read and write.
+	var super bool
+	if err := db.QueryRow(`SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&super); err != nil || super {
+		t.Errorf("the owner is a superuser (%v)", err)
+	}
+	var can bool
+	if err := db.QueryRow(`SELECT has_table_privilege($1, 'later', 'INSERT')`, AppRole).Scan(&can); err != nil || !can {
+		t.Errorf("the application role may not write a table the owner made after Empty (%v)", err)
+	}
+}
+
+func TestPristineMeansNothingWroteSinceNew(t *testing.T) {
+	needTemplate(t)
+	addr := New(t)
+	if !Pristine(addr) {
+		t.Fatal("a database nothing has written to is not pristine")
+	}
+	db := open(t, addr)
+	if _, err := db.Exec(`UPDATE meta SET value = value`); err != nil {
+		t.Fatal(err)
+	}
+	if Pristine(addr) {
+		t.Error("a database that was written to is still pristine")
+	}
+}
+
+func TestTemplateIsNamedByTheMigrationSources(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, body string) {
+		p := filepath.Join(root, "internal", "engine", name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("migrations.go", "package engine\nvar m = `CREATE TABLE a(id int)`\n")
+	dirs := []string{"internal/engine"}
+	first, err := digestOf(root, dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(first) {
+		t.Fatalf("digest %q is not 12 hex digits", first)
+	}
+	write("migrations_test.go", "package engine\n")
+	if again, _ := digestOf(root, dirs); again != first {
+		t.Error("a test file changed the name of the template")
+	}
+	write("migrations.go", "package engine\nvar m = `CREATE TABLE a(id int, b int)`\n")
+	if changed, _ := digestOf(root, dirs); changed == first {
+		t.Error("a migration edit left the template's name as it was: a stale template would be reused")
+	}
+	if _, err := digestOf(root, []string{"internal/missing"}); err == nil {
+		t.Error("a missing source directory gave a name")
+	}
+}
+
+func TestTemplateOfTheServerIsBuiltOnceAndNamedByTheSources(t *testing.T) {
+	needTemplate(t)
+	New(t)
+	sum, err := digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := pgServer(t)
+	if !strings.HasPrefix(s.tmplDB, "lw_template_"+sum) || !strings.HasSuffix(s.tmplDB, "_"+grantKey()) {
+		t.Errorf("the template is %q, want one named by the sources %s and the grants %s", s.tmplDB, sum, grantKey())
+	}
+	var n int
+	var tmpl, conn bool
+	if err := Superuser(t).QueryRow(`SELECT count(*), bool_and(datistemplate), bool_or(datallowconn) FROM pg_database WHERE datname = $1`, s.tmplDB).Scan(&n, &tmpl, &conn); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || !tmpl || conn {
+		t.Errorf("template %s: %d of them, template=%v, accepts connections=%v; want one, a template, closed to connections", s.tmplDB, n, tmpl, conn)
+	}
+}
+
+func TestDatabasesAreDroppedWhenTheTestEnds(t *testing.T) {
+	needTemplate(t)
+	var name string
+	t.Run("inner", func(t *testing.T) {
+		addr := New(t)
+		name = addr[strings.LastIndex(addr, "/")+1 : strings.Index(addr, "?")]
+		db := open(t, addr)
+		if err := db.Ping(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var n int
+	if err := Superuser(t).QueryRow(`SELECT count(*) FROM pg_database WHERE datname = $1`, name).Scan(&n); err != nil || n != 0 {
+		t.Errorf("database %s is still there after its test (%d, %v)", name, n, err)
+	}
+}
+
+func TestRoleChangingTestsSerialise(t *testing.T) {
+	needTemplate(t)
+	var inside, overlaps atomic.Int32
+	for i := 0; i < 4; i++ {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			SerialiseRoles(t)
+			if inside.Add(1) > 1 {
+				overlaps.Add(1)
+			}
+			su := Superuser(t)
+			if _, err := su.Exec(`DROP ROLE IF EXISTS lw_probe`); err != nil {
+				t.Error(err)
+			}
+			if _, err := su.Exec(`CREATE ROLE lw_probe`); err != nil {
+				t.Error(err)
+			}
+			time.Sleep(150 * time.Millisecond)
+			su.Exec(`DROP ROLE IF EXISTS lw_probe`)
+			inside.Add(-1)
+		})
+	}
+	t.Cleanup(func() {
+		if n := overlaps.Load(); n != 0 {
+			t.Errorf("%d role-changing tests overlapped", n)
+		}
+	})
+}
+
+func BenchmarkTemplateClone(b *testing.B) {
+	if !Template() {
+		b.Skip("template mode")
+	}
+	s := pgServer(b)
+	tmpl, err := s.ensureTemplate(templateKind, templateBuild)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		name := randomName()
+		if err := s.create(name, tmpl); err != nil {
+			b.Fatal(err)
+		}
+		b.StopTimer()
+		s.admin.Exec(`DROP DATABASE ` + name + ` WITH (FORCE)`)
+		b.StartTimer()
+	}
+}
