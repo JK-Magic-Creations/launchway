@@ -19,7 +19,7 @@ import (
 // default Organization. Like the others it is one way (undone only from a backup), records itself (meta wall_keys_s3),
 // raises the lowest schema a build may run against and is safe to call again and from several servers at once.
 func (e *Env) ContractGitKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s3", 7123404, contractGitTables, "contractGitTables", minSchema)
+	return e.contractTables("wall_keys_s3", LockContractGit, contractGitTables, "contractGitTables", minSchema)
 }
 
 // contractTables rebuilds the tables so that their keys begin with base_id, once (recorded under the meta key), in one
@@ -130,7 +130,7 @@ func (e *Env) contractOnce(metaKey string, lock int, tables []rebuild, list stri
 // repository's branches and tags, its webhooks and their deliveries). It is separate from ContractGitKeys so that a
 // database that was contracted by an earlier build gets these too. One way, recorded as meta wall_keys_s3_rules.
 func (e *Env) ContractGitRulesKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s3_rules", 7123405, contractGitRulesTables, "contractGitRulesTables", minSchema)
+	return e.contractTables("wall_keys_s3_rules", LockContractGitRules, contractGitRulesTables, "contractGitRulesTables", minSchema)
 }
 
 // GitRulesKeysAreComposite says whether ContractGitRulesKeys has run.

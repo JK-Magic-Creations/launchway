@@ -142,6 +142,7 @@ func TestPackageSyncMapsOnlyShrink(t *testing.T) {
 // globalBegins are the files that may begin a transaction that binds no Organization (beginGlobal), with why.
 var globalBegins = map[string]string{
 	"internal/engine/dbclock.go": "the leases and the database's clock are the installation's until the Flight engine moves",
+	"internal/engine/inspect.go": "inspect requests (what a deploy runner is asked to look at, and the sessions) belong to no Organization until the deploy side moves",
 }
 
 // TestGlobalTransactionsAreBegunOnlyWhereListed lists who may begin a transaction that acts for no Organization.

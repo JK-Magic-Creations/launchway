@@ -13,7 +13,7 @@ import (
 // rebuilds, records itself (meta wall_keys_s5_runners, its own advisory lock), raises the lowest schema a build may run
 // against and is safe to call again and from several servers at once.
 func (e *Env) ContractRunnersCachesKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s5_runners", 7123408, contractRunnersCachesTables, "contractRunnersCachesTables", minSchema)
+	return e.contractTables("wall_keys_s5_runners", LockContractRunners, contractRunnersCachesTables, "contractRunnersCachesTables", minSchema)
 }
 
 // RunnersCachesKeysAreComposite says whether ContractRunnersCachesKeys has run.

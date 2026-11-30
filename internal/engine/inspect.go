@@ -157,18 +157,33 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 	}
 	now := e.now().UnixMilli()
 	e.purgeInspect(now)
+	id := ids.New("ins")
+	// The counts and the insert are one transaction, and on PostgreSQL the limits' keys (the person and the target) are
+	// locked first, in a fixed order: the write lock does nothing there, so two requests at once would both pass.
+	unlock := e.writeLock()
+	defer unlock()
+	tx, err := e.beginGlobal() // the inspect requests are the installation's until the deploy side moves
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if e.db.pg {
+		if err := store.LockKeys(tx, "inspect:actor:"+rq.Actor, "inspect:target:"+rq.Target.Target); err != nil {
+			return "", lockBusy(err)
+		}
+	}
 	var open, mine, streams int
-	if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND state IN ('pending','taken')`, rq.Target.Target).Scan(&open); err != nil {
+	if err := tx.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND state IN ('pending','taken')`, rq.Target.Target).Scan(&open); err != nil {
 		return "", err
 	}
 	if open >= MaxOpenInspects {
 		return "", fmt.Errorf("%w: this environment already has %d requests to look at deliveries waiting; try again in a moment", ErrConflict, open)
 	}
 	if rq.Follow {
-		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM inspect_requests WHERE actor = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Actor, now-int64(InspectIdle/time.Millisecond)).Scan(&mine); err != nil {
 			return "", err
 		}
-		if err := e.db.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Target.Target, now-int64(InspectIdle/time.Millisecond)).Scan(&streams); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM inspect_requests WHERE target = ? AND follow = 1 AND kind NOT IN ('exec','debug','forward') AND state IN ('pending','taken') AND seen_at > ?`, rq.Target.Target, now-int64(InspectIdle/time.Millisecond)).Scan(&streams); err != nil {
 			return "", err
 		}
 		if mine >= MaxStreamsPerUser {
@@ -178,15 +193,14 @@ func (e *Engine) EnqueueInspect(rq InspectRequest) (string, error) {
 			return "", fmt.Errorf("%w: this environment already streams %d logs", ErrConflict, streams)
 		}
 	}
-	id := ids.New("ins")
-	unlock := e.writeLock()
-	defer unlock()
-	if err := e.checkSessionLimits(rq, now); err != nil { // inside the lock: two at once cannot both pass
+	if err := e.checkSessionLimits(accessTx{tx}, rq, now); err != nil {
 		return "", err
 	}
-	_, err := e.db.Exec(`INSERT INTO inspect_requests(id, target, run_id, deployment_id, project, kind, params, actor, state, follow, seen_at, created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, rq.Target.Target, rq.Target.RunID, rq.Target.Deployment, rq.Target.Project, rq.Kind, string(rq.Params), rq.Actor, InspectPending, boolInt(rq.Follow), now, now)
-	if err != nil {
+	if _, err := tx.Exec(`INSERT INTO inspect_requests(id, target, run_id, deployment_id, project, kind, params, actor, state, follow, seen_at, created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, rq.Target.Target, rq.Target.RunID, rq.Target.Deployment, rq.Target.Project, rq.Kind, string(rq.Params), rq.Actor, InspectPending, boolInt(rq.Follow), now, now); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
 		return "", err
 	}
 	e.notify()
@@ -525,6 +539,13 @@ func scanInspectJobs(rows *sql.Rows) ([]InspectJob, error) {
 }
 
 // accessDB adapts the engine's database to what the store's statements take.
+// accessTx is a transaction as the session statements need it.
+type accessTx struct{ t *txx }
+
+func (a accessTx) Exec(q string, args ...any) (sql.Result, error) { return a.t.Exec(q, args...) }
+func (a accessTx) Query(q string, args ...any) (*sql.Rows, error) { return a.t.Query(q, args...) }
+func (a accessTx) QueryRow(q string, args ...any) store.Row       { return a.t.QueryRow(q, args...) }
+
 type accessDB struct{ d *dbx }
 
 func (a accessDB) Exec(q string, args ...any) (sql.Result, error) { return a.d.Exec(q, args...) }

@@ -79,11 +79,11 @@ func sessionLife(raw json.RawMessage) time.Duration {
 	return d + 5*time.Second
 }
 
-func (e *Engine) checkSessionLimits(rq InspectRequest, now int64) error {
+func (e *Engine) checkSessionLimits(db store.AccessDB, rq InspectRequest, now int64) error {
 	if !IsSessionKind(rq.Kind) {
 		return nil
 	}
-	mine, onTarget, err := store.AccessSessionsOpen(accessDB{e.db}, rq.Actor, rq.Target.Target, now-int64(SessionCeiling/time.Millisecond))
+	mine, onTarget, err := store.AccessSessionsOpen(db, rq.Actor, rq.Target.Target, now-int64(SessionCeiling/time.Millisecond))
 	if err != nil {
 		return err
 	}
@@ -174,6 +174,9 @@ func (e *Engine) PushSessionInput(id, actor, body string) error {
 	}
 	now := e.now().UnixMilli()
 	err = store.ChunkInsert(accessDB{e.db}, key, next, body, now)
+	if err != nil && isUnique(err) { // another frame took this number a moment ago (PostgreSQL has no write lock to stop it)
+		return fmt.Errorf("%w: another input reached the session at the same moment; send it again", ErrConflict)
+	}
 	if err == nil {
 		store.RequestSeen(accessDB{e.db}, id, now) // someone is there: the runner keeps the session open
 		e.notify()

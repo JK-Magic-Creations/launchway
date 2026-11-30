@@ -46,10 +46,31 @@ const (
 	ExternalID = "ext-launchway-1"
 )
 
+// Configure changes what the fake accepts and denies (Denied, RequireExternalID, Now) while it runs: the server's
+// goroutines read them under the same lock.
+func (h *Host) Configure(f func(h *Host)) {
+	h.cfg.Lock()
+	defer h.cfg.Unlock()
+	f(h)
+}
+
+func (h *Host) denied(action string) bool {
+	h.cfg.Lock()
+	defer h.cfg.Unlock()
+	return h.Denied[action]
+}
+
+func (h *Host) requiresExternalID() bool {
+	h.cfg.Lock()
+	defer h.cfg.Unlock()
+	return h.RequireExternalID
+}
+
 // Host is the fake.
 type Host struct {
 	*httptest.Server
 	mu         sync.Mutex
+	cfg        sync.Mutex // guards what Configure changes (Denied, RequireExternalID, Now); apart from mu, which is held while requests are served
 	Violations []string
 	Requests   []string
 	// Now is the fake's clock (default time.Now); a test moves it to make a session expire.
@@ -115,7 +136,12 @@ func RoleCredentialDoc() string {
 	return string(b)
 }
 
-func (h *Host) now() time.Time { return h.Now() }
+func (h *Host) now() time.Time {
+	h.cfg.Lock()
+	f := h.Now
+	h.cfg.Unlock()
+	return f()
+}
 
 func (h *Host) violate(w http.ResponseWriter, status int, typ, f string, a ...any) {
 	h.mu.Lock()

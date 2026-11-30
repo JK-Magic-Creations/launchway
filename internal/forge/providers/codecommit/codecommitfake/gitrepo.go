@@ -105,13 +105,13 @@ func (h *Host) serveGit(w http.ResponseWriter, r *http.Request) {
 	svc := r.URL.Query().Get("service")
 	if strings.HasSuffix(r.URL.Path, "/git-receive-pack") || svc == "git-receive-pack" {
 		h.record("GIT push")
-		if h.Denied["GitPush"] {
+		if h.denied("GitPush") {
 			h.fail(w, http.StatusForbidden, "AccessDenied", "not authorized to perform: codecommit:GitPush")
 			return
 		}
 	} else {
 		h.record("GIT pull")
-		if h.Denied["GitPull"] {
+		if h.denied("GitPull") {
 			h.fail(w, http.StatusForbidden, "AccessDenied", "not authorized to perform: codecommit:GitPull")
 			return
 		}

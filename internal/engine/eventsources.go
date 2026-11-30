@@ -141,6 +141,11 @@ func (e *Engine) CreateEventSource(ctx context.Context, s EventSource, secret st
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if e.db.pg { // the write lock does nothing on PostgreSQL: two creations at once would both pass the count
+		if err := store.LockKeys(tx, "event_sources:"+s.Project); err != nil {
+			return nil, lockBusy(err)
+		}
+	}
 	var n int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM event_sources WHERE project = ?`, s.Project).Scan(&n); err != nil {
 		return nil, err

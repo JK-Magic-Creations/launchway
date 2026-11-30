@@ -57,7 +57,7 @@ func AuditHash(prev string, a AuditRow) string {
 	return hex.EncodeToString(h[:])
 }
 
-const auditLock = 7123403
+const auditLock = LockAudit
 
 const auditAnchorKey = "audit_anchor"
 

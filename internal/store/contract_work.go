@@ -14,7 +14,7 @@ import (
 // advisory lock), raises the lowest schema a build may run against and is safe to call again and from several servers at once.
 // It runs before EnsureRLS, which puts the row-level policy back on the rebuilt tables.
 func (e *Env) ContractWorkKeys(_ context.Context, minSchema int) error {
-	return e.contractTables("wall_keys_s4_work", 7123409, contractWorkTables, "contractWorkTables", minSchema)
+	return e.contractTables("wall_keys_s4_work", LockContractWork, contractWorkTables, "contractWorkTables", minSchema)
 }
 
 // WorkKeysAreComposite says whether ContractWorkKeys has run.

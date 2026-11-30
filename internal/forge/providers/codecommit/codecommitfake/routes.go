@@ -103,7 +103,7 @@ func (h *Host) serveAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.typed(w, action, in) {
 		return
 	}
-	if h.Denied[action] {
+	if h.denied(action) {
 		h.fail(w, http.StatusForbidden, "AccessDeniedException", "User: %s is not authorized to perform: codecommit:%s", who.arn, action)
 		return
 	}

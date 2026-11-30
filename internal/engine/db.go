@@ -1419,10 +1419,10 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 			return SchemaInfo{}, err
 		}
 		defer conn.Close()
-		if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(7123401)`); err != nil {
+		if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(`+strconv.Itoa(store.LockMigrate)+`)`); err != nil {
 			return SchemaInfo{}, err
 		}
-		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(7123401)`)
+		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(`+strconv.Itoa(store.LockMigrate)+`)`)
 	}
 	if _, err := waitForTurn(d, func() (struct{}, error) { return struct{}{}, prepareMeta(d, known, log) }); err != nil {
 		return SchemaInfo{}, err
