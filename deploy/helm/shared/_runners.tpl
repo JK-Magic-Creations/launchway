@@ -1043,6 +1043,24 @@ HPAReplicas abortedAt alb albs availableReplicas blueGreen canary collisionCount
       key: {{ $tr.headers.existingSecretKey | default "headers" }}
 {{- end }}
 {{- end }}
+{{- with $m.profiling }}
+{{- if eq (toString .enabled) "false" }}
+- name: LAUNCHWAY_PROFILING_ENABLED
+  value: "false"
+{{- end }}
+{{- if and .maxSeconds (ne (int .maxSeconds) 60) }}
+- name: LAUNCHWAY_PROFILING_MAX_SECONDS
+  value: {{ int .maxSeconds | quote }}
+{{- end }}
+{{- if .mutexFraction }}
+- name: LAUNCHWAY_PROFILING_MUTEX_FRACTION
+  value: {{ int .mutexFraction | quote }}
+{{- end }}
+{{- if .blockRate }}
+- name: LAUNCHWAY_PROFILING_BLOCK_RATE
+  value: {{ int .blockRate | quote }}
+{{- end }}
+{{- end }}
 {{- if and $m.enabled $m.token $m.token.existingSecret }}
 - name: LAUNCHWAY_METRICS_TOKEN
   valueFrom:

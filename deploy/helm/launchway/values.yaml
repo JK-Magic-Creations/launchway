@@ -529,6 +529,16 @@ metrics:
   nameLabels: false
   # -- Annotate the pods with prometheus.io/scrape, /port and /path, for scrapers that find pods by annotation.
   scrapeAnnotations: false
+  profiling:
+    # -- Serve Go profiles (CPU, heap, goroutines, mutex, block, trace) on the metrics port, behind the same
+    # token. They are refused while metrics.token.existingSecret is empty. Off: the routes answer 404.
+    enabled: true
+    # -- The longest CPU profile or trace a request may ask for, 1 to 300. A longer request is refused.
+    maxSeconds: 60
+    # -- Sample 1 in this many contended mutex events. 0: off. It costs run time while on.
+    mutexFraction: 0
+    # -- Sample one blocking event per this many nanoseconds spent blocked. 0: off. It costs run time while on.
+    blockRate: 0
   token:
     # -- A Secret in this namespace with a bearer token the scraper must send. Empty: no token
     # (the network policy is then the only gate).

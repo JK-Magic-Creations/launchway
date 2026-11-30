@@ -420,6 +420,15 @@
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "nameLabels": { "type": "boolean" },
         "scrapeAnnotations": { "type": "boolean" },
+        "profiling": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "maxSeconds": { "type": "integer", "minimum": 1, "maximum": 300 },
+            "mutexFraction": { "type": "integer", "minimum": 0 },
+            "blockRate": { "type": "integer", "minimum": 0 }
+          }
+        },
         "token": {
           "type": "object",
           "properties": {
