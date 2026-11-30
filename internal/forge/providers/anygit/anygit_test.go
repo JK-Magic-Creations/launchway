@@ -28,7 +28,7 @@ func newFixture(t *testing.T, doc string, owners ...string) *fixture {
 	h := anygitfake.New()
 	t.Cleanup(h.Close)
 	if doc != "" {
-		h.Accept = [2]string{anygitfake.User, anygitfake.Password}
+		h.Configure(func(h *anygitfake.Host) { h.Accept = [2]string{anygitfake.User, anygitfake.Password} })
 	} else {
 		doc = anygitfake.Token
 	}
@@ -195,7 +195,7 @@ func TestAWrongCredentialIsRefusedWithoutBeingRepeated(t *testing.T) {
 		t.Errorf("the fake saw %v", f.h.Violations)
 	}
 	f.h.ClearViolations()
-	f.h.Denied["pull"] = true
+	f.h.Configure(func(h *anygitfake.Host) { h.Denied["pull"] = true })
 	t.Setenv("LW_TEST_ANYGIT_CRED", anygitfake.Token)
 	if _, err := f.p.Repositories().Get(t.Context(), anygitfake.Path); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Errorf("a read the server denies: %v", err)
@@ -272,7 +272,7 @@ func TestTagsArePushedAnnotated(t *testing.T) {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}
-	f.h.Denied["push"] = true
+	f.h.Configure(func(h *anygitfake.Host) { h.Denied["push"] = true })
 	if _, err := f.p.Releases().CreateTag(ctx, f.repo, forge.TagSpec{Name: "v3", Commit: main, Message: "x"}); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Errorf("a push the server denies comes back with its answer: %v", err)
 	}
@@ -411,7 +411,7 @@ func TestLive(t *testing.T) {
 func TestARedirectToAnotherHostIsRefusedAndCarriesNoCredential(t *testing.T) {
 	target := anygitfake.New()
 	defer target.Close()
-	target.Accept = [2]string{"git", anygitfake.Token}
+	target.Configure(func(h *anygitfake.Host) { h.Accept = [2]string{"git", anygitfake.Token} })
 	var hit atomic.Int32
 	red := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hit.Add(1)
