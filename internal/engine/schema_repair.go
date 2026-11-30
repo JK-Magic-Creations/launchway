@@ -133,7 +133,7 @@ func repairStandIns(d *dbx, recorded, known int, log *slog.Logger) ([]int, error
 // running, before this build applies any more of them, and returns the schema the database records. It creates nothing: a new
 // database has no meta table yet, and the first migration makes it (migrateOne). Called by migrate with the lock held.
 func prepareMeta(d *dbx, known int, log *slog.Logger) (int, error) {
-	haveMeta, err := tableExists(d, d.pg, "meta")
+	haveMeta, err := store.TableExists(dbxConn{d}, d.pg, "meta")
 	if err != nil || !haveMeta {
 		return 0, err
 	}

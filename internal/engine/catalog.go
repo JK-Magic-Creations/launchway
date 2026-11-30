@@ -18,9 +18,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 //go:embed catalog_expected_postgres.txt
@@ -28,70 +29,6 @@ var expectedCatalogPostgres string
 
 //go:embed catalog_expected_sqlite.txt
 var expectedCatalogSQLite string
-
-// catalogQueryPostgres lists the catalog of the current schema. Not-null constraints (PostgreSQL 18 lists them as constraints)
-// are left out: nullability is on the column line, so the listing does not depend on the server's version.
-const catalogQueryPostgres = `
-WITH s AS (SELECT oid FROM pg_namespace WHERE nspname = current_schema()),
-t AS (SELECT c.oid, c.relname FROM pg_class c, s WHERE c.relnamespace = s.oid AND c.relkind IN ('r', 'p'))
-SELECT 'T ' || t.relname FROM t
-UNION ALL
-SELECT 'C ' || t.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
-  || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END
-  || COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), '')
-  || CASE a.attidentity WHEN 'a' THEN ' IDENTITY ALWAYS' WHEN 'd' THEN ' IDENTITY DEFAULT' ELSE '' END
-FROM t JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
-LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-UNION ALL
-SELECT 'K ' || t.relname || '.' || k.conname || ' ' || pg_get_constraintdef(k.oid)
-FROM t JOIN pg_constraint k ON k.conrelid = t.oid AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-UNION ALL
-SELECT 'I ' || t.relname || '.' || i.relname || ' ' || replace(pg_get_indexdef(x.indexrelid), current_schema() || '.', '')
-FROM t JOIN pg_index x ON x.indrelid = t.oid JOIN pg_class i ON i.oid = x.indexrelid`
-
-// catalogQuerySQLite lists the same for SQLite: a table's columns from its pragma, its keys and unique indexes (also the ones
-// SQLite makes for a primary key), foreign keys, and the indexes made by name.
-const catalogQuerySQLite = `
-SELECT 'T ' || name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
-UNION ALL
-SELECT 'C ' || m.name || '.' || p.name || ' ' || p.type || CASE WHEN p."notnull" = 1 THEN ' NOT NULL' ELSE '' END
-  || COALESCE(' DEFAULT ' || p.dflt_value, '') || CASE WHEN p.pk > 0 THEN ' PK' || p.pk ELSE '' END
-FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
-UNION ALL
-SELECT 'K ' || m.name || ' ' || CASE l.origin WHEN 'pk' THEN 'PRIMARY KEY' ELSE 'UNIQUE' END || ' ('
-  || (SELECT group_concat(i.name, ', ') FROM (SELECT name FROM pragma_index_info(l.name) ORDER BY seqno) i) || ')'
-FROM sqlite_master m, pragma_index_list(m.name) l WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\' AND l."unique" = 1 AND l.origin IN ('pk', 'u')
-UNION ALL
-SELECT 'F ' || m.name || '.' || f."from" || ' -> ' || f."table" || '.' || COALESCE(f."to", '') || ' ON DELETE ' || f.on_delete || ' ON UPDATE ' || f.on_update
-FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
-UNION ALL
-SELECT 'I ' || tbl_name || '.' || name || ' ' || sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL`
-
-// catalogListing is the live catalog in canonical order: one line per object, sorted bytewise, spaces collapsed.
-func catalogListing(d *dbx) ([]string, error) {
-	q := catalogQuerySQLite
-	if d.pg {
-		q = catalogQueryPostgres
-	}
-	rows, err := d.Query(q)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var line string
-		if err := rows.Scan(&line); err != nil {
-			return nil, err
-		}
-		out = append(out, strings.Join(strings.Fields(line), " "))
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	sort.Strings(out)
-	return out, nil
-}
 
 // catalogSHA256 is the fingerprint: the checksum of the listing.
 func catalogSHA256(lines []string) string {
@@ -162,15 +99,16 @@ func catalogStatus(d *dbx, info SchemaInfo) (CatalogStatus, error) {
 	}
 	// An installation with several Organizations on has had its keys rebuilt (the wall contractions), one way: the keys and the
 	// base_id columns are then not the ones a fresh database has, and the expected listing does not describe it.
-	var contracted int
-	if err := d.QueryRow(`SELECT count(*) FROM meta WHERE key LIKE 'wall\_keys%' ESCAPE '\' AND value = 'composite'`).Scan(&contracted); err != nil {
+	q := dbxConn{d}
+	contracted, err := store.KeysContracted(q)
+	if err != nil {
 		return CatalogStatus{}, err
 	}
 	if contracted > 0 {
 		return CatalogStatus{State: "skipped", Reason: "the keys of this installation were rebuilt for several Organizations; " +
 			"the expected listing is that of a database that was not"}, nil
 	}
-	live, err := catalogListing(d)
+	live, err := store.CatalogListing(q, d.pg)
 	if err != nil {
 		return CatalogStatus{}, err
 	}
@@ -189,8 +127,8 @@ func checkCatalog(d *dbx, info SchemaInfo) (CatalogStatus, error) {
 	if err != nil || st.SHA256 == "" {
 		return st, err
 	}
-	if ok, err := tableExists(d, d.pg, "schema_state"); err == nil && ok {
-		if _, err := d.Exec(`UPDATE schema_state SET catalog_sha256 = ?, catalog_checked_at = ? WHERE id = 1`, st.SHA256, time.Now().UnixMilli()); err != nil {
+	if ok, err := store.TableExists(dbxConn{d}, d.pg, "schema_state"); err == nil && ok {
+		if err := store.SetCatalogFingerprint(dbxConn{d}, st.SHA256, time.Now().UnixMilli()); err != nil {
 			return st, err
 		}
 	}

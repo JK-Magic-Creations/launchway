@@ -14,14 +14,14 @@ package engine
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // BuildVersion names this build in the ledger. The command sets it from its version; a test build leaves the revision the Go
@@ -62,75 +62,30 @@ func migrationChecksum(pg bool, number int) string {
 var emptyChecksum = func() string { s := sha256.Sum256(nil); return hex.EncodeToString(s[:]) }()
 
 // LedgerRow is one applied migration.
-type LedgerRow struct {
-	Number     int    `json:"number"`
-	Kind       string `json:"kind"`
-	Compat     string `json:"compat"`
-	SHA256     string `json:"sql_sha256"`
-	Origin     string `json:"origin"`
-	Build      string `json:"build"`
-	AppliedAt  int64  `json:"applied_at_ms"`
-	DurationMs int64  `json:"duration_ms"`
-	RepairedAt int64  `json:"repaired_at_ms,omitempty"`
-}
-
-// rower is what a database or a transaction offers for reading one row.
-type rower interface {
-	QueryRow(string, ...any) *rowx
-}
-
-// tableExists reports whether the table is in the schema the connection uses.
-func tableExists(q rower, pg bool, table string) (bool, error) {
-	query := `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`
-	if pg {
-		query = `SELECT count(*) FROM pg_class c WHERE c.relname = ? AND c.relkind IN ('r', 'p') AND
-			c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())`
-	}
-	var n int
-	if err := q.QueryRow(query, table).Scan(&n); err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
-// bootstrapMeta makes the meta table of a new database, in the transaction of its first migration and as the role that migrates.
-// A server that finds the database whole never runs it, and so never needs the right to create a table to start.
-func bootstrapMeta(tx *txx) error {
-	_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
-	return err
-}
+type LedgerRow = store.LedgerRow
 
 // recordMigration writes the ledger row of a migration this build just applied, and mirrors the version into schema_state.
 func recordMigration(tx *txx, number int, took time.Duration, version, minimum int) error {
 	now := time.Now().UnixMilli()
-	if _, err := tx.Exec(`INSERT INTO schema_migrations(number, kind, compat, sql_sha256, origin, build, applied_at, duration_ms)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-		number, kindStartup, migrations[number-1].compat.String(), migrationChecksum(tx.pg, number), originApplied, buildName(),
-		now, took.Milliseconds()); err != nil {
+	q := txConn{tx}
+	row := LedgerRow{Number: number, Kind: kindStartup, Compat: migrations[number-1].compat.String(), SHA256: migrationChecksum(tx.pg, number),
+		Origin: originApplied, Build: buildName(), AppliedAt: now, DurationMs: took.Milliseconds()}
+	if err := store.InsertLedgerRow(q, row, false); err != nil {
 		return fmt.Errorf("recording migration %d in the ledger (the ledger and the recorded version disagree): %w", number, err)
 	}
-	return mirrorSchemaState(tx, version, minimum, now)
-}
-
-// mirrorSchemaState writes the version and minimum meta holds into schema_state.
-func mirrorSchemaState(tx *txx, version, minimum int, now int64) error {
-	_, err := tx.Exec(`INSERT INTO schema_state(id, schema_version, schema_min, updated_at) VALUES(1, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET schema_version = excluded.schema_version, schema_min = excluded.schema_min,
-		updated_at = excluded.updated_at`, version, minimum, now)
-	return err
+	return store.MirrorSchemaState(q, version, minimum, now)
 }
 
 // backfillLedger writes the rows of migrations 1 to upTo that the database applied before it had a ledger: the checksum of
 // what this build would have run, the origin "backfilled". A migration that the stand-in repair rebuilt (meta lists it) gets
 // its repair time. Rows that exist are left as they are.
 func backfillLedger(tx *txx, upTo int) error {
-	repaired := map[int]bool{}
-	var listed string
-	switch err := tx.QueryRow(`SELECT value FROM meta WHERE key = ?`, schemaRepairedKey).Scan(&listed); {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
+	q := txConn{tx}
+	listed, err := store.MetaValue(q, schemaRepairedKey)
+	if err != nil {
 		return err
 	}
+	repaired := map[int]bool{}
 	for _, f := range strings.Split(listed, ",") {
 		if n, err := strconv.Atoi(strings.TrimSpace(f)); err == nil {
 			repaired[n] = true
@@ -138,36 +93,16 @@ func backfillLedger(tx *txx, upTo int) error {
 	}
 	now := time.Now().UnixMilli()
 	for n := 1; n <= upTo; n++ {
-		var at int64
+		row := LedgerRow{Number: n, Kind: kindStartup, Compat: migrations[n-1].compat.String(), SHA256: migrationChecksum(tx.pg, n),
+			Origin: originBackfilled, Build: buildName(), AppliedAt: now}
 		if repaired[n] {
-			at = now
+			row.RepairedAt = now
 		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations(number, kind, compat, sql_sha256, origin, build, applied_at, duration_ms, repaired_at)
-			VALUES(?, ?, ?, ?, ?, ?, ?, 0, ?) ON CONFLICT(number) DO NOTHING`,
-			n, kindStartup, migrations[n-1].compat.String(), migrationChecksum(tx.pg, n), originBackfilled, buildName(), now, at); err != nil {
+		if err := store.InsertLedgerRow(q, row, true); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// readLedger reads every row of the ledger in order of number.
-func readLedger(d *dbx) ([]LedgerRow, error) {
-	rows, err := d.Query(`SELECT number, kind, compat, sql_sha256, origin, build, applied_at, duration_ms, repaired_at
-		FROM schema_migrations ORDER BY number`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []LedgerRow
-	for rows.Next() {
-		var r LedgerRow
-		if err := rows.Scan(&r.Number, &r.Kind, &r.Compat, &r.SHA256, &r.Origin, &r.Build, &r.AppliedAt, &r.DurationMs, &r.RepairedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // LedgerProblem is one thing wrong with the ledger.
@@ -248,11 +183,11 @@ func (e *LedgerError) Error() string {
 // get one). recorded is the schema version meta holds. It reads the ledger once and runs once per start, with the migration
 // lock held.
 func verifyLedger(d *dbx, recorded, known int) error {
-	ok, err := tableExists(d, d.pg, "schema_migrations")
+	ok, err := store.TableExists(dbxConn{d}, d.pg, "schema_migrations")
 	if err != nil || !ok {
 		return err
 	}
-	rows, err := readLedger(d)
+	rows, err := store.ReadLedger(dbxConn{d})
 	if err != nil {
 		return err
 	}
@@ -269,25 +204,15 @@ func adoptRepaired(d *dbx, done []int, info SchemaInfo) error {
 	if len(done) == 0 {
 		return nil
 	}
-	ok, err := tableExists(d, d.pg, "schema_migrations")
+	q := dbxConn{d}
+	ok, err := store.TableExists(q, d.pg, "schema_migrations")
 	if err != nil || !ok {
 		return err
 	}
 	// The ledger's own migration was recorded without running and has just been rebuilt: its rows were never written.
 	for _, n := range done {
 		if n == schemaLedger {
-			tx, err := beginMigration(d)
-			if err != nil {
-				return err
-			}
-			defer tx.Rollback()
-			if err := backfillLedger(tx, min(info.Database, len(migrations))); err != nil {
-				return err
-			}
-			if err := mirrorSchemaState(tx, info.Database, info.Minimum, time.Now().UnixMilli()); err != nil {
-				return err
-			}
-			if err := tx.Commit(); err != nil {
+			if err := rewriteLedgerAfterRepair(d, info); err != nil {
 				return err
 			}
 		}
@@ -297,10 +222,26 @@ func adoptRepaired(d *dbx, done []int, info SchemaInfo) error {
 		if n < 1 || n > len(migrations) {
 			continue
 		}
-		if _, err := d.Exec(`UPDATE schema_migrations SET sql_sha256 = ?, repaired_at = ? WHERE number = ? AND sql_sha256 IN (?, ?)`,
-			migrationChecksum(d.pg, n), now, n, emptyChecksum, migrationChecksum(d.pg, n)); err != nil {
+		sum := migrationChecksum(d.pg, n)
+		if err := store.AdoptLedgerRow(q, n, sum, []string{emptyChecksum, sum}, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// rewriteLedgerAfterRepair writes the rows of a ledger whose own migration was a stand-in and has just been rebuilt.
+func rewriteLedgerAfterRepair(d *dbx, info SchemaInfo) error {
+	tx, err := beginMigration(d)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := backfillLedger(tx, min(info.Database, len(migrations))); err != nil {
+		return err
+	}
+	if err := store.MirrorSchemaState(txConn{tx}, info.Database, info.Minimum, time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

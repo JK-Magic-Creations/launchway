@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway/internal/store"
 	"github.com/jk-magic-creations/launchway/internal/testdb"
 )
 
@@ -17,7 +18,7 @@ var updateCatalog = flag.Bool("update-catalog", false, "write catalog_expected_<
 // (on SQLite, and with LAUNCHWAY_TEST_POSTGRES set on PostgreSQL).
 func TestCatalogExpectedIsCurrent(t *testing.T) {
 	e := mustOpenAs(t, testdb.Empty(t), newClock(), 0, &syncBuffer{})
-	live, err := catalogListing(e.db)
+	live, err := store.CatalogListing(dbxConn{e.db}, e.db.pg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestCatalogOfAnUpgradedDatabaseEqualsAFreshOne(t *testing.T) {
 		old := mustOpenAs(t, addr, newClock(), from, &syncBuffer{})
 		old.Close()
 		cur := mustOpenAs(t, addr, newClock(), 0, &syncBuffer{})
-		live, err := catalogListing(cur.db)
+		live, err := store.CatalogListing(dbxConn{cur.db}, cur.db.pg)
 		if err != nil {
 			t.Fatal(err)
 		}

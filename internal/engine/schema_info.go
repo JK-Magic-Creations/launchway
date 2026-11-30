@@ -39,3 +39,12 @@ type ctxQuerier struct {
 func (q ctxQuerier) QueryRow(s string, a ...any) *rowx {
 	return &rowx{row: q.d.QueryRowContext(q.ctx, rebind(q.d.pg, s), a...)}
 }
+
+// schemaInfo is Engine.Schema: what the database says now, this build's schema, and what the start-up comparison of the
+// catalog found.
+func (e *Engine) schemaInfo(ctx context.Context) (SchemaInfo, error) {
+	info, err := readSchema(ctxQuerier{e.db, ctx})
+	info.Code = e.schema
+	info.Catalog = e.db.catalog
+	return info, err
+}

@@ -21,7 +21,7 @@
     "internal/engine/control.go": 12,
     "internal/engine/control_rights.go": 1,
     "internal/engine/coverage.go": 16,
-    "internal/engine/db.go": 4,
+    "internal/engine/db.go": 3,
     "internal/engine/dbclock.go": 2,
     "internal/engine/dbstate.go": 10,
     "internal/engine/debrief.go": 8,

@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/store"
 )
 
 // LedgerReport is what `launchway doctor migrations` prints: the ledger, what is wrong with it, and how the catalog compares
@@ -33,7 +35,7 @@ func (i *Inspected) Ledger(ctx context.Context) (LedgerReport, error) {
 	if d.pg {
 		rep.Database = "postgresql"
 	}
-	if ok, err := tableExists(d, d.pg, "meta"); err != nil || !ok {
+	if ok, err := store.TableExists(dbxConn{d}, d.pg, "meta"); err != nil || !ok {
 		rep.Catalog = CatalogStatus{State: "skipped", Reason: "the database has no schema yet"}
 		return rep, err
 	}
@@ -42,19 +44,18 @@ func (i *Inspected) Ledger(ctx context.Context) (LedgerReport, error) {
 		return rep, err
 	}
 	rep.Recorded, rep.Minimum = info.Database, info.Minimum
-	ok, err := tableExists(d, d.pg, "schema_migrations")
+	ok, err := store.TableExists(dbxConn{d}, d.pg, "schema_migrations")
 	if err != nil {
 		return rep, err
 	}
 	if ok {
 		rep.HasLedger = true
-		if rep.Migrations, err = readLedger(d); err != nil {
+		if rep.Migrations, err = store.ReadLedger(dbxConn{d}); err != nil {
 			return rep, err
 		}
 		rep.Problems = ledgerProblems(d.pg, rep.Migrations, info.Database, known)
-		var at int64
-		if err := d.QueryRow(`SELECT catalog_sha256, catalog_checked_at FROM schema_state WHERE id = 1`).Scan(&rep.StoredCatalogSHA256, &at); err == nil {
-			rep.CheckedAt = at
+		if sha, at, err := store.CatalogFingerprint(dbxConn{d}); err == nil {
+			rep.StoredCatalogSHA256, rep.CheckedAt = sha, at
 		}
 	} else if info.Database >= schemaLedger {
 		rep.Problems = append(rep.Problems, LedgerProblem{Kind: "missing", Detail: "the database records a schema that has a ledger, and has none"})
