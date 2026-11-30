@@ -15,7 +15,7 @@ import (
 // and the build of schema 33 then runs against the newer database and
 // leaves what is in it alone.
 func TestSchema38UpgradesFrom33KeepingBranchRules(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaPulls, &syncBuffer{})
 	if hasTable(t, old, "branch_writers") {
 		t.Fatal("schema 33 already has branch_writers")

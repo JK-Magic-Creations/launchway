@@ -16,7 +16,7 @@ func TestUpgradeFromSchema66KeepsEverythingAndAddsTheOverviewTables(t *testing.T
 	if schemaTrash != 66 || schemaOverview != 67 || schemaLast < 67 {
 		t.Fatalf("the schemas are trash %d, overview %d, last %d; this test names 66 and 67", schemaTrash, schemaOverview, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaTrash, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

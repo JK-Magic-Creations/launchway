@@ -19,7 +19,7 @@ func TestUpgradeFromSchema55KeepsEverythingAndAddsTheOutsideRelease(t *testing.T
 	if schemaNarrow != 55 || schemaOutside != 56 || schemaLast < 56 {
 		t.Fatalf("the schemas are narrow %d, outside %d, last %d; this test names 55 and 56", schemaNarrow, schemaOutside, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaNarrow, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

@@ -17,7 +17,7 @@ func TestUpgradeFromSchema61MovesSizingNotesIntoColumns(t *testing.T) {
 	if schemaSigning != 61 || schemaSizing != 62 || schemaLast < 62 {
 		t.Fatalf("the schemas are signing %d, sizing %d, last %d; this test names 61 and 62", schemaSigning, schemaSizing, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaSigning, &syncBuffer{})
 	const us = "\x1f"
 	for i, row := range []struct{ step, note string }{

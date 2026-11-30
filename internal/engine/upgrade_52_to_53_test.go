@@ -18,7 +18,7 @@ func TestUpgradeFromThePublishedBuildAtSchema52KeepsEverything(t *testing.T) {
 	if schemaWall != 52 || schemaInspect != 53 || schemaLast < 53 {
 		t.Fatalf("the schemas are wall %d, inspect %d, last %d; this test names 52 and 53", schemaWall, schemaInspect, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaWall, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

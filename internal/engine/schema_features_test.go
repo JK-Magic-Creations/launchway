@@ -106,7 +106,7 @@ func TestUpgradeFromSchema16AndBack(t *testing.T) {
 		}
 	}
 	clk := newClock()
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var log16 syncBuffer
 	e16, err := openAs(t, addr, clk, schemaPolicy, &log16)
 	if err != nil {

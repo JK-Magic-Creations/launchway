@@ -15,7 +15,7 @@ import (
 // request tables are there and empty, and an older build then runs against
 // the newer database and leaves what is in it alone.
 func TestSchema33UpgradesFrom31KeepingBranchRules(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaSSH, &syncBuffer{})
 	if hasTable(t, old, "pull_requests") || hasColumn(t, old, "branch_rules", "required_approvals") {
 		t.Fatal("schema 31 already has pull requests")
@@ -73,7 +73,7 @@ func TestSchema33UpgradesFrom31KeepingBranchRules(t *testing.T) {
 // A database of schema 32 (rollbacks recorded) upgrades to 33 in one start:
 // only the pull request migration is applied, and the rollback rows stay.
 func TestSchema33UpgradesFrom32KeepingRollbacks(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaRollback, &syncBuffer{})
 	if hasTable(t, old, "pull_requests") || !hasTable(t, old, "rollbacks") {
 		t.Fatal("schema 32 must have rollbacks and no pull requests")

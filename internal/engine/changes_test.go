@@ -203,7 +203,7 @@ func TestChangeRecordsAreWalledPerBase(t *testing.T) {
 
 // Schema 80 copies the links of the old table into the new one, and the old API reads them from there.
 func TestSchema80CopiesTheOldChangeLinks(t *testing.T) {
-	addr, clk := testdb.New(t), newClock()
+	addr, clk := testdb.Empty(t), newClock()
 	old := mustOpenAs(t, addr, clk, schemaChangesIncidents, &syncBuffer{})
 	if _, err := old.db.Exec(`INSERT INTO inventory_changes(base_id, id, external_id, project, component_id, deployment_id, run_id, summary, state, approved_by, source, created_by, created_at)
 		VALUES('bs_default','chg_old','CHG0042','shop','cmp_1','dep_1','run_1','Move the database','approved','Dee says so','servicenow','dee',1700)`); err != nil {

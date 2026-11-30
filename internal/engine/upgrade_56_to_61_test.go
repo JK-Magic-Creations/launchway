@@ -19,7 +19,7 @@ func TestUpgradeFromSchema56AddsNotificationsAndSigningKeepingEverything(t *test
 	if schemaOutside != 56 || schemaNotices != 60 || schemaSigning != 61 || schemaLast < 61 {
 		t.Fatalf("the schemas are outside %d, notices %d, signing %d, last %d; this test names 56, 60 and 61", schemaOutside, schemaNotices, schemaSigning, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaOutside, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

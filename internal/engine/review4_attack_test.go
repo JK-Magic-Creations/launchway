@@ -23,7 +23,7 @@ func r4groups(t *testing.T, g ...string) string {
 // json.Marshal writes it as "x\"launchway:local:admin", which contains the quoted text BuiltInGroupSQL looks for. No users
 // row (the bearer path wrote none on main), no auth.sign_in audit entry: the key sorts local and acts as the built-in admin.
 func TestReview4QuotedGroupKeySortsLocal(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "admin", 100, "")
 	g := r4groups(t, "staff", `x"launchway:local:admin`)
@@ -39,7 +39,7 @@ func TestReview4QuotedGroupKeySortsLocal(t *testing.T) {
 // minted a token under the built-in name; the built-in ann signed in after (users row = built-in group). Only the pruned
 // audit entry showed the provider sign-in: the token sorts local.
 func TestReview4PrunedAuditTokenSortsLocal(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
 	p.exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default','tk-evil','th-evil','ann','evil',200,99999999999999)`)
@@ -55,7 +55,7 @@ func TestReview4PrunedAuditTokenSortsLocal(t *testing.T) {
 // R4-2b: a pruned trail that still reaches back to the account proves what it shows, so the built-in account's own token
 // stays local.
 func TestReview4PrunedAuditThatReachesTheAccountIsEvidence(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "admin", 100, `["launchway:local:admin"]`)
 	p.exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default','tk-own','th-own','ann','own',200,99999999999999)`)
@@ -70,7 +70,7 @@ func TestReview4PrunedAuditThatReachesTheAccountIsEvidence(t *testing.T) {
 // R4-3: as R4-2 but the provider person signed in LAST, with the group x"launchway:local:admin (kept on main: the strip
 // looked only at the start of a group). The users row then passes the exact-element test too.
 func TestReview4QuotedGroupUsersRowSortsLocal(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "admin", 100, r4groups(t, `x"launchway:local:admin`))
 	p.exec(`INSERT INTO api_tokens(base_id, id, hash, username, name, created_at, expires_at) VALUES('bs_default','tk-evil','th-evil','ann','evil',200,99999999999999)`)
@@ -85,7 +85,7 @@ func TestReview4QuotedGroupUsersRowSortsLocal(t *testing.T) {
 
 // R4-4 (g2): a bearer key registered with an exact claim group launchway:local:admin among others.
 func TestReview4ExactClaimKeySortsLocal(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	p := planted{t, mustOpenAs(t, addr, clk, schemaCredentialSource-1, &syncBuffer{})}
 	p.account("ann", "operator", 100, "")
 	p.exec(`INSERT INTO ssh_keys(base_id, id, kind, owner, name, key_type, public, fingerprint, groups, created_at) VALUES('bs_default','ky-evil','user','ann','key','ssh-ed25519','k','SHA256:evil',?,200)`,

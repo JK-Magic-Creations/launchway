@@ -37,7 +37,7 @@ func TestUpgradeFromSchema33ToTheFinalSchemaKeepsEverything(t *testing.T) {
 			t.Fatalf("migration %d is an empty stand-in", i)
 		}
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaPulls, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

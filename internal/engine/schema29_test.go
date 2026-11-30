@@ -16,7 +16,7 @@ import (
 // is additive: new tables only), says so once, and leaves the tables alone.
 func TestUpgradeFromSchema27ToVariablesAndBack(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old, err := openAs(t, addr, clk, schemaParity2, &syncBuffer{})
 	if err != nil {
 		t.Fatal(err)

@@ -13,7 +13,7 @@ import (
 // upgrades to 31, brings the SSH and webhook tables empty, and an older build
 // then runs against the newer database and leaves the new rows alone.
 func TestSchema31UpgradesFrom29AndOlderBuildsLeaveItBe(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaVariables, &syncBuffer{})
 	if hasTable(t, old, "ssh_keys") || hasTable(t, old, "repo_webhooks") {
 		t.Fatal("schema 29 already has the SSH tables")
@@ -57,7 +57,7 @@ func TestSchema31UpgradesFrom29AndOlderBuildsLeaveItBe(t *testing.T) {
 // A database of schema 30 (mirrors present, with a row) upgrades to 31 and
 // keeps its mirror rows; only the SSH and webhook tables are new.
 func TestSchema31UpgradesFrom30KeepingMirrors(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaMirror, &syncBuffer{})
 	if hasTable(t, old, "ssh_keys") || hasTable(t, old, "repo_webhooks") {
 		t.Fatal("schema 30 already has the SSH tables")

@@ -14,7 +14,7 @@ func TestUpgradeFrom62ToCustomSteps(t *testing.T) {
 	if schemaSizing != 62 || schemaCustomSteps != 63 {
 		t.Fatal("this test names schemas 62 and 63")
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaSizing, &syncBuffer{})
 	if _, err := old.db.Exec(`INSERT INTO repo_mirrors(id, repo_id, direction, url) VALUES('mir_1','rep1','push','https://git.example.com/acme/app.git')`); err != nil {
 		t.Fatal(err)

@@ -21,7 +21,7 @@ func TestUpgradeFromSchema65KeepsEverythingAndAddsTheTrashLedger(t *testing.T) {
 	if schemaForkPulls != 65 || schemaTrash != 66 || schemaLast < 66 {
 		t.Fatalf("the schemas are fork pulls %d, trash %d, last %d; this test names 65 and 66", schemaForkPulls, schemaTrash, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaForkPulls, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

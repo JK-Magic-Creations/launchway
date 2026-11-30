@@ -48,7 +48,7 @@ func TestSchemaGuardAcceptsSupportedSchemas(t *testing.T) {
 	t.Setenv(schemaCheckSkipEnv, "")
 	for n := 7; n <= len(migrations); n++ {
 		t.Run(fmt.Sprintf("schema %d", n), func(t *testing.T) {
-			clk, addr := newClock(), testdb.New(t)
+			clk, addr := newClock(), testdb.Empty(t)
 			e, err := openAs(t, addr, clk, n, &syncBuffer{})
 			if err != nil {
 				t.Fatal(err)

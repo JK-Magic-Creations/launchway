@@ -78,7 +78,7 @@ func TestRefusedBeforeUpgradeQueriesRunFromSchema62AndMatchTheUpgrade(t *testing
 	if sessTok == "" || keys82 == "" || keysOld == "" || clash == "" {
 		t.Fatalf("sections found: %v", qs)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaSizing, &syncBuffer{}) // schema 62: ssh_keys has no base_id
 	exec := func(q string, a ...any) {
 		t.Helper()

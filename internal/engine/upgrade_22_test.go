@@ -23,7 +23,7 @@ func TestUpgradeFromSchema22AndBack(t *testing.T) {
 	}
 	const flow = "pipeline: p\nsteps:\n  a: {image: x, run: a, on_failure: continue}\n"
 	clk := newClock()
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 
 	// What the release before left: a run half done.
 	old, err := openAs(t, addr, clk, schemaResources, &syncBuffer{})

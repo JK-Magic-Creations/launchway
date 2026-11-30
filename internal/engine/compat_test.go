@@ -79,7 +79,7 @@ func TestOlderBuildRunsAgainstNewerAdditiveSchema(t *testing.T) {
 		t.Skipf("migration %d is breaking: no older build may run against it", n)
 	}
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 
 	// This build creates the database and a finished run with test
 	// results, and starts a run whose pipeline declares test reports.
@@ -276,7 +276,7 @@ func TestBuildBelowTheMinimumRefuses(t *testing.T) {
 // migration.
 func TestMinimumOfADatabaseFromBeforeSchema8(t *testing.T) {
 	clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	var buf syncBuffer
 	old := mustOpenAs(t, addr, clk, 7, &buf)
 	if _, err := old.db.Exec(`DELETE FROM meta WHERE key = 'schema_min'`); err != nil {
@@ -300,7 +300,7 @@ func TestConcurrentStartupsMigrateOnce(t *testing.T) {
 	for _, from := range []int{0, 5, len(migrations) - 1} {
 		t.Run(fmt.Sprintf("from schema %d", from), func(t *testing.T) {
 			clk := &clock{t: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
-			addr := testdb.New(t)
+			addr := testdb.Empty(t)
 			var buf syncBuffer
 			switch {
 			case from == len(migrations)-1:

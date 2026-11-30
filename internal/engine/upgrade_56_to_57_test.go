@@ -17,7 +17,7 @@ func TestUpgradeFromSchema56KeepsEverythingAndAddsTheOutsideConnection(t *testin
 	if schemaOutside != 56 || schemaHosts != 57 || schemaLast < 57 {
 		t.Fatalf("the schemas are outside %d, hosts %d, last %d; this test names 56 and 57", schemaOutside, schemaHosts, schemaLast)
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaOutside, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()

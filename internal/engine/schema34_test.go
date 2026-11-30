@@ -16,7 +16,7 @@ import (
 // migration's). Older builds run on the newer database and leave the key
 // tables alone.
 func TestSchema34UpgradesFrom31KeepingWhatIsStored(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaSSH, &syncBuffer{})
 	if hasTable(t, old, "encryption_keks") {
 		t.Fatal("schema 31 already has the key tables")

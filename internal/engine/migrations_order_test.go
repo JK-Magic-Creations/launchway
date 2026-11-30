@@ -161,7 +161,7 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 
 	// Applied one at a time, each brings its own and nothing of the next.
 	clk := newClock()
-	addr := testdb.New(t)
+	addr := testdb.Empty(t)
 	for n := schemaPolicy; n <= len(migrations); n++ {
 		var buf syncBuffer
 		e := mustOpenAs(t, addr, clk, n, &buf)
@@ -177,7 +177,7 @@ func TestEachSchemaFrom17HoldsItsRealMigration(t *testing.T) {
 // A new database reaches the newest schema, applying every migration once,
 // in order, and has everything the five features brought.
 func TestFreshDatabaseReachesTheNewestSchema(t *testing.T) {
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	var buf syncBuffer
 	e := mustOpenAs(t, addr, clk, 0, &buf)
 	info, err := e.Schema(context.Background())
@@ -223,7 +223,7 @@ func TestUpgradeFromTheIntegrationSchemaAndBack(t *testing.T) {
 	for _, from := range []int{schemaVerify, schemaIdentity} {
 		t.Run(fmt.Sprintf("from schema %d", from), func(t *testing.T) {
 			clk := newClock()
-			addr := testdb.New(t)
+			addr := testdb.Empty(t)
 			old, err := openAs(t, addr, clk, from, &syncBuffer{})
 			if err != nil {
 				t.Fatal(err)

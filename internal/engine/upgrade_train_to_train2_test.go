@@ -19,7 +19,7 @@ func TestUpgradeFromTheFirstCombinedBuildKeepsEverything(t *testing.T) {
 	if schemaArchive != 39 || schemaRegistry != 40 || schemaToggles != 41 || len(migrations) < schemaToggles {
 		t.Fatalf("the schemas are archive %d, registry %d, toggles %d with %d migrations; this test names 39, 40 and 41", schemaArchive, schemaRegistry, schemaToggles, len(migrations))
 	}
-	clk, addr := newClock(), testdb.New(t)
+	clk, addr := newClock(), testdb.Empty(t)
 	old := mustOpenAs(t, addr, clk, schemaArchive, &syncBuffer{})
 	exec := func(q string, a ...any) {
 		t.Helper()
