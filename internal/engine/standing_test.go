@@ -44,9 +44,24 @@ func inspectedRun(t *testing.T, e *Engine, defaultBranch bool, found map[string]
 // as a scanner does that cannot reach the network it needs.
 func inspectedRunWith(t *testing.T, e *Engine, defaultBranch bool, found map[string]ReportFile, failing bool) (string, *RunState) {
 	t.Helper()
+	var ended func(string) *Result
+	if failing {
+		one := 1
+		ended = func(string) *Result {
+			return &Result{Outcome: "failed", ExitCode: &one, Error: "osv-scanner wrote no report (exit 127), so this check did not run."}
+		}
+	}
+	return inspectedRunEnding(t, e, defaultBranch, found, ended, standards.Settings{})
+}
+
+// inspectedRunEnding is inspectedRun where ended says, for a check's step, how it ends instead of finishing
+// well (nil: as usual), and with some settings of the project besides the checks turned off.
+func inspectedRunEnding(t *testing.T, e *Engine, defaultBranch bool, found map[string]ReportFile, ended func(step string) *Result, set standards.Settings) (string, *RunState) {
+	t.Helper()
 	pl := parse(t, "pipeline: demo\non: { push: { branches: [main] }, pull_request: {} }\nsteps:\n  build: {image: x, run: build}\n")
 	off := map[string]standards.State{"license": standards.Off, "sbom": standards.Off, "vuln-reach-go": standards.Off, "sast-go": standards.Off}
-	eff := standards.Resolve(standards.ResolveInput{Files: []string{"go.mod"}, Now: e.now(), Levels: []standards.LevelDoc{{Level: standards.LevelProject, Scope: "demo", Settings: standards.Settings{Checks: off}}}})
+	set.Checks = off
+	eff := standards.Resolve(standards.ResolveInput{Files: []string{"go.mod"}, Now: e.now(), Levels: []standards.LevelDoc{{Level: standards.LevelProject, Scope: "demo", Settings: set}}})
 	pol := standards.PolicyOf(eff, e.now())
 	pol.DefaultBranchRun = defaultBranch
 	q, _, err := standards.Apply(pl, standards.InjectInput{Effective: eff, Policy: pol})
@@ -77,14 +92,15 @@ func inspectedRunWith(t *testing.T, e *Engine, defaultBranch bool, found map[str
 		if _, err := e.Start(e.LiveScope(), j.LeaseID); err != nil {
 			t.Fatal(err)
 		}
-		zero, one := 0, 1
+		zero := 0
 		res := Result{Outcome: "succeeded", ExitCode: &zero}
-		if failing && strings.HasPrefix(j.StepID, "inspect-") {
-			res = Result{Outcome: "failed", ExitCode: &one, Error: "osv-scanner wrote no report (exit 127), so this check did not run."}
-			if err := e.Finish(e.LiveScope(), j.LeaseID, res); err != nil {
-				t.Fatal(err)
+		if ended != nil && strings.HasPrefix(j.StepID, "inspect-") {
+			if r := ended(j.StepID); r != nil {
+				if err := e.Finish(e.LiveScope(), j.LeaseID, *r); err != nil {
+					t.Fatal(err)
+				}
+				continue
 			}
-			continue
 		}
 		if f, ok := found[strings.TrimPrefix(j.StepID, "inspect-")]; ok {
 			res.Findings = &CollectedReports{Files: []ReportFile{f}}

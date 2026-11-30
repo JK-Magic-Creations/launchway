@@ -488,21 +488,25 @@ type InspectionFinding struct {
 
 // RunInspection is what the Inspection said about a run.
 type RunInspection struct {
-	Present        bool                `json:"present"` // the run has an Inspection
-	Blocked        bool                `json:"blocked"`
-	Summary        string              `json:"summary"`
-	DefaultBranch  bool                `json:"default_branch"`
-	NoBaseline     bool                `json:"no_baseline,omitempty"`
-	Pending        bool                `json:"pending,omitempty"` // the verdict step has not finished
-	ProfileVersion string              `json:"profile_version,omitempty"`
-	FailOn         string              `json:"fail_on,omitempty"`
-	Counts         map[string]int      `json:"counts"`
-	Checks         []InspectionCheck   `json:"checks"`
-	Notices        []string            `json:"notices,omitempty"`
-	Incomplete     []string            `json:"incomplete,omitempty"`
-	Findings       []InspectionFinding `json:"findings"`
-	Matched        int                 `json:"matched"`
-	Truncated      bool                `json:"truncated,omitempty"`
+	Present        bool              `json:"present"` // the run has an Inspection
+	Blocked        bool              `json:"blocked"`
+	Summary        string            `json:"summary"`
+	DefaultBranch  bool              `json:"default_branch"`
+	NoBaseline     bool              `json:"no_baseline,omitempty"`
+	Pending        bool              `json:"pending,omitempty"` // the verdict step has not finished
+	ProfileVersion string            `json:"profile_version,omitempty"`
+	FailOn         string            `json:"fail_on,omitempty"`
+	Counts         map[string]int    `json:"counts"`
+	Checks         []InspectionCheck `json:"checks"`
+	Notices        []string          `json:"notices,omitempty"`
+	Incomplete     []string          `json:"incomplete,omitempty"`
+	// Ran and Total count the scans that ran and the scans the policies ask
+	// for ("7 of 11 scans ran").
+	Ran       int                 `json:"scans_ran"`
+	Total     int                 `json:"scans_total"`
+	Findings  []InspectionFinding `json:"findings"`
+	Matched   int                 `json:"matched"`
+	Truncated bool                `json:"truncated,omitempty"`
 }
 
 // InspectionQuery filters a run's findings.
