@@ -233,15 +233,24 @@ Skipped under `-short` (so not in the race jobs, but in the full run): `TestServ
 already did: `TestAttentionAndSearchAtScale`, `TestFiftyThousandItems`, the three end-to-end tests in
 `cmd/launchway`, the live-latency test and the work-script test in `internal/api`.
 
+### Databases in tests
+
+A new SQLite database takes about 15 seconds to migrate under the race detector, where SQLite runs as Go
+code, and the engine, API and several other suites open one per test. A test binary that opens them calls
+`enginedb.Use()` (`internal/testdb/enginedb`) from its `TestMain`, or `testdb.UseTemplate` with
+`engine.Migrate` where it is the engine's own: one database is migrated per binary and copied for every
+`testdb.New`. A test of the migrations themselves, which needs a database with nothing in it, takes
+`testdb.Empty`. On PostgreSQL each test still gets a new schema, migrated by the test.
+
 ### How the hosted jobs are split
 
 `.github/workflows/ci.yml` runs, side by side:
 
 | Job | What it runs | Race detector |
 |---|---|---|
-| `test` | `go vet ./...` and `go test -count=1 -timeout 18m ./...`: the pipeline's own `test` step, every test, every limit | no |
-| `race` (12 matrix entries) | `scripts/ci/race-group.sh GROUP`: `api` and `engine` in 4 shards each, `storage` in 2 (by test name), `forge` (the rest of `internal/forge`), `rest` in 2 shards (by package); `-short`, 20 minute package timeout, 25 minute job timeout | yes |
-| `postgres` (10 matrix entries) | `internal/source`, `internal/engine` in 4 shards and `internal/api` in 5 (by test name, `MODE=plain`: no race detector, no `-short`) against a PostgreSQL service; 20 minute package timeout, 30 minute job timeout | no |
+| `test` | `go vet ./...` and `go test -count=1 -timeout 28m ./...`: the pipeline's own `test` step, every test, every limit | no |
+| `race` (21 matrix entries) | `scripts/ci/race-group.sh GROUP`: `api` and `engine` in 8 shards each, `storage` in 2 (by test name), `forge` (the rest of `internal/forge`), `rest` in 2 shards (by package); `-short`, 25 minute package timeout, 35 minute job timeout | yes |
+| `postgres` (12 matrix entries) | `internal/source`, `internal/engine` in 6 shards and `internal/api` in 5 (by test name, `MODE=plain`: no race detector, no `-short`) against a PostgreSQL server the job starts (400 connections: a job service takes no server settings and the default 100 is too few); 25 minute package timeout, 35 minute job timeout | no |
 | `containers` | `internal/executor` with real containers | no |
 | `supply-chain` | vulnerabilities, licenses, script and workflow lint, charts, reproducible release build | n/a |
 
