@@ -43,10 +43,17 @@ func TestSchemaGuardRefusesIncompleteDatabase(t *testing.T) {
 }
 
 // Every schema an older supported build can record passes the guard. In
-// particular, a build below 17 is not required to have later markers.
-func TestSchemaGuardAcceptsSupportedSchemas(t *testing.T) {
+// particular, a build below 17 is not required to have later markers. Each schema starts from an empty database and
+// migrates it, which takes minutes for all of them under the race detector, so they are dealt out to four tests (each
+// takes every fourth schema) that the sharded hosted jobs can run apart.
+func TestSchemaGuardAcceptsSupportedSchemasPart1(t *testing.T) { schemaGuardAccepts(t, 0, 4) }
+func TestSchemaGuardAcceptsSupportedSchemasPart2(t *testing.T) { schemaGuardAccepts(t, 1, 4) }
+func TestSchemaGuardAcceptsSupportedSchemasPart3(t *testing.T) { schemaGuardAccepts(t, 2, 4) }
+func TestSchemaGuardAcceptsSupportedSchemasPart4(t *testing.T) { schemaGuardAccepts(t, 3, 4) }
+
+func schemaGuardAccepts(t *testing.T, part, parts int) {
 	t.Setenv(schemaCheckSkipEnv, "")
-	for n := 7; n <= len(migrations); n++ {
+	for n := 7 + part; n <= len(migrations); n += parts {
 		t.Run(fmt.Sprintf("schema %d", n), func(t *testing.T) {
 			clk, addr := newClock(), testdb.Empty(t)
 			e, err := openAs(t, addr, clk, n, &syncBuffer{})

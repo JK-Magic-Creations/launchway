@@ -46,14 +46,15 @@ jobs:
 
   # The same code under the race detector, in groups that run side by side, each with its own job
   # timeout and its own go test -timeout (the packages of the longest ones, internal/api and
-  # internal/engine, are split by test name). Measured on four cores, a package's tests take about 55
-  # minutes (api) and 50 (engine) under the detector, and a hosted runner is about twice as slow as that
-  # machine, so each of them is split in eight: a shard is about 7 minutes there, 15 on a hosted
-  # runner, against 25 minutes for go test and 35 for the job. They run with -short: the tests that are
-  # long end-to-end runs or scale tests (listed in docs/development/quality-gates.md, "Timing tests and
-  # the race detector") skip themselves, and the job above runs every one of them. A test that asserts a
-  # wall-clock limit scales it under the detector (internal/testlib.Slow) or does not assert it
-  # (testlib.SkipTimingUnderRace).
+  # internal/engine, are split by test name). Measured on four cores, the tests of internal/api take 57
+  # minutes under the detector and those of internal/engine 83 (SQLite runs as Go code there), and a
+  # hosted runner is about twice as slow as that machine. scripts/ci/race-group.sh deals the tests out by
+  # their measured time (scripts/ci/race-weights.txt), so the 8 shards of api and the 12 of engine take
+  # about 7 minutes each there, about 15 on a hosted runner, against 25 minutes for go test and 35 for the
+  # job. They run with -short: the tests that are long end-to-end runs or scale tests (listed in
+  # docs/development/quality-gates.md, "Timing tests and the race detector") skip themselves, and the job
+  # above runs every one of them. A test that asserts a wall-clock limit scales it under the detector
+  # (internal/testlib.Slow) or does not assert it (testlib.SkipTimingUnderRace).
   race:
     name: race (${{ matrix.group }})
     runs-on: ubuntu-latest
@@ -63,7 +64,7 @@ jobs:
       matrix:
         # GROUP[:SHARD/SHARDS], see scripts/ci/race-group.sh. api, engine and storage are one package each,
         # split by test name; rest is every package no other group names, split by package.
-        group: ["api:1/8", "api:2/8", "api:3/8", "api:4/8", "api:5/8", "api:6/8", "api:7/8", "api:8/8", "engine:1/8", "engine:2/8", "engine:3/8", "engine:4/8", "engine:5/8", "engine:6/8", "engine:7/8", "engine:8/8", "storage:1/2", "storage:2/2", "forge", "rest:1/2", "rest:2/2"]
+        group: ["api:1/8", "api:2/8", "api:3/8", "api:4/8", "api:5/8", "api:6/8", "api:7/8", "api:8/8", "engine:1/12", "engine:2/12", "engine:3/12", "engine:4/12", "engine:5/12", "engine:6/12", "engine:7/12", "engine:8/12", "engine:9/12", "engine:10/12", "engine:11/12", "engine:12/12", "storage:1/2", "storage:2/2", "forge", "rest:1/2", "rest:2/2"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

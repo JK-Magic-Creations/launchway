@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -134,14 +135,32 @@ func TestStandInRepair(t *testing.T) {
 // that held it empty is run as far as it gets (it stops at the first of those
 // later migrations, with the stand-in and the migrations before that recorded)
 // and the current build then repairs and finishes.
-func TestStandInRepairEachSchema(t *testing.T) {
+//
+// It migrates two databases for each schema, minutes for all of them under the race detector, so the schemas are dealt out
+// to six tests (each takes every sixth) that the sharded hosted jobs can run apart.
+func TestStandInRepairEachSchemaPart1(t *testing.T) { standInRepairEachSchema(t, 0, 6) }
+func TestStandInRepairEachSchemaPart2(t *testing.T) { standInRepairEachSchema(t, 1, 6) }
+func TestStandInRepairEachSchemaPart3(t *testing.T) { standInRepairEachSchema(t, 2, 6) }
+func TestStandInRepairEachSchemaPart4(t *testing.T) { standInRepairEachSchema(t, 3, 6) }
+func TestStandInRepairEachSchemaPart5(t *testing.T) { standInRepairEachSchema(t, 4, 6) }
+func TestStandInRepairEachSchemaPart6(t *testing.T) { standInRepairEachSchema(t, 5, 6) }
+
+func standInRepairEachSchema(t *testing.T, part, parts int) {
 	seen := map[int]bool{}
 	for _, m := range schemaMarkers {
 		if m.schema > schemaRepairFrom && len(m.tables) > 0 {
 			seen[m.schema] = true
 		}
 	}
+	schemas := make([]int, 0, len(seen))
 	for n := range seen {
+		schemas = append(schemas, n)
+	}
+	sort.Ints(schemas)
+	for i, n := range schemas {
+		if i%parts != part {
+			continue
+		}
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			addr, clk := testdb.Empty(t), newClock()
 			t.Setenv(schemaCheckSkipEnv, "1")
