@@ -2,7 +2,7 @@
 
 This page describes every `launchway` command, subcommand and flag, with defaults, environment variables, exit codes and an example of each. It is for anyone who runs Launchway from a terminal or a script.
 
-> **Verified** on 2026-11-19 against commit f717337: every command was run from a binary built with `make web build`, against a local server on `127.0.0.1` started from a configuration like `examples/local.yaml` and the `make demo` repositories, first without sign-in and then with OpenID Connect sign-in (a test provider) and real API tokens; the help texts and exit codes below are copied from those Flights (runs). **Not verified:** the Kubernetes flags (`--k8s-*`), `--images-config`, `--secrets-config`, `--health-listen`, a launch runner (`runner --config` with a `deploy:` section) and `login` reading a token typed at a terminal.
+> **Verified** on 2026-11-19 against commit f717337: every command was run from a binary built with `make web build`, against a local server on `127.0.0.1` started from a configuration like `examples/local.yaml` and the `make demo` repositories, first without sign-in and then with OpenID Connect sign-in (a test provider) and real API tokens; the help texts and exit codes below are copied from those Flights (runs). **Not verified:** the Kubernetes flags (`--k8s-*`), `--images-config`, `--secrets-config`, `--health-listen`, a launch runner (`runner --config` with a `deploy:` section) and `login` reading a token typed at a terminal. The sections for `import`, `account`, `attention`, `notifications`, `recent`, `dashboard`, `organize`, `deps`, `updates`, `state`, `configuration`, `fleet` and `users` were written on 2026-11-29 from each command's own help text in the binary of this branch; their flags are as the help prints them, and the commands were not run one by one.
 
 One binary does everything: the server, runners, local runs and the API client.
 
@@ -13,7 +13,7 @@ launchway runner   --server URL --join J      enrol a runner with a join token, 
 launchway runner   --server URL --token T     run a runner with the shared token (no identity)
 launchway run      [--file F] [--executor E]  run this directory's pipeline on this machine
 launchway validate [file] [--project P]       check a pipeline file, or every pipeline file
-launchway pipelines REPOSITORY [--ref B]          the pipeline files of a Flight's repository, and their problems
+launchway pipelines REPOSITORY [--ref B]          the pipeline files of a Repository's repository, and their problems
 launchway graph    [file]                     print a pipeline's graph as JSON
 launchway login    --server URL               store an API token for a server
 launchway runs     start|list|show|logs|cancel|lanes|resume|rerun  start, follow and re-run runs on a server
@@ -22,7 +22,7 @@ launchway waivers  list|grant|revoke          waive a policy's rule for a while,
 launchway blobs    status|copy                see and move where artifacts are kept
 launchway mcp      [--server URL]             the server's MCP tools for agents, on stdin and stdout
 launchway deployments options|rollback|review  roll a service back after a deployment succeeded; review emergency rollbacks
-launchway release list|show|next|create|publish|promote|...  releases: version, notes, assets, promotion across Airfields, freezes, the report
+launchway release list|show|next|create|publish|promote|...  releases: version, notes, assets, promotion across Environments, freezes, the report
 launchway rollout  status|tree|manifest|logs|pause|resume|restart|scale|promote|abort ...  look into a delivery and steer it
 launchway verifications list|show|mark        verifications on a server
 launchway health-sources | models             what verify and ai steps may name
@@ -31,7 +31,7 @@ launchway step-resources get|set-limits|set-default  the default CPU and memory 
 launchway caches   list|delete|policy         build caches: what is kept, deleting, how much is kept
 launchway history  archive|search-logs|keep|policy   how long runs are kept, the archive of pruned runs, searching logs across runs
 launchway audit    export|verify               the audit trail as NDJSON, and a check of its hash chain
-launchway inventory list|show|set|components|assign|rules|connection|sync|evidence ...  Squadrons as application services, their components, a CMDB, evidence packs
+launchway inventory list|show|set|components|assign|rules|connection|sync|evidence ...  Projects as application services, their components, a CMDB, evidence packs
 launchway change   list|show|approve|reject|emergency|review|policy   the change records Launches to protected Environments make, and their Clearances
 launchway incident list|show|declare|confirm|link|mitigate|resolve|rollback   incidents, their likely cause, and a one-tap rollback
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
@@ -44,14 +44,28 @@ launchway keys     list|add|delete|host             your SSH keys for Git over S
 launchway signing  keys|verify|installation-key     your signing keys, and whether commits and tags are verified
 launchway inbox    list|count|read|done             your one inbox: notices, work entries, pull requests waiting on you
 launchway notices  prefs|set|watch|quiet|digest|mail how and when you are told, by e-mail or in the inbox
+launchway import   pipeline [--from FORMAT|auto] [--write]  turn another system's pipeline files into a Launchway pipeline, with a report
+launchway account  show|sessions|revoke|profile  your account in one answer, your signed-in browsers, a person's public profile
+launchway attention [--json]                  what needs you: Home's rule, for a script or an agent
+launchway notifications [--limit N]           the log of notifications sent, retried or failed
+launchway recent   [--limit N] [--clear]      what you opened and did lately (yours alone)
+launchway dashboard show|widgets|set|reset|role|shared|use|widget  the widgets of your Home page
+launchway organize list|folder|move|label|export|import  folders, labels and layouts shared by level
+launchway deps     list|check|update|ignore   what a repository depends on, what is newer or vulnerable
+launchway updates  preview|run|settings       Launchway's own dependency updates, proposed as pull requests
+launchway state    list|show|versions|lock|unlock|pull|push|rollback  built-in Terraform and OpenTofu state
+launchway configuration overview|report|rerun-failed  Ansible and plan reports, drift, hosts to run again
+launchway fleet    probe|run                  deliver a deploy step's fleet: block to hosts over SSH, from a runner
+launchway users    list|setup-code|reset|unlock  built-in accounts, from the server's console
+launchway projects|libraries|environments|policies|runner-pools|role-bindings|policy-sources|units|secret-stores ...  the same commands as config, for one kind of object
 launchway version
 ```
 
 `launchway`, `launchway help`, `--help` and `-h` print this summary. Without a command it exits with `2`.
 
-## squadrons
+## launchway squadrons {#launchway-squadrons}
 
-Friendly aliases over the same routes the web pages use. A Project's permanent name is `unit` and a Repository's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Projects and Repositories](../guide/projects-and-repositories.md).
+Manages Projects, the folders of Repositories. The command keeps its older name, `squadrons`, for now (its machine name is `unit`); it is friendly aliases over the same routes the web pages use. A Project's permanent name is `unit` and a Repository's is `project`: `launchway config ... units`, `--unit` and `--project` keep working as before. `launchway units` is an alias of `launchway squadrons`. See [Projects and Repositories](../guide/projects-and-repositories.md).
 
 ```text
 launchway squadrons list [--json]
@@ -140,7 +154,7 @@ On `SIGINT` or `SIGTERM` it stops gracefully: `/readyz` answers `503` at once, i
 > [!WARNING]
 > Because a missing configuration file is not an error, a typo in `--config` starts a server with the defaults (no Repositories, data in `./launchway-data`). Check the Repository count in the start-up message.
 
-## launchway Station {#launchway-runner}
+## launchway runner {#launchway-runner}
 
 Runs a runner on another machine. It connects out to the server; nothing connects to it.
 
@@ -903,7 +917,7 @@ launchway models [--json]
 
 `health-sources` lists the health sources your Repositories may name in verify steps, by name, type and Repositories. `models` lists the AI models your Repositories may name, with their limits and today's use. Neither shows where a source or model is or how it is reached, and nothing else if none is configured.
 
-## launchway Stations {#launchway-runners}
+## launchway runners {#launchway-runners}
 
 Lists runners and manages their enrolment. Making join tokens, revoking and rotating need the role `runner_admin` names (`admin` by default) on every Repository. See [runners on other machines and clusters](../guide/runner-identity.md).
 
@@ -1161,7 +1175,7 @@ launchway incident rollback ID
 
 `rollback` starts a rollback to the Launch before the change that caused the incident, when that change is what the Environment runs now. It is a rollback like any other and needs the operator role on the Environment; it is never started by itself.
 
-## launchway Depot {#launchway-registry}
+## launchway registry {#launchway-registry}
 
 Shows what the built-in OCI registry holds, deletes images, and shows and changes its quota, retention and immutable-tag policy. A repository is `PROJECT/NAME`, the Repository first. Reading needs the viewer role on the Repository; deleting, policy changes and retention runs the admin role of the Repository; garbage collection and the installation's policy an administrator's. Everything that changes something is recorded in the audit log (`registry.image_delete`, `registry.tag_delete`, `registry.policy`, `registry.retention_run`, `registry.gc_run`). See [the artifacts guide](../guide/registry.md).
 
@@ -1179,7 +1193,7 @@ launchway registry gc [--dry-run] [--last] [--json]
 
 | Command | What it does |
 |---|---|
-| `status` | The artifacts's address, how to log in, its limits, how many repositories you may see, and what protects blobs at rest (Launchway does not encrypt them in this release) |
+| `status` | The artifacts address, how to log in, its limits, how many repositories you may see, and what protects blobs at rest (Launchway does not encrypt them in this release) |
 | `list` | With a Repository, its repositories with images, tags and bytes, and usage against the quota; with a repository, its images: tags, digest, size, platforms, who pushed it (and which run), signature, SBOM and vulnerability summary, and the pull reference to copy |
 | `tags` | The repository's tags and the digest each points at |
 | `inspect` | One image or artifacts, by tag or digest, with its manifest |
@@ -1341,7 +1355,7 @@ Says whether the secrets this installation stores are encrypted at rest, reading
 launchway doctor registry [--config launchway.yaml] [--json]
 ```
 
-Says whether the built-in artifacts would work as configured: whether it is on, which artifacts store holds its blobs, whether sign-in is on (it answers every request with `503` while it is off, because there is no anonymous artifacts), whether an address is set, and, plainly, **that Launchway does not encrypt the artifacts's blobs itself in this release**, so the volume, database or bucket that holds the artifacts store must be encrypted. Exit status 1 when something stops it working.
+Says whether the built-in artifacts would work as configured: whether it is on, which artifacts store holds its blobs, whether sign-in is on (it answers every request with `503` while it is off, because there is no anonymous artifacts), whether an address is set, and, plainly, **that Launchway does not encrypt the artifacts blobs itself in this release**, so the volume, database or bucket that holds the artifacts store must be encrypted. Exit status 1 when something stops it working.
 
 ### launchway doctor network
 
@@ -1740,3 +1754,164 @@ reference, such as `PAY-12`.
 | `launchway work health --repo OWNER/NAME` | Checks a hosted repository's basics and proposes what is missing |
 
 The vertical bars in the table stand for "or": write one of the words.
+
+## launchway import
+
+Turns the pipeline files another system left in a repository into a Launchway pipeline. See [Move your pipelines](../guide/move-your-pipelines.md).
+
+```text
+launchway import pipeline [--from FORMAT|auto] [--dir DIR] [--file PATH] [--write] [--force]
+                          [--report FILE] [--dry] [--json] [--verbose] [--name NAME] [--no-templates]
+```
+
+Without `--write` it prints the proposal and the findings: every construct is listed as converted exactly, converted with a difference, or not converted, with the reason and what to do. `--write` saves the first proposal as `.launchway/pipeline.yaml` (more files go to `.launchway/imported/` as proposals that are not active) and never touches the old files; `--force` replaces an existing `.launchway/pipeline.yaml`. A proposal that does not pass `launchway validate` is not written.
+
+| Flag | Meaning |
+|---|---|
+| `--from FORMAT` | `groovy-declarative`, `hosted-workflows`, `jobs-config`, `stages-yaml`, `tasks-pipelines`, or `auto` (the default: every file of a known format under `--dir`) |
+| `--dir DIR` | The repository to read (default `.`) |
+| `--file PATH` | Import only this file, a path relative to `--dir` |
+| `--report FILE` | Save the findings as a report: Markdown, or JSON when the name ends in `.json` |
+| `--dry` | Switch off every step that pushes, releases or launches until the input `enable_delivery` is true, so the new pipeline can run beside the old one and the results can be compared first |
+| `--name NAME` | The pipeline's name (default: from the file) |
+| `--no-templates` | Write explicit steps even where a built-in template fits |
+| `--json`, `--verbose` | The whole result as JSON; list the constructs that converted exactly too |
+
+## launchway account
+
+```text
+launchway account show [--json]
+launchway account sessions [--json]
+launchway account revoke SESSION_ID
+launchway account revoke --others
+launchway account profile NAME [--json]
+```
+
+`show` says who you are, and lists your SSH keys, your API tokens with their limits and expiry, your second factor, your signed-in browsers, and which optional areas this server has. `sessions` lists your signed-in browsers and marks the one you are using. `revoke` ends one of them, or with `--others` all the others (from a token: all of them). `profile` shows a person's public face: their name and what they did lately on repositories you may read. Nothing private is in a profile (no address, groups, roles, tokens or sign-in times), and a repository you cannot read adds nothing to anyone's activity as you see it.
+
+## launchway attention
+
+```text
+launchway attention [--dismissed] [--json]
+```
+
+What needs a person, by the one rule Home uses: a failed Flight is listed only when nothing newer has taken its place, and only on a branch that matters; a failed Launch that was not followed by a success or a rollback; a Clearance (an approval) that waits; a Flight that is stuck or far slower than usual. Each line says why it is listed and what to do. Failures that a newer Flight is retrying are shown after, as "being retried". `launchway runs list --needs-attention` shows the same for runs.
+
+## launchway notifications
+
+```text
+launchway notifications [--limit N] [--json]
+```
+
+The log of notifications: what was sent where, what waits for a retry and what could not be sent, with the reason. `--limit` is how many of the newest to list (default 50). Channels' addresses and keys are never shown.
+
+## launchway recent
+
+```text
+launchway recent [--limit N] [--json] [--clear] [--pause | --resume]
+```
+
+What you opened and did lately, newest first, with the address of each and, for a Flight, what changed since you were there. It is your own trail only; nobody else, administrators included, can read it. `--clear` deletes it; `--pause` stops it being written until `--resume`.
+
+## launchway dashboard
+
+```text
+launchway dashboard show [--role R] [--level L --id X]
+launchway dashboard widgets
+launchway dashboard set FILE [--role R]
+launchway dashboard reset [--role R]
+launchway dashboard role show|set|reset R [FILE]
+launchway dashboard shared show|share|unshare P [FILE] [--name N]
+launchway dashboard use P [--follow]
+launchway dashboard unfollow
+launchway dashboard widget list|create|update|delete|data [ID] [FILE]
+```
+
+The widgets of your Home page. `show` prints your arrangement and your role's default; with `--level project|application|environment|repository|pipeline` and `--id` it prints the layout at that level (`set`, `reset` and `widgets` take the same flags). `widgets` is the catalog: each widget's question, sizes, levels and whether it follows the viewing. `set` replaces your arrangement with a JSON document such as `{"widgets":[{"id":"needs","size":"m"}],"viewing":"team","period":30}`. `role` changes the default of a role (`developer`, `team-lead`, `approver` or `administrator`); an administrator does that. `shared` shows, shares or stops sharing a layout with a Project (the lead of the Project does that); `use` takes the layout a Project shares, as a copy of your own or, with `--follow`, kept in sync until you arrange your own; `unfollow` stops following. `widget` manages custom widgets: a definition with a title, a view, sizes, an audience and a source (a query, an Insights measure or a lookup step). Your own arrangement affects nobody else.
+
+## launchway organize
+
+```text
+launchway organize list [--area pipelines|repositories|projects|runs]
+launchway organize folder create --scope S --name N [--parent ID] [--area A]
+launchway organize folder rename ID NAME
+launchway organize folder delete ID
+launchway organize move ITEM [--folder ID] [--area A]
+launchway organize label ITEM LABEL... [--area A]
+launchway organize export [--scope S]
+launchway organize import FILE [--dry-run]
+```
+
+Shared folders, labels and layouts. `list` shows the folders and each item's folder and labels. `folder create` makes a shared folder in a scope; deleting a folder moves what was in it up. `move` files an item in a folder (no `--folder` takes it out); `label` replaces an item's labels. `export` writes a level's layouts and folders as one JSON document to keep in Git, and `import` applies such a document: it adds and updates and never deletes. Changes to the shared arrangement need the right to arrange that level and are recorded in the audit log. Your own arrangement (favorites, order, hidden sections) is changed on the pages and never affects anyone else.
+
+## launchway deps and launchway updates
+
+Dependencies and Launchway's own dependency updates. See [Dependency updates](../guide/dependency-updates.md).
+
+```text
+launchway deps list [-R OWNER/NAME] [--ecosystem E] [--status S] [--json]
+launchway deps check [--dir DIR] [--osv-dir DIR | --osv-url URL] [--sarif FILE] [--json]
+launchway deps update NAME... [-R OWNER/NAME] [--dry-run]
+launchway deps ignore NAME [--versions RANGE] [--kind patch|minor|major] [--reason TEXT] [--file PATH]
+launchway updates preview [-R OWNER/NAME] [--json]
+launchway updates run -R OWNER/NAME [--only NAME,NAME] [--dry-run] [--executor podman|docker|host] [--workdir DIR]
+launchway updates settings [-R OWNER/NAME | --dir DIR] [--json]
+```
+
+`deps list` shows what a repository depends on: the version in use, the newest version, what the policy would move to, the age, known vulnerabilities, and why nothing is proposed. `deps check` looks for known vulnerabilities in the dependencies of a working copy; with `--sarif` it writes a report that a pipeline can publish to the Security tab, and it exits `1` when one is found. `deps update` opens the pull request for the named dependencies now, outside the schedule (the limits for security fixes still apply). `deps ignore` adds an ignore rule to `.launchway/updates.yaml` in this working copy; commit it to the default branch for it to apply.
+
+`updates preview` shows what the updater would open now: pull requests, updates in place, closings, and what waits behind the limits, with the reason. `updates run` opens, updates and closes the updater's pull requests for a repository; run it as a pipeline step on a runner whose token may push branches and open pull requests. Lock files are written by the ecosystem's own tool in a container, never on the server, and `--dry-run` changes nothing. `updates settings` shows the settings that apply: the defaults, then the levels above the repository, then `.launchway/updates.yaml`, and which level locked what. Settings are read from the default branch only. Ecosystems available: Go modules, npm, Python, container images and workflow files.
+
+## launchway state
+
+The Terraform and OpenTofu state Launchway keeps for you, through the HTTP backend (nothing to set up).
+
+```text
+launchway state list REPOSITORY [--json]
+launchway state show REPOSITORY WORKSPACE [--version N]
+launchway state versions REPOSITORY WORKSPACE
+launchway state lock REPOSITORY WORKSPACE [--reason TEXT]
+launchway state unlock REPOSITORY WORKSPACE --reason TEXT
+launchway state pull REPOSITORY WORKSPACE --reason TEXT [--version N]
+launchway state push REPOSITORY WORKSPACE FILE|- [--adopt]
+launchway state rollback REPOSITORY WORKSPACE --version N --reason TEXT
+```
+
+`list` shows the workspaces held for a Repository; `show` its resources and output names (never values); `versions` who wrote each version, when, and from which Flight. `lock` locks a workspace by hand, for a maintenance window; `unlock` force-releases a lock and is refused while its Flight is going. `pull` prints the raw state document and needs a reason that goes to the audit log with your name. `push` stores a state document, for an import or a repair. `rollback` stores an earlier version as the newest; it changes the stored state only, no real resource changes, and the next plan shows the difference. State holds secrets in clear text by the design of its format, so Launchway seals it in the database. Listing needs the viewer role on the Repository; everything else needs the operator role.
+
+## launchway configuration
+
+```text
+launchway configuration overview REPOSITORY [--json]
+launchway configuration report RUN [STEP] [--json]
+launchway configuration rerun-failed RUN STEP
+```
+
+Ansible and plan reports. `overview` shows, per Environment, the last apply, drift, the last plan and the state. `report` shows the configuration reports of a Flight: hosts by outcome, the first failed task, drift in check mode, or the resources a plan would add, change, destroy and replace (sensitive values are never shown). `rerun-failed` runs the step again on the hosts that failed or were unreachable; it needs the pipeline to take its limit from an input named `limit`.
+
+## launchway fleet
+
+```text
+launchway fleet probe --file F --step S --inventory I [--secrets-config C]
+launchway fleet run   --file F --step S --inventory I --release R [--image DIGEST_REF]
+                      [--workspace DIR] [--secrets-config C] [--audit FILE] [--events FILE]
+```
+
+A Runner delivers a deploy step's `fleet:` block to the hosts of an inventory file (`hosts: [{ name, address, user, host_key, service, member, group }]`). `probe` reads what the Environment allows and says what it would do, changing nothing. `run` does it: it drains each host, changes it, checks it, admits it, and returns every touched host to the previous release when a check fails. Every command sent to a host is written to the audit file as one JSON line.
+
+## launchway users
+
+Built-in accounts, from the server's own console.
+
+```text
+launchway users list
+launchway users setup-code
+launchway users reset NAME
+launchway users unlock NAME [--config launchway.yaml]
+```
+
+`list` shows the accounts and their state; `setup-code` makes a new one-time setup code before the first administrator exists; `reset` makes a one-time link that lets NAME choose a new password and second factor; `unlock` ends a lock after failed sign-ins. These run on the server (or in its pod, for example with `kubectl exec -it deploy/launchway -- launchway users ...`) and need only the bootstrap file's database address. No one has to be signed in, which is the point: this is the way back in when no e-mail or sign-in provider exists. Each use is written to the audit log as "console".
+
+## launchway projects, libraries, environments and the other kinds
+
+`launchway projects`, `libraries`, `environments`, `policies`, `runner-pools`, `role-bindings`, `policy-sources`, `units` and `secret-stores` are the same commands as [`launchway config`](#launchway-config) for one kind of object; for example `launchway environments list` is `launchway config list environments`.
