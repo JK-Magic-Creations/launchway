@@ -98,7 +98,7 @@ func TestMCPLimits(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		call(t, cs, "wait_for_run", map[string]any{"run_id": run, "timeout_seconds": 5})
+		call(t, cs, "wait_for_run", map[string]any{"run_id": run, "timeout_seconds": 120})
 	}()
 	// Wait until the server holds the wait as a request in progress (on a busy machine the call may
 	// take a good while to arrive), then ask again.
@@ -117,6 +117,10 @@ func TestMCPLimits(t *testing.T) {
 	if r := rawPost(t, e.mcpURL(), list, append(slices.Clone(hdr), bearer(other)...)...); r.status != http.StatusTooManyRequests ||
 		!strings.Contains(string(r.body), "in progress") {
 		t.Fatalf("a second request at once: %d %s", r.status, r.body)
+	}
+	// The wait lasts until the run ends, not for a time chosen to be long enough: end the run, and it returns.
+	if err := e.eng.Cancel(e.eng.LiveScope(), run, "ada"); err != nil {
+		t.Fatal(err)
 	}
 	wg.Wait()
 	// The UI's API is not limited by any of this.
