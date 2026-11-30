@@ -1,6 +1,6 @@
 # Install on a laptop
 
-> **Changing.** Today this page describes the single-program install with an embedded database. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap.
+> **Changing.** Today this page describes the single-program install with an embedded database. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap. Kubernetes is where the server is installed; a Runner never needs it, and still runs on a laptop or any machine and connects out to the server.
 
 Build Launchway from source on your own computer, to write and run pipelines locally and to try
 the server. For developers. No release has been published yet, so you build from source; the signed release

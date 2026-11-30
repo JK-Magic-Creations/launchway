@@ -257,7 +257,7 @@ For a protected Environment, who must approve and how a change may merge are set
 
 When the Git host a Launch needs is briefly unreachable, a restart for example, the step waits and retries with back-off instead of failing. Failures that show a transport fault, such as a refused or reset connection, an unresolved host or a timeout, are retried; a real refusal still fails at once.
 
-[Read the documentation](../guide/gitops-write-back.md) · [Area page](delivery.md)
+[Read the documentation](../reference/runner-config.md) · [Area page](delivery.md)
 
 #### Launch rules held to an Environment {#deploy-rules-bound-to-an-environment}
 
@@ -265,7 +265,7 @@ When the Git host a Launch needs is briefly unreachable, a restart for example, 
 
 A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused. Rules without the setting behave as before.
 
-[Read the documentation](../guide/deployments.md) · [Area page](delivery.md)
+[Read the documentation](../reference/runner-config.md) · [Area page](delivery.md)
 
 ### Debug a deployment, then see everything {#g-debug-a-deployment-then-see-everything}
 
@@ -911,7 +911,7 @@ Open change records and incidents in ServiceNow, and make missing components the
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Deployment frequency, lead time, change failure rate and time to restore, each with a rating, a trend and the Flights behind the number. Shown per Repository, Project, Group and Organization, and per Environment, on Insights and as a widget on Home and on a Project, with where lead time goes; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: executive dashboards for people who do not use Launchway daily, and the Group and Organization levels.
+Deployment frequency, lead time, change failure rate and time to restore, each with a rating, a trend and the Flights behind the number. Shown per Repository, Project and Environment, on Insights and as a widget on Home and on a Project; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: where lead time goes, executive dashboards for people who do not use Launchway daily, and the Group and Organization levels.
 
 [Read the documentation](../guide/measuring-delivery.md) · [Area page](delivery.md)
 
@@ -1138,7 +1138,7 @@ The same pattern provisions a cache, a database, a queue or object storage for a
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Providers keep the last known values and verify signed rules, so an outage never flips a feature. Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Not built: signed rules and last-known values kept by every provider. Planned: counts of evaluations, kept for hygiene.
+Providers keep the last known values and verify signed rules, so an outage never flips a feature. Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Evaluation counts are kept for hygiene and shown (see the feature toggles guide). Not built: signed rules and last-known values kept by every provider.
 
 [Read the documentation](../guide/toggles-sdks.md) · [Area page](platform-services.md)
 

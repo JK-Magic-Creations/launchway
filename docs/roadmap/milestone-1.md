@@ -215,11 +215,11 @@ Collaborators, access, tokens, webhooks, merge options and feature switches, eac
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-List, rename, delete and restore branches, set the default, and delete merged branches automatically. It also shows the last pipeline result on every branch, so stale or broken branches are easy to spot.
+List, rename, delete and restore branches, set the default, and delete merged branches automatically. It also shows the last pipeline result on every branch, so stale or broken branches are easy to spot. Rename, set the default branch, the last Flight per branch and deleting merged branches are in the HTTP API reference; deleting and restoring a branch is in the guide to browsing code.
 
 **Depends on:** Built-in Git hosting.
 
-[Read the documentation](../guide/browsing-code.md) · [Area page](git-hosting.md)
+[Read the documentation](../reference/http-api.md) · [Area page](git-hosting.md)
 
 #### Large files {#large-files}
 
@@ -389,7 +389,7 @@ Templates that pre-fill the description of a pull request or work item, and issu
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected one. Each run is reported back to the pull request as a status that can block a merge, on built-in and connected hosts. Built-in pull requests already show the latest Flight and the required checks.
+Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected host that accepts statuses; mark the check required in the host’s own rules to block a merge there. Each run is reported back to the pull request as a status. On the built-in host it blocks a merge; on a connected host it blocks when you mark it required in that host’s own rules, and a host that cannot receive a status says so. Built-in pull requests already show the latest Flight and the required checks.
 
 **Depends on:** Every Git host, equally.
 
@@ -555,7 +555,7 @@ Your keys, and your tokens with their scopes and expiry, together on one page, w
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-A token that works on one repository only, with the actions it may take, and a list of source addresses it may be used from. A stolen token then opens one repository, from the places you named, and nothing else. Today a token can be limited to a role and to Repositories.
+A token that works on one repository only, with the actions it may take, and a list of source addresses it may be used from. A stolen token then opens one repository, from the places you named, and nothing else.
 
 [Read the documentation](../guide/credentials-for-machines.md) · [Area page](git-hosting.md)
 
@@ -1178,13 +1178,13 @@ A release is published only when its accessibility record is complete: the autom
 
 <p class="rm-meta"><span class="rm-chip st-available"><span aria-hidden="true">✓</span> Available</span></p>
 
-Finished Flights are kept for a set period, 90 days by default, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched. The 90 days is a default, and an administrator can change it; a Repository may keep longer. Today individual test results are kept for 180 days by default and audit entries for 400. On the hosted service detailed test results and Launch records are kept for stated periods and then archived. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.
+Finished Flights are kept for a set period, 90 days by default, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched. The 90 days is a default, and an administrator can change it; a Repository may keep longer. Today individual test results are kept for up to 180 days, never longer than their Flight, and audit entries for 400. On the hosted service detailed test results and Launch records are kept for stated periods and then archived. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.
 
 [Read the documentation](../guide/history.md)
 
 ### Install Launchway in minutes {#g-install-launchway-in-minutes}
 
-A Helm chart on a Kubernetes cluster, with plain questions, checks before anything changes and sensible defaults, then a guided first sign-in in the browser. A cluster is assumed; nothing else is.
+A Helm chart on a Kubernetes cluster, with plain questions, checks before anything changes and sensible defaults, then a guided first sign-in in the browser. A cluster is assumed; nothing else is. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.
 
 #### A few values and nothing else {#a-few-values-and-nothing-else}
 
@@ -1246,7 +1246,7 @@ The installer finishes with a plain checklist of what is protected and what to d
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Each release carries the chart and the exact image references of its own release, so installing needs a Kubernetes cluster and Helm and no other tool. Partly there: the chart is published with each release and the guidance needs no other tool. The single offline bundle is not built yet, and the object store the installation needs is not yet part of the chart.
+Each release carries the chart and the exact image references of its own release, so installing needs a Kubernetes cluster and Helm and no other tool. Partly there: the chart is published with each release and the guidance needs no other tool. The single offline bundle is not built yet, and the object store the installation needs is not yet part of the chart. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.
 
 [Area page](installing.md)
 
@@ -1254,7 +1254,7 @@ Each release carries the chart and the exact image references of its own release
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-On a machine with no cluster, Launchway points at a supported small Kubernetes and checks that it is ready. It has no cluster installer of its own. A cluster installer of its own is not offered, so there is nothing of ours to keep stable. Where we can help without adding something hard to maintain, we do, and a single machine can run a small cluster.
+On a machine with no cluster, Launchway points at a supported small Kubernetes and checks that it is ready. It has no cluster installer of its own. There is nothing of ours to keep stable here. Where we can help without adding something hard to maintain, we do, and a single machine can run a small cluster.
 
 [Area page](installing.md)
 

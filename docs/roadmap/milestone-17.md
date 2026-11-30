@@ -6,7 +6,7 @@
 
 <p class="rm-meta"><span class="rm-when when-later">Later</span> 0 available (0%) · 0 in progress (0%) · 13 planned (100%) · 13 capabilities</p>
 
-The wider direction of Launchway, listed so the foundation leaves room for it. Nothing here is started.
+The wider direction of Launchway, listed so the foundation leaves room for it. None of these wider forms is started.
 
 ## What it is, and who it is for
 

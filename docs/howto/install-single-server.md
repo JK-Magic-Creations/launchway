@@ -1,6 +1,6 @@
 # Install Launchway on one server
 
-> **Changing.** Today this page describes the single-program install with an embedded database. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap.
+> **Changing.** Today this page describes the single-program install with an embedded database. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap. Kubernetes is where the server is installed; a Runner never needs it, and still runs on a laptop or any machine and connects out to the server.
 
 This guide sets up Launchway on one Linux server or virtual machine, for a team: the binary or the
 container image, a configuration file, a database, a systemd service, and HTTPS through a reverse

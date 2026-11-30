@@ -1,6 +1,6 @@
 # Running several servers
 
-> **Changing.** Today a server with no database setting still keeps its data in an embedded SQLite file. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap.
+> **Changing.** Today a server with no database setting still keeps its data in an embedded SQLite file. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap. Kubernetes is where the server is installed; a Runner never needs it, and still runs on a laptop or any machine and connects out to the server.
 
 How several Launchway servers share one database, and how the Helm chart runs them.
 

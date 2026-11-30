@@ -113,7 +113,7 @@ Flights, their steps and their events are stored so that reading and cleaning up
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A re-run says plainly that it is a re-run, cannot borrow a protection from the Flight it repeats, and cannot reach what a normal Flight on that branch could not. Part of the planned order; its details are written when it is next in line.
+A re-run is marked as one and judged by the same rules as a new Flight on that branch. Part of the planned order; its details are written when it is next in line.
 
 [Area page](pipelines.md)
 
@@ -133,7 +133,7 @@ Logs, Artifacts, caches, reports and registry content are kept in an S3-compatib
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Every Organization has its own audit log, written in the same step as the action it records, sealed into blocks, and checked against copies kept outside the installation. Today one chain covers the installation and shows any edit.
+Every Organization has its own audit log, sealed into blocks and checked against copies kept outside the installation. Today one chain covers the installation and shows any edit.
 
 [Area page](security-trust.md)
 

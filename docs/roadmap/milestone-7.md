@@ -10,7 +10,7 @@ Sign up and go, or keep your files on your own machines; Shared hosted, Dedicate
 
 ## What it is, and who it is for
 
-Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product (the first hosted version is for people who bring their own Runners, and some areas arrive after it): Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
+Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product (the first hosted version is for people who bring their own Runners, and work tracking, feature toggles, the software graph and the built-in registry arrive after it): Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.
 
 **Who it is for.** Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.
 
@@ -66,7 +66,7 @@ Use Launchway without running it, on a plan that follows your choices.
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Launchway as a service: sign-up, quotas, usage metering, a free plan, pay for use, and data residency. Price follows your choices, such as availability and users, and a plan changes limits, never features. The first hosted version is for people who bring their own Runners; shared Runners and some areas arrive after it.
+Launchway as a service: sign-up, quotas, usage metering, a free plan, pay for use, and data residency. Price follows your choices, such as availability and users, and a plan changes limits, never features. The first hosted version is for people who bring their own Runners; shared Runners and four areas arrive after it: work tracking, feature toggles, the software graph and the built-in registry.
 
 **Depends on:** Every customer has its own Organization.
 
@@ -144,7 +144,7 @@ Several Groups on one installation, isolated from each other, with the level nam
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-Each part of Launchway, the web interface and API, the engine, the Git host, the artifacts and the schedulers, runs as its own image and grows on its own signal. Today every server runs every role from one program, and a setting chooses which. Separate images for each role replace that; they share one PostgreSQL database and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.
+Each part of Launchway, the web interface and API, the engine, the Git host, the artifacts and the schedulers, runs as its own image and grows on its own signal. Today every server runs every role. Separate images for each role replace that; they share one PostgreSQL database and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.
 
 **Depends on:** Launchway's own footprint, measured.
 
@@ -297,7 +297,7 @@ The second machine is a live copy, and an optional encrypted backup goes to stor
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-Everything on your own machines, installed with the Helm chart on a Kubernetes cluster, with the same features and the same export format, including on networks with no outside access. Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks. Built in part. Not built: the offline bundle and the relay for networks with no outside access.
+Everything on your own machines, installed with the Helm chart on a Kubernetes cluster, with the same features and the same export format, including on networks with no outside access. Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks. Built in part. Not built: the offline bundle and the relay for networks with no outside access. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.
 
 **Depends on:** The chart is the install.
 
@@ -449,13 +449,13 @@ Public sign-up with sandboxed runners run by the service. It requires the runner
 
 ### Plans that follow your choices {#g-plans-that-follow-your-choices}
 
-A free plan with every feature, and no surprises on the bill.
+A free plan, a plan that changes limits and never features, and no surprises on the bill.
 
 #### A plan changes limits, never features, and spending starts at zero {#every-feature-on-the-spend-limit-at-zero}
 
 <p class="rm-meta"><span class="rm-chip st-planned"><span aria-hidden="true">○</span> Planned</span></p>
 
-A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; some areas arrive after the first hosted version. Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in an Organization, private repositories and their size, other storage, hosted runner minutes, the Organization's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Organization is walled off on every plan; verified domains and the dedicated shape change no feature.
+A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; work tracking, feature toggles, the software graph and the built-in registry arrive after the first hosted version. Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in an Organization, private repositories and their size, other storage, hosted runner minutes, the Organization's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Organization is walled off on every plan; verified domains and the dedicated shape change no feature.
 
 **Depends on:** Hosted service.
 
@@ -790,7 +790,7 @@ A customer’s top level is its own complete, private Organization, and the high
 
 <p class="rm-meta"><span class="rm-chip st-in-progress"><span aria-hidden="true">◐</span> In progress</span></p>
 
-The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess. Nothing flows down from it: shared starters and libraries are published by the product, public by nature. Built in part. Not built: a separate, hidden Organization for the operator; the wall between Organizations is built.
+The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess. Nothing flows down from it: shared starters and libraries are published by the product, public by nature. Built in part. Not built: a separate, hidden Organization for the operator; the wall between Organizations is being built.
 
 [Read the documentation](../development/the-wall.md) · [Area page](hosted-service.md)
 

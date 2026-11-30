@@ -658,10 +658,10 @@
               "status": "available",
               "title": "Branch and tag manager",
               "value": "List, rename, delete and restore branches, set the default, and delete merged branches automatically.",
-              "detail": "It also shows the last pipeline result on every branch, so stale or broken branches are easy to spot.",
+              "detail": "It also shows the last pipeline result on every branch, so stale or broken branches are easy to spot. Rename, set the default branch, the last Flight per branch and deleting merged branches are in the HTTP API reference; deleting and restoring a branch is in the guide to browsing code.",
               "needs": "Built-in Git hosting.",
               "area": "git-hosting",
-              "link": "guide/browsing-code"
+              "link": "reference/http-api"
             },
             {
               "status": "planned",
@@ -806,8 +806,8 @@
             {
               "status": "available",
               "title": "Pull-request status everywhere",
-              "value": "Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected one.",
-              "detail": "Each run is reported back to the pull request as a status that can block a merge, on built-in and connected hosts. Built-in pull requests already show the latest Flight and the required checks.",
+              "value": "Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected host that accepts statuses; mark the check required in the host’s own rules to block a merge there.",
+              "detail": "Each run is reported back to the pull request as a status. On the built-in host it blocks a merge; on a connected host it blocks when you mark it required in that host’s own rules, and a host that cannot receive a status says so. Built-in pull requests already show the latest Flight and the required checks.",
               "needs": "Every Git host, equally.",
               "link": "guide/outside-host"
             },
@@ -948,7 +948,7 @@
               "status": "available",
               "title": "Access tokens for one repository",
               "value": "A token that works on one repository only, with the actions it may take, and a list of source addresses it may be used from.",
-              "detail": "A stolen token then opens one repository, from the places you named, and nothing else. Today a token can be limited to a role and to Repositories.",
+              "detail": "A stolen token then opens one repository, from the places you named, and nothing else.",
               "area": "git-hosting",
               "link": "guide/credentials-for-machines"
             },
@@ -1508,14 +1508,14 @@
               "status": "available",
               "title": "Retention, archive and search of finished Flights",
               "value": "Finished Flights are kept for a set period, 90 days by default, then archived or removed in small steps; a Flight that was kept, is on hold or is in use is never removed; old Flights and their logs can be searched.",
-              "detail": "The 90 days is a default, and an administrator can change it; a Repository may keep longer. Today individual test results are kept for 180 days by default and audit entries for 400. On the hosted service detailed test results and Launch records are kept for stated periods and then archived. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.",
+              "detail": "The 90 days is a default, and an administrator can change it; a Repository may keep longer. Today individual test results are kept for up to 180 days, never longer than their Flight, and audit entries for 400. On the hosted service detailed test results and Launch records are kept for stated periods and then archived. Audit entries have their own retention and chain. Pruning stays off after an upgrade until an administrator turns it on, with a preview of what would go.",
               "link": "guide/history"
             }
           ]
         },
         {
           "name": "Install Launchway in minutes",
-          "blurb": "A Helm chart on a Kubernetes cluster, with plain questions, checks before anything changes and sensible defaults, then a guided first sign-in in the browser. A cluster is assumed; nothing else is.",
+          "blurb": "A Helm chart on a Kubernetes cluster, with plain questions, checks before anything changes and sensible defaults, then a guided first sign-in in the browser. A cluster is assumed; nothing else is. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.",
           "items": [
             {
               "status": "available",
@@ -1570,7 +1570,7 @@
               "status": "in-progress",
               "title": "The chart is the install",
               "value": "Each release carries the chart and the exact image references of its own release, so installing needs a Kubernetes cluster and Helm and no other tool.",
-              "detail": "Partly there: the chart is published with each release and the guidance needs no other tool. The single offline bundle is not built yet, and the object store the installation needs is not yet part of the chart.",
+              "detail": "Partly there: the chart is published with each release and the guidance needs no other tool. The single offline bundle is not built yet, and the object store the installation needs is not yet part of the chart. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.",
               "area": "installing",
               "anchor": "nothing-else-to-install"
             },
@@ -1578,7 +1578,7 @@
               "status": "planned",
               "title": "Help for a server with no cluster",
               "value": "On a machine with no cluster, Launchway points at a supported small Kubernetes and checks that it is ready. It has no cluster installer of its own.",
-              "detail": "A cluster installer of its own is not offered, so there is nothing of ours to keep stable. Where we can help without adding something hard to maintain, we do, and a single machine can run a small cluster.",
+              "detail": "There is nothing of ours to keep stable here. Where we can help without adding something hard to maintain, we do, and a single machine can run a small cluster.",
               "area": "installing",
               "anchor": "a-small-kubernetes-on-a-server-with-none"
             },
@@ -3328,7 +3328,7 @@
               "title": "A Launch waits out a restart of the Git host",
               "value": "When the Git host a Launch needs is briefly unreachable, a restart for example, the step waits and retries with back-off instead of failing.",
               "detail": "Failures that show a transport fault, such as a refused or reset connection, an unresolved host or a timeout, are retried; a real refusal still fails at once.",
-              "link": "guide/gitops-write-back",
+              "link": "reference/runner-config",
               "area": "delivery",
               "anchor": "a-deploy-waits-out-a-restart-of-the-git-host"
             },
@@ -3337,7 +3337,7 @@
               "title": "Launch rules held to an Environment",
               "value": "A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused.",
               "detail": "Rules without the setting behave as before.",
-              "link": "guide/deployments",
+              "link": "reference/runner-config",
               "area": "delivery",
               "anchor": "deploy-rules-bound-to-an-environment"
             }
@@ -3900,7 +3900,7 @@
               "status": "available",
               "title": "Delivery metrics",
               "value": "Deployment frequency, lead time, change failure rate and time to restore, each with a rating, a trend and the Flights behind the number.",
-              "detail": "Shown per Repository, Project, Group and Organization, and per Environment, on Insights and as a widget on Home and on a Project, with where lead time goes; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: executive dashboards for people who do not use Launchway daily, and the Group and Organization levels.",
+              "detail": "Shown per Repository, Project and Environment, on Insights and as a widget on Home and on a Project; never a ranking of people. Some measures are known to be wrong today (lead time can show zero) and are being rebuilt on written definitions (see Insights with written definitions). Not built: where lead time goes, executive dashboards for people who do not use Launchway daily, and the Group and Organization levels.",
               "area": "delivery",
               "link": "guide/measuring-delivery",
               "anchor": "delivery-metrics-and-executive-dashboards"
@@ -4108,7 +4108,7 @@
               "status": "in-progress",
               "title": "Toggles keep working when Launchway is down",
               "value": "Providers keep the last known values and verify signed rules, so an outage never flips a feature.",
-              "detail": "Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Not built: signed rules and last-known values kept by every provider. Planned: counts of evaluations, kept for hygiene.",
+              "detail": "Built: the Go and JavaScript libraries evaluate toggles in the application, so a toggle costs no call and keeps working when Launchway cannot be reached. Evaluation counts are kept for hygiene and shown (see the feature toggles guide). Not built: signed rules and last-known values kept by every provider.",
               "area": "platform-services",
               "link": "guide/toggles-sdks"
             },
@@ -5246,7 +5246,7 @@
       "short": "Hosted service",
       "promise": "Sign up and go, or keep your files on your own machines; Shared hosted, Dedicated hosted, Hybrid, Self-hosted or Everything in one public cloud, with easy moves between them, and a wall around every customer’s Organization.",
       "audience": "Start-ups, freelancers and small teams first, then enterprises and regulated teams that must keep everything on their side.",
-      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product (the first hosted version is for people who bring their own Runners, and some areas arrive after it): Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
+      "what": "Milestone 7 lets you use Launchway without running it, and shows people the way to run it themselves when that suits them better. The first customers are small teams, so sign-up is short: an email or an existing account, a strong second factor, and a guided first Repository. Five ways to run it share one product (the first hosted version is for people who bring their own Runners, and work tracking, feature toggles, the software graph and the built-in registry arrive after it): Shared hosted, Dedicated hosted (one installation per customer), Hybrid (a hosted or self-hosted control plane with your Runners in your own datacenters and clouds), Self-hosted (including air-gapped) and Everything in one public cloud, and a team can move between them one Repository or one Organization at a time. The hosted service is protected from its customers and its customers from it and from each other, and it is never a place to park files. It opens to outsiders in stages, each only after its checks pass. Plans have every feature on; what changes is a limit, and the spend limit starts at zero. The same milestone adds the identity, audit and retention controls enterprises ask for.",
       "scenarios": [
         "Two friends at two houses sign up, protect their accounts with a passkey, and have a first green build in minutes, with no network set-up on either side.",
         "A team that does not want its files on anyone else’s server chooses to keep them on its own machines, and both people reach them through Launchway over an encrypted relay that cannot read them.",
@@ -5290,7 +5290,7 @@
               "status": "planned",
               "title": "Hosted service",
               "value": "Launchway as a service: sign-up, quotas, usage metering, a free plan, pay for use, and data residency.",
-              "detail": "Price follows your choices, such as availability and users, and a plan changes limits, never features. The first hosted version is for people who bring their own Runners; shared Runners and some areas arrive after it.",
+              "detail": "Price follows your choices, such as availability and users, and a plan changes limits, never features. The first hosted version is for people who bring their own Runners; shared Runners and four areas arrive after it: work tracking, feature toggles, the software graph and the built-in registry.",
               "needs": "Every customer has its own Organization.",
               "area": "hosted-service"
             },
@@ -5355,7 +5355,7 @@
               "status": "planned",
               "title": "Roles you can scale apart",
               "value": "Each part of Launchway, the web interface and API, the engine, the Git host, the artifacts and the schedulers, runs as its own image and grows on its own signal.",
-              "detail": "Today every server runs every role from one program, and a setting chooses which. Separate images for each role replace that; they share one PostgreSQL database and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.",
+              "detail": "Today every server runs every role. Separate images for each role replace that; they share one PostgreSQL database and answer their readiness check for the roles they run. A role is split out only when measured load, the blast radius of a fault or a different network reach justify it; a different release rhythm never does.",
               "needs": "Launchway's own footprint, measured.",
               "area": "installing",
               "anchor": "roles-you-can-scale-apart-in-one-program"
@@ -5489,7 +5489,7 @@
               "status": "in-progress",
               "title": "Self-hosted",
               "value": "Everything on your own machines, installed with the Helm chart on a Kubernetes cluster, with the same features and the same export format, including on networks with no outside access.",
-              "detail": "Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks. Built in part. Not built: the offline bundle and the relay for networks with no outside access.",
+              "detail": "Everything on your own machines, including networks with no outside access. Nothing about the hosted service is needed to run it. The offline pieces are described under Air-gapped and restricted networks. Built in part. Not built: the offline bundle and the relay for networks with no outside access. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.",
               "needs": "The chart is the install.",
               "area": "installing",
               "anchor": "self-hosted-the-same-product",
@@ -5629,12 +5629,12 @@
         },
         {
           "name": "Plans that follow your choices",
-          "blurb": "A free plan with every feature, and no surprises on the bill.",
+          "blurb": "A free plan, a plan that changes limits and never features, and no surprises on the bill.",
           "items": [
             {
               "status": "planned",
               "title": "A plan changes limits, never features, and spending starts at zero",
-              "value": "A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; some areas arrive after the first hosted version.",
+              "value": "A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; work tracking, feature toggles, the software graph and the built-in registry arrive after the first hosted version.",
               "detail": "Prices and numeric limits are not decided and are not published here. The limits a plan may set are the people in an Organization, private repositories and their size, other storage, hosted runner minutes, the Organization's size ceiling, and how the hosted side runs (shared or dedicated, one site or two). Every Organization is walled off on every plan; verified domains and the dedicated shape change no feature.",
               "needs": "Hosted service.",
               "area": "hosted-service",
@@ -5925,7 +5925,7 @@
               "status": "in-progress",
               "title": "The operator’s own Organization is walled off",
               "value": "The service operator’s own Organization is a separate Organization that no customer or demonstration visitor can see, list, search or guess.",
-              "detail": "Nothing flows down from it: shared starters and libraries are published by the product, public by nature. Built in part. Not built: a separate, hidden Organization for the operator; the wall between Organizations is built.",
+              "detail": "Nothing flows down from it: shared starters and libraries are published by the product, public by nature. Built in part. Not built: a separate, hidden Organization for the operator; the wall between Organizations is being built.",
               "area": "hosted-service",
               "link": "development/the-wall"
             },
@@ -7127,11 +7127,11 @@
             {
               "status": "in-progress",
               "title": "A built-in database change step",
-              "value": "A step applies the pending migrations of one database through its own migration engine, with dry run, apply and status, and leaves a result file saying what it did.",
-              "detail": "Built: the `launchway-db` step for PostgreSQL with Alembic migrations, a least-privilege role, timeouts, a lock so two changes cannot run at once, no secret in any output, and secret stores limited to the branches and kinds of Flight that may read them. It is tested against real Alembic and PostgreSQL. Not built, and following in order: a check of whether a change is safe on a busy table, a fingerprint of the schema, a database as a kind of connection, release phases, a rehearsal on a copy, a rollback that knows the floor, and a section in the change record. Other engines sit behind the same result format.",
+              "value": "A step applies the pending migrations of one database through its own migration engine, with dry run, apply and status, and leaves a result file saying what it did. One engine is supported today.",
+              "detail": "Built: the `launchway-db` step for PostgreSQL with Alembic migrations, a least-privilege role, timeouts, a lock so two changes cannot run at once, no secret in any output, and secret stores limited to the branches and kinds of Flight that may read them. It is tested against real Alembic and PostgreSQL. Not built, and following in order: a check of whether a change is safe on a busy table, a fingerprint of the schema, a database as a kind of connection, release phases, a rehearsal on a copy, a rollback that knows the floor, and a section in the change record. ",
               "needs": "Databases in environments.",
               "area": "databases",
-              "anchor": "a-database-change-step-with-liquibase",
+              "anchor": "a-built-in-database-change-step",
               "link": "howto/database-changes-from-a-step"
             },
             {
@@ -7221,6 +7221,15 @@
               "detail": "It starts with PostgreSQL and widens.",
               "needs": "Backup before change.",
               "area": "databases"
+            },
+            {
+              "status": "planned",
+              "title": "A database change step with Liquibase",
+              "value": "Apply a change set from your repository with Liquibase, with dry run, apply and status, behind the same result format as the built-in step.",
+              "detail": "Liquibase comes next. Other standard tools sit behind the same interface.",
+              "needs": "A built-in database change step.",
+              "area": "databases",
+              "anchor": "a-database-change-step-with-liquibase"
             }
           ]
         }
@@ -8345,7 +8354,7 @@
             {
               "status": "planned",
               "title": "Safer re-runs",
-              "value": "A re-run says plainly that it is a re-run, cannot borrow a protection from the Flight it repeats, and cannot reach what a normal Flight on that branch could not.",
+              "value": "A re-run is marked as one and judged by the same rules as a new Flight on that branch.",
               "detail": "Part of the planned order; its details are written when it is next in line.",
               "area": "pipelines"
             }
@@ -8365,7 +8374,7 @@
             {
               "status": "planned",
               "title": "An audit log for each Organization that cannot be quietly altered",
-              "value": "Every Organization has its own audit log, written in the same step as the action it records, sealed into blocks, and checked against copies kept outside the installation.",
+              "value": "Every Organization has its own audit log, sealed into blocks and checked against copies kept outside the installation.",
               "detail": "Today one chain covers the installation and shows any edit.",
               "area": "security-trust",
               "anchor": "an-audit-trail-for-each-organization-that-cannot-be-quietly-altered"
@@ -8479,7 +8488,7 @@
       "when": "later",
       "name": "Designed for, later",
       "short": "Designed for",
-      "promise": "The wider direction of Launchway, listed so the foundation leaves room for it. Nothing here is started.",
+      "promise": "The wider direction of Launchway, listed so the foundation leaves room for it. None of these wider forms is started.",
       "audience": "Everyone who wants Launchway to reach further than delivery.",
       "what": "Milestone 17 lists what the foundation is built to allow. Each item is one line, planned, and says nothing about its shape that has not been decided.",
       "scenarios": [
@@ -8696,7 +8705,7 @@
     },
     {
       "title": "Only what it must have",
-      "value": "Launchway runs on Kubernetes and needs PostgreSQL, an S3-compatible object store and Git. Everything else is built in; outside integrations stay optional. A small installation can use a bundled object store."
+      "value": "Launchway runs on Kubernetes and needs PostgreSQL, an S3-compatible object store and Git. Everything else is built in; outside integrations stay optional. A small installation can use a bundled object store. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server."
     },
     {
       "title": "Boring upgrades",
@@ -8740,7 +8749,7 @@
     },
     {
       "title": "Simple to install, nothing assumed",
-      "value": "A Helm chart on a Kubernetes cluster, with plain questions, pre-flight checks and sensible defaults for a small cluster and for a highly available one. No secrets manager or identity provider is required, and the first sign-in is guided and the same for everyone."
+      "value": "A Helm chart on a Kubernetes cluster, with plain questions, pre-flight checks and sensible defaults for a small cluster and for a highly available one. No secrets manager or identity provider is required, and the first sign-in is guided and the same for everyone. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server."
     },
     {
       "title": "Every customer’s Organization is walled off, and proven",
@@ -8784,8 +8793,8 @@
     "items": [
       "Added: milestones for the foundation (Organizations kept apart and proven by generated tests, stable ids, a fair queue, history that stays fast, object storage encrypted per Organization, an audit log and delivery totals per Organization, short-lived identity for steps, a choice of where keys are kept), for the hosted service made of cells, and for what is designed for later. Each item says what you get.",
       "Moved forward: eight items are now listed as available and many more as in progress, each with what is built and what is not, after being checked against the code. A built-in database change step, limited secret stores, a Launch that waits out a restart of the Git host and rules held to an Environment are now listed.",
-      "Changed direction, said plainly in its own section: the single-server mode on an embedded database, installing as one self-contained program, the guided move from one server to several, a small Kubernetes bundled by Launchway, and artifacts and reports kept in the database by default. PostgreSQL, a Helm chart on Kubernetes and an object store replace them. Where the product still contains the old code, the documentation says so.",
-      "Accepted limits are now stated: finished Flights are kept for 90 days by default, which is a default; detailed test results and Launch records are kept for stated periods and then archived; a return is offered to the last 50 versions; moving an Organization is an export and an import with a pause; a deleted Organization is unavailable at once and recoverable during a visible countdown; everything sensitive is encrypted at rest for as long as it exists; a schedule creates its Flight on time, says why it started late and is never dropped; the first hosted version has your own Runners only.",
+      "Changed direction, said plainly in its own section: the single-server mode on an embedded database, installing as one self-contained program, the guided move from one server to several, a small Kubernetes bundled by Launchway, and artifacts and reports kept in the database by default. PostgreSQL, a Helm chart on Kubernetes and an object store replace them. Where the product still contains the old code, the documentation says so. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.",
+      "Accepted limits are now stated: finished Flights are kept for 90 days by default, which is a default; detailed test results and Launch records are kept for stated periods and then archived; a return is offered to the last 50 versions; moving an Organization is an export and an import with a pause; a deleted Organization is unavailable at once and recoverable during a visible countdown; everything sensitive is encrypted at rest for as long as it exists; a schedule creates its Flight on time, says why it started late and is never dropped; the first hosted version has your own Runners only, and work tracking, feature toggles, the software graph and the built-in registry arrive after it.",
       "Wording restored where the renaming had made it weaker: a Runner that is running a step is never removed, backups and restores keep working across rotations, images are warmed by digest, the details of preview environments, delivery metrics by level, and secrets that are never in the clear while they move.",
       "The counts and percentages are now computed from the items, per milestone and in all, and the data cannot type them. Nothing was dropped silently."
     ]
@@ -8820,7 +8829,7 @@
     },
     {
       "title": "The first hosted version",
-      "value": "Hosting made of cells, managed by API and infrastructure as code, with sign-up, for people who bring their own Runners. Some areas arrive after it.",
+      "value": "Hosting made of cells, managed by API and infrastructure as code, with sign-up, for people who bring their own Runners. Work tracking, feature toggles, the software graph and the built-in registry arrive after it.",
       "area": "hosted-service"
     },
     {
@@ -8875,13 +8884,13 @@
       "link": "reference/database-engines"
     },
     {
-      "title": "Installing as a single self-contained program",
+      "title": "Installing as a single self-contained program (“One command, three targets”)",
       "was": "One command could install Launchway as one program on a laptop or a single server, with no cluster.",
-      "now": "Installation is a Helm chart on a Kubernetes cluster, which can be a small cluster on one machine, with plain questions, pre-flight checks and sensible defaults on top. Launchway has no cluster installer of its own, and once it is running it can install the products it needs itself. Today the single-program install still works; it is being removed.",
+      "now": "Installation is a Helm chart on a Kubernetes cluster, which can be a small cluster on one machine, with plain questions, pre-flight checks and sensible defaults on top. Launchway has no cluster installer of its own, and once it is running it can install the products it needs itself. Today the single-program install still works; it is being removed. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.",
       "link": "howto/install-kubernetes"
     },
     {
-      "title": "Moving from one server to several, guided",
+      "title": "Moving from one server to several (“From one server to several, guided”)",
       "was": "A wizard moved a single server from its built-in database to PostgreSQL.",
       "now": "There is nothing to move from, because PostgreSQL is the only database."
     },

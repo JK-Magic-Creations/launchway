@@ -49,7 +49,7 @@ These four come first. After them the aim is a product that larger companies wou
 In this order. Work parked for later is marked Later.
 
 1. **The foundation.** Every Organization kept apart and proven by generated tests, stable ids, a fair queue, history that stays fast, object storage encrypted per Organization, an audit log and delivery totals per Organization. New features wait until it is done. ([area page](roadmap/hosted-service.md))
-2. **The first hosted version.** Hosting made of cells, managed by API and infrastructure as code, with sign-up, for people who bring their own Runners. Some areas arrive after it. ([area page](roadmap/hosted-service.md))
+2. **The first hosted version.** Hosting made of cells, managed by API and infrastructure as code, with sign-up, for people who bring their own Runners. Work tracking, feature toggles, the software graph and the built-in registry arrive after it. ([area page](roadmap/hosted-service.md))
 3. **Installing by chart.** The chart as the install, with plain questions, checks and sensible defaults, PostgreSQL only and an object store. ([area page](roadmap/installing.md))
 4. **After the foundation, in this order of value.** One expression language and the rest of the cleaner pipeline syntax, database changes delivered like code, walking every page of the interface, Windows and macOS Runners, editor plug-ins, the model gateway and a sandboxed agent machine, preview environments, and working alongside a hosted code host. ([area page](roadmap/build-order.md))
 5. **Designed for, later.** Device management, an identity provider role, network monitoring and the wider direction. Each is listed, none is started. ([area page](roadmap/build-order.md))
@@ -59,8 +59,8 @@ In this order. Work parked for later is marked Later.
 
 - Added: milestones for the foundation (Organizations kept apart and proven by generated tests, stable ids, a fair queue, history that stays fast, object storage encrypted per Organization, an audit log and delivery totals per Organization, short-lived identity for steps, a choice of where keys are kept), for the hosted service made of cells, and for what is designed for later. Each item says what you get.
 - Moved forward: eight items are now listed as available and many more as in progress, each with what is built and what is not, after being checked against the code. A built-in database change step, limited secret stores, a Launch that waits out a restart of the Git host and rules held to an Environment are now listed.
-- Changed direction, said plainly in its own section: the single-server mode on an embedded database, installing as one self-contained program, the guided move from one server to several, a small Kubernetes bundled by Launchway, and artifacts and reports kept in the database by default. PostgreSQL, a Helm chart on Kubernetes and an object store replace them. Where the product still contains the old code, the documentation says so.
-- Accepted limits are now stated: finished Flights are kept for 90 days by default, which is a default; detailed test results and Launch records are kept for stated periods and then archived; a return is offered to the last 50 versions; moving an Organization is an export and an import with a pause; a deleted Organization is unavailable at once and recoverable during a visible countdown; everything sensitive is encrypted at rest for as long as it exists; a schedule creates its Flight on time, says why it started late and is never dropped; the first hosted version has your own Runners only.
+- Changed direction, said plainly in its own section: the single-server mode on an embedded database, installing as one self-contained program, the guided move from one server to several, a small Kubernetes bundled by Launchway, and artifacts and reports kept in the database by default. PostgreSQL, a Helm chart on Kubernetes and an object store replace them. Where the product still contains the old code, the documentation says so. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.
+- Accepted limits are now stated: finished Flights are kept for 90 days by default, which is a default; detailed test results and Launch records are kept for stated periods and then archived; a return is offered to the last 50 versions; moving an Organization is an export and an import with a pause; a deleted Organization is unavailable at once and recoverable during a visible countdown; everything sensitive is encrypted at rest for as long as it exists; a schedule creates its Flight on time, says why it started late and is never dropped; the first hosted version has your own Runners only, and work tracking, feature toggles, the software graph and the built-in registry arrive after it.
 - Wording restored where the renaming had made it weaker: a Runner that is running a step is never removed, backups and restores keep working across rotations, images are warmed by digest, the details of preview environments, delivery metrics by level, and secrets that are never in the clear while they move.
 - The counts and percentages are now computed from the items, per milestone and in all, and the data cannot type them. Nothing was dropped silently.
 
@@ -70,8 +70,8 @@ In this order. Work parked for later is marked Later.
 These were promised, and are not offered any more. Each says what replaces it. They are not counted below.
 
 - **A single-server mode on an embedded database.** Was: Launchway could run on a single server with an embedded database (SQLite). Now: PostgreSQL is the supported database; a small installation runs PostgreSQL too. Nothing is offered to move from the old mode. Today the product still contains that code, and it is being removed. ([docs](reference/database-engines.md))
-- **Installing as a single self-contained program.** Was: One command could install Launchway as one program on a laptop or a single server, with no cluster. Now: Installation is a Helm chart on a Kubernetes cluster, which can be a small cluster on one machine, with plain questions, pre-flight checks and sensible defaults on top. Launchway has no cluster installer of its own, and once it is running it can install the products it needs itself. Today the single-program install still works; it is being removed. ([docs](howto/install-kubernetes.md))
-- **Moving from one server to several, guided.** Was: A wizard moved a single server from its built-in database to PostgreSQL. Now: There is nothing to move from, because PostgreSQL is the only database.
+- **Installing as a single self-contained program (“One command, three targets”).** Was: One command could install Launchway as one program on a laptop or a single server, with no cluster. Now: Installation is a Helm chart on a Kubernetes cluster, which can be a small cluster on one machine, with plain questions, pre-flight checks and sensible defaults on top. Launchway has no cluster installer of its own, and once it is running it can install the products it needs itself. Today the single-program install still works; it is being removed. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server. ([docs](howto/install-kubernetes.md))
+- **Moving from one server to several (“From one server to several, guided”).** Was: A wizard moved a single server from its built-in database to PostgreSQL. Now: There is nothing to move from, because PostgreSQL is the only database.
 - **A small Kubernetes bundled by Launchway.** Was: On a server with no cluster the installer offered to set up a small bundled Kubernetes. Now: Launchway points at a supported small Kubernetes and checks that it is ready, and does not ship a cluster installer of its own.
 - **Artifacts and reports in the database by default.** Was: Artifacts, hosted reports and caches lived in the database by default, so several servers needed nothing else. Now: An installation uses an S3-compatible object store for artifacts, caches, logs and reports, encrypted per Organization; a small installation can use a bundled one. Today the database default still exists, and it is being replaced. ([docs](guide/artifacts.md))
 
@@ -91,7 +91,7 @@ Computed from the items below by the script that writes this page.
 | Milestone 7: Hosted service | 2 (2%) | 8 (10%) | 75 (88%) | 85 |
 | Milestone 8: Zero downtime | 2 (3%) | 10 (14%) | 58 (83%) | 70 |
 | Milestone 9: Network and traffic | 0 (0%) | 0 (0%) | 32 (100%) | 32 |
-| Milestone 10: Databases | 0 (0%) | 2 (9%) | 20 (91%) | 22 |
+| Milestone 10: Databases | 0 (0%) | 2 (9%) | 21 (91%) | 23 |
 | Milestone 11: Kubernetes and VMs | 0 (0%) | 0 (0%) | 18 (100%) | 18 |
 | Milestone 12: Security and trust | 12 (25%) | 11 (22%) | 26 (53%) | 49 |
 | Milestone 13: Work, releases and health | 4 (17%) | 3 (12%) | 17 (71%) | 24 |
@@ -100,7 +100,7 @@ Computed from the items below by the script that writes this page.
 | Milestone 16: Cells | 0 (0%) | 0 (0%) | 3 (100%) | 3 |
 | Milestone 17: Designed for | 0 (0%) | 0 (0%) | 13 (100%) | 13 |
 | Beyond: Beyond | 0 (0%) | 0 (0%) | 9 (100%) | 9 |
-| **All** | **228 (23%)** | **132 (14%)** | **605 (63%)** | **965** |
+| **All** | **228 (23%)** | **132 (14%)** | **606 (63%)** | **966** |
 
 Order is by value, not a schedule, and plans change. An item is **available** only when it is on the
 main branch, tested and documented. Launchway is not certified against any compliance standard;
@@ -212,7 +212,7 @@ A team can keep its repositories in Launchway, review and merge there, and run e
 | [Mirrors in and out](roadmap/milestone-1.md#mirrors-in-and-out) | Available | Pull a repository from another host on a schedule, or push every change to another host as a safety copy. |
 | [Mirroring one release branch behind required checks](roadmap/milestone-1.md#mirroring-one-release-branch-behind-required-checks) | Planned | Publish a single release branch to a public mirror, and update the mirror only after the required checks have passed. |
 | [Repository settings screens](roadmap/milestone-1.md#repository-settings-screens) | Available | Collaborators, access, tokens, webhooks, merge options and feature switches, each as a plain screen. |
-| [Branch and tag manager](roadmap/milestone-1.md#branch-and-tag-manager) | Available | List, rename, delete and restore branches, set the default, and delete merged branches automatically. ([docs](guide/browsing-code.md)) |
+| [Branch and tag manager](roadmap/milestone-1.md#branch-and-tag-manager) | Available | List, rename, delete and restore branches, set the default, and delete merged branches automatically. ([docs](reference/http-api.md)) |
 | [Large files](roadmap/milestone-1.md#large-files) | Planned | Store large binary files outside the normal history, with locks and quotas. |
 | [Forks and templates](roadmap/milestone-1.md#forks-and-templates) | In progress | Fork a repository to propose changes from your own copy, and start new repositories from templates. ([docs](guide/forks.md)) |
 | [Repository quotas and size limits](roadmap/milestone-1.md#repository-quotas-and-size-limits) | Planned | Limits on repository size, large-file storage and per-organization usage, shared with artifacts and log quotas. |
@@ -234,7 +234,7 @@ A team can keep its repositories in Launchway, review and merge there, and run e
 | [Resolve conflicts in the browser](roadmap/milestone-1.md#resolve-conflicts-in-the-browser) | In progress | See the conflict, choose a side or edit, and finish the merge on the page. ([docs](guide/resolving-conflicts.md)) |
 | [Findings and failures on the diff](roadmap/milestone-1.md#findings-and-failures-on-the-diff) | Planned | Security findings and test failures appear as notes on the lines they concern. |
 | [Templates for changes and work](roadmap/milestone-1.md#templates-for-changes-and-work) | In progress | Templates that pre-fill the description of a pull request or work item, and issue forms. ([docs](guide/pull-requests.md)) |
-| [Pull-request status everywhere](roadmap/milestone-1.md#pull-request-status-everywhere) | Available | Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected one. ([docs](guide/outside-host.md)) |
+| [Pull-request status everywhere](roadmap/milestone-1.md#pull-request-status-everywhere) | Available | Report each Flight back to the pull request as a status and block a merge that does not pass, on the built-in host and on every connected host that accepts statuses; mark the check required in the host’s own rules to block a merge there. ([docs](guide/outside-host.md)) |
 | [Required results from outside tools](roadmap/milestone-1.md#required-results-from-outside-tools) | Planned | A branch rule can require a result that an outside system reports on the pull request, beside the results of Flights. |
 
 ### Work items and decisions
@@ -668,8 +668,8 @@ See and control everything you run, whether it is an application in a cluster, a
 | [Look into everything a delivery created](roadmap/milestone-3.md#look-into-everything-a-delivery-created) | Available | From a pipeline's deploy step, see the live object tree: workloads, replica sets with their role, pods, services, routes with weights, configuration and test pods; open any object for status, events, manifest and logs; watch each proof and what test traffic sent and got back. |
 | [One build published to many places](roadmap/milestone-3.md#one-build-published-to-many-places) | Planned | A single build is published to several Environments, registries and clouds without being rebuilt, and each place records the digest it received. |
 | [Approver and merge rules by Environment, branch and path](roadmap/milestone-3.md#approver-and-merge-rules-by-environment-branch-and-path) | In progress | For a protected Environment, who must approve and how a change may merge are set by Environment, by branch and by path, so the rule that guards production is written once and shown on the pull request. ([docs](guide/pull-requests.md#checks-and-rules)) |
-| [A Launch waits out a restart of the Git host](roadmap/milestone-3.md#a-deploy-waits-out-a-restart-of-the-git-host) | Available | When the Git host a Launch needs is briefly unreachable, a restart for example, the step waits and retries with back-off instead of failing. ([docs](guide/gitops-write-back.md)) |
-| [Launch rules held to an Environment](roadmap/milestone-3.md#deploy-rules-bound-to-an-environment) | Available | A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused. ([docs](guide/deployments.md)) |
+| [A Launch waits out a restart of the Git host](roadmap/milestone-3.md#a-deploy-waits-out-a-restart-of-the-git-host) | Available | When the Git host a Launch needs is briefly unreachable, a restart for example, the step waits and retries with back-off instead of failing. ([docs](reference/runner-config.md)) |
+| [Launch rules held to an Environment](roadmap/milestone-3.md#deploy-rules-bound-to-an-environment) | Available | A rule for a path or an application can be held to the Environments it is for, so a step for another Environment is refused. ([docs](reference/runner-config.md)) |
 
 ### Debug a deployment, then see everything
 
@@ -1073,7 +1073,7 @@ Sign up and go, or keep your files on your own machines; Shared hosted, Dedicate
 
 | Item | Status | What it gives you |
 |---|---|---|
-| [A plan changes limits, never features, and spending starts at zero](roadmap/milestone-7.md#every-feature-on-the-spend-limit-at-zero) | Planned | A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; some areas arrive after the first hosted version. |
+| [A plan changes limits, never features, and spending starts at zero](roadmap/milestone-7.md#every-feature-on-the-spend-limit-at-zero) | Planned | A plan changes limits, never features, and a new account’s spend limit starts at zero, so nothing can be charged until its owner raises it. Every area that exists on the hosted service is on in every plan; work tracking, feature toggles, the software graph and the built-in registry arrive after the first hosted version. |
 
 ### Keeping your network and secrets on your side
 
@@ -1337,7 +1337,7 @@ Launchway keeps working when a database machine fails, loses no work it has ackn
 | Item | Status | What it gives you |
 |---|---|---|
 | [Databases in environments](roadmap/milestone-10.md#databases-in-environments) | Planned | A database is a known connection in an environment, with its engine, version and state. |
-| [A built-in database change step](roadmap/milestone-10.md#a-database-change-step-with-liquibase) | In progress | A step applies the pending migrations of one database through its own migration engine, with dry run, apply and status, and leaves a result file saying what it did. ([docs](howto/database-changes-from-a-step.md)) |
+| [A built-in database change step](roadmap/milestone-10.md#a-built-in-database-change-step) | In progress | A step applies the pending migrations of one database through its own migration engine, with dry run, apply and status, and leaves a result file saying what it did. One engine is supported today. ([docs](howto/database-changes-from-a-step.md)) |
 | [Checks and Clearance](roadmap/milestone-10.md#checks-and-clearance) | Planned | See what the change will run and lock, and clear it; the clearance is void if the file changes afterward. |
 | [Promotion through environments](roadmap/milestone-10.md#promotion-through-environments) | Planned | Move a change set from test to production only when it passed, unchanged. |
 | [A Databases list and review page](roadmap/milestone-10.md#a-databases-list-and-review-page) | Planned | One list of every database and change, with a review page for each. |
@@ -1349,6 +1349,7 @@ Launchway keeps working when a database machine fails, loses no work it has ackn
 | [More change tools and online changes](roadmap/milestone-10.md#more-change-tools-and-online-changes) | Planned | Other standard change tools and online-change methods for large tables, behind the same interface. |
 | [Masked and preview databases](roadmap/milestone-10.md#masked-and-preview-databases) | Planned | Short-lived databases for preview environments, with masking guidance for production-like data. |
 | [Database maintenance plans](roadmap/milestone-10.md#database-maintenance-plans) | Planned | Upgrades, vacuuming and restore drills as plans, with the engine’s estimators. |
+| [A database change step with Liquibase](roadmap/milestone-10.md#a-database-change-step-with-liquibase) | Planned | Apply a change set from your repository with Liquibase, with dry run, apply and status, behind the same result format as the built-in step. |
 
 ## Milestone 11: Kubernetes, autoscaling, serverless and virtual machines, seen as one (Next)
 
@@ -1567,14 +1568,14 @@ Every Organization is kept apart from every other, work waits in a fair queue, l
 |---|---|---|
 | [A real queue, with fair sharing between Organizations](roadmap/milestone-15.md#a-real-queue-with-fair-sharing-between-organizations) | Planned | Steps wait in one queue that shares capacity fairly between Organizations, then Projects, then pipelines, so a busy one never starves the others. |
 | [Flights and their history that stay fast at very large scale](roadmap/milestone-15.md#flights-and-their-history-that-stay-fast-at-very-large-scale) | Planned | Flights, their steps and their events are stored so that reading and cleaning up stay fast with a very large number of Flights. |
-| [Safer re-runs](roadmap/milestone-15.md#safer-re-runs) | Planned | A re-run says plainly that it is a re-run, cannot borrow a protection from the Flight it repeats, and cannot reach what a normal Flight on that branch could not. |
+| [Safer re-runs](roadmap/milestone-15.md#safer-re-runs) | Planned | A re-run is marked as one and judged by the same rules as a new Flight on that branch. |
 
 ### Stored files, records and measures
 
 | Item | Status | What it gives you |
 |---|---|---|
 | [Logs, artifacts and registry content in object storage, encrypted per Organization](roadmap/milestone-15.md#logs-artifacts-and-registry-content-in-object-storage-encrypted-per-organization) | Planned | Logs, Artifacts, caches, reports and registry content are kept in an S3-compatible object store, each Organization’s under its own key; nothing large is kept in the database. |
-| [An audit log for each Organization that cannot be quietly altered](roadmap/milestone-15.md#an-audit-trail-for-each-organization-that-cannot-be-quietly-altered) | Planned | Every Organization has its own audit log, written in the same step as the action it records, sealed into blocks, and checked against copies kept outside the installation. |
+| [An audit log for each Organization that cannot be quietly altered](roadmap/milestone-15.md#an-audit-trail-for-each-organization-that-cannot-be-quietly-altered) | Planned | Every Organization has its own audit log, sealed into blocks and checked against copies kept outside the installation. |
 | [Delivery metrics kept as running totals](roadmap/milestone-15.md#delivery-metrics-kept-as-running-totals) | Planned | Deployment frequency, lead time, change failure rate and time to restore are kept as running totals at Repository, Project, Group and Organization level, so reading them is instant. |
 | [Usage records](roadmap/milestone-15.md#usage-records) | Planned | Every Organization’s use of Flights, storage and Runner time is recorded exactly, for limits, plans and a clear bill. |
 
@@ -1600,7 +1601,7 @@ Launchway as a service is made of cells you can manage by automation; the first 
 
 ## Milestone 17: Designed for, later (Later)
 
-The wider direction of Launchway, listed so the foundation leaves room for it. Nothing here is started. [Detail page](roadmap/milestone-17.md).
+The wider direction of Launchway, listed so the foundation leaves room for it. None of these wider forms is started. [Detail page](roadmap/milestone-17.md).
 
 ### Designed for, later
 
@@ -1644,7 +1645,7 @@ Throughout, not a milestone: the standard every item is held to.
 
 - **Everything, without the mess.** Every feature uses the same objects, permissions, audit log and policy point, and nothing switched off appears in the menus.
 - **One way in, every way in.** A wizard for each task, with the same operation in the HTTP API, the agent endpoint, the command line and Terraform.
-- **Only what it must have.** Launchway runs on Kubernetes and needs PostgreSQL, an S3-compatible object store and Git. Everything else is built in; outside integrations stay optional. A small installation can use a bundled object store.
+- **Only what it must have.** Launchway runs on Kubernetes and needs PostgreSQL, an S3-compatible object store and Git. Everything else is built in; outside integrations stay optional. A small installation can use a bundled object store. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.
 - **Boring upgrades.** One chart, separate images for each role, additive migrations, an older version running on a newer schema, and roll back by image.
 - **High availability and security are part of done.** A feature says what happens when a server, the database or a runner dies, and who may do what, before it merges.
 - **Honest status.** An item is available only when it is merged, tested and documented. Order is by value and is not a schedule.
@@ -1655,7 +1656,7 @@ Throughout, not a milestone: the standard every item is held to.
 - **Everything optional, with built-in defaults.** Each capability has a built-in default and a popular backend you can use instead, so an installation needs the fewest tools.
 - **Secrets are encrypted, and held where you choose.** The aim in every setup is that everything sensitive is encrypted at rest for as long as it exists, and secrets until the moment of use. On the hosted service, shared or dedicated, secrets will be held on the platform, sealed with the Organization’s own key. With your own Runners you will be able to keep every secret in your own cloud or on your own premises, and the hosted service then never holds the values. Self-hosted keeps everything on your side. Today a secret read from a file or the environment on a Runner is as safe as that Runner.
 - **Accessible to everyone.** Automated checks hold every screen, and the API, agent endpoint and command line, to a top-tier standard for keyboard, screen reader and contrast.
-- **Simple to install, nothing assumed.** A Helm chart on a Kubernetes cluster, with plain questions, pre-flight checks and sensible defaults for a small cluster and for a highly available one. No secrets manager or identity provider is required, and the first sign-in is guided and the same for everyone.
+- **Simple to install, nothing assumed.** A Helm chart on a Kubernetes cluster, with plain questions, pre-flight checks and sensible defaults for a small cluster and for a highly available one. No secrets manager or identity provider is required, and the first sign-in is guided and the same for everyone. Kubernetes is where the server is installed; a Runner never needs it, and runs on a laptop or any machine and connects out to the server.
 - **Every customer’s Organization is walled off, and proven.** Isolation between customers is not a promise: tests try every route from one Organization into another and gate every release.
 - **A cache only makes a build faster.** It may never change a build’s result: what can change is looked up again, and a Flight says when it cannot be sure.
 - **The system works out the order; a person can always override.** Build order, release order and branching patterns are worked out from your code, shown with their reasons, and open to correction.

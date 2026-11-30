@@ -1,6 +1,6 @@
 # Install Launchway in ten minutes
 
-> **Changing.** Today this page describes the single-program install with an embedded database. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap.
+> **Changing.** Today this page covers the Helm chart on Kubernetes and also the single-program install on one machine with an embedded database; the single-program install is being replaced. PostgreSQL is becoming the only supported database, and installation by a Helm chart on a Kubernetes cluster is becoming the only install, so this mode is being replaced. See [Changed direction](../public/roadmap.html#h-direction) on the roadmap. Kubernetes is where the server is installed; a Runner never needs it, and still runs on a laptop or any machine and connects out to the server.
 
 You need nothing but a place to run it: no secrets manager, no operator, no identity provider, and no
 Helm or kubectl. One command asks a few plain questions, shows what it is about to do, does it, and ends
@@ -16,7 +16,7 @@ It asks first where Launchway should run:
 |---|---|---|
 | **On this machine, by itself** (a laptop trial or one server) | A trial starts a server for you only, on `127.0.0.1`, with its data in one folder under your home. A server writes a systemd service under its own account, keeps the root key, and asks how the database and TLS are done. | `launchway install` |
 | **On a Kubernetes cluster I already have** | It shows the cluster it found, asks you to type its name, checks what Launchway needs, writes a ten-line values file, installs the chart this program carries, waits, and opens a port-forward until you have made the first administrator. | `launchway install` |
-| **Set up a small Kubernetes on this machine for me** | Shown as coming and cannot be chosen yet; see [what is not built yet](#what-is-not-built-yet). | |
+| **Set up a small Kubernetes on this machine for me** | Withdrawn: Launchway has no cluster installer of its own; see [Changed direction](../public/roadmap.html#h-direction). | |
 
 Measured on 21 November 2026, from a development build against a fresh `kind` cluster: one command, three
 typed answers (the menu choice, the name of the cluster to confirm, and the image, which only a development
@@ -134,11 +134,7 @@ To keep Launchway running, run it as a service under its own unprivileged user; 
 
 ## What is not built yet
 
-- **A small Kubernetes on this machine** (`launchway install` offering to set up k3s). The design is in
-  [the installer's design notes](../development/guided-installer.md): k3s (Apache-2.0) brings a default
-  storage class, an Ingress class and a network plugin that enforces policies, which is exactly what the
-  installer otherwise has to ask about. It needs root and changes the machine, and it has not been tested in
-  a throwaway machine yet, so the menu shows it as coming and does not let you choose it.
+- **A small Kubernetes on this machine** (`launchway install` offering to set up k3s). Withdrawn: Launchway has no cluster installer of its own. Point it at a supported small Kubernetes instead, and see [Changed direction](../public/roadmap.html#h-direction).
 - **An offline bundle** (`launchway install bundle --output FILE`, then `launchway install --bundle FILE`):
   one file with the program, the chart and every image, for a network with no internet. Designed in the same
   notes; the command says it is not built yet. Until then, mirror the image into your own artifacts (registry) and set

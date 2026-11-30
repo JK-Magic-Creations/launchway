@@ -14,7 +14,7 @@ flowchart TD
   B --> W["Sign in with the one-time setup code,<br/>then the first-run wizard"]
 ```
 
-Launchway is installed by a Helm chart on a Kubernetes cluster, which can be a small cluster on one machine. The questions, the checks and the sensible defaults for a small cluster and for a highly available one sit on top of the chart; they never replace it. Launchway has no cluster installer of its own. Once it is running it can install the products it needs itself. **Today:** `launchway install` can still set up a single machine with no cluster and an embedded database; that mode is being removed, and the chart is becoming the only install.
+Launchway’s server is installed by a Helm chart on a Kubernetes cluster, which can be a small cluster on one machine. A Runner never needs Kubernetes: it runs on a laptop or any machine and connects out to the server, as today. The questions, the checks and the sensible defaults for a small cluster and for a highly available one sit on top of the chart; they never replace it. Launchway has no cluster installer of its own. Once it is running it can install the products it needs itself. **Today:** `launchway install` can still set up a single machine with no cluster and an embedded database; that mode is being removed, and the chart is becoming the only install.
 
 ## What the chart does for you
 
