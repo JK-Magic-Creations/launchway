@@ -202,19 +202,14 @@ func importedComments(q *Q, repoID string, number int) ([]ImportedCommentRow, er
 func (f *Forge) ImportedIssuesOf(sc Scope, repoID string) ([]ImportedIssueRow, error) {
 	var out []ImportedIssueRow
 	err := f.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+importedIssueCols+` FROM imported_issues WHERE base_id = ? AND repo_id = ? ORDER BY number`, q.Base(), repoID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			r, err := scanImportedIssue(rows)
+		return rowsScanPaged(q, importedIssueCols, `imported_issues WHERE base_id = ? AND repo_id = ?`, []any{q.Base(), repoID}, []string{"number"}, func(r Row) error {
+			x, err := scanImportedIssue(r)
 			if err != nil {
 				return err
 			}
-			out = append(out, r)
-		}
-		return rows.Err()
+			out = append(out, x)
+			return nil
+		})
 	})
 	return out, err
 }

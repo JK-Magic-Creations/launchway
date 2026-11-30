@@ -142,23 +142,18 @@ func (t *RosterTx) Revive(now, from int64) error {
 func (r *Roster) List(sc Scope, identity bool) ([]RosterRow, error) {
 	var out []RosterRow
 	err := r.env.Do(sc, false, func(q *Q) error {
-		stmt := `SELECT id, name, executor, version, last_seen, pool, targets, features, '', '', '', '', '', '' FROM runners WHERE base_id = ? ORDER BY last_seen DESC`
+		cols := `id, name, executor, version, last_seen, pool, targets, features, '', '', '', '', '', ''`
 		if identity {
-			stmt = `SELECT id, name, executor, version, last_seen, pool, targets, features, kind, auth, labels, accept, os, arch FROM runners WHERE base_id = ? ORDER BY last_seen DESC`
+			cols = `id, name, executor, version, last_seen, pool, targets, features, kind, auth, labels, accept, os, arch`
 		}
-		rows, err := q.Query(stmt, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
+		return rowsScanPaged(q, cols, `runners WHERE base_id = ?`, []any{q.Base()}, []string{"last_seen DESC", "id"}, func(r Row) error {
 			var x RosterRow
-			if err := rows.Scan(&x.ID, &x.Name, &x.Executor, &x.Version, &x.LastSeen, &x.Pool, &x.Targets, &x.Features, &x.Kind, &x.Auth, &x.Labels, &x.Accept, &x.OS, &x.Arch); err != nil {
+			if err := r.Scan(&x.ID, &x.Name, &x.Executor, &x.Version, &x.LastSeen, &x.Pool, &x.Targets, &x.Features, &x.Kind, &x.Auth, &x.Labels, &x.Accept, &x.OS, &x.Arch); err != nil {
 				return err
 			}
 			out = append(out, x)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }
@@ -167,19 +162,14 @@ func (r *Roster) List(sc Scope, identity bool) ([]RosterRow, error) {
 func (r *Roster) Live(sc Scope, since int64) ([]RosterRow, error) {
 	var out []RosterRow
 	err := r.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT id, name, pool, kind, auth, labels, accept FROM runners WHERE base_id = ? AND last_seen >= ?`, q.Base(), since)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
+		return rowsScanPaged(q, `id, name, pool, kind, auth, labels, accept`, `runners WHERE base_id = ? AND last_seen >= ?`, []any{q.Base(), since}, []string{"id"}, func(r Row) error {
 			var x RosterRow
-			if err := rows.Scan(&x.ID, &x.Name, &x.Pool, &x.Kind, &x.Auth, &x.Labels, &x.Accept); err != nil {
+			if err := r.Scan(&x.ID, &x.Name, &x.Pool, &x.Kind, &x.Auth, &x.Labels, &x.Accept); err != nil {
 				return err
 			}
 			out = append(out, x)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }
@@ -228,20 +218,15 @@ type TargetObserver struct {
 func (r *Roster) TargetObservers(sc Scope) ([]TargetObserver, error) {
 	var out []TargetObserver
 	err := r.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT o.target, COALESCE(r.name, o.runner), o.expires_at FROM target_observers o
-			LEFT JOIN runners r ON r.base_id = ? AND r.id = o.runner`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var t TargetObserver
-			if err := rows.Scan(&t.Target, &t.Who, &t.Until); err != nil {
-				return err
-			}
-			out = append(out, t)
-		}
-		return rows.Err()
+		return rowsScanPaged(q, `o.target, COALESCE(r.name, o.runner), o.expires_at`, `target_observers o LEFT JOIN runners r ON r.base_id = ? AND r.id = o.runner WHERE 1 = 1`,
+			[]any{q.Base()}, []string{"o.target", "o.runner"}, func(r Row) error {
+				var t TargetObserver
+				if err := r.Scan(&t.Target, &t.Who, &t.Until); err != nil {
+					return err
+				}
+				out = append(out, t)
+				return nil
+			})
 	})
 	return out, err
 }

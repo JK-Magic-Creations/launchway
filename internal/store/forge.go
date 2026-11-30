@@ -266,23 +266,18 @@ func (f *Forge) RepositoryOfProject(sc Scope, project string) (RepositoryRow, er
 func (f *Forge) Repositories(sc Scope, connection string) ([]RepositoryRow, error) {
 	var out []RepositoryRow
 	err := f.env.Do(sc, false, func(q *Q) error {
-		stmt, args := `SELECT `+repositoryCols+` FROM forge_repositories WHERE base_id = ?`, []any{q.Base()}
+		from, args := `forge_repositories WHERE base_id = ?`, []any{q.Base()}
 		if connection != "" {
-			stmt, args = stmt+` AND connection_id = ?`, append(args, connection)
+			from, args = from+` AND connection_id = ?`, append(args, connection)
 		}
-		rows, err := q.Query(stmt+` ORDER BY connection_id, path`, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			r, err := scanRepositoryRow(rows)
+		return rowsScanPaged(q, repositoryCols, from, args, []string{"connection_id", "path", "id"}, func(rw Row) error {
+			r, err := scanRepositoryRow(rw)
 			if err != nil {
 				return err
 			}
 			out = append(out, r)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }
@@ -727,19 +722,14 @@ func (f *Forge) RecordTrash(sc Scope, repoID string, at int64, by string) error 
 func (f *Forge) TrashRows(sc Scope) (map[string]TrashRow, error) {
 	out := map[string]TrashRow{}
 	err := f.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT repo_id, deleted_at, deleted_by, purge_started_at FROM repo_trash WHERE base_id = ?`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
+		return rowsScanPaged(q, `repo_id, deleted_at, deleted_by, purge_started_at`, `repo_trash WHERE base_id = ?`, []any{q.Base()}, []string{"repo_id"}, func(rw Row) error {
 			var r TrashRow
-			if err := rows.Scan(&r.RepoID, &r.DeletedAt, &r.DeletedBy, &r.PurgeStartedAt); err != nil {
+			if err := rw.Scan(&r.RepoID, &r.DeletedAt, &r.DeletedBy, &r.PurgeStartedAt); err != nil {
 				return err
 			}
 			out[r.RepoID] = r
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }
@@ -767,19 +757,14 @@ func (f *Forge) MarkPurgeStarted(sc Scope, repoID string, at int64) error {
 func (f *Forge) PurgingRepositories(sc Scope) ([]string, error) {
 	var out []string
 	err := f.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT repo_id FROM repo_trash WHERE base_id = ? AND purge_started_at > 0 ORDER BY purge_started_at`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
+		return rowsScanPaged(q, `repo_id`, `repo_trash WHERE base_id = ? AND purge_started_at > 0`, []any{q.Base()}, []string{"purge_started_at", "repo_id"}, func(r Row) error {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := r.Scan(&id); err != nil {
 				return err
 			}
 			out = append(out, id)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }

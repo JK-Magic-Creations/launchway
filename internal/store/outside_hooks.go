@@ -164,7 +164,18 @@ func (f *Forge) HooksOfConnection(sc Scope, connection string) ([]HookRow, error
 
 // AllHooks lists every hook of the Organization, by connection and repository.
 func (f *Forge) AllHooks(sc Scope) ([]HookRow, error) {
-	return f.hooks(sc, `ORDER BY connection_id, repo_path`)
+	var out []HookRow
+	err := f.env.Do(sc, false, func(q *Q) error {
+		return rowsScanPaged(q, hookCols, `outside_hooks WHERE base_id = ?`, []any{q.Base()}, []string{"connection_id", "repo_path", "id"}, func(r Row) error {
+			h, err := scanHook(r)
+			if err != nil {
+				return err
+			}
+			out = append(out, h)
+			return nil
+		})
+	})
+	return out, err
 }
 
 // HookSecretsOf opens the secrets of a hook.

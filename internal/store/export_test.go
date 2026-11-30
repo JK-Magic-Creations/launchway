@@ -132,3 +132,11 @@ func LowerLedgerReads(t *testing.T, page, maxRefs, maxPacks int) {
 	ledgerPageRows, ledgerMaxRefs, ledgerMaxPacks = page, maxRefs, maxPacks
 	t.Cleanup(func() { ledgerPageRows, ledgerMaxRefs, ledgerMaxPacks = p, r, k })
 }
+
+// LowerPagedReads lets a test of the paged reads reach the page size and the total without seeding thousands of rows.
+func LowerPagedReads(t *testing.T, page, max int) {
+	t.Helper()
+	p, m := readPageRows, readMaxRows
+	readPageRows, readMaxRows = page, max
+	t.Cleanup(func() { readPageRows, readMaxRows = p, m })
+}

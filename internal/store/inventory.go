@@ -75,19 +75,14 @@ func scanService(sc interface{ Scan(...any) error }) (Service, error) {
 func (i *Inventory) Services(sc Scope) ([]Service, error) {
 	out := []Service{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT `+serviceCols+` FROM project_services WHERE base_id = ? ORDER BY project`, q.Base())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			s, err := scanService(rows)
+		return rowsScanPaged(q, serviceCols, `project_services WHERE base_id = ?`, []any{q.Base()}, []string{"project"}, func(r Row) error {
+			s, err := scanService(r)
 			if err != nil {
 				return err
 			}
 			out = append(out, s)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return out, err
 }
@@ -132,25 +127,20 @@ func (i *Inventory) UpsertComponent(sc Scope, c Component) error {
 func (i *Inventory) Components(sc Scope, project string) ([]Component, error) {
 	out := []Component{}
 	err := i.env.Do(sc, false, func(q *Q) error {
-		query, args := `SELECT `+componentCols+` FROM components WHERE base_id = ? ORDER BY kind, name`, []any{q.Base()}
+		cols, from, args, order := componentCols, `components WHERE base_id = ?`, []any{q.Base()}, []string{"kind", "name", "id"}
 		if project != "" {
-			query = `SELECT c.id, c.kind, c.name, c.ref, c.flight, c.home_project, c.cmdb_id, c.source, c.seen_at, c.updated_at FROM components c
-				JOIN component_projects p ON p.base_id = c.base_id AND p.component_id = c.id WHERE c.base_id = ? AND p.project = ? AND p.how <> 'excluded' AND p.how NOT LIKE 'pending%' ORDER BY c.kind, c.name`
-			args = append(args, project)
+			cols = `c.id, c.kind, c.name, c.ref, c.flight, c.home_project, c.cmdb_id, c.source, c.seen_at, c.updated_at`
+			from = `components c JOIN component_projects p ON p.base_id = c.base_id AND p.component_id = c.id WHERE c.base_id = ? AND p.project = ? AND p.how <> 'excluded' AND p.how NOT LIKE 'pending%'`
+			args, order = append(args, project), []string{"c.kind", "c.name", "c.id"}
 		}
-		rows, err := q.Query(query, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			c, err := scanComponent(rows)
+		if err := rowsScanPaged(q, cols, from, args, order, func(r Row) error {
+			c, err := scanComponent(r)
 			if err != nil {
 				return err
 			}
 			out = append(out, c)
-		}
-		if err := rows.Err(); err != nil {
+			return nil
+		}); err != nil {
 			return err
 		}
 		return i.fillComponents(q, out)
@@ -163,36 +153,28 @@ func (i *Inventory) fillComponents(q *Q, cs []Component) error {
 	for n := range cs {
 		idx[cs[n].ID] = n
 	}
-	pr, err := q.Query(`SELECT component_id, project FROM component_projects WHERE base_id = ? AND how <> 'excluded' AND how NOT LIKE 'pending%' ORDER BY project`, q.Base())
-	if err != nil {
-		return err
-	}
-	for pr.Next() {
+	if err := rowsScanPaged(q, `component_id, project`, `component_projects WHERE base_id = ? AND how <> 'excluded' AND how NOT LIKE 'pending%'`, []any{q.Base()}, []string{"project", "component_id"}, func(r Row) error {
 		var id, p string
-		if err := pr.Scan(&id, &p); err != nil {
-			pr.Close()
+		if err := r.Scan(&id, &p); err != nil {
 			return err
 		}
 		if n, ok := idx[id]; ok {
 			cs[n].Projects = append(cs[n].Projects, p)
 		}
-	}
-	pr.Close()
-	er, err := q.Query(`SELECT component_id, environment FROM component_environments WHERE base_id = ? ORDER BY environment`, q.Base())
-	if err != nil {
+		return nil
+	}); err != nil {
 		return err
 	}
-	defer er.Close()
-	for er.Next() {
+	return rowsScanPaged(q, `component_id, environment`, `component_environments WHERE base_id = ?`, []any{q.Base()}, []string{"environment", "component_id"}, func(r Row) error {
 		var id, e string
-		if err := er.Scan(&id, &e); err != nil {
+		if err := r.Scan(&id, &e); err != nil {
 			return err
 		}
 		if n, ok := idx[id]; ok {
 			cs[n].Allowed = append(cs[n].Allowed, e)
 		}
-	}
-	return er.Err()
+		return nil
+	})
 }
 
 // Component finds one by id.

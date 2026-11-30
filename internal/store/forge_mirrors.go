@@ -93,7 +93,18 @@ func (f *Forge) MirrorsOf(sc Scope, repoID string) ([]MirrorRow, error) {
 
 // Mirrors lists every mirror of the Organization.
 func (f *Forge) Mirrors(sc Scope) ([]MirrorRow, error) {
-	return f.mirrorsWhere(sc, `1 = 1 ORDER BY repo_id, direction DESC, created_at, id`)
+	var out []MirrorRow
+	err := f.env.Do(sc, false, func(q *Q) error {
+		return rowsScanPaged(q, mirrorCols, `repo_mirrors WHERE base_id = ?`, []any{q.Base()}, []string{"repo_id", "direction DESC", "created_at", "id"}, func(r Row) error {
+			m, err := scanMirrorRow(r)
+			if err != nil {
+				return err
+			}
+			out = append(out, m)
+			return nil
+		})
+	})
+	return out, err
 }
 
 // PullMirrorOf returns a repository's pull mirror, or ErrNotFound.

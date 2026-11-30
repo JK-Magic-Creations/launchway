@@ -134,24 +134,20 @@ type repoUpdate struct{ id, repos string }
 
 // tokenRepoUpdates reads the tokens that have repositories and what fn would make of each list.
 func tokenRepoUpdates(q *Q, fn func([]TokenRepo) ([]TokenRepo, bool)) ([]repoUpdate, error) {
-	rows, err := q.Query(`SELECT id, repos FROM api_tokens WHERE base_id = ? AND repos <> ''`, q.Base())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var todo []repoUpdate
-	for rows.Next() {
+	err := rowsScanPaged(q, `id, repos`, `api_tokens WHERE base_id = ? AND repos <> ''`, []any{q.Base()}, []string{"id"}, func(r Row) error {
 		var id, raw string
-		if err := rows.Scan(&id, &raw); err != nil {
-			return nil, err
+		if err := r.Scan(&id, &raw); err != nil {
+			return err
 		}
 		var list []TokenRepo
 		if json.Unmarshal([]byte(raw), &list) != nil {
-			continue
+			return nil
 		}
 		if out, changed := fn(list); changed {
 			todo = append(todo, repoUpdate{id, encodeList(out)})
 		}
-	}
-	return todo, rows.Err()
+		return nil
+	})
+	return todo, err
 }

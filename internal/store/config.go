@@ -133,19 +133,14 @@ func (c *Config) Snapshot(sc Scope) (int64, []ConfigObject, error) {
 		if err := configRevision(q, &rev); err != nil {
 			return err
 		}
-		rows, err := q.Query(`SELECT `+configCols+` FROM config_objects WHERE base_id = ? AND org = ? ORDER BY kind, name`, q.Base(), configGroup)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			o, err := scanConfig(rows)
+		return rowsScanPaged(q, configCols, `config_objects WHERE base_id = ? AND org = ?`, []any{q.Base(), configGroup}, []string{"kind", "name"}, func(r Row) error {
+			o, err := scanConfig(r)
 			if err != nil {
 				return err
 			}
 			out = append(out, o)
-		}
-		return rows.Err()
+			return nil
+		})
 	})
 	return rev, out, err
 }
@@ -384,20 +379,15 @@ type FoldedChange struct {
 func (c *Config) ChangesUpTo(sc Scope, rev int64) ([]FoldedChange, error) {
 	var out []FoldedChange
 	err := c.env.Do(sc, false, func(q *Q) error {
-		rows, err := q.Query(`SELECT kind, name, action, unit_after, spec_after, managed_by, at, actor, version FROM config_changes
-			WHERE base_id = ? AND org = ? AND revision <= ? ORDER BY id`, q.Base(), configGroup, rev)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var f FoldedChange
-			if err := rows.Scan(&f.Kind, &f.Name, &f.Action, &f.Unit, &f.Spec, &f.ManagedBy, &f.At, &f.Actor, &f.Version); err != nil {
-				return err
-			}
-			out = append(out, f)
-		}
-		return rows.Err()
+		return rowsScanPaged(q, `kind, name, action, unit_after, spec_after, managed_by, at, actor, version`, `config_changes WHERE base_id = ? AND org = ? AND revision <= ?`,
+			[]any{q.Base(), configGroup, rev}, []string{"id"}, func(r Row) error {
+				var f FoldedChange
+				if err := r.Scan(&f.Kind, &f.Name, &f.Action, &f.Unit, &f.Spec, &f.ManagedBy, &f.At, &f.Actor, &f.Version); err != nil {
+					return err
+				}
+				out = append(out, f)
+				return nil
+			})
 	})
 	return out, err
 }
