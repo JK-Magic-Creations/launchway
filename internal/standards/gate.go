@@ -15,6 +15,9 @@ import (
 // is shown as "could not run", never as a pass and never as "found nothing".
 const ExitCouldNotRun = 69
 
+// exitCouldNotRunText is ExitCouldNotRun as the scripts write it (a test holds the two equal).
+const exitCouldNotRunText = "69"
+
 // CouldNotRunMarker starts the last line a script prints when it ends with
 // ExitCouldNotRun; the rest of the line is the reason, in plain words.
 const CouldNotRunMarker = "launchway: could not run: "
@@ -219,11 +222,23 @@ func Judge(in JudgeInput) Verdict {
 	}
 	sort.SliceStable(v.Gating, func(i, k int) bool { return sevRank(v.Gating[i].Severity) > sevRank(v.Gating[k].Severity) })
 	for _, c := range in.Policy.Checks {
-		if c.State != Off && !in.Ran[c.ID] {
-			v.Incomplete = append(v.Incomplete, c.ID)
-			if c.State == Block && in.Policy.IncompleteFails {
-				v.Blocked = true
+		if c.State == Off {
+			continue
+		}
+		v.Total++
+		if in.Ran[c.ID] {
+			v.Ran++
+			continue
+		}
+		v.Incomplete = append(v.Incomplete, c.ID)
+		if why := in.Why[c.ID]; why != "" {
+			if v.Why == nil {
+				v.Why = map[string]string{}
 			}
+			v.Why[c.ID] = why
+		}
+		if c.State == Block && in.Policy.IncompleteFails {
+			v.Blocked = true
 		}
 	}
 	if len(v.Gating) > 0 {
@@ -241,7 +256,14 @@ func (v Verdict) words(in JudgeInput) string {
 	case len(v.Gating) > 0:
 		parts = append(parts, fmt.Sprintf("Blocked: this change introduces %d finding(s) at %s or above.", len(v.Gating), in.Policy.FailOn))
 	case v.Blocked:
-		parts = append(parts, "Blocked: "+strings.Join(v.Incomplete, ", ")+" did not run, and the policies say a security scan that did not finish fails.")
+		parts = append(parts, "Blocked: "+v.unfinished()+" did not run, and the policies say a security scan that did not finish fails.")
+	case len(v.Incomplete) > 0:
+		// Nothing blocks, but a verdict that reads as a clean pass would be untrue: say how many scans did not do their work.
+		what := fmt.Sprintf("this change introduces nothing at %s or above in what was scanned.", in.Policy.FailOn)
+		if in.DefaultBranch {
+			what = "the default branch's backlog, as far as it was scanned, is recorded and does not fail the run."
+		}
+		parts = append(parts, fmt.Sprintf("Passed, but %d of %d scans could not run: %s", len(v.Incomplete), v.Total, what))
 	default:
 		parts = append(parts, fmt.Sprintf("Passed: this change introduces nothing at %s or above.", in.Policy.FailOn))
 		if in.DefaultBranch {
@@ -256,8 +278,23 @@ func (v Verdict) words(in JudgeInput) string {
 	if v.Accepted > 0 {
 		parts = append(parts, fmt.Sprintf("%d finding(s) are accepted or marked as false positives.", v.Accepted))
 	}
-	if len(v.Incomplete) > 0 && !v.Blocked {
-		parts = append(parts, "Did not finish: "+strings.Join(v.Incomplete, ", ")+".")
+	if len(v.Incomplete) > 0 && (!v.Blocked || len(v.Gating) > 0) {
+		if len(v.Gating) > 0 {
+			parts = append(parts, fmt.Sprintf("%d of %d scans could not run.", len(v.Incomplete), v.Total))
+		}
+		parts = append(parts, "Did not finish: "+v.unfinished()+".")
 	}
 	return strings.Join(parts, " ")
+}
+
+// unfinished lists the checks that did not run, each with its reason when it is known.
+func (v Verdict) unfinished() string {
+	list := make([]string, len(v.Incomplete))
+	for i, id := range v.Incomplete {
+		list[i] = id
+		if why := v.Why[id]; why != "" {
+			list[i] += " (" + why + ")"
+		}
+	}
+	return strings.Join(list, ", ")
 }

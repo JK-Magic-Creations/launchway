@@ -24,7 +24,7 @@ func TestVerdictSaysHowManyScansRan(t *testing.T) {
 	if v.Blocked || v.Ran != 1 || v.Total != 3 {
 		t.Fatalf("by default nothing blocks, and the counts say 1 of 3: %+v", v)
 	}
-	for _, want := range []string{"Passed, but 2 of 3 scans could not run", "api.osv.dev could not be reached", "gosec was not found", "Did not finish: sast-go", "vuln-deps"} {
+	for _, want := range []string{"Passed, but 2 of 3 scans could not run", "(api.osv.dev) could not be reached", "gosec was not found", "Did not finish: ", "vuln-deps", "sast-go"} {
 		if !strings.Contains(v.Summary, want) {
 			t.Errorf("the summary lacks %q: %s", want, v.Summary)
 		}
@@ -182,5 +182,11 @@ func TestToolThatWroteNoReportCouldNotRun(t *testing.T) {
 	code, out, _ := runScript(t, "sast-python", map[string]string{"ruff": "exit 2\n"})
 	if code != ExitCouldNotRun || !strings.HasPrefix(lastLine(out), CouldNotRunMarker) {
 		t.Fatalf("a tool that crashed and wrote nothing ended with %d:\n%s", code, out)
+	}
+}
+
+func TestScriptExitStatusIsTheOneTheEngineKnows(t *testing.T) {
+	if exitCouldNotRunText != "69" || ExitCouldNotRun != 69 {
+		t.Errorf("%s and %d must be the same status", exitCouldNotRunText, ExitCouldNotRun)
 	}
 }
