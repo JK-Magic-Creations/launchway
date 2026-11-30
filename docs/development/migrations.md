@@ -55,7 +55,7 @@ The **checksum** is the SHA-256 of the migration's statements as the database in
 filled in the dialect placeholders. It holds no time, no build and no map order, so the same text gives the same checksum
 on every start. The two databases render differently, so their checksums are not comparable; a ledger is only read by a
 build on its own database. A migration is SQL only today. A migration with Go logic added later must hash that logic's
-statements and a version string too, or a change to its behaviour would not change its checksum.
+statements and a version string too, or a change to its behavior would not change its checksum.
 
 At start, before the server migrates, it compares every stored checksum for a migration it also knows with its own
 (`verifyLedger`, ledger.go), and refuses to start when one differs, naming the migration and both checksums. It also refuses

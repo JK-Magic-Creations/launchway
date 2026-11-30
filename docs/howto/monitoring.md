@@ -38,7 +38,7 @@ curl -s http://127.0.0.1:8080/readyz
 ```
 
 `schema` says which database schema this build knows (`code`), where the database is
-(`database`), and the oldest build schema that may run against it (`minimum`).
+(`database`), and the oldest build schema that may run against it (`minimum`). When the database is at this build's newest schema, `schema.catalog` says whether its tables, columns, constraints and indexes are what the migrations create (`state` is `ok`, `drift` with the first objects `missing` or `extra`, or `skipped` with the reason); a `drift` does not make `/readyz` fail, and `launchway doctor migrations` lists all of it.
 
 `/readyz` answers `503` with a `status` and an `error`:
 
