@@ -11,7 +11,7 @@ PostgreSQL is becoming the only database the tests use. Tests on it run in *temp
 | `package` | the directory, relative to the module root |
 | `template` | `fails`: its tests fail in template mode. `passes`: they pass there, but the package's tests still open SQLite themselves, so they prove nothing about PostgreSQL where they do |
 | `failing` | how many tests failed when the entry was last set (0 for `passes`) |
-| `cause` | one or more of `wall-rebuild` (the engine, opened for several Organizations, rebuilds its tables as the application role), `needs-owner` (a test changes tables or roles and has to ask for the owner role), `sqlite-bypass`, `statistics`, `other` |
+| `cause` | one or more of `wall-rebuild` (the engine, opened for several Organizations, rebuilds its tables as the application role), `needs-owner` (a test changes tables or roles and has to ask for the owner role), `sqlite-bypass`, `statistics`, `timing` (a time budget met on SQLite and missed on PostgreSQL), `other` |
 | `reason` | the first failing test and a line of cause |
 
 Every other package with database tests runs in template mode, in three places that take the same set from the same command, `go run ./scripts/quality/quarantine packages` (every package with database tests, minus the entries with `template: fails`):

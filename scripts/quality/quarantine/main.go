@@ -43,6 +43,7 @@ var causes = map[string]bool{
 	"needs-owner":   true, // a test changes tables or roles and must ask for the owner role
 	"sqlite-bypass": true, // its tests open SQLite themselves, so they never reach PostgreSQL
 	"statistics":    true, // the weak role cannot refresh planner statistics
+	"timing":        true, // a time budget that holds on SQLite and is missed on PostgreSQL
 	"other":         true, // the reason names it
 }
 

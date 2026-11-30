@@ -65,6 +65,13 @@
       "reason": "passes since its tables are made as the owner; ledger_test.go still runs the same checks on a SQLite file"
     },
     {
+      "package": "internal/graph",
+      "template": "fails",
+      "failing": 1,
+      "cause": "timing",
+      "reason": "TestPerformanceOfTheQueriesOnALargeGraph: the impact query takes 17 to 34 s on PostgreSQL against its 30 s budget (168 ms on SQLite); it failed once in seven runs, and the statistics of the cloned template (as in internal/work) are the first thing to look at"
+    },
+    {
       "package": "internal/keyring",
       "template": "passes",
       "failing": 0,
