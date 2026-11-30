@@ -244,7 +244,7 @@ code, and the engine, API and several other suites open one per test. A test bin
 tests run in template mode.
 
 **Template mode** (`LAUNCHWAY_TEST_DB=template`, `internal/testdb/template.go`) is the way to run the tests on PostgreSQL that
-will become the only way. It is not the default of any package yet; the packages move to it one by one.
+will become the only way. It is not the default of any package yet; the packages move to it one by one, and the [SQLite quarantine list](sqlite-quarantine.md) names the ones that have not (it only shrinks).
 
 - *One server of its own.* `make test-postgres-up` starts a throwaway PostgreSQL in a container (Podman by default, Docker where
   there is no Podman or `CONTAINER_ENGINE=docker` says so; the hosted jobs set Docker) on `127.0.0.1:55433`, in memory, with 500
@@ -293,9 +293,19 @@ will become the only way. It is not the default of any package yet; the packages
     **Production has no such guard today.** The defect is that the product needs `CREATE` at every open; the fix is for a
     migration to create `meta`, not every open, so that the grant, and the exception in the trigger, can go.
   - An engine opened for several Organizations runs the rebuild of the keys and `EnsureRLS` at every open, which change tables:
-    as `lw_app` it fails with "must be owner of table ...". Those tests open as the owner.
+    as `lw_app` it fails with "must be owner of table ...". Tests whose subject is something else open as the owner; the packages
+    whose tests need the engine opened for several Organizations as `lw_app` (api, engine, work, configstore, cmd/launchway) are on
+    the [SQLite quarantine list](sqlite-quarantine.md) for this cause, so the defect stays visible until it is fixed.
+  - The product's own `ANALYZE` calls do nothing when the application role does not own the table: PostgreSQL only warns that it
+    skipped the table, and `AnalyzeItems` (`internal/store/work_items.go`, after a bulk import) reports no error. A bulk-loaded table
+    then has no planner statistics until autovacuum reaches it, and a filtered list or a graph query takes tens of seconds
+    instead of a tenth. The template grants `lw_app` the `MAINTAIN` right (PostgreSQL 17), and only on the tables the product
+    analyzes and the two the graph's performance test analyzes (`maintainTables` in `internal/testdb/template.go`), not the
+    `pg_maintain` role; the tests that run `ANALYZE` check that it happened. **Production's role design must grant `MAINTAIN` on
+    exactly the tables the product analyzes.** Remaining: the product should surface a skipped analyze (read `last_analyze`
+    afterwards, or log the warning) instead of staying silent.
 
-Run what has moved with `make test-template` (`TEMPLATE_PACKAGES`, `TEMPLATE_ARGS=-run Name`); any other package the same way:
+Run what has moved with `make test-template` (`TEMPLATE_PACKAGES`, which is every package with database tests except the ones on the [SQLite quarantine list](sqlite-quarantine.md); `TEMPLATE_ARGS=-run Name`); any other package the same way:
 
     export LAUNCHWAY_TEST_POSTGRES="$(sh scripts/ci/test-postgres.sh up)"
     LAUNCHWAY_TEST_DB=template go test -count=1 ./internal/work/
@@ -309,7 +319,7 @@ Run what has moved with `make test-template` (`TEMPLATE_PACKAGES`, `TEMPLATE_ARG
 | `test` | `go vet ./...` and `go test -count=1 -timeout 28m ./...`: the pipeline's own `test` step, every test, every limit | no |
 | `race` (37 matrix entries) | `scripts/ci/race-group.sh GROUP`: `api` in 8 shards, `engine` in 12, `cmd` (`cmd/launchway`, only in this job) in 2 and `storage` in 6 (all by test name, dealt out by the measured times of `scripts/ci/race-weights.txt`), `forge` (the rest of `internal/forge`) in 3 shards and `rest` in 6 (by package); `-short`, 25 minute package timeout, 35 minute job timeout | yes |
 | `postgres` (12 matrix entries) | `internal/source`, `internal/engine` in 6 shards and `internal/api` in 5 (by test name, dealt out by `scripts/ci/test-weights.txt`, `MODE=plain`: no race detector, no `-short`) against a PostgreSQL server the job starts with `scripts/ci/test-postgres.sh` (500 connections: a job service takes no server settings and the default 100 is too few); 25 minute package timeout, 35 minute job timeout | no |
-| `postgres-template` | the packages moved so far to template mode (`make test-template`, see "Databases in tests"), on the same server | no |
+| `postgres-template` | every package with database tests that is not on the [SQLite quarantine list](sqlite-quarantine.md) as failing (`make test-template`, see "Databases in tests"), on the same server | no |
 | `containers` | `internal/executor` with real containers | no |
 | `supply-chain` | vulnerabilities, licenses, script and workflow lint, charts, reproducible release build | n/a |
 
@@ -431,7 +441,7 @@ stop being limited to `main`).
 | `check-charts` | both Helm charts render, schema and lint checks, Pod Security "restricted", upgrade from the previous release | `make iac chart-pss test-upgrade-fast` |
 | `scan-charts`, `scan-dockerfile` | Trivy on the rendered charts and the Dockerfile, hadolint | `make iac` |
 | `test` | every Go test, in 14 shards (below) | `make test-like-ci` |
-| `test-postgres-template` | the packages moved so far to template mode (`internal/testdb`, `internal/store`, `internal/source`) on a PostgreSQL service of the step's pod; required | `make test-template` |
+| `test-postgres-template` | every package with database tests that is not listed as failing in `quality/sqlite-quarantine.json` ([how the list works](sqlite-quarantine.md)), in template mode on a PostgreSQL service of the step's pod; required | `make test-template` |
 | `build-db-contract`, `test-db-contract` | the database helper against real Alembic (1.14.1 and the newest) and a real PostgreSQL server: the program and the test are built in the Go image and run in a Python image beside the server; with `LAUNCHWAY_TEST_ALEMBIC=1` a missing piece fails instead of skipping | the header of `cmd/launchway-db/contract_alembic_test.go` |
 | `security-go` | reachable Go vulnerabilities, locked dependencies (OSV), module licenses, a short fuzz run | `make vulncheck license-check`, `scripts/security/osv.sh lockfiles`, `make fuzz` |
 | `security-web` | `npm audit` of the web UI and the documentation tools | `scripts/security/osv.sh npm` |

@@ -148,7 +148,7 @@ steps:
     resources: { cpu: 1, memory: 2Gi }
 
   check-architecture:
-    description: Allowed imports, no other product named, size ratchet, SQL only in the store
+    description: Allowed imports, no other product named, size ratchet, SQL only in the store, the SQLite quarantine list only shrinks
     services: []
     cache:
       - name: go
@@ -160,6 +160,9 @@ steps:
     run: |
       . scripts/ci/go-env.sh
       make arch originality ratchet
+      # The SQLite quarantine list only shrinks: its copy at the merge base with main is compared with the list here, and a base
+      # that cannot be found fails the step (scripts/ci/quarantine-check.sh says how to fetch it).
+      QUARANTINE_REQUIRE_BASE=1 sh scripts/ci/quarantine-check.sh
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 1, memory: 2Gi }
 
@@ -341,8 +344,9 @@ steps:
 
   # The packages moved so far to template mode (internal/testdb/template.go: a database cloned from one migrated template for
   # every test, reached as an application role that is not a superuser), on a PostgreSQL service of the step's pod. Required: a
-  # package on this list that fails here stops the image. The packages move here one by one; the list is TEMPLATE_PACKAGES in
-  # the Makefile, and this step runs the same ones.
+  # package on this list that fails here stops the image. A package moves here by leaving the shrink-only list quality/sqlite-quarantine.json
+  # (make quarantine, docs/development/sqlite-quarantine.md): the step runs every package with database tests that is not on it
+  # as failing, the same set as the Makefile's TEMPLATE_PACKAGES.
   test-postgres-template:
     description: Run the Go tests of the packages moved to PostgreSQL, in template mode
     services: [test-postgres]
@@ -362,14 +366,18 @@ steps:
       export LAUNCHWAY_TEST_POSTGRES='postgres://launchway:launchway@127.0.0.1:5432/postgres?sslmode=disable'
       mkdir -p reports
       status=0
-      go test -json -count=1 -timeout 28m ./internal/testdb/... ./internal/store/... ./internal/source/... > reports/go-test.json || status=$?
+      # Every package with database tests, except the ones quality/sqlite-quarantine.json lists as failing here: the same command
+      # as the Makefile's TEMPLATE_PACKAGES, so the two cannot name different sets.
+      packages=$(go run ./scripts/quality/quarantine packages)
+      [ -n "$packages" ] || { echo 'no package to test: scripts/quality/quarantine printed none' >&2; exit 1; }
+      go test -json -count=1 -timeout 28m $packages > reports/go-test.json || status=$?
       sh scripts/ci/go-test-summary.sh reports/go-test.json
       exit $status
     reports:
       tests: reports/go-test.json
     when: { changed: [ "**", "!docs/**", "!**/*.md" ] }
     resources: { cpu: 2, cpu_limit: 3, memory: 3Gi, memory_limit: 8Gi }
-    timeout: 20m
+    timeout: 30m
 
   # The database delivery helper (cmd/launchway-db) against the real thing: real Alembic 1.14 and the newest release, the
   # PostgreSQL driver a migration project uses, a real server, a throwaway database and a least-privilege role the test
