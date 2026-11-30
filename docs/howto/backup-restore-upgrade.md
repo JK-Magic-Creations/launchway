@@ -168,6 +168,43 @@ refuse to start and say which version they need. A release's notes say when it h
 none after schema 7 is breaking. [Database schema and upgrades](../development/migrations.md) has the
 full rules.
 
+### The migration ledger
+
+From schema 94 the database keeps a **ledger** of its migrations (the tables `schema_migrations` and
+`schema_state`). Each row is one migration: its number, a checksum of the statements that were run, when,
+by which build, how long it took, and whether it is additive or breaking. `launchway doctor migrations`
+prints it and checks it; it reads the database and changes nothing.
+
+```text
+launchway doctor migrations [--summary] [--config launchway.yaml] [--json]
+```
+
+Its first lines say which schema the database records, which this build knows, and whether the ledger
+agrees with this build. It exits with status 1 when something needs attention.
+
+- **Origin.** A row marked `backfilled` was written when the ledger was made, from the build's own text of the
+  migration, for a migration that ran before the ledger existed (and for every migration of a database made by this
+  build, which ran in the same start). A row marked `applied` was written by the build that ran the migration. Both are
+  checked the same way afterwards. A row with a repair time was rebuilt by the start-up repair of migrations an
+  earlier build had recorded without running.
+- **Checksums.** At every start, before it migrates, the server compares the checksum stored for each migration with
+  the checksum of the same migration in the running build. If they differ, a migration that had already been applied
+  was changed afterwards (history was rewritten), and the server **refuses to start**, naming the migration and both
+  checksums. A migration that was applied must never be edited. Run the build that applied it, or restore the text of
+  the migration to what ran; if the database was restored from somewhere or edited by hand, restore it from a backup taken
+  before the change. Only when the two texts are known to be equivalent (a comment changed, or the same statements), stop the
+  servers (the command does not check that they are stopped: a server starting while the ledger changes can refuse, or migrate, on a ledger half judged, and a running one keeps going on a text nobody has checked) and run `launchway doctor migrations --accept N --reason "..."`: it records the running build's checksum for
+  that migration with your name and the reason, marks the row `accepted`, and changes nothing in the schema. `--by` is free text and is not verified: it is whatever the person at the keyboard typed (it defaults to the operating-system user). Every later start warns in its log about each accepted migration, the doctor lists them (even with `--summary`), and the next server that starts writes one entry for each to the audit log. Do not use it when the
+  migration really changed: the database holds what the old text made. A build older than the database is not
+  affected: it knows nothing of the ledger, and the compatibility rules above decide whether it may run.
+- **Catalog.** A server whose database is at its newest schema also compares what the database holds (its tables,
+  columns with their types and defaults, constraints and indexes) with what that schema's migrations create, and stores a
+  fingerprint of it in `schema_state`. A server of a PostgreSQL major version other than the one the expected listing was written on is not compared (`skipped`). A difference is logged as an error and shown by `launchway doctor migrations`
+  (`missing` objects can fail a request; `extra` ones are usually a newer build's, or made by hand), and
+  `/readyz` and `/api/v1/info` carry only its state under `schema.catalog` (`ok`, `drift`, `skipped` or `unknown`; they are public, so no names). It does not stop the server: installations differ
+  legitimately (an installation with several Organizations turned on has had its keys rebuilt, and is not compared at all), and a
+  server that refused to start on a difference could not be used to repair it.
+
 ### Before you upgrade
 
 1. Take a database backup, and note the release you are on.

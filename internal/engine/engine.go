@@ -421,9 +421,7 @@ func (e *Engine) Ping(ctx context.Context) error {
 // database says now: another server may have migrated it since this one
 // started.
 func (e *Engine) Schema(ctx context.Context) (SchemaInfo, error) {
-	info, err := readSchema(ctxQuerier{e.db, ctx})
-	info.Code = e.schema
-	return info, err
+	return e.schemaInfo(ctx)
 }
 
 // knows reports whether this build knows schema v, and so its tables,

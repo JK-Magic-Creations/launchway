@@ -41,6 +41,83 @@ When a server starts:
 `schema.minimum`. `/readyz` reads them on every call, so a server that is still running when a
 newer one applies a breaking migration stops reporting ready.
 
+### The ledger: a shipped migration is never edited
+
+Migration 94 adds two tables that describe the installation (not an Organization): `schema_migrations`, one row per
+migration, and `schema_state`, one row. A row of `schema_migrations` holds the migration's number, its class, a checksum,
+the build that applied it, when, how long it took, its origin (`applied`, or `backfilled` for a migration that ran before
+the ledger existed, which migration 94 writes itself from the build's text), and when the start-up repair rebuilt it, if it
+did. The rows of 1 to 93 are written by migration 94 in all cases, for a new database too, because the tables do not exist
+before it. From 94 on, `migrateOne` writes a migration's row in the migration's own transaction, with the version in
+`meta` (which an older build still reads; `schema_state` mirrors it). **`meta` is the source for the version and the minimum**: a
+contraction run by a build older than this one raises the minimum in `meta` and not in `schema_state`, and nothing compares the
+two. A later release moves the readers and drops the copy in `meta`.
+
+The **checksum** is the SHA-256 of the migration's statements as the database in use runs them: its SQL after `render` has
+filled in the dialect placeholders. It holds no time, no build and no map order, so the same text gives the same checksum
+on every start. The two databases render differently, so their checksums are not comparable; a ledger is only read by a
+build on its own database. A migration is SQL only today. A migration with Go logic added later must hash that logic's
+statements and a version string too, or a change to its behavior would not change its checksum.
+
+At start, before the server migrates, it compares every stored checksum for a migration it also knows with its own
+(`verifyLedger`, ledger.go), and refuses to start when one differs, naming the migration and both checksums. It also refuses
+a class that changed, a missing row, and a ledger whose newest row is not the version `meta` records. **So never edit a
+migration after it has shipped: add a new one.** Two things enforce it, and they check different histories:
+`TestMigrationListEqualsWhatTheOldRegistrationProduced` and the migration lint fail the build before it ships, and the
+ledger refuses a database that ran the old text. A build older than the database ignores rows for migrations it does not
+know and follows the compatibility rules (`SchemaInfo`) unchanged.
+
+A **backfilled** row is verified like any other, but it asserts this build's text of a migration this build did not run, so a
+mismatch on one says "was recorded by backfill", not "was applied". The rendered checksums of every shipped migration, for both
+databases, are pinned in `testdata/migration_checksums.txt` by `TestRenderedChecksumsArePinned`, and the raw text of 1 to 94 in
+`testdata/migrations.golden`: a change to `store.Render` or a placeholder that alters what an existing migration renders to fails
+there, in the repository, and not at an operator's start. Add the new line of each file (`-update-checksums`) only for a new
+migration.
+
+If a refusal is wrong (the stored and the running text of a migration are known to be equivalent: a comment, or a change that
+renders to the same statements), an operator can stop the servers and run `launchway doctor migrations --accept N --reason "..."`.
+It writes this build's checksum into the row, sets its origin to `accepted` with who, when, the checksum it had and the reason,
+and prints a prominent log line (the audit log belongs to an Organization and is not reachable offline). It never touches the schema,
+and it refuses for a migration whose checksum already matches. `--by` is free text, unverified. Every later start warns about each accepted
+row (`verifyLedger`) and the first server to start after the acceptance writes one `migration.accept` audit entry for it, claiming
+the row first (`audited_at`) so that servers starting together write it once. Stop the servers before accepting: the command does not
+check. It is wrong when the migration really changed: the database holds
+what the old text made, and only a new migration can change that.
+
+A stand-in (a migration an earlier build recorded as empty) is the one history that is allowed to change: the start-up
+repair rebuilds what it left out, and then (`adoptRepaired`) sets that row's checksum to this build's and records the
+time in `repaired_at`. A migration recorded as empty that was not repaired is refused like any other edit.
+
+Every new table needs a line in `internal/store/tables.go`; the two ledger tables are `Global`, `GrowthSmall`, bounded by
+the number of migrations in the source.
+
+### The catalog fingerprint
+
+A server whose database is at its build's newest schema lists what the database holds in the schema it uses (`catalogListing`,
+catalog.go): one line each for tables, columns (type, nullability, default), constraints and indexes, sorted, in the form of
+its own database, and compares it with the expected listing checked in as `catalog_expected_postgres.txt` and
+`catalog_expected_sqlite.txt`. `schema_state.catalog_sha256` stores the SHA-256 of the live listing. A listing, not a hash,
+is compared, because a hash cannot say whether an object is missing or extra. Any migration that changes a table, a column, a
+constraint or an index changes the listing, so `TestCatalogExpectedIsCurrent` fails until you write the files again:
+
+```text
+go test ./internal/engine/ -run TestCatalogExpectedIsCurrent -update-catalog
+LAUNCHWAY_TEST_POSTGRES=... go test ./internal/engine/ -run TestCatalogExpectedIsCurrent -update-catalog
+```
+
+and review the diff. A difference found at start is logged as an error and shown by `launchway doctor migrations`; `/readyz` and `/api/v1/info` are public
+and carry only the word `schema.catalog`: `ok`, `drift`, `skipped` or `unknown`, never an object name, a count or the fingerprint. It does
+not stop the server. The listing is written on one PostgreSQL major version (the first line of the file says which); a server of another
+major version is `skipped`, with the reason, until its listing is checked in. The expected listing is that of a database migrated from nothing,
+and an installation that has turned several Organizations on has had its keys rebuilt by the wall contractions, so the
+comparison is not made for it. Policies, grants and functions are not listed: the wall and the role setup put them on.
+
+### Who creates `meta`
+
+A new database has no `meta` table. The first migration creates it, in its own transaction, as the role that migrates
+(`store.CreateMeta`, called by `migrateOne`). A server that finds the database whole creates nothing, so opening a migrated database needs no right to
+create a table; migrating still does, until migrations run as a job of their own as the owner role.
+
 ### The recorded version must match the actual schema
 
 A schema number is only a claim that its migration ran. In particular, a feature-branch build may
@@ -627,7 +704,7 @@ covers the new columns (`schemaMarkersParity2`).
 Migrations 40 to 52 are all real: the artifacts (40), Switches (41), the event log (42), review depth (43), the
 Test report (44), policies (45), releases (46), the software graph (47), configuration as code (48), fleets (49),
 work tracking (50), organizing (51) and the wall between Organizations (52). The numbers were held by empty stand-ins while
-the branches waited to merge; none remains in the source (but see the next section: databases that recorded them are repaired). Migration 53 brought inspect requests and 54 what each step attempt used. The next branch takes 55. Schema 91 is how a credential was made (`schema_x_credential_source.go`; the file lists what to renumber, and its line in `migrations_list.go`, if another migration lands first). Schema 92 is the commit each step is known good at, kept per Organization (`schema_x_path_bases.go`, same renumbering rule). Schema 93 puts work items, comments and links behind the wall between Organizations (`schema_x_work_wall.go`, same renumbering rule). A database that has recorded a number can never
+the branches waited to merge; none remains in the source (but see the next section: databases that recorded them are repaired). Migration 53 brought inspect requests and 54 what each step attempt used. The next branch takes 55. Schema 91 is how a credential was made (`schema_x_credential_source.go`; the file lists what to renumber, and its line in `migrations_list.go`, if another migration lands first). Schema 92 is the commit each step is known good at, kept per Organization (`schema_x_path_bases.go`, same renumbering rule). Schema 93 puts work items, comments and links behind the wall between Organizations (`schema_x_work_wall.go`, same renumbering rule). Schema 94 is the migration ledger and the schema state (`schema_x_ledger.go`, same renumbering rule). A database that has recorded a number can never
 receive a held number later, because a migration is never slipped in behind a recorded version.
 
 A new table also needs a line in the artifacts (registry) of tables and an owner: see

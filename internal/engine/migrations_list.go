@@ -92,6 +92,7 @@ var migrationList = []listedMigration{
 	{schemaCredentialSource, credentialSourceMigration},   // 91
 	{schemaPathBases, pathBasesMigration},                 // 92
 	{schemaWorkWall, workWallMigration},                   // 93
+	{schemaLedger, ledgerMigration},                       // 94
 }
 
 // assembleMigrations joins the first block and the list into the migrations, checking that the list is numbered in a row from the

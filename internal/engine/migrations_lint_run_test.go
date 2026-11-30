@@ -206,7 +206,7 @@ func lintProblems(fs []lintFinding, b lintBaseline, ex []lintExemption) []string
 
 // A migration after the last shipped one has no exemption, even if someone adds it to the baseline.
 func TestANewMigrationGetsNoExemption(t *testing.T) {
-	ms := append(registeredMigrations(), lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "CREATE INDEX events_new_idx ON events(at);\n"})
+	ms := append(registeredMigrations()[:lastShippedMigration:lastShippedMigration], lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "CREATE INDEX events_new_idx ON events(at);\n"})
 	fs := lintMigrations(ms, registryGrowth, inRegistry)
 	b := readLintBaseline(t)
 	if p := lintProblems(fs, b, nil); len(p) != 1 || !strings.Contains(p[0], ruleLargeIndex) {
@@ -356,7 +356,7 @@ func exemptionProblems(ex []lintExemption, ms []lintMigration, fs []lintFinding)
 
 func TestLintExemptionsAreRefusedWhenTheyAreNotComplete(t *testing.T) {
 	const note = "work_items and work_sprints; online steps do not exist yet; the lock lasts about 3 s at 2 million rows, estimated by building the index on a copy of the XL seed"
-	ms := append(registeredMigrations(), lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "CREATE INDEX events_new_idx ON events(at);\n"})
+	ms := append(registeredMigrations()[:lastShippedMigration:lastShippedMigration], lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "CREATE INDEX events_new_idx ON events(at);\n"})
 	fs := lintMigrations(ms, registryGrowth, inRegistry)
 	good := lintExemption{Migration: lastShippedMigration + 1, Rule: ruleLargeIndex, Table: "events", Note: note}
 	if p := exemptionProblems([]lintExemption{good}, ms, fs); len(p) != 0 {
@@ -382,7 +382,7 @@ func TestLintExemptionsAreRefusedWhenTheyAreNotComplete(t *testing.T) {
 	bad("a table the migration does not touch", "does not touch", func(e *lintExemption) { e.Table = "logs" })
 	bad("unused", "is unused", func(e *lintExemption) { e.Rule = ruleLargeRewrite })
 	// An exemption never hides a finding of a rule that cannot be exempted.
-	ms2 := append(registeredMigrations(), lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "ALTER TABLE events DROP COLUMN at;\n"})
+	ms2 := append(registeredMigrations()[:lastShippedMigration:lastShippedMigration], lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "ALTER TABLE events DROP COLUMN at;\n"})
 	fs2 := lintMigrations(ms2, registryGrowth, inRegistry)
 	if p := lintProblems(fs2, readLintBaseline(t), []lintExemption{{Migration: lastShippedMigration + 1, Rule: ruleAdditiveBreaks, Table: "events", Note: note}}); len(p) == 0 {
 		t.Fatal("an exemption hid an additive-breaks finding")

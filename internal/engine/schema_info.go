@@ -12,6 +12,10 @@ type SchemaInfo struct {
 	// Minimum is the oldest code schema that may run against the database:
 	// its newest breaking migration.
 	Minimum int `json:"minimum"`
+	// Catalog is the state of the comparison of the live catalog with the expected one at start (catalog.go): ok, drift,
+	// skipped or unknown, and nothing else. The health answers are public; the objects, the counts and the fingerprint are
+	// for `launchway doctor migrations`, which reads the database itself. Absent when no comparison was made.
+	Catalog string `json:"catalog,omitempty"`
 }
 
 // Compatible reports whether this build may run against the database.
@@ -36,3 +40,18 @@ type ctxQuerier struct {
 func (q ctxQuerier) QueryRow(s string, a ...any) *rowx {
 	return &rowx{row: q.d.QueryRowContext(q.ctx, rebind(q.d.pg, s), a...)}
 }
+
+// schemaInfo is Engine.Schema: what the database says now, this build's schema, and what the start-up comparison of the
+// catalog found.
+func (e *Engine) schemaInfo(ctx context.Context) (SchemaInfo, error) {
+	info, err := readSchema(ctxQuerier{e.db, ctx})
+	info.Code = e.schema
+	if e.db.catalog != nil {
+		info.Catalog = e.db.catalog.State
+	}
+	return info, err
+}
+
+// CatalogDetails is what the start-up comparison of the catalog found, in full. It is for tests and for code that has checked
+// who is asking: never for a public answer.
+func (e *Engine) CatalogDetails() *CatalogStatus { return e.db.catalog }

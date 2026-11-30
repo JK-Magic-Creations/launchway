@@ -23,6 +23,9 @@ type dbx struct {
 	pg        bool
 	dsn       string
 	retryConf // the stall budget (dbretry.go)
+	// catalog is what the start-up comparison of the live catalog with the expected one found (catalog.go); nil for a
+	// database opened for reading.
+	catalog *CatalogStatus
 }
 
 type txx struct {
@@ -84,6 +87,7 @@ func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx,
 		d.Close()
 		return nil, info, err
 	}
+	d.catalog = reportCatalog(d, info, log)
 	return d, info, nil
 }
 
@@ -1424,7 +1428,11 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		}
 		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(`+strconv.Itoa(store.LockMigrate)+`)`)
 	}
-	if _, err := waitForTurn(d, func() (struct{}, error) { return struct{}{}, prepareMeta(d, known, log) }); err != nil {
+	_, err := waitForTurn(d, func() (int, error) { return prepareMeta(d, known, log) })
+	if err != nil {
+		return SchemaInfo{}, err
+	}
+	if err := verifyLedger(d, known, log); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {
@@ -1452,39 +1460,6 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 			"database_schema", info.Database, "code_schema", known, "minimum", info.Minimum)
 	}
 	return info, nil
-}
-
-// migrateOne applies the next migration, if this build knows one the
-// database lacks, and returns its number; 0 if there was none to apply.
-func migrateOne(d *dbx, known int) (int, error) {
-	tx, err := beginMigration(d)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	info, err := readSchema(tx)
-	if err != nil {
-		return 0, err
-	}
-	if info.Database >= known {
-		return 0, nil
-	}
-	i := info.Database
-	for _, stmt := range strings.Split(render(d.pg, migrations[i].sql), ";\n") {
-		if strings.TrimSpace(stmt) == "" {
-			continue
-		}
-		if _, err := tx.Exec(stmt); err != nil {
-			return 0, fmt.Errorf("migration %d: %w\n%s", i+1, lockTimeoutHint(err), strings.TrimSpace(stmt))
-		}
-	}
-	for key, v := range map[string]int{"schema_version": i + 1, "schema_min": max(info.Minimum, minimumFor(i+1))} {
-		if _, err := tx.Exec(`INSERT INTO meta(key, value) VALUES(?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, strconv.Itoa(v)); err != nil {
-			return 0, err
-		}
-	}
-	return i + 1, tx.Commit()
 }
 
 // isConflict reports whether err means another transaction got there

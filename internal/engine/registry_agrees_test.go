@@ -80,7 +80,7 @@ func TestUnboundedListHoldsOnlyTablesThatHadShipped(t *testing.T) {
 		t.Errorf("quality/growth-baseline.json lists %s, which no migration up to %d creates: a new table needs a real bound, it cannot join the unbounded list", n, lastShippedMigration)
 	}
 	// A table a later migration creates is refused even if it is added to the registry and the list.
-	ms := append(registeredMigrations(), lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "CREATE TABLE gadgets (id {{ID}});\n"})
+	ms := append(registeredMigrations()[:lastShippedMigration:lastShippedMigration], lintMigration{Number: lastShippedMigration + 1, Compat: additive, SQL: "CREATE TABLE gadgets (id {{ID}});\n"})
 	if got := unboundedNotShipped(append(b.Tables, "gadgets"), ms); len(got) != 1 || got[0] != "gadgets" {
 		t.Fatalf("a table of a later migration was accepted on the unbounded list: %v", got)
 	}

@@ -121,6 +121,9 @@ func (e *Env) contractOnce(metaKey string, lock int, tables []rebuild, list stri
 			strconv.Itoa(max(have, minSchema))); err != nil {
 			return err
 		}
+		if err := MirrorSchemaMin(q, e.PG, max(have, minSchema)); err != nil {
+			return err
+		}
 		_, err = q.Exec(`INSERT INTO meta(key, value) VALUES(?, 'composite') ON CONFLICT(key) DO UPDATE SET value = excluded.value`, metaKey)
 		return err
 	})

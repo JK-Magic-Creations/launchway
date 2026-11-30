@@ -170,7 +170,7 @@ api TestGitLimits 11
 api TestInspectThroughTwoServers 11
 api TestMCPLimits 11
 api TestServerRestartDuringLogStreaming 11
-engine TestPreviousReleaseBuildsRunAgainstSchema93 11
+engine TestPreviousReleaseBuildsRunAgainstSchema94 11
 api TestFollowedLogsAcrossTwoServers 10
 api TestForwardProxyEndToEnd 10
 api TestHostileCacheEntriesNeverReachOutsideTheWorkspace 10

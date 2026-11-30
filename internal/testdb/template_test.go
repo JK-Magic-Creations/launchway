@@ -321,9 +321,16 @@ func TestAnOverloadHijackByTheApplicationRoleIsRefusedAtCreation(t *testing.T) {
 	needTemplate(t)
 	addr := New(t)
 	app, owner := open(t, addr), open(t, AsOwner(addr))
-	_, err := app.Exec(`CREATE FUNCTION public.lower(varchar) RETURNS varchar LANGUAGE sql AS $$ SELECT 'hijacked'::varchar $$`)
-	if err == nil || !strings.Contains(err.Error(), AppRole+" may not run") {
+	hijack := `CREATE FUNCTION public.lower(varchar) RETURNS varchar LANGUAGE sql AS $$ SELECT 'hijacked'::varchar $$`
+	if _, err := app.Exec(hijack); err == nil || !strings.Contains(err.Error(), "permission denied for schema public") {
 		t.Fatalf("lw_app created an overload of lower: %v", err)
+	}
+	// The event trigger is the second lock: with the right to create given back to lw_app, it still refuses.
+	if _, err := owner.Exec(`GRANT CREATE ON SCHEMA public TO ` + AppRole); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Exec(hijack); err == nil || !strings.Contains(err.Error(), AppRole+" may not run") {
+		t.Fatalf("with the right to create, lw_app created an overload of lower: %v", err)
 	}
 	var got string
 	if err := owner.QueryRow(`SELECT lower('ABC'::varchar)`).Scan(&got); err != nil || got != "abc" {
@@ -331,7 +338,7 @@ func TestAnOverloadHijackByTheApplicationRoleIsRefusedAtCreation(t *testing.T) {
 	}
 }
 
-func TestTheApplicationRoleMayCreateNothingButMeta(t *testing.T) {
+func TestTheApplicationRoleMayCreateNothing(t *testing.T) {
 	needTemplate(t)
 	app := open(t, New(t))
 	for _, q := range []string{
@@ -350,18 +357,18 @@ func TestTheApplicationRoleMayCreateNothingButMeta(t *testing.T) {
 			t.Errorf("lw_app may run %q", q)
 		}
 	}
-	// The statement the engine runs at every open, with the table there, is no command; and a migration of the owner can still
-	// make what the application role was kept from pre-creating.
-	if _, err := app.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
-		t.Errorf("the engine's statement is refused: %v", err)
+	// Not even the statement the engine used to run at every open, with the table there: the engine no longer runs it. A
+	// migration of the owner can still make what the application role was kept from pre-creating.
+	if _, err := app.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err == nil {
+		t.Errorf("lw_app may run the statement the engine used to run at every open")
 	}
 	if _, err := open(t, AsOwner(New(t))).Exec(`CREATE TABLE a_table_a_later_migration_creates(id int)`); err != nil {
 		t.Errorf("the owner cannot create the table a migration would: %v", err)
 	}
 }
 
-// Where meta is not there yet, creating it is the one thing lw_app may do (and then nothing else).
-func TestTheApplicationRoleMayCreateMetaWhereItIsNotThereYet(t *testing.T) {
+// Where meta is not there yet, lw_app cannot create it either: the first migration does, as the owner.
+func TestTheApplicationRoleMayNotCreateMetaWhereItIsNotThereYet(t *testing.T) {
 	needTemplate(t)
 	u, err := url.Parse(Empty(t))
 	if err != nil {
@@ -369,11 +376,8 @@ func TestTheApplicationRoleMayCreateMetaWhereItIsNotThereYet(t *testing.T) {
 	}
 	u.User = url.UserPassword(AppRole, AppRole)
 	app := open(t, u.String())
-	if _, err := app.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
-		t.Fatalf("creating meta is refused: %v", err)
-	}
-	if _, err := app.Exec(`CREATE TABLE meta_again (key TEXT PRIMARY KEY)`); err == nil {
-		t.Error("a second table was created")
+	if _, err := app.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err == nil {
+		t.Fatal("lw_app created meta")
 	}
 }
 

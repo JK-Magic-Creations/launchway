@@ -1,0 +1,3561 @@
+# sqlite
+C accounts.created_at INTEGER NOT NULL DEFAULT 0
+C accounts.id TEXT PK1
+C ai_explanations.actor TEXT NOT NULL
+C ai_explanations.attempt INTEGER NOT NULL
+C ai_explanations.cost_micros INTEGER NOT NULL DEFAULT 0
+C ai_explanations.created_at INTEGER NOT NULL
+C ai_explanations.id TEXT PK1
+C ai_explanations.input_tokens INTEGER NOT NULL DEFAULT 0
+C ai_explanations.model TEXT NOT NULL
+C ai_explanations.output_tokens INTEGER NOT NULL DEFAULT 0
+C ai_explanations.project TEXT NOT NULL
+C ai_explanations.run_id TEXT NOT NULL
+C ai_explanations.step_id TEXT NOT NULL
+C ai_explanations.text TEXT NOT NULL
+C ai_usage.calls INTEGER NOT NULL DEFAULT 0
+C ai_usage.cost_micros INTEGER NOT NULL DEFAULT 0
+C ai_usage.day TEXT NOT NULL PK3
+C ai_usage.input_tokens INTEGER NOT NULL DEFAULT 0
+C ai_usage.model TEXT NOT NULL PK2
+C ai_usage.output_tokens INTEGER NOT NULL DEFAULT 0
+C ai_usage.project TEXT NOT NULL PK1
+C api_tokens.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C api_tokens.created_at INTEGER NOT NULL
+C api_tokens.expires_at INTEGER NOT NULL
+C api_tokens.hash TEXT NOT NULL
+C api_tokens.id TEXT PK1
+C api_tokens.last_used INTEGER NOT NULL DEFAULT 0
+C api_tokens.last_used_from TEXT NOT NULL DEFAULT ''
+C api_tokens.minted_by TEXT NOT NULL DEFAULT ''
+C api_tokens.name TEXT NOT NULL
+C api_tokens.projects TEXT NOT NULL DEFAULT ''
+C api_tokens.repo_access TEXT NOT NULL DEFAULT ''
+C api_tokens.repos TEXT NOT NULL DEFAULT ''
+C api_tokens.role TEXT NOT NULL DEFAULT ''
+C api_tokens.source TEXT NOT NULL DEFAULT ''
+C api_tokens.source_ranges TEXT NOT NULL DEFAULT ''
+C api_tokens.username TEXT NOT NULL
+C appcfg_changes.action TEXT NOT NULL
+C appcfg_changes.actor TEXT NOT NULL
+C appcfg_changes.approvals TEXT NOT NULL DEFAULT '{}'
+C appcfg_changes.at INTEGER NOT NULL
+C appcfg_changes.base_id TEXT NOT NULL PK1
+C appcfg_changes.change_ref TEXT NOT NULL DEFAULT ''
+C appcfg_changes.decided_at INTEGER NOT NULL DEFAULT 0
+C appcfg_changes.decided_by TEXT NOT NULL DEFAULT ''
+C appcfg_changes.environment TEXT NOT NULL DEFAULT ''
+C appcfg_changes.id INTEGER NOT NULL PK2
+C appcfg_changes.name TEXT NOT NULL
+C appcfg_changes.new_value TEXT NOT NULL DEFAULT ''
+C appcfg_changes.old_value TEXT NOT NULL DEFAULT ''
+C appcfg_changes.project TEXT NOT NULL
+C appcfg_changes.reason TEXT NOT NULL DEFAULT ''
+C appcfg_changes.retreat INTEGER NOT NULL DEFAULT 0
+C appcfg_changes.service TEXT NOT NULL
+C appcfg_changes.status TEXT NOT NULL
+C appcfg_changes.version INTEGER NOT NULL DEFAULT 0
+C appcfg_changes.via TEXT NOT NULL DEFAULT ''
+C appcfg_changes.zone TEXT NOT NULL DEFAULT ''
+C appcfg_defs.base_id TEXT NOT NULL PK1
+C appcfg_defs.description TEXT NOT NULL DEFAULT ''
+C appcfg_defs.mode TEXT NOT NULL DEFAULT 'static'
+C appcfg_defs.name TEXT NOT NULL PK4
+C appcfg_defs.project TEXT NOT NULL PK2
+C appcfg_defs.rules TEXT NOT NULL DEFAULT '{}'
+C appcfg_defs.safe TEXT NOT NULL DEFAULT ''
+C appcfg_defs.service TEXT NOT NULL PK3
+C appcfg_defs.type TEXT NOT NULL
+C appcfg_defs.updated_at INTEGER NOT NULL DEFAULT 0
+C appcfg_defs.updated_by TEXT NOT NULL DEFAULT ''
+C appcfg_defs.version INTEGER NOT NULL DEFAULT 1
+C appcfg_deliveries.base_id TEXT NOT NULL PK1
+C appcfg_deliveries.delivered_at INTEGER NOT NULL DEFAULT 0
+C appcfg_deliveries.delivered_hash TEXT NOT NULL DEFAULT ''
+C appcfg_deliveries.desired TEXT NOT NULL DEFAULT '{}'
+C appcfg_deliveries.environment TEXT NOT NULL PK4
+C appcfg_deliveries.hash TEXT NOT NULL DEFAULT ''
+C appcfg_deliveries.observed TEXT NOT NULL DEFAULT ''
+C appcfg_deliveries.observed_at INTEGER NOT NULL DEFAULT 0
+C appcfg_deliveries.observed_hash TEXT NOT NULL DEFAULT ''
+C appcfg_deliveries.project TEXT NOT NULL PK2
+C appcfg_deliveries.result TEXT NOT NULL DEFAULT ''
+C appcfg_deliveries.runtime TEXT NOT NULL
+C appcfg_deliveries.service TEXT NOT NULL PK3
+C appcfg_deliveries.spec TEXT NOT NULL DEFAULT '{}'
+C appcfg_deliveries.state TEXT NOT NULL DEFAULT 'idle'
+C appcfg_deliveries.taken_until INTEGER NOT NULL DEFAULT 0
+C appcfg_deliveries.target TEXT NOT NULL DEFAULT ''
+C appcfg_deliveries.updated_at INTEGER NOT NULL DEFAULT 0
+C appcfg_deliveries.zone TEXT NOT NULL DEFAULT '' PK5
+C appcfg_keys.base_id TEXT NOT NULL PK1
+C appcfg_keys.created_at INTEGER NOT NULL
+C appcfg_keys.created_by TEXT NOT NULL DEFAULT ''
+C appcfg_keys.environment TEXT NOT NULL
+C appcfg_keys.expires_at INTEGER NOT NULL DEFAULT 0
+C appcfg_keys.id TEXT NOT NULL PK2
+C appcfg_keys.kind TEXT NOT NULL DEFAULT 'server'
+C appcfg_keys.last_used_at INTEGER NOT NULL DEFAULT 0
+C appcfg_keys.name TEXT NOT NULL DEFAULT ''
+C appcfg_keys.prefix TEXT NOT NULL DEFAULT ''
+C appcfg_keys.project TEXT NOT NULL
+C appcfg_keys.revoked_at INTEGER NOT NULL DEFAULT 0
+C appcfg_keys.rotated_to TEXT NOT NULL DEFAULT ''
+C appcfg_keys.secret_hash TEXT NOT NULL
+C appcfg_keys.service TEXT NOT NULL
+C appcfg_layers.base_id TEXT NOT NULL PK1
+C appcfg_layers.environment TEXT NOT NULL DEFAULT '' PK5
+C appcfg_layers.name TEXT NOT NULL PK4
+C appcfg_layers.project TEXT NOT NULL PK2
+C appcfg_layers.service TEXT NOT NULL PK3
+C appcfg_layers.updated_at INTEGER NOT NULL DEFAULT 0
+C appcfg_layers.updated_by TEXT NOT NULL DEFAULT ''
+C appcfg_layers.value TEXT NOT NULL
+C appcfg_layers.version INTEGER NOT NULL DEFAULT 1
+C appcfg_layers.zone TEXT NOT NULL DEFAULT '' PK6
+C artifact_blobs.created_at INTEGER NOT NULL
+C artifact_blobs.hash_state TEXT NOT NULL DEFAULT ''
+C artifact_blobs.id TEXT PK1
+C artifact_blobs.parts TEXT NOT NULL DEFAULT '[]'
+C artifact_blobs.received INTEGER NOT NULL DEFAULT 0
+C artifact_blobs.sha256 TEXT NOT NULL
+C artifact_blobs.size INTEGER NOT NULL
+C artifact_blobs.state TEXT NOT NULL
+C artifact_blobs.store TEXT NOT NULL DEFAULT ''
+C artifact_blobs.store_key TEXT NOT NULL
+C artifact_blobs.upload_id TEXT NOT NULL DEFAULT ''
+C artifact_blobs.used_at INTEGER NOT NULL
+C artifact_files.artifact_id TEXT NOT NULL PK1
+C artifact_files.blob_id TEXT NOT NULL DEFAULT ''
+C artifact_files.mode INTEGER NOT NULL DEFAULT 420
+C artifact_files.path TEXT NOT NULL PK2
+C artifact_files.sha256 TEXT NOT NULL
+C artifact_files.size INTEGER NOT NULL
+C artifact_usage.bytes INTEGER NOT NULL DEFAULT 0
+C artifact_usage.project TEXT PK1
+C artifacts.attempt INTEGER NOT NULL
+C artifacts.bytes INTEGER NOT NULL DEFAULT 0
+C artifacts.created_at INTEGER NOT NULL
+C artifacts.ended_at INTEGER NOT NULL DEFAULT 0
+C artifacts.ended_by TEXT NOT NULL DEFAULT ''
+C artifacts.expires_at INTEGER NOT NULL DEFAULT 0
+C artifacts.files INTEGER NOT NULL DEFAULT 0
+C artifacts.id TEXT PK1
+C artifacts.kept_at INTEGER NOT NULL DEFAULT 0
+C artifacts.kind TEXT NOT NULL DEFAULT ''
+C artifacts.name TEXT NOT NULL
+C artifacts.note TEXT NOT NULL DEFAULT ''
+C artifacts.project TEXT NOT NULL
+C artifacts.retain_ms INTEGER NOT NULL DEFAULT 0
+C artifacts.run_id TEXT NOT NULL
+C artifacts.run_number INTEGER NOT NULL
+C artifacts.status TEXT NOT NULL
+C artifacts.step_id TEXT NOT NULL
+C assignment_rules.base_id TEXT NOT NULL PK1
+C assignment_rules.created_at INTEGER NOT NULL DEFAULT 0
+C assignment_rules.created_by TEXT NOT NULL DEFAULT ''
+C assignment_rules.id TEXT NOT NULL PK2
+C assignment_rules.kind TEXT NOT NULL
+C assignment_rules.pattern TEXT NOT NULL
+C assignment_rules.project TEXT NOT NULL
+C audit.action TEXT NOT NULL
+C audit.at INTEGER NOT NULL
+C audit.detail TEXT NOT NULL
+C audit.hash TEXT NOT NULL DEFAULT ''
+C audit.id INTEGER PK1
+C audit.outcome TEXT NOT NULL
+C audit.prev_hash TEXT NOT NULL DEFAULT ''
+C audit.project TEXT NOT NULL
+C audit.seq INTEGER NOT NULL DEFAULT 0
+C audit.source TEXT NOT NULL
+C audit.target TEXT NOT NULL
+C audit.token_id TEXT NOT NULL DEFAULT ''
+C audit.token_name TEXT NOT NULL DEFAULT ''
+C audit.username TEXT NOT NULL
+C base_limits.base_id TEXT NOT NULL PK1
+C base_limits.max_repos INTEGER NOT NULL DEFAULT 0
+C base_limits.max_running INTEGER NOT NULL DEFAULT 0
+C base_limits.updated_at INTEGER NOT NULL DEFAULT 0
+C base_limits.updated_by TEXT NOT NULL DEFAULT ''
+C base_limits.weight INTEGER NOT NULL DEFAULT 1
+C bases.created_at INTEGER NOT NULL DEFAULT 0
+C bases.created_by TEXT NOT NULL DEFAULT ''
+C bases.handle TEXT NOT NULL
+C bases.host TEXT NOT NULL DEFAULT ''
+C bases.id TEXT PK1
+C bases.name TEXT NOT NULL DEFAULT ''
+C bases.status TEXT NOT NULL DEFAULT 'active'
+C blob_chunks.data BLOB NOT NULL
+C blob_chunks.part INTEGER NOT NULL PK2
+C blob_chunks.seq INTEGER NOT NULL PK3
+C blob_chunks.sha256 TEXT NOT NULL
+C blob_chunks.upload_id TEXT NOT NULL PK1
+C blob_objects.created_at INTEGER NOT NULL
+C blob_objects.digest TEXT NOT NULL
+C blob_objects.key TEXT PK1
+C blob_objects.parts TEXT NOT NULL
+C blob_objects.size INTEGER NOT NULL
+C blob_objects.upload_id TEXT NOT NULL
+C blob_parts.chunk_size INTEGER NOT NULL
+C blob_parts.created_at INTEGER NOT NULL
+C blob_parts.n INTEGER NOT NULL PK2
+C blob_parts.sha256 TEXT NOT NULL
+C blob_parts.size INTEGER NOT NULL
+C blob_parts.upload_id TEXT NOT NULL PK1
+C blob_uploads.created_at INTEGER NOT NULL
+C blob_uploads.id TEXT PK1
+C blob_uploads.key TEXT NOT NULL
+C blob_uploads.state TEXT NOT NULL
+C blob_uploads.updated_at INTEGER NOT NULL
+C branch_rules.approval_role TEXT NOT NULL DEFAULT 'operator'
+C branch_rules.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C branch_rules.bypass_admins INTEGER NOT NULL DEFAULT 0
+C branch_rules.created_at INTEGER NOT NULL DEFAULT 0
+C branch_rules.created_by TEXT NOT NULL DEFAULT ''
+C branch_rules.extra TEXT NOT NULL DEFAULT '{}'
+C branch_rules.id TEXT PK1
+C branch_rules.no_self_approval INTEGER NOT NULL DEFAULT 1
+C branch_rules.pattern TEXT NOT NULL
+C branch_rules.push_role TEXT NOT NULL DEFAULT 'admin'
+C branch_rules.repo_id TEXT NOT NULL
+C branch_rules.require_resolved INTEGER NOT NULL DEFAULT 0
+C branch_rules.require_signed INTEGER NOT NULL DEFAULT 0
+C branch_rules.require_up_to_date INTEGER NOT NULL DEFAULT 0
+C branch_rules.required_approvals INTEGER NOT NULL DEFAULT 0
+C branch_rules.required_checks TEXT NOT NULL DEFAULT '[]'
+C branch_writers.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C branch_writers.branch TEXT NOT NULL
+C branch_writers.created_at INTEGER NOT NULL
+C branch_writers.created_by TEXT NOT NULL DEFAULT ''
+C branch_writers.files TEXT NOT NULL
+C branch_writers.id TEXT PK1
+C branch_writers.projects TEXT NOT NULL
+C branch_writers.repo_id TEXT NOT NULL
+C business_applications.base_id TEXT NOT NULL PK1
+C business_applications.business_owner TEXT NOT NULL DEFAULT ''
+C business_applications.cmdb_id TEXT NOT NULL DEFAULT ''
+C business_applications.display_name TEXT NOT NULL DEFAULT ''
+C business_applications.name TEXT NOT NULL PK2
+C business_applications.source TEXT NOT NULL DEFAULT 'manual'
+C business_applications.updated_at INTEGER NOT NULL DEFAULT 0
+C cac_reports.attempt INTEGER NOT NULL
+C cac_reports.check_mode INTEGER NOT NULL DEFAULT 0
+C cac_reports.commit_sha TEXT NOT NULL DEFAULT ''
+C cac_reports.created_at INTEGER NOT NULL DEFAULT 0
+C cac_reports.document TEXT NOT NULL DEFAULT '{}'
+C cac_reports.environment TEXT NOT NULL DEFAULT ''
+C cac_reports.id TEXT NOT NULL PK1
+C cac_reports.kind TEXT NOT NULL
+C cac_reports.project TEXT NOT NULL
+C cac_reports.recap TEXT NOT NULL DEFAULT ''
+C cac_reports.run_id TEXT NOT NULL
+C cac_reports.status TEXT NOT NULL DEFAULT ''
+C cac_reports.step_id TEXT NOT NULL
+C cac_reports.summary TEXT NOT NULL DEFAULT '{}'
+C cache_policy.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C cache_policy.enabled INTEGER NOT NULL DEFAULT 1
+C cache_policy.idle_days INTEGER NOT NULL DEFAULT 0
+C cache_policy.max_age_days INTEGER NOT NULL DEFAULT 0
+C cache_policy.max_entry_bytes INTEGER NOT NULL DEFAULT 0
+C cache_policy.max_project_bytes INTEGER NOT NULL DEFAULT 0
+C cache_policy.project TEXT PK1
+C cache_policy.updated_at INTEGER NOT NULL DEFAULT 0
+C cache_policy.updated_by TEXT NOT NULL DEFAULT ''
+C cache_usage.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C cache_usage.bytes INTEGER NOT NULL DEFAULT 0
+C cache_usage.project TEXT PK1
+C caches.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C caches.blob_key TEXT NOT NULL
+C caches.born_at INTEGER NOT NULL DEFAULT 0
+C caches.bytes INTEGER NOT NULL DEFAULT 0
+C caches.content TEXT NOT NULL DEFAULT ''
+C caches.created_at INTEGER NOT NULL DEFAULT 0
+C caches.created_attempt INTEGER NOT NULL DEFAULT 0
+C caches.created_run TEXT NOT NULL DEFAULT ''
+C caches.created_step TEXT NOT NULL DEFAULT ''
+C caches.ended_at INTEGER NOT NULL DEFAULT 0
+C caches.ended_by TEXT NOT NULL DEFAULT ''
+C caches.files INTEGER NOT NULL DEFAULT 0
+C caches.generation INTEGER NOT NULL DEFAULT 1
+C caches.hash_state TEXT NOT NULL DEFAULT ''
+C caches.hits INTEGER NOT NULL DEFAULT 0
+C caches.id TEXT PK1
+C caches.key TEXT NOT NULL
+C caches.last_used_at INTEGER NOT NULL DEFAULT 0
+C caches.name TEXT NOT NULL
+C caches.parts TEXT NOT NULL DEFAULT '[]'
+C caches.pipeline TEXT NOT NULL DEFAULT ''
+C caches.platform TEXT NOT NULL
+C caches.project TEXT NOT NULL
+C caches.received INTEGER NOT NULL DEFAULT 0
+C caches.scope TEXT NOT NULL
+C caches.sensitive INTEGER NOT NULL DEFAULT 0
+C caches.sha256 TEXT NOT NULL DEFAULT ''
+C caches.status TEXT NOT NULL
+C caches.store TEXT NOT NULL DEFAULT ''
+C caches.upload_id TEXT NOT NULL DEFAULT ''
+C change_approvals.actor TEXT NOT NULL PK3
+C change_approvals.at INTEGER NOT NULL DEFAULT 0
+C change_approvals.base_id TEXT NOT NULL PK1
+C change_approvals.change_id TEXT NOT NULL PK2
+C change_approvals.comment TEXT NOT NULL DEFAULT ''
+C change_approvals.decision TEXT NOT NULL
+C change_approvals.stage TEXT NOT NULL DEFAULT 'clearance'
+C change_events.actor TEXT NOT NULL DEFAULT ''
+C change_events.at INTEGER NOT NULL
+C change_events.base_id TEXT NOT NULL PK1
+C change_events.change_id TEXT NOT NULL PK2
+C change_events.detail TEXT NOT NULL DEFAULT ''
+C change_events.kind TEXT NOT NULL
+C change_events.seq INTEGER NOT NULL PK3
+C change_freezes.base_id TEXT NOT NULL PK1
+C change_freezes.created_at INTEGER NOT NULL DEFAULT 0
+C change_freezes.created_by TEXT NOT NULL DEFAULT ''
+C change_freezes.ends_at INTEGER NOT NULL
+C change_freezes.environment TEXT NOT NULL DEFAULT ''
+C change_freezes.id TEXT NOT NULL PK2
+C change_freezes.reason TEXT NOT NULL DEFAULT ''
+C change_freezes.starts_at INTEGER NOT NULL
+C change_templates.base_id TEXT NOT NULL PK1
+C change_templates.condition TEXT NOT NULL
+C change_templates.description TEXT NOT NULL DEFAULT ''
+C change_templates.loaded_at INTEGER NOT NULL DEFAULT 0
+C change_templates.name TEXT NOT NULL PK2
+C change_templates.repositories TEXT NOT NULL DEFAULT ''
+C change_templates.source TEXT NOT NULL DEFAULT ''
+C change_templates.version TEXT NOT NULL DEFAULT ''
+C changes.approved_by TEXT NOT NULL DEFAULT ''
+C changes.authors TEXT NOT NULL DEFAULT ''
+C changes.back_out TEXT NOT NULL DEFAULT ''
+C changes.base_id TEXT NOT NULL PK1
+C changes.branch TEXT NOT NULL DEFAULT ''
+C changes.change_type TEXT NOT NULL DEFAULT 'normal'
+C changes.closed_at INTEGER NOT NULL DEFAULT 0
+C changes.commit_sha TEXT NOT NULL DEFAULT ''
+C changes.component_id TEXT NOT NULL DEFAULT ''
+C changes.created_at INTEGER NOT NULL DEFAULT 0
+C changes.created_by TEXT NOT NULL DEFAULT ''
+C changes.deployment_id TEXT NOT NULL DEFAULT ''
+C changes.emergency_by TEXT NOT NULL DEFAULT ''
+C changes.emergency_reason TEXT NOT NULL DEFAULT ''
+C changes.environment TEXT NOT NULL DEFAULT ''
+C changes.evidence TEXT NOT NULL DEFAULT ''
+C changes.external_id TEXT NOT NULL DEFAULT ''
+C changes.id TEXT NOT NULL PK2
+C changes.mode TEXT NOT NULL DEFAULT 'record'
+C changes.needed INTEGER NOT NULL DEFAULT 0
+C changes.previous_version TEXT NOT NULL DEFAULT ''
+C changes.project TEXT NOT NULL
+C changes.provider TEXT NOT NULL DEFAULT 'builtin'
+C changes.receipt INTEGER NOT NULL DEFAULT 0
+C changes.repository TEXT NOT NULL DEFAULT ''
+C changes.result TEXT NOT NULL DEFAULT ''
+C changes.result_detail TEXT NOT NULL DEFAULT ''
+C changes.review_note TEXT NOT NULL DEFAULT ''
+C changes.reviewed_at INTEGER NOT NULL DEFAULT 0
+C changes.reviewed_by TEXT NOT NULL DEFAULT ''
+C changes.risk_level TEXT NOT NULL DEFAULT ''
+C changes.risk_reasons TEXT NOT NULL DEFAULT ''
+C changes.risk_score INTEGER NOT NULL DEFAULT 0
+C changes.rollback_run TEXT NOT NULL DEFAULT ''
+C changes.run_id TEXT NOT NULL DEFAULT ''
+C changes.run_number INTEGER NOT NULL DEFAULT 0
+C changes.service TEXT NOT NULL DEFAULT ''
+C changes.source TEXT NOT NULL DEFAULT 'launch'
+C changes.starter TEXT NOT NULL DEFAULT ''
+C changes.state TEXT NOT NULL DEFAULT 'draft'
+C changes.step_id TEXT NOT NULL DEFAULT ''
+C changes.summary TEXT NOT NULL DEFAULT ''
+C changes.template TEXT NOT NULL DEFAULT ''
+C changes.tier TEXT NOT NULL DEFAULT ''
+C changes.updated_at INTEGER NOT NULL DEFAULT 0
+C changes.version TEXT NOT NULL DEFAULT ''
+C changes.why TEXT NOT NULL DEFAULT ''
+C cmdb_conflicts.base_id TEXT NOT NULL PK1
+C cmdb_conflicts.entity TEXT NOT NULL
+C cmdb_conflicts.field TEXT NOT NULL
+C cmdb_conflicts.found_at INTEGER NOT NULL DEFAULT 0
+C cmdb_conflicts.id TEXT NOT NULL PK2
+C cmdb_conflicts.ours TEXT NOT NULL DEFAULT ''
+C cmdb_conflicts.resolved_at INTEGER NOT NULL DEFAULT 0
+C cmdb_conflicts.subject TEXT NOT NULL
+C cmdb_conflicts.theirs TEXT NOT NULL DEFAULT ''
+C cmdb_connection.base_id TEXT NOT NULL PK1
+C cmdb_connection.config TEXT NOT NULL DEFAULT ''
+C cmdb_connection.config_sealed TEXT NOT NULL DEFAULT ''
+C cmdb_connection.last_counts TEXT NOT NULL DEFAULT ''
+C cmdb_connection.last_error TEXT NOT NULL DEFAULT ''
+C cmdb_connection.last_status TEXT NOT NULL DEFAULT ''
+C cmdb_connection.last_synced_at INTEGER NOT NULL DEFAULT 0
+C cmdb_connection.provider TEXT NOT NULL DEFAULT 'builtin'
+C cmdb_connection.updated_at INTEGER NOT NULL DEFAULT 0
+C cmdb_connection.updated_by TEXT NOT NULL DEFAULT ''
+C component_environments.base_id TEXT NOT NULL PK1
+C component_environments.component_id TEXT NOT NULL PK2
+C component_environments.environment TEXT NOT NULL PK3
+C component_projects.base_id TEXT NOT NULL PK1
+C component_projects.component_id TEXT NOT NULL PK2
+C component_projects.how TEXT NOT NULL DEFAULT 'manual'
+C component_projects.project TEXT NOT NULL PK3
+C components.base_id TEXT NOT NULL PK1
+C components.cmdb_id TEXT NOT NULL DEFAULT ''
+C components.flight TEXT NOT NULL DEFAULT ''
+C components.home_project TEXT NOT NULL DEFAULT ''
+C components.id TEXT NOT NULL PK2
+C components.kind TEXT NOT NULL
+C components.name TEXT NOT NULL
+C components.ref TEXT NOT NULL
+C components.seen_at INTEGER NOT NULL DEFAULT 0
+C components.source TEXT NOT NULL DEFAULT 'builtin'
+C components.updated_at INTEGER NOT NULL DEFAULT 0
+C config_changes.action TEXT NOT NULL
+C config_changes.actor TEXT NOT NULL DEFAULT ''
+C config_changes.at INTEGER NOT NULL
+C config_changes.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C config_changes.comment TEXT NOT NULL DEFAULT ''
+C config_changes.id INTEGER PK1
+C config_changes.import_id TEXT NOT NULL DEFAULT ''
+C config_changes.kind TEXT NOT NULL
+C config_changes.managed_by TEXT NOT NULL DEFAULT ''
+C config_changes.name TEXT NOT NULL
+C config_changes.org TEXT NOT NULL DEFAULT ''
+C config_changes.revision INTEGER NOT NULL
+C config_changes.spec_after TEXT NOT NULL DEFAULT ''
+C config_changes.spec_before TEXT NOT NULL DEFAULT ''
+C config_changes.unit_after TEXT NOT NULL DEFAULT ''
+C config_changes.unit_before TEXT NOT NULL DEFAULT ''
+C config_changes.version INTEGER NOT NULL
+C config_imports.actor TEXT NOT NULL DEFAULT ''
+C config_imports.at INTEGER NOT NULL
+C config_imports.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C config_imports.digest TEXT NOT NULL DEFAULT ''
+C config_imports.id TEXT PK1
+C config_imports.org TEXT NOT NULL DEFAULT ''
+C config_imports.origin TEXT NOT NULL DEFAULT ''
+C config_imports.revision INTEGER NOT NULL DEFAULT 0
+C config_imports.summary TEXT NOT NULL DEFAULT ''
+C config_objects.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C config_objects.created_at INTEGER NOT NULL
+C config_objects.created_by TEXT NOT NULL DEFAULT ''
+C config_objects.deleted_at INTEGER NOT NULL DEFAULT 0
+C config_objects.deleted_by TEXT NOT NULL DEFAULT ''
+C config_objects.kind TEXT NOT NULL PK2
+C config_objects.managed_by TEXT NOT NULL DEFAULT 'api'
+C config_objects.name TEXT NOT NULL PK3
+C config_objects.org TEXT NOT NULL DEFAULT '' PK1
+C config_objects.spec TEXT NOT NULL
+C config_objects.unit TEXT NOT NULL DEFAULT ''
+C config_objects.updated_at INTEGER NOT NULL
+C config_objects.updated_by TEXT NOT NULL DEFAULT ''
+C config_objects.version INTEGER NOT NULL
+C config_revisions.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C config_revisions.org TEXT PK1
+C config_revisions.revision INTEGER NOT NULL
+C config_revisions.updated_at INTEGER NOT NULL DEFAULT 0
+C coverage_files.attempt INTEGER NOT NULL
+C coverage_files.branches_covered INTEGER NOT NULL DEFAULT 0
+C coverage_files.branches_total INTEGER NOT NULL DEFAULT 0
+C coverage_files.covered_lines TEXT NOT NULL DEFAULT ''
+C coverage_files.functions_covered INTEGER NOT NULL DEFAULT 0
+C coverage_files.functions_total INTEGER NOT NULL DEFAULT 0
+C coverage_files.id INTEGER PK1
+C coverage_files.lines_covered INTEGER NOT NULL DEFAULT 0
+C coverage_files.lines_total INTEGER NOT NULL DEFAULT 0
+C coverage_files.missed_lines TEXT NOT NULL DEFAULT ''
+C coverage_files.package TEXT NOT NULL DEFAULT ''
+C coverage_files.path TEXT NOT NULL
+C coverage_files.project TEXT NOT NULL
+C coverage_files.run_id TEXT NOT NULL
+C coverage_files.run_number INTEGER NOT NULL
+C coverage_files.step_id TEXT NOT NULL
+C coverage_reports.at INTEGER NOT NULL
+C coverage_reports.attempt INTEGER NOT NULL PK3
+C coverage_reports.branches_covered INTEGER NOT NULL DEFAULT 0
+C coverage_reports.branches_total INTEGER NOT NULL DEFAULT 0
+C coverage_reports.detail TEXT NOT NULL DEFAULT '{}'
+C coverage_reports.files INTEGER NOT NULL DEFAULT 0
+C coverage_reports.functions_covered INTEGER NOT NULL DEFAULT 0
+C coverage_reports.functions_total INTEGER NOT NULL DEFAULT 0
+C coverage_reports.lines_covered INTEGER NOT NULL DEFAULT 0
+C coverage_reports.lines_total INTEGER NOT NULL DEFAULT 0
+C coverage_reports.project TEXT NOT NULL
+C coverage_reports.pruned INTEGER NOT NULL DEFAULT 0
+C coverage_reports.run_id TEXT NOT NULL PK1
+C coverage_reports.run_number INTEGER NOT NULL
+C coverage_reports.step_id TEXT NOT NULL PK2
+C coverage_reports.stored INTEGER NOT NULL DEFAULT 0
+C custom_step_uses.commit_sha TEXT NOT NULL DEFAULT ''
+C custom_step_uses.created_at INTEGER NOT NULL DEFAULT 0
+C custom_step_uses.digest TEXT NOT NULL DEFAULT ''
+C custom_step_uses.library TEXT NOT NULL DEFAULT ''
+C custom_step_uses.name TEXT NOT NULL
+C custom_step_uses.network TEXT NOT NULL DEFAULT ''
+C custom_step_uses.project TEXT NOT NULL DEFAULT ''
+C custom_step_uses.run_id TEXT NOT NULL PK1
+C custom_step_uses.secrets TEXT NOT NULL DEFAULT ''
+C custom_step_uses.step_id TEXT NOT NULL PK2
+C custom_step_uses.write_paths TEXT NOT NULL DEFAULT ''
+C dashboard_layouts.base_id TEXT NOT NULL PK1
+C dashboard_layouts.kind TEXT NOT NULL PK2
+C dashboard_layouts.layout TEXT NOT NULL
+C dashboard_layouts.owner TEXT NOT NULL PK3
+C dashboard_layouts.updated_at INTEGER NOT NULL DEFAULT 0
+C dashboard_layouts.updated_by TEXT NOT NULL DEFAULT ''
+C deploy_commands.action TEXT NOT NULL
+C deploy_commands.actor TEXT NOT NULL
+C deploy_commands.comment TEXT NOT NULL DEFAULT ''
+C deploy_commands.created_at INTEGER NOT NULL
+C deploy_commands.deployment TEXT NOT NULL
+C deploy_commands.detail TEXT NOT NULL DEFAULT ''
+C deploy_commands.done_at INTEGER NOT NULL DEFAULT 0
+C deploy_commands.expect TEXT NOT NULL DEFAULT '{}'
+C deploy_commands.id TEXT PK1
+C deploy_commands.origin TEXT NOT NULL DEFAULT ''
+C deploy_commands.project TEXT NOT NULL DEFAULT ''
+C deploy_commands.result TEXT NOT NULL DEFAULT ''
+C deploy_commands.run_id TEXT NOT NULL
+C deploy_commands.state TEXT NOT NULL DEFAULT ''
+C deploy_commands.step_id TEXT NOT NULL
+C deploy_commands.take_id TEXT NOT NULL DEFAULT ''
+C deploy_commands.taken_by TEXT NOT NULL DEFAULT ''
+C deploy_commands.taken_until INTEGER NOT NULL DEFAULT 0
+C deploy_commands.target TEXT NOT NULL DEFAULT ''
+C deploy_commands.tries INTEGER NOT NULL DEFAULT 0
+C deploy_commands.withdrawn_by TEXT NOT NULL DEFAULT ''
+C deploy_locks.deployment TEXT NOT NULL
+C deploy_locks.environment TEXT NOT NULL PK1
+C deploy_locks.project TEXT NOT NULL PK2
+C deploy_locks.run_id TEXT NOT NULL
+C deploy_locks.run_number INTEGER NOT NULL
+C deploy_locks.service TEXT NOT NULL PK3
+C deploy_locks.since INTEGER NOT NULL
+C deploy_locks.step_id TEXT NOT NULL
+C deploy_queue.environment TEXT NOT NULL
+C deploy_queue.project TEXT NOT NULL
+C deploy_queue.run_id TEXT NOT NULL PK1
+C deploy_queue.run_number INTEGER NOT NULL
+C deploy_queue.service TEXT NOT NULL
+C deploy_queue.since INTEGER NOT NULL
+C deploy_queue.step_id TEXT NOT NULL PK2
+C deployment_timeline.at INTEGER NOT NULL
+C deployment_timeline.deployment TEXT NOT NULL
+C deployment_timeline.detail TEXT NOT NULL
+C deployment_timeline.id INTEGER PK1
+C deployment_timeline.phase TEXT NOT NULL
+C deployment_timeline.step_id TEXT NOT NULL
+C deployments.address TEXT NOT NULL DEFAULT ''
+C deployments.application TEXT NOT NULL
+C deployments.branch TEXT NOT NULL DEFAULT ''
+C deployments.changed INTEGER NOT NULL DEFAULT 0
+C deployments.closed_at INTEGER NOT NULL DEFAULT 0
+C deployments.commit_sha TEXT NOT NULL DEFAULT ''
+C deployments.deployed_at INTEGER NOT NULL DEFAULT 0
+C deployments.detail TEXT NOT NULL DEFAULT ''
+C deployments.environment TEXT NOT NULL
+C deployments.id TEXT PK1
+C deployments.mode TEXT NOT NULL
+C deployments.observed_at INTEGER NOT NULL DEFAULT 0
+C deployments.observed_by TEXT NOT NULL DEFAULT ''
+C deployments.opened_at INTEGER NOT NULL
+C deployments.phase TEXT NOT NULL DEFAULT ''
+C deployments.pod_hash TEXT NOT NULL DEFAULT ''
+C deployments.previous_id TEXT NOT NULL DEFAULT ''
+C deployments.previous_version TEXT NOT NULL DEFAULT ''
+C deployments.project TEXT NOT NULL
+C deployments.repo TEXT NOT NULL DEFAULT ''
+C deployments.revert_sha TEXT NOT NULL DEFAULT ''
+C deployments.rollback_step TEXT NOT NULL DEFAULT ''
+C deployments.run_id TEXT NOT NULL
+C deployments.run_number INTEGER NOT NULL
+C deployments.service TEXT NOT NULL
+C deployments.snapshot TEXT NOT NULL DEFAULT ''
+C deployments.snapshot_key TEXT NOT NULL DEFAULT ''
+C deployments.step_id TEXT NOT NULL
+C deployments.target TEXT NOT NULL
+C deployments.verdict TEXT NOT NULL DEFAULT ''
+C deployments.version TEXT NOT NULL
+C deployments.watch_spec TEXT NOT NULL DEFAULT ''
+C encryption_base_keks.base_id TEXT NOT NULL PK1
+C encryption_base_keks.created_at INTEGER NOT NULL DEFAULT 0
+C encryption_base_keks.holder TEXT NOT NULL
+C encryption_base_keks.retired_at INTEGER NOT NULL DEFAULT 0
+C encryption_base_keks.version INTEGER NOT NULL PK2
+C encryption_base_keks.wrapped TEXT NOT NULL
+C encryption_deks.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C encryption_deks.created_at INTEGER NOT NULL DEFAULT 0
+C encryption_deks.kek_version INTEGER NOT NULL
+C encryption_deks.org TEXT NOT NULL DEFAULT '' PK2
+C encryption_deks.purpose TEXT NOT NULL PK1
+C encryption_deks.version INTEGER NOT NULL PK3
+C encryption_deks.wrapped TEXT NOT NULL
+C encryption_keks.created_at INTEGER NOT NULL DEFAULT 0
+C encryption_keks.holder TEXT NOT NULL
+C encryption_keks.retired_at INTEGER NOT NULL DEFAULT 0
+C encryption_keks.version INTEGER PK1
+C encryption_keks.wrapped TEXT NOT NULL
+C encryption_state.key TEXT PK1
+C encryption_state.value TEXT NOT NULL
+C environment_state.current_deployment TEXT NOT NULL DEFAULT ''
+C environment_state.current_run TEXT NOT NULL DEFAULT ''
+C environment_state.current_run_number INTEGER NOT NULL DEFAULT 0
+C environment_state.current_version TEXT NOT NULL DEFAULT ''
+C environment_state.drift TEXT NOT NULL DEFAULT ''
+C environment_state.drift_detail TEXT NOT NULL DEFAULT ''
+C environment_state.environment TEXT NOT NULL PK1
+C environment_state.observed_at INTEGER NOT NULL DEFAULT 0
+C environment_state.observed_by TEXT NOT NULL DEFAULT ''
+C environment_state.observed_deployment TEXT NOT NULL DEFAULT ''
+C environment_state.project TEXT NOT NULL PK2
+C environment_state.service TEXT NOT NULL PK3
+C environment_state.since INTEGER NOT NULL DEFAULT 0
+C environment_state.snapshot TEXT NOT NULL DEFAULT ''
+C event_cursors.name TEXT PK1
+C event_cursors.seq INTEGER NOT NULL DEFAULT 0
+C event_decisions.at INTEGER NOT NULL
+C event_decisions.decision TEXT NOT NULL
+C event_decisions.event_id TEXT NOT NULL
+C event_decisions.id INTEGER PK1
+C event_decisions.project TEXT NOT NULL
+C event_decisions.reason TEXT NOT NULL DEFAULT ''
+C event_decisions.run_id TEXT NOT NULL DEFAULT ''
+C event_decisions.run_number INTEGER NOT NULL DEFAULT 0
+C event_decisions.trigger_name TEXT NOT NULL DEFAULT ''
+C event_dedupe.at INTEGER NOT NULL
+C event_dedupe.dkey TEXT NOT NULL PK3
+C event_dedupe.event_id TEXT NOT NULL DEFAULT ''
+C event_dedupe.project TEXT NOT NULL PK1
+C event_dedupe.scope TEXT NOT NULL PK2
+C event_log.actor TEXT NOT NULL DEFAULT ''
+C event_log.at INTEGER NOT NULL
+C event_log.dedupe_key TEXT NOT NULL DEFAULT ''
+C event_log.id TEXT PK1
+C event_log.payload TEXT NOT NULL DEFAULT ''
+C event_log.project TEXT NOT NULL
+C event_log.ref TEXT NOT NULL DEFAULT ''
+C event_log.replay TEXT NOT NULL DEFAULT ''
+C event_log.replay_of TEXT NOT NULL DEFAULT ''
+C event_log.sha TEXT NOT NULL DEFAULT ''
+C event_log.source TEXT NOT NULL
+C event_log.source_name TEXT NOT NULL DEFAULT ''
+C event_log.summary TEXT NOT NULL DEFAULT ''
+C event_log.verified INTEGER NOT NULL DEFAULT 1
+C event_source_health.delivered INTEGER NOT NULL DEFAULT 0
+C event_source_health.duplicates INTEGER NOT NULL DEFAULT 0
+C event_source_health.failed INTEGER NOT NULL DEFAULT 0
+C event_source_health.last_error TEXT NOT NULL DEFAULT ''
+C event_source_health.last_message INTEGER NOT NULL DEFAULT 0
+C event_source_health.received INTEGER NOT NULL DEFAULT 0
+C event_source_health.source_id TEXT PK1
+C event_source_health.state TEXT NOT NULL DEFAULT ''
+C event_source_health.updated_at INTEGER NOT NULL DEFAULT 0
+C event_sources.batch_secs INTEGER NOT NULL DEFAULT 0
+C event_sources.config TEXT NOT NULL DEFAULT ''
+C event_sources.config_sealed TEXT NOT NULL DEFAULT ''
+C event_sources.created_at INTEGER NOT NULL DEFAULT 0
+C event_sources.created_by TEXT NOT NULL DEFAULT ''
+C event_sources.debounce_secs INTEGER NOT NULL DEFAULT 0
+C event_sources.dedupe_expr TEXT NOT NULL DEFAULT ''
+C event_sources.enabled INTEGER NOT NULL DEFAULT 1
+C event_sources.expr_original TEXT NOT NULL DEFAULT ''
+C event_sources.expr_sum TEXT NOT NULL DEFAULT ''
+C event_sources.expr_version INTEGER NOT NULL DEFAULT 1
+C event_sources.filter_expr TEXT NOT NULL DEFAULT ''
+C event_sources.id TEXT PK1
+C event_sources.kind TEXT NOT NULL DEFAULT 'webhook'
+C event_sources.last_received_at INTEGER NOT NULL DEFAULT 0
+C event_sources.mapping TEXT NOT NULL DEFAULT '{}'
+C event_sources.max_body INTEGER NOT NULL DEFAULT 65536
+C event_sources.name TEXT NOT NULL
+C event_sources.project TEXT NOT NULL
+C event_sources.rate_per_min INTEGER NOT NULL DEFAULT 60
+C event_sources.ref TEXT NOT NULL DEFAULT ''
+C event_sources.schema_json TEXT NOT NULL DEFAULT ''
+C event_sources.secret_sealed TEXT NOT NULL DEFAULT ''
+C event_windows.count INTEGER NOT NULL DEFAULT 1
+C event_windows.due_at INTEGER NOT NULL
+C event_windows.event_id TEXT NOT NULL DEFAULT ''
+C event_windows.inputs TEXT NOT NULL DEFAULT '{}'
+C event_windows.mode TEXT NOT NULL
+C event_windows.opened_at INTEGER NOT NULL
+C event_windows.project TEXT NOT NULL PK1
+C event_windows.source TEXT NOT NULL PK2
+C events.at INTEGER NOT NULL
+C events.data TEXT NOT NULL
+C events.run_id TEXT NOT NULL
+C events.run_seq INTEGER NOT NULL DEFAULT 0
+C events.seq INTEGER PK1
+C events.type TEXT NOT NULL
+C finding_reports.at INTEGER NOT NULL
+C finding_reports.attempt INTEGER NOT NULL PK3
+C finding_reports.critical INTEGER NOT NULL DEFAULT 0
+C finding_reports.detail TEXT NOT NULL DEFAULT '{}'
+C finding_reports.high INTEGER NOT NULL DEFAULT 0
+C finding_reports.low INTEGER NOT NULL DEFAULT 0
+C finding_reports.medium INTEGER NOT NULL DEFAULT 0
+C finding_reports.project TEXT NOT NULL
+C finding_reports.pruned INTEGER NOT NULL DEFAULT 0
+C finding_reports.run_id TEXT NOT NULL PK1
+C finding_reports.run_number INTEGER NOT NULL
+C finding_reports.step_id TEXT NOT NULL PK2
+C finding_reports.stored INTEGER NOT NULL DEFAULT 0
+C finding_reports.suppressed INTEGER NOT NULL DEFAULT 0
+C finding_reports.tools TEXT NOT NULL DEFAULT '[]'
+C finding_reports.total INTEGER NOT NULL DEFAULT 0
+C finding_reports.truncated INTEGER NOT NULL DEFAULT 0
+C finding_reports.unknown INTEGER NOT NULL DEFAULT 0
+C finding_rules.attempt INTEGER NOT NULL PK3
+C finding_rules.full_text TEXT NOT NULL DEFAULT ''
+C finding_rules.help TEXT NOT NULL DEFAULT ''
+C finding_rules.help_uri TEXT NOT NULL DEFAULT ''
+C finding_rules.name TEXT NOT NULL DEFAULT ''
+C finding_rules.project TEXT NOT NULL
+C finding_rules.rule_id TEXT NOT NULL PK5
+C finding_rules.run_id TEXT NOT NULL PK1
+C finding_rules.run_number INTEGER NOT NULL
+C finding_rules.short TEXT NOT NULL DEFAULT ''
+C finding_rules.step_id TEXT NOT NULL PK2
+C finding_rules.tags TEXT NOT NULL DEFAULT '[]'
+C finding_rules.tool TEXT NOT NULL PK4
+C findings.advisories TEXT NOT NULL DEFAULT ''
+C findings.attempt INTEGER NOT NULL
+C findings.check_id TEXT NOT NULL DEFAULT ''
+C findings.end_line INTEGER NOT NULL DEFAULT 0
+C findings.file TEXT NOT NULL DEFAULT ''
+C findings.fingerprint TEXT NOT NULL
+C findings.fix TEXT NOT NULL DEFAULT ''
+C findings.fixed_in TEXT NOT NULL DEFAULT ''
+C findings.id INTEGER PK1
+C findings.kind TEXT NOT NULL DEFAULT ''
+C findings.level TEXT NOT NULL DEFAULT ''
+C findings.message TEXT NOT NULL DEFAULT ''
+C findings.package TEXT NOT NULL DEFAULT ''
+C findings.project TEXT NOT NULL
+C findings.reachable TEXT NOT NULL DEFAULT ''
+C findings.report_file TEXT NOT NULL DEFAULT ''
+C findings.rule_id TEXT NOT NULL
+C findings.run_id TEXT NOT NULL
+C findings.run_number INTEGER NOT NULL
+C findings.secret INTEGER NOT NULL DEFAULT 0
+C findings.severity TEXT NOT NULL
+C findings.start_column INTEGER NOT NULL DEFAULT 0
+C findings.start_line INTEGER NOT NULL DEFAULT 0
+C findings.step_id TEXT NOT NULL
+C findings.tool TEXT NOT NULL
+C findings.track TEXT NOT NULL DEFAULT ''
+C findings.version TEXT NOT NULL DEFAULT ''
+C fleet_hosts.address TEXT NOT NULL
+C fleet_hosts.created_at INTEGER NOT NULL DEFAULT 0
+C fleet_hosts.environment TEXT NOT NULL PK1
+C fleet_hosts.group_name TEXT NOT NULL DEFAULT ''
+C fleet_hosts.host_key TEXT NOT NULL
+C fleet_hosts.member TEXT NOT NULL DEFAULT ''
+C fleet_hosts.name TEXT NOT NULL PK2
+C fleet_hosts.service TEXT NOT NULL
+C fleet_hosts.ssh_user TEXT NOT NULL DEFAULT 'deploy'
+C fleet_hosts.updated_at INTEGER NOT NULL DEFAULT 0
+C flight_badges.enabled INTEGER NOT NULL DEFAULT 0
+C flight_badges.project TEXT PK1
+C flight_badges.updated_at INTEGER NOT NULL DEFAULT 0
+C flight_badges.updated_by TEXT NOT NULL DEFAULT ''
+C forge_connections.app_ref TEXT NOT NULL DEFAULT ''
+C forge_connections.auth_kind TEXT NOT NULL DEFAULT 'token'
+C forge_connections.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C forge_connections.base_url TEXT NOT NULL DEFAULT ''
+C forge_connections.created_at INTEGER NOT NULL DEFAULT 0
+C forge_connections.created_by TEXT NOT NULL DEFAULT ''
+C forge_connections.cred_env TEXT NOT NULL DEFAULT ''
+C forge_connections.cred_file TEXT NOT NULL DEFAULT ''
+C forge_connections.enabled INTEGER NOT NULL DEFAULT 1
+C forge_connections.events TEXT NOT NULL DEFAULT ''
+C forge_connections.id TEXT PK1
+C forge_connections.kind TEXT NOT NULL
+C forge_connections.name TEXT NOT NULL
+C forge_connections.owners TEXT NOT NULL DEFAULT ''
+C forge_connections.updated_at INTEGER NOT NULL DEFAULT 0
+C forge_connections.upload_url TEXT NOT NULL DEFAULT ''
+C forge_connections.webhook_env TEXT NOT NULL DEFAULT ''
+C forge_connections.webhook_file TEXT NOT NULL DEFAULT ''
+C forge_deliveries.at INTEGER NOT NULL
+C forge_deliveries.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C forge_deliveries.connection_id TEXT NOT NULL PK1
+C forge_deliveries.delivery_id TEXT NOT NULL PK2
+C forge_events.at INTEGER NOT NULL
+C forge_events.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C forge_events.connection_id TEXT NOT NULL
+C forge_events.detail TEXT NOT NULL DEFAULT ''
+C forge_events.kind TEXT NOT NULL
+C forge_events.new_sha TEXT NOT NULL DEFAULT ''
+C forge_events.old_sha TEXT NOT NULL DEFAULT ''
+C forge_events.outcome TEXT NOT NULL DEFAULT ''
+C forge_events.ref TEXT NOT NULL DEFAULT ''
+C forge_events.repository_id TEXT NOT NULL DEFAULT ''
+C forge_events.seq INTEGER PK1
+C forge_repositories.allow_forks INTEGER NOT NULL DEFAULT -1
+C forge_repositories.archived INTEGER NOT NULL DEFAULT 0
+C forge_repositories.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C forge_repositories.clone_https TEXT NOT NULL DEFAULT ''
+C forge_repositories.clone_ssh TEXT NOT NULL DEFAULT ''
+C forge_repositories.connection_id TEXT NOT NULL
+C forge_repositories.created_at INTEGER NOT NULL DEFAULT 0
+C forge_repositories.default_branch TEXT NOT NULL DEFAULT ''
+C forge_repositories.fork_point TEXT NOT NULL DEFAULT ''
+C forge_repositories.forked_at INTEGER NOT NULL DEFAULT 0
+C forge_repositories.forked_by TEXT NOT NULL DEFAULT ''
+C forge_repositories.home TEXT NOT NULL DEFAULT ''
+C forge_repositories.id TEXT PK1
+C forge_repositories.is_template INTEGER NOT NULL DEFAULT 0
+C forge_repositories.mirror INTEGER NOT NULL DEFAULT 0
+C forge_repositories.name TEXT NOT NULL
+C forge_repositories.parent_id TEXT NOT NULL DEFAULT ''
+C forge_repositories.path TEXT NOT NULL
+C forge_repositories.project TEXT NOT NULL DEFAULT ''
+C forge_repositories.root_id TEXT NOT NULL DEFAULT ''
+C forge_repositories.updated_at INTEGER NOT NULL DEFAULT 0
+C forge_repositories.visibility TEXT NOT NULL DEFAULT 'private'
+C graph_edges.attrs TEXT NOT NULL DEFAULT '{}'
+C graph_edges.confidence TEXT NOT NULL DEFAULT 'extracted'
+C graph_edges.constraint_text TEXT NOT NULL DEFAULT ''
+C graph_edges.dst INTEGER NOT NULL
+C graph_edges.id INTEGER PK1
+C graph_edges.kind TEXT NOT NULL
+C graph_edges.org TEXT NOT NULL DEFAULT ''
+C graph_edges.origin TEXT NOT NULL DEFAULT ''
+C graph_edges.qualifier TEXT NOT NULL DEFAULT ''
+C graph_edges.ref TEXT NOT NULL DEFAULT ''
+C graph_edges.resolved TEXT NOT NULL DEFAULT ''
+C graph_edges.rev INTEGER NOT NULL DEFAULT 0
+C graph_edges.scope TEXT NOT NULL DEFAULT ''
+C graph_edges.src INTEGER NOT NULL
+C graph_edges.subject TEXT NOT NULL DEFAULT ''
+C graph_edges.valid_from INTEGER NOT NULL
+C graph_edges.valid_to INTEGER NOT NULL DEFAULT 0
+C graph_nodes.attrs TEXT NOT NULL DEFAULT '{}'
+C graph_nodes.confidence TEXT NOT NULL DEFAULT 'extracted'
+C graph_nodes.first_seen INTEGER NOT NULL DEFAULT 0
+C graph_nodes.key TEXT NOT NULL
+C graph_nodes.kind TEXT NOT NULL
+C graph_nodes.last_seen INTEGER NOT NULL DEFAULT 0
+C graph_nodes.name TEXT NOT NULL DEFAULT ''
+C graph_nodes.nid INTEGER PK1
+C graph_nodes.org TEXT NOT NULL DEFAULT ''
+C graph_nodes.origin TEXT NOT NULL DEFAULT ''
+C graph_nodes.owner TEXT NOT NULL DEFAULT ''
+C graph_nodes.ref TEXT NOT NULL DEFAULT ''
+C graph_nodes.removed_at INTEGER NOT NULL DEFAULT 0
+C graph_nodes.scope TEXT NOT NULL DEFAULT ''
+C graph_nodes.subject TEXT NOT NULL DEFAULT ''
+C graph_overrides.author TEXT NOT NULL DEFAULT ''
+C graph_overrides.created_at INTEGER NOT NULL
+C graph_overrides.from_key TEXT NOT NULL
+C graph_overrides.id INTEGER PK1
+C graph_overrides.kind TEXT NOT NULL
+C graph_overrides.org TEXT NOT NULL DEFAULT ''
+C graph_overrides.reason TEXT NOT NULL
+C graph_overrides.removed_at INTEGER NOT NULL DEFAULT 0
+C graph_overrides.subject TEXT NOT NULL DEFAULT ''
+C graph_overrides.to_key TEXT NOT NULL DEFAULT ''
+C graph_overrides.value TEXT NOT NULL DEFAULT ''
+C graph_runs.at INTEGER NOT NULL
+C graph_runs.closed INTEGER NOT NULL DEFAULT 0
+C graph_runs.detail TEXT NOT NULL DEFAULT ''
+C graph_runs.edges INTEGER NOT NULL DEFAULT 0
+C graph_runs.id INTEGER PK1
+C graph_runs.nodes INTEGER NOT NULL DEFAULT 0
+C graph_runs.org TEXT NOT NULL DEFAULT ''
+C graph_runs.origin TEXT NOT NULL
+C graph_runs.ref TEXT NOT NULL DEFAULT ''
+C graph_runs.scope TEXT NOT NULL
+C history_policy.archive TEXT NOT NULL DEFAULT ''
+C history_policy.audit_days INTEGER NOT NULL DEFAULT 0
+C history_policy.project TEXT PK1
+C history_policy.pruning INTEGER NOT NULL DEFAULT 1
+C history_policy.run_days INTEGER NOT NULL DEFAULT 0
+C history_policy.updated_at INTEGER NOT NULL DEFAULT 0
+C history_policy.updated_by TEXT NOT NULL DEFAULT ''
+C hosting_settings.name TEXT PK1
+C hosting_settings.updated_at INTEGER NOT NULL DEFAULT 0
+C hosting_settings.updated_by TEXT NOT NULL DEFAULT ''
+C hosting_settings.value TEXT NOT NULL DEFAULT ''
+C image_refs.attempt INTEGER NOT NULL
+C image_refs.created_at INTEGER NOT NULL
+C image_refs.digest TEXT NOT NULL
+C image_refs.kind TEXT NOT NULL
+C image_refs.platform TEXT NOT NULL DEFAULT ''
+C image_refs.project TEXT NOT NULL
+C image_refs.pushed INTEGER NOT NULL DEFAULT 0
+C image_refs.repository TEXT NOT NULL DEFAULT ''
+C image_refs.run_id TEXT NOT NULL
+C image_refs.run_number INTEGER NOT NULL
+C image_refs.step_id TEXT NOT NULL
+C image_refs.tag TEXT NOT NULL DEFAULT ''
+C images.attempt INTEGER NOT NULL PK3
+C images.created_at INTEGER NOT NULL
+C images.digest TEXT NOT NULL
+C images.image TEXT NOT NULL DEFAULT ''
+C images.outcome TEXT NOT NULL DEFAULT ''
+C images.project TEXT NOT NULL
+C images.pushed INTEGER NOT NULL DEFAULT 0
+C images.run_id TEXT NOT NULL PK1
+C images.run_number INTEGER NOT NULL
+C images.signed INTEGER NOT NULL DEFAULT 0
+C images.step_id TEXT NOT NULL PK2
+C images.summary TEXT NOT NULL
+C imported_comments.author TEXT NOT NULL DEFAULT ''
+C imported_comments.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C imported_comments.body TEXT NOT NULL DEFAULT ''
+C imported_comments.created_at INTEGER NOT NULL DEFAULT 0
+C imported_comments.issue_number INTEGER NOT NULL PK2
+C imported_comments.position INTEGER NOT NULL PK3
+C imported_comments.repo_id TEXT NOT NULL PK1
+C imported_comments.source_id TEXT NOT NULL DEFAULT ''
+C imported_comments.updated_at INTEGER NOT NULL DEFAULT 0
+C imported_issues.assignees TEXT NOT NULL DEFAULT '[]'
+C imported_issues.author TEXT NOT NULL DEFAULT ''
+C imported_issues.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C imported_issues.body TEXT NOT NULL DEFAULT ''
+C imported_issues.closed_at INTEGER NOT NULL DEFAULT 0
+C imported_issues.comment_count INTEGER NOT NULL DEFAULT 0
+C imported_issues.created_at INTEGER NOT NULL DEFAULT 0
+C imported_issues.imported_at INTEGER NOT NULL DEFAULT 0
+C imported_issues.imported_by TEXT NOT NULL DEFAULT ''
+C imported_issues.is_pull INTEGER NOT NULL DEFAULT 0
+C imported_issues.labels TEXT NOT NULL DEFAULT '[]'
+C imported_issues.milestone TEXT NOT NULL DEFAULT ''
+C imported_issues.number INTEGER NOT NULL PK2
+C imported_issues.repo_id TEXT NOT NULL PK1
+C imported_issues.source TEXT NOT NULL DEFAULT ''
+C imported_issues.state TEXT NOT NULL DEFAULT 'open'
+C imported_issues.title TEXT NOT NULL DEFAULT ''
+C imported_issues.updated_at INTEGER NOT NULL DEFAULT 0
+C imported_issues.url TEXT NOT NULL DEFAULT ''
+C incident_changes.base_id TEXT NOT NULL PK1
+C incident_changes.change_id TEXT NOT NULL PK3
+C incident_changes.decided_at INTEGER NOT NULL DEFAULT 0
+C incident_changes.decided_by TEXT NOT NULL DEFAULT ''
+C incident_changes.incident_id TEXT NOT NULL PK2
+C incident_changes.reason TEXT NOT NULL DEFAULT ''
+C incident_changes.score INTEGER NOT NULL DEFAULT 0
+C incident_changes.state TEXT NOT NULL DEFAULT 'suggested'
+C incident_changes.strong INTEGER NOT NULL DEFAULT 0
+C incident_events.actor TEXT NOT NULL DEFAULT ''
+C incident_events.at INTEGER NOT NULL
+C incident_events.base_id TEXT NOT NULL PK1
+C incident_events.detail TEXT NOT NULL DEFAULT ''
+C incident_events.incident_id TEXT NOT NULL PK2
+C incident_events.kind TEXT NOT NULL
+C incident_events.seq INTEGER NOT NULL PK3
+C incidents.base_id TEXT NOT NULL PK1
+C incidents.change_id TEXT NOT NULL DEFAULT ''
+C incidents.component_id TEXT NOT NULL DEFAULT ''
+C incidents.created_by TEXT NOT NULL DEFAULT ''
+C incidents.deployment_id TEXT NOT NULL DEFAULT ''
+C incidents.detail TEXT NOT NULL DEFAULT ''
+C incidents.draft INTEGER NOT NULL DEFAULT 0
+C incidents.environment TEXT NOT NULL DEFAULT ''
+C incidents.external_id TEXT NOT NULL DEFAULT ''
+C incidents.id TEXT NOT NULL PK2
+C incidents.mitigated_at INTEGER NOT NULL DEFAULT 0
+C incidents.opened_at INTEGER NOT NULL DEFAULT 0
+C incidents.project TEXT NOT NULL DEFAULT ''
+C incidents.provider TEXT NOT NULL DEFAULT 'builtin'
+C incidents.repository TEXT NOT NULL DEFAULT ''
+C incidents.resolved_at INTEGER NOT NULL DEFAULT 0
+C incidents.run_id TEXT NOT NULL DEFAULT ''
+C incidents.service TEXT NOT NULL DEFAULT ''
+C incidents.severity TEXT NOT NULL DEFAULT ''
+C incidents.source TEXT NOT NULL DEFAULT 'manual'
+C incidents.state TEXT NOT NULL DEFAULT 'open'
+C incidents.title TEXT NOT NULL DEFAULT ''
+C incidents.updated_at INTEGER NOT NULL DEFAULT 0
+C inspect_chunks.body TEXT NOT NULL
+C inspect_chunks.created_at INTEGER NOT NULL
+C inspect_chunks.request_id TEXT NOT NULL PK1
+C inspect_chunks.seq INTEGER NOT NULL PK2
+C inspect_requests.actor TEXT NOT NULL DEFAULT ''
+C inspect_requests.created_at INTEGER NOT NULL
+C inspect_requests.deployment_id TEXT NOT NULL DEFAULT ''
+C inspect_requests.done_at INTEGER NOT NULL DEFAULT 0
+C inspect_requests.error TEXT NOT NULL DEFAULT ''
+C inspect_requests.follow INTEGER NOT NULL DEFAULT 0
+C inspect_requests.id TEXT PK1
+C inspect_requests.kind TEXT NOT NULL
+C inspect_requests.params TEXT NOT NULL DEFAULT '{}'
+C inspect_requests.project TEXT NOT NULL DEFAULT ''
+C inspect_requests.result TEXT NOT NULL DEFAULT ''
+C inspect_requests.run_id TEXT NOT NULL DEFAULT ''
+C inspect_requests.runner TEXT NOT NULL DEFAULT ''
+C inspect_requests.seen_at INTEGER NOT NULL DEFAULT 0
+C inspect_requests.state TEXT NOT NULL DEFAULT 'pending'
+C inspect_requests.taken_until INTEGER NOT NULL DEFAULT 0
+C inspect_requests.target TEXT NOT NULL
+C installation_limits.max_run_timeout INTEGER NOT NULL DEFAULT 0
+C installation_limits.name TEXT PK1
+C installation_limits.updated_at INTEGER NOT NULL DEFAULT 0
+C installation_limits.updated_by TEXT NOT NULL DEFAULT ''
+C inventory_changes.approved_by TEXT NOT NULL DEFAULT ''
+C inventory_changes.base_id TEXT NOT NULL PK1
+C inventory_changes.component_id TEXT NOT NULL DEFAULT ''
+C inventory_changes.created_at INTEGER NOT NULL DEFAULT 0
+C inventory_changes.created_by TEXT NOT NULL DEFAULT ''
+C inventory_changes.deployment_id TEXT NOT NULL DEFAULT ''
+C inventory_changes.external_id TEXT NOT NULL DEFAULT ''
+C inventory_changes.id TEXT NOT NULL PK2
+C inventory_changes.project TEXT NOT NULL
+C inventory_changes.run_id TEXT NOT NULL DEFAULT ''
+C inventory_changes.source TEXT NOT NULL DEFAULT 'manual'
+C inventory_changes.state TEXT NOT NULL DEFAULT ''
+C inventory_changes.summary TEXT NOT NULL DEFAULT ''
+C inventory_incidents.base_id TEXT NOT NULL PK1
+C inventory_incidents.caused_by TEXT NOT NULL DEFAULT ''
+C inventory_incidents.closed_at INTEGER NOT NULL DEFAULT 0
+C inventory_incidents.component_id TEXT NOT NULL DEFAULT ''
+C inventory_incidents.created_by TEXT NOT NULL DEFAULT ''
+C inventory_incidents.external_id TEXT NOT NULL DEFAULT ''
+C inventory_incidents.id TEXT NOT NULL PK2
+C inventory_incidents.opened_at INTEGER NOT NULL DEFAULT 0
+C inventory_incidents.project TEXT NOT NULL
+C inventory_incidents.severity TEXT NOT NULL DEFAULT ''
+C inventory_incidents.source TEXT NOT NULL DEFAULT 'manual'
+C inventory_incidents.state TEXT NOT NULL DEFAULT 'open'
+C inventory_incidents.title TEXT NOT NULL DEFAULT ''
+C lane_holders.lane_key TEXT NOT NULL PK2
+C lane_holders.project TEXT NOT NULL PK1
+C lane_holders.run_id TEXT NOT NULL
+C lane_holders.since INTEGER NOT NULL DEFAULT 0
+C lane_waiting.lane_key TEXT NOT NULL
+C lane_waiting.position INTEGER NOT NULL
+C lane_waiting.project TEXT NOT NULL
+C lane_waiting.run_id TEXT PK1
+C lane_waiting.since INTEGER NOT NULL DEFAULT 0
+C leases.attempt INTEGER NOT NULL
+C leases.expires_at INTEGER NOT NULL
+C leases.id TEXT PK1
+C leases.log_seq INTEGER NOT NULL DEFAULT 0
+C leases.run_id TEXT NOT NULL
+C leases.runner TEXT NOT NULL
+C leases.step_id TEXT NOT NULL
+C local_accounts.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C local_accounts.break_glass INTEGER NOT NULL DEFAULT 0
+C local_accounts.created_at INTEGER NOT NULL
+C local_accounts.created_by TEXT NOT NULL DEFAULT ''
+C local_accounts.disabled INTEGER NOT NULL DEFAULT 0
+C local_accounts.display_name TEXT NOT NULL DEFAULT ''
+C local_accounts.email TEXT NOT NULL DEFAULT ''
+C local_accounts.failed_count INTEGER NOT NULL DEFAULT 0
+C local_accounts.last_login_at INTEGER NOT NULL DEFAULT 0
+C local_accounts.locked_until INTEGER NOT NULL DEFAULT 0
+C local_accounts.password_hash TEXT NOT NULL DEFAULT ''
+C local_accounts.password_set_at INTEGER NOT NULL DEFAULT 0
+C local_accounts.role TEXT NOT NULL
+C local_accounts.totp_confirmed INTEGER NOT NULL DEFAULT 0
+C local_accounts.totp_last_step INTEGER NOT NULL DEFAULT 0
+C local_accounts.totp_secret TEXT NOT NULL DEFAULT ''
+C local_accounts.username TEXT PK1
+C local_links.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C local_links.created_at INTEGER NOT NULL
+C local_links.created_by TEXT NOT NULL DEFAULT ''
+C local_links.expires_at INTEGER NOT NULL
+C local_links.kind TEXT NOT NULL
+C local_links.role TEXT NOT NULL DEFAULT ''
+C local_links.token_hash TEXT PK1
+C local_links.used_at INTEGER NOT NULL DEFAULT 0
+C local_links.username TEXT NOT NULL
+C local_recovery_codes.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C local_recovery_codes.code_hash TEXT NOT NULL PK2
+C local_recovery_codes.used_at INTEGER NOT NULL DEFAULT 0
+C local_recovery_codes.username TEXT NOT NULL PK1
+C logs.at INTEGER NOT NULL
+C logs.attempt INTEGER NOT NULL PK3
+C logs.run_id TEXT NOT NULL PK1
+C logs.seq INTEGER NOT NULL PK4
+C logs.step_id TEXT NOT NULL PK2
+C logs.stream TEXT NOT NULL
+C logs.text TEXT NOT NULL
+C mail_queue.attempts INTEGER NOT NULL DEFAULT 0
+C mail_queue.created_at INTEGER NOT NULL
+C mail_queue.html_body TEXT NOT NULL DEFAULT ''
+C mail_queue.id TEXT PK1
+C mail_queue.kind TEXT NOT NULL
+C mail_queue.last_error TEXT NOT NULL DEFAULT ''
+C mail_queue.next_at INTEGER NOT NULL DEFAULT 0
+C mail_queue.recipient TEXT NOT NULL
+C mail_queue.sent_at INTEGER NOT NULL DEFAULT 0
+C mail_queue.state TEXT NOT NULL DEFAULT 'pending'
+C mail_queue.subject TEXT NOT NULL
+C mail_queue.text_body TEXT NOT NULL DEFAULT ''
+C mail_queue.to_addr TEXT NOT NULL
+C memberships.account_id TEXT NOT NULL PK2
+C memberships.base_id TEXT NOT NULL PK1
+C memberships.created_at INTEGER NOT NULL DEFAULT 0
+C memberships.handle TEXT NOT NULL
+C memberships.role TEXT NOT NULL DEFAULT ''
+C memberships.state TEXT NOT NULL DEFAULT 'active'
+C meta.key TEXT PK1
+C meta.value TEXT NOT NULL
+C notice_people.digest INTEGER NOT NULL DEFAULT 0
+C notice_people.digest_hour INTEGER NOT NULL DEFAULT 8
+C notice_people.last_digest_at INTEGER NOT NULL DEFAULT 0
+C notice_people.person TEXT PK1
+C notice_people.quiet_end INTEGER NOT NULL DEFAULT -1
+C notice_people.quiet_start INTEGER NOT NULL DEFAULT -1
+C notice_people.zone TEXT NOT NULL DEFAULT 'UTC'
+C notice_prefs.channel TEXT NOT NULL
+C notice_prefs.kind TEXT NOT NULL PK2
+C notice_prefs.person TEXT NOT NULL PK1
+C notice_watch.level TEXT NOT NULL
+C notice_watch.person TEXT NOT NULL PK1
+C notice_watch.scope TEXT NOT NULL PK2
+C notices.actor TEXT NOT NULL DEFAULT ''
+C notices.created_at INTEGER NOT NULL
+C notices.dedupe TEXT NOT NULL DEFAULT ''
+C notices.detail TEXT NOT NULL DEFAULT ''
+C notices.done_at INTEGER NOT NULL DEFAULT 0
+C notices.id TEXT PK1
+C notices.kind TEXT NOT NULL
+C notices.link TEXT NOT NULL DEFAULT ''
+C notices.mail_state TEXT NOT NULL DEFAULT ''
+C notices.read_at INTEGER NOT NULL DEFAULT 0
+C notices.recipient TEXT NOT NULL
+C notices.repo TEXT NOT NULL DEFAULT ''
+C notices.restricted INTEGER NOT NULL DEFAULT 0
+C notices.subject TEXT NOT NULL DEFAULT ''
+C notices.title TEXT NOT NULL
+C notifications.attempts INTEGER NOT NULL DEFAULT 0
+C notifications.body TEXT NOT NULL
+C notifications.channel TEXT NOT NULL
+C notifications.created_at INTEGER NOT NULL
+C notifications.event TEXT NOT NULL
+C notifications.event_key TEXT NOT NULL
+C notifications.id TEXT PK1
+C notifications.kind TEXT NOT NULL
+C notifications.last_error TEXT NOT NULL DEFAULT ''
+C notifications.next_at INTEGER NOT NULL DEFAULT 0
+C notifications.project TEXT NOT NULL DEFAULT ''
+C notifications.sent_at INTEGER NOT NULL DEFAULT 0
+C notifications.status TEXT NOT NULL DEFAULT 'pending'
+C notifications.title TEXT NOT NULL
+C notify_state.name TEXT PK1
+C notify_state.value INTEGER NOT NULL
+C org_activity.action TEXT NOT NULL DEFAULT 'viewed'
+C org_activity.at INTEGER NOT NULL DEFAULT 0
+C org_activity.href TEXT NOT NULL DEFAULT ''
+C org_activity.kind TEXT NOT NULL PK2
+C org_activity.obj TEXT NOT NULL PK3
+C org_activity.project TEXT NOT NULL DEFAULT ''
+C org_activity.state TEXT NOT NULL DEFAULT ''
+C org_activity.title TEXT NOT NULL DEFAULT ''
+C org_activity.username TEXT NOT NULL PK1
+C org_folder_items.area TEXT NOT NULL PK1
+C org_folder_items.folder_id TEXT NOT NULL
+C org_folder_items.item TEXT NOT NULL PK2
+C org_folder_items.position INTEGER NOT NULL DEFAULT 0
+C org_folders.area TEXT NOT NULL
+C org_folders.created_at INTEGER NOT NULL DEFAULT 0
+C org_folders.created_by TEXT NOT NULL DEFAULT ''
+C org_folders.description TEXT NOT NULL DEFAULT ''
+C org_folders.id TEXT PK1
+C org_folders.name TEXT NOT NULL
+C org_folders.parent_id TEXT NOT NULL DEFAULT ''
+C org_folders.position INTEGER NOT NULL DEFAULT 0
+C org_folders.scope TEXT NOT NULL
+C org_labels.area TEXT NOT NULL PK1
+C org_labels.item TEXT NOT NULL PK2
+C org_labels.label TEXT NOT NULL PK3
+C org_layouts.data TEXT NOT NULL DEFAULT '{}'
+C org_layouts.locked INTEGER NOT NULL DEFAULT 0
+C org_layouts.page TEXT NOT NULL PK2
+C org_layouts.scope TEXT NOT NULL PK1
+C org_layouts.updated_at INTEGER NOT NULL DEFAULT 0
+C org_layouts.updated_by TEXT NOT NULL DEFAULT ''
+C org_user_layouts.data TEXT NOT NULL DEFAULT '{}'
+C org_user_layouts.page TEXT NOT NULL PK2
+C org_user_layouts.updated_at INTEGER NOT NULL DEFAULT 0
+C org_user_layouts.username TEXT NOT NULL PK1
+C outside_comments.comment_id TEXT NOT NULL
+C outside_comments.pr_number INTEGER NOT NULL PK2
+C outside_comments.project TEXT NOT NULL PK1
+C outside_comments.updated_at INTEGER NOT NULL DEFAULT 0
+C outside_flights.connection_id TEXT NOT NULL
+C outside_flights.created_at INTEGER NOT NULL DEFAULT 0
+C outside_flights.project TEXT PK1
+C outside_flights.repo_path TEXT NOT NULL
+C outside_flights.report_comment INTEGER NOT NULL DEFAULT 1
+C outside_flights.report_statuses INTEGER NOT NULL DEFAULT 1
+C outside_flights.updated_at INTEGER NOT NULL DEFAULT 0
+C outside_hooks.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C outside_hooks.checked_at INTEGER NOT NULL DEFAULT 0
+C outside_hooks.connection_id TEXT NOT NULL
+C outside_hooks.created_at INTEGER NOT NULL DEFAULT 0
+C outside_hooks.events TEXT NOT NULL DEFAULT ''
+C outside_hooks.fails INTEGER NOT NULL DEFAULT 0
+C outside_hooks.host_extra TEXT NOT NULL DEFAULT ''
+C outside_hooks.host_hook_id TEXT NOT NULL DEFAULT ''
+C outside_hooks.id TEXT PK1
+C outside_hooks.reason TEXT NOT NULL DEFAULT ''
+C outside_hooks.rekeyed_at INTEGER NOT NULL DEFAULT 0
+C outside_hooks.repo_path TEXT NOT NULL
+C outside_hooks.secret_sealed TEXT NOT NULL DEFAULT ''
+C outside_hooks.state TEXT NOT NULL
+C outside_hooks.verified_at INTEGER NOT NULL DEFAULT 0
+C owner_fork_settings.allow_forks INTEGER NOT NULL
+C owner_fork_settings.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C owner_fork_settings.owner TEXT PK1
+C owner_fork_settings.updated_at INTEGER NOT NULL DEFAULT 0
+C owner_fork_settings.updated_by TEXT NOT NULL DEFAULT ''
+C path_bases.base_id TEXT NOT NULL PK1
+C path_bases.branch TEXT NOT NULL PK3
+C path_bases.covered_number INTEGER NOT NULL DEFAULT 0
+C path_bases.covered_run TEXT NOT NULL DEFAULT ''
+C path_bases.covered_sha TEXT NOT NULL
+C path_bases.fingerprint TEXT NOT NULL DEFAULT ''
+C path_bases.flight_order INTEGER NOT NULL DEFAULT 0
+C path_bases.passed_number INTEGER NOT NULL DEFAULT 0
+C path_bases.passed_run TEXT NOT NULL DEFAULT ''
+C path_bases.passed_sha TEXT NOT NULL DEFAULT ''
+C path_bases.pipeline_file TEXT NOT NULL PK4
+C path_bases.project TEXT NOT NULL PK2
+C path_bases.step_id TEXT NOT NULL PK5
+C path_bases.updated_at INTEGER NOT NULL
+C policy_evaluations.at INTEGER NOT NULL
+C policy_evaluations.environment TEXT NOT NULL DEFAULT ''
+C policy_evaluations.mode TEXT NOT NULL DEFAULT ''
+C policy_evaluations.point TEXT NOT NULL
+C policy_evaluations.policy TEXT NOT NULL PK3
+C policy_evaluations.project TEXT NOT NULL
+C policy_evaluations.run_id TEXT NOT NULL PK1
+C policy_evaluations.run_number INTEGER NOT NULL
+C policy_evaluations.seq INTEGER NOT NULL PK2
+C policy_evaluations.source TEXT NOT NULL DEFAULT ''
+C policy_evaluations.step_id TEXT NOT NULL DEFAULT ''
+C policy_evaluations.verdict TEXT NOT NULL
+C policy_evaluations.version TEXT NOT NULL DEFAULT ''
+C policy_sources.checked_at INTEGER NOT NULL DEFAULT 0
+C policy_sources.error TEXT NOT NULL DEFAULT ''
+C policy_sources.fetch_error TEXT NOT NULL DEFAULT ''
+C policy_sources.fetch_error_at INTEGER NOT NULL DEFAULT 0
+C policy_sources.loaded_at INTEGER NOT NULL DEFAULT 0
+C policy_sources.name TEXT PK1
+C policy_sources.policies TEXT NOT NULL DEFAULT ''
+C policy_sources.ref TEXT NOT NULL DEFAULT ''
+C policy_sources.server TEXT NOT NULL DEFAULT ''
+C policy_sources.version TEXT NOT NULL DEFAULT ''
+C policy_waiver_events.actor TEXT NOT NULL
+C policy_waiver_events.at INTEGER NOT NULL
+C policy_waiver_events.data TEXT NOT NULL
+C policy_waiver_events.seq INTEGER PK1
+C policy_waiver_events.type TEXT NOT NULL
+C policy_waiver_events.waiver_id TEXT NOT NULL
+C policy_waivers.environment TEXT NOT NULL DEFAULT ''
+C policy_waivers.expires_at INTEGER NOT NULL
+C policy_waivers.finding TEXT NOT NULL DEFAULT ''
+C policy_waivers.granted_at INTEGER NOT NULL
+C policy_waivers.granted_by TEXT NOT NULL
+C policy_waivers.id TEXT PK1
+C policy_waivers.policy TEXT NOT NULL
+C policy_waivers.project TEXT NOT NULL
+C policy_waivers.reason TEXT NOT NULL
+C policy_waivers.revoke_reason TEXT NOT NULL DEFAULT ''
+C policy_waivers.revoked_at INTEGER NOT NULL DEFAULT 0
+C policy_waivers.revoked_by TEXT NOT NULL DEFAULT ''
+C policy_waivers.rule TEXT NOT NULL
+C policy_waivers.run_id TEXT NOT NULL DEFAULT ''
+C project_services.base_id TEXT NOT NULL PK1
+C project_services.business_application TEXT NOT NULL DEFAULT ''
+C project_services.cmdb_id TEXT NOT NULL DEFAULT ''
+C project_services.organization TEXT NOT NULL DEFAULT ''
+C project_services.owner TEXT NOT NULL DEFAULT ''
+C project_services.pci_scope INTEGER NOT NULL DEFAULT 0
+C project_services.project TEXT NOT NULL PK2
+C project_services.source TEXT NOT NULL DEFAULT 'manual'
+C project_services.support_group TEXT NOT NULL DEFAULT ''
+C project_services.updated_at INTEGER NOT NULL DEFAULT 0
+C pull_comments.applied_sha TEXT NOT NULL DEFAULT ''
+C pull_comments.author TEXT NOT NULL
+C pull_comments.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_comments.body TEXT NOT NULL
+C pull_comments.commit_sha TEXT NOT NULL DEFAULT ''
+C pull_comments.created_at INTEGER NOT NULL DEFAULT 0
+C pull_comments.deleted INTEGER NOT NULL DEFAULT 0
+C pull_comments.has_suggestion INTEGER NOT NULL DEFAULT 0
+C pull_comments.id TEXT PK1
+C pull_comments.line INTEGER NOT NULL DEFAULT 0
+C pull_comments.orig_line INTEGER NOT NULL DEFAULT 0
+C pull_comments.outdated INTEGER NOT NULL DEFAULT 0
+C pull_comments.path TEXT NOT NULL DEFAULT ''
+C pull_comments.pull_id TEXT NOT NULL
+C pull_comments.resolved INTEGER NOT NULL DEFAULT 0
+C pull_comments.resolved_by TEXT NOT NULL DEFAULT ''
+C pull_comments.review_id TEXT NOT NULL DEFAULT ''
+C pull_comments.side TEXT NOT NULL DEFAULT 'new'
+C pull_comments.start_line INTEGER NOT NULL DEFAULT 0
+C pull_comments.suggestion TEXT NOT NULL DEFAULT ''
+C pull_comments.thread_id TEXT NOT NULL DEFAULT ''
+C pull_comments.updated_at INTEGER NOT NULL DEFAULT 0
+C pull_counters.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_counters.next_number INTEGER NOT NULL DEFAULT 1
+C pull_counters.repo_id TEXT PK1
+C pull_people.added_at INTEGER NOT NULL DEFAULT 0
+C pull_people.added_by TEXT NOT NULL DEFAULT ''
+C pull_people.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_people.kind TEXT NOT NULL PK2
+C pull_people.name TEXT NOT NULL PK3
+C pull_people.pull_id TEXT NOT NULL PK1
+C pull_queue.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_queue.branch TEXT NOT NULL
+C pull_queue.head_sha TEXT NOT NULL DEFAULT ''
+C pull_queue.method TEXT NOT NULL DEFAULT 'merge'
+C pull_queue.priority INTEGER NOT NULL DEFAULT 0
+C pull_queue.pull_id TEXT NOT NULL
+C pull_queue.queued_at INTEGER NOT NULL DEFAULT 0
+C pull_queue.queued_by TEXT NOT NULL DEFAULT ''
+C pull_queue.reason TEXT NOT NULL DEFAULT ''
+C pull_queue.repo_id TEXT NOT NULL
+C pull_queue.run_ids TEXT NOT NULL DEFAULT '[]'
+C pull_queue.seq INTEGER PK1
+C pull_queue.state TEXT NOT NULL DEFAULT 'waiting'
+C pull_queue.tested_sha TEXT NOT NULL DEFAULT ''
+C pull_queue.updated_at INTEGER NOT NULL DEFAULT 0
+C pull_requests.allow_maintainer_edits INTEGER NOT NULL DEFAULT 0
+C pull_requests.author TEXT NOT NULL
+C pull_requests.auto_merge TEXT NOT NULL DEFAULT ''
+C pull_requests.auto_merge_by TEXT NOT NULL DEFAULT ''
+C pull_requests.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_requests.base_sha TEXT NOT NULL DEFAULT ''
+C pull_requests.body TEXT NOT NULL DEFAULT ''
+C pull_requests.closed_at INTEGER NOT NULL DEFAULT 0
+C pull_requests.closed_by TEXT NOT NULL DEFAULT ''
+C pull_requests.created_at INTEGER NOT NULL DEFAULT 0
+C pull_requests.draft INTEGER NOT NULL DEFAULT 0
+C pull_requests.head_sha TEXT NOT NULL DEFAULT ''
+C pull_requests.id TEXT PK1
+C pull_requests.labels TEXT NOT NULL DEFAULT '[]'
+C pull_requests.merge_ahead INTEGER NOT NULL DEFAULT 0
+C pull_requests.merge_base TEXT NOT NULL DEFAULT ''
+C pull_requests.merge_behind INTEGER NOT NULL DEFAULT 0
+C pull_requests.merge_checked_at INTEGER NOT NULL DEFAULT 0
+C pull_requests.merge_checked_base TEXT NOT NULL DEFAULT ''
+C pull_requests.merge_checked_head TEXT NOT NULL DEFAULT ''
+C pull_requests.merge_commit TEXT NOT NULL DEFAULT ''
+C pull_requests.merge_files TEXT NOT NULL DEFAULT '[]'
+C pull_requests.merge_method TEXT NOT NULL DEFAULT ''
+C pull_requests.merge_reason TEXT NOT NULL DEFAULT ''
+C pull_requests.merge_state TEXT NOT NULL DEFAULT 'unknown'
+C pull_requests.merged_at INTEGER NOT NULL DEFAULT 0
+C pull_requests.merged_by TEXT NOT NULL DEFAULT ''
+C pull_requests.number INTEGER NOT NULL
+C pull_requests.repo_id TEXT NOT NULL
+C pull_requests.reverts INTEGER NOT NULL DEFAULT 0
+C pull_requests.run_approved_head TEXT NOT NULL DEFAULT ''
+C pull_requests.source_branch TEXT NOT NULL
+C pull_requests.source_repo_id TEXT NOT NULL DEFAULT ''
+C pull_requests.state TEXT NOT NULL DEFAULT 'open'
+C pull_requests.target_branch TEXT NOT NULL
+C pull_requests.title TEXT NOT NULL
+C pull_requests.updated_at INTEGER NOT NULL DEFAULT 0
+C pull_reviews.author TEXT NOT NULL
+C pull_reviews.author_role TEXT NOT NULL DEFAULT ''
+C pull_reviews.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_reviews.body TEXT NOT NULL DEFAULT ''
+C pull_reviews.commit_sha TEXT NOT NULL DEFAULT ''
+C pull_reviews.created_at INTEGER NOT NULL DEFAULT 0
+C pull_reviews.dismissed_by TEXT NOT NULL DEFAULT ''
+C pull_reviews.dismissed_reason TEXT NOT NULL DEFAULT ''
+C pull_reviews.id TEXT PK1
+C pull_reviews.pull_id TEXT NOT NULL
+C pull_reviews.reviewer_groups TEXT NOT NULL DEFAULT '[]'
+C pull_reviews.state TEXT NOT NULL DEFAULT 'submitted'
+C pull_reviews.verdict TEXT NOT NULL
+C pull_revisions.actor TEXT NOT NULL DEFAULT ''
+C pull_revisions.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_revisions.base_sha TEXT NOT NULL
+C pull_revisions.created_at INTEGER NOT NULL DEFAULT 0
+C pull_revisions.forced INTEGER NOT NULL DEFAULT 0
+C pull_revisions.head_sha TEXT NOT NULL
+C pull_revisions.pull_id TEXT NOT NULL PK1
+C pull_revisions.seq INTEGER NOT NULL PK2
+C pull_runs.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_runs.created_at INTEGER NOT NULL DEFAULT 0
+C pull_runs.head_sha TEXT NOT NULL DEFAULT ''
+C pull_runs.pull_id TEXT NOT NULL PK1
+C pull_runs.run_id TEXT NOT NULL PK2
+C pull_viewed.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C pull_viewed.blob TEXT NOT NULL DEFAULT ''
+C pull_viewed.path TEXT NOT NULL PK3
+C pull_viewed.person TEXT NOT NULL PK2
+C pull_viewed.pull_id TEXT NOT NULL PK1
+C pull_viewed.viewed_at INTEGER NOT NULL DEFAULT 0
+C push_decisions.at INTEGER NOT NULL
+C push_decisions.detail TEXT NOT NULL
+C push_decisions.id INTEGER PK1
+C push_decisions.outcome TEXT NOT NULL
+C push_decisions.project TEXT NOT NULL
+C push_decisions.ref TEXT NOT NULL
+C push_decisions.run_id TEXT NOT NULL DEFAULT ''
+C push_decisions.sha TEXT NOT NULL
+C push_pipelines.pipeline_file TEXT NOT NULL PK4
+C push_pipelines.project TEXT NOT NULL PK1
+C push_pipelines.ref TEXT NOT NULL PK2
+C push_pipelines.sha TEXT NOT NULL PK3
+C refs_seen.project TEXT NOT NULL PK1
+C refs_seen.ref TEXT NOT NULL PK2
+C refs_seen.seen_at INTEGER NOT NULL DEFAULT 0
+C refs_seen.sha TEXT NOT NULL
+C registry_blobs.created_at INTEGER NOT NULL
+C registry_blobs.digest TEXT NOT NULL PK2
+C registry_blobs.org TEXT NOT NULL PK1
+C registry_blobs.size INTEGER NOT NULL
+C registry_blobs.store_key TEXT NOT NULL
+C registry_blobs.touched_at INTEGER NOT NULL
+C registry_gc_state.id INTEGER PK1
+C registry_gc_state.last_run_at INTEGER NOT NULL DEFAULT 0
+C registry_gc_state.last_summary TEXT NOT NULL DEFAULT ''
+C registry_gc_state.lease_holder TEXT NOT NULL DEFAULT ''
+C registry_gc_state.lease_until INTEGER NOT NULL DEFAULT 0
+C registry_manifest_refs.kind TEXT NOT NULL
+C registry_manifest_refs.manifest TEXT NOT NULL PK2
+C registry_manifest_refs.ref TEXT NOT NULL PK3
+C registry_manifest_refs.repo TEXT NOT NULL PK1
+C registry_manifests.annotations TEXT NOT NULL DEFAULT ''
+C registry_manifests.artifact_type TEXT NOT NULL DEFAULT ''
+C registry_manifests.created_at INTEGER NOT NULL
+C registry_manifests.created_by TEXT NOT NULL DEFAULT ''
+C registry_manifests.digest TEXT NOT NULL PK2
+C registry_manifests.media_type TEXT NOT NULL
+C registry_manifests.repo TEXT NOT NULL PK1
+C registry_manifests.run_id TEXT NOT NULL DEFAULT ''
+C registry_manifests.size INTEGER NOT NULL
+C registry_manifests.subject TEXT NOT NULL DEFAULT ''
+C registry_policies.body TEXT NOT NULL
+C registry_policies.name TEXT NOT NULL PK2
+C registry_policies.scope TEXT NOT NULL PK1
+C registry_policies.updated_at INTEGER NOT NULL
+C registry_policies.updated_by TEXT NOT NULL DEFAULT ''
+C registry_repo_blobs.digest TEXT NOT NULL PK2
+C registry_repo_blobs.linked_at INTEGER NOT NULL
+C registry_repo_blobs.repo TEXT NOT NULL PK1
+C registry_repositories.created_at INTEGER NOT NULL
+C registry_repositories.created_by TEXT NOT NULL DEFAULT ''
+C registry_repositories.name TEXT PK1
+C registry_repositories.org TEXT NOT NULL
+C registry_repositories.project TEXT NOT NULL
+C registry_repositories.pushed_at INTEGER NOT NULL DEFAULT 0
+C registry_tags.digest TEXT NOT NULL
+C registry_tags.repo TEXT NOT NULL PK1
+C registry_tags.tag TEXT NOT NULL PK2
+C registry_tags.updated_at INTEGER NOT NULL
+C registry_tags.updated_by TEXT NOT NULL DEFAULT ''
+C registry_upload_chunks.seq INTEGER NOT NULL PK2
+C registry_upload_chunks.size INTEGER NOT NULL
+C registry_upload_chunks.store_key TEXT NOT NULL
+C registry_upload_chunks.upload_id TEXT NOT NULL PK1
+C registry_uploads.created_at INTEGER NOT NULL
+C registry_uploads.created_by TEXT NOT NULL DEFAULT ''
+C registry_uploads.id TEXT PK1
+C registry_uploads.next_seq INTEGER NOT NULL DEFAULT 0
+C registry_uploads.org TEXT NOT NULL
+C registry_uploads.repo TEXT NOT NULL
+C registry_uploads.size INTEGER NOT NULL DEFAULT 0
+C registry_uploads.updated_at INTEGER NOT NULL
+C release_assets.added_at INTEGER NOT NULL
+C release_assets.added_by TEXT NOT NULL DEFAULT ''
+C release_assets.artifact_id TEXT NOT NULL DEFAULT ''
+C release_assets.detail TEXT NOT NULL DEFAULT ''
+C release_assets.digest TEXT NOT NULL DEFAULT ''
+C release_assets.id TEXT PK1
+C release_assets.image TEXT NOT NULL DEFAULT ''
+C release_assets.kind TEXT NOT NULL
+C release_assets.name TEXT NOT NULL
+C release_assets.release_id TEXT NOT NULL
+C release_assets.run_id TEXT NOT NULL DEFAULT ''
+C release_assets.run_number INTEGER NOT NULL DEFAULT 0
+C release_assets.sha256 TEXT NOT NULL DEFAULT ''
+C release_assets.size INTEGER NOT NULL DEFAULT 0
+C release_assets.source_sha TEXT NOT NULL DEFAULT ''
+C release_assets.step_id TEXT NOT NULL DEFAULT ''
+C release_assets.store_key TEXT NOT NULL DEFAULT ''
+C release_clearances.airfield TEXT NOT NULL
+C release_clearances.at INTEGER NOT NULL
+C release_clearances.comment TEXT NOT NULL DEFAULT ''
+C release_clearances.id TEXT PK1
+C release_clearances.release_id TEXT NOT NULL
+C release_clearances.role TEXT NOT NULL DEFAULT ''
+C release_clearances.who TEXT NOT NULL
+C release_downloads.asset TEXT NOT NULL PK2
+C release_downloads.downloads INTEGER NOT NULL DEFAULT 0
+C release_downloads.last_at INTEGER NOT NULL DEFAULT 0
+C release_downloads.release_id TEXT NOT NULL PK1
+C release_formation_members.detail TEXT NOT NULL DEFAULT ''
+C release_formation_members.formation_id TEXT NOT NULL PK1
+C release_formation_members.position INTEGER NOT NULL
+C release_formation_members.promotion_id TEXT NOT NULL DEFAULT ''
+C release_formation_members.release_id TEXT NOT NULL PK2
+C release_formation_members.state TEXT NOT NULL DEFAULT 'waiting'
+C release_formations.airfield TEXT NOT NULL DEFAULT ''
+C release_formations.closed_at INTEGER NOT NULL DEFAULT 0
+C release_formations.created_at INTEGER NOT NULL
+C release_formations.created_by TEXT NOT NULL DEFAULT ''
+C release_formations.id TEXT PK1
+C release_formations.name TEXT NOT NULL
+C release_formations.note TEXT NOT NULL DEFAULT ''
+C release_formations.order_source TEXT NOT NULL DEFAULT 'explicit'
+C release_formations.state TEXT NOT NULL DEFAULT 'planned'
+C release_freezes.airfield TEXT NOT NULL DEFAULT ''
+C release_freezes.announced INTEGER NOT NULL DEFAULT 0
+C release_freezes.canceled_at INTEGER NOT NULL DEFAULT 0
+C release_freezes.canceled_by TEXT NOT NULL DEFAULT ''
+C release_freezes.created_at INTEGER NOT NULL
+C release_freezes.created_by TEXT NOT NULL DEFAULT ''
+C release_freezes.ends_at INTEGER NOT NULL
+C release_freezes.id TEXT PK1
+C release_freezes.project TEXT NOT NULL DEFAULT ''
+C release_freezes.reason TEXT NOT NULL
+C release_freezes.starts_at INTEGER NOT NULL
+C release_gates.airfield TEXT NOT NULL PK2
+C release_gates.gate TEXT NOT NULL
+C release_gates.project TEXT NOT NULL PK1
+C release_gates.updated_at INTEGER NOT NULL
+C release_gates.updated_by TEXT NOT NULL DEFAULT ''
+C release_outside.attempts INTEGER NOT NULL DEFAULT 0
+C release_outside.created_at INTEGER NOT NULL DEFAULT 0
+C release_outside.id TEXT PK1
+C release_outside.mirror_id TEXT NOT NULL
+C release_outside.next_at INTEGER NOT NULL DEFAULT 0
+C release_outside.outside_url TEXT NOT NULL DEFAULT ''
+C release_outside.reason TEXT NOT NULL DEFAULT ''
+C release_outside.release_id TEXT NOT NULL
+C release_outside.state TEXT NOT NULL DEFAULT 'pending'
+C release_outside.updated_at INTEGER NOT NULL DEFAULT 0
+C release_promotions.airfield TEXT NOT NULL
+C release_promotions.detail TEXT NOT NULL DEFAULT ''
+C release_promotions.digests TEXT NOT NULL DEFAULT '[]'
+C release_promotions.formation_id TEXT NOT NULL DEFAULT ''
+C release_promotions.id TEXT PK1
+C release_promotions.overridden TEXT NOT NULL DEFAULT ''
+C release_promotions.override TEXT NOT NULL DEFAULT ''
+C release_promotions.planned_for INTEGER NOT NULL DEFAULT 0
+C release_promotions.project TEXT NOT NULL
+C release_promotions.release_id TEXT NOT NULL
+C release_promotions.requested_at INTEGER NOT NULL
+C release_promotions.requested_by TEXT NOT NULL
+C release_promotions.run_id TEXT NOT NULL DEFAULT ''
+C release_promotions.run_number INTEGER NOT NULL DEFAULT 0
+C release_promotions.sha TEXT NOT NULL
+C release_promotions.state TEXT NOT NULL DEFAULT 'started'
+C release_promotions.version TEXT NOT NULL
+C release_settings.changelog TEXT NOT NULL DEFAULT 'CHANGELOG.md'
+C release_settings.project TEXT PK1
+C release_settings.public INTEGER NOT NULL DEFAULT 0
+C release_settings.scheme TEXT NOT NULL DEFAULT 'semver'
+C release_settings.tag_prefix TEXT NOT NULL DEFAULT 'v'
+C release_settings.updated_at INTEGER NOT NULL DEFAULT 0
+C release_settings.updated_by TEXT NOT NULL DEFAULT ''
+C releases.branch TEXT NOT NULL DEFAULT ''
+C releases.candidate_at INTEGER NOT NULL DEFAULT 0
+C releases.candidate_by TEXT NOT NULL DEFAULT ''
+C releases.commit_time INTEGER NOT NULL DEFAULT 0
+C releases.created_at INTEGER NOT NULL
+C releases.created_by TEXT NOT NULL DEFAULT ''
+C releases.digests TEXT NOT NULL DEFAULT '[]'
+C releases.id TEXT PK1
+C releases.notes TEXT NOT NULL DEFAULT ''
+C releases.notes_source TEXT NOT NULL DEFAULT ''
+C releases.prerelease INTEGER NOT NULL DEFAULT 0
+C releases.previous TEXT NOT NULL DEFAULT ''
+C releases.project TEXT NOT NULL
+C releases.public INTEGER NOT NULL DEFAULT 0
+C releases.published_at INTEGER NOT NULL DEFAULT 0
+C releases.published_by TEXT NOT NULL DEFAULT ''
+C releases.run_id TEXT NOT NULL DEFAULT ''
+C releases.run_number INTEGER NOT NULL DEFAULT 0
+C releases.scheme TEXT NOT NULL DEFAULT 'semver'
+C releases.sha TEXT NOT NULL DEFAULT ''
+C releases.state TEXT NOT NULL
+C releases.tag TEXT NOT NULL DEFAULT ''
+C releases.tag_created INTEGER NOT NULL DEFAULT 0
+C releases.tag_object TEXT NOT NULL DEFAULT ''
+C releases.title TEXT NOT NULL DEFAULT ''
+C releases.updated_at INTEGER NOT NULL DEFAULT 0
+C releases.version TEXT NOT NULL
+C releases.yank_reason TEXT NOT NULL DEFAULT ''
+C releases.yanked_at INTEGER NOT NULL DEFAULT 0
+C releases.yanked_by TEXT NOT NULL DEFAULT ''
+C repo_aliases.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_aliases.created_at INTEGER NOT NULL DEFAULT 0
+C repo_aliases.created_by TEXT NOT NULL DEFAULT ''
+C repo_aliases.path TEXT PK1
+C repo_aliases.repo_id TEXT NOT NULL
+C repo_contributors.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_contributors.commit_sha TEXT NOT NULL
+C repo_contributors.computed_at INTEGER NOT NULL DEFAULT 0
+C repo_contributors.data TEXT NOT NULL DEFAULT '{}'
+C repo_contributors.period TEXT NOT NULL PK2
+C repo_contributors.repo_id TEXT NOT NULL PK1
+C repo_contributors.requested_at INTEGER NOT NULL DEFAULT 0
+C repo_contributors.state TEXT NOT NULL DEFAULT 'pending'
+C repo_generation.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_generation.created_at INTEGER NOT NULL DEFAULT 0
+C repo_generation.flagged TEXT NOT NULL DEFAULT ''
+C repo_generation.gen INTEGER NOT NULL DEFAULT 0
+C repo_generation.repo_id TEXT PK1
+C repo_hook_deliveries.attempts INTEGER NOT NULL DEFAULT 0
+C repo_hook_deliveries.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_hook_deliveries.claimed_until INTEGER NOT NULL DEFAULT 0
+C repo_hook_deliveries.created_at INTEGER NOT NULL
+C repo_hook_deliveries.duration_ms INTEGER NOT NULL DEFAULT 0
+C repo_hook_deliveries.error TEXT NOT NULL DEFAULT ''
+C repo_hook_deliveries.event TEXT NOT NULL
+C repo_hook_deliveries.hook_id TEXT NOT NULL
+C repo_hook_deliveries.id TEXT PK1
+C repo_hook_deliveries.next_attempt_at INTEGER NOT NULL DEFAULT 0
+C repo_hook_deliveries.payload TEXT NOT NULL
+C repo_hook_deliveries.redelivery_of TEXT NOT NULL DEFAULT ''
+C repo_hook_deliveries.response TEXT NOT NULL DEFAULT ''
+C repo_hook_deliveries.state TEXT NOT NULL DEFAULT 'pending'
+C repo_hook_deliveries.status INTEGER NOT NULL DEFAULT 0
+C repo_hook_deliveries.test INTEGER NOT NULL DEFAULT 0
+C repo_languages.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_languages.commit_sha TEXT NOT NULL
+C repo_languages.computed_at INTEGER NOT NULL DEFAULT 0
+C repo_languages.data TEXT NOT NULL DEFAULT '{}'
+C repo_languages.repo_id TEXT PK1
+C repo_maintenance.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_maintenance.holder TEXT NOT NULL
+C repo_maintenance.repo_id TEXT PK1
+C repo_maintenance.until_at INTEGER NOT NULL
+C repo_mirrors.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_mirrors.created_at INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.created_by TEXT NOT NULL DEFAULT ''
+C repo_mirrors.cred_env TEXT NOT NULL DEFAULT ''
+C repo_mirrors.cred_file TEXT NOT NULL DEFAULT ''
+C repo_mirrors.direction TEXT NOT NULL
+C repo_mirrors.dirty_since INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.enabled INTEGER NOT NULL DEFAULT 1
+C repo_mirrors.failures INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.id TEXT PK1
+C repo_mirrors.interval_secs INTEGER NOT NULL DEFAULT 3600
+C repo_mirrors.last_error TEXT NOT NULL DEFAULT ''
+C repo_mirrors.last_ok_at INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.last_try_at INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.lease_holder TEXT NOT NULL DEFAULT ''
+C repo_mirrors.lease_until INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.next_at INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.outside_api TEXT NOT NULL DEFAULT ''
+C repo_mirrors.prune INTEGER NOT NULL DEFAULT 1
+C repo_mirrors.publish_releases INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.ref_count INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.repo_id TEXT NOT NULL
+C repo_mirrors.state TEXT NOT NULL DEFAULT 'pending'
+C repo_mirrors.synced_gen INTEGER NOT NULL DEFAULT 0
+C repo_mirrors.url TEXT NOT NULL
+C repo_mirrors.username TEXT NOT NULL DEFAULT ''
+C repo_packs.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_packs.blob_key TEXT NOT NULL
+C repo_packs.born_gen INTEGER NOT NULL DEFAULT 0
+C repo_packs.bytes INTEGER NOT NULL
+C repo_packs.created_at INTEGER NOT NULL DEFAULT 0
+C repo_packs.died_gen INTEGER NOT NULL DEFAULT 0
+C repo_packs.objects INTEGER NOT NULL DEFAULT 0
+C repo_packs.pack_id TEXT NOT NULL PK2
+C repo_packs.repo_id TEXT NOT NULL PK1
+C repo_packs.retired_at INTEGER NOT NULL DEFAULT 0
+C repo_packs.state TEXT NOT NULL
+C repo_pull_settings.allow_merge INTEGER NOT NULL DEFAULT 1
+C repo_pull_settings.allow_rebase INTEGER NOT NULL DEFAULT 1
+C repo_pull_settings.allow_squash INTEGER NOT NULL DEFAULT 1
+C repo_pull_settings.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_pull_settings.default_method TEXT NOT NULL DEFAULT 'merge'
+C repo_pull_settings.delete_branch INTEGER NOT NULL DEFAULT 0
+C repo_pull_settings.dismiss_stale INTEGER NOT NULL DEFAULT 1
+C repo_pull_settings.extra TEXT NOT NULL DEFAULT '{}'
+C repo_pull_settings.merge_template TEXT NOT NULL DEFAULT ''
+C repo_pull_settings.repo_id TEXT PK1
+C repo_pull_settings.squash_template TEXT NOT NULL DEFAULT ''
+C repo_pull_settings.updated_at INTEGER NOT NULL DEFAULT 0
+C repo_pull_settings.updated_by TEXT NOT NULL DEFAULT ''
+C repo_refs.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_refs.name TEXT NOT NULL PK2
+C repo_refs.repo_id TEXT NOT NULL PK1
+C repo_refs.target TEXT NOT NULL
+C repo_refs.updated_gen INTEGER NOT NULL
+C repo_trash.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_trash.deleted_at INTEGER NOT NULL DEFAULT 0
+C repo_trash.deleted_by TEXT NOT NULL DEFAULT ''
+C repo_trash.purge_started_at INTEGER NOT NULL DEFAULT 0
+C repo_trash.repo_id TEXT PK1
+C repo_webhooks.active INTEGER NOT NULL DEFAULT 1
+C repo_webhooks.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C repo_webhooks.created_at INTEGER NOT NULL DEFAULT 0
+C repo_webhooks.created_by TEXT NOT NULL DEFAULT ''
+C repo_webhooks.disabled_at INTEGER NOT NULL DEFAULT 0
+C repo_webhooks.disabled_reason TEXT NOT NULL DEFAULT ''
+C repo_webhooks.events TEXT NOT NULL DEFAULT '[]'
+C repo_webhooks.failures INTEGER NOT NULL DEFAULT 0
+C repo_webhooks.id TEXT PK1
+C repo_webhooks.name TEXT NOT NULL
+C repo_webhooks.owner TEXT NOT NULL DEFAULT ''
+C repo_webhooks.repo_id TEXT NOT NULL DEFAULT ''
+C repo_webhooks.secret_sealed TEXT NOT NULL DEFAULT ''
+C repo_webhooks.url TEXT NOT NULL
+C risk_policies.base_id TEXT NOT NULL PK1
+C risk_policies.policy TEXT NOT NULL DEFAULT ''
+C risk_policies.updated_at INTEGER NOT NULL DEFAULT 0
+C risk_policies.updated_by TEXT NOT NULL DEFAULT ''
+C rollback_reverts.deployment TEXT NOT NULL PK2
+C rollback_reverts.position INTEGER NOT NULL
+C rollback_reverts.run_id TEXT NOT NULL PK1
+C rollbacks.actor TEXT NOT NULL
+C rollbacks.created_at INTEGER NOT NULL
+C rollbacks.deployment TEXT NOT NULL DEFAULT ''
+C rollbacks.emergency INTEGER NOT NULL DEFAULT 0
+C rollbacks.environment TEXT NOT NULL
+C rollbacks.from_deployment TEXT NOT NULL DEFAULT ''
+C rollbacks.from_version TEXT NOT NULL DEFAULT ''
+C rollbacks.project TEXT NOT NULL
+C rollbacks.reason TEXT NOT NULL
+C rollbacks.review_comment TEXT NOT NULL DEFAULT ''
+C rollbacks.review_required INTEGER NOT NULL DEFAULT 0
+C rollbacks.reviewed_at INTEGER NOT NULL DEFAULT 0
+C rollbacks.reviewed_by TEXT NOT NULL DEFAULT ''
+C rollbacks.run_id TEXT PK1
+C rollbacks.run_number INTEGER NOT NULL
+C rollbacks.service TEXT NOT NULL
+C rollbacks.to_deployment TEXT NOT NULL
+C rollbacks.to_run_id TEXT NOT NULL DEFAULT ''
+C rollbacks.to_run_number INTEGER NOT NULL DEFAULT 0
+C rollbacks.to_version TEXT NOT NULL
+C run_archive.actor TEXT NOT NULL DEFAULT ''
+C run_archive.archived_at INTEGER NOT NULL
+C run_archive.branch TEXT NOT NULL DEFAULT ''
+C run_archive.bundle_bytes INTEGER NOT NULL DEFAULT 0
+C run_archive.bundle_digest TEXT NOT NULL
+C run_archive.bundle_index TEXT NOT NULL DEFAULT '[]'
+C run_archive.bundle_key TEXT NOT NULL
+C run_archive.created_at INTEGER NOT NULL
+C run_archive.event TEXT NOT NULL DEFAULT ''
+C run_archive.finished_at INTEGER NOT NULL DEFAULT 0
+C run_archive.number INTEGER NOT NULL
+C run_archive.pipeline_file TEXT NOT NULL DEFAULT ''
+C run_archive.project TEXT NOT NULL
+C run_archive.run_id TEXT PK1
+C run_archive.sha TEXT NOT NULL DEFAULT ''
+C run_archive.started_at INTEGER NOT NULL DEFAULT 0
+C run_archive.status TEXT NOT NULL
+C run_archive.tag TEXT NOT NULL DEFAULT ''
+C run_counters.last INTEGER NOT NULL
+C run_counters.project TEXT PK1
+C run_queue.author_class TEXT NOT NULL DEFAULT ''
+C run_queue.behind TEXT NOT NULL DEFAULT ''
+C run_queue.bumped INTEGER NOT NULL DEFAULT 0
+C run_queue.class TEXT NOT NULL
+C run_queue.code TEXT NOT NULL DEFAULT ''
+C run_queue.manual INTEGER NOT NULL DEFAULT 0
+C run_queue.pipeline TEXT NOT NULL DEFAULT ''
+C run_queue.priority INTEGER NOT NULL DEFAULT 0
+C run_queue.project TEXT NOT NULL
+C run_queue.reason TEXT NOT NULL DEFAULT ''
+C run_queue.run_id TEXT PK1
+C run_queue.since INTEGER NOT NULL DEFAULT 0
+C run_queue.state TEXT NOT NULL DEFAULT 'active'
+C run_trigger_allow.created_at INTEGER NOT NULL DEFAULT 0
+C run_trigger_allow.created_by TEXT NOT NULL DEFAULT ''
+C run_trigger_allow.downstream_project TEXT NOT NULL PK2
+C run_trigger_allow.share_outputs INTEGER NOT NULL DEFAULT 0
+C run_trigger_allow.upstream_project TEXT NOT NULL PK1
+C run_triggers.created_at INTEGER NOT NULL DEFAULT 0
+C run_triggers.created_by TEXT NOT NULL DEFAULT ''
+C run_triggers.enabled INTEGER NOT NULL DEFAULT 1
+C run_triggers.expr_original TEXT NOT NULL DEFAULT ''
+C run_triggers.expr_sum TEXT NOT NULL DEFAULT ''
+C run_triggers.expr_version INTEGER NOT NULL DEFAULT 1
+C run_triggers.filter_expr TEXT NOT NULL DEFAULT ''
+C run_triggers.id TEXT PK1
+C run_triggers.kind TEXT NOT NULL DEFAULT 'run'
+C run_triggers.mapping TEXT NOT NULL DEFAULT '{}'
+C run_triggers.name TEXT NOT NULL
+C run_triggers.project TEXT NOT NULL
+C run_triggers.ref TEXT NOT NULL DEFAULT ''
+C run_triggers.upstream_pipeline TEXT NOT NULL DEFAULT ''
+C run_triggers.upstream_project TEXT NOT NULL
+C run_triggers.when_result TEXT NOT NULL DEFAULT 'succeeded'
+C run_variables.chain TEXT NOT NULL DEFAULT '[]'
+C run_variables.environment TEXT NOT NULL DEFAULT ''
+C run_variables.level TEXT NOT NULL DEFAULT ''
+C run_variables.locked INTEGER NOT NULL DEFAULT 0
+C run_variables.name TEXT NOT NULL PK2
+C run_variables.run_id TEXT NOT NULL PK1
+C run_variables.scope TEXT NOT NULL DEFAULT ''
+C run_variables.type TEXT NOT NULL
+C run_variables.used_by TEXT NOT NULL DEFAULT ''
+C run_variables.value TEXT NOT NULL DEFAULT ''
+C runner_access_tokens.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C runner_access_tokens.expires_at INTEGER NOT NULL
+C runner_access_tokens.hash TEXT PK1
+C runner_access_tokens.runner TEXT NOT NULL
+C runner_assertions.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C runner_assertions.expires_at INTEGER NOT NULL
+C runner_assertions.id TEXT PK1
+C runner_identities.arch TEXT NOT NULL DEFAULT ''
+C runner_identities.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C runner_identities.enrolled_at INTEGER NOT NULL
+C runner_identities.enrolled_by TEXT NOT NULL DEFAULT ''
+C runner_identities.ephemeral INTEGER NOT NULL DEFAULT 0
+C runner_identities.executor TEXT NOT NULL DEFAULT ''
+C runner_identities.hostname TEXT NOT NULL DEFAULT ''
+C runner_identities.id TEXT PK1
+C runner_identities.join_token TEXT NOT NULL DEFAULT ''
+C runner_identities.key_created_at INTEGER NOT NULL
+C runner_identities.labels TEXT NOT NULL DEFAULT ''
+C runner_identities.last_seen INTEGER NOT NULL DEFAULT 0
+C runner_identities.name TEXT NOT NULL
+C runner_identities.os TEXT NOT NULL DEFAULT ''
+C runner_identities.pool TEXT NOT NULL
+C runner_identities.public_key TEXT NOT NULL
+C runner_identities.revoke_reason TEXT NOT NULL DEFAULT ''
+C runner_identities.revoked_at INTEGER NOT NULL DEFAULT 0
+C runner_identities.revoked_by TEXT NOT NULL DEFAULT ''
+C runner_identities.rotate_asked INTEGER NOT NULL DEFAULT 0
+C runner_identities.version TEXT NOT NULL DEFAULT ''
+C runner_join_tokens.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C runner_join_tokens.created_at INTEGER NOT NULL
+C runner_join_tokens.created_by TEXT NOT NULL
+C runner_join_tokens.description TEXT NOT NULL DEFAULT ''
+C runner_join_tokens.ephemeral INTEGER NOT NULL DEFAULT 0
+C runner_join_tokens.expires_at INTEGER NOT NULL
+C runner_join_tokens.hash TEXT NOT NULL
+C runner_join_tokens.id TEXT PK1
+C runner_join_tokens.labels TEXT NOT NULL DEFAULT ''
+C runner_join_tokens.last_used_at INTEGER NOT NULL DEFAULT 0
+C runner_join_tokens.max_uses INTEGER NOT NULL DEFAULT 1
+C runner_join_tokens.pool TEXT NOT NULL
+C runner_join_tokens.revoked_at INTEGER NOT NULL DEFAULT 0
+C runner_join_tokens.revoked_by TEXT NOT NULL DEFAULT ''
+C runner_join_tokens.uses INTEGER NOT NULL DEFAULT 0
+C runners.accept TEXT NOT NULL DEFAULT ''
+C runners.arch TEXT NOT NULL DEFAULT ''
+C runners.auth TEXT NOT NULL DEFAULT ''
+C runners.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C runners.executor TEXT NOT NULL DEFAULT ''
+C runners.features TEXT NOT NULL DEFAULT ''
+C runners.id TEXT PK1
+C runners.kind TEXT NOT NULL DEFAULT ''
+C runners.labels TEXT NOT NULL DEFAULT ''
+C runners.last_seen INTEGER NOT NULL
+C runners.name TEXT NOT NULL
+C runners.os TEXT NOT NULL DEFAULT ''
+C runners.pool TEXT NOT NULL DEFAULT ''
+C runners.targets TEXT NOT NULL DEFAULT ''
+C runners.version TEXT NOT NULL DEFAULT ''
+C runs.actor TEXT NOT NULL DEFAULT ''
+C runs.author TEXT NOT NULL DEFAULT ''
+C runs.branch TEXT NOT NULL DEFAULT ''
+C runs.cancel_reason TEXT NOT NULL DEFAULT ''
+C runs.cancel_requested INTEGER NOT NULL DEFAULT 0
+C runs.created_at INTEGER NOT NULL
+C runs.deadline_at INTEGER NOT NULL DEFAULT 0
+C runs.draft INTEGER NOT NULL DEFAULT 0
+C runs.event TEXT NOT NULL DEFAULT ''
+C runs.finished_at INTEGER NOT NULL DEFAULT 0
+C runs.id TEXT PK1
+C runs.kept INTEGER NOT NULL DEFAULT 0
+C runs.lane_key TEXT NOT NULL DEFAULT ''
+C runs.lane_label TEXT NOT NULL DEFAULT ''
+C runs.lane_name TEXT NOT NULL DEFAULT ''
+C runs.lane_other TEXT NOT NULL DEFAULT ''
+C runs.lane_other_number INTEGER NOT NULL DEFAULT 0
+C runs.lane_state TEXT NOT NULL DEFAULT ''
+C runs.last_seq INTEGER NOT NULL
+C runs.message TEXT NOT NULL DEFAULT ''
+C runs.min_schema INTEGER NOT NULL DEFAULT 0
+C runs.number INTEGER NOT NULL
+C runs.pipeline TEXT NOT NULL
+C runs.pipeline_file TEXT NOT NULL DEFAULT ''
+C runs.pipeline_hash TEXT NOT NULL DEFAULT ''
+C runs.project TEXT NOT NULL
+C runs.prune_after INTEGER NOT NULL DEFAULT 0
+C runs.pruning_at INTEGER NOT NULL DEFAULT 0
+C runs.pull_request_into TEXT NOT NULL DEFAULT ''
+C runs.ref TEXT NOT NULL DEFAULT ''
+C runs.rerun_from TEXT NOT NULL DEFAULT ''
+C runs.rerun_froms TEXT NOT NULL DEFAULT ''
+C runs.rerun_of TEXT NOT NULL DEFAULT ''
+C runs.rerun_of_number INTEGER NOT NULL DEFAULT 0
+C runs.runner TEXT NOT NULL DEFAULT ''
+C runs.runner_labels TEXT NOT NULL DEFAULT ''
+C runs.runner_pool TEXT NOT NULL DEFAULT ''
+C runs.sha TEXT NOT NULL DEFAULT ''
+C runs.started_at INTEGER NOT NULL DEFAULT 0
+C runs.status TEXT NOT NULL
+C runs.superseded_by TEXT NOT NULL DEFAULT ''
+C runs.superseded_by_number INTEGER NOT NULL DEFAULT 0
+C runs.tag TEXT NOT NULL DEFAULT ''
+C sbom_components.attempt INTEGER NOT NULL
+C sbom_components.id INTEGER PK1
+C sbom_components.licences TEXT NOT NULL DEFAULT ''
+C sbom_components.name TEXT NOT NULL
+C sbom_components.name_key TEXT NOT NULL
+C sbom_components.project TEXT NOT NULL
+C sbom_components.purl TEXT NOT NULL DEFAULT ''
+C sbom_components.run_id TEXT NOT NULL
+C sbom_components.run_number INTEGER NOT NULL
+C sbom_components.step_id TEXT NOT NULL
+C sbom_components.type TEXT NOT NULL DEFAULT ''
+C sbom_components.version TEXT NOT NULL DEFAULT ''
+C sbom_reports.at INTEGER NOT NULL
+C sbom_reports.attempt INTEGER NOT NULL PK3
+C sbom_reports.components INTEGER NOT NULL DEFAULT 0
+C sbom_reports.detail TEXT NOT NULL DEFAULT '{}'
+C sbom_reports.licences TEXT NOT NULL DEFAULT '{}'
+C sbom_reports.project TEXT NOT NULL
+C sbom_reports.pruned INTEGER NOT NULL DEFAULT 0
+C sbom_reports.run_id TEXT NOT NULL PK1
+C sbom_reports.run_number INTEGER NOT NULL
+C sbom_reports.step_id TEXT NOT NULL PK2
+C sbom_reports.stored INTEGER NOT NULL DEFAULT 0
+C sbom_reports.truncated INTEGER NOT NULL DEFAULT 0
+C schedule_fires.at INTEGER NOT NULL
+C schedule_fires.detail TEXT NOT NULL DEFAULT ''
+C schedule_fires.fire_at INTEGER NOT NULL PK3
+C schedule_fires.outcome TEXT NOT NULL
+C schedule_fires.project TEXT NOT NULL PK1
+C schedule_fires.run_id TEXT NOT NULL DEFAULT ''
+C schedule_fires.sched_key TEXT NOT NULL PK2
+C schedule_seen.first_seen INTEGER NOT NULL
+C schedule_seen.project TEXT NOT NULL PK1
+C schedule_seen.sched_key TEXT NOT NULL PK2
+C schema_migrations.accepted_at INTEGER NOT NULL DEFAULT 0
+C schema_migrations.accepted_by TEXT NOT NULL DEFAULT ''
+C schema_migrations.accepted_from TEXT NOT NULL DEFAULT ''
+C schema_migrations.accepted_reason TEXT NOT NULL DEFAULT ''
+C schema_migrations.applied_at INTEGER NOT NULL
+C schema_migrations.audited_at INTEGER NOT NULL DEFAULT 0
+C schema_migrations.build TEXT NOT NULL DEFAULT ''
+C schema_migrations.compat TEXT NOT NULL
+C schema_migrations.duration_ms INTEGER NOT NULL DEFAULT 0
+C schema_migrations.kind TEXT NOT NULL DEFAULT 'startup'
+C schema_migrations.number INTEGER PK1
+C schema_migrations.origin TEXT NOT NULL DEFAULT 'applied'
+C schema_migrations.repaired_at INTEGER NOT NULL DEFAULT 0
+C schema_migrations.sql_sha256 TEXT NOT NULL
+C schema_state.catalog_checked_at INTEGER NOT NULL DEFAULT 0
+C schema_state.catalog_server TEXT NOT NULL DEFAULT ''
+C schema_state.catalog_sha256 TEXT NOT NULL DEFAULT ''
+C schema_state.id INTEGER PK1
+C schema_state.schema_min INTEGER NOT NULL
+C schema_state.schema_version INTEGER NOT NULL
+C schema_state.updated_at INTEGER NOT NULL
+C service_accounts.base_id TEXT NOT NULL PK1
+C service_accounts.created_at INTEGER NOT NULL DEFAULT 0
+C service_accounts.created_by TEXT NOT NULL DEFAULT ''
+C service_accounts.description TEXT NOT NULL DEFAULT ''
+C service_accounts.disabled INTEGER NOT NULL DEFAULT 0
+C service_accounts.name TEXT NOT NULL PK2
+C service_accounts.role TEXT NOT NULL DEFAULT 'viewer'
+C sessions.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C sessions.created_at INTEGER NOT NULL
+C sessions.expires_at INTEGER NOT NULL
+C sessions.id_hash TEXT PK1
+C sessions.last_seen INTEGER NOT NULL
+C sessions.source TEXT NOT NULL DEFAULT ''
+C sessions.username TEXT NOT NULL
+C setup_state.code_hash TEXT NOT NULL
+C setup_state.expires_at INTEGER NOT NULL
+C setup_state.id INTEGER PK1
+C setup_state.issued_at INTEGER NOT NULL
+C setup_state.source TEXT NOT NULL DEFAULT ''
+C setup_state.used_at INTEGER NOT NULL DEFAULT 0
+C signature_cache.checked_at INTEGER NOT NULL DEFAULT 0
+C signature_cache.crypto_ok INTEGER NOT NULL DEFAULT 0
+C signature_cache.key_fingerprint TEXT NOT NULL DEFAULT ''
+C signature_cache.object_sha TEXT PK1
+C signature_cache.reason TEXT NOT NULL DEFAULT ''
+C signature_cache.sig_type TEXT NOT NULL DEFAULT ''
+C signing_installation.algo TEXT NOT NULL
+C signing_installation.created_at INTEGER NOT NULL DEFAULT 0
+C signing_installation.fingerprint TEXT NOT NULL
+C signing_installation.id TEXT PK1
+C signing_installation.public_text TEXT NOT NULL
+C signing_installation.sealed TEXT NOT NULL
+C signing_keys.created_at INTEGER NOT NULL
+C signing_keys.expires_at INTEGER NOT NULL DEFAULT 0
+C signing_keys.fingerprint TEXT NOT NULL
+C signing_keys.id TEXT PK1
+C signing_keys.kind TEXT NOT NULL DEFAULT 'ssh'
+C signing_keys.name TEXT NOT NULL
+C signing_keys.owner TEXT NOT NULL
+C signing_keys.public_text TEXT NOT NULL
+C signing_keys.revoked_at INTEGER NOT NULL DEFAULT 0
+C ssh_host_keys.algo TEXT PK1
+C ssh_host_keys.created_at INTEGER NOT NULL DEFAULT 0
+C ssh_host_keys.fingerprint TEXT NOT NULL
+C ssh_host_keys.public TEXT NOT NULL
+C ssh_host_keys.sealed TEXT NOT NULL
+C ssh_keys.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C ssh_keys.can_write INTEGER NOT NULL DEFAULT 0
+C ssh_keys.created_at INTEGER NOT NULL DEFAULT 0
+C ssh_keys.created_by TEXT NOT NULL DEFAULT ''
+C ssh_keys.expires_at INTEGER NOT NULL DEFAULT 0
+C ssh_keys.fingerprint TEXT NOT NULL
+C ssh_keys.groups TEXT NOT NULL DEFAULT '[]'
+C ssh_keys.id TEXT PK1
+C ssh_keys.key_type TEXT NOT NULL
+C ssh_keys.kind TEXT NOT NULL
+C ssh_keys.last_used_at INTEGER NOT NULL DEFAULT 0
+C ssh_keys.last_used_from TEXT NOT NULL DEFAULT ''
+C ssh_keys.name TEXT NOT NULL
+C ssh_keys.owner TEXT NOT NULL DEFAULT ''
+C ssh_keys.public TEXT NOT NULL
+C ssh_keys.repo_id TEXT NOT NULL DEFAULT ''
+C ssh_keys.source TEXT NOT NULL DEFAULT ''
+C standing_decisions.decided_at INTEGER NOT NULL DEFAULT 0
+C standing_decisions.decided_by TEXT NOT NULL DEFAULT ''
+C standing_decisions.expires_at INTEGER NOT NULL DEFAULT 0
+C standing_decisions.id INTEGER PK1
+C standing_decisions.project TEXT NOT NULL
+C standing_decisions.reason TEXT NOT NULL
+C standing_decisions.reopened_at INTEGER NOT NULL DEFAULT 0
+C standing_decisions.reopened_by TEXT NOT NULL DEFAULT ''
+C standing_decisions.status TEXT NOT NULL
+C standing_decisions.track TEXT NOT NULL
+C standing_history.critical INTEGER NOT NULL DEFAULT 0
+C standing_history.day TEXT NOT NULL PK2
+C standing_history.high INTEGER NOT NULL DEFAULT 0
+C standing_history.low INTEGER NOT NULL DEFAULT 0
+C standing_history.medium INTEGER NOT NULL DEFAULT 0
+C standing_history.project TEXT NOT NULL PK1
+C standing_history.total INTEGER NOT NULL DEFAULT 0
+C standing_settings.doc TEXT NOT NULL DEFAULT '{}'
+C standing_settings.level TEXT NOT NULL PK1
+C standing_settings.scope TEXT NOT NULL PK2
+C standing_settings.updated_at INTEGER NOT NULL DEFAULT 0
+C standing_settings.updated_by TEXT NOT NULL DEFAULT ''
+C standing_settings.version INTEGER NOT NULL DEFAULT 1
+C standing_tracked.advisories TEXT NOT NULL DEFAULT ''
+C standing_tracked.check_id TEXT NOT NULL DEFAULT ''
+C standing_tracked.file TEXT NOT NULL DEFAULT ''
+C standing_tracked.first_at INTEGER NOT NULL DEFAULT 0
+C standing_tracked.first_run INTEGER NOT NULL DEFAULT 0
+C standing_tracked.fix TEXT NOT NULL DEFAULT ''
+C standing_tracked.fixed_at INTEGER NOT NULL DEFAULT 0
+C standing_tracked.fixed_in TEXT NOT NULL DEFAULT ''
+C standing_tracked.fixed_run INTEGER NOT NULL DEFAULT 0
+C standing_tracked.kind TEXT NOT NULL DEFAULT ''
+C standing_tracked.last_at INTEGER NOT NULL DEFAULT 0
+C standing_tracked.last_run INTEGER NOT NULL DEFAULT 0
+C standing_tracked.package TEXT NOT NULL DEFAULT ''
+C standing_tracked.project TEXT NOT NULL PK1
+C standing_tracked.reachable TEXT NOT NULL DEFAULT ''
+C standing_tracked.rule_id TEXT NOT NULL DEFAULT ''
+C standing_tracked.severity TEXT NOT NULL DEFAULT 'unknown'
+C standing_tracked.start_line INTEGER NOT NULL DEFAULT 0
+C standing_tracked.status TEXT NOT NULL DEFAULT 'open'
+C standing_tracked.title TEXT NOT NULL DEFAULT ''
+C standing_tracked.tool TEXT NOT NULL DEFAULT ''
+C standing_tracked.track TEXT NOT NULL PK2
+C standing_tracked.version TEXT NOT NULL DEFAULT ''
+C standing_verdicts.accepted INTEGER NOT NULL DEFAULT 0
+C standing_verdicts.at INTEGER NOT NULL DEFAULT 0
+C standing_verdicts.blocked INTEGER NOT NULL DEFAULT 0
+C standing_verdicts.default_branch INTEGER NOT NULL DEFAULT 0
+C standing_verdicts.detail TEXT NOT NULL DEFAULT '{}'
+C standing_verdicts.existing INTEGER NOT NULL DEFAULT 0
+C standing_verdicts.new_count INTEGER NOT NULL DEFAULT 0
+C standing_verdicts.project TEXT NOT NULL
+C standing_verdicts.run_id TEXT PK1
+C standing_verdicts.run_number INTEGER NOT NULL
+C standing_verdicts.summary TEXT NOT NULL DEFAULT ''
+C step_inputs.attempt INTEGER NOT NULL PK3
+C step_inputs.kind TEXT NOT NULL PK4
+C step_inputs.name TEXT NOT NULL PK5
+C step_inputs.origin TEXT NOT NULL DEFAULT ''
+C step_inputs.origin_key TEXT NOT NULL DEFAULT ''
+C step_inputs.origin_step TEXT NOT NULL DEFAULT ''
+C step_inputs.run_id TEXT NOT NULL PK1
+C step_inputs.step_id TEXT NOT NULL PK2
+C step_inputs.truncated INTEGER NOT NULL DEFAULT 0
+C step_inputs.value TEXT NOT NULL
+C step_resource_defaults.cpu TEXT NOT NULL DEFAULT ''
+C step_resource_defaults.cpu_limit TEXT NOT NULL DEFAULT ''
+C step_resource_defaults.kind TEXT PK1
+C step_resource_defaults.memory TEXT NOT NULL DEFAULT ''
+C step_resource_defaults.memory_limit TEXT NOT NULL DEFAULT ''
+C step_resource_defaults.updated_at INTEGER NOT NULL DEFAULT 0
+C step_resource_defaults.updated_by TEXT NOT NULL DEFAULT ''
+C step_resource_limits.max_cpu TEXT NOT NULL DEFAULT ''
+C step_resource_limits.max_memory TEXT NOT NULL DEFAULT ''
+C step_resource_limits.memory_per_thread TEXT NOT NULL DEFAULT ''
+C step_resource_limits.name TEXT PK1
+C step_resource_limits.updated_at INTEGER NOT NULL DEFAULT 0
+C step_resource_limits.updated_by TEXT NOT NULL DEFAULT ''
+C step_usage.attempt INTEGER NOT NULL PK3
+C step_usage.cpu_ms INTEGER NOT NULL DEFAULT 0
+C step_usage.cpu_peak_milli INTEGER NOT NULL DEFAULT 0
+C step_usage.created_at INTEGER NOT NULL DEFAULT 0
+C step_usage.killed INTEGER NOT NULL DEFAULT 0
+C step_usage.measured INTEGER NOT NULL DEFAULT 0
+C step_usage.memory_peak INTEGER NOT NULL DEFAULT 0
+C step_usage.method TEXT NOT NULL DEFAULT ''
+C step_usage.note TEXT NOT NULL DEFAULT ''
+C step_usage.reserved_cpu_milli INTEGER NOT NULL DEFAULT 0
+C step_usage.reserved_memory INTEGER NOT NULL DEFAULT 0
+C step_usage.run_id TEXT NOT NULL PK1
+C step_usage.runner TEXT NOT NULL DEFAULT ''
+C step_usage.sizing TEXT NOT NULL DEFAULT ''
+C step_usage.sizing_runs INTEGER NOT NULL DEFAULT 0
+C step_usage.step_id TEXT NOT NULL PK2
+C step_waits.code TEXT NOT NULL
+C step_waits.first_since INTEGER NOT NULL
+C step_waits.reason TEXT NOT NULL DEFAULT ''
+C step_waits.run_id TEXT NOT NULL PK1
+C step_waits.since INTEGER NOT NULL
+C step_waits.step_id TEXT NOT NULL PK2
+C step_waits.tries INTEGER NOT NULL DEFAULT 1
+C steps.allowed INTEGER NOT NULL DEFAULT 0
+C steps.approvals TEXT NOT NULL DEFAULT ''
+C steps.attempt INTEGER NOT NULL
+C steps.comment TEXT NOT NULL DEFAULT ''
+C steps.deadline INTEGER NOT NULL DEFAULT 0
+C steps.decided_at INTEGER NOT NULL DEFAULT 0
+C steps.decided_by TEXT NOT NULL DEFAULT ''
+C steps.error TEXT NOT NULL DEFAULT ''
+C steps.excerpt TEXT NOT NULL DEFAULT ''
+C steps.exit_code INTEGER
+C steps.fail_cause TEXT NOT NULL DEFAULT ''
+C steps.finished_at INTEGER NOT NULL DEFAULT 0
+C steps.kind TEXT NOT NULL DEFAULT ''
+C steps.lease_id TEXT NOT NULL DEFAULT ''
+C steps.not_before INTEGER NOT NULL DEFAULT 0
+C steps.outputs TEXT NOT NULL DEFAULT '{}'
+C steps.own_workspace INTEGER NOT NULL DEFAULT 0
+C steps.position INTEGER NOT NULL
+C steps.queued_at INTEGER NOT NULL DEFAULT 0
+C steps.reused_attempt INTEGER NOT NULL DEFAULT 0
+C steps.reused_from TEXT NOT NULL DEFAULT ''
+C steps.reused_from_number INTEGER NOT NULL DEFAULT 0
+C steps.run_id TEXT NOT NULL PK1
+C steps.runner TEXT NOT NULL DEFAULT ''
+C steps.runner_labels TEXT NOT NULL DEFAULT ''
+C steps.runner_pool TEXT NOT NULL DEFAULT ''
+C steps.skip_kind TEXT NOT NULL DEFAULT ''
+C steps.started_at INTEGER NOT NULL DEFAULT 0
+C steps.status TEXT NOT NULL
+C steps.step_id TEXT NOT NULL PK2
+C steps.target TEXT NOT NULL DEFAULT ''
+C steps.wait_kind TEXT NOT NULL DEFAULT ''
+C tag_rules.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C tag_rules.change_role TEXT NOT NULL DEFAULT ''
+C tag_rules.create_role TEXT NOT NULL DEFAULT 'admin'
+C tag_rules.created_at INTEGER NOT NULL DEFAULT 0
+C tag_rules.created_by TEXT NOT NULL DEFAULT ''
+C tag_rules.id TEXT PK1
+C tag_rules.pattern TEXT NOT NULL
+C tag_rules.pipelines TEXT NOT NULL DEFAULT '[]'
+C tag_rules.repo_id TEXT NOT NULL
+C target_observers.expires_at INTEGER NOT NULL
+C target_observers.runner TEXT NOT NULL
+C target_observers.since INTEGER NOT NULL
+C target_observers.target TEXT PK1
+C test_cases.attempt INTEGER NOT NULL
+C test_cases.details TEXT NOT NULL DEFAULT ''
+C test_cases.duration_ms INTEGER NOT NULL DEFAULT 0
+C test_cases.extra TEXT NOT NULL DEFAULT ''
+C test_cases.file TEXT NOT NULL DEFAULT ''
+C test_cases.flaky INTEGER NOT NULL DEFAULT 0
+C test_cases.id INTEGER PK1
+C test_cases.message TEXT NOT NULL DEFAULT ''
+C test_cases.name TEXT NOT NULL
+C test_cases.output TEXT NOT NULL DEFAULT ''
+C test_cases.project TEXT NOT NULL
+C test_cases.report_file TEXT NOT NULL DEFAULT ''
+C test_cases.run_id TEXT NOT NULL
+C test_cases.run_number INTEGER NOT NULL
+C test_cases.status TEXT NOT NULL
+C test_cases.step_id TEXT NOT NULL
+C test_cases.suite TEXT NOT NULL
+C test_cases.tags TEXT NOT NULL DEFAULT ''
+C test_cases.test_key TEXT NOT NULL
+C test_cases.variant TEXT NOT NULL DEFAULT ''
+C test_flake_digests.project TEXT NOT NULL PK1
+C test_flake_digests.sent_at INTEGER NOT NULL DEFAULT 0
+C test_flake_digests.week TEXT NOT NULL PK2
+C test_reports.at INTEGER NOT NULL
+C test_reports.attempt INTEGER NOT NULL PK3
+C test_reports.detail TEXT NOT NULL DEFAULT '{}'
+C test_reports.duration_ms INTEGER NOT NULL DEFAULT 0
+C test_reports.errored INTEGER NOT NULL DEFAULT 0
+C test_reports.failed INTEGER NOT NULL DEFAULT 0
+C test_reports.flaky INTEGER NOT NULL DEFAULT 0
+C test_reports.passed INTEGER NOT NULL DEFAULT 0
+C test_reports.project TEXT NOT NULL
+C test_reports.pruned INTEGER NOT NULL DEFAULT 0
+C test_reports.run_id TEXT NOT NULL PK1
+C test_reports.run_number INTEGER NOT NULL
+C test_reports.skipped INTEGER NOT NULL DEFAULT 0
+C test_reports.step_id TEXT NOT NULL PK2
+C test_reports.stored INTEGER NOT NULL DEFAULT 0
+C test_reports.total INTEGER NOT NULL DEFAULT 0
+C test_reports.truncated INTEGER NOT NULL DEFAULT 0
+C test_stats.avg_ms INTEGER NOT NULL DEFAULT 0
+C test_stats.failures INTEGER NOT NULL DEFAULT 0
+C test_stats.file TEXT NOT NULL DEFAULT ''
+C test_stats.first_at INTEGER NOT NULL DEFAULT 0
+C test_stats.first_run INTEGER NOT NULL DEFAULT 0
+C test_stats.last_at INTEGER NOT NULL DEFAULT 0
+C test_stats.last_run INTEGER NOT NULL DEFAULT 0
+C test_stats.max_ms INTEGER NOT NULL DEFAULT 0
+C test_stats.name TEXT NOT NULL DEFAULT ''
+C test_stats.project TEXT NOT NULL PK1
+C test_stats.runs INTEGER NOT NULL DEFAULT 0
+C test_stats.suite TEXT NOT NULL DEFAULT ''
+C test_stats.test_key TEXT NOT NULL PK2
+C test_stats.variant TEXT NOT NULL DEFAULT ''
+C tf_locks.actor TEXT NOT NULL DEFAULT ''
+C tf_locks.created_at INTEGER NOT NULL DEFAULT 0
+C tf_locks.info TEXT NOT NULL DEFAULT '{}'
+C tf_locks.lock_id TEXT NOT NULL
+C tf_locks.project TEXT NOT NULL PK1
+C tf_locks.run_id TEXT NOT NULL DEFAULT ''
+C tf_locks.workspace TEXT NOT NULL PK2
+C tf_state_versions.actor TEXT NOT NULL DEFAULT ''
+C tf_state_versions.created_at INTEGER NOT NULL DEFAULT 0
+C tf_state_versions.id TEXT NOT NULL PK1
+C tf_state_versions.lineage TEXT NOT NULL DEFAULT ''
+C tf_state_versions.project TEXT NOT NULL
+C tf_state_versions.resources INTEGER NOT NULL DEFAULT 0
+C tf_state_versions.restored_from INTEGER NOT NULL DEFAULT 0
+C tf_state_versions.run_id TEXT NOT NULL DEFAULT ''
+C tf_state_versions.sealed TEXT NOT NULL
+C tf_state_versions.serial INTEGER NOT NULL DEFAULT 0
+C tf_state_versions.sha256 TEXT NOT NULL DEFAULT ''
+C tf_state_versions.size INTEGER NOT NULL DEFAULT 0
+C tf_state_versions.source TEXT NOT NULL DEFAULT 'write'
+C tf_state_versions.version INTEGER NOT NULL
+C tf_state_versions.workspace TEXT NOT NULL
+C tf_workspaces.created_at INTEGER NOT NULL DEFAULT 0
+C tf_workspaces.environment TEXT NOT NULL DEFAULT ''
+C tf_workspaces.lineage TEXT NOT NULL DEFAULT ''
+C tf_workspaces.name TEXT NOT NULL PK2
+C tf_workspaces.project TEXT NOT NULL PK1
+C tf_workspaces.serial INTEGER NOT NULL DEFAULT 0
+C tf_workspaces.version INTEGER NOT NULL DEFAULT 0
+C toggle_changes.action TEXT NOT NULL
+C toggle_changes.actor TEXT NOT NULL DEFAULT ''
+C toggle_changes.approvals TEXT NOT NULL DEFAULT '[]'
+C toggle_changes.at INTEGER NOT NULL
+C toggle_changes.decided_at INTEGER NOT NULL DEFAULT 0
+C toggle_changes.decided_by TEXT NOT NULL DEFAULT ''
+C toggle_changes.environment TEXT NOT NULL DEFAULT ''
+C toggle_changes.id INTEGER PK1
+C toggle_changes.key TEXT NOT NULL
+C toggle_changes.level TEXT NOT NULL
+C toggle_changes.new_value TEXT NOT NULL DEFAULT ''
+C toggle_changes.old_value TEXT NOT NULL DEFAULT ''
+C toggle_changes.org TEXT NOT NULL DEFAULT 'default'
+C toggle_changes.project TEXT NOT NULL DEFAULT ''
+C toggle_changes.reason TEXT NOT NULL DEFAULT ''
+C toggle_changes.reverted_by INTEGER NOT NULL DEFAULT 0
+C toggle_changes.reverts INTEGER NOT NULL DEFAULT 0
+C toggle_changes.scope TEXT NOT NULL DEFAULT ''
+C toggle_changes.status TEXT NOT NULL DEFAULT 'applied'
+C toggle_changes.via TEXT NOT NULL DEFAULT ''
+C toggle_changes.watch_until INTEGER NOT NULL DEFAULT 0
+C toggle_envs.environment TEXT NOT NULL PK5
+C toggle_envs.key TEXT NOT NULL PK4
+C toggle_envs.level TEXT NOT NULL PK2
+C toggle_envs.org TEXT NOT NULL DEFAULT 'default' PK1
+C toggle_envs.scope TEXT NOT NULL DEFAULT '' PK3
+C toggle_envs.settled TEXT NOT NULL DEFAULT ''
+C toggle_envs.settled_since INTEGER NOT NULL DEFAULT 0
+C toggle_envs.state TEXT NOT NULL DEFAULT '{}'
+C toggle_envs.updated_at INTEGER NOT NULL DEFAULT 0
+C toggle_envs.updated_by TEXT NOT NULL DEFAULT ''
+C toggle_envs.version INTEGER NOT NULL DEFAULT 1
+C toggle_evals.count INTEGER NOT NULL DEFAULT 0
+C toggle_evals.day INTEGER NOT NULL PK5
+C toggle_evals.environment TEXT NOT NULL PK4
+C toggle_evals.key TEXT NOT NULL PK3
+C toggle_evals.org TEXT NOT NULL DEFAULT 'default' PK1
+C toggle_evals.project TEXT NOT NULL PK2
+C toggle_evals.reason TEXT NOT NULL PK7
+C toggle_evals.variation TEXT NOT NULL PK6
+C toggle_keys.created_at INTEGER NOT NULL
+C toggle_keys.created_by TEXT NOT NULL DEFAULT ''
+C toggle_keys.environment TEXT NOT NULL
+C toggle_keys.expires_at INTEGER NOT NULL DEFAULT 0
+C toggle_keys.id TEXT PK1
+C toggle_keys.kind TEXT NOT NULL
+C toggle_keys.last_used_at INTEGER NOT NULL DEFAULT 0
+C toggle_keys.name TEXT NOT NULL DEFAULT ''
+C toggle_keys.org TEXT NOT NULL DEFAULT 'default'
+C toggle_keys.origins TEXT NOT NULL DEFAULT ''
+C toggle_keys.prefix TEXT NOT NULL DEFAULT ''
+C toggle_keys.project TEXT NOT NULL
+C toggle_keys.revoked_at INTEGER NOT NULL DEFAULT 0
+C toggle_keys.rotated_to TEXT NOT NULL DEFAULT ''
+C toggle_keys.secret_hash TEXT NOT NULL DEFAULT ''
+C toggle_revs.org TEXT PK1
+C toggle_revs.rev INTEGER NOT NULL DEFAULT 0
+C toggle_safeguards.environment TEXT NOT NULL DEFAULT '' PK4
+C toggle_safeguards.level TEXT NOT NULL PK2
+C toggle_safeguards.locked TEXT NOT NULL DEFAULT ''
+C toggle_safeguards.org TEXT NOT NULL DEFAULT 'default' PK1
+C toggle_safeguards.scope TEXT NOT NULL DEFAULT '' PK3
+C toggle_safeguards.settings TEXT NOT NULL DEFAULT '{}'
+C toggle_safeguards.updated_at INTEGER NOT NULL DEFAULT 0
+C toggle_safeguards.updated_by TEXT NOT NULL DEFAULT ''
+C toggle_safeguards.version INTEGER NOT NULL DEFAULT 1
+C toggle_schedules.created_at INTEGER NOT NULL
+C toggle_schedules.created_by TEXT NOT NULL DEFAULT ''
+C toggle_schedules.done_at INTEGER NOT NULL DEFAULT 0
+C toggle_schedules.environment TEXT NOT NULL
+C toggle_schedules.id INTEGER PK1
+C toggle_schedules.key TEXT NOT NULL
+C toggle_schedules.level TEXT NOT NULL
+C toggle_schedules.org TEXT NOT NULL DEFAULT 'default'
+C toggle_schedules.patch TEXT NOT NULL
+C toggle_schedules.project TEXT NOT NULL
+C toggle_schedules.reason TEXT NOT NULL DEFAULT ''
+C toggle_schedules.result TEXT NOT NULL DEFAULT ''
+C toggle_schedules.run_at INTEGER NOT NULL
+C toggle_schedules.scope TEXT NOT NULL DEFAULT ''
+C toggle_schedules.status TEXT NOT NULL DEFAULT 'pending'
+C toggle_segments.definition TEXT NOT NULL DEFAULT '{}'
+C toggle_segments.description TEXT NOT NULL DEFAULT ''
+C toggle_segments.level TEXT NOT NULL PK2
+C toggle_segments.name TEXT NOT NULL PK4
+C toggle_segments.org TEXT NOT NULL DEFAULT 'default' PK1
+C toggle_segments.scope TEXT NOT NULL DEFAULT '' PK3
+C toggle_segments.updated_at INTEGER NOT NULL DEFAULT 0
+C toggle_segments.updated_by TEXT NOT NULL DEFAULT ''
+C toggle_segments.version INTEGER NOT NULL DEFAULT 1
+C toggles.client_visible INTEGER NOT NULL DEFAULT 0
+C toggles.created_at INTEGER NOT NULL DEFAULT 0
+C toggles.created_by TEXT NOT NULL DEFAULT ''
+C toggles.default_value TEXT NOT NULL DEFAULT 'null'
+C toggles.description TEXT NOT NULL DEFAULT ''
+C toggles.expires_at INTEGER NOT NULL DEFAULT 0
+C toggles.key TEXT NOT NULL PK4
+C toggles.kind TEXT NOT NULL DEFAULT 'release'
+C toggles.level TEXT NOT NULL PK2
+C toggles.lock_reason TEXT NOT NULL DEFAULT ''
+C toggles.locked INTEGER NOT NULL DEFAULT 0
+C toggles.locked_by TEXT NOT NULL DEFAULT ''
+C toggles.org TEXT NOT NULL DEFAULT 'default' PK1
+C toggles.origin TEXT NOT NULL DEFAULT ''
+C toggles.origin_change INTEGER NOT NULL DEFAULT 0
+C toggles.owner TEXT NOT NULL DEFAULT ''
+C toggles.safe_value TEXT NOT NULL DEFAULT 'null'
+C toggles.salt TEXT NOT NULL DEFAULT ''
+C toggles.scope TEXT NOT NULL DEFAULT '' PK3
+C toggles.tags TEXT NOT NULL DEFAULT ''
+C toggles.type TEXT NOT NULL
+C toggles.updated_at INTEGER NOT NULL DEFAULT 0
+C toggles.updated_by TEXT NOT NULL DEFAULT ''
+C toggles.version INTEGER NOT NULL DEFAULT 1
+C users.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C users.display_name TEXT NOT NULL DEFAULT ''
+C users.email TEXT NOT NULL DEFAULT ''
+C users.email_verified INTEGER NOT NULL DEFAULT 0
+C users.group_list TEXT NOT NULL
+C users.last_login INTEGER NOT NULL
+C users.username TEXT PK1
+C variable_changes.action TEXT NOT NULL
+C variable_changes.actor TEXT NOT NULL DEFAULT ''
+C variable_changes.at INTEGER NOT NULL
+C variable_changes.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C variable_changes.detail TEXT NOT NULL DEFAULT ''
+C variable_changes.environment TEXT NOT NULL DEFAULT ''
+C variable_changes.id INTEGER PK1
+C variable_changes.level TEXT NOT NULL
+C variable_changes.name TEXT NOT NULL
+C variable_changes.new_value TEXT NOT NULL DEFAULT ''
+C variable_changes.old_value TEXT NOT NULL DEFAULT ''
+C variable_changes.org TEXT NOT NULL DEFAULT 'default'
+C variable_changes.scope TEXT NOT NULL DEFAULT ''
+C variables.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C variables.created_at INTEGER NOT NULL DEFAULT 0
+C variables.created_by TEXT NOT NULL DEFAULT ''
+C variables.description TEXT NOT NULL DEFAULT ''
+C variables.environment TEXT NOT NULL DEFAULT '' PK5
+C variables.level TEXT NOT NULL PK2
+C variables.lock_reason TEXT NOT NULL DEFAULT ''
+C variables.locked INTEGER NOT NULL DEFAULT 0
+C variables.locked_at INTEGER NOT NULL DEFAULT 0
+C variables.locked_by TEXT NOT NULL DEFAULT ''
+C variables.name TEXT NOT NULL PK4
+C variables.of_type TEXT NOT NULL DEFAULT ''
+C variables.org TEXT NOT NULL DEFAULT 'default' PK1
+C variables.scope TEXT NOT NULL DEFAULT '' PK3
+C variables.type TEXT NOT NULL
+C variables.updated_at INTEGER NOT NULL DEFAULT 0
+C variables.updated_by TEXT NOT NULL DEFAULT ''
+C variables.value TEXT NOT NULL DEFAULT 'null'
+C variables.version INTEGER NOT NULL DEFAULT 1
+C verifications.decided_at INTEGER NOT NULL DEFAULT 0
+C verifications.deployment TEXT NOT NULL DEFAULT ''
+C verifications.environment TEXT NOT NULL
+C verifications.intervals INTEGER NOT NULL DEFAULT 0
+C verifications.outcome TEXT NOT NULL DEFAULT 'running'
+C verifications.overridden_by TEXT NOT NULL DEFAULT ''
+C verifications.project TEXT NOT NULL
+C verifications.run_id TEXT NOT NULL PK1
+C verifications.run_number INTEGER NOT NULL
+C verifications.service TEXT NOT NULL
+C verifications.started_at INTEGER NOT NULL
+C verifications.step_id TEXT NOT NULL PK2
+C verifications.summary TEXT NOT NULL DEFAULT ''
+C verifications.target TEXT NOT NULL DEFAULT ''
+C verifications.total INTEGER NOT NULL DEFAULT 0
+C verifications.version TEXT NOT NULL DEFAULT ''
+C verify_baselines.created_at INTEGER NOT NULL
+C verify_baselines.data TEXT NOT NULL
+C verify_baselines.environment TEXT NOT NULL
+C verify_baselines.project TEXT NOT NULL
+C verify_baselines.run_id TEXT NOT NULL PK1
+C verify_baselines.run_number INTEGER NOT NULL
+C verify_baselines.service TEXT NOT NULL
+C verify_baselines.step_id TEXT NOT NULL PK2
+C verify_baselines.version TEXT NOT NULL DEFAULT ''
+C webhook_deliveries.at INTEGER NOT NULL
+C webhook_deliveries.body_hash TEXT NOT NULL DEFAULT ''
+C webhook_deliveries.delivery TEXT NOT NULL PK3
+C webhook_deliveries.hook TEXT NOT NULL PK2
+C webhook_deliveries.project TEXT NOT NULL PK1
+C webhook_deliveries.run_id TEXT NOT NULL DEFAULT ''
+C work_agent_changes.agent TEXT NOT NULL
+C work_agent_changes.at INTEGER NOT NULL
+C work_agent_changes.outcome TEXT NOT NULL
+C work_agent_changes.pull TEXT NOT NULL DEFAULT ''
+C work_agent_changes.repo TEXT NOT NULL DEFAULT ''
+C work_agent_changes.scope_id TEXT NOT NULL
+C work_agent_changes.scope_kind TEXT NOT NULL
+C work_agent_changes.seq INTEGER PK1
+C work_agent_log.action TEXT NOT NULL
+C work_agent_log.agent TEXT NOT NULL
+C work_agent_log.at INTEGER NOT NULL
+C work_agent_log.detail TEXT NOT NULL DEFAULT ''
+C work_agent_log.item_id TEXT NOT NULL DEFAULT ''
+C work_agent_log.seq INTEGER PK1
+C work_agent_reviews.advice TEXT NOT NULL DEFAULT ''
+C work_agent_reviews.agent TEXT NOT NULL
+C work_agent_reviews.at INTEGER NOT NULL
+C work_agent_reviews.counts INTEGER NOT NULL DEFAULT 0
+C work_agent_reviews.detail TEXT NOT NULL DEFAULT '{}'
+C work_agent_reviews.id TEXT NOT NULL PK1
+C work_agent_reviews.pull TEXT NOT NULL
+C work_agent_reviews.repo TEXT NOT NULL
+C work_agent_reviews.scope_id TEXT NOT NULL
+C work_agent_reviews.scope_kind TEXT NOT NULL
+C work_agent_reviews.verdict TEXT NOT NULL
+C work_agents.budget_cents_day INTEGER NOT NULL DEFAULT 0
+C work_agents.budget_tokens_day INTEGER NOT NULL DEFAULT 0
+C work_agents.class TEXT NOT NULL DEFAULT ''
+C work_agents.concurrency INTEGER NOT NULL DEFAULT 1
+C work_agents.created_at INTEGER NOT NULL DEFAULT 0
+C work_agents.description TEXT NOT NULL DEFAULT ''
+C work_agents.disabled INTEGER NOT NULL DEFAULT 0
+C work_agents.id TEXT NOT NULL PK1
+C work_agents.item_cents INTEGER NOT NULL DEFAULT 0
+C work_agents.item_seconds INTEGER NOT NULL DEFAULT 0
+C work_agents.item_tokens INTEGER NOT NULL DEFAULT 0
+C work_agents.labels TEXT NOT NULL DEFAULT '[]'
+C work_agents.last_seen INTEGER NOT NULL DEFAULT 0
+C work_agents.may_merge INTEGER NOT NULL DEFAULT 0
+C work_agents.model TEXT NOT NULL DEFAULT ''
+C work_agents.name TEXT NOT NULL
+C work_agents.owner TEXT NOT NULL DEFAULT ''
+C work_agents.per_day INTEGER NOT NULL DEFAULT 10
+C work_agents.projects TEXT NOT NULL DEFAULT '[]'
+C work_agents.scope_id TEXT NOT NULL DEFAULT ''
+C work_agents.scope_kind TEXT NOT NULL DEFAULT 'installation'
+C work_agents.token_at INTEGER NOT NULL DEFAULT 0
+C work_agents.token_hash TEXT NOT NULL DEFAULT ''
+C work_agents.token_hint TEXT NOT NULL DEFAULT ''
+C work_agents.types TEXT NOT NULL DEFAULT '[]'
+C work_assignees.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_assignees.item_id TEXT NOT NULL PK1
+C work_assignees.kind TEXT NOT NULL DEFAULT 'person'
+C work_assignees.who TEXT NOT NULL PK2
+C work_attachments.added_by TEXT NOT NULL DEFAULT ''
+C work_attachments.at INTEGER NOT NULL DEFAULT 0
+C work_attachments.content_type TEXT NOT NULL DEFAULT 'application/octet-stream'
+C work_attachments.data BLOB
+C work_attachments.id TEXT NOT NULL PK1
+C work_attachments.item_id TEXT NOT NULL
+C work_attachments.kind TEXT NOT NULL DEFAULT 'file'
+C work_attachments.name TEXT NOT NULL
+C work_attachments.sha256 TEXT NOT NULL DEFAULT ''
+C work_attachments.size INTEGER NOT NULL DEFAULT 0
+C work_autonomy_state.cleared_at INTEGER NOT NULL DEFAULT 0
+C work_autonomy_state.cleared_by TEXT NOT NULL DEFAULT ''
+C work_autonomy_state.reason TEXT NOT NULL DEFAULT ''
+C work_autonomy_state.scope_id TEXT NOT NULL PK2
+C work_autonomy_state.scope_kind TEXT NOT NULL PK1
+C work_claims.agent TEXT NOT NULL
+C work_claims.claimed_at INTEGER NOT NULL
+C work_claims.heartbeat_at INTEGER NOT NULL
+C work_claims.item_id TEXT NOT NULL PK1
+C work_claims.lease_until INTEGER NOT NULL
+C work_claims.note TEXT NOT NULL DEFAULT ''
+C work_code_links.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_code_links.closes INTEGER NOT NULL DEFAULT 0
+C work_code_links.created_at INTEGER NOT NULL DEFAULT 0
+C work_code_links.id TEXT NOT NULL PK1
+C work_code_links.item_id TEXT NOT NULL
+C work_code_links.kind TEXT NOT NULL
+C work_code_links.ref TEXT NOT NULL
+C work_code_links.repo TEXT NOT NULL DEFAULT ''
+C work_code_links.source TEXT NOT NULL DEFAULT ''
+C work_code_links.state TEXT NOT NULL DEFAULT ''
+C work_code_links.title TEXT NOT NULL DEFAULT ''
+C work_code_links.updated_at INTEGER NOT NULL DEFAULT 0
+C work_comment_edits.at INTEGER NOT NULL DEFAULT 0
+C work_comment_edits.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_comment_edits.body TEXT NOT NULL DEFAULT ''
+C work_comment_edits.comment_id TEXT NOT NULL PK1
+C work_comment_edits.edited_by TEXT NOT NULL DEFAULT ''
+C work_comment_edits.rev INTEGER NOT NULL PK2
+C work_comments.author TEXT NOT NULL DEFAULT ''
+C work_comments.author_kind TEXT NOT NULL DEFAULT 'person'
+C work_comments.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_comments.body TEXT NOT NULL DEFAULT ''
+C work_comments.created_at INTEGER NOT NULL DEFAULT 0
+C work_comments.edited_at INTEGER NOT NULL DEFAULT 0
+C work_comments.id TEXT NOT NULL PK1
+C work_comments.item_id TEXT NOT NULL
+C work_criteria.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_criteria.done INTEGER NOT NULL DEFAULT 0
+C work_criteria.id TEXT NOT NULL PK1
+C work_criteria.item_id TEXT NOT NULL
+C work_criteria.pos INTEGER NOT NULL DEFAULT 0
+C work_criteria.text TEXT NOT NULL DEFAULT ''
+C work_decisions.answer TEXT NOT NULL DEFAULT ''
+C work_decisions.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_decisions.decided_at INTEGER NOT NULL DEFAULT 0
+C work_decisions.decided_by TEXT NOT NULL DEFAULT ''
+C work_decisions.item_id TEXT NOT NULL PK1
+C work_decisions.status TEXT NOT NULL DEFAULT 'accepted'
+C work_decisions.superseded_at INTEGER NOT NULL DEFAULT 0
+C work_decisions.superseded_by TEXT NOT NULL DEFAULT ''
+C work_events.actor TEXT NOT NULL DEFAULT ''
+C work_events.actor_kind TEXT NOT NULL DEFAULT 'person'
+C work_events.at INTEGER NOT NULL
+C work_events.data TEXT NOT NULL DEFAULT '{}'
+C work_events.item_id TEXT NOT NULL
+C work_events.kind TEXT NOT NULL
+C work_events.seq INTEGER PK1
+C work_events.via TEXT NOT NULL DEFAULT ''
+C work_inbox.at INTEGER NOT NULL
+C work_inbox.id INTEGER PK1
+C work_inbox.item_id TEXT NOT NULL DEFAULT ''
+C work_inbox.kind TEXT NOT NULL
+C work_inbox.read_at INTEGER NOT NULL DEFAULT 0
+C work_inbox.text TEXT NOT NULL DEFAULT ''
+C work_inbox.who TEXT NOT NULL
+C work_items.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_items.body TEXT NOT NULL DEFAULT ''
+C work_items.closed_at INTEGER NOT NULL DEFAULT 0
+C work_items.confidential INTEGER NOT NULL DEFAULT 0
+C work_items.created_at INTEGER NOT NULL DEFAULT 0
+C work_items.custom TEXT NOT NULL DEFAULT '{}'
+C work_items.difficulty TEXT NOT NULL DEFAULT ''
+C work_items.due_at INTEGER NOT NULL DEFAULT 0
+C work_items.estimate_milli INTEGER NOT NULL DEFAULT 0
+C work_items.id TEXT NOT NULL PK1
+C work_items.milestone_id TEXT NOT NULL DEFAULT ''
+C work_items.number INTEGER NOT NULL
+C work_items.parent_id TEXT NOT NULL DEFAULT ''
+C work_items.priority TEXT NOT NULL DEFAULT 'normal'
+C work_items.rank INTEGER NOT NULL DEFAULT 0
+C work_items.reporter TEXT NOT NULL DEFAULT ''
+C work_items.reporter_kind TEXT NOT NULL DEFAULT 'person'
+C work_items.resolution TEXT NOT NULL DEFAULT ''
+C work_items.scope_id TEXT NOT NULL
+C work_items.scope_kind TEXT NOT NULL
+C work_items.source_key TEXT NOT NULL DEFAULT ''
+C work_items.sprint_id TEXT NOT NULL DEFAULT ''
+C work_items.start_at INTEGER NOT NULL DEFAULT 0
+C work_items.state TEXT NOT NULL DEFAULT 'backlog'
+C work_items.title TEXT NOT NULL
+C work_items.type TEXT NOT NULL DEFAULT 'issue'
+C work_items.updated_at INTEGER NOT NULL DEFAULT 0
+C work_items.version INTEGER NOT NULL DEFAULT 1
+C work_labels.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_labels.item_id TEXT NOT NULL PK1
+C work_labels.label TEXT NOT NULL PK2
+C work_links.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_links.created_at INTEGER NOT NULL DEFAULT 0
+C work_links.created_by TEXT NOT NULL DEFAULT ''
+C work_links.from_id TEXT NOT NULL
+C work_links.id TEXT NOT NULL PK1
+C work_links.kind TEXT NOT NULL
+C work_links.to_id TEXT NOT NULL
+C work_milestones.created_at INTEGER NOT NULL DEFAULT 0
+C work_milestones.description TEXT NOT NULL DEFAULT ''
+C work_milestones.due_at INTEGER NOT NULL DEFAULT 0
+C work_milestones.id TEXT NOT NULL PK1
+C work_milestones.scope_id TEXT NOT NULL
+C work_milestones.scope_kind TEXT NOT NULL
+C work_milestones.state TEXT NOT NULL DEFAULT 'open'
+C work_milestones.title TEXT NOT NULL
+C work_proposals.body TEXT NOT NULL DEFAULT ''
+C work_proposals.dedupe_key TEXT NOT NULL
+C work_proposals.dismissed_by TEXT NOT NULL DEFAULT ''
+C work_proposals.dismissed_reason TEXT NOT NULL DEFAULT ''
+C work_proposals.evidence TEXT NOT NULL DEFAULT '[]'
+C work_proposals.first_seen INTEGER NOT NULL
+C work_proposals.group_key TEXT NOT NULL
+C work_proposals.group_title TEXT NOT NULL DEFAULT ''
+C work_proposals.id TEXT NOT NULL PK1
+C work_proposals.item_id TEXT NOT NULL DEFAULT ''
+C work_proposals.labels TEXT NOT NULL DEFAULT '[]'
+C work_proposals.last_seen INTEGER NOT NULL
+C work_proposals.priority TEXT NOT NULL DEFAULT 'normal'
+C work_proposals.report_url TEXT NOT NULL DEFAULT ''
+C work_proposals.resolved_at INTEGER NOT NULL DEFAULT 0
+C work_proposals.run_id TEXT NOT NULL DEFAULT ''
+C work_proposals.scope_id TEXT NOT NULL
+C work_proposals.scope_kind TEXT NOT NULL
+C work_proposals.severity INTEGER NOT NULL DEFAULT 0
+C work_proposals.source TEXT NOT NULL
+C work_proposals.state TEXT NOT NULL DEFAULT 'pending'
+C work_proposals.title TEXT NOT NULL
+C work_proposals.type TEXT NOT NULL DEFAULT 'issue'
+C work_reactions.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_reactions.created_at INTEGER NOT NULL DEFAULT 0
+C work_reactions.reaction TEXT NOT NULL PK4
+C work_reactions.target_id TEXT NOT NULL PK2
+C work_reactions.target_kind TEXT NOT NULL PK1
+C work_reactions.who TEXT NOT NULL PK3
+C work_review_samples.agent TEXT NOT NULL DEFAULT ''
+C work_review_samples.flagged_at INTEGER NOT NULL
+C work_review_samples.id TEXT NOT NULL PK1
+C work_review_samples.note TEXT NOT NULL DEFAULT ''
+C work_review_samples.pull TEXT NOT NULL
+C work_review_samples.repo TEXT NOT NULL
+C work_review_samples.reviewed_at INTEGER NOT NULL DEFAULT 0
+C work_review_samples.reviewed_by TEXT NOT NULL DEFAULT ''
+C work_review_samples.scope_id TEXT NOT NULL
+C work_review_samples.scope_kind TEXT NOT NULL
+C work_scopes.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_scopes.created_at INTEGER NOT NULL DEFAULT 0
+C work_scopes.next_number INTEGER NOT NULL DEFAULT 1
+C work_scopes.prefix TEXT NOT NULL DEFAULT ''
+C work_scopes.scope_id TEXT NOT NULL PK2
+C work_scopes.scope_kind TEXT NOT NULL PK1
+C work_scopes.settings TEXT NOT NULL DEFAULT '{}'
+C work_sprint_items.added_at INTEGER NOT NULL DEFAULT 0
+C work_sprint_items.committed INTEGER NOT NULL DEFAULT 0
+C work_sprint_items.completed INTEGER NOT NULL DEFAULT 0
+C work_sprint_items.estimate_milli INTEGER NOT NULL DEFAULT 0
+C work_sprint_items.item_id TEXT NOT NULL PK2
+C work_sprint_items.sprint_id TEXT NOT NULL PK1
+C work_sprints.capacity TEXT NOT NULL DEFAULT '{}'
+C work_sprints.completed_at INTEGER NOT NULL DEFAULT 0
+C work_sprints.created_at INTEGER NOT NULL DEFAULT 0
+C work_sprints.end_at INTEGER NOT NULL DEFAULT 0
+C work_sprints.goal TEXT NOT NULL DEFAULT ''
+C work_sprints.id TEXT NOT NULL PK1
+C work_sprints.name TEXT NOT NULL
+C work_sprints.scope_id TEXT NOT NULL
+C work_sprints.scope_kind TEXT NOT NULL
+C work_sprints.start_at INTEGER NOT NULL DEFAULT 0
+C work_sprints.started_at INTEGER NOT NULL DEFAULT 0
+C work_sprints.state TEXT NOT NULL DEFAULT 'planned'
+C work_time_entries.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_time_entries.created_at INTEGER NOT NULL DEFAULT 0
+C work_time_entries.day TEXT NOT NULL DEFAULT ''
+C work_time_entries.ended_at INTEGER NOT NULL DEFAULT 0
+C work_time_entries.id TEXT NOT NULL PK1
+C work_time_entries.item_id TEXT NOT NULL
+C work_time_entries.kind TEXT NOT NULL DEFAULT 'manual'
+C work_time_entries.minutes INTEGER NOT NULL DEFAULT 0
+C work_time_entries.note TEXT NOT NULL DEFAULT ''
+C work_time_entries.started_at INTEGER NOT NULL DEFAULT 0
+C work_time_entries.updated_at INTEGER NOT NULL DEFAULT 0
+C work_time_entries.who TEXT NOT NULL
+C work_usage.agent TEXT NOT NULL
+C work_usage.at INTEGER NOT NULL
+C work_usage.cents INTEGER NOT NULL DEFAULT 0
+C work_usage.item_id TEXT NOT NULL
+C work_usage.note TEXT NOT NULL DEFAULT ''
+C work_usage.seconds INTEGER NOT NULL DEFAULT 0
+C work_usage.seq INTEGER PK1
+C work_usage.tokens INTEGER NOT NULL DEFAULT 0
+C work_views.created_at INTEGER NOT NULL DEFAULT 0
+C work_views.id TEXT NOT NULL PK1
+C work_views.name TEXT NOT NULL
+C work_views.owner TEXT NOT NULL DEFAULT ''
+C work_views.query TEXT NOT NULL DEFAULT ''
+C work_views.scope_id TEXT NOT NULL
+C work_views.scope_kind TEXT NOT NULL
+C work_views.shared INTEGER NOT NULL DEFAULT 0
+C work_watchers.base_id TEXT NOT NULL DEFAULT 'bs_default'
+C work_watchers.item_id TEXT NOT NULL PK1
+C work_watchers.who TEXT NOT NULL PK2
+I ai_explanations.ai_explanations_step CREATE INDEX ai_explanations_step ON ai_explanations(run_id, step_id, created_at)
+I api_tokens.api_tokens_base_hash CREATE UNIQUE INDEX api_tokens_base_hash ON api_tokens(base_id, hash)
+I api_tokens.api_tokens_base_id CREATE UNIQUE INDEX api_tokens_base_id ON api_tokens(base_id, id)
+I api_tokens.api_tokens_base_user_name CREATE UNIQUE INDEX api_tokens_base_user_name ON api_tokens(base_id, username, name)
+I appcfg_changes.appcfg_changes_place CREATE INDEX appcfg_changes_place ON appcfg_changes (base_id, project, service, environment, id)
+I artifact_blobs.artifact_blobs_sha CREATE INDEX artifact_blobs_sha ON artifact_blobs(sha256, size)
+I artifact_blobs.artifact_blobs_state CREATE INDEX artifact_blobs_state ON artifact_blobs(state, used_at)
+I artifact_files.artifact_files_blob CREATE INDEX artifact_files_blob ON artifact_files(blob_id)
+I artifacts.artifacts_project CREATE INDEX artifacts_project ON artifacts(project, run_number)
+I artifacts.artifacts_run CREATE INDEX artifacts_run ON artifacts(run_id)
+I artifacts.artifacts_status CREATE INDEX artifacts_status ON artifacts(status, expires_at)
+I audit.audit_at CREATE INDEX audit_at ON audit(at)
+I audit.audit_project CREATE INDEX audit_project ON audit(project, id)
+I audit.audit_seq CREATE INDEX audit_seq ON audit(seq)
+I audit.audit_target CREATE INDEX audit_target ON audit(target)
+I audit.audit_username CREATE INDEX audit_username ON audit(username, id)
+I bases.bases_host CREATE UNIQUE INDEX bases_host ON bases(host) WHERE host <> ''
+I blob_uploads.blob_uploads_state CREATE INDEX blob_uploads_state ON blob_uploads(state, updated_at)
+I branch_rules.branch_rules_base_id CREATE UNIQUE INDEX branch_rules_base_id ON branch_rules(base_id, id)
+I branch_rules.branch_rules_base_repo CREATE INDEX branch_rules_base_repo ON branch_rules(base_id, repo_id)
+I branch_writers.branch_writers_base_id CREATE UNIQUE INDEX branch_writers_base_id ON branch_writers(base_id, id)
+I branch_writers.branch_writers_base_repo CREATE INDEX branch_writers_base_repo ON branch_writers(base_id, repo_id)
+I branch_writers.branch_writers_repo CREATE INDEX branch_writers_repo ON branch_writers(repo_id)
+I cac_reports.cac_reports_attempt CREATE UNIQUE INDEX cac_reports_attempt ON cac_reports(run_id, step_id, attempt, kind)
+I cac_reports.cac_reports_project CREATE INDEX cac_reports_project ON cac_reports(project, environment, kind, created_at)
+I cache_policy.cache_policy_base_project CREATE UNIQUE INDEX cache_policy_base_project ON cache_policy(base_id, project)
+I cache_usage.cache_usage_base_project CREATE UNIQUE INDEX cache_usage_base_project ON cache_usage(base_id, project)
+I caches.caches_base_blob CREATE INDEX caches_base_blob ON caches(base_id, blob_key)
+I caches.caches_base_entry CREATE UNIQUE INDEX caches_base_entry ON caches(base_id, project, scope, pipeline, name, key, platform, generation) WHERE status IN ('uploading', 'kept')
+I caches.caches_base_id CREATE UNIQUE INDEX caches_base_id ON caches(base_id, id)
+I caches.caches_base_project CREATE INDEX caches_base_project ON caches(base_id, project, status, last_used_at)
+I caches.caches_base_status CREATE INDEX caches_base_status ON caches(base_id, status, last_used_at)
+I caches.caches_blob CREATE INDEX caches_blob ON caches(blob_key)
+I caches.caches_entry_generation CREATE UNIQUE INDEX caches_entry_generation ON caches(project, scope, pipeline, name, key, platform, generation) WHERE status IN ('uploading', 'kept')
+I caches.caches_project CREATE INDEX caches_project ON caches(project, status, last_used_at)
+I caches.caches_status CREATE INDEX caches_status ON caches(status, last_used_at)
+I change_freezes.change_freezes_span CREATE INDEX change_freezes_span ON change_freezes(base_id, ends_at)
+I changes.changes_project CREATE INDEX changes_project ON changes(base_id, project, created_at)
+I changes.changes_run CREATE INDEX changes_run ON changes(base_id, run_id, step_id)
+I changes.changes_state CREATE INDEX changes_state ON changes(base_id, state, created_at)
+I cmdb_conflicts.cmdb_conflicts_what CREATE UNIQUE INDEX cmdb_conflicts_what ON cmdb_conflicts(base_id, entity, subject, field, resolved_at)
+I component_projects.component_projects_project CREATE INDEX component_projects_project ON component_projects(base_id, project)
+I components.components_cmdb CREATE INDEX components_cmdb ON components(base_id, cmdb_id)
+I components.components_ref CREATE UNIQUE INDEX components_ref ON components(base_id, kind, ref)
+I config_changes.config_changes_base_id CREATE UNIQUE INDEX config_changes_base_id ON config_changes(base_id, id)
+I config_changes.config_changes_object CREATE INDEX config_changes_object ON config_changes(org, kind, name, id)
+I config_changes.config_changes_revision CREATE INDEX config_changes_revision ON config_changes(org, revision)
+I config_imports.config_imports_base_id CREATE UNIQUE INDEX config_imports_base_id ON config_imports(base_id, id)
+I config_objects.config_objects_base_key CREATE UNIQUE INDEX config_objects_base_key ON config_objects(base_id, org, kind, name)
+I config_revisions.config_revisions_base_org CREATE UNIQUE INDEX config_revisions_base_org ON config_revisions(base_id, org)
+I coverage_files.coverage_files_prune CREATE INDEX coverage_files_prune ON coverage_files(project, run_number)
+I coverage_files.coverage_files_run CREATE INDEX coverage_files_run ON coverage_files(run_id, step_id, attempt)
+I coverage_reports.coverage_reports_project CREATE INDEX coverage_reports_project ON coverage_reports(project, run_number)
+I custom_step_uses.custom_step_uses_project CREATE INDEX custom_step_uses_project ON custom_step_uses(project, created_at)
+I custom_step_uses.custom_step_uses_step CREATE INDEX custom_step_uses_step ON custom_step_uses(library, name, commit_sha)
+I deploy_commands.deploy_commands_dep CREATE INDEX deploy_commands_dep ON deploy_commands(deployment, created_at)
+I deploy_commands.deploy_commands_open CREATE INDEX deploy_commands_open ON deploy_commands(state, target)
+I deploy_locks.deploy_locks_deployment CREATE INDEX deploy_locks_deployment ON deploy_locks(deployment)
+I deploy_queue.deploy_queue_unit CREATE INDEX deploy_queue_unit ON deploy_queue(environment, project, service, run_number)
+I deployment_timeline.deployment_timeline_dep CREATE INDEX deployment_timeline_dep ON deployment_timeline(deployment, id)
+I deployments.deployments_run CREATE INDEX deployments_run ON deployments(run_id)
+I deployments.deployments_unit CREATE INDEX deployments_unit ON deployments(environment, project, service, opened_at)
+I encryption_deks.encryption_deks_base_key CREATE UNIQUE INDEX encryption_deks_base_key ON encryption_deks(base_id, purpose, org, version)
+I event_decisions.event_decisions_event CREATE INDEX event_decisions_event ON event_decisions(event_id)
+I event_decisions.event_decisions_run CREATE INDEX event_decisions_run ON event_decisions(project, run_number)
+I event_log.event_log_at CREATE INDEX event_log_at ON event_log(at)
+I event_log.event_log_project CREATE INDEX event_log_project ON event_log(project, at DESC)
+I events.events_run CREATE INDEX events_run ON events(run_id, seq)
+I events.events_run_seq CREATE UNIQUE INDEX events_run_seq ON events(run_id, run_seq)
+I finding_reports.finding_reports_project CREATE INDEX finding_reports_project ON finding_reports(project, run_number)
+I finding_rules.finding_rules_prune CREATE INDEX finding_rules_prune ON finding_rules(project, run_number)
+I findings.findings_history CREATE INDEX findings_history ON findings(project, fingerprint, run_number)
+I findings.findings_prune CREATE INDEX findings_prune ON findings(project, run_number)
+I findings.findings_run CREATE INDEX findings_run ON findings(run_id, step_id, attempt)
+I findings.findings_track CREATE INDEX findings_track ON findings(project, track)
+I forge_connections.forge_connections_base_id CREATE UNIQUE INDEX forge_connections_base_id ON forge_connections(base_id, id)
+I forge_connections.forge_connections_base_name CREATE UNIQUE INDEX forge_connections_base_name ON forge_connections(base_id, name)
+I forge_deliveries.forge_deliveries_base_key CREATE UNIQUE INDEX forge_deliveries_base_key ON forge_deliveries(base_id, connection_id, delivery_id)
+I forge_events.forge_events_base_connection CREATE INDEX forge_events_base_connection ON forge_events(base_id, connection_id, seq)
+I forge_events.forge_events_connection CREATE INDEX forge_events_connection ON forge_events(connection_id, seq)
+I forge_repositories.forge_repositories_base_id CREATE UNIQUE INDEX forge_repositories_base_id ON forge_repositories(base_id, id)
+I forge_repositories.forge_repositories_base_path CREATE UNIQUE INDEX forge_repositories_base_path ON forge_repositories(base_id, connection_id, path)
+I forge_repositories.forge_repositories_base_project CREATE INDEX forge_repositories_base_project ON forge_repositories(base_id, project)
+I forge_repositories.forge_repositories_parent CREATE INDEX forge_repositories_parent ON forge_repositories(parent_id)
+I forge_repositories.forge_repositories_project CREATE INDEX forge_repositories_project ON forge_repositories(project)
+I graph_edges.graph_edges_dst CREATE INDEX graph_edges_dst ON graph_edges(org, dst, valid_to)
+I graph_edges.graph_edges_kind CREATE INDEX graph_edges_kind ON graph_edges(org, kind, valid_to)
+I graph_edges.graph_edges_scope CREATE INDEX graph_edges_scope ON graph_edges(org, origin, scope, valid_to)
+I graph_edges.graph_edges_src CREATE INDEX graph_edges_src ON graph_edges(org, src, valid_to)
+I graph_nodes.graph_nodes_name CREATE INDEX graph_nodes_name ON graph_nodes(org, kind, name)
+I graph_nodes.graph_nodes_scope CREATE INDEX graph_nodes_scope ON graph_nodes(org, origin, scope)
+I graph_overrides.graph_overrides_org CREATE INDEX graph_overrides_org ON graph_overrides(org, removed_at)
+I graph_runs.graph_runs_scope CREATE INDEX graph_runs_scope ON graph_runs(org, origin, scope, at)
+I image_refs.image_refs_digest CREATE INDEX image_refs_digest ON image_refs(digest, created_at)
+I image_refs.image_refs_repository CREATE INDEX image_refs_repository ON image_refs(repository, created_at)
+I image_refs.image_refs_run CREATE INDEX image_refs_run ON image_refs(run_id, step_id, attempt)
+I images.images_project CREATE INDEX images_project ON images(project, created_at)
+I imported_comments.imported_comments_base_key CREATE UNIQUE INDEX imported_comments_base_key ON imported_comments(base_id, repo_id, issue_number, position)
+I imported_issues.imported_issues_base_key CREATE UNIQUE INDEX imported_issues_base_key ON imported_issues(base_id, repo_id, number)
+I imported_issues.imported_issues_base_state CREATE INDEX imported_issues_base_state ON imported_issues(base_id, repo_id, state, number)
+I imported_issues.imported_issues_state CREATE INDEX imported_issues_state ON imported_issues(repo_id, state, number)
+I incidents.incidents_deployment CREATE INDEX incidents_deployment ON incidents(base_id, deployment_id)
+I incidents.incidents_project CREATE INDEX incidents_project ON incidents(base_id, project, opened_at)
+I incidents.incidents_state CREATE INDEX incidents_state ON incidents(base_id, state, opened_at)
+I inspect_requests.inspect_requests_deployment CREATE INDEX inspect_requests_deployment ON inspect_requests(deployment_id, kind, created_at)
+I inspect_requests.inspect_requests_open CREATE INDEX inspect_requests_open ON inspect_requests(target, state, created_at)
+I inventory_changes.inventory_changes_project CREATE INDEX inventory_changes_project ON inventory_changes(base_id, project, created_at)
+I inventory_incidents.inventory_incidents_project CREATE INDEX inventory_incidents_project ON inventory_incidents(base_id, project, opened_at)
+I lane_waiting.lane_waiting_lane CREATE INDEX lane_waiting_lane ON lane_waiting(project, lane_key, position)
+I leases.leases_expires CREATE INDEX leases_expires ON leases(expires_at)
+I leases.leases_runner CREATE INDEX leases_runner ON leases(runner)
+I leases.leases_step CREATE INDEX leases_step ON leases(run_id, step_id)
+I local_accounts.local_accounts_base_username CREATE UNIQUE INDEX local_accounts_base_username ON local_accounts(base_id, username)
+I local_links.local_links_base_hash CREATE UNIQUE INDEX local_links_base_hash ON local_links(base_id, token_hash)
+I local_links.local_links_user CREATE INDEX local_links_user ON local_links(username)
+I local_recovery_codes.local_recovery_base_code CREATE UNIQUE INDEX local_recovery_base_code ON local_recovery_codes(base_id, username, code_hash)
+I mail_queue.mail_queue_due CREATE INDEX mail_queue_due ON mail_queue(state, next_at)
+I notices.notices_by_dedupe CREATE INDEX notices_by_dedupe ON notices(recipient, dedupe)
+I notices.notices_by_mail CREATE INDEX notices_by_mail ON notices(mail_state, recipient)
+I notices.notices_by_recipient CREATE INDEX notices_by_recipient ON notices(recipient, done_at, created_at)
+I notifications.notifications_due CREATE INDEX notifications_due ON notifications(status, next_at)
+I notifications.notifications_once CREATE UNIQUE INDEX notifications_once ON notifications(event_key, channel)
+I org_activity.org_activity_recent CREATE INDEX org_activity_recent ON org_activity(username, at)
+I org_folder_items.org_folder_items_folder CREATE INDEX org_folder_items_folder ON org_folder_items(folder_id)
+I org_folders.org_folders_scope CREATE INDEX org_folders_scope ON org_folders(scope, area)
+I org_labels.org_labels_label CREATE INDEX org_labels_label ON org_labels(area, label)
+I outside_flights.outside_flights_connection CREATE INDEX outside_flights_connection ON outside_flights(connection_id)
+I outside_hooks.outside_hooks_base_id CREATE UNIQUE INDEX outside_hooks_base_id ON outside_hooks(base_id, id)
+I outside_hooks.outside_hooks_base_repo CREATE UNIQUE INDEX outside_hooks_base_repo ON outside_hooks(base_id, connection_id, repo_path)
+I outside_hooks.outside_hooks_repo CREATE UNIQUE INDEX outside_hooks_repo ON outside_hooks(connection_id, repo_path)
+I owner_fork_settings.owner_fork_settings_base_owner CREATE UNIQUE INDEX owner_fork_settings_base_owner ON owner_fork_settings(base_id, owner)
+I path_bases.path_bases_base_updated CREATE INDEX path_bases_base_updated ON path_bases(base_id, updated_at)
+I policy_evaluations.policy_evaluations_policy CREATE INDEX policy_evaluations_policy ON policy_evaluations(policy, at)
+I policy_evaluations.policy_evaluations_project CREATE INDEX policy_evaluations_project ON policy_evaluations(project, at)
+I policy_waiver_events.policy_waiver_events_waiver CREATE INDEX policy_waiver_events_waiver ON policy_waiver_events(waiver_id, seq)
+I policy_waivers.policy_waivers_project CREATE INDEX policy_waivers_project ON policy_waivers(project, expires_at)
+I project_services.project_services_cmdb CREATE INDEX project_services_cmdb ON project_services(base_id, cmdb_id)
+I pull_comments.pull_comments_base_id CREATE UNIQUE INDEX pull_comments_base_id ON pull_comments(base_id, id)
+I pull_comments.pull_comments_base_pull CREATE INDEX pull_comments_base_pull ON pull_comments(base_id, pull_id, created_at)
+I pull_comments.pull_comments_base_thread CREATE INDEX pull_comments_base_thread ON pull_comments(base_id, pull_id, thread_id)
+I pull_comments.pull_comments_by_pull CREATE INDEX pull_comments_by_pull ON pull_comments (pull_id, created_at)
+I pull_comments.pull_comments_by_thread CREATE INDEX pull_comments_by_thread ON pull_comments (thread_id)
+I pull_counters.pull_counters_base_repo CREATE UNIQUE INDEX pull_counters_base_repo ON pull_counters(base_id, repo_id)
+I pull_people.pull_people_base_key CREATE UNIQUE INDEX pull_people_base_key ON pull_people(base_id, pull_id, kind, name)
+I pull_people.pull_people_base_name CREATE INDEX pull_people_base_name ON pull_people(base_id, kind, name)
+I pull_people.pull_people_by_name CREATE INDEX pull_people_by_name ON pull_people (kind, name)
+I pull_queue.pull_queue_base_branch CREATE INDEX pull_queue_base_branch ON pull_queue(base_id, repo_id, branch, seq)
+I pull_queue.pull_queue_base_pull CREATE UNIQUE INDEX pull_queue_base_pull ON pull_queue(base_id, pull_id)
+I pull_queue.pull_queue_base_seq CREATE UNIQUE INDEX pull_queue_base_seq ON pull_queue(base_id, seq)
+I pull_queue.pull_queue_branch CREATE INDEX pull_queue_branch ON pull_queue(repo_id, branch, seq)
+I pull_requests.pull_requests_base_author CREATE INDEX pull_requests_base_author ON pull_requests(base_id, author)
+I pull_requests.pull_requests_base_branch CREATE INDEX pull_requests_base_branch ON pull_requests(base_id, repo_id, source_branch, state)
+I pull_requests.pull_requests_base_id CREATE UNIQUE INDEX pull_requests_base_id ON pull_requests(base_id, id)
+I pull_requests.pull_requests_base_number CREATE UNIQUE INDEX pull_requests_base_number ON pull_requests(base_id, repo_id, number)
+I pull_requests.pull_requests_base_state CREATE INDEX pull_requests_base_state ON pull_requests(base_id, repo_id, state, number)
+I pull_requests.pull_requests_by_author CREATE INDEX pull_requests_by_author ON pull_requests (author)
+I pull_requests.pull_requests_by_branch CREATE INDEX pull_requests_by_branch ON pull_requests (repo_id, source_branch, state)
+I pull_requests.pull_requests_by_repo CREATE INDEX pull_requests_by_repo ON pull_requests (repo_id, state, number)
+I pull_reviews.pull_reviews_base_id CREATE UNIQUE INDEX pull_reviews_base_id ON pull_reviews(base_id, id)
+I pull_reviews.pull_reviews_base_pull CREATE INDEX pull_reviews_base_pull ON pull_reviews(base_id, pull_id, created_at)
+I pull_reviews.pull_reviews_by_pull CREATE INDEX pull_reviews_by_pull ON pull_reviews (pull_id, created_at)
+I pull_revisions.pull_revisions_base_key CREATE UNIQUE INDEX pull_revisions_base_key ON pull_revisions(base_id, pull_id, seq)
+I pull_runs.pull_runs_base_key CREATE UNIQUE INDEX pull_runs_base_key ON pull_runs(base_id, pull_id, run_id)
+I pull_viewed.pull_viewed_base_key CREATE UNIQUE INDEX pull_viewed_base_key ON pull_viewed(base_id, pull_id, person, path)
+I push_decisions.push_decisions_project CREATE INDEX push_decisions_project ON push_decisions(project, at DESC)
+I registry_manifest_refs.registry_manifest_refs_ref CREATE INDEX registry_manifest_refs_ref ON registry_manifest_refs(repo, ref)
+I registry_manifests.registry_manifests_subject CREATE INDEX registry_manifests_subject ON registry_manifests(repo, subject)
+I registry_repo_blobs.registry_repo_blobs_digest CREATE INDEX registry_repo_blobs_digest ON registry_repo_blobs(digest)
+I registry_repositories.registry_repositories_project CREATE INDEX registry_repositories_project ON registry_repositories(project)
+I registry_tags.registry_tags_digest CREATE INDEX registry_tags_digest ON registry_tags(repo, digest)
+I release_outside.release_outside_due CREATE INDEX release_outside_due ON release_outside(state, next_at)
+I release_promotions.release_promotions_airfield CREATE INDEX release_promotions_airfield ON release_promotions(project, airfield, requested_at)
+I release_promotions.release_promotions_release CREATE INDEX release_promotions_release ON release_promotions(release_id, requested_at)
+I release_promotions.release_promotions_run CREATE INDEX release_promotions_run ON release_promotions(run_id)
+I releases.releases_project CREATE INDEX releases_project ON releases(project, created_at)
+I releases.releases_run CREATE INDEX releases_run ON releases(run_id)
+I releases.releases_sha CREATE INDEX releases_sha ON releases(sha)
+I releases.releases_tag CREATE UNIQUE INDEX releases_tag ON releases(project, tag) WHERE tag <> ''
+I repo_aliases.repo_aliases_base_path CREATE UNIQUE INDEX repo_aliases_base_path ON repo_aliases(base_id, path)
+I repo_aliases.repo_aliases_base_repo CREATE INDEX repo_aliases_base_repo ON repo_aliases(base_id, repo_id)
+I repo_aliases.repo_aliases_repo CREATE INDEX repo_aliases_repo ON repo_aliases(repo_id)
+I repo_contributors.repo_contributors_base_key CREATE UNIQUE INDEX repo_contributors_base_key ON repo_contributors(base_id, repo_id, period)
+I repo_generation.repo_generation_base_repo CREATE UNIQUE INDEX repo_generation_base_repo ON repo_generation(base_id, repo_id)
+I repo_hook_deliveries.repo_hook_deliveries_base_due CREATE INDEX repo_hook_deliveries_base_due ON repo_hook_deliveries(base_id, state, next_attempt_at)
+I repo_hook_deliveries.repo_hook_deliveries_base_hook CREATE INDEX repo_hook_deliveries_base_hook ON repo_hook_deliveries(base_id, hook_id, created_at)
+I repo_hook_deliveries.repo_hook_deliveries_base_id CREATE UNIQUE INDEX repo_hook_deliveries_base_id ON repo_hook_deliveries(base_id, id)
+I repo_hook_deliveries.repo_hook_deliveries_by_hook CREATE INDEX repo_hook_deliveries_by_hook ON repo_hook_deliveries (hook_id, created_at)
+I repo_hook_deliveries.repo_hook_deliveries_due CREATE INDEX repo_hook_deliveries_due ON repo_hook_deliveries (state, next_attempt_at)
+I repo_languages.repo_languages_base_repo CREATE UNIQUE INDEX repo_languages_base_repo ON repo_languages(base_id, repo_id)
+I repo_maintenance.repo_maintenance_base_repo CREATE UNIQUE INDEX repo_maintenance_base_repo ON repo_maintenance(base_id, repo_id)
+I repo_mirrors.repo_mirrors_base_due CREATE INDEX repo_mirrors_base_due ON repo_mirrors(base_id, next_at)
+I repo_mirrors.repo_mirrors_base_id CREATE UNIQUE INDEX repo_mirrors_base_id ON repo_mirrors(base_id, id)
+I repo_mirrors.repo_mirrors_base_key CREATE UNIQUE INDEX repo_mirrors_base_key ON repo_mirrors(base_id, repo_id, direction, url)
+I repo_mirrors.repo_mirrors_base_one_pull CREATE UNIQUE INDEX repo_mirrors_base_one_pull ON repo_mirrors(base_id, repo_id) WHERE direction = 'pull'
+I repo_mirrors.repo_mirrors_base_repo CREATE INDEX repo_mirrors_base_repo ON repo_mirrors(base_id, repo_id)
+I repo_mirrors.repo_mirrors_due CREATE INDEX repo_mirrors_due ON repo_mirrors(next_at)
+I repo_mirrors.repo_mirrors_one_pull CREATE UNIQUE INDEX repo_mirrors_one_pull ON repo_mirrors(repo_id) WHERE direction = 'pull'
+I repo_mirrors.repo_mirrors_repo CREATE INDEX repo_mirrors_repo ON repo_mirrors(repo_id)
+I repo_packs.repo_packs_base_blob CREATE INDEX repo_packs_base_blob ON repo_packs(base_id, blob_key)
+I repo_packs.repo_packs_base_key CREATE UNIQUE INDEX repo_packs_base_key ON repo_packs(base_id, repo_id, pack_id)
+I repo_packs.repo_packs_base_state CREATE INDEX repo_packs_base_state ON repo_packs(base_id, repo_id, state)
+I repo_packs.repo_packs_state CREATE INDEX repo_packs_state ON repo_packs(repo_id, state)
+I repo_pull_settings.repo_pull_settings_base_repo CREATE UNIQUE INDEX repo_pull_settings_base_repo ON repo_pull_settings(base_id, repo_id)
+I repo_refs.repo_refs_base_key CREATE UNIQUE INDEX repo_refs_base_key ON repo_refs(base_id, repo_id, name)
+I repo_trash.repo_trash_base_repo CREATE UNIQUE INDEX repo_trash_base_repo ON repo_trash(base_id, repo_id)
+I repo_webhooks.repo_webhooks_base_id CREATE UNIQUE INDEX repo_webhooks_base_id ON repo_webhooks(base_id, id)
+I repo_webhooks.repo_webhooks_base_owner CREATE INDEX repo_webhooks_base_owner ON repo_webhooks(base_id, owner)
+I repo_webhooks.repo_webhooks_base_repo CREATE INDEX repo_webhooks_base_repo ON repo_webhooks(base_id, repo_id)
+I repo_webhooks.repo_webhooks_by_owner CREATE INDEX repo_webhooks_by_owner ON repo_webhooks (owner)
+I repo_webhooks.repo_webhooks_by_repo CREATE INDEX repo_webhooks_by_repo ON repo_webhooks (repo_id)
+I rollback_reverts.rollback_reverts_by_deployment CREATE INDEX rollback_reverts_by_deployment ON rollback_reverts (deployment)
+I rollbacks.rollbacks_by_unit CREATE INDEX rollbacks_by_unit ON rollbacks (project, environment, service, created_at)
+I rollbacks.rollbacks_review CREATE INDEX rollbacks_review ON rollbacks (review_required, reviewed_at)
+I rollbacks.rollbacks_to_run CREATE INDEX rollbacks_to_run ON rollbacks(to_run_id)
+I run_archive.run_archive_created CREATE INDEX run_archive_created ON run_archive(created_at DESC)
+I run_archive.run_archive_project CREATE INDEX run_archive_project ON run_archive(project, created_at DESC)
+I run_archive.run_archive_sha CREATE INDEX run_archive_sha ON run_archive(sha)
+I run_queue.run_queue_project CREATE INDEX run_queue_project ON run_queue(project, state, since)
+I runner_access_tokens.runner_access_tokens_base_hash CREATE UNIQUE INDEX runner_access_tokens_base_hash ON runner_access_tokens(base_id, hash)
+I runner_access_tokens.runner_access_tokens_base_runner CREATE INDEX runner_access_tokens_base_runner ON runner_access_tokens(base_id, runner)
+I runner_access_tokens.runner_access_tokens_expires CREATE INDEX runner_access_tokens_expires ON runner_access_tokens(expires_at)
+I runner_access_tokens.runner_access_tokens_runner CREATE INDEX runner_access_tokens_runner ON runner_access_tokens(runner)
+I runner_assertions.runner_assertions_base_id CREATE UNIQUE INDEX runner_assertions_base_id ON runner_assertions(base_id, id)
+I runner_assertions.runner_assertions_expires CREATE INDEX runner_assertions_expires ON runner_assertions(expires_at)
+I runner_identities.runner_identities_base_id CREATE UNIQUE INDEX runner_identities_base_id ON runner_identities(base_id, id)
+I runner_identities.runner_identities_base_pool CREATE INDEX runner_identities_base_pool ON runner_identities(base_id, pool)
+I runner_identities.runner_identities_pool CREATE INDEX runner_identities_pool ON runner_identities(pool)
+I runner_join_tokens.runner_join_tokens_base_hash CREATE UNIQUE INDEX runner_join_tokens_base_hash ON runner_join_tokens(base_id, hash)
+I runner_join_tokens.runner_join_tokens_base_id CREATE UNIQUE INDEX runner_join_tokens_base_id ON runner_join_tokens(base_id, id)
+I runners.runners_base_id CREATE UNIQUE INDEX runners_base_id ON runners(base_id, id)
+I runners.runners_base_seen CREATE INDEX runners_base_seen ON runners(base_id, last_seen)
+I runs.runs_actor CREATE INDEX runs_actor ON runs(actor, created_at)
+I runs.runs_created CREATE INDEX runs_created ON runs(created_at DESC)
+I runs.runs_deadline CREATE INDEX runs_deadline ON runs(deadline_at) WHERE deadline_at > 0
+I runs.runs_lane CREATE INDEX runs_lane ON runs(project, lane_name)
+I runs.runs_pipeline_file CREATE INDEX runs_pipeline_file ON runs(project, pipeline_file, number DESC)
+I runs.runs_project CREATE INDEX runs_project ON runs(project, number DESC)
+I runs.runs_project_ref CREATE INDEX runs_project_ref ON runs(project, ref)
+I runs.runs_rerun_of CREATE INDEX runs_rerun_of ON runs(rerun_of)
+I runs.runs_sha CREATE INDEX runs_sha ON runs(sha)
+I runs.runs_tag CREATE INDEX runs_tag ON runs(tag, created_at)
+I sbom_components.sbom_components_name CREATE INDEX sbom_components_name ON sbom_components(name_key, version)
+I sbom_components.sbom_components_prune CREATE INDEX sbom_components_prune ON sbom_components(project, run_number)
+I sbom_components.sbom_components_run CREATE INDEX sbom_components_run ON sbom_components(run_id, step_id, attempt)
+I sbom_reports.sbom_reports_project CREATE INDEX sbom_reports_project ON sbom_reports(project, run_number)
+I schedule_fires.schedule_fires_project CREATE INDEX schedule_fires_project ON schedule_fires(project, at)
+I sessions.sessions_base_hash CREATE UNIQUE INDEX sessions_base_hash ON sessions(base_id, id_hash)
+I sessions.sessions_base_user CREATE INDEX sessions_base_user ON sessions(base_id, username)
+I sessions.sessions_expires CREATE INDEX sessions_expires ON sessions(expires_at)
+I signing_keys.signing_keys_by_fingerprint CREATE UNIQUE INDEX signing_keys_by_fingerprint ON signing_keys(fingerprint)
+I signing_keys.signing_keys_by_owner CREATE INDEX signing_keys_by_owner ON signing_keys(owner)
+I ssh_keys.ssh_keys_base_fingerprint CREATE UNIQUE INDEX ssh_keys_base_fingerprint ON ssh_keys(base_id, fingerprint)
+I ssh_keys.ssh_keys_base_id CREATE UNIQUE INDEX ssh_keys_base_id ON ssh_keys(base_id, id)
+I ssh_keys.ssh_keys_base_owner CREATE INDEX ssh_keys_base_owner ON ssh_keys(base_id, kind, owner)
+I ssh_keys.ssh_keys_base_repo CREATE INDEX ssh_keys_base_repo ON ssh_keys(base_id, repo_id)
+I ssh_keys.ssh_keys_by_owner CREATE INDEX ssh_keys_by_owner ON ssh_keys (kind, owner)
+I ssh_keys.ssh_keys_by_repo CREATE INDEX ssh_keys_by_repo ON ssh_keys (repo_id)
+I standing_decisions.standing_decisions_track CREATE INDEX standing_decisions_track ON standing_decisions(project, track)
+I standing_tracked.standing_tracked_status CREATE INDEX standing_tracked_status ON standing_tracked(project, status, first_at)
+I standing_verdicts.standing_verdicts_project CREATE INDEX standing_verdicts_project ON standing_verdicts(project, run_number)
+I steps.steps_status CREATE INDEX steps_status ON steps(status, queued_at)
+I steps.steps_target CREATE INDEX steps_target ON steps(target, status, queued_at)
+I tag_rules.tag_rules_base_id CREATE UNIQUE INDEX tag_rules_base_id ON tag_rules(base_id, id)
+I tag_rules.tag_rules_base_repo_pattern CREATE UNIQUE INDEX tag_rules_base_repo_pattern ON tag_rules(base_id, repo_id, pattern)
+I test_cases.test_cases_history CREATE INDEX test_cases_history ON test_cases(project, test_key, run_number)
+I test_cases.test_cases_prune CREATE INDEX test_cases_prune ON test_cases(project, run_number)
+I test_cases.test_cases_run CREATE INDEX test_cases_run ON test_cases(run_id, step_id, attempt)
+I test_reports.test_reports_project CREATE INDEX test_reports_project ON test_reports(project, run_number)
+I test_stats.test_stats_last CREATE INDEX test_stats_last ON test_stats(project, last_at)
+I tf_state_versions.tf_state_versions_n CREATE UNIQUE INDEX tf_state_versions_n ON tf_state_versions(project, workspace, version)
+I toggle_changes.toggle_changes_by_env CREATE INDEX toggle_changes_by_env ON toggle_changes (org, project, environment, id)
+I toggle_changes.toggle_changes_by_key CREATE INDEX toggle_changes_by_key ON toggle_changes (org, key, id)
+I toggle_keys.toggle_keys_by_env CREATE INDEX toggle_keys_by_env ON toggle_keys (org, project, environment)
+I toggle_schedules.toggle_schedules_due CREATE INDEX toggle_schedules_due ON toggle_schedules (status, run_at)
+I users.users_base_username CREATE UNIQUE INDEX users_base_username ON users(base_id, username)
+I variable_changes.variable_changes_base_id CREATE UNIQUE INDEX variable_changes_base_id ON variable_changes(base_id, id)
+I variable_changes.variable_changes_by_name CREATE INDEX variable_changes_by_name ON variable_changes (org, name, id)
+I variables.variables_base_key CREATE UNIQUE INDEX variables_base_key ON variables(base_id, org, level, scope, name, environment)
+I verifications.verifications_env CREATE INDEX verifications_env ON verifications(environment, project, service, started_at)
+I verify_baselines.verify_baselines_unit CREATE INDEX verify_baselines_unit ON verify_baselines(environment, project, service, created_at)
+I webhook_deliveries.webhook_deliveries_at CREATE INDEX webhook_deliveries_at ON webhook_deliveries(at)
+I work_agent_changes.work_agent_changes_scope CREATE INDEX work_agent_changes_scope ON work_agent_changes(scope_kind, scope_id, at)
+I work_agent_log.work_agent_log_agent CREATE INDEX work_agent_log_agent ON work_agent_log(agent, at)
+I work_agent_reviews.work_agent_reviews_pull CREATE INDEX work_agent_reviews_pull ON work_agent_reviews(repo, pull)
+I work_agents.work_agents_name CREATE UNIQUE INDEX work_agents_name ON work_agents(name)
+I work_agents.work_agents_token CREATE INDEX work_agents_token ON work_agents(token_hash)
+I work_assignees.work_assignees_base_item CREATE UNIQUE INDEX work_assignees_base_item ON work_assignees(base_id, item_id, who)
+I work_assignees.work_assignees_base_who CREATE INDEX work_assignees_base_who ON work_assignees(base_id, who, item_id)
+I work_assignees.work_assignees_who CREATE INDEX work_assignees_who ON work_assignees(who, kind)
+I work_attachments.work_attachments_item CREATE INDEX work_attachments_item ON work_attachments(item_id)
+I work_claims.work_claims_agent CREATE INDEX work_claims_agent ON work_claims(agent)
+I work_code_links.work_code_links_base_id CREATE UNIQUE INDEX work_code_links_base_id ON work_code_links(base_id, id)
+I work_code_links.work_code_links_base_ref CREATE INDEX work_code_links_base_ref ON work_code_links(base_id, kind, repo, ref)
+I work_code_links.work_code_links_base_unique CREATE UNIQUE INDEX work_code_links_base_unique ON work_code_links(base_id, item_id, kind, repo, ref)
+I work_code_links.work_code_links_ref CREATE INDEX work_code_links_ref ON work_code_links(kind, repo, ref)
+I work_code_links.work_code_links_unique CREATE UNIQUE INDEX work_code_links_unique ON work_code_links(item_id, kind, repo, ref)
+I work_comment_edits.work_comment_edits_base_rev CREATE UNIQUE INDEX work_comment_edits_base_rev ON work_comment_edits(base_id, comment_id, rev)
+I work_comments.work_comments_base_id CREATE UNIQUE INDEX work_comments_base_id ON work_comments(base_id, id)
+I work_comments.work_comments_base_item CREATE INDEX work_comments_base_item ON work_comments(base_id, item_id, created_at)
+I work_comments.work_comments_item CREATE INDEX work_comments_item ON work_comments(item_id, created_at)
+I work_criteria.work_criteria_base_id CREATE UNIQUE INDEX work_criteria_base_id ON work_criteria(base_id, id)
+I work_criteria.work_criteria_base_item CREATE INDEX work_criteria_base_item ON work_criteria(base_id, item_id, pos)
+I work_criteria.work_criteria_item CREATE INDEX work_criteria_item ON work_criteria(item_id, pos)
+I work_decisions.work_decisions_base_by CREATE INDEX work_decisions_base_by ON work_decisions(base_id, superseded_by)
+I work_decisions.work_decisions_base_item CREATE UNIQUE INDEX work_decisions_base_item ON work_decisions(base_id, item_id)
+I work_decisions.work_decisions_by CREATE INDEX work_decisions_by ON work_decisions(superseded_by)
+I work_events.work_events_item CREATE INDEX work_events_item ON work_events(item_id, seq)
+I work_events.work_events_kind CREATE INDEX work_events_kind ON work_events(kind, at)
+I work_inbox.work_inbox_who CREATE INDEX work_inbox_who ON work_inbox(who, read_at, id)
+I work_items.work_items_base_id CREATE UNIQUE INDEX work_items_base_id ON work_items(base_id, id)
+I work_items.work_items_base_milestone CREATE INDEX work_items_base_milestone ON work_items(base_id, milestone_id)
+I work_items.work_items_base_number CREATE UNIQUE INDEX work_items_base_number ON work_items(base_id, scope_kind, scope_id, number)
+I work_items.work_items_base_parent CREATE INDEX work_items_base_parent ON work_items(base_id, parent_id)
+I work_items.work_items_base_rank CREATE INDEX work_items_base_rank ON work_items(base_id, scope_kind, scope_id, rank)
+I work_items.work_items_base_source CREATE INDEX work_items_base_source ON work_items(base_id, scope_kind, scope_id, source_key)
+I work_items.work_items_base_sprint CREATE INDEX work_items_base_sprint ON work_items(base_id, sprint_id)
+I work_items.work_items_base_state CREATE INDEX work_items_base_state ON work_items(base_id, scope_kind, scope_id, state)
+I work_items.work_items_base_updated CREATE INDEX work_items_base_updated ON work_items(base_id, updated_at)
+I work_items.work_items_milestone CREATE INDEX work_items_milestone ON work_items(milestone_id)
+I work_items.work_items_number CREATE UNIQUE INDEX work_items_number ON work_items(scope_kind, scope_id, number)
+I work_items.work_items_parent CREATE INDEX work_items_parent ON work_items(parent_id)
+I work_items.work_items_rank CREATE INDEX work_items_rank ON work_items(scope_kind, scope_id, rank)
+I work_items.work_items_source CREATE INDEX work_items_source ON work_items(scope_kind, scope_id, source_key)
+I work_items.work_items_sprint CREATE INDEX work_items_sprint ON work_items(sprint_id)
+I work_items.work_items_state CREATE INDEX work_items_state ON work_items(scope_kind, scope_id, state)
+I work_items.work_items_updated CREATE INDEX work_items_updated ON work_items(updated_at)
+I work_labels.work_labels_base_item CREATE UNIQUE INDEX work_labels_base_item ON work_labels(base_id, item_id, label)
+I work_labels.work_labels_base_label CREATE INDEX work_labels_base_label ON work_labels(base_id, label, item_id)
+I work_labels.work_labels_label CREATE INDEX work_labels_label ON work_labels(label)
+I work_links.work_links_base_id CREATE UNIQUE INDEX work_links_base_id ON work_links(base_id, id)
+I work_links.work_links_base_pair CREATE UNIQUE INDEX work_links_base_pair ON work_links(base_id, from_id, to_id, kind)
+I work_links.work_links_base_to CREATE INDEX work_links_base_to ON work_links(base_id, to_id, kind)
+I work_links.work_links_pair CREATE UNIQUE INDEX work_links_pair ON work_links(from_id, to_id, kind)
+I work_links.work_links_to CREATE INDEX work_links_to ON work_links(to_id, kind)
+I work_milestones.work_milestones_title CREATE UNIQUE INDEX work_milestones_title ON work_milestones(scope_kind, scope_id, title)
+I work_proposals.work_proposals_group CREATE INDEX work_proposals_group ON work_proposals(scope_kind, scope_id, source, group_key)
+I work_proposals.work_proposals_key CREATE UNIQUE INDEX work_proposals_key ON work_proposals(scope_kind, scope_id, source, dedupe_key)
+I work_reactions.work_reactions_base_key CREATE UNIQUE INDEX work_reactions_base_key ON work_reactions(base_id, target_kind, target_id, who, reaction)
+I work_review_samples.work_review_samples_pull CREATE UNIQUE INDEX work_review_samples_pull ON work_review_samples(repo, pull)
+I work_scopes.work_scopes_base_prefix CREATE UNIQUE INDEX work_scopes_base_prefix ON work_scopes(base_id, prefix) WHERE prefix <> ''
+I work_scopes.work_scopes_base_scope CREATE UNIQUE INDEX work_scopes_base_scope ON work_scopes(base_id, scope_kind, scope_id)
+I work_scopes.work_scopes_prefix CREATE UNIQUE INDEX work_scopes_prefix ON work_scopes(prefix) WHERE prefix <> ''
+I work_sprints.work_sprints_name CREATE UNIQUE INDEX work_sprints_name ON work_sprints(scope_kind, scope_id, name)
+I work_time_entries.work_time_base_id CREATE UNIQUE INDEX work_time_base_id ON work_time_entries(base_id, id)
+I work_time_entries.work_time_base_item CREATE INDEX work_time_base_item ON work_time_entries(base_id, item_id, day)
+I work_time_entries.work_time_base_one_timer CREATE UNIQUE INDEX work_time_base_one_timer ON work_time_entries(base_id, who) WHERE kind = 'timer' AND ended_at = 0
+I work_time_entries.work_time_base_who CREATE INDEX work_time_base_who ON work_time_entries(base_id, who, day)
+I work_time_entries.work_time_item CREATE INDEX work_time_item ON work_time_entries(item_id, day)
+I work_time_entries.work_time_one_timer CREATE UNIQUE INDEX work_time_one_timer ON work_time_entries(who) WHERE kind = 'timer' AND ended_at = 0
+I work_time_entries.work_time_who CREATE INDEX work_time_who ON work_time_entries(who, day)
+I work_usage.work_usage_agent CREATE INDEX work_usage_agent ON work_usage(agent, at)
+I work_usage.work_usage_item CREATE INDEX work_usage_item ON work_usage(item_id)
+I work_views.work_views_name CREATE UNIQUE INDEX work_views_name ON work_views(scope_kind, scope_id, owner, name)
+I work_watchers.work_watchers_base_item CREATE UNIQUE INDEX work_watchers_base_item ON work_watchers(base_id, item_id, who)
+K accounts PRIMARY KEY (id)
+K ai_explanations PRIMARY KEY (id)
+K ai_usage PRIMARY KEY (project, model, day)
+K api_tokens PRIMARY KEY (id)
+K api_tokens UNIQUE (hash)
+K api_tokens UNIQUE (username, name)
+K appcfg_changes PRIMARY KEY (base_id, id)
+K appcfg_defs PRIMARY KEY (base_id, project, service, name)
+K appcfg_deliveries PRIMARY KEY (base_id, project, service, environment, zone)
+K appcfg_keys PRIMARY KEY (base_id, id)
+K appcfg_layers PRIMARY KEY (base_id, project, service, name, environment, zone)
+K artifact_blobs PRIMARY KEY (id)
+K artifact_files PRIMARY KEY (artifact_id, path)
+K artifact_usage PRIMARY KEY (project)
+K artifacts PRIMARY KEY (id)
+K artifacts UNIQUE (run_id, step_id, attempt, name)
+K assignment_rules PRIMARY KEY (base_id, id)
+K base_limits PRIMARY KEY (base_id)
+K bases PRIMARY KEY (id)
+K bases UNIQUE (handle)
+K blob_chunks PRIMARY KEY (upload_id, part, seq)
+K blob_objects PRIMARY KEY (key)
+K blob_parts PRIMARY KEY (upload_id, n)
+K blob_uploads PRIMARY KEY (id)
+K branch_rules PRIMARY KEY (id)
+K branch_writers PRIMARY KEY (id)
+K business_applications PRIMARY KEY (base_id, name)
+K cac_reports PRIMARY KEY (id)
+K cache_policy PRIMARY KEY (project)
+K cache_usage PRIMARY KEY (project)
+K caches PRIMARY KEY (id)
+K change_approvals PRIMARY KEY (base_id, change_id, actor)
+K change_events PRIMARY KEY (base_id, change_id, seq)
+K change_freezes PRIMARY KEY (base_id, id)
+K change_templates PRIMARY KEY (base_id, name)
+K changes PRIMARY KEY (base_id, id)
+K cmdb_conflicts PRIMARY KEY (base_id, id)
+K cmdb_connection PRIMARY KEY (base_id)
+K component_environments PRIMARY KEY (base_id, component_id, environment)
+K component_projects PRIMARY KEY (base_id, component_id, project)
+K components PRIMARY KEY (base_id, id)
+K config_imports PRIMARY KEY (id)
+K config_objects PRIMARY KEY (org, kind, name)
+K config_revisions PRIMARY KEY (org)
+K coverage_reports PRIMARY KEY (run_id, step_id, attempt)
+K custom_step_uses PRIMARY KEY (run_id, step_id)
+K dashboard_layouts PRIMARY KEY (base_id, kind, owner)
+K deploy_commands PRIMARY KEY (id)
+K deploy_locks PRIMARY KEY (environment, project, service)
+K deploy_queue PRIMARY KEY (run_id, step_id)
+K deployments PRIMARY KEY (id)
+K encryption_base_keks PRIMARY KEY (base_id, version)
+K encryption_deks PRIMARY KEY (purpose, org, version)
+K encryption_state PRIMARY KEY (key)
+K environment_state PRIMARY KEY (environment, project, service)
+K event_cursors PRIMARY KEY (name)
+K event_dedupe PRIMARY KEY (project, scope, dkey)
+K event_log PRIMARY KEY (id)
+K event_source_health PRIMARY KEY (source_id)
+K event_sources PRIMARY KEY (id)
+K event_sources UNIQUE (project, name)
+K event_windows PRIMARY KEY (project, source)
+K finding_reports PRIMARY KEY (run_id, step_id, attempt)
+K finding_rules PRIMARY KEY (run_id, step_id, attempt, tool, rule_id)
+K fleet_hosts PRIMARY KEY (environment, name)
+K flight_badges PRIMARY KEY (project)
+K forge_connections PRIMARY KEY (id)
+K forge_connections UNIQUE (name)
+K forge_deliveries PRIMARY KEY (connection_id, delivery_id)
+K forge_repositories PRIMARY KEY (id)
+K forge_repositories UNIQUE (connection_id, path)
+K graph_edges UNIQUE (org, kind, src, dst, qualifier, origin, scope, valid_from)
+K graph_nodes UNIQUE (org, kind, key)
+K history_policy PRIMARY KEY (project)
+K hosting_settings PRIMARY KEY (name)
+K images PRIMARY KEY (run_id, step_id, attempt)
+K imported_comments PRIMARY KEY (repo_id, issue_number, position)
+K imported_issues PRIMARY KEY (repo_id, number)
+K incident_changes PRIMARY KEY (base_id, incident_id, change_id)
+K incident_events PRIMARY KEY (base_id, incident_id, seq)
+K incidents PRIMARY KEY (base_id, id)
+K inspect_chunks PRIMARY KEY (request_id, seq)
+K inspect_requests PRIMARY KEY (id)
+K installation_limits PRIMARY KEY (name)
+K inventory_changes PRIMARY KEY (base_id, id)
+K inventory_incidents PRIMARY KEY (base_id, id)
+K lane_holders PRIMARY KEY (project, lane_key)
+K lane_waiting PRIMARY KEY (run_id)
+K leases PRIMARY KEY (id)
+K local_accounts PRIMARY KEY (username)
+K local_links PRIMARY KEY (token_hash)
+K local_recovery_codes PRIMARY KEY (username, code_hash)
+K logs PRIMARY KEY (run_id, step_id, attempt, seq)
+K mail_queue PRIMARY KEY (id)
+K memberships PRIMARY KEY (base_id, account_id)
+K memberships UNIQUE (base_id, handle)
+K meta PRIMARY KEY (key)
+K notice_people PRIMARY KEY (person)
+K notice_prefs PRIMARY KEY (person, kind)
+K notice_watch PRIMARY KEY (person, scope)
+K notices PRIMARY KEY (id)
+K notifications PRIMARY KEY (id)
+K notify_state PRIMARY KEY (name)
+K org_activity PRIMARY KEY (username, kind, obj)
+K org_folder_items PRIMARY KEY (area, item)
+K org_folders PRIMARY KEY (id)
+K org_labels PRIMARY KEY (area, item, label)
+K org_layouts PRIMARY KEY (scope, page)
+K org_user_layouts PRIMARY KEY (username, page)
+K outside_comments PRIMARY KEY (project, pr_number)
+K outside_flights PRIMARY KEY (project)
+K outside_hooks PRIMARY KEY (id)
+K owner_fork_settings PRIMARY KEY (owner)
+K path_bases PRIMARY KEY (base_id, project, branch, pipeline_file, step_id)
+K policy_evaluations PRIMARY KEY (run_id, seq, policy)
+K policy_sources PRIMARY KEY (name)
+K policy_waivers PRIMARY KEY (id)
+K project_services PRIMARY KEY (base_id, project)
+K pull_comments PRIMARY KEY (id)
+K pull_counters PRIMARY KEY (repo_id)
+K pull_people PRIMARY KEY (pull_id, kind, name)
+K pull_queue UNIQUE (pull_id)
+K pull_requests PRIMARY KEY (id)
+K pull_requests UNIQUE (repo_id, number)
+K pull_reviews PRIMARY KEY (id)
+K pull_revisions PRIMARY KEY (pull_id, seq)
+K pull_runs PRIMARY KEY (pull_id, run_id)
+K pull_viewed PRIMARY KEY (pull_id, person, path)
+K push_pipelines PRIMARY KEY (project, ref, sha, pipeline_file)
+K refs_seen PRIMARY KEY (project, ref)
+K registry_blobs PRIMARY KEY (org, digest)
+K registry_manifest_refs PRIMARY KEY (repo, manifest, ref)
+K registry_manifests PRIMARY KEY (repo, digest)
+K registry_policies PRIMARY KEY (scope, name)
+K registry_repo_blobs PRIMARY KEY (repo, digest)
+K registry_repositories PRIMARY KEY (name)
+K registry_tags PRIMARY KEY (repo, tag)
+K registry_upload_chunks PRIMARY KEY (upload_id, seq)
+K registry_uploads PRIMARY KEY (id)
+K release_assets PRIMARY KEY (id)
+K release_assets UNIQUE (release_id, name)
+K release_clearances PRIMARY KEY (id)
+K release_clearances UNIQUE (release_id, airfield, who)
+K release_downloads PRIMARY KEY (release_id, asset)
+K release_formation_members PRIMARY KEY (formation_id, release_id)
+K release_formations PRIMARY KEY (id)
+K release_formations UNIQUE (name)
+K release_freezes PRIMARY KEY (id)
+K release_gates PRIMARY KEY (project, airfield)
+K release_outside PRIMARY KEY (id)
+K release_outside UNIQUE (release_id, mirror_id)
+K release_promotions PRIMARY KEY (id)
+K release_settings PRIMARY KEY (project)
+K releases PRIMARY KEY (id)
+K releases UNIQUE (project, version)
+K repo_aliases PRIMARY KEY (path)
+K repo_contributors PRIMARY KEY (repo_id, period)
+K repo_generation PRIMARY KEY (repo_id)
+K repo_hook_deliveries PRIMARY KEY (id)
+K repo_languages PRIMARY KEY (repo_id)
+K repo_maintenance PRIMARY KEY (repo_id)
+K repo_mirrors PRIMARY KEY (id)
+K repo_mirrors UNIQUE (repo_id, direction, url)
+K repo_packs PRIMARY KEY (repo_id, pack_id)
+K repo_pull_settings PRIMARY KEY (repo_id)
+K repo_refs PRIMARY KEY (repo_id, name)
+K repo_trash PRIMARY KEY (repo_id)
+K repo_webhooks PRIMARY KEY (id)
+K risk_policies PRIMARY KEY (base_id)
+K rollback_reverts PRIMARY KEY (run_id, deployment)
+K rollbacks PRIMARY KEY (run_id)
+K run_archive PRIMARY KEY (run_id)
+K run_counters PRIMARY KEY (project)
+K run_queue PRIMARY KEY (run_id)
+K run_trigger_allow PRIMARY KEY (upstream_project, downstream_project)
+K run_triggers PRIMARY KEY (id)
+K run_triggers UNIQUE (project, name)
+K run_variables PRIMARY KEY (run_id, name)
+K runner_access_tokens PRIMARY KEY (hash)
+K runner_assertions PRIMARY KEY (id)
+K runner_identities PRIMARY KEY (id)
+K runner_join_tokens PRIMARY KEY (id)
+K runner_join_tokens UNIQUE (hash)
+K runners PRIMARY KEY (id)
+K runs PRIMARY KEY (id)
+K runs UNIQUE (project, number)
+K sbom_reports PRIMARY KEY (run_id, step_id, attempt)
+K schedule_fires PRIMARY KEY (project, sched_key, fire_at)
+K schedule_seen PRIMARY KEY (project, sched_key)
+K service_accounts PRIMARY KEY (base_id, name)
+K sessions PRIMARY KEY (id_hash)
+K signature_cache PRIMARY KEY (object_sha)
+K signing_installation PRIMARY KEY (id)
+K signing_keys PRIMARY KEY (id)
+K ssh_host_keys PRIMARY KEY (algo)
+K ssh_keys PRIMARY KEY (id)
+K ssh_keys UNIQUE (fingerprint)
+K standing_history PRIMARY KEY (project, day)
+K standing_settings PRIMARY KEY (level, scope)
+K standing_tracked PRIMARY KEY (project, track)
+K standing_verdicts PRIMARY KEY (run_id)
+K step_inputs PRIMARY KEY (run_id, step_id, attempt, kind, name)
+K step_resource_defaults PRIMARY KEY (kind)
+K step_resource_limits PRIMARY KEY (name)
+K step_usage PRIMARY KEY (run_id, step_id, attempt)
+K step_waits PRIMARY KEY (run_id, step_id)
+K steps PRIMARY KEY (run_id, step_id)
+K tag_rules PRIMARY KEY (id)
+K tag_rules UNIQUE (repo_id, pattern)
+K target_observers PRIMARY KEY (target)
+K test_flake_digests PRIMARY KEY (project, week)
+K test_reports PRIMARY KEY (run_id, step_id, attempt)
+K test_stats PRIMARY KEY (project, test_key)
+K tf_locks PRIMARY KEY (project, workspace)
+K tf_state_versions PRIMARY KEY (id)
+K tf_workspaces PRIMARY KEY (project, name)
+K toggle_envs PRIMARY KEY (org, level, scope, key, environment)
+K toggle_evals PRIMARY KEY (org, project, key, environment, day, variation, reason)
+K toggle_keys PRIMARY KEY (id)
+K toggle_revs PRIMARY KEY (org)
+K toggle_safeguards PRIMARY KEY (org, level, scope, environment)
+K toggle_segments PRIMARY KEY (org, level, scope, name)
+K toggles PRIMARY KEY (org, level, scope, key)
+K users PRIMARY KEY (username)
+K variables PRIMARY KEY (org, level, scope, name, environment)
+K verifications PRIMARY KEY (run_id, step_id)
+K verify_baselines PRIMARY KEY (run_id, step_id)
+K webhook_deliveries PRIMARY KEY (project, hook, delivery)
+K work_agent_reviews PRIMARY KEY (id)
+K work_agents PRIMARY KEY (id)
+K work_assignees PRIMARY KEY (item_id, who)
+K work_attachments PRIMARY KEY (id)
+K work_autonomy_state PRIMARY KEY (scope_kind, scope_id)
+K work_claims PRIMARY KEY (item_id)
+K work_code_links PRIMARY KEY (id)
+K work_comment_edits PRIMARY KEY (comment_id, rev)
+K work_comments PRIMARY KEY (id)
+K work_criteria PRIMARY KEY (id)
+K work_decisions PRIMARY KEY (item_id)
+K work_items PRIMARY KEY (id)
+K work_labels PRIMARY KEY (item_id, label)
+K work_links PRIMARY KEY (id)
+K work_milestones PRIMARY KEY (id)
+K work_proposals PRIMARY KEY (id)
+K work_reactions PRIMARY KEY (target_kind, target_id, who, reaction)
+K work_review_samples PRIMARY KEY (id)
+K work_scopes PRIMARY KEY (scope_kind, scope_id)
+K work_sprint_items PRIMARY KEY (sprint_id, item_id)
+K work_sprints PRIMARY KEY (id)
+K work_time_entries PRIMARY KEY (id)
+K work_views PRIMARY KEY (id)
+K work_watchers PRIMARY KEY (item_id, who)
+T accounts
+T ai_explanations
+T ai_usage
+T api_tokens
+T appcfg_changes
+T appcfg_defs
+T appcfg_deliveries
+T appcfg_keys
+T appcfg_layers
+T artifact_blobs
+T artifact_files
+T artifact_usage
+T artifacts
+T assignment_rules
+T audit
+T base_limits
+T bases
+T blob_chunks
+T blob_objects
+T blob_parts
+T blob_uploads
+T branch_rules
+T branch_writers
+T business_applications
+T cac_reports
+T cache_policy
+T cache_usage
+T caches
+T change_approvals
+T change_events
+T change_freezes
+T change_templates
+T changes
+T cmdb_conflicts
+T cmdb_connection
+T component_environments
+T component_projects
+T components
+T config_changes
+T config_imports
+T config_objects
+T config_revisions
+T coverage_files
+T coverage_reports
+T custom_step_uses
+T dashboard_layouts
+T deploy_commands
+T deploy_locks
+T deploy_queue
+T deployment_timeline
+T deployments
+T encryption_base_keks
+T encryption_deks
+T encryption_keks
+T encryption_state
+T environment_state
+T event_cursors
+T event_decisions
+T event_dedupe
+T event_log
+T event_source_health
+T event_sources
+T event_windows
+T events
+T finding_reports
+T finding_rules
+T findings
+T fleet_hosts
+T flight_badges
+T forge_connections
+T forge_deliveries
+T forge_events
+T forge_repositories
+T graph_edges
+T graph_nodes
+T graph_overrides
+T graph_runs
+T history_policy
+T hosting_settings
+T image_refs
+T images
+T imported_comments
+T imported_issues
+T incident_changes
+T incident_events
+T incidents
+T inspect_chunks
+T inspect_requests
+T installation_limits
+T inventory_changes
+T inventory_incidents
+T lane_holders
+T lane_waiting
+T leases
+T local_accounts
+T local_links
+T local_recovery_codes
+T logs
+T mail_queue
+T memberships
+T meta
+T notice_people
+T notice_prefs
+T notice_watch
+T notices
+T notifications
+T notify_state
+T org_activity
+T org_folder_items
+T org_folders
+T org_labels
+T org_layouts
+T org_user_layouts
+T outside_comments
+T outside_flights
+T outside_hooks
+T owner_fork_settings
+T path_bases
+T policy_evaluations
+T policy_sources
+T policy_waiver_events
+T policy_waivers
+T project_services
+T pull_comments
+T pull_counters
+T pull_people
+T pull_queue
+T pull_requests
+T pull_reviews
+T pull_revisions
+T pull_runs
+T pull_viewed
+T push_decisions
+T push_pipelines
+T refs_seen
+T registry_blobs
+T registry_gc_state
+T registry_manifest_refs
+T registry_manifests
+T registry_policies
+T registry_repo_blobs
+T registry_repositories
+T registry_tags
+T registry_upload_chunks
+T registry_uploads
+T release_assets
+T release_clearances
+T release_downloads
+T release_formation_members
+T release_formations
+T release_freezes
+T release_gates
+T release_outside
+T release_promotions
+T release_settings
+T releases
+T repo_aliases
+T repo_contributors
+T repo_generation
+T repo_hook_deliveries
+T repo_languages
+T repo_maintenance
+T repo_mirrors
+T repo_packs
+T repo_pull_settings
+T repo_refs
+T repo_trash
+T repo_webhooks
+T risk_policies
+T rollback_reverts
+T rollbacks
+T run_archive
+T run_counters
+T run_queue
+T run_trigger_allow
+T run_triggers
+T run_variables
+T runner_access_tokens
+T runner_assertions
+T runner_identities
+T runner_join_tokens
+T runners
+T runs
+T sbom_components
+T sbom_reports
+T schedule_fires
+T schedule_seen
+T schema_migrations
+T schema_state
+T service_accounts
+T sessions
+T setup_state
+T signature_cache
+T signing_installation
+T signing_keys
+T ssh_host_keys
+T ssh_keys
+T standing_decisions
+T standing_history
+T standing_settings
+T standing_tracked
+T standing_verdicts
+T step_inputs
+T step_resource_defaults
+T step_resource_limits
+T step_usage
+T step_waits
+T steps
+T tag_rules
+T target_observers
+T test_cases
+T test_flake_digests
+T test_reports
+T test_stats
+T tf_locks
+T tf_state_versions
+T tf_workspaces
+T toggle_changes
+T toggle_envs
+T toggle_evals
+T toggle_keys
+T toggle_revs
+T toggle_safeguards
+T toggle_schedules
+T toggle_segments
+T toggles
+T users
+T variable_changes
+T variables
+T verifications
+T verify_baselines
+T webhook_deliveries
+T work_agent_changes
+T work_agent_log
+T work_agent_reviews
+T work_agents
+T work_assignees
+T work_attachments
+T work_autonomy_state
+T work_claims
+T work_code_links
+T work_comment_edits
+T work_comments
+T work_criteria
+T work_decisions
+T work_events
+T work_inbox
+T work_items
+T work_labels
+T work_links
+T work_milestones
+T work_proposals
+T work_reactions
+T work_review_samples
+T work_scopes
+T work_sprint_items
+T work_sprints
+T work_time_entries
+T work_usage
+T work_views
+T work_watchers

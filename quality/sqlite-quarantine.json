@@ -4,7 +4,7 @@
     {
       "package": "cmd/launchway",
       "template": "fails",
-      "failing": 2,
+      "failing": 1,
       "cause": "wall-rebuild, other, sqlite-bypass",
       "reason": "TestBasesCommand: opening the engine for several Organizations rebuilds the keys of users as the weak role (must be owner of table users). TestTwoServersShareArtifactsThroughTheDatabase (skipped on SQLite): the run's inspection steps fail, on plain PostgreSQL too, not only in template mode. doctor_test.go and others still open launchway.db themselves"
     },
@@ -18,7 +18,7 @@
     {
       "package": "internal/api",
       "template": "fails",
-      "failing": 54,
+      "failing": 53,
       "cause": "wall-rebuild, needs-owner, other",
       "reason": "51 tests open the engine for several Organizations (must be owner of table users); TestForkSyncIsRefusedWhenTheBranchRulesCannotBeRead and one more alter a table as the weak role; TestReview3AdminRowLockHoldsForEveryChange fails without a message"
     },
@@ -32,7 +32,7 @@
     {
       "package": "internal/configstore",
       "template": "fails",
-      "failing": 17,
+      "failing": 16,
       "cause": "wall-rebuild",
       "reason": "its rig opens the engine for several Organizations, which rebuilds the keys of users as the weak role (must be owner of table users), in 17 tests; they open as the owner only once the engine stops doing that at every open"
     },
@@ -88,7 +88,7 @@
     {
       "package": "internal/work",
       "template": "fails",
-      "failing": 10,
+      "failing": 9,
       "cause": "wall-rebuild",
       "reason": "10 tests open the engine for several Organizations (must be owner of table users). The two statistics tests and the 50,000-item filter now pass: the application role is granted ANALYZE on the tables the product analyses (internal/testdb/template.go)"
     }
