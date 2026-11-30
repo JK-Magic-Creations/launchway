@@ -1,0 +1,4 @@
+{
+  "comment": "Declared exemptions of single migrations after the last shipped one from the rules large-index-not-concurrent, large-table-rewrite and large-constraint-one-step, and from no other rule. Each entry names the migration, the rule and the table, and carries a written cost note: which tables, why the change cannot wait for online migration steps, the expected lock time at the largest realistic table size and how it was estimated. The mechanism is temporary: when online migration steps exist this file and the mechanism are removed, and every entry is converted. The project owner reviews this file at each release. See docs/development/growth-classes.md.",
+  "exemptions": []
+}
