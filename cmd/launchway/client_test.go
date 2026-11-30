@@ -86,27 +86,42 @@ func cliServer(t *testing.T, po ...engine.PolicyOptions) (credentials, *engine.E
 	if err := eng.CreateToken(engine.APIToken{ID: "tok_cli", Name: "cli", User: "ci", CreatedAt: now, ExpiresAt: now + 86400_000}, auth.Hash(tok)); err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		for ctx.Err() == nil {
-			j, err := eng.Lease(ctx, engine.RunnerInfo{ID: "stand-in", Name: "stand-in"}, time.Second)
-			if err != nil || j == nil {
-				continue
-			}
-			eng.Start(eng.LiveScope(), j.LeaseID)
-			eng.AppendLogs(eng.LiveScope(), j.LeaseID, []engine.LogLine{{Text: "hello from " + j.StepID}})
-			res := engine.Result{Outcome: "succeeded"}
-			switch j.Env["LAUNCHWAY_INPUT_OUTCOME"] {
-			case "fail":
-				if j.StepID == "build" {
-					res = engine.Result{Outcome: "failed", Error: "exit status 1"}
-				}
-			case "slow":
-				time.Sleep(300 * time.Millisecond)
-			}
-			eng.Finish(eng.LiveScope(), j.LeaseID, res)
-		}
-	}()
+	go serveStandIn(ctx, eng, engine.RunnerInfo{Scope: eng.LiveScope(), ID: "stand-in", Name: "stand-in"}, func(err error) {
+		// A refused stand-in must not leave the test waiting for work that will never start: say why, and take
+		// the server down so every call the test makes fails at once.
+		t.Errorf("the stand-in runner was refused: %v", err)
+		srv.Close()
+	})
 	return credentials{Server: srv.URL, Token: tok}, eng
+}
+
+// serveStandIn leases steps as info and ends each as the run's outcome input says. A lease that errors is a refusal,
+// not "no work": it is reported through refused and the loop ends.
+func serveStandIn(ctx context.Context, eng *engine.Engine, info engine.RunnerInfo, refused func(error)) {
+	for ctx.Err() == nil {
+		j, err := eng.Lease(ctx, info, time.Second)
+		if err != nil {
+			if ctx.Err() == nil {
+				refused(err)
+			}
+			return
+		}
+		if j == nil {
+			continue
+		}
+		eng.Start(eng.LiveScope(), j.LeaseID)
+		eng.AppendLogs(eng.LiveScope(), j.LeaseID, []engine.LogLine{{Text: "hello from " + j.StepID}})
+		res := engine.Result{Outcome: "succeeded"}
+		switch j.Env["LAUNCHWAY_INPUT_OUTCOME"] {
+		case "fail":
+			if j.StepID == "build" {
+				res = engine.Result{Outcome: "failed", Error: "exit status 1"}
+			}
+		case "slow":
+			time.Sleep(300 * time.Millisecond)
+		}
+		eng.Finish(eng.LiveScope(), j.LeaseID, res)
+	}
 }
 
 func exitCode(err error) int {
@@ -437,4 +452,23 @@ func runsOfEngine(t *testing.T, eng *engine.Engine) []*engine.RunSummary {
 		t.Fatal(err)
 	}
 	return runs
+}
+
+// A stand-in runner with no Organization is refused at once and says so; it does not poll for work forever.
+func TestStandInRunnerWithoutOrganizationFailsFast(t *testing.T) {
+	eng, err := engine.Open(engine.Options{Database: testdb.New(t), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { eng.Close() })
+	got := make(chan error, 1)
+	go serveStandIn(context.Background(), eng, engine.RunnerInfo{ID: "stand-in"}, func(err error) { got <- err })
+	select {
+	case err := <-got:
+		if !strings.Contains(err.Error(), "Organization") {
+			t.Fatalf("the refusal does not name the Organization: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a runner with no Organization was not refused")
+	}
 }
