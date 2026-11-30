@@ -229,7 +229,7 @@ not run for a local cause (the tool is missing or failed, it ran out of time, or
 marked, one whose outside data source (the advisory databases) could not be reached. To keep the old behavior for
 good, set `gate.incomplete: pass` explicitly, in the Organization or Project settings or in `.launchway/standards.yaml`;
 a value that is written is kept as written. Changes also gain the rule `Security scans could not run` (30) in
-the default policy; a policy of your own does not get it until you add it (see [Changes](./changes#clearance)).
+the default policy; a policy of your own does not get it until you add it (see [Changes](./changes.md#clearance)).
 
 ## If a sync is stuck
 
