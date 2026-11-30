@@ -23,6 +23,9 @@ type dbx struct {
 	pg        bool
 	dsn       string
 	retryConf // the stall budget (dbretry.go)
+	// catalog is what the start-up comparison of the live catalog with the expected one found (catalog.go); nil for a
+	// database opened for reading.
+	catalog *CatalogStatus
 }
 
 type txx struct {
@@ -84,6 +87,7 @@ func openDB(addr string, wait time.Duration, known int, log *slog.Logger) (*dbx,
 		d.Close()
 		return nil, info, err
 	}
+	d.catalog = reportCatalog(d, info, log)
 	return d, info, nil
 }
 
@@ -1424,7 +1428,11 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 		}
 		defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(`+strconv.Itoa(store.LockMigrate)+`)`)
 	}
-	if _, err := waitForTurn(d, func() (struct{}, error) { return struct{}{}, prepareMeta(d, known, log) }); err != nil {
+	recorded, err := waitForTurn(d, func() (int, error) { return prepareMeta(d, known, log) })
+	if err != nil {
+		return SchemaInfo{}, err
+	}
+	if err := verifyLedger(d, recorded, known); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {
@@ -1462,14 +1470,27 @@ func migrateOne(d *dbx, known int) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	info, err := readSchema(tx)
+	// A new database has no meta table yet: the first migration makes it, in its own transaction, as the role
+	// that migrates. A server that finds the database whole never creates a table here.
+	haveMeta, err := tableExists(tx, d.pg, "meta")
 	if err != nil {
 		return 0, err
+	}
+	var info SchemaInfo
+	if haveMeta {
+		if info, err = readSchema(tx); err != nil {
+			return 0, err
+		}
+	} else if known > 0 {
+		if err := bootstrapMeta(tx); err != nil {
+			return 0, fmt.Errorf("creating the tables of a new database: %w", err)
+		}
 	}
 	if info.Database >= known {
 		return 0, nil
 	}
 	i := info.Database
+	started := time.Now()
 	for _, stmt := range strings.Split(render(d.pg, migrations[i].sql), ";\n") {
 		if strings.TrimSpace(stmt) == "" {
 			continue
@@ -1478,9 +1499,25 @@ func migrateOne(d *dbx, known int) (int, error) {
 			return 0, fmt.Errorf("migration %d: %w\n%s", i+1, lockTimeoutHint(err), strings.TrimSpace(stmt))
 		}
 	}
-	for key, v := range map[string]int{"schema_version": i + 1, "schema_min": max(info.Minimum, minimumFor(i+1))} {
+	took := time.Since(started)
+	minimum := max(info.Minimum, minimumFor(i+1))
+	for key, v := range map[string]int{"schema_version": i + 1, "schema_min": minimum} {
 		if _, err := tx.Exec(`INSERT INTO meta(key, value) VALUES(?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, strconv.Itoa(v)); err != nil {
+			return 0, err
+		}
+	}
+	// From schema 94 the migration is also written to the ledger, and the version mirrored into schema_state. A database that
+	// had no ledger gets the rows of everything before this migration from this one.
+	if haveLedger, err := tableExists(tx, d.pg, "schema_migrations"); err != nil {
+		return 0, err
+	} else if haveLedger {
+		if i+1 == schemaLedger {
+			if err := backfillLedger(tx, i); err != nil {
+				return 0, fmt.Errorf("writing the ledger of the migrations before %d: %w", schemaLedger, err)
+			}
+		}
+		if err := recordMigration(tx, i+1, took, i+1, minimum); err != nil {
 			return 0, err
 		}
 	}

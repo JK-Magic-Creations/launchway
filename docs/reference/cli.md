@@ -36,7 +36,7 @@ launchway change   list|show|approve|reject|emergency|review|policy   the change
 launchway incident list|show|declare|confirm|link|mitigate|resolve|rollback   incidents, their likely cause, and a one-tap rollback
 launchway registry status|list|tags|inspect|delete|retention|policy|gc   the built-in image and chart registry
 launchway variables list|effective|set|delete|lock|unlock  variables set at a level; the nearest setting wins
-launchway doctor   [database|git|ssh|encryption|registry]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
+launchway doctor   [database|git|ssh|encryption|registry|migrations]  would this installation survive losing its database? is git new enough? is Git over SSH reachable? are its secrets encrypted at rest? would the built-in registry work?
 launchway encryption init|status|rotate|rewrap   the root key for encryption at rest
 launchway repos    list|get|create|update|delete|deploy-keys|hooks|protected-branches   hosted Git repositories (installation setting forge.hosting)
 launchway repos    connection|import|verify|mirror  bring repositories in from other servers, keep them in step
@@ -1340,6 +1340,14 @@ Database availability: not highly available
 ```
 
 On PostgreSQL it also says whether WAL archiving is on and when the last segment was archived. `--json` prints the state and the assessment.
+
+### launchway doctor migrations
+
+```text
+launchway doctor migrations [--summary] [--config launchway.yaml] [--json]
+```
+
+Prints the migration ledger (one line per applied migration: its number, additive or breaking, whether the row was written when the ledger was made or when the migration ran, the first twelve characters of its checksum, when, how long it took and the build) and checks it against this build. It names any migration whose stored checksum differs from this build's text of it (the server refuses to start on that, see [Back up, restore and upgrade](../howto/backup-restore-upgrade.md#the-migration-ledger)), a missing row, and a ledger that disagrees with the schema the database records. It then compares the database's tables, columns, constraints and indexes with what this build's migrations create and lists what is missing and what is extra; a database below this build's newest schema, or one whose keys were rebuilt for several Organizations, is not compared. `--summary` leaves out the line per migration. Exits with status 1 when a migration was edited, the ledger is incomplete, or the catalog differs. It changes nothing.
 
 ### launchway doctor encryption
 

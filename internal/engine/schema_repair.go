@@ -129,25 +129,26 @@ func repairStandIns(d *dbx, recorded, known int, log *slog.Logger) ([]int, error
 	return done, err
 }
 
-// prepareMeta makes the meta table and, for a database that already records
-// a schema, repairs the migrations an earlier build recorded without running,
-// before this build applies any more of them. Called by migrate with the
-// lock held.
-func prepareMeta(d *dbx, known int, log *slog.Logger) error {
-	if _, err := d.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
-		return err
+// prepareMeta repairs, for a database that already records a schema, the migrations an earlier build recorded without
+// running, before this build applies any more of them, and returns the schema the database records. It creates nothing: a new
+// database has no meta table yet, and the first migration makes it (migrateOne). Called by migrate with the lock held.
+func prepareMeta(d *dbx, known int, log *slog.Logger) (int, error) {
+	haveMeta, err := tableExists(d, d.pg, "meta")
+	if err != nil || !haveMeta {
+		return 0, err
 	}
 	info, err := readSchema(d)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if info.Database == 0 {
-		return nil
+		return 0, nil
 	}
-	if _, err := repairStandIns(d, info.Database, known, log); err != nil {
-		return fmt.Errorf("repairing migrations an earlier build left empty: %w", err)
+	done, err := repairStandIns(d, info.Database, known, log)
+	if err != nil {
+		return info.Database, fmt.Errorf("repairing migrations an earlier build left empty: %w", err)
 	}
-	return nil
+	return info.Database, adoptRepaired(d, done, info)
 }
 
 // readSchemaRepaired reads the schema after the migrations and repairs what
@@ -157,8 +158,9 @@ func readSchemaRepaired(d *dbx, known int, log *slog.Logger) (SchemaInfo, error)
 	if err != nil {
 		return info, err
 	}
-	if _, err := repairStandIns(d, info.Database, known, log); err != nil {
+	done, err := repairStandIns(d, info.Database, known, log)
+	if err != nil {
 		return info, fmt.Errorf("repairing migrations an earlier build left empty: %w", err)
 	}
-	return info, nil
+	return info, adoptRepaired(d, done, info)
 }

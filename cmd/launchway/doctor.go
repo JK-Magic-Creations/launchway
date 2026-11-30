@@ -21,6 +21,7 @@ const doctorUsage = `Usage:
   launchway doctor security [--url ADDRESS] [--config launchway.yaml]
   launchway doctor registry [--config launchway.yaml] [--json]
   launchway doctor network [--namespace launchway] [--kubeconfig FILE] [--context NAME]
+  launchway doctor migrations [--summary] [--config launchway.yaml] [--json]
 
 Checks an installation and says what it finds in plain words. With no section
 it runs both.
@@ -34,6 +35,9 @@ it runs both.
   security   the plain security checklist: sign-in, encryption in transit and at rest, exposure
   registry   whether the built-in registry would work as configured (it needs sign-in and an artifact store) and, plainly,
              that Launchway does not encrypt its blobs itself in this release. Exit 1 when something stops it working
+  migrations the migration ledger (what each applied migration ran, when, by which build) checked against this build, and the
+             database's tables, columns, constraints and indexes compared with what the migrations create. Exit 1 when a
+             migration was edited after it ran, or the catalog differs. Reads only
   network    whether the cluster already has network policy in the installation's namespace (Kubernetes
              NetworkPolicies that are not Launchway's own, or a network plugin's own policy objects), and
              so whether the chart's policies should be left off. Reads the cluster with your kubeconfig
@@ -86,7 +90,7 @@ func (r gitReport) lines() []string {
 }
 
 // doctorSections are the doctor's sections that are commands of their own, by name.
-var doctorSections = map[string]func([]string) error{"security": doctorSecurity, "ssh": doctorSSH, "encryption": doctorEncryption, "registry": doctorRegistry, "network": doctorNetwork}
+var doctorSections = map[string]func([]string) error{"security": doctorSecurity, "ssh": doctorSSH, "encryption": doctorEncryption, "registry": doctorRegistry, "network": doctorNetwork, "migrations": doctorMigrations}
 
 func firstArg(args []string) string {
 	if len(args) == 0 {

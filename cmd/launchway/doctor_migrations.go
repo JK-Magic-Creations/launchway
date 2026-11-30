@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/jk-magic-creations/launchway/internal/config"
+	"github.com/jk-magic-creations/launchway/internal/engine"
+)
+
+func init() { engine.BuildVersion = version }
+
+// doctorMigrations is `launchway doctor migrations`: the migration ledger, checked against this build, and the database's
+// catalog compared with what this build's migrations create. It reads the database as it is and changes nothing; it exits 1
+// when a migration was edited after it ran, the ledger is incomplete, or the catalog differs.
+func doctorMigrations(args []string) error {
+	fs := flag.NewFlagSet("doctor migrations", flag.ExitOnError)
+	cfgPath := fs.String("config", "launchway.yaml", "configuration file")
+	asJSON := fs.Bool("json", false, "print JSON")
+	quiet := fs.Bool("summary", false, "print the findings only, not one line per migration")
+	_ = fs.Parse(args)
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
+	wait, _, err := cfg.Timings()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait+time.Minute)
+	defer cancel()
+	db, err := engine.OpenInspected(cfg.DatabaseAddr(), wait)
+	if err != nil {
+		return fmt.Errorf("the database cannot be reached: %w", err)
+	}
+	defer db.Close()
+	rep, err := db.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"migrations": rep}); err != nil {
+			return err
+		}
+	} else {
+		for _, l := range ledgerLines(rep, *quiet) {
+			fmt.Println(l)
+		}
+	}
+	if !rep.Healthy() {
+		return exitErr(1)
+	}
+	return nil
+}
+
+// ledgerLines prints the report in plain words.
+func ledgerLines(r engine.LedgerReport, summary bool) []string {
+	out := []string{
+		fmt.Sprintf("Database ............... %s, schema %d recorded (this build knows %d, build %s); oldest build that may run against it: schema %d",
+			r.Database, r.Recorded, r.Code, r.Build, r.Minimum),
+	}
+	switch {
+	case !r.HasLedger && r.Recorded == 0:
+		out = append(out, "Ledger ................. none: the database has no schema yet")
+	case !r.HasLedger:
+		out = append(out, "Ledger ................. none: this database was migrated by a build before the ledger; the first start of a build that has it writes one")
+	default:
+		backfilled := 0
+		for _, m := range r.Migrations {
+			if m.Origin == "backfilled" {
+				backfilled++
+			}
+		}
+		out = append(out, fmt.Sprintf("Ledger ................. %d migrations (%d written when the ledger was made, %d applied and recorded since)",
+			len(r.Migrations), backfilled, len(r.Migrations)-backfilled))
+	}
+	if !summary {
+		for _, m := range r.Migrations {
+			line := fmt.Sprintf("  %3d  %-8s %-10s %s  %s  %6d ms  build %s", m.Number, m.Compat, m.Origin, short12(m.SHA256),
+				time.UnixMilli(m.AppliedAt).UTC().Format("2006-01-02 15:04"), m.DurationMs, m.Build)
+			if m.RepairedAt > 0 {
+				line += "  repaired " + time.UnixMilli(m.RepairedAt).UTC().Format("2006-01-02")
+			}
+			out = append(out, line)
+		}
+	}
+	if len(r.Problems) == 0 && r.HasLedger {
+		out = append(out, "Checksums .............. every migration this build knows is as it was applied")
+	}
+	for _, p := range r.Problems {
+		out = append(out, "PROBLEM ................ "+p.Detail)
+	}
+	if len(r.Problems) > 0 {
+		out = append(out, "  A migration that has been applied must never be edited. Restore its text to what ran, or run the build that applied it;",
+			"  to change the schema, add a new migration. A server will not start until this is right (docs/development/migrations.md).")
+	}
+	c := r.Catalog
+	switch c.State {
+	case "ok":
+		out = append(out, "Catalog ................ the tables, columns, constraints and indexes are what this build's migrations create (fingerprint "+short12(c.SHA256)+")")
+	case "skipped":
+		out = append(out, "Catalog ................ not compared: "+c.Reason)
+	case "drift":
+		out = append(out, fmt.Sprintf("Catalog ................ DIFFERS from what this build's migrations create (fingerprint %s): %d missing, %d extra",
+			short12(c.SHA256), len(c.Missing), len(c.Extra)))
+		for _, l := range c.Missing {
+			out = append(out, "  missing  "+l)
+		}
+		for _, l := range c.Extra {
+			out = append(out, "  extra    "+l)
+		}
+		out = append(out, "  Something changed the database outside the migrations (or a newer build added what this one does not know).",
+			"  A missing object can fail a request; restore it from a backup or from the migration that creates it.")
+	}
+	if r.StoredCatalogSHA256 != "" {
+		out = append(out, "Last start's fingerprint  "+short12(r.StoredCatalogSHA256)+" at "+r.CheckedAtTime().UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	return out
+}
+
+func short12(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
+}

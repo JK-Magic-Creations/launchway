@@ -121,6 +121,9 @@ func (e *Env) contractOnce(metaKey string, lock int, tables []rebuild, list stri
 			strconv.Itoa(max(have, minSchema))); err != nil {
 			return err
 		}
+		if err := e.mirrorSchemaMin(q, max(have, minSchema)); err != nil {
+			return err
+		}
 		_, err = q.Exec(`INSERT INTO meta(key, value) VALUES(?, 'composite') ON CONFLICT(key) DO UPDATE SET value = excluded.value`, metaKey)
 		return err
 	})
@@ -420,4 +423,20 @@ func (t rebuild) checkColumns(q Querier, pg bool, list string) error {
 		return fmt.Errorf("the columns of %s are not the ones the contraction knows (%s): add them to %s before turning several Organizations on", t.name, strings.Join(diff, "; "), list)
 	}
 	return nil
+}
+
+// mirrorSchemaMin writes the minimum code schema, which meta holds, into schema_state too, when the database has it (from
+// schema 94): the two are written together until the readers of meta have moved.
+func (e *Env) mirrorSchemaMin(q Querier, minimum int) error {
+	check := `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_state'`
+	if e.PG {
+		check = `SELECT count(*) FROM pg_class WHERE relname = 'schema_state' AND relkind = 'r' AND
+			relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())`
+	}
+	var n int
+	if err := q.QueryRow(check).Scan(&n); err != nil || n == 0 {
+		return err
+	}
+	_, err := q.Exec(`UPDATE schema_state SET schema_min = ? WHERE id = 1`, minimum)
+	return err
 }

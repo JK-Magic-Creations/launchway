@@ -53,15 +53,14 @@ const (
 	roleLockObject = 1
 )
 
-// appCreatesInSchema is the one right lw_app has that the product's application role will not: to create objects in the
-// schema. The engine still brings the schema up to date when it opens a database, and its first statement is
-// CREATE TABLE IF NOT EXISTS meta (internal/engine/schema_repair.go:137), which needs it even when the table is there. Its
-// tables stay the owner's: lw_app cannot alter or drop them. But CREATE on the schema would also let lw_app plant overloads
-// (a function public.lower(varchar) beats pg_catalog's for a call with a varchar, whatever the search path) and other
-// objects that the owner then uses with its own rights. So the test server refuses, with an event trigger in every template
-// (guardSQL), any DDL by lw_app but the creation of meta. PRODUCTION HAS NO SUCH GUARD today: the defect is that the product
-// needs CREATE at every open; the fix is for a migration to create meta, so that the grant, and this exception, go.
-const appCreatesInSchema = true
+// appCreatesInSchema is whether lw_app may create objects in the schema. It may not: the product's application role will not
+// have the right either. The engine used to need it at every open (its first statement was CREATE TABLE IF NOT EXISTS meta,
+// which needs CREATE on the schema even when the table is there); now the first migration makes meta, as the role that
+// migrates, and a server that finds the database whole creates nothing. With the right, lw_app could also have planted
+// overloads (a function public.lower(varchar) beats pg_catalog's for a call with a varchar, whatever the search path) and
+// other objects that the owner then uses with its own rights; the event trigger of guardSQL still refuses any DDL by lw_app,
+// as a second lock.
+const appCreatesInSchema = false
 
 // blankPrefix starts the name of the template of the databases Empty gives: nothing in it, the default privileges for lw_app set.
 const blankPrefix = "lw_blank_"
@@ -86,10 +85,9 @@ func grantSQL() []string {
 	return append(qs, guardSQL()...)
 }
 
-// guardSQL is the event trigger that makes the right to create in the schema harmless in the test server: any DDL a session of
-// lw_app runs is refused, except creating the table meta (the one statement the engine needs at every open; when the table is
-// there, CREATE TABLE IF NOT EXISTS is no command at all; its primary key's index is reported as a command of its own). The function and the trigger belong to the superuser, so lw_app
-// cannot drop them; they are in every template, so every clone has them. The migrations run as lw_owner and are not touched.
+// guardSQL is the event trigger that refuses any DDL a session of lw_app runs, as a second lock behind the missing right to
+// create in the schema. The function and the trigger belong to the superuser, so lw_app cannot drop them; they are in every
+// template, so every clone has them. The migrations run as lw_owner and are not touched.
 func guardSQL() []string {
 	return []string{
 		`CREATE FUNCTION public.lw_guard_application_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $guard$
@@ -97,9 +95,7 @@ DECLARE r record;
 BEGIN
 	IF session_user <> '` + AppRole + `' THEN RETURN; END IF;
 	FOR r IN SELECT command_tag, object_identity FROM pg_event_trigger_ddl_commands() LOOP
-		IF NOT ((r.command_tag = 'CREATE TABLE' AND r.object_identity = 'public.meta') OR (r.command_tag = 'CREATE INDEX' AND r.object_identity = 'public.meta_pkey')) THEN
-			RAISE EXCEPTION '` + AppRole + ` may not run % (%): the only DDL it may run is creating the table meta (and its key)', r.command_tag, r.object_identity;
-		END IF;
+		RAISE EXCEPTION '` + AppRole + ` may not run % (%): the application role runs no DDL; the migrations run as ` + OwnerRole + `', r.command_tag, r.object_identity;
 	END LOOP;
 END
 $guard$`,
@@ -159,7 +155,7 @@ func (s *server) makeRoles() error {
 				return err
 			}
 			// The path is the schema alone. It is no protection against an overload planted by lw_app (see appCreatesInSchema;
-			// the event trigger of guardSQL is), just the one schema both roles use.
+			// the missing right and the event trigger of guardSQL are), just the one schema both roles use.
 			if err := s.Exec(`ALTER ROLE ` + role + ` SET search_path = public`); err != nil {
 				return err
 			}

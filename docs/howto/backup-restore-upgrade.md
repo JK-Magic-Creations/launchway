@@ -168,6 +168,40 @@ refuse to start and say which version they need. A release's notes say when it h
 none after schema 7 is breaking. [Database schema and upgrades](../development/migrations.md) has the
 full rules.
 
+### The migration ledger
+
+From schema 94 the database keeps a **ledger** of its migrations (the tables `schema_migrations` and
+`schema_state`). Each row is one migration: its number, a checksum of the statements that were run, when,
+by which build, how long it took, and whether it is additive or breaking. `launchway doctor migrations`
+prints it and checks it; it reads the database and changes nothing.
+
+```text
+launchway doctor migrations [--summary] [--config launchway.yaml] [--json]
+```
+
+Its first lines say which schema the database records, which this build knows, and whether the ledger
+agrees with this build. It exits with status 1 when something needs attention.
+
+- **Origin.** A row marked `backfilled` was written when the ledger was made, from the build's own text of the
+  migration, for a migration that ran before the ledger existed (and for every migration of a database made by this
+  build, which ran in the same start). A row marked `applied` was written by the build that ran the migration. Both are
+  checked the same way afterwards. A row with a repair time was rebuilt by the start-up repair of migrations an
+  earlier build had recorded without running.
+- **Checksums.** At every start, before it migrates, the server compares the checksum stored for each migration with
+  the checksum of the same migration in the running build. If they differ, a migration that had already been applied
+  was changed afterwards (history was rewritten), and the server **refuses to start**, naming the migration and both
+  checksums. A migration that was applied must never be edited. Run the build that applied it, or restore the text of
+  the migration to what ran; if the database was restored from somewhere or edited by hand, restore it from a backup taken
+  before the change. There is no setting that lets the server start anyway. A build older than the database is not
+  affected: it knows nothing of the ledger, and the compatibility rules above decide whether it may run.
+- **Catalog.** A server whose database is at its newest schema also compares what the database holds (its tables,
+  columns with their types and defaults, constraints and indexes) with what that schema's migrations create, and stores a
+  fingerprint of it in `schema_state`. A difference is logged as an error and shown by `launchway doctor migrations`
+  (`missing` objects can fail a request; `extra` ones are usually a newer build's, or made by hand), and
+  `/readyz` and `/api/v1/info` carry it under `schema.catalog`. It does not stop the server: installations differ
+  legitimately (an installation with several Organizations turned on has had its keys rebuilt, and is not compared at all), and a
+  server that refused to start on a difference could not be used to repair it.
+
 ### Before you upgrade
 
 1. Take a database backup, and note the release you are on.

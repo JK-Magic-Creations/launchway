@@ -423,6 +423,7 @@ func (e *Engine) Ping(ctx context.Context) error {
 func (e *Engine) Schema(ctx context.Context) (SchemaInfo, error) {
 	info, err := readSchema(ctxQuerier{e.db, ctx})
 	info.Code = e.schema
+	info.Catalog = e.db.catalog
 	return info, err
 }
 

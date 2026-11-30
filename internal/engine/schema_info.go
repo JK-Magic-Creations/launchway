@@ -12,6 +12,9 @@ type SchemaInfo struct {
 	// Minimum is the oldest code schema that may run against the database:
 	// its newest breaking migration.
 	Minimum int `json:"minimum"`
+	// Catalog is what the comparison of the live catalog with the expected one found at start (catalog.go); absent when
+	// none was made.
+	Catalog *CatalogStatus `json:"catalog,omitempty"`
 }
 
 // Compatible reports whether this build may run against the database.
