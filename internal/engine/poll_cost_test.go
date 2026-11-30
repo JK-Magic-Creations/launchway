@@ -93,7 +93,9 @@ func (c cConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	c.n.dials.Add(1)
 	return &cConn{cn, c.n}, nil
 }
-func (c cConnector) Driver() driver.Driver { return cDriver{c.inner.Driver(), c.n} }
+// Driver is the inner connector's own, not a wrapper: the pool is still the pipelined driver's (store.IsPipelined looks at it), and
+// the connections are counted where the connector makes them.
+func (c cConnector) Driver() driver.Driver { return c.inner.Driver() }
 
 func (d cDriver) Open(name string) (driver.Conn, error) {
 	c, err := d.inner.Open(name)
