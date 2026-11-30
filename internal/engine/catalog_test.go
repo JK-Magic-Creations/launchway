@@ -210,13 +210,14 @@ func TestCatalogOfADatabaseSteppedThroughEveryMigrationEqualsAFreshOne(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind, _ := store.ServerKind(dbxConn{cur.db}, cur.db.pg); kind == expectedServer(cur.db.pg) {
-		missing, extra := compareCatalog(live, expectedCatalog(cur.db.pg))
-		if len(missing) > 0 || len(extra) > 0 {
-			t.Errorf("stepped through every migration: missing %v, extra %v", missing, extra)
-		}
-	}
 	if rows := ledgerOf(t, cur); len(rows) != len(migrations) {
 		t.Errorf("%d ledger rows", len(rows))
+	}
+	if kind, _ := store.ServerKind(dbxConn{cur.db}, cur.db.pg); kind != expectedServer(cur.db.pg) {
+		t.Skipf("the catalog comparison was not made: this server is %s and the expected listing is for %s", kind, expectedServer(cur.db.pg))
+	}
+	missing, extra := compareCatalog(live, expectedCatalog(cur.db.pg))
+	if len(missing) > 0 || len(extra) > 0 {
+		t.Errorf("stepped through every migration: missing %v, extra %v", missing, extra)
 	}
 }

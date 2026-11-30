@@ -193,8 +193,8 @@ agrees with this build. It exits with status 1 when something needs attention.
   checksums. A migration that was applied must never be edited. Run the build that applied it, or restore the text of
   the migration to what ran; if the database was restored from somewhere or edited by hand, restore it from a backup taken
   before the change. Only when the two texts are known to be equivalent (a comment changed, or the same statements), stop the
-  servers and run `launchway doctor migrations --accept N --reason "..."`: it records the running build's checksum for
-  that migration with your name and the reason, marks the row `accepted`, and changes nothing in the schema. Do not use it when the
+  servers (the command does not check that they are stopped: a server starting while the ledger changes can refuse, or migrate, on a ledger half judged, and a running one keeps going on a text nobody has checked) and run `launchway doctor migrations --accept N --reason "..."`: it records the running build's checksum for
+  that migration with your name and the reason, marks the row `accepted`, and changes nothing in the schema. `--by` is free text and is not verified: it is whatever the person at the keyboard typed (it defaults to the operating-system user). Every later start warns in its log about each accepted migration, the doctor lists them (even with `--summary`), and the next server that starts writes one entry for each to the audit log. Do not use it when the
   migration really changed: the database holds what the old text made. A build older than the database is not
   affected: it knows nothing of the ledger, and the compatibility rules above decide whether it may run.
 - **Catalog.** A server whose database is at its newest schema also compares what the database holds (its tables,

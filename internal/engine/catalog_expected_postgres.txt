@@ -1927,6 +1927,7 @@ C schema_migrations.accepted_by text NOT NULL DEFAULT ''::text
 C schema_migrations.accepted_from text NOT NULL DEFAULT ''::text
 C schema_migrations.accepted_reason text NOT NULL DEFAULT ''::text
 C schema_migrations.applied_at bigint NOT NULL
+C schema_migrations.audited_at bigint NOT NULL DEFAULT 0
 C schema_migrations.build text NOT NULL DEFAULT ''::text
 C schema_migrations.compat text NOT NULL
 C schema_migrations.duration_ms bigint NOT NULL DEFAULT 0

@@ -78,7 +78,10 @@ If a refusal is wrong (the stored and the running text of a migration are known 
 renders to the same statements), an operator can stop the servers and run `launchway doctor migrations --accept N --reason "..."`.
 It writes this build's checksum into the row, sets its origin to `accepted` with who, when, the checksum it had and the reason,
 and prints a prominent log line (the audit log belongs to an Organization and is not reachable offline). It never touches the schema,
-and it refuses for a migration whose checksum already matches. It is wrong when the migration really changed: the database holds
+and it refuses for a migration whose checksum already matches. `--by` is free text, unverified. Every later start warns about each accepted
+row (`verifyLedger`) and the first server to start after the acceptance writes one `migration.accept` audit entry for it, claiming
+the row first (`audited_at`) so that servers starting together write it once. Stop the servers before accepting: the command does not
+check. It is wrong when the migration really changed: the database holds
 what the old text made, and only a new migration can change that.
 
 A stand-in (a migration an earlier build recorded as empty) is the one history that is allowed to change: the start-up

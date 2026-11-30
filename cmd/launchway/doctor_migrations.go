@@ -126,8 +126,25 @@ func ledgerLines(r engine.LedgerReport, summary bool) []string {
 			out = append(out, line)
 		}
 	}
+	accepted := 0
+	for _, m := range r.Migrations {
+		if m.Origin == "accepted" {
+			accepted++
+		}
+	}
 	if len(r.Problems) == 0 && r.HasLedger {
-		out = append(out, "Checksums .............. every migration this build knows is as it was applied")
+		if accepted == 0 {
+			out = append(out, "Checksums .............. every stored checksum matches this build's text of the migration (none was accepted by an operator)")
+		} else {
+			out = append(out, fmt.Sprintf("Checksums .............. every stored checksum matches this build's text of the migration, but %d of them %s because an operator accepted it, not because the migration ran with that text:", accepted, map[bool]string{true: "is", false: "are"}[accepted == 1]))
+		}
+	}
+	for _, m := range r.Migrations {
+		if m.Origin == "accepted" {
+			out = append(out, fmt.Sprintf("  ACCEPTED %3d  by %s on %s; the checksum was %s; reason: %s%s", m.Number, m.AcceptedBy,
+				time.UnixMilli(m.AcceptedAt).UTC().Format("2006-01-02 15:04 UTC"), m.AcceptedFrom, m.AcceptedReason,
+				map[bool]string{true: "; written to the audit log", false: "; not yet written to the audit log (a server writes it at its next start)"}[m.AuditedAt != 0]))
+		}
 	}
 	for _, p := range r.Problems {
 		out = append(out, "PROBLEM ................ "+p.Detail)

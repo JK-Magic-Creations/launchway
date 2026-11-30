@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -197,7 +198,7 @@ func (e *LedgerError) Error() string {
 // verifyLedger refuses a ledger that disagrees with this build: a shipped migration whose checksum changed, a class that
 // changed, a row missing, or a ledger and a recorded version that disagree. A database without a ledger passes (it is about to
 // get one). It runs once per start, with the migration lock held where there is one.
-func verifyLedger(d *dbx, known int) error {
+func verifyLedger(d *dbx, known int, log *slog.Logger) error {
 	// The version and the ledger are read in one transaction, so that a server migrating at the same moment (SQLite has no lock
 	// to take turns on) cannot be seen half done: the version of one moment against the ledger of the next. PostgreSQL reads one
 	// snapshot; SQLite begins as a writer.
@@ -231,7 +232,45 @@ func verifyLedger(d *dbx, known int) error {
 	if p := ledgerProblems(d.pg, rows, info.Database, known); len(p) > 0 {
 		return &LedgerError{p}
 	}
+	// A checksum an operator accepted is never forgotten: it is said at every start, with who, when and why.
+	for _, r := range rows {
+		if r.Origin == originAccepted && r.Number <= known {
+			log.Warn("a migration's checksum was accepted by an operator, not applied by a build: the ledger holds this build's checksum for it",
+				"migration", r.Number, "accepted_by", r.AcceptedBy, "accepted_at", time.UnixMilli(r.AcceptedAt).UTC().Format(time.RFC3339),
+				"reason", r.AcceptedReason, "checksum_before", r.AcceptedFrom)
+		}
+	}
 	return nil
+}
+
+// auditAcceptedMigrations writes to the audit log one entry for each accepted checksum that has not been written there yet: the
+// acceptance was made offline, with no audit log to write to. A row is claimed before its entry is written, so that servers
+// starting together write it once; if the entry cannot be written the claim is released and the next start tries again.
+func (e *Engine) auditAcceptedMigrations() {
+	q := dbxConn{e.db}
+	ok, err := store.TableExists(q, e.db.pg, "schema_migrations")
+	if err != nil || !ok {
+		return
+	}
+	rows, err := store.ReadLedger(q)
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		if r.Origin != originAccepted || r.AuditedAt != 0 || r.Number > e.schema {
+			continue
+		}
+		if claimed, err := store.ClaimAcceptedAudit(q, r.Number, time.Now().UnixMilli()); err != nil || !claimed {
+			continue
+		}
+		err := e.Audit(AuditEntry{At: r.AcceptedAt, User: r.AcceptedBy, Source: "launchway doctor migrations", Action: "migration.accept",
+			Target: fmt.Sprintf("migration/%d", r.Number), Outcome: "ok",
+			Detail: fmt.Sprintf("checksum %s accepted as %s: %s", r.AcceptedFrom, r.SHA256, r.AcceptedReason)})
+		if err != nil {
+			_ = store.ReleaseAcceptedAudit(q, r.Number)
+			e.log.Warn("could not write the acceptance of a migration's checksum to the audit log; it will be tried at the next start", "migration", r.Number, "err", err)
+		}
+	}
 }
 
 // adoptRepaired records, for the stand-in migrations the repair has just rebuilt, that the ledger row written for the empty

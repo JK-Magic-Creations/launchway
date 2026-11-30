@@ -1432,7 +1432,7 @@ func migrate(d *dbx, known int, log *slog.Logger) (SchemaInfo, error) {
 	if err != nil {
 		return SchemaInfo{}, err
 	}
-	if err := verifyLedger(d, known); err != nil {
+	if err := verifyLedger(d, known, log); err != nil {
 		return SchemaInfo{}, err
 	}
 	for {

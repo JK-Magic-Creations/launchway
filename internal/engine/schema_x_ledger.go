@@ -48,7 +48,8 @@ CREATE TABLE schema_migrations (
   accepted_at {{BIG}} NOT NULL DEFAULT 0,
   accepted_by TEXT    NOT NULL DEFAULT '',
   accepted_from TEXT  NOT NULL DEFAULT '',
-  accepted_reason TEXT NOT NULL DEFAULT ''
+  accepted_reason TEXT NOT NULL DEFAULT '',
+  audited_at  {{BIG}} NOT NULL DEFAULT 0
 );
 `
 

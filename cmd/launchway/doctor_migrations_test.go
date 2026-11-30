@@ -29,7 +29,7 @@ func TestDoctorMigrationsPrintsTheLedgerAndNamesAnEditedMigration(t *testing.T) 
 	}
 	rep := report()
 	text := strings.Join(ledgerLines(rep, false), "\n")
-	if !rep.Healthy() || !strings.Contains(text, "every migration this build knows is as it was applied") ||
+	if !rep.Healthy() || !strings.Contains(text, "every stored checksum matches this build's text of the migration (none was accepted") ||
 		!strings.Contains(text, "are what this build's migrations create") || strings.Contains(text, "PROBLEM") {
 		t.Fatalf("a healthy database:\n%s", text)
 	}
@@ -86,5 +86,37 @@ func TestDoctorMigrationsAcceptShowsInTheListing(t *testing.T) {
 	text := strings.Join(ledgerLines(rep, false), "\n")
 	if !strings.Contains(text, "accepted by ada") || !strings.Contains(text, "only a comment changed") || !strings.Contains(text, "(was beef)") {
 		t.Fatalf("the listing does not show the accepted row:\n%s", text)
+	}
+}
+
+// The summary says what is true: an accepted checksum is listed, and the doctor does not claim that nothing was accepted.
+func TestDoctorSummaryListsAcceptedChecksums(t *testing.T) {
+	addr := filepath.Join(t.TempDir(), "launchway.db")
+	if err := engine.Migrate(addr, nil); err != nil {
+		t.Fatal(err)
+	}
+	db, err := engine.OpenInspected(addr, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(context.Background(), `UPDATE schema_migrations SET sql_sha256 = 'beef' WHERE number = 40`); err != nil {
+		t.Fatal(err)
+	}
+	if err := acceptMigration(db, 40, "ada", "only a comment changed"); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := db.Ledger(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(ledgerLines(rep, true), "\n")
+	for _, want := range []string{"ACCEPTED  40", "by ada", "only a comment changed", "not yet written to the audit log", "an operator accepted it"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the summary does not say %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "none was accepted") {
+		t.Errorf("the summary claims nothing was accepted:\n%s", text)
 	}
 }

@@ -440,3 +440,41 @@ func TestAMismatchOnABackfilledRowIsNotCalledApplied(t *testing.T) {
 		t.Errorf("a backfilled row is called applied:\n%v", err)
 	}
 }
+
+// An accepted checksum leaves a trace: a warning at every start naming who, when and why, and one entry in the audit log, written
+// once, for an acceptance that was made offline.
+func TestAnAcceptedChecksumIsWarnedAtEveryStartAndAuditedOnce(t *testing.T) {
+	addr, clk := testdb.Empty(t), newClock()
+	e := mustOpenAs(t, addr, clk, 0, &syncBuffer{})
+	if _, err := e.db.Exec(`UPDATE schema_migrations SET sql_sha256 = ? WHERE number = 60`, strings.Repeat("ab", 32)); err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	db, err := OpenInspected(addr, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AcceptMigration(60, "reviewer", "a comment changed"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	for start := 1; start <= 2; start++ {
+		var log syncBuffer
+		cur := mustOpenAs(t, addr, clk, 0, &log)
+		for _, want := range []string{"checksum was accepted by an operator", "migration=60", "accepted_by=reviewer", `reason="a comment changed"`, "accepted_at="} {
+			if !strings.Contains(log.String(), want) {
+				t.Errorf("start %d: the log does not say %q:\n%s", start, want, log.String())
+			}
+		}
+		entries, err := cur.AuditLog(AuditFilter{Action: "migration.accept"})
+		if err != nil || len(entries) != 1 || entries[0].User != "reviewer" || entries[0].Target != "migration/60" || !strings.Contains(entries[0].Detail, "a comment changed") {
+			t.Fatalf("start %d: audit entries %+v %v", start, entries, err)
+		}
+		var audited int64
+		if err := cur.db.QueryRow(`SELECT audited_at FROM schema_migrations WHERE number = 60`).Scan(&audited); err != nil || audited == 0 {
+			t.Errorf("start %d: the row is not marked as audited: %d %v", start, audited, err)
+		}
+		cur.Close()
+	}
+}

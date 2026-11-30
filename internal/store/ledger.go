@@ -28,6 +28,8 @@ type LedgerRow struct {
 	AcceptedBy     string `json:"accepted_by,omitempty"`
 	AcceptedFrom   string `json:"accepted_from_sha256,omitempty"`
 	AcceptedReason string `json:"accepted_reason,omitempty"`
+	// AuditedAt is when a server wrote the acceptance to the audit log (it was made offline); 0 until then.
+	AuditedAt int64 `json:"audited_at_ms,omitempty"`
 }
 
 // TableExists reports whether the table is in the schema the connection uses.
@@ -93,7 +95,7 @@ func MirrorSchemaState(q Querier, version, minimum int, now int64) error {
 // ReadLedger reads every row of the ledger in order of number.
 func ReadLedger(q Querier) ([]LedgerRow, error) {
 	rows, err := q.Query(`SELECT number, kind, compat, sql_sha256, origin, build, applied_at, duration_ms, repaired_at,
-		accepted_at, accepted_by, accepted_from, accepted_reason FROM schema_migrations ORDER BY number`)
+		accepted_at, accepted_by, accepted_from, accepted_reason, audited_at FROM schema_migrations ORDER BY number`)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +104,7 @@ func ReadLedger(q Querier) ([]LedgerRow, error) {
 	for rows.Next() {
 		var r LedgerRow
 		if err := rows.Scan(&r.Number, &r.Kind, &r.Compat, &r.SHA256, &r.Origin, &r.Build, &r.AppliedAt, &r.DurationMs, &r.RepairedAt,
-			&r.AcceptedAt, &r.AcceptedBy, &r.AcceptedFrom, &r.AcceptedReason); err != nil {
+			&r.AcceptedAt, &r.AcceptedBy, &r.AcceptedFrom, &r.AcceptedReason, &r.AuditedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -144,6 +146,23 @@ func AcceptLedgerRow(q Querier, number int, sha, by, reason string, now int64) (
 	_, err = q.Exec(`UPDATE schema_migrations SET sql_sha256 = ?, origin = 'accepted', accepted_at = ?, accepted_by = ?, accepted_from = ?,
 		accepted_reason = ? WHERE number = ?`, sha, now, by, was.SHA256, reason, number)
 	return was, err == nil, err
+}
+
+// ClaimAcceptedAudit marks an accepted row as written to the audit log, and reports whether this caller made the mark: of servers
+// starting together, one claims it and writes the entry. ReleaseAcceptedAudit undoes the mark when the entry could not be written.
+func ClaimAcceptedAudit(q Querier, number int, now int64) (bool, error) {
+	res, err := q.Exec(`UPDATE schema_migrations SET audited_at = ? WHERE number = ? AND origin = 'accepted' AND audited_at = 0`, now, number)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// ReleaseAcceptedAudit clears the mark ClaimAcceptedAudit made.
+func ReleaseAcceptedAudit(q Querier, number int) error {
+	_, err := q.Exec(`UPDATE schema_migrations SET audited_at = 0 WHERE number = ?`, number)
+	return err
 }
 
 // CatalogFingerprint reads the fingerprint a server stored, when, and on which kind of server it was listed.
